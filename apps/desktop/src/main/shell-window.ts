@@ -64,7 +64,10 @@ export class ShellWindow {
     this.window.on('resize', track);
     this.window.on('move', track);
     if (options.maximized) this.window.maximize();
-    this.window.once('ready-to-show', () => this.window.show());
+    // Shown at once, in its own background colour, once its size and place are set. Waiting for
+    // ready-to-show left the window hidden on some starts: with pages added as views, Electron
+    // does not always send it.
+    this.window.show();
 
     this.#overlay = new WebContentsView({ webPreferences });
     this.#overlay.setBackgroundColor('#00000000');
