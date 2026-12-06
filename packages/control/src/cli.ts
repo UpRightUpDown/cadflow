@@ -56,7 +56,7 @@ function id(text: string | undefined): number {
 }
 
 /** Runs one command line and answers with the exit code: 0 done, 1 failed, 2 used wrongly. */
-export async function main(argv: string[], io: Output): Promise<number> {
+export async function main(argv: string[], io: Output, home = homedir()): Promise<number> {
   let json = false;
   let client: ControlClient | null = null;
   try {
@@ -66,9 +66,11 @@ export async function main(argv: string[], io: Output): Promise<number> {
       io.out(usage);
       return values.help ? 0 : 2;
     }
-    const home = homedir();
     const defaultFolder = defaultUserFolder({}, home);
-    const folder = values['user-folder'] ? resolve(values['user-folder']) : defaultUserFolder(process.env, home);
+    // Through userFolder even when named, so the earlier app's folder is refused before anything
+    // here reads or writes it.
+    const named = values['user-folder'];
+    const folder = defaultUserFolder(named ? { CADFLOW_USER_FOLDER: named } : process.env, home);
     const print = (answer: unknown, text: string) => io.out(json ? `${JSON.stringify(answer)}\n` : text);
     const connect = async () => {
       try {

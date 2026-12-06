@@ -79,7 +79,7 @@ export async function startControlServer(options: {
   });
   const { address, port } = http.address() as AddressInfo;
   try {
-    writeControlFile(userFolder, { port, token, pid: process.pid });
+    writeControlFile(userFolder, { port, token });
   } catch (error) {
     http.close();
     throw error;

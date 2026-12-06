@@ -19,31 +19,31 @@ const dayFile = /^cadflow-(\d{4}-\d{2}-\d{2})\.log$/;
 export class Log {
   readonly #dir: string | null;
   readonly #now: () => Date;
+  readonly #keepDays: number;
   #lines: LogLine[] = [];
   #seq = 0;
   #day = '';
   #file: WriteStream | null = null;
   #waiters = new Set<() => void>();
   #closed = false;
+  #cleaning: Promise<void> = Promise.resolve();
 
-  private constructor(dir: string | null, now: () => Date) {
+  private constructor(dir: string | null, now: () => Date, keepDays: number) {
     this.#dir = dir;
     this.#now = now;
+    this.#keepDays = keepDays;
   }
 
   static open(dir: string, options: { keepDays: number; now?: () => Date }): Log {
     const now = options.now ?? (() => new Date());
     try {
       mkdirSync(dir, { recursive: true });
-      const oldest = new Date(now().getTime() - options.keepDays * 86_400_000).toISOString().slice(0, 10);
-      for (const name of readdirSync(dir)) {
-        const day = dayFile.exec(name)?.[1];
-        if (day !== undefined && day < oldest) rmSync(join(dir, name), { force: true });
-      }
-      return new Log(dir, now);
+      const log = new Log(dir, now, options.keepDays);
+      log.#deleteOld();
+      return log;
     } catch {
       // A folder that cannot be written must not stop cadflow: the lines stay in memory.
-      return new Log(null, now);
+      return new Log(null, now, options.keepDays);
     }
   }
 
@@ -56,7 +56,10 @@ export class Log {
 
     const day = time.slice(0, 10);
     if (this.#dir !== null && (day !== this.#day || !this.#file)) {
-      this.#file?.end();
+      // A new day: once yesterday's file is closed (Windows cannot delete an open one), delete
+      // the files older than the log keeps.
+      const previous = this.#file;
+      if (previous) this.#cleaning = new Promise((resolve) => previous.end(() => resolve(this.#deleteOld())));
       this.#day = day;
       this.#file = createWriteStream(join(this.#dir, `cadflow-${day}.log`), { flags: 'a' });
       this.#file.on('error', () => {});
@@ -90,6 +93,20 @@ export class Log {
     const file = this.#file;
     this.#file = null;
     if (file) await new Promise<void>((resolve) => file.end(resolve));
+    await this.#cleaning;
+  }
+
+  #deleteOld(): void {
+    if (this.#dir === null) return;
+    const oldest = new Date(this.#now().getTime() - this.#keepDays * 86_400_000).toISOString().slice(0, 10);
+    try {
+      for (const name of readdirSync(this.#dir)) {
+        const day = dayFile.exec(name)?.[1];
+        if (day !== undefined && day < oldest) rmSync(join(this.#dir, name), { force: true });
+      }
+    } catch {
+      // Old files stay until the next try.
+    }
   }
 
   #match({ after, grep, limit }: ReadArgs): { lines: LogLine[]; next: number } {

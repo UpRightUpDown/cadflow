@@ -47,8 +47,13 @@ async function answering(userFolder: string): Promise<{ client: ControlClient; c
   if (!control) return null;
   try {
     const client = await ControlClient.connectTo(control);
-    await client.call(tabsList, {});
-    return { client, control };
+    try {
+      await client.call(tabsList, {});
+      return { client, control };
+    } catch {
+      await client.close();
+      return null;
+    }
   } catch {
     return null;
   }
@@ -84,11 +89,15 @@ export async function launch(options: {
     return await new Promise<Launched>((resolve, reject) => {
       const child = spawn(command, args, { env: childEnv, detached, stdio: 'ignore', windowsHide: false });
       const timer = setTimeout(() => {
-        reject(new Error(`cadflow did not start within ${longestStart / 1000} seconds. See ${join(userFolder, 'logs')}.`));
+        const message = `cadflow did not start within ${longestStart / 1000} seconds, and may still be open. See ${join(userFolder, 'logs')}.`;
+        finish(() => reject(new Error(message)));
       }, longestStart);
-      const finish = (outcome: () => void) => {
+      // After a failed start, or when the app is to outlive the caller, the caller must not wait
+      // for the app to close.
+      const finish = (outcome: () => void, started = false) => {
         clearTimeout(timer);
         child.off('exit', exited);
+        if (detached || !started) child.unref();
         outcome();
       };
       const exited = (code: number | null) =>
@@ -105,10 +114,7 @@ export async function launch(options: {
         }
         state = 'checking';
         void answering(userFolder).then((ready) => {
-          if (ready) {
-            if (detached) child.unref();
-            return finish(() => resolve({ ...ready, child }));
-          }
+          if (ready) return finish(() => resolve({ ...ready, child }), true);
           const again = state === 'again';
           state = 'idle';
           if (again) check();

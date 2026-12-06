@@ -61,6 +61,18 @@ describe('Log', () => {
     expect(next).toBe(2);
   });
 
+  it('deletes old day files when a new day starts while it runs', async () => {
+    const dir = folder();
+    let now = new Date('2026-12-06T10:00:00Z');
+    const log = Log.open(dir, { keepDays: 14, now: () => now });
+    logs.push(log);
+    log.write('info', 'cadflow', 'first day');
+    now = new Date('2026-12-25T10:00:00Z');
+    log.write('info', 'cadflow', 'weeks later');
+    await log.close();
+    expect(readdirSync(dir)).toEqual(['cadflow-2026-12-25.log']);
+  });
+
   it('deletes day files older than it keeps', () => {
     const dir = folder();
     writeFileSync(join(dir, 'cadflow-2026-11-01.log'), 'old\n');

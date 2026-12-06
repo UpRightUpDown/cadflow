@@ -59,6 +59,9 @@ export class ControlClient {
   }
 
   callByName(name: string, args: unknown): Promise<unknown> {
+    if (this.#socket.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new ControlError('closed', rpcCodes.internal, 'cadflow closed the connection.'));
+    }
     const id = this.#nextId++;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });

@@ -7,7 +7,6 @@ import { z } from 'zod';
 export const controlFile = z.object({
   port: z.number().int().min(1).max(65535),
   token: z.string().min(32),
-  pid: z.number().int().positive(),
 });
 export type ControlFile = z.infer<typeof controlFile>;
 
@@ -19,7 +18,8 @@ export const rpcRequest = z.object({
   jsonrpc: z.literal('2.0'),
   id,
   method: z.string(),
-  params: z.record(z.string(), z.unknown()).optional(),
+  // Checked against the operation's own arguments, so a wrong shape still gets an answer to its id.
+  params: z.unknown().optional(),
 });
 export type RpcRequest = z.infer<typeof rpcRequest>;
 

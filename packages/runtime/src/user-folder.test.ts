@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { userFolder } from './user-folder.ts';
+import { samePath, userFolder } from './user-folder.ts';
 
 describe('userFolder', () => {
   it('is a visible cadflow folder in the home folder by default', () => {
@@ -13,5 +13,12 @@ describe('userFolder', () => {
 
   it("never uses the earlier app's folder", () => {
     expect(() => userFolder({ CADFLOW_USER_FOLDER: join('/home/me', '.cadflow') }, '/home/me')).toThrow(/earlier/);
+  });
+});
+
+describe('samePath', () => {
+  it('ignores case where the file system does', () => {
+    expect(samePath('/a/B', '/a/b')).toBe(process.platform === 'win32' || process.platform === 'darwin');
+    expect(samePath('/a/b', '/a/b')).toBe(true);
   });
 });

@@ -72,7 +72,6 @@ describe('the control server', () => {
     expect(server.address).toBe('127.0.0.1');
     expect(file.port).toBe(server.port);
     expect(file.token).toMatch(/^[\w-]{43}$/);
-    expect(file.pid).toBe(process.pid);
   });
 
   it.skipIf(process.platform === 'win32')('makes the control file readable by its owner only', async () => {
@@ -110,6 +109,7 @@ describe('the control server', () => {
     expect(await failure('test.echo', { text: 3 })).toEqual([-32602, 'invalid-args']);
     expect(await failure('nope', {})).toEqual([-32601, 'unknown-operation']);
     expect(await failure('test.echo', { text: 'far too long' })).toEqual([-32000, 'too-long']);
+    expect(await failure('test.echo', [])).toEqual([-32602, 'invalid-args']);
   });
 
   it('answers a message that is not JSON with a parse error', async () => {
