@@ -13,6 +13,8 @@ export interface UserBinding {
   command: string;
   inText?: boolean;
   line?: number;
+  /** Its place in keys.json's list. */
+  index?: number;
 }
 
 export interface BindingProblem {
@@ -48,7 +50,7 @@ export function resolveBindings(
     const chords = parseKeys(keys, platform);
     if (chords) entries.push({ keys: formatKeys(chords, platform), chords, command, place: 'app', source: 'cadflow', inText: false });
   }
-  for (const { keys, command, inText, line } of user) {
+  for (const { keys, command, inText, line, index } of user) {
     const chords = parseKeys(keys, platform);
     if (!chords) {
       problems.push({ line, message: `"${keys}" is not a key cadflow knows.` });
@@ -66,7 +68,7 @@ export function resolveBindings(
         if (entries[i]!.source === 'cadflow' && entries[i]!.command === id && entries[i]!.keys === text) entries.splice(i, 1);
       }
     } else {
-      entries.push({ keys: text, chords, command: id, place: 'app', source: 'you', inText: inText ?? false });
+      entries.push({ keys: text, chords, command: id, place: 'app', source: 'you', inText: inText ?? false, ...(index === undefined ? {} : { entry: index }) });
     }
   }
 

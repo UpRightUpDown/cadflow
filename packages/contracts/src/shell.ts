@@ -21,6 +21,7 @@ export const binding = z.object({
   inText: z.boolean().describe('Whether it runs while typing in a text box'),
   runs: z.boolean().describe('False when another binding of the same keys wins'),
   clashesWith: z.array(z.string()).describe('The commands of the bindings it clashes with'),
+  entry: z.number().int().nonnegative().optional().describe("For one of your bindings, its place in keys.json's list"),
 });
 export type Binding = z.infer<typeof binding>;
 
@@ -167,6 +168,7 @@ export const keysRemove = defineOperation({
     keys: z.string(),
     command: z.string(),
     source: binding.shape.source.optional().describe("Which binding, when yours and cadflow's have the same keys. Without it, yours"),
+    entry: binding.shape.entry.describe('For one of yours, its place in keys.json, from keys.list'),
   }),
   result: z.object({}),
   errors: { ...keysErrors, 'binding-not-found': 'No binding has those keys and that command.' },
@@ -181,6 +183,7 @@ export const keysChange = defineOperation({
     from: z.string().describe('The keys it has now'),
     to: z.string().describe('The new keys'),
     source: binding.shape.source.describe('Which binding: yours, or the one cadflow suggests'),
+    entry: binding.shape.entry.describe('For one of yours, its place in keys.json, from keys.list'),
   }),
   result: z.object({}),
   errors: { ...keysErrors, 'invalid-keys': 'cadflow cannot read the new keys.', 'binding-not-found': 'No binding has those keys and that command.' },

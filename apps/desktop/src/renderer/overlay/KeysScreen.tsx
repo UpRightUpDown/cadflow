@@ -10,7 +10,7 @@ import { matches, Screen } from './Screen.tsx';
 const longest = 3;
 
 // A binding by what it is, not by the object holding it: every new state brings new objects.
-const idOf = (binding: Binding) => `${binding.command} ${binding.keys} ${binding.source}`;
+const idOf = (binding: Binding) => `${binding.command} ${binding.keys} ${binding.source} ${binding.entry ?? ''}`;
 
 /**
  * Listens for the keys of a new binding: each press adds to the sequence, Enter keeps it, Esc
@@ -40,7 +40,7 @@ function Recorder({
     const save = async () => {
       if (chords.length === 0) return onDone();
       try {
-        if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text, source: replacing.source });
+        if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text, source: replacing.source, entry: replacing.entry });
         else await call(keysAdd, { keys: text, command: command.id });
         onDone();
       } catch (failure) {
@@ -127,7 +127,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
               </span>
               <div className="col-span-3 flex flex-col gap-2">
                 {bindings.map((binding, index) => (
-                  <div key={`${binding.keys}-${binding.source}`} className="grid grid-cols-[minmax(0,1.4fr)_88px_72px] items-start gap-x-4">
+                  <div key={idOf(binding)} className="grid grid-cols-[minmax(0,1.4fr)_88px_72px] items-start gap-x-4">
                     {editing?.replacing === idOf(binding) ? (
                       <Recorder state={state} command={command} replacing={binding} onDone={done} />
                     ) : (
@@ -138,7 +138,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
                             <Button variant="ghost" size="sm" onClick={() => setEditing({ command: command.id, replacing: idOf(binding) })}>
                               Change
                             </Button>
-                            <Button variant="ghost" size="sm" onClick={() => void call(keysRemove, { keys: binding.keys, command: binding.command, source: binding.source })}>
+                            <Button variant="ghost" size="sm" onClick={() => void call(keysRemove, { keys: binding.keys, command: binding.command, source: binding.source, entry: binding.entry })}>
                               Remove
                             </Button>
                             {index === bindings.length - 1 && (

@@ -95,23 +95,22 @@ export class JsoncFile {
 
   #locked<T>(save: () => T): T {
     const lock = join(dirname(this.path), `.${this.name}.lock`);
-    const owner = JSON.stringify({ pid: process.pid, host: hostname() });
-    const until = Date.now() + this.#lockWait;
-    for (;;) {
-      try {
-        writeFileSync(lock, owner, { flag: 'wx' });
-        break;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    const owner = JSON.stringify({ pid: process.pid, host: hostname(), since: new Date().toISOString() });
+    // The lock appears whole: its owner is written to a file of this process's own, then linked
+    // into place, and linking fails while another cadflow holds the lock. A lock is never taken
+    // from its holder: whether a holder is gone cannot be known for sure, and guessing wrong loses
+    // a save. A cadflow that stops in the moment it holds one leaves it for a person to delete.
+    const mine = `${lock}.${process.pid}`;
+    writeFileSync(mine, owner);
+    try {
+      const until = Date.now() + this.#lockWait;
+      while (!take(mine, lock, owner)) {
+        if (Date.now() >= until) throw new Error(`Another cadflow is saving ${this.name}. If no other cadflow is open, delete ${lock}.`);
+        // A save takes a few milliseconds. The wait blocks the main process, so it is kept short.
+        Atomics.wait(pause, 0, 0, 10);
       }
-      const left = abandoned(lock);
-      if (left !== null) {
-        takeOver(lock, left);
-        continue;
-      }
-      if (Date.now() > until) throw new Error(`Another cadflow is saving ${this.name}. Try again.`);
-      // A save takes a few milliseconds. The wait blocks the main process, so it is kept short.
-      Atomics.wait(pause, 0, 0, 10);
+    } finally {
+      rmSync(mine, { force: true });
     }
     try {
       return save();
@@ -121,46 +120,24 @@ export class JsoncFile {
   }
 }
 
-/**
- * The lock's text when it was left by a cadflow on this computer that is no longer running, else
- * null. A lock from another computer sharing the folder is never judged: its owner cannot be seen.
- */
-function abandoned(lock: string): string | null {
-  let text: string;
-  let owner: { pid?: unknown; host?: unknown };
+// Answers whether this process now holds the lock.
+function take(mine: string, lock: string, owner: string): boolean {
   try {
-    text = readFileSync(lock, 'utf8');
-    owner = JSON.parse(text) as typeof owner;
-  } catch {
-    // Gone, or still being written.
-    return null;
-  }
-  if (owner.host !== hostname() || typeof owner.pid !== 'number') return null;
-  // This process saves synchronously, so a lock naming it was left by an earlier process with its id.
-  if (owner.pid === process.pid) return text;
-  try {
-    process.kill(owner.pid, 0);
-    return null;
+    linkSync(mine, lock);
+    return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ESRCH' ? text : null;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EEXIST') return false;
+    if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'EXDEV') throw error;
   }
-}
-
-// Moves an abandoned lock aside, so only one cadflow takes it over. If the lock moved aside turns
-// out to be a newer one, taken meanwhile by another cadflow, it is put back.
-function takeOver(lock: string, left: string): void {
-  const aside = `${lock}.${process.pid}.abandoned`;
+  // A file system without links, such as exFAT: create the lock only if it is not there.
   try {
-    renameSync(lock, aside);
-  } catch {
-    return;
+    writeFileSync(lock, owner, { flag: 'wx' });
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw error;
   }
-  try {
-    if (readFileSync(aside, 'utf8') !== left) linkSync(aside, lock);
-  } catch {
-    // Someone holds the lock again; either way, the next try sees it.
-  }
-  rmSync(aside, { force: true });
 }
 
 export interface Edit {

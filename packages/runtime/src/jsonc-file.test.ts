@@ -1,14 +1,8 @@
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
-import { hostname, tmpdir } from 'node:os';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { JsoncFile } from './jsonc-file.ts';
-
-const lockedBy = (folder: string, owner: { pid: number; host: string }) => {
-  writeFileSync(join(folder, '.settings.json.lock'), JSON.stringify(owner));
-  return new JsoncFile(join(folder, 'settings.json'), '{\n}\n', { lockWait: 50 });
-};
 
 describe('JsoncFile.update', () => {
   it('keeps a save made by someone else after it read the file, and makes its own change on top', () => {
@@ -25,28 +19,25 @@ describe('JsoncFile.update', () => {
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ a: 1, b: 2, c: 3 });
   });
 
-  it('waits its turn while another cadflow is saving, and says so if it does not finish', () => {
+  it('leaves nothing beside the file after a save', () => {
     const folder = mkdtempSync(join(tmpdir(), 'cadflow-jsonc-'));
-    // The process that started this test is alive, so its lock is never taken over, however old.
-    const file = lockedBy(folder, { pid: process.ppid, host: hostname() });
-    const old = new Date(Date.now() - 3_600_000);
-    utimesSync(join(folder, '.settings.json.lock'), old, old);
-    expect(() => file.update(() => ({ path: ['a'], value: 1 }))).toThrow(/Another cadflow is saving settings\.json/);
-    expect(existsSync(join(folder, 'settings.json'))).toBe(false);
-  });
-
-  it("never takes over another computer's lock", () => {
-    const folder = mkdtempSync(join(tmpdir(), 'cadflow-jsonc-'));
-    const file = lockedBy(folder, { pid: 1, host: `not-${hostname()}` });
-    expect(() => file.update(() => ({ path: ['a'], value: 1 }))).toThrow(/Another cadflow is saving settings\.json/);
-  });
-
-  it('takes over a lock left by a cadflow on this computer that is no longer running', () => {
-    const folder = mkdtempSync(join(tmpdir(), 'cadflow-jsonc-'));
-    const gone = spawnSync(process.execPath, ['-e', '']).pid!;
-    const file = lockedBy(folder, { pid: gone, host: hostname() });
-    file.update(() => ({ path: ['a'], value: 1 }));
-    expect(JSON.parse(readFileSync(join(folder, 'settings.json'), 'utf8'))).toEqual({ a: 1 });
+    new JsoncFile(join(folder, 'settings.json'), '{\n}\n').update(() => ({ path: ['a'], value: 1 }));
     expect(readdirSync(folder)).toEqual(['settings.json']);
+  });
+
+  it('waits a short while for another cadflow saving the file, then names the lock to delete if none is', () => {
+    // Whatever the lock holds, even nothing, as a crash between creating and filling it would leave.
+    for (const held of ['', JSON.stringify({ pid: 1, host: 'elsewhere' })]) {
+      const folder = mkdtempSync(join(tmpdir(), 'cadflow-jsonc-'));
+      const lock = join(folder, '.settings.json.lock');
+      writeFileSync(lock, held);
+      const file = new JsoncFile(join(folder, 'settings.json'), '{\n}\n', { lockWait: 50 });
+      const started = Date.now();
+      expect(() => file.update(() => ({ path: ['a'], value: 1 }))).toThrow(
+        `Another cadflow is saving settings.json. If no other cadflow is open, delete ${lock}.`,
+      );
+      expect(Date.now() - started).toBeLessThan(1000);
+      expect(readdirSync(folder)).toEqual(['.settings.json.lock']);
+    }
   });
 });

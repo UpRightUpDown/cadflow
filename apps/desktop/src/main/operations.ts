@@ -73,12 +73,12 @@ export function registerBrowserOperations(
     keymap.add(keys, command, inText);
     return {};
   });
-  operations.handle(keysChange, ({ command, from, to, source }) => {
-    keymap.change(command, from, to, source);
+  operations.handle(keysChange, ({ command, from, to, source, entry }) => {
+    keymap.change(command, from, to, source, entry);
     return {};
   });
-  operations.handle(keysRemove, ({ keys, command, source }) => {
-    keymap.remove(keys, command, source);
+  operations.handle(keysRemove, ({ keys, command, source, entry }) => {
+    keymap.remove(keys, command, source, entry);
     return {};
   });
   operations.handle(shellShow, ({ screen }) => {
