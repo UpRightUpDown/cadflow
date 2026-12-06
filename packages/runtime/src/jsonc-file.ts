@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { closeSync, openSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { applyEdits, modify, parseTree, type JSONPath, type Node, type ParseError, type ParseErrorCode } from 'jsonc-parser';
 import type { Problem } from '@cadflow/contracts/shell';
@@ -32,11 +32,13 @@ export class JsoncFile {
   readonly path: string;
   readonly name: string;
   readonly #header: string;
+  readonly #lockWait: number;
 
-  constructor(path: string, header: string) {
+  constructor(path: string, header: string, options: { lockWait?: number } = {}) {
     this.path = path;
     this.name = basename(path);
     this.#header = header;
+    this.#lockWait = options.lockWait ?? 2000;
   }
 
   /** The file's text, or null when there is none. */
@@ -62,28 +64,76 @@ export class JsoncFile {
   }
 
   /**
-   * Changes one value, keeping the person's comments and layout (Q6). `change` works out the edit
-   * from the file's text as it is now. The new text replaces the file only if the file still holds
-   * that text just before; if another save got there first, the edit is worked out again on top of
-   * it, so neither is lost. Answers the new text.
+   * Changes the file, keeping the person's comments and layout (Q6). `change` works out the edits
+   * from the file's text as it is now, and they are saved together or not at all. cadflows sharing
+   * the folder take turns through a lock file. A save from elsewhere, such as an editor, does not
+   * take the lock; the new text replaces the file only if it still holds the text read, and is
+   * worked out again on top of a newer one, so a save that lands first is kept. Answers the new text.
    */
-  update(change: (text: string) => { path: JSONPath; value: unknown; insertAt?: number }): string {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const current = this.readText();
-      const before = current ?? this.#header;
-      const syntax = this.parse(before).problems[0];
-      if (syntax) throw new Error(`${this.name} has a mistake on line ${syntax.line}. Fix it first.`);
-      const { path, value, insertAt } = change(before);
-      const edits = modify(before, path, value, {
-        formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' },
-        isArrayInsertion: insertAt !== undefined,
-      });
-      const after = applyEdits(before, edits);
-      if (writeWhole(this.path, after, () => this.readText() === current)) return after;
+  update(change: (text: string) => Edit | Edit[]): string {
+    return this.#locked(() => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const current = this.readText();
+        const before = current ?? this.#header;
+        const syntax = this.parse(before).problems[0];
+        if (syntax) throw new Error(`${this.name} has a mistake on line ${syntax.line}. Fix it first.`);
+        const changes = change(before);
+        let after = before;
+        for (const { path, value, insertAt } of Array.isArray(changes) ? changes : [changes]) {
+          const edits = modify(after, path, value, {
+            formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' },
+            isArrayInsertion: insertAt !== undefined,
+          });
+          after = applyEdits(after, edits);
+        }
+        if (writeWhole(this.path, after, () => this.readText() === current)) return after;
+      }
+      throw new Error(`${this.name} kept changing while cadflow saved it. Try again.`);
+    });
+  }
+
+  #locked<T>(save: () => T): T {
+    const lock = join(dirname(this.path), `.${this.name}.lock`);
+    const until = Date.now() + this.#lockWait;
+    for (;;) {
+      try {
+        closeSync(openSync(lock, 'wx'));
+        break;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+      // A lock this old was left by a cadflow that stopped while saving.
+      let age = 0;
+      try {
+        age = Date.now() - statSync(lock).mtimeMs;
+      } catch {
+        continue;
+      }
+      if (age > staleLock) {
+        rmSync(lock, { force: true });
+        continue;
+      }
+      if (Date.now() > until) throw new Error(`Another cadflow is saving ${this.name}. Try again.`);
+      // A save takes a few milliseconds, so this wait is short.
+      Atomics.wait(pause, 0, 0, 10);
     }
-    throw new Error(`${this.name} kept changing while cadflow saved it. Try again.`);
+    try {
+      return save();
+    } finally {
+      rmSync(lock, { force: true });
+    }
   }
 }
+
+export interface Edit {
+  path: JSONPath;
+  value: unknown;
+  /** For a list, puts a new entry at this place instead of replacing one. */
+  insertAt?: number;
+}
+
+const staleLock = 10_000;
+const pause = new Int32Array(new SharedArrayBuffer(4));
 
 /**
  * Writes a file whole or not at all: to a file beside it, then renamed over it. With `still`, the

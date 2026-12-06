@@ -64,4 +64,23 @@ describe('Keymap', () => {
     keymap.add('Ctrl+T', 'keys.open');
     expect(keymap.bindings.find((b) => b.command === 'keys.open')).toMatchObject({ keys: 'Ctrl+T', runs: true });
   });
+
+  it('changes the keys of your binding in place, keeping whether it runs in text boxes', () => {
+    const { keymap, path } = keymapIn('[\n  { "keys": "Ctrl+J", "command": "keys.open", "inText": true }\n]');
+    keymap.change('keys.open', 'Ctrl+J', 'Ctrl+M');
+    expect(JSON.parse(readFileSync(path, 'utf8').replace(/^\/\/.*$/gm, ''))).toEqual([{ keys: 'Ctrl+M', command: 'keys.open', inText: true }]);
+  });
+
+  it("changes cadflow's suggested keys by taking them away and adding yours, in one save", () => {
+    const { keymap } = keymapIn();
+    keymap.change('tabs.new', 'Ctrl+T', 'Ctrl+N');
+    expect(keymap.bindings.map((b) => `${b.keys} ${b.command} ${b.source}`)).toEqual(['Ctrl+N tabs.new you']);
+  });
+
+  it('changes nothing when the new keys cannot be read or the binding is not there', () => {
+    const { keymap, path } = keymapIn('[\n  { "keys": "Ctrl+J", "command": "keys.open" }\n]');
+    expect(() => keymap.change('keys.open', 'Ctrl+J', 'Ctrl+Nope')).toThrow(expect.objectContaining({ code: 'invalid-keys' }));
+    expect(() => keymap.change('keys.open', 'Ctrl+Q', 'Ctrl+M')).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
+    expect(readFileSync(path, 'utf8')).toContain('"Ctrl+J"');
+  });
 });

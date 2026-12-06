@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -17,5 +17,26 @@ describe('JsoncFile.update', () => {
       return { path: ['c'], value: 3 };
     });
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ a: 1, b: 2, c: 3 });
+  });
+
+  it('waits its turn while another cadflow is saving the same file, and says so if it never ends', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'cadflow-jsonc-'));
+    const path = join(folder, 'settings.json');
+    const file = new JsoncFile(path, '{\n}\n', { lockWait: 50 });
+    writeFileSync(join(folder, '.settings.json.lock'), '');
+    expect(() => file.update(() => ({ path: ['a'], value: 1 }))).toThrow(/Another cadflow is saving settings\.json/);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it('takes over a lock left by a cadflow that stopped while saving', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'cadflow-jsonc-'));
+    const path = join(folder, 'settings.json');
+    const lock = join(folder, '.settings.json.lock');
+    writeFileSync(lock, '');
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock, old, old);
+    new JsoncFile(path, '{\n}\n', { lockWait: 50 }).update(() => ({ path: ['a'], value: 1 }));
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ a: 1 });
+    expect(existsSync(lock)).toBe(false);
   });
 });

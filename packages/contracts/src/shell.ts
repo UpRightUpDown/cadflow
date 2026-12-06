@@ -168,6 +168,15 @@ export const keysRemove = defineOperation({
   errors: { ...keysErrors, 'binding-not-found': 'No binding has those keys and that command.' },
 });
 
+export const keysChange = defineOperation({
+  name: 'keys.change',
+  description: 'Give a binding new keys, in one save. Your own binding keeps whether it runs in text boxes.',
+  access: 'act',
+  args: z.object({ command: z.string(), from: z.string().describe('The keys it has now'), to: z.string().describe('The new keys') }),
+  result: z.object({}),
+  errors: { ...keysErrors, 'invalid-keys': 'cadflow cannot read the new keys.', 'binding-not-found': 'No binding has those keys and that command.' },
+});
+
 export const shellShow = defineOperation({
   name: 'shell.show',
   description: 'Show the palette, the keys screen or the settings screen, or close the one open with null.',

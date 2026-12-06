@@ -1,6 +1,6 @@
 import { CircleAlert, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { keysAdd, keysRemove, type Binding, type CommandInfo, type ShellState } from '@cadflow/contracts/shell';
+import { keysAdd, keysChange, keysRemove, type Binding, type CommandInfo, type ShellState } from '@cadflow/contracts/shell';
 import { chordFromInput, formatKeys, type Chord } from '@cadflow/runtime/keys';
 import { Button } from '@cadflow/ui/components/button';
 import { Kbd } from '@cadflow/ui/components/kbd';
@@ -40,8 +40,8 @@ function Recorder({
     const save = async () => {
       if (chords.length === 0) return onDone();
       try {
-        if (replacing) await call(keysRemove, { keys: replacing.keys, command: replacing.command });
-        await call(keysAdd, { keys: text, command: command.id });
+        if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text });
+        else await call(keysAdd, { keys: text, command: command.id });
         onDone();
       } catch (failure) {
         setError(failure instanceof CallError ? failure.message : String(failure));

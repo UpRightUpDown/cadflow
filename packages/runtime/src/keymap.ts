@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Binding, Problem } from '@cadflow/contracts/shell';
 import { KeyDispatcher, resolveBindings, type UserBinding } from './bindings.ts';
 import type { Commands } from './commands.ts';
-import { JsoncFile } from './jsonc-file.ts';
+import { JsoncFile, type Edit } from './jsonc-file.ts';
 import { formatKeys, parseKeys } from './keys.ts';
 import { OperationError } from './operations.ts';
 
@@ -97,6 +97,30 @@ export class Keymap {
     });
   }
 
+  /**
+   * Gives a binding new keys in one save, so a failed save leaves the old binding in place. Your own
+   * binding keeps whether it runs in text boxes; a suggested one is taken away and yours added.
+   */
+  change(command: string, from: string, to: string): void {
+    const chords = parseKeys(to, this.#platform);
+    if (!chords) throw new OperationError('invalid-keys', `"${to}" is not a key cadflow knows.`);
+    const keys = formatKeys(chords, this.#platform);
+    const old = parseKeys(from, this.#platform);
+    const text = old ? formatKeys(old, this.#platform) : from;
+    const same = (b: { keys: string }) => formatKeys(parseKeys(b.keys, this.#platform) ?? [], this.#platform) === text;
+    this.#save(() => {
+      const own = this.#entries.find((e) => e.command === command && same(e));
+      if (own) return { path: [own.index], value: { keys, command, ...(own.inText ? { inText: true } : {}) } };
+      if (this.bindings.some((b) => b.source === 'cadflow' && b.command === command && same(b))) {
+        return [
+          { path: [this.#fileLength], value: { keys: text, command: `-${command}` }, insertAt: this.#fileLength },
+          { path: [this.#fileLength + 1], value: { keys, command }, insertAt: this.#fileLength + 1 },
+        ];
+      }
+      throw new OperationError('binding-not-found', `No binding has the keys ${text} and the command ${command}.`);
+    });
+  }
+
   onChange(listener: () => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
@@ -104,7 +128,7 @@ export class Keymap {
 
   // `edit` works out where the change goes from the bindings as they are in the file's text now,
   // which the file reads before each try, so a hand edit made meanwhile neither moves nor loses it.
-  #save(edit: () => { path: number[]; value: unknown; insertAt?: number }): void {
+  #save(edit: () => Edit | Edit[]): void {
     let text: string;
     try {
       text = this.#file.update((current) => {

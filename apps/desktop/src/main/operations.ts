@@ -14,6 +14,7 @@ import {
   commandsList,
   commandsRun,
   keysAdd,
+  keysChange,
   keysList,
   keysRemove,
   settingsList,
@@ -70,6 +71,10 @@ export function registerBrowserOperations(
   operations.handle(keysList, () => ({ bindings: keymap.bindings, problems: keymap.problems }));
   operations.handle(keysAdd, ({ keys, command, inText }) => {
     keymap.add(keys, command, inText);
+    return {};
+  });
+  operations.handle(keysChange, ({ command, from, to }) => {
+    keymap.change(command, from, to);
     return {};
   });
   operations.handle(keysRemove, ({ keys, command }) => {

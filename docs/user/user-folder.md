@@ -8,6 +8,8 @@ Your sign-in, your open tabs and the window's size and place are not in it. They
 
 Each file is JSON with comments: `//` starts a comment, and a comma after the last entry is fine. When you save a file, cadflow applies it within a second, with no restart. The **Settings** and **Keys** screens write to the same files and keep your comments.
 
+cadflow never overwrites a save it has not read, but if you save a file by hand at the very moment cadflow saves the same file, one of the two saves can be lost. Two cadflows sharing the folder take turns.
+
 If a file has a mistake, cadflow still starts. It skips what it cannot read, uses the rest, and shows the file and line at the right of the address bar and on the **Settings** or **Keys** screen. The line is also written to the log.
 
 ## settings.json
