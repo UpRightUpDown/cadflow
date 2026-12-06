@@ -61,6 +61,18 @@ describe('Settings', () => {
     ]);
   });
 
+  it('resets a setting written with a trailing comma, keeping the comments around it', () => {
+    for (const [text, left] of [
+      ['{"updates.mode":"off",}', '{}'],
+      ['{\n  // mine\n  "updates.mode": "off", // why\n  "tabs.restore": false\n}\n', '{\n  // mine\n  // why\n  "tabs.restore": false\n}\n'],
+    ]) {
+      const { settings, path } = settingsIn(text);
+      settings.reset('updates.mode');
+      expect(settings.get('updates.mode')).toBe('automatic');
+      expect(readFileSync(path, 'utf8')).toBe(left);
+    }
+  });
+
   it('saves a change and keeps the comments, and a reset takes the line away', () => {
     const { settings, path } = settingsIn('{\n  // mine\n  "updates.mode": "automatic"\n}\n');
     settings.set('updates.mode', 'off');

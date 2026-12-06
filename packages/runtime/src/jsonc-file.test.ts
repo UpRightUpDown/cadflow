@@ -27,6 +27,8 @@ describe('JsoncFile.update', () => {
       ['[\n  {"a":1}, // about a\n  {"b":2} // about b\n]\n', 1, '[\n  {"a":1} // about a\n  // about b\n]\n'],
       ['[\n  {"a":1},\n  {"b":2},\n  {"c":3}\n]\n', 1, '[\n  {"a":1},\n  {"c":3}\n]\n'],
       ['[{"a":1}]', 0, '[]'],
+      // Line endings of a lone carriage return, as old Mac editors write.
+      ['[\r  {"a":1} // about a\r  ,\r]\r', 0, '[\r  // about a\r]\r'],
     ];
     for (const [before, index, after] of cases) {
       const path = join(mkdtempSync(join(tmpdir(), 'cadflow-jsonc-')), 'keys.json');

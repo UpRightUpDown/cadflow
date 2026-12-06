@@ -105,6 +105,15 @@ describe('KeyDispatcher', () => {
     expect(keys.press(chord('H'), false, 7500)).toEqual({ kind: 'run', command: 'keys.open' });
   });
 
+  it('in a text box, runs the binding that applies there, even when another of the same keys wins elsewhere', () => {
+    const keys = dispatcher([
+      { keys: 'G', command: 'page.reload', inText: true },
+      { keys: 'G', command: 'keys.open' },
+    ]);
+    expect(keys.press(chord('G'), false)).toEqual({ kind: 'run', command: 'keys.open' });
+    expect(keys.press(chord('G'), true)).toEqual({ kind: 'run', command: 'page.reload' });
+  });
+
   it('lets a key that types text type it in a text box, unless the binding says it applies there', () => {
     const keys = dispatcher([{ keys: 'G', command: 'palette.open' }, { keys: 'H', command: 'keys.open', inText: true }]);
     expect(keys.press(chord('G'), true)).toEqual({ kind: 'pass' });

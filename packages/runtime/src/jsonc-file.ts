@@ -81,8 +81,8 @@ export class JsoncFile {
         const changes = change(before);
         let after = before;
         for (const { path, value, insertAt } of Array.isArray(changes) ? changes : [changes]) {
-          if (value === undefined && typeof path.at(-1) === 'number') {
-            after = removeFromList(after, path);
+          if (value === undefined) {
+            after = remove(after, path);
             continue;
           }
           const edits = modify(after, path, value, {
@@ -131,18 +131,20 @@ function take(lock: string, owner: string): boolean {
   }
 }
 
-// Takes one entry out of a list, with the comma between it and its neighbour. jsonc-parser's own
-// removal leaves a stray character behind when the last entry ends right before the closing ].
-// Only the entry and one comma go: its own, or for a last entry without one, the comma before it.
-// Every comment stays, and a line left holding nothing is taken out.
-function removeFromList(text: string, path: JSONPath): string {
+// Takes one entry out of a list, or one property out of an object, with the comma between it and
+// its neighbour. jsonc-parser's own removal leaves a stray character, or a lone comma, behind in
+// some layouts. Only the entry and one comma go: its own, or for a last entry without one, the
+// comma before it. Every comment stays, and a line left holding nothing is taken out.
+function remove(text: string, path: JSONPath): string {
   const root = parseTree(text, [], { allowTrailingComma: true });
-  const list = root && (path.length > 1 ? findNodeAtLocation(root, path.slice(0, -1)) : root);
-  const items = list?.type === 'array' ? (list.children ?? []) : [];
-  const index = path.at(-1) as number;
-  const item = items[index];
+  const parent = root && (path.length > 1 ? findNodeAtLocation(root, path.slice(0, -1)) : root);
+  const siblings = parent?.children ?? [];
+  const key = path.at(-1);
+  const index =
+    parent?.type === 'array' ? (key as number) : siblings.findIndex((property) => property.children?.[0]?.value === key);
+  const item = siblings[index];
   if (!item) return text;
-  const previous = items[index - 1];
+  const previous = siblings[index - 1];
   let end = item.offset + item.length;
   const after = significant(text, end);
   let comma: number | null = text[after] === ',' ? after : null;
@@ -150,9 +152,13 @@ function removeFromList(text: string, path: JSONPath): string {
     const before = significant(text, previous.offset + previous.length);
     if (text[before] === ',') comma = before;
   }
-  // An entry alone at the start of its line takes the spaces after it, so a comment there keeps its place.
-  const lineStart = text.lastIndexOf('\n', item.offset - 1) + 1;
-  if (text.slice(lineStart, item.offset).trim() === '') while (text[end] === ' ' || text[end] === '\t') end++;
+  // A comma right after the entry goes with it. An entry alone at the start of its line also takes
+  // the spaces after it, so a comment there keeps its place.
+  if (comma === end) {
+    end++;
+    comma = null;
+  }
+  if (text.slice(lineStart(text, item.offset), item.offset).trim() === '') while (text[end] === ' ' || text[end] === '\t') end++;
   const cuts: [number, number][] = [[item.offset, end]];
   if (comma !== null) cuts.push([comma, comma + 1]);
   let result = text;
@@ -169,8 +175,7 @@ function significant(text: string, from: number): number {
   for (;;) {
     while (i < text.length && /\s/.test(text[i]!)) i++;
     if (text.startsWith('//', i)) {
-      const end = text.indexOf('\n', i);
-      i = end < 0 ? text.length : end;
+      i = lineEnd(text, i);
     } else if (text.startsWith('/*', i)) {
       const end = text.indexOf('*/', i + 2);
       i = end < 0 ? text.length : end + 2;
@@ -180,13 +185,23 @@ function significant(text: string, from: number): number {
   }
 }
 
+// Lines end at \n, \r\n or a lone \r, as JSONC allows.
+function lineStart(text: string, at: number): number {
+  return Math.max(text.lastIndexOf('\n', at - 1), text.lastIndexOf('\r', at - 1)) + 1;
+}
+
+function lineEnd(text: string, at: number): number {
+  const found = /[\r\n]/.exec(text.slice(at));
+  return found ? at + found.index : text.length;
+}
+
 // Takes out the line holding `at` when only spaces are left on it.
 function withoutEmptyLine(text: string, at: number): string {
-  const start = text.lastIndexOf('\n', at - 1) + 1;
-  const newline = text.indexOf('\n', at);
-  const end = newline < 0 ? text.length : newline;
-  if (start === 0 || newline < 0 || text.slice(start, end).trim() !== '') return text;
-  return text.slice(0, start) + text.slice(end + 1);
+  const start = lineStart(text, at);
+  const end = lineEnd(text, at);
+  if (start === 0 || end === text.length || text.slice(start, end).trim() !== '') return text;
+  const breakLength = text.startsWith('\r\n', end) ? 2 : 1;
+  return text.slice(0, start) + text.slice(end + breakLength);
 }
 
 export interface Edit {

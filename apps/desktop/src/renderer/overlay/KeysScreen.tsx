@@ -1,7 +1,7 @@
 import { CircleAlert, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { keysAdd, keysChange, keysRemove, type Binding, type CommandInfo, type ShellState } from '@cadflow/contracts/shell';
-import { chordFromInput, formatKeys, type Chord } from '@cadflow/runtime/keys';
+import { chordFromInput, formatKeys, parseKeys, typesText, type Chord } from '@cadflow/runtime/keys';
 import { Button } from '@cadflow/ui/components/button';
 import { Kbd } from '@cadflow/ui/components/kbd';
 import { call, CallError } from '../bridge.ts';
@@ -85,10 +85,20 @@ function Recorder({
 function Clash({ binding, state }: { binding: Binding; state: ShellState }) {
   if (binding.clashesWith.length === 0) return null;
   const titles = binding.clashesWith.map((id) => state.commands.find((c) => c.id === id)?.title ?? id).join(', ');
+  // Keys that type text run only bindings that apply in text boxes there, so a binding that loses
+  // elsewhere can still be the one that runs in a text box.
+  const types = typesText(parseKeys(binding.keys, '')?.[0] ?? { ctrl: true, alt: false, shift: false, meta: false, key: '' });
+  const winnerHere = state.bindings.find((b) => b.keys === binding.keys && b.runs);
+  const winsInText = types && !binding.runs && binding.inText && winnerHere !== undefined && !winnerHere.inText;
+  const message = binding.runs
+    ? `Clashes with ${titles}. This one runs${types && !binding.inText ? ', except in text boxes' : ''}.`
+    : winsInText
+      ? `Clashes with ${titles}, which runs instead, except in text boxes, where this one runs.`
+      : `Clashes with ${titles}, which runs instead.`;
   return (
     <p className="flex items-center gap-1.5 text-xs text-warning">
       <CircleAlert aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />
-      {binding.runs ? `Clashes with ${titles}. This one runs.` : `Clashes with ${titles}, which runs instead.`}
+      {message}
     </p>
   );
 }
@@ -121,6 +131,11 @@ export function KeysScreen({ state }: { state: ShellState }) {
 
   return (
     <Screen title="Keys" search={search} onSearch={setSearch} problems={state.problems.filter((p) => p.file === 'keys.json')}>
+      {refused && !commands.some((c) => c.id === refused.command) && (
+        <p role="alert" className="text-xs text-destructive">
+          {refused.message}
+        </p>
+      )}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_88px_72px] gap-x-4 text-xs text-muted-foreground">
         <span>Command</span>
         <span>Keys</span>
@@ -146,6 +161,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
                       <div className="flex flex-col gap-1">
                         <div className="flex h-7 items-center gap-1">
                           <Kbd keys={binding.keys} className={binding.runs ? '' : 'line-through opacity-60'} />
+                          {binding.inText && <span className="whitespace-nowrap text-xs text-muted-foreground">also in text boxes</span>}
                           <span className="ml-auto flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
                             <Button variant="ghost" size="sm" onClick={() => setEditing({ command: command.id, replacing: binding })}>
                               Change

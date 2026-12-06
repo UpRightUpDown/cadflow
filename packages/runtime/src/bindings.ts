@@ -103,10 +103,11 @@ export class KeyDispatcher {
   #pendingSince = 0;
 
   set(bindings: readonly Binding[]): void {
-    // A binding's keys are written without Mod, so they read the same on every platform.
-    this.#bindings = bindings
-      .filter((b) => b.runs)
-      .map((b) => ({ chords: parseKeys(b.keys, '') ?? [], command: b.command, inText: b.inText }));
+    // A binding's keys are written without Mod, so they read the same on every platform. All are
+    // kept, in the order resolveBindings gives, where a later one wins: the winner is picked at each
+    // press among those that may run there, so one that applies in text boxes runs in one even
+    // when another of the same keys wins elsewhere.
+    this.#bindings = bindings.map((b) => ({ chords: parseKeys(b.keys, '') ?? [], command: b.command, inText: b.inText }));
     this.#pending = [];
   }
 

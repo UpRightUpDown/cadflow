@@ -57,7 +57,12 @@ function SettingRow({ setting }: { setting: SettingInfo }) {
         {setting.changed && (
           <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
             Changed. The default is {shown(setting, setting.default)}.
-            <Button variant="quiet" size="sm" className="-my-1" onClick={() => void call(settingsReset, { id: setting.id })}>
+            <Button variant="quiet" size="sm" className="-my-1" onClick={() =>
+                call(settingsReset, { id: setting.id }).then(
+                  () => setError(null),
+                  (failure: unknown) => setError(failure instanceof CallError ? failure.message : String(failure)),
+                )
+              }>
               Reset
             </Button>
           </p>
