@@ -1,5 +1,5 @@
 import { CircleAlert, Plus } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { keysAdd, keysRemove, type Binding, type CommandInfo, type ShellState } from '@cadflow/contracts/shell';
 import { chordFromInput, formatKeys, type Chord } from '@cadflow/runtime/keys';
 import { Button } from '@cadflow/ui/components/button';
@@ -8,6 +8,9 @@ import { call, CallError } from '../bridge.ts';
 import { matches, Screen } from './Screen.tsx';
 
 const longest = 3;
+
+// A binding by what it is, not by the object holding it: every new state brings new objects.
+const idOf = (binding: Binding) => `${binding.command} ${binding.keys} ${binding.source}`;
 
 /**
  * Listens for the keys of a new binding: each press adds to the sequence, Enter keeps it, Esc
@@ -59,7 +62,7 @@ function Recorder({
     return () => window.removeEventListener('keydown', press, true);
   }, [chords, command.id, onDone, replacing, text]);
 
-  const taken = chords.length > 0 ? state.bindings.filter((b) => b.keys === text && b !== replacing && b.command !== command.id) : [];
+  const taken = chords.length > 0 ? state.bindings.filter((b) => b.keys === text && (!replacing || idOf(b) !== idOf(replacing)) && b.command !== command.id) : [];
   const titleOf = (id: string) => state.commands.find((c) => c.id === id)?.title ?? id;
 
   return (
@@ -90,7 +93,7 @@ function Clash({ binding, state }: { binding: Binding; state: ShellState }) {
   );
 }
 
-type Editing = { command: string; replacing: Binding | null } | null;
+type Editing = { command: string; replacing: string | null } | null;
 
 /**
  * Every binding with its command, keys, place and source (PRD B12 to B15), where any of them can
@@ -99,7 +102,7 @@ type Editing = { command: string; replacing: Binding | null } | null;
 export function KeysScreen({ state }: { state: ShellState }) {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Editing>(null);
-  const done = () => setEditing(null);
+  const done = useCallback(() => setEditing(null), []);
   const commands = state.commands.filter((c) =>
     matches(search, c.title, c.id, ...state.bindings.filter((b) => b.command === c.id).map((b) => b.keys)),
   );
@@ -125,14 +128,14 @@ export function KeysScreen({ state }: { state: ShellState }) {
               <div className="col-span-3 flex flex-col gap-2">
                 {bindings.map((binding, index) => (
                   <div key={`${binding.keys}-${binding.source}`} className="grid grid-cols-[minmax(0,1.4fr)_88px_72px] items-start gap-x-4">
-                    {editing?.replacing === binding ? (
+                    {editing?.replacing === idOf(binding) ? (
                       <Recorder state={state} command={command} replacing={binding} onDone={done} />
                     ) : (
                       <div className="flex flex-col gap-1">
                         <div className="flex h-7 items-center gap-1">
                           <Kbd keys={binding.keys} className={binding.runs ? '' : 'line-through opacity-60'} />
                           <span className="ml-auto flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-                            <Button variant="ghost" size="sm" onClick={() => setEditing({ command: command.id, replacing: binding })}>
+                            <Button variant="ghost" size="sm" onClick={() => setEditing({ command: command.id, replacing: idOf(binding) })}>
                               Change
                             </Button>
                             <Button variant="ghost" size="sm" onClick={() => void call(keysRemove, { keys: binding.keys, command: binding.command })}>

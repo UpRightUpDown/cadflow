@@ -13,7 +13,7 @@ export interface ShellWindowOptions {
   hidden: boolean;
   onContents: (contents: WebContents) => void;
   onChange: () => void;
-  onPageClosed: (url: string) => void;
+  onPageClosed: () => void;
 }
 
 const preloads = join(import.meta.dirname, '../preload');

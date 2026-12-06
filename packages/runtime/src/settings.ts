@@ -111,7 +111,7 @@ export class Settings {
   #save(path: string[], value: unknown): void {
     let text: string;
     try {
-      text = this.#file.edit(path, value);
+      text = this.#file.update(() => ({ path, value }));
     } catch (error) {
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }

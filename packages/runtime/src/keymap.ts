@@ -79,22 +79,22 @@ export class Keymap {
     const chords = parseKeys(keys, this.#platform);
     if (!chords) throw new OperationError('invalid-keys', `"${keys}" is not a key cadflow knows.`);
     if (!this.#commands.has(command)) throw new OperationError('command-not-found', `There is no command named ${command}.`);
-    const from = this.#fresh();
     const value = { keys: formatKeys(chords, this.#platform), command, ...(inText ? { inText } : {}) };
-    this.#save([this.#fileLength], value, true, from);
+    this.#save(() => ({ path: [this.#fileLength], value, insertAt: this.#fileLength }));
   }
 
   remove(keys: string, command: string): void {
-    const from = this.#fresh();
     const chords = parseKeys(keys, this.#platform);
     const text = chords ? formatKeys(chords, this.#platform) : keys;
     const same = (b: { keys: string }) => formatKeys(parseKeys(b.keys, this.#platform) ?? [], this.#platform) === text;
-    const own = this.#entries.find((e) => e.command === command && same(e));
-    if (own) return this.#save([own.index], undefined, false, from);
-    if (this.bindings.some((b) => b.source === 'cadflow' && b.command === command && same(b))) {
-      return this.#save([this.#fileLength], { keys: text, command: `-${command}` }, true, from);
-    }
-    throw new OperationError('binding-not-found', `No binding has the keys ${text} and the command ${command}.`);
+    this.#save(() => {
+      const own = this.#entries.find((e) => e.command === command && same(e));
+      if (own) return { path: [own.index], value: undefined };
+      if (this.bindings.some((b) => b.source === 'cadflow' && b.command === command && same(b))) {
+        return { path: [this.#fileLength], value: { keys: text, command: `-${command}` }, insertAt: this.#fileLength };
+      }
+      throw new OperationError('binding-not-found', `No binding has the keys ${text} and the command ${command}.`);
+    });
   }
 
   onChange(listener: () => void): () => void {
@@ -102,20 +102,17 @@ export class Keymap {
     return () => this.#listeners.delete(listener);
   }
 
-  // The file as it is now, read once: the place an edit goes is worked out from this text and
-  // the edit is made to this same text, so a hand edit the watcher has not passed on yet cannot
-  // move the entry in between.
-  #fresh(): string | null {
-    const text = this.#file.readText();
-    this.load(text);
-    return text;
-  }
-
-  #save(path: number[], value: unknown, insert: boolean, from: string | null): void {
+  // `edit` works out where the change goes from the bindings as they are in the file's text now,
+  // which the file reads before each try, so a hand edit made meanwhile neither moves nor loses it.
+  #save(edit: () => { path: number[]; value: unknown; insertAt?: number }): void {
     let text: string;
     try {
-      text = this.#file.edit(path, value, { from, ...(insert ? { insertAt: path[0] } : {}) });
+      text = this.#file.update((current) => {
+        this.load(current);
+        return edit();
+      });
     } catch (error) {
+      if (error instanceof OperationError) throw error;
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }
     this.load(text);

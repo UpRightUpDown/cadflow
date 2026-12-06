@@ -86,7 +86,10 @@ export function resolveBindings(
   };
 }
 
-export type Dispatch = { kind: 'run'; command: string } | { kind: 'wait' } | { kind: 'swallow' } | { kind: 'pass' };
+export type Dispatch = { kind: 'run'; command: string } | { kind: 'wait' } | { kind: 'pass' };
+
+// How long the start of a sequence waits for the rest.
+const sequencePause = 2000;
 
 /**
  * Turns key presses into commands. A key no binding uses passes through to the page untouched, so
@@ -95,6 +98,7 @@ export type Dispatch = { kind: 'run'; command: string } | { kind: 'wait' } | { k
 export class KeyDispatcher {
   #bindings: { chords: Chord[]; command: string; inText: boolean }[] = [];
   #pending: Chord[] = [];
+  #pendingSince = 0;
 
   set(bindings: readonly Binding[]): void {
     // A binding's keys are written without Mod, so they read the same on every platform.
@@ -105,7 +109,9 @@ export class KeyDispatcher {
   }
 
   /** `inText`: the focus is in a text box, where a key that types text types it (PRD B16). */
-  press(chord: Chord, inText: boolean): Dispatch {
+  press(chord: Chord, inText: boolean, now = Date.now()): Dispatch {
+    // The start of a sequence left this long is forgotten, so a key much later starts afresh.
+    if (now - this.#pendingSince > sequencePause) this.#pending = [];
     const sequence = [...this.#pending, chord];
     // In a text box, a binding whose keys so far include one that types text is not a candidate,
     // so the text is typed, even partway through a sequence.
@@ -113,12 +119,14 @@ export class KeyDispatcher {
       (b) => startsWith(b.chords, sequence) && !(inText && !b.inText && sequence.some(typesText)),
     );
     if (candidates.length === 0) {
-      const waited = this.#pending.length > 0;
+      if (this.#pending.length === 0) return { kind: 'pass' };
+      // A key that does not continue the sequence gives it up and counts on its own.
       this.#pending = [];
-      return waited && !(inText && typesText(chord)) ? { kind: 'swallow' } : { kind: 'pass' };
+      return this.press(chord, inText, now);
     }
     if (candidates.some((b) => b.chords.length > sequence.length)) {
       this.#pending = sequence;
+      this.#pendingSince = now;
       return { kind: 'wait' };
     }
     this.#pending = [];

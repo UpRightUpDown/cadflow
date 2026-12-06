@@ -82,13 +82,27 @@ describe('KeyDispatcher', () => {
     expect(keys.press(chord('Ctrl+B'), false)).toEqual({ kind: 'pass' });
   });
 
-  it('waits for the rest of a sequence, and swallows a second key that ends none', () => {
+  it('waits for the rest of a sequence', () => {
     const keys = dispatcher([{ keys: 'Ctrl+K Ctrl+S', command: 'keys.open' }]);
     expect(keys.press(chord('Ctrl+K'), false)).toEqual({ kind: 'wait' });
     expect(keys.press(chord('Ctrl+S'), false)).toEqual({ kind: 'run', command: 'keys.open' });
-    expect(keys.press(chord('Ctrl+K'), false)).toEqual({ kind: 'wait' });
-    expect(keys.press(chord('X'), false)).toEqual({ kind: 'swallow' });
+  });
+
+  it('gives up a sequence that a key does not continue, and takes that key on its own', () => {
+    const keys = dispatcher([{ keys: 'G H', command: 'keys.open' }]);
+    expect(keys.press(chord('G'), false)).toEqual({ kind: 'wait' });
+    expect(keys.press(chord('Ctrl+T'), false)).toEqual({ kind: 'run', command: 'tabs.new' });
+    expect(keys.press(chord('G'), false)).toEqual({ kind: 'wait' });
     expect(keys.press(chord('X'), false)).toEqual({ kind: 'pass' });
+    expect(keys.press(chord('H'), false)).toEqual({ kind: 'pass' });
+  });
+
+  it('forgets the start of a sequence after a pause', () => {
+    const keys = dispatcher([{ keys: 'G H', command: 'keys.open' }]);
+    expect(keys.press(chord('G'), false, 1000)).toEqual({ kind: 'wait' });
+    expect(keys.press(chord('H'), false, 1000 + 5000)).toEqual({ kind: 'pass' });
+    expect(keys.press(chord('G'), false, 7000)).toEqual({ kind: 'wait' });
+    expect(keys.press(chord('H'), false, 7500)).toEqual({ kind: 'run', command: 'keys.open' });
   });
 
   it('lets a key that types text type it in a text box, unless the binding says it applies there', () => {

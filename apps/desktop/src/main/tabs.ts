@@ -24,7 +24,7 @@ export interface TabsOptions {
   top: () => number;
   onChange: () => void;
   /** A page closed itself, and with it its tab. */
-  onPageClosed: (url: string) => void;
+  onPageClosed: () => void;
   /** Each new page, so keys and the text-box tracking can be attached to it. */
   onContents: (contents: WebContents) => void;
 }
@@ -280,7 +280,7 @@ export class Tabs {
     contents.on('destroyed', () => {
       if (this.#entries.get(entry.id)?.view !== view) return;
       this.#remove(entry.id, false);
-      this.#options.onPageClosed(entry.url);
+      this.#options.onPageClosed();
     });
     this.#options.onContents(contents);
     view.setVisible(false);
