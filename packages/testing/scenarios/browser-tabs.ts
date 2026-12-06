@@ -2,7 +2,7 @@
 // The opener can still steer a window it opened, and a form posted into a new window stays a POST.
 // Then tabs are moved, closed and reopened, by operation and by the commands keys run.
 import assert from 'node:assert/strict';
-import { tabsClose, tabsList, tabsMove, tabsOpen, tabsReopen } from '@cadflow/contracts/operations';
+import { logsRead, tabsClose, tabsList, tabsMove, tabsOpen, tabsReopen } from '@cadflow/contracts/operations';
 import { commandsRun } from '@cadflow/contracts/shell';
 import { launchApp } from '../src/launcher.ts';
 import { html, serveSite } from '../src/site.ts';
@@ -24,6 +24,8 @@ const site = await serveSite({
   '/opened': html('Opened page'),
   '/steered': html('Steered by its opener'),
   '/posted': html('Posted form'),
+  '/closer': html('Opens a window that closes itself', `<script>window.open('/self-closing');</script>`),
+  '/self-closing': html('Closes itself', '<script>window.close();</script>'),
 });
 const app = await launchApp();
 try {
@@ -63,6 +65,14 @@ try {
   await app.client.call(commandsRun, { id: 'tabs.moveRight' });
   console.log(`  tabs after close, reopen and move right: ${(await urls()).join(', ')}`);
   console.log(`  picture: ${await app.windowShot('tabs-after-moves')}`);
+
+  // A popup that closes itself takes its tab with it, and cadflow still saves and quits cleanly.
+  const { next } = await app.client.call(logsRead, { limit: 1 });
+  await app.client.call(tabsOpen, { url: `${site.origin}/closer` });
+  const closed = await app.client.call(logsRead, { after: next, grep: 'closed its own tab', wait: true });
+  assert.equal(closed.lines.length, 1, 'the self-closing popup was logged');
+  assert.ok(!(await urls()).includes('/self-closing'));
+  console.log(`  ${closed.lines[0]!.message}`);
 } finally {
   await app.quit();
   await site.close();

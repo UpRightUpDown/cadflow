@@ -79,11 +79,14 @@ export class Keymap {
     const chords = parseKeys(keys, this.#platform);
     if (!chords) throw new OperationError('invalid-keys', `"${keys}" is not a key cadflow knows.`);
     if (!this.#commands.has(command)) throw new OperationError('command-not-found', `There is no command named ${command}.`);
+    // Read the file as it is now: a hand edit the watcher has not passed on yet moves entries.
+    this.load();
     const value = { keys: formatKeys(chords, this.#platform), command, ...(inText ? { inText } : {}) };
     this.#save([this.#fileLength], value, true);
   }
 
   remove(keys: string, command: string): void {
+    this.load();
     const chords = parseKeys(keys, this.#platform);
     const text = chords ? formatKeys(chords, this.#platform) : keys;
     const same = (b: { keys: string }) => formatKeys(parseKeys(b.keys, this.#platform) ?? [], this.#platform) === text;

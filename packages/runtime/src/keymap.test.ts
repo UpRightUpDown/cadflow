@@ -49,6 +49,13 @@ describe('Keymap', () => {
     ]);
   });
 
+  it('removes the right entry after a hand edit it has not read yet', () => {
+    const { keymap, path } = keymapIn('[\n  { "keys": "Ctrl+K", "command": "keys.open" }\n]');
+    writeFileSync(path, '[\n  { "keys": "Ctrl+J", "command": "tabs.new" },\n  { "keys": "Ctrl+K", "command": "keys.open" }\n]');
+    keymap.remove('Ctrl+K', 'keys.open');
+    expect(keymap.bindings.map((b) => `${b.keys} ${b.command}`)).toEqual(['Ctrl+T tabs.new', 'Ctrl+J tabs.new']);
+  });
+
   it('removes and adds the right entry when an entry it cannot read comes first', () => {
     const { keymap, path } = keymapIn('[\n  { "keys": "Ctrl+J" },\n  { "keys": "Ctrl+K", "command": "keys.open" }\n]');
     keymap.remove('Ctrl+K', 'keys.open');

@@ -13,6 +13,7 @@ export interface ShellWindowOptions {
   hidden: boolean;
   onContents: (contents: WebContents) => void;
   onChange: () => void;
+  onPageClosed: (url: string) => void;
 }
 
 const preloads = join(import.meta.dirname, '../preload');
@@ -79,6 +80,7 @@ export class ShellWindow {
       top: () => this.pageTop(),
       onChange: () => this.#changed(),
       onContents: options.onContents,
+      onPageClosed: options.onPageClosed,
     });
     this.window.on('resize', () => this.#layoutOverlay());
     const retheme = () => {

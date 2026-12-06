@@ -23,6 +23,8 @@ export interface TabsOptions {
   /** Where pages start, below the shell's rows, or 0 while the shell is hidden. */
   top: () => number;
   onChange: () => void;
+  /** A page closed itself, and with it its tab. */
+  onPageClosed: (url: string) => void;
   /** Each new page, so keys and the text-box tracking can be attached to it. */
   onContents: (contents: WebContents) => void;
 }
@@ -46,7 +48,7 @@ export class Tabs {
     this.#options = options;
     window.on('resize', () => this.layout());
     window.on('closed', () => {
-      for (const entry of this.#entries.values()) entry.view?.webContents.close();
+      for (const entry of this.#entries.values()) this.#live(entry)?.close();
       this.#entries.clear();
     });
   }
@@ -65,7 +67,8 @@ export class Tabs {
 
   /** The page on screen, if it has one. */
   activeContents(): WebContents | null {
-    return this.#active === null ? null : (this.#entries.get(this.#active)?.view?.webContents ?? null);
+    const entry = this.#active === null ? undefined : this.#entries.get(this.#active);
+    return entry ? this.#live(entry) : null;
   }
 
   /** `after` puts the tab after that one, as for a link it opened; `at` puts it at that place. */
@@ -110,11 +113,18 @@ export class Tabs {
   }
 
   close(id: number): void {
+    this.#remove(id, true);
+  }
+
+  // `remember`: whether reopen can bring it back. A page that closed itself is not remembered.
+  #remove(id: number, remember: boolean): void {
     const entry = this.#entry(id);
     const index = this.#order.indexOf(id);
-    const live = entry.view && !entry.view.webContents.isDestroyed() ? entry.view.webContents : null;
-    this.#closed.push({ url: live?.getURL() || entry.url, title: live?.getTitle() || entry.title, index });
-    if (this.#closed.length > closedKept) this.#closed.shift();
+    const live = this.#live(entry);
+    if (remember) {
+      this.#closed.push({ url: live?.getURL() || entry.url, title: live?.getTitle() || entry.title, index });
+      if (this.#closed.length > closedKept) this.#closed.shift();
+    }
     this.#entries.delete(id);
     this.#order.splice(index, 1);
     if (entry.view) {
@@ -147,10 +157,11 @@ export class Tabs {
   navigate(id: number | undefined, url: string): Tab {
     const entry = this.#target(id);
     entry.url = url;
-    if (entry.view) void entry.view.webContents.loadURL(url).catch(() => {});
+    const live = this.#live(entry);
+    if (live) void live.loadURL(url).catch(() => {});
     else void this.#createView(entry);
     // After Enter in the address bar the page has the keys, as in other browsers.
-    if (entry.id === this.#active) entry.view?.webContents.focus();
+    if (entry.id === this.#active) this.#live(entry)?.focus();
     this.#options.onChange();
     return this.#describe(entry.id);
   }
@@ -183,8 +194,9 @@ export class Tabs {
     const target = id ?? this.#active;
     if (target === null) throw new OperationError('no-tab', 'No tab is open.');
     const entry = this.#entry(target);
-    if (target !== this.#active || !entry.view) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
-    return entry.view.webContents.capturePage().catch(() => {
+    const live = this.#live(entry);
+    if (target !== this.#active || !live) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
+    return live.capturePage().catch(() => {
       throw new OperationError('not-on-screen', notDrawn);
     });
   }
@@ -193,7 +205,7 @@ export class Tabs {
   saved(): { tabs: { url: string; title: string }[]; active: number } {
     const tabs = this.#order.map((id) => {
       const entry = this.#entries.get(id)!;
-      return { url: entry.view?.webContents.getURL() || entry.url, title: this.#title(entry) };
+      return { url: this.#live(entry)?.getURL() || entry.url, title: this.#title(entry) };
     });
     return { tabs, active: this.#active === null ? 0 : Math.max(0, this.#order.indexOf(this.#active)) };
   }
@@ -255,7 +267,10 @@ export class Tabs {
     contents.on('page-title-updated', changed);
     contents.on('did-start-loading', changed);
     contents.on('did-stop-loading', changed);
-    contents.on('did-navigate', changed);
+    contents.on('did-navigate', (_event, url) => {
+      entry.url = url;
+      changed();
+    });
     contents.on('did-navigate-in-page', changed);
     contents.on('page-favicon-updated', (_event, favicons) => {
       entry.favicon = favicons.find((icon) => /^(https?|data):/.test(icon));
@@ -263,13 +278,21 @@ export class Tabs {
     });
     // A page that closes itself, as a popup may, closes its tab.
     contents.on('destroyed', () => {
-      if (this.#entries.get(entry.id)?.view === view) this.close(entry.id);
+      if (this.#entries.get(entry.id)?.view !== view) return;
+      this.#remove(entry.id, false);
+      this.#options.onPageClosed(entry.url);
     });
     this.#options.onContents(contents);
     view.setVisible(false);
     // At the bottom, so the shell's overlay stays above every page.
     this.#window.contentView.addChildView(view, 0);
     this.layout();
+  }
+
+  // The tab's page while it lives. A view whose page has gone hands back no page at all.
+  #live(entry: Entry): WebContents | null {
+    const contents = entry.view?.webContents as WebContents | null | undefined;
+    return contents && !contents.isDestroyed() ? contents : null;
   }
 
   #entry(id: number): Entry {
@@ -285,12 +308,12 @@ export class Tabs {
   }
 
   #title(entry: Entry): string {
-    return entry.view?.webContents.getTitle() ?? entry.title;
+    return this.#live(entry)?.getTitle() ?? entry.title;
   }
 
   #describe(id: number): Tab {
     const entry = this.#entry(id);
-    const contents = entry.view?.webContents;
+    const contents = this.#live(entry);
     const url = contents?.getURL() || entry.url;
     return {
       id,

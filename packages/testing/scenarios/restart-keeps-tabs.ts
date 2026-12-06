@@ -11,6 +11,7 @@ import { html, serveSite } from '../src/site.ts';
 
 const site = await serveSite({
   '/set': html('Signed in', 'A session cookie was set.', { 'set-cookie': 'session=kept; Path=/; HttpOnly; SameSite=Lax' }),
+  '/set-later': html('Signed in again', 'Another session cookie was set.', { 'set-cookie': 'later=kept; Path=/; HttpOnly' }),
   '/read': (request, response) => html(`Cookies: ${request.headers.cookie ?? 'none'}`)(request, response),
 });
 const savedWindow = (run: string) => JSON.parse(readFileSync(join(run, 'profile', 'session.json'), 'utf8')).window;
@@ -32,7 +33,9 @@ try {
     assert.equal(tab.title, 'Cookies: session=kept');
     console.log(`  after the restart the site sees: ${tab.title}`);
     console.log(`  picture: ${await second.windowShot('after-restart')}`);
+    // A sign-in made while tabs are not reopened is kept too.
     await second.client.call(settingsSet, { id: 'tabs.restore', value: false });
+    await second.client.call(tabsOpen, { url: `${site.origin}/set-later` });
   } finally {
     await second.quit();
   }
@@ -44,7 +47,7 @@ try {
     const tabs = (await third.client.call(tabsList, {})).tabs;
     assert.ok(!tabs.some((tab) => tab.url.startsWith(site.origin)), 'tabs were not reopened');
     const { tab } = await third.client.call(tabsOpen, { url: `${site.origin}/read` });
-    assert.equal(tab.title, 'Cookies: session=kept');
+    assert.equal(tab.title, 'Cookies: session=kept; later=kept');
     console.log(`  with tabs not reopened, ${tabs.length} tab came up and the site still sees: ${tab.title}`);
   } finally {
     await third.quit();

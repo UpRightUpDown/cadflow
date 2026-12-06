@@ -57,14 +57,14 @@ describe('KeyInput', () => {
     expect(ran).toEqual(['tabs.new']);
   });
 
-  it('forgets that the focus was in a text box when the page loads a new document', () => {
+  it('forgets that the focus was in a text box once the page has gone to a new document', () => {
     const { input, ran } = keys();
     const tab = page();
     input.attach(tab.contents);
     ipc.emit('cadflow:editable', { sender: tab.contents }, true);
-    tab.contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true });
-    expect(tab.press('n', 'KeyN')).toBe(false);
     tab.contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+    expect(tab.press('n', 'KeyN')).toBe(false);
+    tab.contents.emit('did-navigate', {}, 'https://example.com/next');
     expect(tab.press('n', 'KeyN')).toBe(true);
     expect(ran).toEqual(['tabs.new']);
   });

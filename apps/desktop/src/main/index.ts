@@ -130,6 +130,8 @@ function openWindow(): ShellWindow {
       push();
       if (shell === opened) saveSession(opened);
     },
+    // Only the site: an address can carry private details, and the log is kept for days.
+    onPageClosed: (url) => log.write('info', 'cadflow', `A page from ${URL.canParse(url) ? new URL(url).host || url : 'an unknown site'} closed its own tab.`),
   });
   shell = opened;
   if (settings.get('tabs.restore') === true && saved && saved.tabs.length > 0) opened.tabs.restore(saved.tabs, saved.active);
