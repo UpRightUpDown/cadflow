@@ -1,7 +1,7 @@
-import { linkSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { applyEdits, modify, parseTree, type JSONPath, type Node, type ParseError, type ParseErrorCode } from 'jsonc-parser';
+import { applyEdits, findNodeAtLocation, modify, parseTree, type JSONPath, type Node, type ParseError, type ParseErrorCode } from 'jsonc-parser';
 import type { Problem } from '@cadflow/contracts/shell';
 
 // What each JSON mistake means, in words a person can act on.
@@ -81,12 +81,18 @@ export class JsoncFile {
         const changes = change(before);
         let after = before;
         for (const { path, value, insertAt } of Array.isArray(changes) ? changes : [changes]) {
+          if (value === undefined && typeof path.at(-1) === 'number') {
+            after = removeFromList(after, path);
+            continue;
+          }
           const edits = modify(after, path, value, {
             formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' },
             isArrayInsertion: insertAt !== undefined,
           });
           after = applyEdits(after, edits);
         }
+        // Whatever the edit, the person's file is never replaced with one that cannot be read.
+        if (this.parse(after).problems.length > 0) throw new Error(`cadflow could not change ${this.name} without breaking it. Nothing was saved.`);
         if (writeWhole(this.path, after, () => this.readText() === current)) return after;
       }
       throw new Error(`${this.name} kept changing while cadflow saved it. Try again.`);
@@ -96,41 +102,26 @@ export class JsoncFile {
   #locked<T>(save: () => T): T {
     const lock = join(dirname(this.path), `.${this.name}.lock`);
     const owner = JSON.stringify({ pid: process.pid, host: hostname(), since: new Date().toISOString() });
-    // The lock appears whole: its owner is written to a file of this process's own, then linked
-    // into place, and linking fails while another cadflow holds the lock. A lock is never taken
-    // from its holder: whether a holder is gone cannot be known for sure, and guessing wrong loses
-    // a save. A cadflow that stops in the moment it holds one leaves it for a person to delete.
-    const mine = `${lock}.${process.pid}`;
-    writeFileSync(mine, owner);
-    try {
-      const until = Date.now() + this.#lockWait;
-      while (!take(mine, lock, owner)) {
-        if (Date.now() >= until) throw new Error(`Another cadflow is saving ${this.name}. If no other cadflow is open, delete ${lock}.`);
-        // A save takes a few milliseconds. The wait blocks the main process, so it is kept short.
-        Atomics.wait(pause, 0, 0, 10);
-      }
-    } finally {
-      rmSync(mine, { force: true });
+    // A lock is never taken from its holder: whether a holder is gone cannot be known for sure,
+    // and guessing wrong loses a save. A cadflow that stops in the moment it holds one leaves it
+    // for a person to delete, and the next save says which file.
+    const until = Date.now() + this.#lockWait;
+    while (!take(lock, owner)) {
+      if (Date.now() >= until) throw new Error(`Another cadflow is saving ${this.name}. If no other cadflow is open, delete ${lock}.`);
+      // A save takes a few milliseconds. The wait blocks the main process, so it is kept short.
+      Atomics.wait(pause, 0, 0, 10);
     }
     try {
       return save();
     } finally {
-      rmSync(lock, { force: true });
+      // Retried, because Windows refuses to delete a file another program has open for a moment.
+      rmSync(lock, { force: true, maxRetries: 5, retryDelay: 20 });
     }
   }
 }
 
-// Answers whether this process now holds the lock.
-function take(mine: string, lock: string, owner: string): boolean {
-  try {
-    linkSync(mine, lock);
-    return true;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'EEXIST') return false;
-    if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'EXDEV') throw error;
-  }
-  // A file system without links, such as exFAT: create the lock only if it is not there.
+// Creates the lock if no one holds it, and answers whether this process now does.
+function take(lock: string, owner: string): boolean {
   try {
     writeFileSync(lock, owner, { flag: 'wx' });
     return true;
@@ -138,6 +129,22 @@ function take(mine: string, lock: string, owner: string): boolean {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
     throw error;
   }
+}
+
+// Takes one entry out of a list, with the comma between it and its neighbour. jsonc-parser's own
+// removal leaves a stray character behind when the last entry ends right before the closing ].
+function removeFromList(text: string, path: JSONPath): string {
+  const root = parseTree(text, [], { allowTrailingComma: true });
+  const list = root && (path.length > 1 ? findNodeAtLocation(root, path.slice(0, -1)) : root);
+  const items = list?.type === 'array' ? (list.children ?? []) : [];
+  const index = path.at(-1) as number;
+  const item = items[index];
+  if (!item) return text;
+  const next = items[index + 1];
+  const previous = items[index - 1];
+  const start = next || !previous ? item.offset : previous.offset + previous.length;
+  const end = next ? next.offset : item.offset + item.length;
+  return text.slice(0, start) + text.slice(end);
 }
 
 export interface Edit {

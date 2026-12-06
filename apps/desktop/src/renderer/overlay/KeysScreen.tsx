@@ -40,7 +40,7 @@ function Recorder({
     const save = async () => {
       if (chords.length === 0) return onDone();
       try {
-        if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text, source: replacing.source, entry: replacing.entry });
+        if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text, source: replacing.source, entry: replacing.entry, inText: replacing.inText });
         else await call(keysAdd, { keys: text, command: command.id });
         onDone();
       } catch (failure) {
@@ -102,6 +102,14 @@ type Editing = { command: string; replacing: string | null } | null;
 export function KeysScreen({ state }: { state: ShellState }) {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Editing>(null);
+  // A removal that could not be saved, shown beside its binding.
+  const [refused, setRefused] = useState<{ id: string; message: string } | null>(null);
+  const remove = (binding: Binding) => {
+    setRefused(null);
+    call(keysRemove, { keys: binding.keys, command: binding.command, source: binding.source, entry: binding.entry, inText: binding.inText }).catch(
+      (failure: unknown) => setRefused({ id: idOf(binding), message: failure instanceof CallError ? failure.message : String(failure) }),
+    );
+  };
   const done = useCallback(() => setEditing(null), []);
   const commands = state.commands.filter((c) =>
     matches(search, c.title, c.id, ...state.bindings.filter((b) => b.command === c.id).map((b) => b.keys)),
@@ -138,7 +146,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
                             <Button variant="ghost" size="sm" onClick={() => setEditing({ command: command.id, replacing: idOf(binding) })}>
                               Change
                             </Button>
-                            <Button variant="ghost" size="sm" onClick={() => void call(keysRemove, { keys: binding.keys, command: binding.command, source: binding.source, entry: binding.entry })}>
+                            <Button variant="ghost" size="sm" onClick={() => remove(binding)}>
                               Remove
                             </Button>
                             {index === bindings.length - 1 && (
@@ -149,6 +157,11 @@ export function KeysScreen({ state }: { state: ShellState }) {
                           </span>
                         </div>
                         <Clash binding={binding} state={state} />
+                        {refused?.id === idOf(binding) && (
+                          <p role="alert" className="text-xs text-destructive">
+                            {refused.message}
+                          </p>
+                        )}
                       </div>
                     )}
                     <span className="pt-1 text-sm text-muted-foreground">Anywhere</span>

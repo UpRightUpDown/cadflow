@@ -112,6 +112,25 @@ describe('Keymap', () => {
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual([{ keys: 'Ctrl+J', command: 'keys.open' }]);
   });
 
+  it('removes the last binding of a list written on one line and leaves valid JSON', () => {
+    for (const text of [
+      '[{"keys":"Ctrl+J","command":"keys.open"},{"keys":"Ctrl+K","command":"keys.open"}]',
+      '[\n  {"keys":"Ctrl+J","command":"keys.open"},\n  {"keys":"Ctrl+K","command":"keys.open"}]',
+      '[{"keys":"Ctrl+K","command":"keys.open"}]',
+    ]) {
+      const { keymap, path } = keymapIn(text);
+      keymap.remove('Ctrl+K', 'keys.open', 'you');
+      const left = JSON.parse(readFileSync(path, 'utf8')) as { keys: string }[];
+      expect(left.map((b) => b.keys)).toEqual(text.includes('Ctrl+J') ? ['Ctrl+J'] : []);
+    }
+  });
+
+  it('refuses a picked binding whose place now holds a different one, even with the same keys', () => {
+    const { keymap } = keymapIn('[\n  { "keys": "Ctrl+J", "command": "keys.open", "inText": true }\n]');
+    expect(() => keymap.remove('Ctrl+J', 'keys.open', 'you', 0, false)).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
+    expect(() => keymap.change('keys.open', 'Ctrl+J', 'Ctrl+M', 'you', 0, false)).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
+  });
+
   it('refuses to change a binding whose place in keys.json now holds another', () => {
     const { keymap } = keymapIn('[\n  { "keys": "Ctrl+J", "command": "keys.open" }\n]');
     expect(() => keymap.change('keys.open', 'Ctrl+J', 'Ctrl+M', 'you', 3)).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
