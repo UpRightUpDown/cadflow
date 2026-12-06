@@ -1,0 +1,124 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, watch } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { controlFileName, type ControlFile } from '@cadflow/contracts/control';
+import { tabsList } from '@cadflow/contracts/operations';
+import { ControlClient } from './client.ts';
+import { readControlFile, removeControlFile } from './control-file.ts';
+
+export interface Launched {
+  client: ControlClient;
+  control: ControlFile;
+  /** The app's process, or null when cadflow was already running on this user folder. */
+  child: ChildProcess | null;
+}
+
+// Long enough for a slow first start; it only bounds a launch that will never succeed.
+const longestStart = 60_000;
+
+// The app to start: CADFLOW_APP names an installed cadflow; otherwise this repository's built app,
+// run by its Electron.
+function appCommand(env: NodeJS.ProcessEnv): { command: string; args: string[] } {
+  if (env.CADFLOW_APP) return { command: env.CADFLOW_APP, args: [] };
+  const desktop = join(import.meta.dirname, '../../../apps/desktop');
+  if (!existsSync(join(desktop, 'out/main/index.js'))) {
+    throw new Error('The app is not built. Run `npm run build` first, or set CADFLOW_APP to an installed cadflow.');
+  }
+  const electron = createRequire(join(desktop, 'package.json'))('electron') as string;
+  return { command: electron, args: [desktop] };
+}
+
+/**
+ * The profile for a user folder when the caller names none: the app's own default for the default
+ * user folder, else a folder in the system's temp folder kept for that user folder. A profile holds
+ * the sign-in, so it never goes inside a user folder that could be copied or shared.
+ */
+export function profileFor(userFolder: string, defaultFolder: string): string | undefined {
+  if (userFolder === defaultFolder) return undefined;
+  const key = createHash('sha256').update(userFolder).digest('hex').slice(0, 16);
+  return join(tmpdir(), 'cadflow-profiles', key);
+}
+
+async function answering(userFolder: string): Promise<{ client: ControlClient; control: ControlFile } | null> {
+  const control = readControlFile(userFolder);
+  if (!control) return null;
+  try {
+    const client = await ControlClient.connectTo(control);
+    await client.call(tabsList, {});
+    return { client, control };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Starts cadflow on a user folder and profile and answers once its control server does. If cadflow
+ * already runs on that folder, answers with a client for it instead. `detached` lets the app
+ * outlive the caller, as the command line needs.
+ */
+export async function launch(options: {
+  userFolder: string;
+  profile?: string;
+  detached: boolean;
+  env?: NodeJS.ProcessEnv;
+}): Promise<Launched> {
+  const { userFolder, profile, detached } = options;
+  const env = options.env ?? process.env;
+  mkdirSync(userFolder, { recursive: true });
+  const running = await answering(userFolder);
+  if (running) return { ...running, child: null };
+  removeControlFile(userFolder);
+
+  const { command, args } = appCommand(env);
+  // A launched cadflow keeps drawing when covered, so pictures work unattended (see the app's main).
+  const childEnv: NodeJS.ProcessEnv = { ...env, CADFLOW_USER_FOLDER: userFolder, CADFLOW_DRAW_WHEN_COVERED: '1' };
+  if (profile) childEnv.CADFLOW_PROFILE_DIR = profile;
+  // Set by Electron-based tools that run this command line; it would start Electron as plain Node.
+  delete childEnv.ELECTRON_RUN_AS_NODE;
+
+  const watcher = watch(userFolder);
+  try {
+    return await new Promise<Launched>((resolve, reject) => {
+      const child = spawn(command, args, { env: childEnv, detached, stdio: 'ignore', windowsHide: false });
+      const timer = setTimeout(() => {
+        reject(new Error(`cadflow did not start within ${longestStart / 1000} seconds. See ${join(userFolder, 'logs')}.`));
+      }, longestStart);
+      const finish = (outcome: () => void) => {
+        clearTimeout(timer);
+        child.off('exit', exited);
+        outcome();
+      };
+      const exited = (code: number | null) =>
+        finish(() => reject(new Error(`cadflow exited (code ${code}) before it was ready. See ${join(userFolder, 'logs')}.`)));
+      child.once('exit', exited);
+      child.once('error', (error) => finish(() => reject(error)));
+      // The app writes the control file once its server listens; it is written whole, by rename.
+      // A notice that comes in while a check runs gets a check of its own afterwards.
+      let state: 'idle' | 'checking' | 'again' = 'idle';
+      const check = () => {
+        if (state !== 'idle') {
+          state = 'again';
+          return;
+        }
+        state = 'checking';
+        void answering(userFolder).then((ready) => {
+          if (ready) {
+            if (detached) child.unref();
+            return finish(() => resolve({ ...ready, child }));
+          }
+          const again = state === 'again';
+          state = 'idle';
+          if (again) check();
+        });
+      };
+      watcher.on('change', (_event, name) => {
+        if (name === null || name === controlFileName) check();
+      });
+    });
+  } finally {
+    watcher.close();
+  }
+}

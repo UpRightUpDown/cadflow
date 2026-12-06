@@ -17,7 +17,7 @@ const dayFile = /^cadflow-(\d{4}-\d{2}-\d{2})\.log$/;
  * secret to it.
  */
 export class Log {
-  readonly #dir: string;
+  readonly #dir: string | null;
   readonly #now: () => Date;
   #lines: LogLine[] = [];
   #seq = 0;
@@ -26,20 +26,25 @@ export class Log {
   #waiters = new Set<() => void>();
   #closed = false;
 
-  private constructor(dir: string, now: () => Date) {
+  private constructor(dir: string | null, now: () => Date) {
     this.#dir = dir;
     this.#now = now;
   }
 
   static open(dir: string, options: { keepDays: number; now?: () => Date }): Log {
     const now = options.now ?? (() => new Date());
-    mkdirSync(dir, { recursive: true });
-    const oldest = new Date(now().getTime() - options.keepDays * 86_400_000).toISOString().slice(0, 10);
-    for (const name of readdirSync(dir)) {
-      const day = dayFile.exec(name)?.[1];
-      if (day !== undefined && day < oldest) rmSync(join(dir, name), { force: true });
+    try {
+      mkdirSync(dir, { recursive: true });
+      const oldest = new Date(now().getTime() - options.keepDays * 86_400_000).toISOString().slice(0, 10);
+      for (const name of readdirSync(dir)) {
+        const day = dayFile.exec(name)?.[1];
+        if (day !== undefined && day < oldest) rmSync(join(dir, name), { force: true });
+      }
+      return new Log(dir, now);
+    } catch {
+      // A folder that cannot be written must not stop cadflow: the lines stay in memory.
+      return new Log(null, now);
     }
-    return new Log(dir, now);
   }
 
   write(level: Level, source: string, message: string): void {
@@ -50,12 +55,13 @@ export class Log {
     if (this.#lines.length > kept) this.#lines.splice(0, this.#lines.length - kept);
 
     const day = time.slice(0, 10);
-    if (day !== this.#day || !this.#file) {
+    if (this.#dir !== null && (day !== this.#day || !this.#file)) {
       this.#file?.end();
       this.#day = day;
       this.#file = createWriteStream(join(this.#dir, `cadflow-${day}.log`), { flags: 'a' });
+      this.#file.on('error', () => {});
     }
-    this.#file.write(`${time} ${level} ${source}: ${message.replaceAll('\n', '\n    ')}\n`);
+    this.#file?.write(`${time} ${level} ${source}: ${message.replaceAll('\n', '\n    ')}\n`);
 
     for (const wake of this.#waiters) wake();
   }

@@ -14,6 +14,7 @@
     "postinstall": "node scripts/install-electron.ts",
     "dev": "npm run dev -w apps/desktop",
     "build": "npm run build -w apps/desktop",
+    "scenario": "npm run build && node packages/testing/src/scenario.ts",
     "lint": "oxlint",
     "typecheck": "node scripts/typecheck.ts",
     "test": "vitest run",
@@ -22,6 +23,7 @@
     "check:budget": "node scripts/check-context-budget.ts"
   },
   "devDependencies": {
+    "@cadflow/control": "*",
     "@types/node": "^24.19.2",
     "oxlint": "^1.96.0",
     "typescript": "^7.0.2",

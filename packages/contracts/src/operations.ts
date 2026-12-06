@@ -55,11 +55,11 @@ export const tabsScreenshot = defineOperation({
   access: 'read',
   args: z.object({ id: tabId.optional() }),
   result: z.object({
-    png: z.base64().describe('The picture as a PNG, in base64'),
+    png: z.string().describe('The picture as a PNG, in base64'),
     width: z.number().int(),
     height: z.number().int(),
   }),
-  errors: { ...tabNotFound, 'no-tab': 'No tab is open.', 'not-on-screen': 'The tab is not on screen; switch to it first.' },
+  errors: { ...tabNotFound, 'no-tab': 'No tab is open.', 'not-on-screen': 'The tab is not on screen: switch to it, or show the window.' },
 });
 
 export const logLine = z.object({

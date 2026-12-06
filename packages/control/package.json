@@ -2,6 +2,9 @@
   "name": "@cadflow/control",
   "private": true,
   "type": "module",
+  "bin": {
+    "cadflow": "./bin/cadflow.ts"
+  },
   "exports": {
     "./*": "./src/*.ts"
   },
