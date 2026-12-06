@@ -30,8 +30,10 @@ function canonical(path: string): string {
     // Not there yet: compare the spelling.
   }
   if (process.platform !== 'win32') return path;
-  // Windows takes a `\\?\` path literally, so `\\?\C:\a.` is its own folder; it opens `\\.\C:\a`
-  // and `C:\a. ` as `C:\a`.
+  // A folder that does not exist yet: `\\?\C:\a.` is taken literally, while Win32 opens `\\.\C:\a`
+  // and `C:\a. ` as `C:\a`. Node's own fs takes `C:\a.` literally too, so this errs towards
+  // treating such a spelling as the folder: right for refusing the earlier app's folders. A
+  // caller that must not merge them makes the folder first (see profileFor).
   if (path.startsWith('\\\\?\\')) return path.slice(4);
   return path
     .replace(/^\\\\\.\\/, '')

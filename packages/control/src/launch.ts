@@ -37,6 +37,9 @@ function appCommand(env: NodeJS.ProcessEnv): { command: string; args: string[] }
  * the sign-in, so it never goes inside a user folder that could be copied or shared.
  */
 export function profileFor(userFolder: string, defaultFolder: string): string | undefined {
+  // Made first so the comparison sees the folder Node will use: Node takes `C:\a.` literally,
+  // so a spelling alone could look like the default folder and get the person's own profile.
+  mkdirSync(userFolder, { recursive: true });
   if (samePath(userFolder, defaultFolder)) return undefined;
   const key = createHash('sha256').update(userFolder).digest('hex').slice(0, 16);
   return join(tmpdir(), 'cadflow-profiles', key);

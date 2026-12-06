@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { tabsList } from '@cadflow/contracts/operations';
 import { Operations } from '@cadflow/runtime/operations';
-import { launch } from './launch.ts';
+import { launch, profileFor } from './launch.ts';
 import { startControlServer, type ControlServer } from './server.ts';
 
 const servers: ControlServer[] = [];
@@ -25,5 +25,11 @@ describe('launch', () => {
     expect(existsSync(join(userFolder, 'control.json'))).toBe(true);
     answer?.();
     await launched.client.close();
+  });
+
+  it('gives a user folder named with a trailing dot its own profile, not the default one', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cadflow-launch-'));
+    expect(profileFor(join(root, 'cadflow.'), join(root, 'cadflow'))).toBeDefined();
+    expect(profileFor(join(root, 'cadflow'), join(root, 'cadflow'))).toBeUndefined();
   });
 });
