@@ -1,0 +1,40 @@
+# Builds the installers on Windows, macOS and Linux when a version tag is pushed and publishes them
+# to a GitHub Release, with the latest*.yml files the app's updater reads. The tag must match
+# apps/desktop/package.json's version. See docs/operations/releasing.md.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check the tag matches the app's version
+        shell: bash
+        run: |
+          v="$(node -p "require('./apps/desktop/package.json').version")"
+          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} but apps/desktop/package.json says $v"; exit 1; }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Package and publish
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --publish always
