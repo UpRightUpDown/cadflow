@@ -19,6 +19,23 @@ describe('JsoncFile.update', () => {
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ a: 1, b: 2, c: 3 });
   });
 
+  it('removes a list entry with its comma, keeping every comment and leaving no empty line', () => {
+    const cases: [string, number, string][] = [
+      ['[{"a":1},]', 0, '[]'],
+      ['[\n  {"a":1},\n]\n', 0, '[\n]\n'],
+      ['[\n  {"a":1},\n  // about b\n  {"b":2}\n]\n', 0, '[\n  // about b\n  {"b":2}\n]\n'],
+      ['[\n  {"a":1}, // about a\n  {"b":2} // about b\n]\n', 1, '[\n  {"a":1} // about a\n  // about b\n]\n'],
+      ['[\n  {"a":1},\n  {"b":2},\n  {"c":3}\n]\n', 1, '[\n  {"a":1},\n  {"c":3}\n]\n'],
+      ['[{"a":1}]', 0, '[]'],
+    ];
+    for (const [before, index, after] of cases) {
+      const path = join(mkdtempSync(join(tmpdir(), 'cadflow-jsonc-')), 'keys.json');
+      writeFileSync(path, before);
+      new JsoncFile(path, '[\n]\n').update(() => ({ path: [index], value: undefined }));
+      expect(readFileSync(path, 'utf8')).toBe(after);
+    }
+  });
+
   it('leaves nothing beside the file after a save', () => {
     const folder = mkdtempSync(join(tmpdir(), 'cadflow-jsonc-'));
     new JsoncFile(join(folder, 'settings.json'), '{\n}\n').update(() => ({ path: ['a'], value: 1 }));

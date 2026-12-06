@@ -7,6 +7,12 @@ import { JsoncFile, type Edit } from './jsonc-file.ts';
 import { formatKeys, parseKeys } from './keys.ts';
 import { OperationError } from './operations.ts';
 
+/** One of your bindings as keys.list showed it: its place in keys.json and its text-box choice. */
+export interface Row {
+  entry: number;
+  inText: boolean;
+}
+
 const header = `// Your keys. Each entry binds keys to a command: { "keys": "Ctrl+Shift+T", "command": "tabs.reopen" }.
 // "command": "-tabs.reopen" takes away a binding cadflow suggested. The keys screen writes here too.
 [
@@ -84,12 +90,12 @@ export class Keymap {
   }
 
   /** `source` picks the row when your binding and cadflow's have the same keys; without it, yours. */
-  remove(keys: string, command: string, source?: 'you' | 'cadflow', entry?: number, inText?: boolean): void {
+  remove(keys: string, command: string, source?: 'you' | 'cadflow', row?: Row): void {
     const chords = parseKeys(keys, this.#platform);
     const text = chords ? formatKeys(chords, this.#platform) : keys;
     const same = (b: { keys: string }) => formatKeys(parseKeys(b.keys, this.#platform) ?? [], this.#platform) === text;
     this.#save(() => {
-      const own = source === 'cadflow' ? undefined : this.#own(command, same, entry, inText);
+      const own = source === 'cadflow' ? undefined : this.#own(command, same, row);
       if (own) return { path: [own.index], value: undefined };
       if (source !== 'you' && this.bindings.some((b) => b.source === 'cadflow' && b.command === command && same(b))) {
         return { path: [this.#fileLength], value: { keys: text, command: `-${command}` }, insertAt: this.#fileLength };
@@ -103,7 +109,7 @@ export class Keymap {
    * says which row: your own binding has only its keys rewritten, keeping its comments and whether
    * it runs in text boxes; a suggested one is taken away and yours added.
    */
-  change(command: string, from: string, to: string, source: 'you' | 'cadflow', entry?: number, inText?: boolean): void {
+  change(command: string, from: string, to: string, source: 'you' | 'cadflow', row?: Row): void {
     const chords = parseKeys(to, this.#platform);
     if (!chords) throw new OperationError('invalid-keys', `"${to}" is not a key cadflow knows.`);
     const keys = formatKeys(chords, this.#platform);
@@ -111,7 +117,7 @@ export class Keymap {
     const text = old ? formatKeys(old, this.#platform) : from;
     const same = (b: { keys: string }) => formatKeys(parseKeys(b.keys, this.#platform) ?? [], this.#platform) === text;
     this.#save(() => {
-      const own = source === 'you' ? this.#own(command, same, entry, inText) : undefined;
+      const own = source === 'you' ? this.#own(command, same, row) : undefined;
       if (own) return { path: [own.index, 'keys'], value: keys };
       if (source === 'cadflow' && this.bindings.some((b) => b.source === 'cadflow' && b.command === command && same(b))) {
         return [
@@ -126,12 +132,11 @@ export class Keymap {
   // One of your bindings: the one at `entry` in keys.json when given, and only if it still is that
   // binding, with the same command, keys and text-box choice, so a change made to the file
   // meanwhile is never applied to another entry.
-  #own(command: string, same: (b: { keys: string }) => boolean, entry: number | undefined, inText: boolean | undefined) {
-    const matches = (e: UserBinding & { index: number }) =>
-      e.command === command && same(e) && (inText === undefined || (e.inText ?? false) === inText);
-    if (entry === undefined) return this.#entries.find(matches);
-    const at = this.#entries.find((e) => e.index === entry);
-    if (at && matches(at)) return at;
+  #own(command: string, same: (b: { keys: string }) => boolean, row: Row | undefined) {
+    const matches = (e: UserBinding & { index: number }) => e.command === command && same(e);
+    if (!row) return this.#entries.find(matches);
+    const at = this.#entries.find((e) => e.index === row.entry);
+    if (at && matches(at) && (at.inText ?? false) === row.inText) return at;
     throw new OperationError('binding-not-found', 'keys.json has changed since that binding was listed. Look again.');
   }
 

@@ -65,9 +65,9 @@ export class JsoncFile {
   }
 
   /**
-   * Changes the file, keeping the person's comments and layout (Q6). `change` works out the edits
-   * from the file's text as it is now, and they are saved together or not at all. cadflows sharing
-   * the folder take turns through a lock file. A save from elsewhere, such as an editor, does not
+   * Changes the file, keeping the person's comments and layout. `change` works out the edits from
+   * the file's text as it is now, and they are saved together or not at all (Q5). cadflows sharing
+   * the folder take turns through a lock file (Q6). A save from elsewhere, such as an editor, does not
    * take the lock; the new text replaces the file only if it still holds the text read, and is
    * worked out again on top of a newer one, so a save that lands first is kept. Answers the new text.
    */
@@ -133,6 +133,8 @@ function take(lock: string, owner: string): boolean {
 
 // Takes one entry out of a list, with the comma between it and its neighbour. jsonc-parser's own
 // removal leaves a stray character behind when the last entry ends right before the closing ].
+// Only the entry and one comma go: its own, or for a last entry without one, the comma before it.
+// Every comment stays, and a line left holding nothing is taken out.
 function removeFromList(text: string, path: JSONPath): string {
   const root = parseTree(text, [], { allowTrailingComma: true });
   const list = root && (path.length > 1 ? findNodeAtLocation(root, path.slice(0, -1)) : root);
@@ -140,11 +142,51 @@ function removeFromList(text: string, path: JSONPath): string {
   const index = path.at(-1) as number;
   const item = items[index];
   if (!item) return text;
-  const next = items[index + 1];
   const previous = items[index - 1];
-  const start = next || !previous ? item.offset : previous.offset + previous.length;
-  const end = next ? next.offset : item.offset + item.length;
-  return text.slice(0, start) + text.slice(end);
+  let end = item.offset + item.length;
+  const after = significant(text, end);
+  let comma: number | null = text[after] === ',' ? after : null;
+  if (comma === null && previous) {
+    const before = significant(text, previous.offset + previous.length);
+    if (text[before] === ',') comma = before;
+  }
+  // An entry alone at the start of its line takes the spaces after it, so a comment there keeps its place.
+  const lineStart = text.lastIndexOf('\n', item.offset - 1) + 1;
+  if (text.slice(lineStart, item.offset).trim() === '') while (text[end] === ' ' || text[end] === '\t') end++;
+  const cuts: [number, number][] = [[item.offset, end]];
+  if (comma !== null) cuts.push([comma, comma + 1]);
+  let result = text;
+  for (const [start, stop] of cuts.toSorted((a, b) => b[0] - a[0])) {
+    result = result.slice(0, start) + result.slice(stop);
+    result = withoutEmptyLine(result, start);
+  }
+  return result;
+}
+
+// The offset of the first character from `from` on that is not a space, a line break or a comment.
+function significant(text: string, from: number): number {
+  let i = from;
+  for (;;) {
+    while (i < text.length && /\s/.test(text[i]!)) i++;
+    if (text.startsWith('//', i)) {
+      const end = text.indexOf('\n', i);
+      i = end < 0 ? text.length : end;
+    } else if (text.startsWith('/*', i)) {
+      const end = text.indexOf('*/', i + 2);
+      i = end < 0 ? text.length : end + 2;
+    } else {
+      return i;
+    }
+  }
+}
+
+// Takes out the line holding `at` when only spaces are left on it.
+function withoutEmptyLine(text: string, at: number): string {
+  const start = text.lastIndexOf('\n', at - 1) + 1;
+  const newline = text.indexOf('\n', at);
+  const end = newline < 0 ? text.length : newline;
+  if (start === 0 || newline < 0 || text.slice(start, end).trim() !== '') return text;
+  return text.slice(0, start) + text.slice(end + 1);
 }
 
 export interface Edit {

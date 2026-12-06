@@ -40,7 +40,7 @@ function Recorder({
     const save = async () => {
       if (chords.length === 0) return onDone();
       try {
-        if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text, source: replacing.source, entry: replacing.entry, inText: replacing.inText });
+        if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text, source: replacing.source, row: rowOf(replacing) });
         else await call(keysAdd, { keys: text, command: command.id });
         onDone();
       } catch (failure) {
@@ -93,7 +93,11 @@ function Clash({ binding, state }: { binding: Binding; state: ShellState }) {
   );
 }
 
-type Editing = { command: string; replacing: string | null } | null;
+// The binding being changed is kept as it was when Change was clicked, so a refresh of keys.json in
+// the meantime cannot make the save act on another entry; keys.change refuses if it no longer matches.
+type Editing = { command: string; replacing: Binding | null } | null;
+
+const rowOf = (binding: Binding) => (binding.entry === undefined ? undefined : { entry: binding.entry, inText: binding.inText });
 
 /**
  * Every binding with its command, keys, place and source (PRD B12 to B15), where any of them can
@@ -102,12 +106,12 @@ type Editing = { command: string; replacing: string | null } | null;
 export function KeysScreen({ state }: { state: ShellState }) {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Editing>(null);
-  // A removal that could not be saved, shown beside its binding.
-  const [refused, setRefused] = useState<{ id: string; message: string } | null>(null);
+  // A removal that could not be saved, shown beside its binding, or under its command if that row has gone.
+  const [refused, setRefused] = useState<{ id: string; command: string; message: string } | null>(null);
   const remove = (binding: Binding) => {
     setRefused(null);
-    call(keysRemove, { keys: binding.keys, command: binding.command, source: binding.source, entry: binding.entry, inText: binding.inText }).catch(
-      (failure: unknown) => setRefused({ id: idOf(binding), message: failure instanceof CallError ? failure.message : String(failure) }),
+    call(keysRemove, { keys: binding.keys, command: binding.command, source: binding.source, row: rowOf(binding) }).catch((failure: unknown) =>
+      setRefused({ id: idOf(binding), command: binding.command, message: failure instanceof CallError ? failure.message : String(failure) }),
     );
   };
   const done = useCallback(() => setEditing(null), []);
@@ -136,14 +140,14 @@ export function KeysScreen({ state }: { state: ShellState }) {
               <div className="col-span-3 flex flex-col gap-2">
                 {bindings.map((binding, index) => (
                   <div key={idOf(binding)} className="grid grid-cols-[minmax(0,1.4fr)_88px_72px] items-start gap-x-4">
-                    {editing?.replacing === idOf(binding) ? (
-                      <Recorder state={state} command={command} replacing={binding} onDone={done} />
+                    {editing?.replacing && idOf(editing.replacing) === idOf(binding) ? (
+                      <Recorder state={state} command={command} replacing={editing.replacing} onDone={done} />
                     ) : (
                       <div className="flex flex-col gap-1">
                         <div className="flex h-7 items-center gap-1">
                           <Kbd keys={binding.keys} className={binding.runs ? '' : 'line-through opacity-60'} />
                           <span className="ml-auto flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-                            <Button variant="ghost" size="sm" onClick={() => setEditing({ command: command.id, replacing: idOf(binding) })}>
+                            <Button variant="ghost" size="sm" onClick={() => setEditing({ command: command.id, replacing: binding })}>
                               Change
                             </Button>
                             <Button variant="ghost" size="sm" onClick={() => remove(binding)}>
@@ -168,6 +172,11 @@ export function KeysScreen({ state }: { state: ShellState }) {
                     <span className="pt-1 text-sm text-muted-foreground">{binding.source === 'you' ? 'You' : 'cadflow'}</span>
                   </div>
                 ))}
+                {refused?.command === command.id && !bindings.some((b) => idOf(b) === refused.id) && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {refused.message}
+                  </p>
+                )}
                 {adding && (
                   <div className="grid grid-cols-[minmax(0,1.4fr)_88px_72px] gap-x-4">
                     <Recorder state={state} command={command} replacing={null} onDone={done} />

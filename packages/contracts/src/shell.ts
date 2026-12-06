@@ -25,6 +25,12 @@ export const binding = z.object({
 });
 export type Binding = z.infer<typeof binding>;
 
+/** One of your bindings as keys.list showed it, so a change made to keys.json since cannot be applied to another. */
+const row = z.object({
+  entry: z.number().int().nonnegative().describe("Its place in keys.json's list"),
+  inText: z.boolean().describe('Whether it runs in text boxes'),
+});
+
 export const settingValue = z.union([z.boolean(), z.string()]);
 export type SettingValue = z.infer<typeof settingValue>;
 
@@ -168,8 +174,7 @@ export const keysRemove = defineOperation({
     keys: z.string(),
     command: z.string(),
     source: binding.shape.source.optional().describe("Which binding, when yours and cadflow's have the same keys. Without it, yours"),
-    entry: binding.shape.entry.describe('For one of yours, its place in keys.json, from keys.list'),
-    inText: binding.shape.inText.optional().describe('For one of yours, whether it runs in text boxes, from keys.list'),
+    row: row.optional().describe('For one of yours, which one, as keys.list showed it. Refused if keys.json has changed since'),
   }),
   result: z.object({}),
   errors: { ...keysErrors, 'binding-not-found': 'No binding has those keys and that command.' },
@@ -184,8 +189,7 @@ export const keysChange = defineOperation({
     from: z.string().describe('The keys it has now'),
     to: z.string().describe('The new keys'),
     source: binding.shape.source.describe('Which binding: yours, or the one cadflow suggests'),
-    entry: binding.shape.entry.describe('For one of yours, its place in keys.json, from keys.list'),
-    inText: binding.shape.inText.optional().describe('For one of yours, whether it runs in text boxes, from keys.list'),
+    row: row.optional().describe('For one of yours, which one, as keys.list showed it. Refused if keys.json has changed since'),
   }),
   result: z.object({}),
   errors: { ...keysErrors, 'invalid-keys': 'cadflow cannot read the new keys.', 'binding-not-found': 'No binding has those keys and that command.' },

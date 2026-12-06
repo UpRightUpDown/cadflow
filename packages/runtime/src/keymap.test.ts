@@ -103,12 +103,12 @@ describe('Keymap', () => {
     const twins = '[\n  { "keys": "Ctrl+J", "command": "keys.open" },\n  { "keys": "Ctrl+J", "command": "keys.open", "inText": true }\n]';
     const { keymap, path } = keymapIn(twins);
     expect(keymap.bindings.filter((b) => b.source === 'you').map((b) => b.entry)).toEqual([0, 1]);
-    keymap.change('keys.open', 'Ctrl+J', 'Ctrl+M', 'you', 1);
+    keymap.change('keys.open', 'Ctrl+J', 'Ctrl+M', 'you', { entry: 1, inText: true });
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual([
       { keys: 'Ctrl+J', command: 'keys.open' },
       { keys: 'Ctrl+M', command: 'keys.open', inText: true },
     ]);
-    keymap.remove('Ctrl+M', 'keys.open', 'you', 1);
+    keymap.remove('Ctrl+M', 'keys.open', 'you', { entry: 1, inText: true });
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual([{ keys: 'Ctrl+J', command: 'keys.open' }]);
   });
 
@@ -117,6 +117,7 @@ describe('Keymap', () => {
       '[{"keys":"Ctrl+J","command":"keys.open"},{"keys":"Ctrl+K","command":"keys.open"}]',
       '[\n  {"keys":"Ctrl+J","command":"keys.open"},\n  {"keys":"Ctrl+K","command":"keys.open"}]',
       '[{"keys":"Ctrl+K","command":"keys.open"}]',
+      '[{"keys":"Ctrl+K","command":"keys.open"},]',
     ]) {
       const { keymap, path } = keymapIn(text);
       keymap.remove('Ctrl+K', 'keys.open', 'you');
@@ -127,14 +128,14 @@ describe('Keymap', () => {
 
   it('refuses a picked binding whose place now holds a different one, even with the same keys', () => {
     const { keymap } = keymapIn('[\n  { "keys": "Ctrl+J", "command": "keys.open", "inText": true }\n]');
-    expect(() => keymap.remove('Ctrl+J', 'keys.open', 'you', 0, false)).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
-    expect(() => keymap.change('keys.open', 'Ctrl+J', 'Ctrl+M', 'you', 0, false)).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
+    expect(() => keymap.remove('Ctrl+J', 'keys.open', 'you', { entry: 0, inText: false })).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
+    expect(() => keymap.change('keys.open', 'Ctrl+J', 'Ctrl+M', 'you', { entry: 0, inText: false })).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
   });
 
   it('refuses to change a binding whose place in keys.json now holds another', () => {
     const { keymap } = keymapIn('[\n  { "keys": "Ctrl+J", "command": "keys.open" }\n]');
-    expect(() => keymap.change('keys.open', 'Ctrl+J', 'Ctrl+M', 'you', 3)).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
-    expect(() => keymap.remove('Ctrl+K', 'keys.open', 'you', 0)).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
+    expect(() => keymap.change('keys.open', 'Ctrl+J', 'Ctrl+M', 'you', { entry: 3, inText: false })).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
+    expect(() => keymap.remove('Ctrl+K', 'keys.open', 'you', { entry: 0, inText: false })).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
   });
 
   it("removes the row you picked when your binding and cadflow's have the same keys", () => {
