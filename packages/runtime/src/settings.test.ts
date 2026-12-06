@@ -65,11 +65,20 @@ describe('Settings', () => {
     const { settings, path } = settingsIn('{\n  "updates.mode": "automatic",\n  "updates.mode": "off"\n}');
     expect(settings.get('updates.mode')).toBe('off');
     expect(settings.problems).toEqual([
-      { file: 'settings.json', line: 3, message: 'updates.mode is set more than once. The last one is in use.' },
+      { file: 'settings.json', line: 3, message: 'updates.mode is set more than once. The last one that fits is in use.' },
     ]);
     expect(() => settings.set('updates.mode', 'automatic')).toThrow(expect.objectContaining({ code: 'not-saved' }));
     expect(() => settings.reset('updates.mode')).toThrow(expect.objectContaining({ code: 'not-saved' }));
     expect(readFileSync(path, 'utf8')).toContain('"updates.mode": "off"');
+  });
+
+  it('names a setting written twice without claiming which copy is in use when one does not fit', () => {
+    const { settings } = settingsIn('{\n  "updates.mode": "off",\n  "updates.mode": 42\n}');
+    expect(settings.get('updates.mode')).toBe('off');
+    expect(settings.problems.map((p) => p.message)).toEqual([
+      'updates.mode is set more than once. The last one that fits is in use.',
+      '42 is not a value updates.mode takes. It is ignored.',
+    ]);
   });
 
   it('counts lines ended by a lone carriage return', () => {

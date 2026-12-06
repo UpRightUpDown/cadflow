@@ -1,5 +1,5 @@
 import { Globe, Plus, X } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { tabsClose, tabsMove, tabsSwitch, type Tab } from '@cadflow/contracts/operations';
 import { Button } from '@cadflow/ui/components/button';
 import { cn } from '@cadflow/ui/cn';
@@ -41,6 +41,14 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
     setGrowing(added.id);
   }, [tabs]);
   const strip = useRef<HTMLDivElement>(null);
+  // Tabs shrink together down to their icon; past that the row of tabs scrolls, and the tab on
+  // screen is always scrolled into view, so every tab and New tab can be reached at any width.
+  const list = useRef<HTMLDivElement>(null);
+  const activeId = tabs.find((tab) => tab.active)?.id;
+  useEffect(() => {
+    if (activeId === undefined) return;
+    list.current?.querySelector(`[data-tab="${activeId}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeId]);
 
   const target = (d: Drag) => {
     const index = tabs.findIndex((tab) => tab.id === d.id);
@@ -53,7 +61,7 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
     if (event.button !== 0) return;
     // A tab switches on press, not release (PRD U10).
     if (!tab.active) void call(tabsSwitch, { id: tab.id });
-    const centres = [...(strip.current?.querySelectorAll<HTMLElement>('[data-tab]') ?? [])].map((el) => {
+    const centres = [...(list.current?.querySelectorAll<HTMLElement>('[data-tab]') ?? [])].map((el) => {
       const box = el.getBoundingClientRect();
       return box.left + box.width / 2;
     });
@@ -79,15 +87,23 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
     <div
       ref={strip}
       className="app-drag flex h-9 min-w-0 items-center gap-1 bg-chrome pr-[calc(100vw-env(titlebar-area-x,0px)-env(titlebar-area-width,100vw)+8px)] pl-[max(8px,env(titlebar-area-x,0px))]"
-      role="tablist"
-      aria-label="Tabs"
     >
+      <div
+        ref={list}
+        role="tablist"
+        aria-label="Tabs"
+        className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
+        onWheel={(event) => {
+          const row = list.current;
+          if (row && row.scrollWidth > row.clientWidth) row.scrollLeft += event.deltaY + event.deltaX;
+        }}
+      >
       {tabs.map((tab) => {
         const dragged = drag?.moved && drag.id === tab.id;
         return (
           <div
             key={tab.id}
-            data-tab
+            data-tab={tab.id}
             role="tab"
             aria-selected={tab.active}
             tabIndex={tab.active ? 0 : -1}
@@ -103,7 +119,7 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
             }}
             style={dragged ? { transform: `translateX(${drag.dx}px)` } : undefined}
             className={cn(
-              'app-no-drag group relative flex h-7 max-w-[220px] min-w-[44px] flex-1 basis-0 cursor-default select-none items-center gap-2 rounded-lg pr-1 pl-2.5 text-xs outline-none transition-[background-color,color] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring',
+              'app-no-drag group relative flex h-7 w-[220px] min-w-[28px] shrink cursor-default select-none items-center gap-2 overflow-hidden rounded-lg pr-1 pl-2.5 text-xs outline-none transition-[background-color,color] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
               tab.active ? 'bg-toolbar text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted-foreground hover:bg-hover hover:text-foreground',
               dragged && 'z-10 transition-none',
               growing === tab.id && 'animate-tab-in',
@@ -136,6 +152,7 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
           </div>
         );
       })}
+      </div>
       <Button
         variant="ghost"
         size="icon"

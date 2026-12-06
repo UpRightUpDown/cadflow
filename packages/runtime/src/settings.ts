@@ -60,23 +60,27 @@ export class Settings {
     if (root !== undefined && root.type !== 'object') {
       problems.push({ file: this.#file.name, line: 1, message: 'The file must hold one object, in { }. The defaults are in use.' });
     } else {
-      const seen = new Set<string>();
-      for (const property of root?.children ?? []) {
+      const entries = (root?.children ?? []).flatMap((property) => {
         const [key, valueNode] = property.children ?? [];
-        if (key?.type !== 'string' || valueNode === undefined) continue;
+        if (key?.type !== 'string' || valueNode === undefined) return [];
         const id = key.value as string;
-        const line = lineOf(key.offset);
-        // JSON keeps the last of a name written twice, and so does cadflow.
-        if (seen.has(id)) problems.push({ file: this.#file.name, line, message: `${id} is set more than once. The last one is in use.` });
-        seen.add(id);
         const definition = this.#definitions.get(id);
         const value: unknown = getNodeValue(valueNode);
+        return [{ id, line: lineOf(key.offset), definition, value, fits: definition !== undefined && fits(definition, value) }];
+      });
+      // Of a name written more than once, the last copy that fits is in use.
+      for (const [i, { id, line, definition, value, fits: good }] of entries.entries()) {
+        const others = entries.filter((other, j) => j !== i && other.id === id);
+        if (others.some((other) => other.line < line)) {
+          problems.push({ file: this.#file.name, line, message: `${id} is set more than once. The last one that fits is in use.` });
+        }
         if (!definition) {
           problems.push({ file: this.#file.name, line, message: `cadflow has no setting named ${id}.` });
-        } else if (!fits(definition, value)) {
-          problems.push({ file: this.#file.name, line, message: `${JSON.stringify(value)} is not a value ${id} takes. Its default is in use.` });
+        } else if (!good) {
+          const fallback = others.some((other) => other.fits) ? 'It is ignored.' : 'Its default is in use.';
+          problems.push({ file: this.#file.name, line, message: `${JSON.stringify(value)} is not a value ${id} takes. ${fallback}` });
         } else {
-          values.set(id, value);
+          values.set(id, value as SettingValue);
         }
       }
     }
