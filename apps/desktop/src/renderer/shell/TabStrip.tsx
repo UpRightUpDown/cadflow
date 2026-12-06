@@ -25,7 +25,8 @@ interface Drag {
  */
 export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string | undefined }) {
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [closing, setClosing] = useState<number | null>(null);
+  // Tabs closed with the mouse shrink out first; several can be on their way out at once.
+  const [closing, setClosing] = useState<ReadonlySet<number>>(new Set());
   const [brokenIcons, setBrokenIcons] = useState(new Set<string>());
   // Tabs opened with the mouse grow in; ones opened by a key appear at once (PRD U14).
   const [growing, setGrowing] = useState<number | null>(null);
@@ -123,7 +124,11 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
             onPointerCancel={() => setDrag(null)}
             onAuxClick={(event) => event.button === 1 && void call(tabsClose, { id: tab.id })}
             onAnimationEnd={(event) => {
-              if (event.animationName === 'tab-out') void call(tabsClose, { id: tab.id }).finally(() => setClosing(null));
+              if (event.animationName === 'tab-out') {
+                void call(tabsClose, { id: tab.id }).finally(() =>
+                  setClosing((now) => new Set([...now].filter((id) => id !== tab.id))),
+                );
+              }
               if (event.animationName === 'tab-in') setGrowing(null);
             }}
             style={dragged ? { transform: `translateX(${drag.dx}px)` } : undefined}
@@ -133,7 +138,7 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
               tab.active ? 'min-w-[66px] bg-toolbar text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted-foreground hover:bg-hover hover:text-foreground',
               dragged && 'z-10 transition-none',
               growing === tab.id && 'animate-tab-in',
-              closing === tab.id && 'animate-tab-out',
+              closing.has(tab.id) && 'animate-tab-out',
             )}
           >
             {tab.favicon && !brokenIcons.has(tab.favicon) ? (
@@ -155,7 +160,7 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
               title="Close tab"
               className={cn('shrink-0', !tab.active && 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100')}
               onPointerDown={(event) => event.stopPropagation()}
-              onClick={() => setClosing(tab.id)}
+              onClick={() => setClosing((now) => new Set(now).add(tab.id))}
             >
               <X className="size-3.5" strokeWidth={1.75} />
             </Button>
