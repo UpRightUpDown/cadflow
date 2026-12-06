@@ -1,0 +1,63 @@
+/* cadflow's design tokens, named by role. The shell and every package's screens draw from these
+   and nothing else. Names follow shadcn/ui so its components work as they come.
+   The rules behind the values are in docs/internals/05_screen.md. */
+
+:root {
+  color-scheme: light dark;
+
+  --background: #f7f8fa;
+  --foreground: #1b1f24;
+  --surface: #ffffff;
+  --surface-foreground: #1b1f24;
+  --muted: #eef0f3;
+  --muted-foreground: #5b6470;
+  --border: #dfe3e8;
+  --input: #cfd4db;
+  --primary: #2f6fdf;
+  --primary-foreground: #ffffff;
+  --accent: #e7eefb;
+  --accent-foreground: #1b1f24;
+  --destructive: #c4321f;
+  --destructive-foreground: #ffffff;
+  --ring: #2f6fdf;
+
+  --radius: 6px;
+  --control-height: 28px;
+  --control-height-sm: 22px;
+
+  --font-sans: system-ui, "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+
+  /* 13 px body on a 1.15 step: 11, 12, 13, 15, 17, 20 */
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-press: 120ms;
+  --duration-state: 200ms;
+  --duration-overlay: 280ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1a1c1f;
+    --foreground: #e8eaed;
+    --surface: #222428;
+    --surface-foreground: #e8eaed;
+    --muted: #2a2d32;
+    --muted-foreground: #9aa1ab;
+    --border: #33373d;
+    --input: #42474f;
+    --primary: #5b93f0;
+    --primary-foreground: #0f1115;
+    --accent: #263247;
+    --accent-foreground: #e8eaed;
+    --destructive: #f0715f;
+    --destructive-foreground: #0f1115;
+    --ring: #5b93f0;
+  }
+}

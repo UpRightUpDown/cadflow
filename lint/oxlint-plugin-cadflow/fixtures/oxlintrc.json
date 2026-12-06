@@ -1,0 +1,8 @@
+{
+  "jsPlugins": ["../src/plugin.ts"],
+  "categories": { "correctness": "off" },
+  "rules": {
+    "cadflow/layer-imports": "error",
+    "cadflow/onshape-only-in-toolkit": "error"
+  }
+}

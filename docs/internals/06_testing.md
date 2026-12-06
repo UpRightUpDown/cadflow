@@ -1,0 +1,21 @@
+# Testing
+
+A test checks what a user can observe, at the highest seam that reaches it, not how the code does it. For most of cadflow that seam is outside control: open a page, run a command, read back, take a picture.
+
+## Kinds of test
+
+- **Logic tests** (`name.test.ts`, Vitest) sit beside their source and need no Onshape: key parsing, settings files and their mistakes, the order of the event chain, manifest checks.
+- **Scenarios** live in `packages/testing/scenarios/`. Each launches the real app on its own user folder through outside control, acts, reads back and takes pictures. They need a signed-in test account, so they run on a developer's computer and before each release, not in CI.
+- **Lint rule tests** run the real oxlint with the plugin over `lint/oxlint-plugin-cadflow/fixtures`, so a rule is proven wired up, not only its logic.
+
+## Rules
+
+- A test waits on events, never on sleeps, timers or polling. A test that needs a longer timeout to pass is wrong.
+- Every run uses its own user folder and its own profile, never the person's.
+- Never stand in for Onshape with a fake page. It would test our idea of Onshape, not Onshape.
+
+## What we keep
+
+Every change carries proof that it works. Proof is not the same as a permanent test. Keep a test only if it catches a realistic failure that types, schemas and lint miss, in something people would hit or something costly: security, lost work, protocol correctness, a speed target. "Tests kept: none" is a normal PR line.
+
+A scenario can run in prove mode: it must fail on the old build and pass on the new one, with pictures from both.

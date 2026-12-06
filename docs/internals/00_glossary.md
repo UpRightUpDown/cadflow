@@ -1,0 +1,26 @@
+# Glossary
+
+cadflow uses one word for one thing, in its screens, its api and its docs. Use these words and no synonyms.
+
+| Word | Meaning |
+|---|---|
+| Package | What a person installs: a folder with a manifest, built code and data |
+| Page code | The part of a package that runs in a tab |
+| Host code | The part of a package that runs in its host |
+| Host | The separate process where a package does work outside the page |
+| Command | A named action that can be run, bound to a key, wrapped and run from outside |
+| Binding | A key or sequence of keys tied to a command in a place |
+| Place | Where the person is: the app, an Onshape page, a Part Studio, an Assembly, a Drawing, or a named site |
+| Event | Something that happened (after) or is about to happen (before), which packages handle |
+| Chain | The handlers for one before-event, run in a fixed order |
+| Setting | A named value the person can change |
+| Toolkit | The functions a package uses to read the model, control the view, change the model and use the screen |
+| Outside control | The command line, socket and MCP server through which other programs drive cadflow |
+| Client | An outside program paired with cadflow |
+| Developer | Someone who builds packages, often through an AI agent |
+| Scenario | A script that drives the real app through outside control, used as a test |
+| Shell | cadflow's own screen around the tabs |
+| Tab | One page open in the window |
+| User folder | The one folder that holds everything the person chose |
+| Profile | Chromium's own data for the app, such as cookies and caches. It is not part of the user folder |
+| Self-test | The check, on each document open, that Onshape's page is as the toolkit expects |

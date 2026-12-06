@@ -1,0 +1,6 @@
+{
+  "name": "@cadflow/ui",
+  "private": true,
+  "type": "module",
+  "exports": { "./*.css": "./src/*.css", "./*": "./src/*.ts" }
+}
