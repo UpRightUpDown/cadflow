@@ -44,7 +44,11 @@ export class ControlClient {
 
   static connectTo({ port, token }: Pick<ControlFile, 'port' | 'token'>): Promise<ControlClient> {
     return new Promise((resolve, reject) => {
-      const socket = new WebSocket(`ws://127.0.0.1:${port}/rpc`, { headers: { Authorization: `Bearer ${token}` } });
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/rpc`, {
+        headers: { Authorization: `Bearer ${token}` },
+        // A port another program took over after a crash may never answer.
+        handshakeTimeout: 5000,
+      });
       socket.once('open', () => resolve(new ControlClient(socket)));
       socket.once('unexpected-response', (_request, response) => {
         reject(new ControlError('refused', 0, `cadflow refused the connection (HTTP ${response.statusCode}).`));

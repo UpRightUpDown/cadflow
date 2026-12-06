@@ -1,3 +1,5 @@
+import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { samePath, userFolder } from './user-folder.ts';
@@ -20,5 +22,13 @@ describe('samePath', () => {
   it('ignores case where the file system does', () => {
     expect(samePath('/a/B', '/a/b')).toBe(process.platform === 'win32' || process.platform === 'darwin');
     expect(samePath('/a/b', '/a/b')).toBe(true);
+  });
+
+  it('sees through links to an existing folder', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cadflow-path-'));
+    const real = join(root, 'real');
+    mkdirSync(real);
+    symlinkSync(real, join(root, 'link'), 'junction');
+    expect(samePath(join(root, 'link'), real)).toBe(true);
   });
 });

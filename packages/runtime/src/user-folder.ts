@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /**
@@ -12,8 +13,20 @@ export function userFolder(env: NodeJS.ProcessEnv, home: string): string {
   return folder;
 }
 
-/** Whether two resolved paths name the same place, ignoring case where the file system does. */
+/**
+ * Whether two resolved paths name the same place: through links and other spellings where the place
+ * exists, and ignoring case where the file system does.
+ */
 export function samePath(a: string, b: string): boolean {
+  const [x, y] = [real(a), real(b)];
   const folds = process.platform === 'win32' || process.platform === 'darwin';
-  return folds ? a.toLowerCase() === b.toLowerCase() : a === b;
+  return folds ? x.toLowerCase() === y.toLowerCase() : x === y;
+}
+
+function real(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
 }

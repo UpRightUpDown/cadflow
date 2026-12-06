@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { rpcCodes, rpcRequest, type RpcResponse } from '@cadflow/contracts/control';
 import type { OperationDefinition } from '@cadflow/contracts/operation';
 import { OperationError, type Operations } from '@cadflow/runtime/operations';
+import { ControlClient } from './client.ts';
 import { readControlFile, removeControlFile, writeControlFile } from './control-file.ts';
 
 export interface ControlServer {
@@ -72,6 +73,16 @@ export async function startControlServer(options: {
     }
     sockets.handleUpgrade(request, socket, head, (ws) => sockets.emit('connection', ws, request));
   });
+
+  // One cadflow serves a user folder: a later one leaves the folder's control file to the first.
+  const existing = readControlFile(userFolder);
+  if (existing) {
+    const live = await ControlClient.connectTo(existing).then(
+      (client) => (void client.close(), true),
+      () => false,
+    );
+    if (live) throw new Error(`Another cadflow already serves the user folder ${userFolder}.`);
+  }
 
   await new Promise<void>((resolve, reject) => {
     http.once('error', reject);
@@ -144,7 +155,7 @@ function serveRpc(socket: WebSocket, operations: Operations, log: Log): void {
     }
     const { id, method, params } = request.data;
     logCall(operations, method, 'JSON-RPC', log);
-    operations.call(method, params ?? {}, caller).then(
+    operations.call(method, params, caller).then(
       (result) => send({ jsonrpc: '2.0', id, result }),
       (error: unknown) => {
         const failure = asOperationError(error, method, log);
@@ -176,7 +187,7 @@ async function serveMcp(request: IncomingMessage, response: ServerResponse, oper
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     logCall(operations, params.name, 'MCP', log);
     try {
-      const result = (await operations.call(params.name, params.arguments ?? {}, caller)) as Record<string, unknown>;
+      const result = (await operations.call(params.name, params.arguments, caller)) as Record<string, unknown>;
       return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
     } catch (error) {
       const failure = asOperationError(error, params.name, log);

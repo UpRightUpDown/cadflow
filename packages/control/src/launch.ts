@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { controlFileName, type ControlFile } from '@cadflow/contracts/control';
 import { tabsList } from '@cadflow/contracts/operations';
+import { samePath } from '@cadflow/runtime/user-folder';
 import { ControlClient } from './client.ts';
 import { readControlFile, removeControlFile } from './control-file.ts';
 
@@ -18,6 +19,8 @@ export interface Launched {
 
 // Long enough for a slow first start; it only bounds a launch that will never succeed.
 const longestStart = 60_000;
+// For a peer that takes the connection and never answers.
+const longestAnswer = 5_000;
 
 // The app to start: CADFLOW_APP names an installed cadflow; otherwise this repository's built app,
 // run by its Electron.
@@ -37,7 +40,7 @@ function appCommand(env: NodeJS.ProcessEnv): { command: string; args: string[] }
  * the sign-in, so it never goes inside a user folder that could be copied or shared.
  */
 export function profileFor(userFolder: string, defaultFolder: string): string | undefined {
-  if (userFolder === defaultFolder) return undefined;
+  if (samePath(userFolder, defaultFolder)) return undefined;
   const key = createHash('sha256').update(userFolder).digest('hex').slice(0, 16);
   return join(tmpdir(), 'cadflow-profiles', key);
 }
@@ -47,12 +50,18 @@ async function answering(userFolder: string): Promise<{ client: ControlClient; c
   if (!control) return null;
   try {
     const client = await ControlClient.connectTo(control);
+    let timer: NodeJS.Timeout | undefined;
     try {
-      await client.call(tabsList, {});
+      await Promise.race([
+        client.call(tabsList, {}),
+        new Promise((_, reject) => (timer = setTimeout(() => reject(new Error('no answer')), longestAnswer))),
+      ]);
       return { client, control };
     } catch {
       await client.close();
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   } catch {
     return null;
@@ -94,7 +103,9 @@ export async function launch(options: {
       }, longestStart);
       // After a failed start, or when the app is to outlive the caller, the caller must not wait
       // for the app to close.
+      let settled = false;
       const finish = (outcome: () => void, started = false) => {
+        settled = true;
         clearTimeout(timer);
         child.off('exit', exited);
         if (detached || !started) child.unref();
@@ -114,6 +125,8 @@ export async function launch(options: {
         }
         state = 'checking';
         void answering(userFolder).then((ready) => {
+          // A check still running when the launch failed must not leave its connection open.
+          if (ready && settled) return void ready.client.close();
           if (ready) return finish(() => resolve({ ...ready, child }), true);
           const again = state === 'again';
           state = 'idle';

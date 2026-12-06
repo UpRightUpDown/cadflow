@@ -140,6 +140,14 @@ describe('the control server', () => {
     await expect(anonymous.client.connect(anonymous.transport)).rejects.toMatchObject({ code: 401 });
   });
 
+  it('leaves a user folder to the cadflow already serving it', async () => {
+    const { userFolder, file } = await start();
+    await expect(startControlServer({ operations: new Operations(), userFolder, log: () => {} })).rejects.toThrow(
+      /already/,
+    );
+    expect(controlFile.parse(JSON.parse(readFileSync(join(userFolder, 'control.json'), 'utf8')))).toEqual(file);
+  });
+
   it('removes the control file when it closes', async () => {
     const { server, userFolder } = await start();
     await server.close();

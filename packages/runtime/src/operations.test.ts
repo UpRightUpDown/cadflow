@@ -57,6 +57,9 @@ describe('Operations', () => {
     expect(error.code).toBe('invalid-args');
     expect(error.message).toContain('text');
     expect(ran).toBe(false);
+    operations.handle(change, () => ({}));
+    expect((await failure(operations.call('test.change', null, full))).code).toBe('invalid-args');
+    expect(await operations.call('test.change', undefined, full)).toEqual({});
   });
 
   it('refuses a caller below the level the operation needs', async () => {

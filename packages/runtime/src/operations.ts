@@ -45,7 +45,7 @@ export class Operations {
     if (!allows(caller.access, definition.access)) {
       throw new OperationError('not-allowed', `${name} needs ${definition.access} access.`);
     }
-    const parsed = definition.args.safeParse(args ?? {});
+    const parsed = definition.args.safeParse(args === undefined ? {} : args);
     if (!parsed.success) {
       const problems = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'arguments'}: ${issue.message}`);
       throw new OperationError('invalid-args', problems.join('; '));
