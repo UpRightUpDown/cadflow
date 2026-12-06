@@ -26,7 +26,6 @@ Use one word for one thing, from [docs/internals/00_glossary.md](docs/internals/
 - Close the app by its window, never by killing the process, or the session is lost.
 - Never stash, check out or reset in a shared checkout. Work in your own worktree.
 - Never send a message that wedges an Onshape element (see [docs/internals/02_onshape.md](docs/internals/02_onshape.md)).
-- Never point cadflow at `~/.cadflow` or `%APPDATA%/cadflow`. Those belong to the earlier cadflow app.
 
 ## Hit every surface
 
@@ -41,9 +40,10 @@ Before you call a change done, check:
 ## Running and checking
 
 - `npm install` once per checkout. It also fetches Electron's binary.
-- `npm run dev` starts the app with hot reload. `npm run build` then `npm run start -w apps/desktop` runs the built app.
-- Run the app on a test profile: set `CADFLOW_PROFILE_DIR` to an empty folder of your own before starting it.
-- `npm run check:changed` runs lint, types and tests for what your branch changed. Run it before every commit. Never run the whole suite; CI does.
+- `npm run dev` starts the app with hot reload. `npm run build` builds it.
+- To try the app, `npx cadflow launch --user-folder <empty folder>` runs it on its own user folder and profile; `npx cadflow --help` drives it. See the `test-cadflow` skill.
+- `npm run scenario [-- <name>]` builds the app and runs the scenarios.
+- `npm run check:changed` runs lint, types and tests for what your branch changed. Run it before every commit.
 - `npm run check` runs everything, as CI does.
 
 ## Pull requests
@@ -86,7 +86,7 @@ A package imports only from the layer below it and from `contracts` and `ui`. Th
 | How the layers and processes fit | [docs/internals/01_architecture.md](docs/internals/01_architecture.md) |
 | `packages/toolkit` | [docs/internals/02_onshape.md](docs/internals/02_onshape.md) |
 | Anything on screen, `packages/ui` | [docs/internals/05_screen.md](docs/internals/05_screen.md) |
-| Tests and scenarios | [docs/internals/06_testing.md](docs/internals/06_testing.md) |
+| Tests, scenarios, `packages/control` | [06_testing.md](docs/internals/06_testing.md), [04_control.md](docs/internals/04_control.md) |
 | Releases and updates | [docs/internals/07_release.md](docs/internals/07_release.md) |
 
 ## Code

@@ -4,5 +4,7 @@ import { join, resolve } from 'node:path';
 // It is named cadflow-desktop so it never shares a folder with the earlier cadflow app's profile.
 // CADFLOW_PROFILE_DIR points a test run at its own profile.
 export function profileDir(env: NodeJS.ProcessEnv, appData: string): string {
-  return env.CADFLOW_PROFILE_DIR ? resolve(env.CADFLOW_PROFILE_DIR) : join(appData, 'cadflow-desktop');
+  const dir = env.CADFLOW_PROFILE_DIR ? resolve(env.CADFLOW_PROFILE_DIR) : join(appData, 'cadflow-desktop');
+  if (dir === resolve(appData, 'cadflow')) throw new Error(`${dir} belongs to the earlier cadflow app.`);
+  return dir;
 }

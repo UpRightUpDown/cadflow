@@ -72,7 +72,13 @@ export class ControlClient {
   }
 
   #receive(text: string): void {
-    const message = rpcResponse.safeParse(JSON.parse(text));
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      return;
+    }
+    const message = rpcResponse.safeParse(json);
     if (!message.success || typeof message.data.id !== 'number') return;
     const waiting = this.#pending.get(message.data.id);
     if (!waiting) return;

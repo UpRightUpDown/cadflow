@@ -11,4 +11,8 @@ describe('profileDir', () => {
     expect(profileDir({ CADFLOW_PROFILE_DIR: '/tmp/run' }, '/appdata')).toBe(resolve('/tmp/run'));
     expect(profileDir({ CADFLOW_PROFILE_DIR: 'run' }, '/appdata')).toBe(resolve('run'));
   });
+
+  it("never uses the earlier app's profile", () => {
+    expect(() => profileDir({ CADFLOW_PROFILE_DIR: join('/appdata', 'cadflow') }, '/appdata')).toThrow(/earlier/);
+  });
 });

@@ -15,6 +15,17 @@ To keep the app away from your own sign-in and caches, set `CADFLOW_PROFILE_DIR`
 CADFLOW_PROFILE_DIR=/tmp/cadflow-run npm run dev
 ```
 
+## Drive the app from outside
+
+To start the built app on a user folder and profile of its own, run:
+
+```sh
+npm run build
+npx cadflow launch --user-folder /tmp/cadflow-run --url https://example.com
+```
+
+The command returns once the app answers. `npx cadflow --help` lists the commands for tabs, screenshots, logs and quitting; pass the same `--user-folder` to each. `npm run scenario` builds the app and runs the scenarios in `packages/testing/scenarios`.
+
 ## Check a change
 
 Run `npm run check:changed` before each commit. It lints, typechecks and tests only what your branch changed against `origin/main`. `npm run check` runs everything, as CI does.

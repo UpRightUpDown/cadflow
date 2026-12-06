@@ -1,0 +1,36 @@
+# Outside control
+
+Outside control is one server in the main process with three clients: JSON-RPC over a WebSocket for programs, MCP for agents, and the `cadflow` command line, which is a thin client of the JSON-RPC. All three call the runtime's one list of operations. A call from outside is checked by the same code as a call from the shell, so an operation is built once and has one set of rules.
+
+## The trust boundary
+
+The server listens on 127.0.0.1 only, so another computer cannot reach it. Any program on this computer can reach the port, so the token is what stands between cadflow and other local programs.
+
+- Every request carries the token as `Authorization: Bearer <token>`: the WebSocket upgrade at `/rpc` and every MCP request at `/mcp`. The server compares it in constant time and refuses a missing or wrong token before it reads anything else.
+- The token never goes in an address or a log line (PRD X9). Addresses end up in logs and histories.
+- A request with an `Origin` header is refused. Browsers send one on every WebSocket and every POST, so a web page open in any browser on this computer can never act, even with a guessed token.
+- Every call's arguments are checked against the operation's Zod schema before its handler runs, and its answer is checked before it leaves. An error the operation does not document reaches the caller as `internal`, with no detail, because the detail may name files or internals; the detail goes to the log.
+
+## The token
+
+Each start makes a new random token and writes it, with the port, to `control.json` in the user folder. The file is written whole, by rename, and removed when cadflow closes. After a crash the stale file stays until the next start replaces it.
+
+Whoever can read the file is treated as the person, so the token grants full access. On macOS and Linux the file is readable by its owner only. On Windows it takes its folder's permissions, which in the home folder are the owner's, the system's and administrators'. A user folder kept in a shared place shares the token with everyone who can read that place.
+
+## Access levels
+
+Each operation declares the level it needs: read, act or full (PRD C12). The runtime checks the caller's level on every call. Today every caller holds the file's token, so every caller is full. The levels exist now so that each operation is written with its level from the start.
+
+## Left for pairing
+
+These need the shell's screens and come with them:
+
+- Pairing a client with the person's approval, at a level they choose, with its own token (C11).
+- The quiet mark while a program acts, and the list of paired clients with when each last acted and a way to revoke it (C13).
+- Reaching cadflow from another computer (C14). It is off, and there is no switch for it yet.
+
+## Launching
+
+`cadflow launch` and the scenario launcher start the app with its user folder and profile named in its environment, and wait for `control.json` to appear through the operating system's file-change notices, never by polling. A user folder given without a profile gets its own profile in the system's temp folder, because a profile holds the sign-in and must not travel with a user folder that is copied or shared.
+
+A launched app keeps drawing while its window is covered or the screen is locked. Windows otherwise stops drawing a covered window, and a tab that is not drawn cannot be pictured, which would break screenshots in unattended runs. A person's own start keeps the saving.
