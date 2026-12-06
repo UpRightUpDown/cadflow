@@ -1,4 +1,5 @@
-import { closeSync, openSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { linkSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { applyEdits, modify, parseTree, type JSONPath, type Node, type ParseError, type ParseErrorCode } from 'jsonc-parser';
 import type { Problem } from '@cadflow/contracts/shell';
@@ -38,7 +39,7 @@ export class JsoncFile {
     this.path = path;
     this.name = basename(path);
     this.#header = header;
-    this.#lockWait = options.lockWait ?? 2000;
+    this.#lockWait = options.lockWait ?? 500;
   }
 
   /** The file's text, or null when there is none. */
@@ -94,27 +95,22 @@ export class JsoncFile {
 
   #locked<T>(save: () => T): T {
     const lock = join(dirname(this.path), `.${this.name}.lock`);
+    const owner = JSON.stringify({ pid: process.pid, host: hostname() });
     const until = Date.now() + this.#lockWait;
     for (;;) {
       try {
-        closeSync(openSync(lock, 'wx'));
+        writeFileSync(lock, owner, { flag: 'wx' });
         break;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       }
-      // A lock this old was left by a cadflow that stopped while saving.
-      let age = 0;
-      try {
-        age = Date.now() - statSync(lock).mtimeMs;
-      } catch {
-        continue;
-      }
-      if (age > staleLock) {
-        rmSync(lock, { force: true });
+      const left = abandoned(lock);
+      if (left !== null) {
+        takeOver(lock, left);
         continue;
       }
       if (Date.now() > until) throw new Error(`Another cadflow is saving ${this.name}. Try again.`);
-      // A save takes a few milliseconds, so this wait is short.
+      // A save takes a few milliseconds. The wait blocks the main process, so it is kept short.
       Atomics.wait(pause, 0, 0, 10);
     }
     try {
@@ -125,6 +121,48 @@ export class JsoncFile {
   }
 }
 
+/**
+ * The lock's text when it was left by a cadflow on this computer that is no longer running, else
+ * null. A lock from another computer sharing the folder is never judged: its owner cannot be seen.
+ */
+function abandoned(lock: string): string | null {
+  let text: string;
+  let owner: { pid?: unknown; host?: unknown };
+  try {
+    text = readFileSync(lock, 'utf8');
+    owner = JSON.parse(text) as typeof owner;
+  } catch {
+    // Gone, or still being written.
+    return null;
+  }
+  if (owner.host !== hostname() || typeof owner.pid !== 'number') return null;
+  // This process saves synchronously, so a lock naming it was left by an earlier process with its id.
+  if (owner.pid === process.pid) return text;
+  try {
+    process.kill(owner.pid, 0);
+    return null;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH' ? text : null;
+  }
+}
+
+// Moves an abandoned lock aside, so only one cadflow takes it over. If the lock moved aside turns
+// out to be a newer one, taken meanwhile by another cadflow, it is put back.
+function takeOver(lock: string, left: string): void {
+  const aside = `${lock}.${process.pid}.abandoned`;
+  try {
+    renameSync(lock, aside);
+  } catch {
+    return;
+  }
+  try {
+    if (readFileSync(aside, 'utf8') !== left) linkSync(aside, lock);
+  } catch {
+    // Someone holds the lock again; either way, the next try sees it.
+  }
+  rmSync(aside, { force: true });
+}
+
 export interface Edit {
   path: JSONPath;
   value: unknown;
@@ -132,7 +170,6 @@ export interface Edit {
   insertAt?: number;
 }
 
-const staleLock = 10_000;
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
 /**

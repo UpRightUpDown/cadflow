@@ -40,7 +40,7 @@ function Recorder({
     const save = async () => {
       if (chords.length === 0) return onDone();
       try {
-        if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text });
+        if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text, source: replacing.source });
         else await call(keysAdd, { keys: text, command: command.id });
         onDone();
       } catch (failure) {
@@ -74,7 +74,7 @@ function Recorder({
       {taken.length > 0 && (
         <p className="flex items-center gap-1.5 text-xs text-warning">
           <CircleAlert aria-hidden className="size-3.5" strokeWidth={1.75} />
-          {text} is also {taken.map((b) => titleOf(b.command)).join(', ')}. Yours will run instead.
+          {text} is also {taken.map((b) => titleOf(b.command)).join(', ')}. Once kept, the list shows which one runs.
         </p>
       )}
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
@@ -138,7 +138,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
                             <Button variant="ghost" size="sm" onClick={() => setEditing({ command: command.id, replacing: idOf(binding) })}>
                               Change
                             </Button>
-                            <Button variant="ghost" size="sm" onClick={() => void call(keysRemove, { keys: binding.keys, command: binding.command })}>
+                            <Button variant="ghost" size="sm" onClick={() => void call(keysRemove, { keys: binding.keys, command: binding.command, source: binding.source })}>
                               Remove
                             </Button>
                             {index === bindings.length - 1 && (

@@ -163,7 +163,11 @@ export const keysRemove = defineOperation({
   name: 'keys.remove',
   description: "Take a binding away, the person's own or one cadflow suggested.",
   access: 'act',
-  args: z.object({ keys: z.string(), command: z.string() }),
+  args: z.object({
+    keys: z.string(),
+    command: z.string(),
+    source: binding.shape.source.optional().describe("Which binding, when yours and cadflow's have the same keys. Without it, yours"),
+  }),
   result: z.object({}),
   errors: { ...keysErrors, 'binding-not-found': 'No binding has those keys and that command.' },
 });
@@ -172,7 +176,12 @@ export const keysChange = defineOperation({
   name: 'keys.change',
   description: 'Give a binding new keys, in one save. Your own binding keeps whether it runs in text boxes.',
   access: 'act',
-  args: z.object({ command: z.string(), from: z.string().describe('The keys it has now'), to: z.string().describe('The new keys') }),
+  args: z.object({
+    command: z.string(),
+    from: z.string().describe('The keys it has now'),
+    to: z.string().describe('The new keys'),
+    source: binding.shape.source.describe('Which binding: yours, or the one cadflow suggests'),
+  }),
   result: z.object({}),
   errors: { ...keysErrors, 'invalid-keys': 'cadflow cannot read the new keys.', 'binding-not-found': 'No binding has those keys and that command.' },
 });

@@ -63,7 +63,7 @@ export function resolveBindings(
     const text = formatKeys(chords, platform);
     if (removes) {
       for (let i = entries.length - 1; i >= 0; i--) {
-        if (entries[i]!.command === id && entries[i]!.keys === text) entries.splice(i, 1);
+        if (entries[i]!.source === 'cadflow' && entries[i]!.command === id && entries[i]!.keys === text) entries.splice(i, 1);
       }
     } else {
       entries.push({ keys: text, chords, command: id, place: 'app', source: 'you', inText: inText ?? false });

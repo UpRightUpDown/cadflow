@@ -83,14 +83,15 @@ export class Keymap {
     this.#save(() => ({ path: [this.#fileLength], value, insertAt: this.#fileLength }));
   }
 
-  remove(keys: string, command: string): void {
+  /** `source` picks the row when your binding and cadflow's have the same keys; without it, yours. */
+  remove(keys: string, command: string, source?: 'you' | 'cadflow'): void {
     const chords = parseKeys(keys, this.#platform);
     const text = chords ? formatKeys(chords, this.#platform) : keys;
     const same = (b: { keys: string }) => formatKeys(parseKeys(b.keys, this.#platform) ?? [], this.#platform) === text;
     this.#save(() => {
-      const own = this.#entries.find((e) => e.command === command && same(e));
+      const own = source === 'cadflow' ? undefined : this.#entries.find((e) => e.command === command && same(e));
       if (own) return { path: [own.index], value: undefined };
-      if (this.bindings.some((b) => b.source === 'cadflow' && b.command === command && same(b))) {
+      if (source !== 'you' && this.bindings.some((b) => b.source === 'cadflow' && b.command === command && same(b))) {
         return { path: [this.#fileLength], value: { keys: text, command: `-${command}` }, insertAt: this.#fileLength };
       }
       throw new OperationError('binding-not-found', `No binding has the keys ${text} and the command ${command}.`);
@@ -98,10 +99,11 @@ export class Keymap {
   }
 
   /**
-   * Gives a binding new keys in one save, so a failed save leaves the old binding in place. Your own
-   * binding keeps whether it runs in text boxes; a suggested one is taken away and yours added.
+   * Gives a binding new keys in one save, so a failed save leaves the old binding in place. `source`
+   * says which row: your own binding has only its keys rewritten, keeping its comments and whether
+   * it runs in text boxes; a suggested one is taken away and yours added.
    */
-  change(command: string, from: string, to: string): void {
+  change(command: string, from: string, to: string, source: 'you' | 'cadflow'): void {
     const chords = parseKeys(to, this.#platform);
     if (!chords) throw new OperationError('invalid-keys', `"${to}" is not a key cadflow knows.`);
     const keys = formatKeys(chords, this.#platform);
@@ -109,9 +111,9 @@ export class Keymap {
     const text = old ? formatKeys(old, this.#platform) : from;
     const same = (b: { keys: string }) => formatKeys(parseKeys(b.keys, this.#platform) ?? [], this.#platform) === text;
     this.#save(() => {
-      const own = this.#entries.find((e) => e.command === command && same(e));
-      if (own) return { path: [own.index], value: { keys, command, ...(own.inText ? { inText: true } : {}) } };
-      if (this.bindings.some((b) => b.source === 'cadflow' && b.command === command && same(b))) {
+      const own = source === 'you' ? this.#entries.find((e) => e.command === command && same(e)) : undefined;
+      if (own) return { path: [own.index, 'keys'], value: keys };
+      if (source === 'cadflow' && this.bindings.some((b) => b.source === 'cadflow' && b.command === command && same(b))) {
         return [
           { path: [this.#fileLength], value: { keys: text, command: `-${command}` }, insertAt: this.#fileLength },
           { path: [this.#fileLength + 1], value: { keys, command }, insertAt: this.#fileLength + 1 },
