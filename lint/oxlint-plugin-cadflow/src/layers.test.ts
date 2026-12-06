@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import { importProblem } from './layers.ts';
+
+const file = (workspace: string) => `/repo/${workspace}/src/thing.ts`;
+
+describe('importProblem', () => {
+  it('lets a layer call the one below it and the shared packages', () => {
+    expect(importProblem(file('packages/runtime'), '@cadflow/toolkit/selection')).toBeNull();
+    expect(importProblem(file('packages/runtime'), '@cadflow/contracts/messages')).toBeNull();
+    expect(importProblem(file('packages/toolkit'), '@cadflow/ui/window')).toBeNull();
+    expect(importProblem(file('apps/desktop'), '@cadflow/runtime/commands')).toBeNull();
+    expect(importProblem(file('apps/desktop'), '@cadflow/control/server')).toBeNull();
+    expect(importProblem(file('packages/control'), '@cadflow/runtime/commands')).toBeNull();
+    expect(importProblem(file('packages/testing'), '@cadflow/control/client')).toBeNull();
+  });
+
+  it('stops a layer reaching up', () => {
+    expect(importProblem(file('packages/toolkit'), '@cadflow/runtime/commands')).toMatch(
+      /toolkit may not import from runtime/,
+    );
+    expect(importProblem(file('packages/runtime'), '@cadflow/control/server')).toMatch(/runtime may not/);
+  });
+
+  it('stops a layer reaching past its neighbour', () => {
+    expect(importProblem(file('apps/desktop'), '@cadflow/toolkit/selection')).toMatch(/desktop may not/);
+    expect(importProblem(file('packages/control'), '@cadflow/toolkit/selection')).toMatch(/control may not/);
+  });
+
+  it('keeps the shared packages free of the layers', () => {
+    expect(importProblem(file('packages/contracts'), '@cadflow/ui/window')).toMatch(/contracts may not/);
+    expect(importProblem(file('packages/ui'), '@cadflow/runtime/commands')).toMatch(/ui may not/);
+  });
+
+  it('stops a relative path into another package', () => {
+    expect(importProblem(file('packages/runtime'), '../../toolkit/src/selection.ts')).toMatch(
+      /by its package name/,
+    );
+  });
+
+  it('ignores other imports and files outside the packages', () => {
+    expect(importProblem(file('packages/runtime'), 'zod')).toBeNull();
+    expect(importProblem(file('packages/runtime'), './other.ts')).toBeNull();
+    expect(importProblem('/repo/scripts/check.ts', '@cadflow/toolkit/selection')).toBeNull();
+  });
+});

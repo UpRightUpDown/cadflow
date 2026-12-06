@@ -1,0 +1,51 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "eslint",
+    "typescript",
+    "unicorn",
+    "react",
+    "vitest"
+  ],
+  "jsPlugins": [
+    "./lint/oxlint-plugin-cadflow/src/plugin.ts"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "env": {
+    "builtin": true,
+    "es2024": true
+  },
+  "ignorePatterns": [
+    "**/out/**",
+    "**/dist/**",
+    "**/fixtures/**",
+    "docs/api/**"
+  ],
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "typescript/ban-ts-comment": "error",
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_"
+      }
+    ],
+    "cadflow/layer-imports": "error",
+    "cadflow/onshape-only-in-toolkit": "error",
+    "react/react-in-jsx-scope": "off"
+  },
+  "overrides": [
+    {
+      "files": [
+        "lint/**"
+      ],
+      "rules": {
+        "cadflow/onshape-only-in-toolkit": "off"
+      }
+    }
+  ]
+}
