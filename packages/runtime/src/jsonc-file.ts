@@ -1,6 +1,6 @@
 import { readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { applyEdits, modify, parseTree, type JSONPath, type Node, type ParseErrorCode } from 'jsonc-parser';
+import { applyEdits, modify, parseTree, type JSONPath, type Node, type ParseError, type ParseErrorCode } from 'jsonc-parser';
 import type { Problem } from '@cadflow/contracts/shell';
 
 // What each JSON mistake means, in words a person can act on.
@@ -51,7 +51,7 @@ export class JsoncFile {
   parse(text: string | null): { root: Node | undefined; problems: Problem[]; lineOf: (offset: number) => number } {
     const lineOf = (offset: number) => (text ?? '').slice(0, offset).split('\n').length;
     if (text === null) return { root: undefined, problems: [], lineOf };
-    const errors: { error: ParseErrorCode; offset: number }[] = [];
+    const errors: ParseError[] = [];
     const root = parseTree(text, errors, { allowTrailingComma: true, disallowComments: false });
     const problems = errors.map(({ error, offset }) => ({
       file: this.name,

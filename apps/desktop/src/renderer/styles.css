@@ -1,2 +1,36 @@
 @import "tailwindcss";
 @import "@cadflow/ui/theme.css";
+@source "../../../../packages/ui/src";
+
+/* The overlay is see-through, so the page shows behind the palette. */
+html[data-role="overlay"],
+html[data-role="overlay"] body {
+  background: transparent;
+}
+
+@utility app-drag {
+  app-region: drag;
+}
+
+@utility app-no-drag {
+  app-region: no-drag;
+}
+
+@theme {
+  --animate-tab-in: tab-in var(--duration-state) var(--ease-out);
+  --animate-tab-out: tab-out var(--duration-press) var(--ease-out) forwards;
+
+  @keyframes tab-in {
+    from {
+      opacity: 0;
+      transform: scale(0.94);
+    }
+  }
+
+  @keyframes tab-out {
+    to {
+      opacity: 0;
+      transform: scale(0.94);
+    }
+  }
+}

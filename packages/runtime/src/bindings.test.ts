@@ -68,14 +68,14 @@ describe('resolveBindings', () => {
   });
 });
 
-describe('KeyDispatcher', () => {
-  const chord = (text: string) => parseKeys(text, 'win32')![0]!;
-  const dispatcher = (user: { keys: string; command: string; inText?: boolean }[]) => {
-    const keys = new KeyDispatcher();
-    keys.set(resolveBindings(suggested, user, 'win32', () => true).bindings);
-    return keys;
-  };
+const chord = (text: string) => parseKeys(text, 'win32')![0]!;
+const dispatcher = (user: { keys: string; command: string; inText?: boolean }[]) => {
+  const keys = new KeyDispatcher();
+  keys.set(resolveBindings(suggested, user, 'win32', () => true).bindings);
+  return keys;
+};
 
+describe('KeyDispatcher', () => {
   it('runs the command bound to a key and lets every other key through', () => {
     const keys = dispatcher([]);
     expect(keys.press(chord('Ctrl+T'), false)).toEqual({ kind: 'run', command: 'tabs.new' });

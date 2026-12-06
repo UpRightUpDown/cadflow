@@ -1,0 +1,64 @@
+import type { Commands } from '@cadflow/runtime/commands';
+import type { Settings } from '@cadflow/runtime/settings';
+import type { ShellWindow } from './shell-window.ts';
+import type { Updates } from './updates.ts';
+
+export interface Browser {
+  shell: () => ShellWindow;
+  settings: Settings;
+  updates: Updates;
+  quit: () => void;
+}
+
+const mac = process.platform === 'darwin';
+
+/**
+ * Every action the browser offers, as a named command (PRD "Every action has a name"), with the
+ * keys a browser uses for it. None of them acts on a model.
+ */
+export function registerBrowserCommands(commands: Commands, browser: Browser): void {
+  const { shell, settings, updates } = browser;
+  const tabs = () => shell().tabs;
+  const hasTab = () => tabs().activeContents() !== null;
+  const page = () => tabs().list().find((tab) => tab.active);
+  const index = () => tabs().list().findIndex((tab) => tab.active);
+  const add = commands.register.bind(commands);
+
+  add({ id: 'tabs.new', title: 'New tab', keys: ['Mod+T'], run: () => tabs().open(String(settings.get('tabs.home'))).then(() => shell().focusAddress()) });
+  add({ id: 'tabs.close', title: 'Close tab', keys: ['Mod+W'], available: hasTab, run: () => tabs().close(tabs().activeId!) });
+  add({ id: 'tabs.reopen', title: 'Reopen closed tab', keys: ['Mod+Shift+T'], available: () => tabs().canReopen, run: () => tabs().reopen() });
+  add({ id: 'tabs.next', title: 'Next tab', keys: ['Ctrl+Tab'], available: () => tabs().count > 1, run: () => tabs().step(1) });
+  add({ id: 'tabs.previous', title: 'Previous tab', keys: ['Ctrl+Shift+Tab'], available: () => tabs().count > 1, run: () => tabs().step(-1) });
+  add({
+    id: 'tabs.moveLeft',
+    title: 'Move tab left',
+    keys: ['Ctrl+Shift+PageUp'],
+    available: () => index() > 0,
+    run: () => tabs().move(tabs().activeId!, index() - 1),
+  });
+  add({
+    id: 'tabs.moveRight',
+    title: 'Move tab right',
+    keys: ['Ctrl+Shift+PageDown'],
+    available: () => index() >= 0 && index() < tabs().count - 1,
+    run: () => tabs().move(tabs().activeId!, index() + 1),
+  });
+  add({ id: 'page.back', title: 'Back', keys: [mac ? 'Cmd+[' : 'Alt+Left'], available: () => page()?.canGoBack ?? false, run: () => tabs().back() });
+  add({ id: 'page.forward', title: 'Forward', keys: [mac ? 'Cmd+]' : 'Alt+Right'], available: () => page()?.canGoForward ?? false, run: () => tabs().forward() });
+  add({ id: 'page.reload', title: 'Reload page', keys: ['Mod+R', 'F5'], available: hasTab, run: () => tabs().reload() });
+  add({ id: 'page.stop', title: 'Stop loading', available: () => page()?.loading ?? false, run: () => tabs().stop() });
+  add({ id: 'address.focus', title: 'Go to an address or search', keys: ['Mod+L'], available: () => !shell().hidden, run: () => shell().focusAddress() });
+  add({ id: 'palette.open', title: 'Show all commands', keys: ['Mod+Shift+P'], run: () => shell().setScreen('palette') });
+  add({ id: 'keys.open', title: 'Open keys', run: () => shell().setScreen('keys') });
+  add({ id: 'settings.open', title: 'Open settings', keys: ['Mod+,'], run: () => shell().setScreen('settings') });
+  add({ id: 'shell.hide', title: 'Hide the tabs and address bar', available: () => !shell().hidden, run: () => settings.set('shell.hidden', true) });
+  add({ id: 'shell.show', title: 'Show the tabs and address bar', available: () => shell().hidden, run: () => settings.set('shell.hidden', false) });
+  add({
+    id: 'updates.check',
+    title: 'Check for updates',
+    available: () => settings.get('updates.mode') !== 'off' && updates.state.state === 'idle',
+    run: () => updates.check(),
+  });
+  add({ id: 'updates.restart', title: 'Restart to update', available: () => updates.state.state === 'ready', run: () => updates.restart() });
+  add({ id: 'app.quit', title: 'Quit cadflow', keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
+}

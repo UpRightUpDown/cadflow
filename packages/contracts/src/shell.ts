@@ -75,18 +75,6 @@ export type ShellState = z.infer<typeof shellState>;
 export const shellEvent = z.object({ type: z.enum(['focus-address']) });
 export type ShellEvent = z.infer<typeof shellEvent>;
 
-export const channels = {
-  /** Shell to main, invoked: run an operation. Answers `{ result }` or `{ error: { code, message } }`. */
-  call: 'cadflow:call',
-  /** Main to shell: a new ShellState. */
-  state: 'cadflow:state',
-  /** Main to shell: a ShellEvent. */
-  event: 'cadflow:event',
-  /** Any page to main: whether the focus is in a text box now. */
-  editable: 'cadflow:editable',
-  /** Shell to main: the keys screen is recording keys, so they must not run commands. */
-  recording: 'cadflow:recording',
-} as const;
 
 export const callAnswer = z.union([
   z.object({ result: z.unknown() }),

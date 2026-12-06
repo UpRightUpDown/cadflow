@@ -24,6 +24,8 @@ interface Entry extends Omit<Binding, 'runs' | 'clashesWith'> {
   chords: Chord[];
 }
 
+const rank = (e: Entry) => (e.source === 'you' ? 1 : 0);
+
 function startsWith(long: Chord[], short: Chord[]): boolean {
   return short.length <= long.length && short.every((chord, i) => sameChord(chord, long[i]!));
 }
@@ -76,7 +78,6 @@ export function resolveBindings(
       );
       const beaten = clashes.some((other) => {
         if (other.chords.length !== entry.chords.length) return other.chords.length > entry.chords.length;
-        const rank = (e: Entry) => (e.source === 'you' ? 1 : 0);
         return rank(other) > rank(entry) || (rank(other) === rank(entry) && entries.indexOf(other) > index);
       });
       const { chords: _chords, ...binding } = entry;

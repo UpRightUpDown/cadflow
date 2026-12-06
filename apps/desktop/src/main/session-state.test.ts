@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import { readSession } from './session-state.ts';
+
+const screens = [{ x: 0, y: 0, width: 1920, height: 1040 }];
+
+describe('readSession', () => {
+  it('gives back the tabs and the window as they were saved', () => {
+    const saved = {
+      window: { bounds: { x: 100, y: 80, width: 1200, height: 800 }, maximized: false },
+      tabs: [{ url: 'https://example.com/', title: 'Example Domain' }],
+      active: 0,
+    };
+    expect(readSession(JSON.stringify(saved), screens)).toEqual(saved);
+  });
+
+  it('drops a window that would open off every screen, and keeps the tabs', () => {
+    const saved = { window: { bounds: { x: 4000, y: 80, width: 1200, height: 800 }, maximized: false }, tabs: [], active: 0 };
+    expect(readSession(JSON.stringify(saved), screens)).toEqual({ tabs: [], active: 0 });
+  });
+
+  it('drops tabs that are not web pages', () => {
+    const saved = { tabs: [{ url: 'file:///C:/x', title: '' }, { url: 'https://a.example/', title: 'A' }], active: 1 };
+    expect(readSession(JSON.stringify(saved), screens)?.tabs).toEqual([{ url: 'https://a.example/', title: 'A' }]);
+  });
+
+  it('starts fresh from a missing or damaged file', () => {
+    expect(readSession(null, screens)).toBeNull();
+    expect(readSession('{"tabs": [', screens)).toBeNull();
+    expect(readSession('{"tabs": 5}', screens)).toBeNull();
+  });
+});

@@ -1,0 +1,44 @@
+import { ipcMain, type WebContents } from 'electron';
+import { channels } from '@cadflow/contracts/channels';
+import type { KeyDispatcher } from '@cadflow/runtime/bindings';
+import { chordFromInput } from '@cadflow/runtime/keys';
+
+/**
+ * Runs bindings from every page in the window: the shell's and each tab's. The main process sees
+ * a key before the page does, so a bound key never reaches the page, and every other key reaches
+ * it untouched (PRD B5).
+ */
+export class KeyInput {
+  readonly #dispatcher: () => KeyDispatcher;
+  readonly #run: (command: string) => void;
+  readonly #isShell: (contents: WebContents) => boolean;
+  // Whether each page's focus is in a text box, as its preload last said.
+  readonly #inText = new Map<number, boolean>();
+  #recording = false;
+
+  constructor(options: { dispatcher: () => KeyDispatcher; run: (command: string) => void; isShell: (contents: WebContents) => boolean }) {
+    this.#dispatcher = options.dispatcher;
+    this.#run = options.run;
+    this.#isShell = options.isShell;
+    ipcMain.on(channels.editable, (event, inText: unknown) => this.#inText.set(event.sender.id, inText === true));
+    ipcMain.on(channels.recording, (event, recording: unknown) => {
+      if (this.#isShell(event.sender)) this.#recording = recording === true;
+    });
+  }
+
+  attach(contents: WebContents): void {
+    const id = contents.id;
+    contents.on('destroyed', () => this.#inText.delete(id));
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      // The keys screen is listening for keys to bind; they must not run anything.
+      if (this.#recording && this.#isShell(contents)) return;
+      const chord = chordFromInput({ code: input.code, key: input.key, ctrl: input.control, alt: input.alt, shift: input.shift, meta: input.meta });
+      if (!chord) return;
+      const result = this.#dispatcher().press(chord, this.#inText.get(id) ?? false);
+      if (result.kind === 'pass') return;
+      event.preventDefault();
+      if (result.kind === 'run') this.#run(result.command);
+    });
+  }
+}

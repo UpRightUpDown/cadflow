@@ -20,8 +20,19 @@
   --destructive: #c4321f;
   --destructive-foreground: #ffffff;
   --ring: #2f6fdf;
+  --warning: #9a5b00;
+
+  /* The shell around the pages: the tab strip, and the toolbar the active tab joins. */
+  --chrome: #e3e6ea;
+  --toolbar: #f7f8fa;
+  --field: #e9ecef;
+  --hover: rgb(27 31 36 / 0.07);
+  --pressed: rgb(27 31 36 / 0.12);
+  --scrim: rgb(15 17 21 / 0.18);
+  --shadow-overlay: 0 8px 28px rgb(15 17 21 / 0.18), 0 1px 3px rgb(15 17 21 / 0.12);
 
   --radius: 6px;
+  --radius-lg: 10px;
   --control-height: 28px;
   --control-height-sm: 22px;
 
@@ -59,5 +70,14 @@
     --destructive: #f0715f;
     --destructive-foreground: #0f1115;
     --ring: #5b93f0;
+    --warning: #e3a33b;
+
+    --chrome: #111214;
+    --toolbar: #1c1e21;
+    --field: #26282c;
+    --hover: rgb(232 234 237 / 0.08);
+    --pressed: rgb(232 234 237 / 0.13);
+    --scrim: rgb(0 0 0 / 0.32);
+    --shadow-overlay: 0 10px 32px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
   }
 }

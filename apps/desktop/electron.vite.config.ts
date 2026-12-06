@@ -9,6 +9,16 @@ export default defineConfig({
   main: {
     build: { rollupOptions: { input: { index: resolve('src/main/index.ts') } } },
   },
+  preload: {
+    // Sandboxed pages can only run a preload that is one CommonJS file.
+    build: {
+      isolatedEntries: true,
+      rollupOptions: {
+        input: { shell: resolve('src/preload/shell.ts'), page: resolve('src/preload/page.ts') },
+        output: { format: 'cjs', entryFileNames: '[name].cjs' },
+      },
+    },
+  },
   renderer: {
     root: resolve('src/renderer'),
     build: { rollupOptions: { input: { index: resolve('src/renderer/index.html') } } },
