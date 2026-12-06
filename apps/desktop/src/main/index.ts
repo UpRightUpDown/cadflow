@@ -165,7 +165,7 @@ const callRequest = z.object({ name: z.string(), args: z.unknown() });
 ipcMain.handle(channels.call, async (event, request: unknown) => {
   // Only cadflow's own pages call operations; a tab's page cannot reach this, and is refused if it tries.
   const parsed = callRequest.safeParse(request);
-  if (!shell?.isShell(event.sender) || !parsed.success) return { error: { code: 'not-allowed', message: 'Refused.' } };
+  if (!shell?.isShellFrame(event) || !parsed.success) return { error: { code: 'not-allowed', message: 'Refused.' } };
   try {
     return { result: await operations.call(parsed.data.name, parsed.data.args, { access: 'full' }) };
   } catch (error) {

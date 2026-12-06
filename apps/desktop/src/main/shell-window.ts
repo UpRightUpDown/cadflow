@@ -1,9 +1,10 @@
 import { join } from 'node:path';
-import { BrowserWindow, nativeTheme, WebContentsView, type Rectangle, type WebContents } from 'electron';
+import { BrowserWindow, nativeTheme, WebContentsView, type IpcMainEvent, type IpcMainInvokeEvent, type Rectangle, type WebContents } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import type { Screen, ShellEvent, ShellState } from '@cadflow/contracts/shell';
 import { shellHeight, tabRowHeight, windowBackground, windowForeground } from '@cadflow/ui/window';
 import icon from '../../../../build/icon.png?asset';
+import { isShellPage, shellPageUrl } from './own-page.ts';
 import { Tabs } from './tabs.ts';
 
 export interface ShellWindowOptions {
@@ -105,6 +106,17 @@ export class ShellWindow {
     return !this.window.isDestroyed() && (contents === this.window.webContents || contents === this.#overlay.webContents);
   }
 
+  /** Whether a message came from the shell's own page in one of the shell's views, not from a frame or page in it. */
+  isShellFrame(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+    const frame = event.senderFrame;
+    return (
+      this.isShell(event.sender) &&
+      frame !== null &&
+      frame === event.sender.mainFrame &&
+      isShellPage(frame.url, shellPageUrl(process.env.ELECTRON_RENDERER_URL, import.meta.dirname))
+    );
+  }
+
   isOverlay(contents: WebContents): boolean {
     return !this.window.isDestroyed() && contents === this.#overlay.webContents;
   }
@@ -191,8 +203,10 @@ export class ShellWindow {
   }
 
   #load(contents: WebContents, role: string): void {
-    const devServer = process.env.ELECTRON_RENDERER_URL;
-    if (devServer) void contents.loadURL(`${devServer}#${role}`);
-    else void contents.loadFile(join(import.meta.dirname, '../renderer/index.html'), { hash: role });
+    // The shell's pages carry a bridge with full access, so they never go anywhere else: not by a
+    // link dropped on them, nor by a window they open.
+    contents.on('will-navigate', (event) => event.preventDefault());
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    void contents.loadURL(`${shellPageUrl(process.env.ELECTRON_RENDERER_URL, import.meta.dirname)}#${role}`);
   }
 }
