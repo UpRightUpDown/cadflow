@@ -46,6 +46,37 @@ describe('Updates', () => {
     expect(openPage).not.toHaveBeenCalled();
   });
 
+  it('reports a failed download once, and leaves no promise unhandled', async () => {
+    const updater = fakeUpdater();
+    const written: string[] = [];
+    let unhandled = 0;
+    const count = () => unhandled++;
+    process.on('unhandledRejection', count);
+    updater.checkForUpdates = async () => {
+      updater.emit('update-available', { version: '9.9.9' });
+      // electron-updater emits error, then rejects the download promise it handed back.
+      const downloadPromise = Promise.reject(new Error('connection reset'));
+      updater.emit('error', new Error('connection reset'));
+      return { downloadPromise } as never;
+    };
+    const updates = new Updates({
+      log: { write: (_level: string, _source: string, message: string) => written.push(message) } as unknown as Log,
+      onChange: () => {},
+      packaged: true,
+      env: {},
+      configDir: tmpdir(),
+      platform: 'win32',
+      openPage: () => {},
+      load: async () => updater as unknown as AppUpdater,
+    });
+    await updates.check();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    process.off('unhandledRejection', count);
+    expect(unhandled).toBe(0);
+    expect(written.filter((m) => m.includes('connection reset'))).toHaveLength(1);
+    expect(updates.state).toEqual({ state: 'idle' });
+  });
+
   it('opens the release page on macOS, where an unsigned build cannot install an update', async () => {
     const { updates, updater, openPage } = updatesOn('darwin');
     await updates.check();

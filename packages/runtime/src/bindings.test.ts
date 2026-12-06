@@ -9,6 +9,9 @@ const suggested = [
   { command: 'page.reload', keys: 'F5' },
 ];
 
+const runs = (user: { keys: string; command: string; inText?: boolean }[]) =>
+  resolveBindings([], user, 'win32', () => true).bindings.map((b) => [b.command, b.runs, b.runsInText]);
+
 describe('resolveBindings', () => {
   it("lists cadflow's suggested bindings with their source and place", () => {
     const { bindings } = resolveBindings(suggested, [], 'win32', known);
@@ -53,6 +56,33 @@ describe('resolveBindings', () => {
       ['palette.open', false, ['keys.open']],
       ['keys.open', true, ['palette.open']],
     ]);
+  });
+
+  it('says which binding runs outside and inside text boxes, the way keys are dispatched', () => {
+    // Three bindings of G: the second of the two that apply in text boxes runs there.
+    expect(
+      runs([
+        { keys: 'G', command: 'a', inText: true },
+        { keys: 'G', command: 'b', inText: true },
+        { keys: 'G', command: 'c' },
+      ]),
+    ).toEqual([
+      ['a', false, false],
+      ['b', false, true],
+      ['c', true, false],
+    ]);
+    // G for a in text boxes, and the sequence G H: outside, G waits for H; in a text box, G runs a.
+    expect(
+      runs([
+        { keys: 'G', command: 'a', inText: true },
+        { keys: 'G H', command: 'b' },
+      ]),
+    ).toEqual([
+      ['a', false, true],
+      ['b', true, false],
+    ]);
+    // A sequence ending in a key that types text does not run in a text box.
+    expect(runs([{ keys: 'Ctrl+K G', command: 'a' }])).toEqual([['a', true, false]]);
   });
 
   it('skips an entry with keys or a command it cannot read, and says which line', () => {

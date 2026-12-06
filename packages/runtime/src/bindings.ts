@@ -22,11 +22,9 @@ export interface BindingProblem {
   message: string;
 }
 
-interface Entry extends Omit<Binding, 'runs' | 'clashesWith'> {
+interface Entry extends Omit<Binding, 'runs' | 'runsInText' | 'clashesWith'> {
   chords: Chord[];
 }
-
-const rank = (e: Entry) => (e.source === 'you' ? 1 : 0);
 
 function startsWith(long: Chord[], short: Chord[]): boolean {
   return short.length <= long.length && short.every((chord, i) => sameChord(chord, long[i]!));
@@ -35,8 +33,9 @@ function startsWith(long: Chord[], short: Chord[]): boolean {
 /**
  * Every binding, from the commands' suggestions and the person's keys.json, with the clashes
  * between them (PRD B12 to B15). Bindings that clash share a place and either the same keys, or
- * one starts the other. Of the same keys, the person's runs over a suggestion and a later one
- * over an earlier; a key that starts a longer sequence waits for it, so the sequence runs.
+ * one starts the other. The list is in the order that settles them: suggestions first, then the
+ * person's, so of the same keys a later one wins; a key that starts a longer sequence waits for
+ * it. Whether each one runs, outside and inside text boxes, is worked out by dispatching its keys.
  */
 export function resolveBindings(
   suggested: readonly SuggestedBinding[],
@@ -72,23 +71,47 @@ export function resolveBindings(
     }
   }
 
+  // It runs if pressing its keys one by one waits until the last and then picks it.
+  const runsWhen = (index: number, inText: boolean) => {
+    const { chords } = entries[index]!;
+    return chords.every((_, i) => {
+      const decision = decide(entries, chords.slice(0, i + 1), inText);
+      return i < chords.length - 1 ? decision.kind === 'wait' : decision.kind === 'run' && decision.index === index;
+    });
+  };
   return {
     problems,
     bindings: entries.map((entry, index) => {
       const clashes = entries.filter(
         (other) => other !== entry && other.place === entry.place && (startsWith(other.chords, entry.chords) || startsWith(entry.chords, other.chords)),
       );
-      const beaten = clashes.some((other) => {
-        if (other.chords.length !== entry.chords.length) return other.chords.length > entry.chords.length;
-        return rank(other) > rank(entry) || (rank(other) === rank(entry) && entries.indexOf(other) > index);
-      });
       const { chords: _chords, ...binding } = entry;
-      return { ...binding, runs: !beaten, clashesWith: clashes.map((other) => other.command) };
+      return { ...binding, runs: runsWhen(index, false), runsInText: runsWhen(index, true), clashesWith: clashes.map((other) => other.command) };
     }),
   };
 }
 
 export type Dispatch = { kind: 'run'; command: string } | { kind: 'wait' } | { kind: 'pass' };
+
+interface Dispatchable {
+  chords: Chord[];
+  command: string;
+  inText: boolean;
+}
+
+/**
+ * What a sequence of presses does: runs the last binding of exactly those keys, waits for a longer
+ * one, or matches none. In a text box, a binding whose keys so far include one that types text is
+ * left out unless it applies there, so the text is typed, even partway through a sequence.
+ */
+function decide(bindings: readonly Dispatchable[], sequence: Chord[], inText: boolean): { kind: 'run'; index: number } | { kind: 'wait' } | { kind: 'none' } {
+  const candidates = bindings
+    .map((binding, index) => ({ binding, index }))
+    .filter(({ binding }) => startsWith(binding.chords, sequence) && !(inText && !binding.inText && sequence.some(typesText)));
+  if (candidates.length === 0) return { kind: 'none' };
+  if (candidates.some(({ binding }) => binding.chords.length > sequence.length)) return { kind: 'wait' };
+  return { kind: 'run', index: candidates.at(-1)!.index };
+}
 
 // How long the start of a sequence waits for the rest.
 const sequencePause = 2000;
@@ -98,7 +121,7 @@ const sequencePause = 2000;
  * Onshape's own keys keep working (PRD B5).
  */
 export class KeyDispatcher {
-  #bindings: { chords: Chord[]; command: string; inText: boolean }[] = [];
+  #bindings: Dispatchable[] = [];
   #pending: Chord[] = [];
   #pendingSince = 0;
 
@@ -116,23 +139,19 @@ export class KeyDispatcher {
     // The start of a sequence left this long is forgotten, so a key much later starts afresh.
     if (now - this.#pendingSince > sequencePause) this.#pending = [];
     const sequence = [...this.#pending, chord];
-    // In a text box, a binding whose keys so far include one that types text is not a candidate,
-    // so the text is typed, even partway through a sequence.
-    const candidates = this.#bindings.filter(
-      (b) => startsWith(b.chords, sequence) && !(inText && !b.inText && sequence.some(typesText)),
-    );
-    if (candidates.length === 0) {
+    const decision = decide(this.#bindings, sequence, inText);
+    if (decision.kind === 'none') {
       if (this.#pending.length === 0) return { kind: 'pass' };
       // A key that does not continue the sequence gives it up and counts on its own.
       this.#pending = [];
       return this.press(chord, inText, now);
     }
-    if (candidates.some((b) => b.chords.length > sequence.length)) {
+    if (decision.kind === 'wait') {
       this.#pending = sequence;
       this.#pendingSince = now;
       return { kind: 'wait' };
     }
     this.#pending = [];
-    return { kind: 'run', command: candidates.at(-1)!.command };
+    return { kind: 'run', command: this.#bindings[decision.index]!.command };
   }
 }

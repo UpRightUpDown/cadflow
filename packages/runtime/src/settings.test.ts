@@ -61,6 +61,22 @@ describe('Settings', () => {
     ]);
   });
 
+  it('names a setting written twice, uses the last, and changes it only once one is gone', () => {
+    const { settings, path } = settingsIn('{\n  "updates.mode": "automatic",\n  "updates.mode": "off"\n}');
+    expect(settings.get('updates.mode')).toBe('off');
+    expect(settings.problems).toEqual([
+      { file: 'settings.json', line: 3, message: 'updates.mode is set more than once. The last one is in use.' },
+    ]);
+    expect(() => settings.set('updates.mode', 'automatic')).toThrow(expect.objectContaining({ code: 'not-saved' }));
+    expect(() => settings.reset('updates.mode')).toThrow(expect.objectContaining({ code: 'not-saved' }));
+    expect(readFileSync(path, 'utf8')).toContain('"updates.mode": "off"');
+  });
+
+  it('counts lines ended by a lone carriage return', () => {
+    const { settings } = settingsIn('{\r  "tabs.restore": 5,\r  "no.such": 1\r}');
+    expect(settings.problems.map((p) => p.line)).toEqual([2, 3]);
+  });
+
   it('resets a setting written with a trailing comma, keeping the comments around it', () => {
     for (const [text, left] of [
       ['{"updates.mode":"off",}', '{}'],

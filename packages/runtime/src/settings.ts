@@ -60,11 +60,15 @@ export class Settings {
     if (root !== undefined && root.type !== 'object') {
       problems.push({ file: this.#file.name, line: 1, message: 'The file must hold one object, in { }. The defaults are in use.' });
     } else {
+      const seen = new Set<string>();
       for (const property of root?.children ?? []) {
         const [key, valueNode] = property.children ?? [];
         if (key?.type !== 'string' || valueNode === undefined) continue;
         const id = key.value as string;
         const line = lineOf(key.offset);
+        // JSON keeps the last of a name written twice, and so does cadflow.
+        if (seen.has(id)) problems.push({ file: this.#file.name, line, message: `${id} is set more than once. The last one is in use.` });
+        seen.add(id);
         const definition = this.#definitions.get(id);
         const value: unknown = getNodeValue(valueNode);
         if (!definition) {
@@ -111,7 +115,16 @@ export class Settings {
   #save(path: string[], value: unknown): void {
     let text: string;
     try {
-      text = this.#file.update(() => ({ path, value }));
+      text = this.#file.update((current) => {
+        // An edit would change only the first of a name written twice, while the last one is in use.
+        const { root, lineOf } = this.#file.parse(current);
+        const copies = (root?.children ?? []).filter((property) => property.children?.[0]?.value === path[0]);
+        if (copies.length > 1) {
+          const lines = copies.map((property) => lineOf(property.offset)).join(' and ');
+          throw new Error(`${this.#file.name} sets ${path[0]} more than once, on lines ${lines}. Remove one first.`);
+        }
+        return { path, value };
+      });
     } catch (error) {
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }

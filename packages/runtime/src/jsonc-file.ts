@@ -52,7 +52,7 @@ export class JsoncFile {
   }
 
   parse(text: string | null): { root: Node | undefined; problems: Problem[]; lineOf: (offset: number) => number } {
-    const lineOf = (offset: number) => (text ?? '').slice(0, offset).split('\n').length;
+    const lineOf = (offset: number) => (text ?? '').slice(0, offset).split(/\r\n|\r|\n/).length;
     if (text === null) return { root: undefined, problems: [], lineOf };
     const errors: ParseError[] = [];
     const root = parseTree(text, errors, { allowTrailingComma: true, disallowComments: false });

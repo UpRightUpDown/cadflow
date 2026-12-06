@@ -19,7 +19,8 @@ export const binding = z.object({
   place: z.enum(['app']).describe('Where it applies. Only the app itself until the toolkit reads Onshape'),
   source: z.enum(['cadflow', 'you']).describe("cadflow's suggestion, or the person's own"),
   inText: z.boolean().describe('Whether it runs while typing in a text box'),
-  runs: z.boolean().describe('False when another binding of the same keys wins'),
+  runs: z.boolean().describe('Whether pressing its keys runs it, outside text boxes'),
+  runsInText: z.boolean().describe('Whether pressing its keys runs it while typing in a text box'),
   clashesWith: z.array(z.string()).describe('The commands of the bindings it clashes with'),
   entry: z.number().int().nonnegative().optional().describe("For one of your bindings, its place in keys.json's list"),
 });

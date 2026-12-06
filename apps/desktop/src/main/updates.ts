@@ -54,7 +54,10 @@ export class Updates {
     try {
       const updater = await this.#load();
       if (!updater) return;
-      await updater.checkForUpdates();
+      const result = await updater.checkForUpdates();
+      // A failed download is reported by the error event; its promise is settled here, so it is not
+      // also an unhandled rejection.
+      result?.downloadPromise?.catch(() => {});
     } catch (error) {
       this.#failed(error);
     }
