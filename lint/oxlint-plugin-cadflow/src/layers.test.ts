@@ -37,6 +37,7 @@ describe('importProblem', () => {
     expect(importProblem(file('packages/runtime'), '../../toolkit/src/selection.ts')).toMatch(
       /by its package name/,
     );
+    expect(importProblem(file('packages/runtime'), '../../control')).toMatch(/by its package name/);
   });
 
   it('reads the workspace from the repo root, not from a nested folder', () => {

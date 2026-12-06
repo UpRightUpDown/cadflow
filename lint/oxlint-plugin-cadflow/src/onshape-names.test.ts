@@ -11,6 +11,8 @@ describe('onshapeNameIn', () => {
     expect(onshapeNameIn('bt.model.main')).toBe('bt.model.main');
     expect(onshapeNameIn('CustomKeyboardShortcutsService')).toBe('CustomKeyboardShortcutsService');
     expect(onshapeNameIn("injector.get('StateService')")).toBe('StateService');
+    expect(onshapeNameIn('getActiveFeatureController')).toBe('getActiveFeatureController');
+    expect(onshapeNameIn('getActiveViewerOccurrenceDataManager')).toBe('getActiveViewerOccurrenceDataManager');
   });
 
   it('leaves ordinary words alone', () => {

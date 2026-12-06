@@ -18,7 +18,7 @@ const allowed: Record<string, readonly string[]> = {
 // "packages" deep inside a workspace is not mistaken for another workspace.
 export function workspaceOf(file: string, root: string): string | null {
   const path = relative(root, file).replaceAll('\\', '/');
-  const name = /^(?:apps|packages)\/([^/]+)\//.exec(path)?.[1];
+  const name = /^(?:apps|packages)\/([^/]+)(?:\/|$)/.exec(path)?.[1];
   return name !== undefined && name in allowed ? name : null;
 }
 
@@ -44,7 +44,7 @@ export function importProblem(file: string, source: string, root: string): strin
   if (from === null) return null;
 
   if (source.startsWith('.')) {
-    const target = workspaceOf(resolve(dirname(file), source) + '/', root);
+    const target = workspaceOf(resolve(dirname(file), source), root);
     if (target === null || target === from) return null;
     return `import ${target} by its package name (@cadflow/${target}/...), not by a relative path`;
   }
