@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { importProblem } from './layers.ts';
+import { importProblem as check, workspaceOf } from './layers.ts';
+
+const importProblem = (file: string, source: string) => check(file, source, '/repo');
 
 const file = (workspace: string) => `/repo/${workspace}/src/thing.ts`;
 
@@ -35,6 +37,13 @@ describe('importProblem', () => {
     expect(importProblem(file('packages/runtime'), '../../toolkit/src/selection.ts')).toMatch(
       /by its package name/,
     );
+  });
+
+  it('reads the workspace from the repo root, not from a nested folder', () => {
+    expect(importProblem('/repo/packages/toolkit/src/packages/host/x.ts', '@cadflow/runtime/commands')).toMatch(
+      /toolkit may not/,
+    );
+    expect(workspaceOf('/repo/packages/runtime/src/packages/toolkit/a.ts', '/repo')).toBe('runtime');
   });
 
   it('ignores other imports and files outside the packages', () => {

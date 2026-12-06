@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { onshapeNameIn, isToolkitFile } from './onshape-names.ts';
+import { onshapeNameIn } from './onshape-names.ts';
 
 describe('onshapeNameIn', () => {
   it('finds names internal to Onshape', () => {
@@ -9,6 +9,8 @@ describe('onshapeNameIn', () => {
     expect(onshapeNameIn('BTMessageConnection')).toBe('BTMessageConnection');
     expect(onshapeNameIn('GBTUiCommit')).toBe('GBTUiCommit');
     expect(onshapeNameIn('bt.model.main')).toBe('bt.model.main');
+    expect(onshapeNameIn('CustomKeyboardShortcutsService')).toBe('CustomKeyboardShortcutsService');
+    expect(onshapeNameIn("injector.get('StateService')")).toBe('StateService');
   });
 
   it('leaves ordinary words alone', () => {
@@ -16,13 +18,5 @@ describe('onshapeNameIn', () => {
     expect(onshapeNameIn('BT')).toBeNull();
     expect(onshapeNameIn('subtTotal')).toBeNull();
     expect(onshapeNameIn('Part Studio')).toBeNull();
-  });
-});
-
-describe('isToolkitFile', () => {
-  it('knows the toolkit from everything else', () => {
-    expect(isToolkitFile('/repo/packages/toolkit/src/page.ts')).toBe(true);
-    expect(isToolkitFile('C:\\repo\\packages\\toolkit\\src\\page.ts')).toBe(true);
-    expect(isToolkitFile('/repo/packages/runtime/src/page.ts')).toBe(false);
   });
 });

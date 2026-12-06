@@ -34,6 +34,24 @@ describe('planChecks', () => {
     expect(plan.everything).toBe(true);
   });
 
+  it('typechecks a workspace whose TypeScript or package config changed', () => {
+    expect(planChecks(['apps/desktop/tsconfig.web.json'], workspaces).projects).toEqual([
+      'apps/desktop/tsconfig.node.json',
+      'apps/desktop/tsconfig.web.json',
+    ]);
+    expect(planChecks(['packages/runtime/package.json'], workspaces).projects).toEqual([
+      'packages/runtime/tsconfig.json',
+    ]);
+    expect(planChecks(['tsconfig.json'], workspaces).everything).toBe(true);
+  });
+
+  it('typechecks the dependents of a deleted file without linting or testing it', () => {
+    const plan = planChecks(['packages/ui/src/window.ts'], workspaces, ['packages/ui/src/window.ts']);
+    expect(plan.projects).toEqual(['apps/desktop/tsconfig.node.json', 'apps/desktop/tsconfig.web.json']);
+    expect(plan.lint).toEqual([]);
+    expect(plan.tests).toEqual([]);
+  });
+
   it('runs the tests related to changed code', () => {
     const plan = planChecks(['apps/desktop/src/main/profile.ts', 'docs/x.md'], workspaces);
     expect(plan.tests).toEqual(['apps/desktop/src/main/profile.ts']);

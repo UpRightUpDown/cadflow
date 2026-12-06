@@ -1,10 +1,12 @@
 import type { Rule } from './rule.ts';
-import { isToolkitFile, onshapeNameIn } from './onshape-names.ts';
+import { repoRootOf, workspaceOf } from './layers.ts';
+import { onshapeNameIn } from './onshape-names.ts';
 
 export const onshapeOnlyInToolkit: Rule = {
   meta: { type: 'problem', docs: { description: 'Only packages/toolkit names anything inside Onshape' } },
   create(context): Record<string, (node: never) => void> {
-    if (isToolkitFile(context.filename)) return {};
+    const root = repoRootOf(context.filename);
+    if (root !== null && workspaceOf(context.filename, root) === 'toolkit') return {};
     const check = (node: object, text: unknown) => {
       if (typeof text !== 'string') return;
       const name = onshapeNameIn(text);

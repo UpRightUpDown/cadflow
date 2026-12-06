@@ -29,6 +29,10 @@ describe('oxlint-plugin-cadflow', () => {
     expect(lines('reaches-up.ts').join('\n')).toMatch(/layer-imports/);
   });
 
+  it('reports a type-only import that reaches up', () => {
+    expect(lines('reaches-up-type.ts').join('\n')).toMatch(/layer-imports/);
+  });
+
   it('reports an Onshape name outside the toolkit', () => {
     expect(lines('names-onshape.ts').join('\n')).toMatch(/onshape-only-in-toolkit/);
   });

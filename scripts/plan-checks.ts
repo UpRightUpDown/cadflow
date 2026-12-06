@@ -16,12 +16,15 @@ export interface Plan {
 }
 
 const codeFile = /\.(ts|tsx|js|mjs|cjs)$/;
-const sharedConfig = /^(package\.json|package-lock\.json|tsconfig\.base\.json|\.oxlintrc\.json|vitest\.config\.ts)$/;
+// A workspace's own config changes what its compiler sees, so it counts as touching the workspace.
+const workspaceConfig = /(^|\/)(package\.json|tsconfig(\..+)?\.json)$/;
+const sharedConfig =
+  /^(package\.json|package-lock\.json|tsconfig\.json|tsconfig\.base\.json|\.oxlintrc\.json|vitest\.config\.ts)$/;
 
 function owner(file: string, workspaces: Workspace[]): Workspace | undefined {
   const inWorkspace = workspaces
     .filter((w) => w.dir !== '.' && file.startsWith(`${w.dir}/`))
-    .sort((a, b) => b.dir.length - a.dir.length)[0];
+    .toSorted((a, b) => b.dir.length - a.dir.length)[0];
   return inWorkspace ?? workspaces.find((w) => w.dir === '.');
 }
 
@@ -41,19 +44,23 @@ function withDependents(start: Set<Workspace>, workspaces: Workspace[]): Set<Wor
   return result;
 }
 
-export function planChecks(changed: string[], workspaces: Workspace[]): Plan {
+// `deleted` lists changed files that no longer exist: they still decide what to typecheck, but
+// there is nothing to lint or test.
+export function planChecks(changed: string[], workspaces: Workspace[], deleted: string[] = []): Plan {
   const files = changed.map((f) => f.replaceAll('\\', '/'));
   const everything = files.some((f) => sharedConfig.test(f) || f.startsWith('lint/'));
   const code = files.filter((f) => codeFile.test(f));
+  const gone = new Set(deleted.map((f) => f.replaceAll('\\', '/')));
+  const present = code.filter((f) => !gone.has(f));
 
   const touched = new Set<Workspace>();
-  for (const file of code) {
+  for (const file of [...code, ...files.filter((f) => workspaceConfig.test(f))]) {
     const w = owner(file, workspaces);
     if (w) touched.add(w);
   }
   const projects = [...withDependents(touched, workspaces)]
-    .sort((a, b) => workspaces.indexOf(a) - workspaces.indexOf(b))
+    .toSorted((a, b) => workspaces.indexOf(a) - workspaces.indexOf(b))
     .flatMap((w) => w.projects.map((p) => (w.dir === '.' ? p : `${w.dir}/${p}`)));
 
-  return { everything, lint: code, projects, tests: code };
+  return { everything, lint: present, projects, tests: present };
 }

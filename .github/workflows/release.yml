@@ -1,22 +1,32 @@
-# Builds the installers on Windows, macOS and Linux. On a version tag it publishes them to a draft
-# GitHub Release, with the latest*.yml files the app's updater reads; the tag must match
-# apps/desktop/package.json's version. On a PR that changes the packaging it only builds them.
-# See docs/operations/releasing.md.
+# On a version tag, makes a draft GitHub Release and uploads the installers for Windows, macOS and
+# Linux to it, with the latest*.yml files the app's updater reads. The tag must match
+# apps/desktop/package.json's version. A person publishes the draft. See docs/operations/releasing.md.
 name: release
 
 on:
   push:
     tags: ['v*']
-  pull_request:
-    paths:
-      - apps/desktop/electron-builder.yml
-      - .github/workflows/release.yml
 
 permissions:
   contents: write
 
 jobs:
-  release:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag matches the app's version
+        run: |
+          v="$(node -p "require('./apps/desktop/package.json').version")"
+          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} but apps/desktop/package.json says $v"; exit 1; }
+      # One job makes the draft, so the three upload jobs never race to create it.
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes ""
+
+  upload:
+    needs: draft
     strategy:
       fail-fast: false
       matrix:
@@ -28,19 +38,15 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Check the tag matches the app's version
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        run: |
-          v="$(node -p "require('./apps/desktop/package.json').version")"
-          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} but apps/desktop/package.json says $v"; exit 1; }
       - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: npm test
       - run: npm run build
-      - name: Package and publish
+      - name: Package and upload
         working-directory: apps/desktop
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --publish ${{ startsWith(github.ref, 'refs/tags/') && 'always' || 'never' }}
+        run: npx electron-builder --publish always

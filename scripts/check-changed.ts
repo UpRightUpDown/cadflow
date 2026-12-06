@@ -10,20 +10,28 @@ import { allProjects, listWorkspaces } from './workspaces.ts';
 const git = (...args: string[]) =>
   execFileSync('git', args, { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
 
-const base = git('merge-base', 'origin/main', 'HEAD')[0] ?? 'origin/main';
+let base: string;
+try {
+  base = git('merge-base', 'origin/main', 'HEAD')[0] ?? 'origin/main';
+} catch {
+  console.error('No origin/main to compare with. Run `git fetch origin main` first.');
+  process.exit(1);
+}
+
 const changed = [
   ...new Set([
     ...git('diff', '--name-only', base),
     ...git('ls-files', '--others', '--exclude-standard'),
   ]),
-].filter((file) => existsSync(join(root, file)));
+];
 
 if (changed.length === 0) {
   console.log('Nothing changed against origin/main.');
   process.exit(0);
 }
 
-const plan = planChecks(changed, listWorkspaces(root));
+const deleted = changed.filter((file) => !existsSync(join(root, file)));
+const plan = planChecks(changed, listWorkspaces(root), deleted);
 let ok = true;
 
 if (plan.everything) {
