@@ -2,5 +2,20 @@
   "name": "@cadflow/control",
   "private": true,
   "type": "module",
-  "exports": { "./*": "./src/*.ts" }
+  "bin": {
+    "cadflow": "./bin/cadflow.ts"
+  },
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7",
+    "@cadflow/contracts": "*",
+    "@cadflow/runtime": "*"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
+  }
 }

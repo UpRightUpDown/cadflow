@@ -1,0 +1,99 @@
+import { z } from 'zod';
+import { defineOperation } from './operation.ts';
+
+const tabId = z.number().int().positive().describe("The tab's id, from tabs.list");
+
+export const tab = z.object({
+  id: tabId,
+  url: z.string(),
+  title: z.string(),
+  active: z.boolean().describe('Whether this is the tab on screen'),
+});
+export type Tab = z.infer<typeof tab>;
+
+const tabNotFound = { 'tab-not-found': 'No open tab has that id.' };
+
+export const tabsList = defineOperation({
+  name: 'tabs.list',
+  description: 'List the open tabs, in order.',
+  access: 'read',
+  args: z.object({}),
+  result: z.object({ tabs: z.array(tab) }),
+  errors: {},
+});
+
+export const tabsOpen = defineOperation({
+  name: 'tabs.open',
+  description: 'Open a page in a new tab and show it.',
+  access: 'act',
+  args: z.object({ url: z.url({ protocol: /^https?$/ }).describe('An http or https address') }),
+  result: z.object({ tab }),
+  errors: {},
+});
+
+export const tabsSwitch = defineOperation({
+  name: 'tabs.switch',
+  description: 'Show a tab.',
+  access: 'act',
+  args: z.object({ id: tabId }),
+  result: z.object({ tab }),
+  errors: tabNotFound,
+});
+
+export const tabsClose = defineOperation({
+  name: 'tabs.close',
+  description: 'Close a tab.',
+  access: 'act',
+  args: z.object({ id: tabId }),
+  result: z.object({}),
+  errors: tabNotFound,
+});
+
+export const tabsScreenshot = defineOperation({
+  name: 'tabs.screenshot',
+  description: 'Take a picture of a tab as it is on screen. Without an id, the tab on screen.',
+  access: 'read',
+  args: z.object({ id: tabId.optional() }),
+  result: z.object({
+    png: z.string().describe('The picture as a PNG, in base64'),
+    width: z.number().int(),
+    height: z.number().int(),
+  }),
+  errors: { ...tabNotFound, 'no-tab': 'No tab is open.', 'not-on-screen': 'The tab is not on screen: switch to it, or show the window.' },
+});
+
+export const logLine = z.object({
+  seq: z.number().int().nonnegative().describe('Counts up from 0 each time cadflow starts'),
+  time: z.string(),
+  level: z.enum(['info', 'warn', 'error']),
+  source: z.string().describe('What wrote the line: cadflow, control, or a package'),
+  message: z.string(),
+});
+export type LogLine = z.infer<typeof logLine>;
+
+export const logsRead = defineOperation({
+  name: 'logs.read',
+  description:
+    "Read the log lines written since cadflow started. Earlier runs' logs stay in the user folder's logs folder.",
+  access: 'read',
+  args: z.object({
+    after: z.number().int().min(-1).optional().describe('Only lines after this seq. Without it, the latest lines'),
+    grep: z.string().max(200).optional().describe('Only lines containing this text, ignoring case'),
+    limit: z.number().int().min(1).max(1000).default(200),
+    wait: z.boolean().default(false).describe('If no line matches yet, wait for one, for up to 25 seconds'),
+  }),
+  result: z.object({
+    lines: z.array(logLine),
+    next: z.number().int().describe('Pass as `after` to read on from here'),
+  }),
+  errors: {},
+});
+
+export const appQuit = defineOperation({
+  name: 'app.quit',
+  description: "Close cadflow by its windows, the way a person would. Answers before it closes.",
+  access: 'act',
+  args: z.object({}),
+  result: z.object({}),
+  errors: {},
+});

@@ -1,0 +1,71 @@
+import type { z } from 'zod';
+import { allows, type Access, type OperationDefinition } from '@cadflow/contracts/operation';
+
+/**
+ * Why a call failed. `code` is one of the operation's documented errors, or one of the errors every
+ * call can end with: `unknown-operation`, `invalid-args`, `not-allowed` and `internal`.
+ */
+export class OperationError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.code = code;
+  }
+}
+
+export interface Caller {
+  access: Access;
+}
+
+type Handler = (args: never) => unknown;
+
+/**
+ * The one list of operations (PRD Q9). The desktop app, packages and outside control all register
+ * and call through it, so every call has its arguments, access level and answer checked here.
+ */
+export class Operations {
+  readonly #entries = new Map<string, { definition: OperationDefinition; handler: Handler }>();
+
+  handle<D extends OperationDefinition>(
+    definition: D,
+    handler: (args: z.output<D['args']>) => z.input<D['result']> | Promise<z.input<D['result']>>,
+  ): void {
+    if (this.#entries.has(definition.name)) throw new Error(`${definition.name} already has a handler`);
+    this.#entries.set(definition.name, { definition, handler });
+  }
+
+  list(): OperationDefinition[] {
+    return [...this.#entries.values()].map((entry) => entry.definition);
+  }
+
+  async call(name: string, args: unknown, caller: Caller): Promise<unknown> {
+    const entry = this.#entries.get(name);
+    if (!entry) throw new OperationError('unknown-operation', `There is no operation named ${name}.`);
+    const { definition, handler } = entry;
+    if (!allows(caller.access, definition.access)) {
+      throw new OperationError('not-allowed', `${name} needs ${definition.access} access.`);
+    }
+    const parsed = definition.args.safeParse(args === undefined ? {} : args);
+    if (!parsed.success) {
+      const problems = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'arguments'}: ${issue.message}`);
+      throw new OperationError('invalid-args', problems.join('; '));
+    }
+
+    let result: unknown;
+    try {
+      result = await (handler as (args: unknown) => unknown)(parsed.data);
+    } catch (error) {
+      if (error instanceof OperationError && error.code in definition.errors) throw error;
+      // Anything else is a bug in cadflow. Its message may name files or internals, so the caller
+      // gets a plain one; the cause stays attached for the log.
+      throw new OperationError('internal', `${name} failed inside cadflow.`, { cause: error });
+    }
+    const checked = definition.result.safeParse(result);
+    if (!checked.success) {
+      throw new OperationError('internal', `${name} gave an answer that does not match its schema.`, {
+        cause: checked.error,
+      });
+    }
+    return checked.data;
+  }
+}

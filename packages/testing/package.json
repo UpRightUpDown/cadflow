@@ -2,5 +2,11 @@
   "name": "@cadflow/testing",
   "private": true,
   "type": "module",
-  "exports": { "./*": "./src/*.ts" }
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@cadflow/contracts": "*",
+    "@cadflow/control": "*"
+  }
 }

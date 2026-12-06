@@ -1,0 +1,158 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { appQuit, logsRead, tabsClose, tabsList, tabsOpen, tabsScreenshot, tabsSwitch, type LogLine, type Tab } from '@cadflow/contracts/operations';
+import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
+import { ControlClient, ControlError } from './client.ts';
+import { launch, profileFor } from './launch.ts';
+
+export interface Output {
+  out: (text: string) => void;
+  err: (text: string) => void;
+}
+
+const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
+
+  launch [--url <url>] [--profile <dir>]  Start cadflow and wait until it answers
+  tabs list                               List the open tabs
+  tabs open <url>                         Open a page in a new tab
+  tabs switch <id>                        Show a tab
+  tabs close <id>                         Close a tab
+  screenshot --out <file> [--tab <id>]    Take a picture of a tab
+  logs [--follow] [--grep <text>]         Read cadflow's log
+  quit                                    Close cadflow by its windows
+  call <operation> [<json arguments>]     Run any operation by name
+
+--user-folder picks which cadflow to talk to (default ~/cadflow). --json prints answers as JSON.
+`;
+
+class UsageError extends Error {}
+
+const options = {
+  'user-folder': { type: 'string' },
+  json: { type: 'boolean', default: false },
+  url: { type: 'string' },
+  profile: { type: 'string' },
+  out: { type: 'string' },
+  tab: { type: 'string' },
+  follow: { type: 'boolean', default: false },
+  grep: { type: 'string' },
+  help: { type: 'boolean', short: 'h', default: false },
+} as const;
+
+function tabLine(tab: Tab): string {
+  return `${tab.active ? '*' : ' '} ${tab.id}\t${tab.title || '(no title)'}\t${tab.url}\n`;
+}
+
+function logLine(line: LogLine): string {
+  return `${line.time} ${line.level} ${line.source}: ${line.message}\n`;
+}
+
+function id(text: string | undefined): number {
+  const value = Number(text);
+  if (!Number.isInteger(value) || value < 1) throw new UsageError(`"${text ?? ''}" is not a tab id.`);
+  return value;
+}
+
+/** Runs one command line and answers with the exit code: 0 done, 1 failed, 2 used wrongly. */
+export async function main(argv: string[], io: Output, home = homedir()): Promise<number> {
+  let json = false;
+  let client: ControlClient | null = null;
+  try {
+    const { values, positionals } = parseArgs({ args: argv, options, allowPositionals: true });
+    json = values.json;
+    if (values.help || positionals.length === 0) {
+      io.out(usage);
+      return values.help ? 0 : 2;
+    }
+    const defaultFolder = defaultUserFolder({}, home);
+    // Through userFolder even when named, so the earlier app's folder is refused before anything
+    // here reads or writes it.
+    const named = values['user-folder'];
+    const folder = defaultUserFolder(named ? { CADFLOW_USER_FOLDER: named } : process.env, home);
+    const print = (answer: unknown, text: string) => io.out(json ? `${JSON.stringify(answer)}\n` : text);
+    const connect = async () => {
+      try {
+        client = await ControlClient.connect(folder);
+        return client;
+      } catch (error) {
+        if (error instanceof ControlError && error.code === 'not-running') {
+          throw new ControlError('not-running', 0, `cadflow is not running on ${folder}. Start it with \`cadflow launch\`.`);
+        }
+        throw error;
+      }
+    };
+    const [command, sub, arg] = positionals;
+
+    if (command === 'launch') {
+      const profile = values.profile ? resolve(values.profile) : profileFor(folder, defaultFolder);
+      const launched = await launch({ userFolder: folder, profile, detached: true });
+      client = launched.client;
+      const tab = values.url ? (await client.call(tabsOpen, { url: values.url })).tab : undefined;
+      const already = launched.child === null;
+      print(
+        { userFolder: folder, port: launched.control.port, alreadyRunning: already, ...(tab ? { tab } : {}) },
+        `cadflow ${already ? 'was already' : 'is'} running on ${folder}.\n${tab ? tabLine(tab) : ''}`,
+      );
+    } else if (command === 'tabs' && sub === 'list') {
+      const answer = await (await connect()).call(tabsList, {});
+      print(answer, answer.tabs.map(tabLine).join('') || 'No tabs are open.\n');
+    } else if (command === 'tabs' && sub === 'open' && arg) {
+      const answer = await (await connect()).call(tabsOpen, { url: arg });
+      print(answer, tabLine(answer.tab));
+    } else if (command === 'tabs' && sub === 'switch') {
+      const answer = await (await connect()).call(tabsSwitch, { id: id(arg) });
+      print(answer, tabLine(answer.tab));
+    } else if (command === 'tabs' && sub === 'close') {
+      const answer = await (await connect()).call(tabsClose, { id: id(arg) });
+      print(answer, 'Closed.\n');
+    } else if (command === 'screenshot') {
+      if (!values.out) throw new UsageError('Say where to save the picture with --out <file.png>.');
+      const answer = await (await connect()).call(tabsScreenshot, values.tab ? { id: id(values.tab) } : {});
+      const out = resolve(values.out);
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, Buffer.from(answer.png, 'base64'));
+      print({ out, width: answer.width, height: answer.height }, `${out}\n`);
+    } else if (command === 'logs') {
+      const connected = await connect();
+      let answer = await connected.call(logsRead, { grep: values.grep });
+      for (const line of answer.lines) print(line, logLine(line));
+      // Following asks for the lines after the last one seen and waits for them on the server, so
+      // nothing here sleeps. It ends when cadflow closes.
+      while (values.follow) {
+        answer = await connected.call(logsRead, { after: answer.next, grep: values.grep, wait: true });
+        for (const line of answer.lines) print(line, logLine(line));
+      }
+    } else if (command === 'quit') {
+      const connected = await connect();
+      await connected.call(appQuit, {});
+      await connected.closed;
+      print({}, 'cadflow closed.\n');
+    } else if (command === 'call' && sub) {
+      let args: unknown = {};
+      try {
+        args = arg === undefined ? {} : JSON.parse(arg);
+      } catch {
+        throw new UsageError('The arguments must be JSON, such as \'{"url":"https://example.com"}\'.');
+      }
+      const answer = await (await connect()).callByName(sub, args);
+      print(answer, `${JSON.stringify(answer, null, 2)}\n`);
+    } else {
+      throw new UsageError(`Unknown command: ${positionals.join(' ')}`);
+    }
+    return 0;
+  } catch (error) {
+    if (error instanceof UsageError || (error instanceof TypeError && 'code' in error)) {
+      io.err(`${error.message}\n\n${usage}`);
+      return 2;
+    }
+    const code = error instanceof ControlError ? error.code : 'failed';
+    const message = error instanceof Error ? error.message : String(error);
+    if (code === 'closed' && argv.includes('--follow')) return 0;
+    io.err(json ? `${JSON.stringify({ error: { code, message } })}\n` : `${message}\n`);
+    return 1;
+  } finally {
+    await (client as ControlClient | null)?.close();
+  }
+}
