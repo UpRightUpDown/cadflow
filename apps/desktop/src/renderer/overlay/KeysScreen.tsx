@@ -93,7 +93,7 @@ function Clash({ binding, state }: { binding: Binding; state: ShellState }) {
         ? `Clashes with ${titles}. This one runs, except in text boxes.`
         : binding.runsInText
           ? `Clashes with ${titles}. In text boxes this one runs; elsewhere another does.`
-          : `Clashes with ${titles}. Another binding of these keys runs instead.`;
+          : `Clashes with ${titles}. This binding does not run.`;
   return (
     <p className="flex items-center gap-1.5 text-xs text-warning">
       <CircleAlert aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />

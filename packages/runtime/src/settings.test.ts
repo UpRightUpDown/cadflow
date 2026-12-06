@@ -81,6 +81,22 @@ describe('Settings', () => {
     ]);
   });
 
+  it('names a setting written twice on one line, and claims a copy in use only when one fits', () => {
+    expect(settingsIn('{"updates.mode":"automatic","updates.mode":"off"}').settings.problems.map((p) => p.message)).toEqual([
+      'updates.mode is set more than once. The last one that fits is in use.',
+    ]);
+    expect(settingsIn('{\n  "updates.mode": 1,\n  "updates.mode": 2\n}').settings.problems.map((p) => p.message)).toEqual([
+      '1 is not a value updates.mode takes. Its default is in use.',
+      'updates.mode is set more than once.',
+      '2 is not a value updates.mode takes. Its default is in use.',
+    ]);
+    expect(settingsIn('{\n  "nope": 1,\n  "nope": 2\n}').settings.problems.map((p) => p.message)).toEqual([
+      'cadflow has no setting named nope.',
+      'nope is set more than once.',
+      'cadflow has no setting named nope.',
+    ]);
+  });
+
   it('counts lines ended by a lone carriage return', () => {
     const { settings } = settingsIn('{\r  "tabs.restore": 5,\r  "no.such": 1\r}');
     expect(settings.problems.map((p) => p.line)).toEqual([2, 3]);

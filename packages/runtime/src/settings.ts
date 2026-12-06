@@ -71,8 +71,9 @@ export class Settings {
       // Of a name written more than once, the last copy that fits is in use.
       for (const [i, { id, line, definition, value, fits: good }] of entries.entries()) {
         const others = entries.filter((other, j) => j !== i && other.id === id);
-        if (others.some((other) => other.line < line)) {
-          problems.push({ file: this.#file.name, line, message: `${id} is set more than once. The last one that fits is in use.` });
+        if (entries.slice(0, i).some((other) => other.id === id)) {
+          const inUse = good || others.some((other) => other.fits) ? ' The last one that fits is in use.' : '';
+          problems.push({ file: this.#file.name, line, message: `${id} is set more than once.${inUse}` });
         }
         if (!definition) {
           problems.push({ file: this.#file.name, line, message: `cadflow has no setting named ${id}.` });
