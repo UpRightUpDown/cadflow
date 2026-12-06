@@ -2,7 +2,7 @@
 
 A desktop browser for Onshape that people build their own CAD workflow on. The base is small and plain: tabs, a command palette, keys and settings. Packages decide everything else, and outside programs can drive all of it.
 
-cadflow is early. Today it opens pages in tabs, and the `cadflow` command line, JSON-RPC and MCP can drive it.
+cadflow is early. Today it is a browser with tabs, an address bar, a command palette and keys and settings screens, and the `cadflow` command line, JSON-RPC and MCP can drive it.
 
 ## Install
 

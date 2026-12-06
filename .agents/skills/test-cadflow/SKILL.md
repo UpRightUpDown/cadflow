@@ -17,14 +17,14 @@ Pass the same `--user-folder` to every later command. `--json` prints any answer
 ## Drive it
 
 - `npx cadflow tabs list`, `tabs open <url>`, `tabs switch <id>`, `tabs close <id>`.
-- `npx cadflow call <operation> '<json arguments>'` runs any operation by name.
+- `npx cadflow call <operation> '<json arguments>'` runs any operation by name, such as `commands.run '{"id":"tabs.new"}'` or `shell.show '{"screen":"palette"}'`.
 - `npx cadflow logs --grep <text>` reads the app's log; `--follow` keeps reading.
 
 Nothing here may use a signed-in Onshape unless the task names the scratch document. Pages that need no sign-in, such as https://example.com, are always fine.
 
 ## Take pictures and look at them
 
-Run `npx cadflow screenshot --out <file>.png`, then open the file with your image reading tool and check it shows what the change should show. A picture you have not looked at is not evidence. The picture is of the tab on screen; switch to a tab first to picture it.
+Run `npx cadflow screenshot --out <file>.png`, then open the file with your image reading tool and check it shows what the change should show. A picture you have not looked at is not evidence. The picture is of the tab on screen; switch to a tab first to picture it. Add `--window` to picture the shell, the palette and the keys and settings screens too. The system's window buttons are not in it.
 
 ## Close it
 
