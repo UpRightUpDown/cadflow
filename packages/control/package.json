@@ -1,0 +1,6 @@
+{
+  "name": "@cadflow/control",
+  "private": true,
+  "type": "module",
+  "exports": { "./*": "./src/*.ts" }
+}

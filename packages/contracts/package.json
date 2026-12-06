@@ -1,0 +1,6 @@
+{
+  "name": "@cadflow/contracts",
+  "private": true,
+  "type": "module",
+  "exports": { "./*": "./src/*.ts" }
+}
