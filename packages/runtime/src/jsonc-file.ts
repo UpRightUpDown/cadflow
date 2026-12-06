@@ -63,10 +63,11 @@ export class JsoncFile {
 
   /**
    * Changes one value, keeping the person's comments and layout, from the file as it is on disk
-   * now, so a change made elsewhere since is kept (Q6). Answers the new text.
+   * now, so a change made elsewhere since is kept (Q6). A caller that worked out `path` from the
+   * text passes that text as `from`, so the edit lands where it looked. Answers the new text.
    */
-  edit(path: JSONPath, value: unknown, options: { insertAt?: number } = {}): string {
-    const before = this.readText() ?? this.#header;
+  edit(path: JSONPath, value: unknown, options: { insertAt?: number; from?: string | null } = {}): string {
+    const before = (options.from === undefined ? this.readText() : options.from) ?? this.#header;
     const syntax = this.parse(before).problems[0];
     if (syntax) throw new Error(`${this.name} has a mistake on line ${syntax.line}. Fix it first.`);
     const edits = modify(before, path, value, {
