@@ -29,6 +29,7 @@ export class ShellWindow {
   readonly #onChange: () => void;
   #screen: Screen | null = null;
   #hidden: boolean;
+  #normal: Rectangle;
 
   constructor(options: ShellWindowOptions) {
     this.#hidden = options.hidden;
@@ -36,7 +37,8 @@ export class ShellWindow {
     const dark = nativeTheme.shouldUseDarkColors;
     const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: join(preloads, 'shell.cjs') };
     this.window = new BrowserWindow({
-      ...(options.bounds ?? { width: 1280, height: 800 }),
+      width: 1280,
+      height: 800,
       minWidth: 640,
       minHeight: 400,
       title: 'cadflow',
@@ -50,6 +52,15 @@ export class ShellWindow {
         : { titleBarOverlay: this.#titleBar() }),
       webPreferences,
     });
+    // Content bounds, not window bounds: on a scaled Windows screen a window without a title bar
+    // comes back a pixel or more larger each run when given its own outer size.
+    if (options.bounds) this.window.setContentBounds(options.bounds);
+    this.#normal = this.window.getContentBounds();
+    const track = () => {
+      if (!this.window.isMaximized() && !this.window.isMinimized() && !this.window.isFullScreen()) this.#normal = this.window.getContentBounds();
+    };
+    this.window.on('resize', track);
+    this.window.on('move', track);
     if (options.maximized) this.window.maximize();
     this.window.once('ready-to-show', () => this.window.show());
 
@@ -64,7 +75,7 @@ export class ShellWindow {
 
     this.tabs = new Tabs(this.window, {
       preload: join(preloads, 'page.cjs'),
-      top: () => (this.#hidden ? 0 : shellHeight),
+      top: () => this.pageTop(),
       onChange: () => this.#changed(),
       onContents: options.onContents,
     });
@@ -74,6 +85,11 @@ export class ShellWindow {
     };
     nativeTheme.on('updated', retheme);
     this.window.on('closed', () => nativeTheme.off('updated', retheme));
+  }
+
+  /** The window's size and place when it is neither maximised nor minimised, to restore next run. */
+  get normalBounds(): Rectangle {
+    return this.#normal;
   }
 
   get screen(): Screen | null {
@@ -111,8 +127,6 @@ export class ShellWindow {
   setHidden(hidden: boolean): void {
     if (hidden === this.#hidden) return;
     this.#hidden = hidden;
-    // While hidden, the system's window buttons would sit over the page, so they go too.
-    if (process.platform !== 'darwin') this.window.setTitleBarOverlay(this.#titleBar());
     if (process.platform === 'darwin') this.window.setWindowButtonVisibility(!hidden);
     this.tabs.layout();
     this.#layoutOverlay();
@@ -140,11 +154,21 @@ export class ShellWindow {
     const shell = await this.window.webContents.capturePage();
     const tab = this.tabs.count > 0 ? await this.tabs.captureImage().catch(() => null) : null;
     const overlay = this.#screen !== null ? await this.#overlay.webContents.capturePage() : null;
-    return { shell, tab, overlay, top: this.#hidden ? 0 : shellHeight };
+    return { shell, tab, overlay, top: this.pageTop() };
+  }
+
+  /**
+   * Where pages start. Hidden, the shell gives the page the whole window on macOS. Windows and
+   * Linux keep a bare strip for the window's buttons, which the system will not take away and
+   * which would otherwise sit over the page's own top corner.
+   */
+  pageTop(): number {
+    if (!this.#hidden) return shellHeight;
+    return process.platform === 'darwin' ? 0 : tabRowHeight;
   }
 
   overlayTop(): number {
-    return this.#screen === 'palette' || this.#hidden ? 0 : shellHeight;
+    return this.#screen === 'palette' ? 0 : this.pageTop();
   }
 
   #changed(): void {
@@ -156,7 +180,7 @@ export class ShellWindow {
     return {
       color: dark ? windowBackground.dark : windowBackground.light,
       symbolColor: dark ? windowForeground.dark : windowForeground.light,
-      height: this.#hidden ? 0 : tabRowHeight,
+      height: tabRowHeight,
     };
   }
 

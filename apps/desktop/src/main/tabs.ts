@@ -68,12 +68,13 @@ export class Tabs {
     return this.#active === null ? null : (this.#entries.get(this.#active)?.view?.webContents ?? null);
   }
 
-  async open(url: string, options: { background?: boolean; wait?: boolean; after?: number } = {}): Promise<Tab> {
+  /** `after` puts the tab after that one, as for a link it opened; `at` puts it at that place. */
+  async open(url: string, options: { background?: boolean; wait?: boolean; after?: number; at?: number } = {}): Promise<Tab> {
     const entry: Entry = { id: this.#nextId++, view: null, url, title: '' };
     this.#entries.set(entry.id, entry);
-    const at = options.after === undefined ? -1 : this.#order.indexOf(options.after);
-    if (at >= 0) this.#order.splice(at + 1, 0, entry.id);
-    else this.#order.push(entry.id);
+    const after = options.after === undefined ? -1 : this.#order.indexOf(options.after);
+    const at = options.at ?? (after >= 0 ? after + 1 : this.#order.length);
+    this.#order.splice(Math.min(at, this.#order.length), 0, entry.id);
     const loaded = this.#createView(entry);
     if (!options.background || this.#active === null) this.#show(entry.id);
     else this.#options.onChange();
@@ -144,8 +145,7 @@ export class Tabs {
   async reopen(): Promise<Tab> {
     const closed = this.#closed.pop();
     if (!closed) throw new OperationError('nothing-closed', 'No tab has been closed since cadflow started.');
-    const before = this.#order[closed.index - 1];
-    return this.open(closed.url, before === undefined ? {} : { after: before });
+    return this.open(closed.url, { at: closed.index });
   }
 
   navigate(id: number | undefined, url: string): Tab {

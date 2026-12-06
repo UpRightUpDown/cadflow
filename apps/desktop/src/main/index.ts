@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, Menu, screen, session } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, screen, session } from 'electron';
 import { z } from 'zod';
 import { channels } from '@cadflow/contracts/channels';
 import type { ShellState } from '@cadflow/contracts/shell';
@@ -37,6 +37,9 @@ if (!app.requestSingleInstanceLock()) {
 if (process.env.CADFLOW_DRAW_WHEN_COVERED === '1') {
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 }
+
+// A test run can picture the shell in light or dark whatever the system's theme is.
+if (process.env.CADFLOW_THEME === 'light' || process.env.CADFLOW_THEME === 'dark') nativeTheme.themeSource = process.env.CADFLOW_THEME;
 
 const folder = userFolder(process.env, app.getPath('home'));
 const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
@@ -86,7 +89,7 @@ function push(): void {
 let lastSaved = '';
 function saveSession(window: ShellWindow): void {
   const { tabs, active } = window.tabs.saved();
-  const bounds = window.window.getNormalBounds();
+  const bounds = window.normalBounds;
   const text = JSON.stringify({ window: { bounds, maximized: window.window.isMaximized() }, tabs, active });
   if (text === lastSaved) return;
   lastSaved = text;
@@ -142,6 +145,7 @@ function fileChanged(): void {
   push();
 }
 settings.onChange((ids) => {
+  log.write('info', 'settings', `Changed: ${ids.join(', ')}.`);
   if (ids.includes('shell.hidden')) shell?.setHidden(settings.get('shell.hidden') === true);
   if (ids.includes('updates.mode')) schedule.setMode(settings.get('updates.mode') as UpdateMode);
 });

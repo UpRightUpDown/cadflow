@@ -13,7 +13,10 @@ export function Shell() {
 
   return (
     <div className="flex h-full flex-col bg-background">
-      {!state.hidden && (
+      {state.hidden ? (
+        // What stays of the shell while hidden: room for the window's own buttons, and a place to move it by.
+        state.platform !== 'darwin' && <div className="app-drag h-9 shrink-0 bg-chrome" />
+      ) : (
         <>
           <TabStrip tabs={state.tabs} newTabKeys={newTabKeys} />
           <Toolbar state={state} tab={tab} />
