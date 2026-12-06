@@ -1,0 +1,124 @@
+import type { Binding } from '@cadflow/contracts/shell';
+import { formatKeys, parseKeys, sameChord, typesText, type Chord } from './keys.ts';
+
+/** A binding a command suggests. The person's own bindings always win over it (PRD P5). */
+export interface SuggestedBinding {
+  command: string;
+  keys: string;
+}
+
+/** One entry of keys.json. A command written as `-id` takes away a suggested binding of those keys. */
+export interface UserBinding {
+  keys: string;
+  command: string;
+  inText?: boolean;
+  line?: number;
+}
+
+export interface BindingProblem {
+  line?: number;
+  message: string;
+}
+
+interface Entry extends Omit<Binding, 'runs' | 'clashesWith'> {
+  chords: Chord[];
+}
+
+function startsWith(long: Chord[], short: Chord[]): boolean {
+  return short.length <= long.length && short.every((chord, i) => sameChord(chord, long[i]!));
+}
+
+/**
+ * Every binding, from the commands' suggestions and the person's keys.json, with the clashes
+ * between them (PRD B12 to B15). Bindings that clash share a place and either the same keys, or
+ * one starts the other. Of the same keys, the person's runs over a suggestion and a later one
+ * over an earlier; a key that starts a longer sequence waits for it, so the sequence runs.
+ */
+export function resolveBindings(
+  suggested: readonly SuggestedBinding[],
+  user: readonly UserBinding[],
+  platform: string,
+  isCommand: (id: string) => boolean,
+): { bindings: Binding[]; problems: BindingProblem[] } {
+  const problems: BindingProblem[] = [];
+  const entries: Entry[] = [];
+  for (const { command, keys } of suggested) {
+    const chords = parseKeys(keys, platform);
+    if (chords) entries.push({ keys: formatKeys(chords, platform), chords, command, place: 'app', source: 'cadflow', inText: false });
+  }
+  for (const { keys, command, inText, line } of user) {
+    const chords = parseKeys(keys, platform);
+    if (!chords) {
+      problems.push({ line, message: `"${keys}" is not a key cadflow knows.` });
+      continue;
+    }
+    const removes = command.startsWith('-');
+    const id = removes ? command.slice(1) : command;
+    if (!isCommand(id)) {
+      problems.push({ line, message: `There is no command named ${id}.` });
+      continue;
+    }
+    const text = formatKeys(chords, platform);
+    if (removes) {
+      for (let i = entries.length - 1; i >= 0; i--) {
+        if (entries[i]!.command === id && entries[i]!.keys === text) entries.splice(i, 1);
+      }
+    } else {
+      entries.push({ keys: text, chords, command: id, place: 'app', source: 'you', inText: inText ?? false });
+    }
+  }
+
+  return {
+    problems,
+    bindings: entries.map((entry, index) => {
+      const clashes = entries.filter(
+        (other) => other !== entry && other.place === entry.place && (startsWith(other.chords, entry.chords) || startsWith(entry.chords, other.chords)),
+      );
+      const beaten = clashes.some((other) => {
+        if (other.chords.length !== entry.chords.length) return other.chords.length > entry.chords.length;
+        const rank = (e: Entry) => (e.source === 'you' ? 1 : 0);
+        return rank(other) > rank(entry) || (rank(other) === rank(entry) && entries.indexOf(other) > index);
+      });
+      const { chords: _chords, ...binding } = entry;
+      return { ...binding, runs: !beaten, clashesWith: clashes.map((other) => other.command) };
+    }),
+  };
+}
+
+export type Dispatch = { kind: 'run'; command: string } | { kind: 'wait' } | { kind: 'swallow' } | { kind: 'pass' };
+
+/**
+ * Turns key presses into commands. A key no binding uses passes through to the page untouched, so
+ * Onshape's own keys keep working (PRD B5).
+ */
+export class KeyDispatcher {
+  #bindings: { chords: Chord[]; command: string; inText: boolean }[] = [];
+  #pending: Chord[] = [];
+
+  set(bindings: readonly Binding[]): void {
+    // A binding's keys are written without Mod, so they read the same on every platform.
+    this.#bindings = bindings
+      .filter((b) => b.runs)
+      .map((b) => ({ chords: parseKeys(b.keys, '') ?? [], command: b.command, inText: b.inText }));
+    this.#pending = [];
+  }
+
+  /** `inText`: the focus is in a text box, where a key that types text types it (PRD B16). */
+  press(chord: Chord, inText: boolean): Dispatch {
+    const sequence = [...this.#pending, chord];
+    const candidates = this.#bindings.filter(
+      (b) => startsWith(b.chords, sequence) && !(inText && !b.inText && typesText(b.chords[0]!)),
+    );
+    if (candidates.length === 0) {
+      const waited = this.#pending.length > 0;
+      this.#pending = [];
+      return waited ? { kind: 'swallow' } : { kind: 'pass' };
+    }
+    if (candidates.some((b) => b.chords.length > sequence.length)) {
+      this.#pending = sequence;
+      return { kind: 'wait' };
+    }
+    this.#pending = [];
+    return { kind: 'run', command: candidates.at(-1)!.command };
+  }
+}

@@ -1,0 +1,202 @@
+import { z } from 'zod';
+import { defineOperation } from './operation.ts';
+import { tab } from './operations.ts';
+
+// Commands, bindings, settings and the shell's own screens: the operations the shell and outside
+// control share (PRD C2, C7), and the messages between the main process and the shell.
+
+export const commandInfo = z.object({
+  id: z.string().describe('Such as tabs.new'),
+  title: z.string(),
+  keys: z.array(z.string()).describe('The keys that run it, as shown on screen'),
+  available: z.boolean().describe('Whether it can run now. The palette hides the rest'),
+});
+export type CommandInfo = z.infer<typeof commandInfo>;
+
+export const binding = z.object({
+  keys: z.string().describe('Such as Ctrl+Shift+T, or a sequence such as Ctrl+K Ctrl+S'),
+  command: z.string(),
+  place: z.enum(['app']).describe('Where it applies. Only the app itself until the toolkit reads Onshape'),
+  source: z.enum(['cadflow', 'you']).describe("cadflow's suggestion, or the person's own"),
+  inText: z.boolean().describe('Whether it runs while typing in a text box'),
+  runs: z.boolean().describe('False when another binding of the same keys wins'),
+  clashesWith: z.array(z.string()).describe('The commands of the bindings it clashes with'),
+});
+export type Binding = z.infer<typeof binding>;
+
+export const settingValue = z.union([z.boolean(), z.string()]);
+export type SettingValue = z.infer<typeof settingValue>;
+
+export const settingInfo = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string(),
+  group: z.string(),
+  type: z.enum(['boolean', 'choice', 'text']),
+  options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+  default: settingValue,
+  value: settingValue,
+  changed: z.boolean().describe('Whether the value differs from the default'),
+});
+export type SettingInfo = z.infer<typeof settingInfo>;
+
+export const problem = z.object({
+  file: z.string().describe('The file in the user folder, such as settings.json'),
+  line: z.number().int().positive().optional(),
+  message: z.string(),
+});
+export type Problem = z.infer<typeof problem>;
+
+export const screens = ['palette', 'keys', 'settings'] as const;
+export const screen = z.enum(screens);
+export type Screen = z.infer<typeof screen>;
+
+export const updateState = z.object({
+  state: z.enum(['idle', 'checking', 'downloading', 'ready']),
+  version: z.string().optional(),
+});
+export type UpdateState = z.infer<typeof updateState>;
+
+/** Everything the shell draws, sent whole from the main process on every change. */
+export const shellState = z.object({
+  platform: z.string(),
+  tabs: z.array(tab),
+  hidden: z.boolean().describe('The shell is hidden for a full-height view'),
+  screen: screen.nullable(),
+  update: updateState,
+  problems: z.array(problem),
+  commands: z.array(commandInfo),
+  settings: z.array(settingInfo),
+  bindings: z.array(binding),
+});
+export type ShellState = z.infer<typeof shellState>;
+
+/** One-off requests from the main process to the shell. */
+export const shellEvent = z.object({ type: z.enum(['focus-address']) });
+export type ShellEvent = z.infer<typeof shellEvent>;
+
+export const channels = {
+  /** Shell to main, invoked: run an operation. Answers `{ result }` or `{ error: { code, message } }`. */
+  call: 'cadflow:call',
+  /** Main to shell: a new ShellState. */
+  state: 'cadflow:state',
+  /** Main to shell: a ShellEvent. */
+  event: 'cadflow:event',
+  /** Any page to main: whether the focus is in a text box now. */
+  editable: 'cadflow:editable',
+  /** Shell to main: the keys screen is recording keys, so they must not run commands. */
+  recording: 'cadflow:recording',
+} as const;
+
+export const callAnswer = z.union([
+  z.object({ result: z.unknown() }),
+  z.object({ error: z.object({ code: z.string(), message: z.string() }) }),
+]);
+export type CallAnswer = z.infer<typeof callAnswer>;
+
+const commandNotFound = { 'command-not-found': 'There is no command with that id.' };
+
+export const commandsList = defineOperation({
+  name: 'commands.list',
+  description: 'List every command, with its keys and whether it can run now.',
+  access: 'read',
+  args: z.object({}),
+  result: z.object({ commands: z.array(commandInfo) }),
+  errors: {},
+});
+
+export const commandsRun = defineOperation({
+  name: 'commands.run',
+  description: 'Run a command, as its key or the palette would.',
+  access: 'act',
+  args: z.object({ id: z.string() }),
+  result: z.object({}),
+  errors: { ...commandNotFound, 'not-available': 'The command cannot run now.' },
+});
+
+export const settingsList = defineOperation({
+  name: 'settings.list',
+  description: "List cadflow's settings with their values and defaults, and any mistakes in settings.json.",
+  access: 'read',
+  args: z.object({}),
+  result: z.object({ settings: z.array(settingInfo), problems: z.array(problem) }),
+  errors: {},
+});
+
+const settingErrors = {
+  'setting-not-found': 'There is no setting with that id.',
+  'not-saved': 'settings.json could not be written.',
+};
+
+export const settingsSet = defineOperation({
+  name: 'settings.set',
+  description: 'Change a setting. It applies at once and is saved to settings.json.',
+  access: 'act',
+  args: z.object({ id: z.string(), value: settingValue }),
+  result: z.object({ setting: settingInfo }),
+  errors: { ...settingErrors, 'invalid-value': 'The value does not fit the setting.' },
+});
+
+export const settingsReset = defineOperation({
+  name: 'settings.reset',
+  description: 'Put a setting back to its default.',
+  access: 'act',
+  args: z.object({ id: z.string() }),
+  result: z.object({ setting: settingInfo }),
+  errors: settingErrors,
+});
+
+export const keysList = defineOperation({
+  name: 'keys.list',
+  description: 'List every binding with its command, keys, place and source, and any mistakes in keys.json.',
+  access: 'read',
+  args: z.object({}),
+  result: z.object({ bindings: z.array(binding), problems: z.array(problem) }),
+  errors: {},
+});
+
+const keysErrors = { 'not-saved': 'keys.json could not be written.' };
+
+export const keysAdd = defineOperation({
+  name: 'keys.add',
+  description: 'Bind keys to a command. The binding is saved to keys.json.',
+  access: 'act',
+  args: z.object({
+    keys: z.string().describe('Such as Ctrl+Shift+T, or Ctrl+K Ctrl+S'),
+    command: z.string(),
+    inText: z.boolean().optional().describe('Run it while typing in a text box too'),
+  }),
+  result: z.object({}),
+  errors: { ...keysErrors, ...commandNotFound, 'invalid-keys': 'cadflow cannot read those keys.' },
+});
+
+export const keysRemove = defineOperation({
+  name: 'keys.remove',
+  description: "Take a binding away, the person's own or one cadflow suggested.",
+  access: 'act',
+  args: z.object({ keys: z.string(), command: z.string() }),
+  result: z.object({}),
+  errors: { ...keysErrors, 'binding-not-found': 'No binding has those keys and that command.' },
+});
+
+export const shellShow = defineOperation({
+  name: 'shell.show',
+  description: 'Show the palette, the keys screen or the settings screen, or close the one open with null.',
+  access: 'act',
+  args: z.object({ screen: screen.nullable() }),
+  result: z.object({}),
+  errors: {},
+});
+
+export const windowScreenshot = defineOperation({
+  name: 'window.screenshot',
+  description: "Take a picture of the window as it is on screen: the shell and the tab on screen.",
+  access: 'read',
+  args: z.object({}),
+  result: z.object({
+    png: z.string().describe('The picture as a PNG, in base64'),
+    width: z.number().int(),
+    height: z.number().int(),
+  }),
+  errors: { 'not-on-screen': 'The window is not drawn: it is covered, minimised or on a locked screen.' },
+});

@@ -1,0 +1,51 @@
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { Commands } from './commands.ts';
+import { Keymap } from './keymap.ts';
+
+function keymapIn(text?: string) {
+  const path = join(mkdtempSync(join(tmpdir(), 'cadflow-keys-')), 'keys.json');
+  if (text !== undefined) writeFileSync(path, text);
+  const commands = new Commands();
+  commands.register({ id: 'tabs.new', title: 'New tab', keys: ['Mod+T'], run: () => {} });
+  commands.register({ id: 'keys.open', title: 'Open keys', run: () => {} });
+  const keymap = new Keymap(commands, path, 'win32');
+  keymap.load();
+  return { keymap, path };
+}
+
+describe('Keymap', () => {
+  it("adds the person's binding to keys.json and shows it", () => {
+    const { keymap, path } = keymapIn();
+    keymap.add('ctrl+k ctrl+s', 'keys.open');
+    expect(keymap.bindings.find((b) => b.command === 'keys.open')).toMatchObject({ keys: 'Ctrl+K Ctrl+S', source: 'you' });
+    expect(JSON.parse(readFileSync(path, 'utf8').replace(/^\/\/.*$/gm, ''))).toEqual([{ keys: 'Ctrl+K Ctrl+S', command: 'keys.open' }]);
+  });
+
+  it("removes the person's own binding, and takes away a suggested one with a - entry", () => {
+    const { keymap, path } = keymapIn('// mine\n[\n  { "keys": "Ctrl+J", "command": "keys.open" }\n]\n');
+    keymap.remove('Ctrl+J', 'keys.open');
+    keymap.remove('Ctrl+T', 'tabs.new');
+    expect(keymap.bindings).toEqual([]);
+    const text = readFileSync(path, 'utf8');
+    expect(text).toContain('// mine');
+    expect(text).toContain('"command": "-tabs.new"');
+  });
+
+  it('refuses keys it cannot read, an unknown command and a binding that is not there', () => {
+    const { keymap } = keymapIn();
+    expect(() => keymap.add('Ctrl+Nope', 'keys.open')).toThrow(expect.objectContaining({ code: 'invalid-keys' }));
+    expect(() => keymap.add('Ctrl+J', 'no.such')).toThrow(expect.objectContaining({ code: 'command-not-found' }));
+    expect(() => keymap.remove('Ctrl+J', 'keys.open')).toThrow(expect.objectContaining({ code: 'binding-not-found' }));
+  });
+
+  it('skips an entry that is not a binding and names its line', () => {
+    const { keymap } = keymapIn('[\n  { "keys": "Ctrl+J", "command": "keys.open" },\n  { "keys": 5 }\n]');
+    expect(keymap.bindings.map((b) => b.command)).toEqual(['tabs.new', 'keys.open']);
+    expect(keymap.problems).toEqual([
+      { file: 'keys.json', line: 3, message: 'Each entry needs "keys" and "command", such as { "keys": "Ctrl+T", "command": "tabs.new" }.' },
+    ]);
+  });
+});

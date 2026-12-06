@@ -1,0 +1,90 @@
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { Settings, type SettingDefinition } from './settings.ts';
+
+const definitions: SettingDefinition[] = [
+  { id: 'tabs.restore', title: 'Reopen tabs', description: '', group: 'Tabs', type: 'boolean', default: true },
+  {
+    id: 'updates.mode',
+    title: 'Updates',
+    description: '',
+    group: 'Updates',
+    type: 'choice',
+    options: [
+      { value: 'automatic', label: 'Automatic' },
+      { value: 'off', label: 'Off' },
+    ],
+    default: 'automatic',
+  },
+];
+
+function settingsIn(text?: string) {
+  const folder = mkdtempSync(join(tmpdir(), 'cadflow-settings-'));
+  const path = join(folder, 'settings.json');
+  if (text !== undefined) writeFileSync(path, text);
+  const settings = new Settings(definitions, path);
+  settings.load();
+  return { settings, path };
+}
+
+describe('Settings', () => {
+  it('uses the defaults when there is no file', () => {
+    const { settings } = settingsIn();
+    expect(settings.get('tabs.restore')).toBe(true);
+    expect(settings.problems).toEqual([]);
+  });
+
+  it('reads a file with comments and trailing commas', () => {
+    const { settings } = settingsIn('{\n  // keep my tabs to myself\n  "tabs.restore": false,\n}');
+    expect(settings.get('tabs.restore')).toBe(false);
+    expect(settings.list().find((s) => s.id === 'tabs.restore')).toMatchObject({ value: false, default: true, changed: true });
+  });
+
+  it('ignores a bad value, uses the rest, and names the line', () => {
+    const { settings } = settingsIn('{\n  "tabs.restore": false,\n  "updates.mode": "sometimes",\n  "no.such": 1\n}');
+    expect(settings.get('tabs.restore')).toBe(false);
+    expect(settings.get('updates.mode')).toBe('automatic');
+    expect(settings.problems).toEqual([
+      { file: 'settings.json', line: 3, message: '"sometimes" is not a value updates.mode takes. Its default is in use.' },
+      { file: 'settings.json', line: 4, message: 'cadflow has no setting named no.such.' },
+    ]);
+  });
+
+  it('reads what it can around a syntax error, and names its line', () => {
+    const { settings } = settingsIn('{\n  "tabs.restore": false\n  "updates.mode": "off"\n}');
+    expect(settings.get('tabs.restore')).toBe(false);
+    expect(settings.get('updates.mode')).toBe('off');
+    expect(settings.problems).toEqual([
+      { file: 'settings.json', line: 3, message: 'On this line a comma is missing. The rest of the file is in use.' },
+    ]);
+  });
+
+  it('saves a change and keeps the comments, and a reset takes the line away', () => {
+    const { settings, path } = settingsIn('{\n  // mine\n  "updates.mode": "automatic"\n}\n');
+    settings.set('updates.mode', 'off');
+    expect(readFileSync(path, 'utf8')).toBe('{\n  // mine\n  "updates.mode": "off"\n}\n');
+    expect(settings.get('updates.mode')).toBe('off');
+    settings.reset('updates.mode');
+    expect(settings.get('updates.mode')).toBe('automatic');
+    expect(readFileSync(path, 'utf8')).not.toContain('updates.mode');
+  });
+
+  it('refuses a value that does not fit, and an unknown setting', () => {
+    const { settings } = settingsIn();
+    expect(() => settings.set('updates.mode', 'sometimes')).toThrow(expect.objectContaining({ code: 'invalid-value' }));
+    expect(() => settings.set('tabs.restore', 'yes')).toThrow(expect.objectContaining({ code: 'invalid-value' }));
+    expect(() => settings.set('no.such', true)).toThrow(expect.objectContaining({ code: 'setting-not-found' }));
+  });
+
+  it('tells listeners which settings a hand edit changed', () => {
+    const { settings, path } = settingsIn('{}');
+    const heard: string[][] = [];
+    settings.onChange((ids) => heard.push(ids));
+    writeFileSync(path, '{ "tabs.restore": false }');
+    settings.load();
+    settings.load();
+    expect(heard).toEqual([['tabs.restore']]);
+  });
+});
