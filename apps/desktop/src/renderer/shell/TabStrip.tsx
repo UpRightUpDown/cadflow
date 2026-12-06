@@ -45,10 +45,17 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
   // screen is always scrolled into view, so every tab and New tab can be reached at any width.
   const list = useRef<HTMLDivElement>(null);
   const activeId = tabs.find((tab) => tab.active)?.id;
+  const activePlace = tabs.findIndex((tab) => tab.active);
+  // Brought into view when another tab comes on screen, when it moves, and when the row's width changes.
   useEffect(() => {
-    if (activeId === undefined) return;
-    list.current?.querySelector(`[data-tab="${activeId}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [activeId]);
+    const row = list.current;
+    if (activeId === undefined || activePlace < 0 || !row) return;
+    const reveal = () => row.querySelector(`[data-tab="${activeId}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    reveal();
+    const resized = new ResizeObserver(reveal);
+    resized.observe(row);
+    return () => resized.disconnect();
+  }, [activeId, activePlace]);
 
   const target = (d: Drag) => {
     const index = tabs.findIndex((tab) => tab.id === d.id);
@@ -95,8 +102,9 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
         className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
         onWheel={(event) => {
           const row = list.current;
-          // A wheel turns into a sideways scroll; a touchpad's sideways swipe already scrolls the row.
-          if (row && row.scrollWidth > row.clientWidth && Math.abs(event.deltaY) > Math.abs(event.deltaX)) row.scrollLeft += event.deltaY;
+          // A plain wheel turns into a sideways scroll. Any sideways movement, from a touchpad or a
+          // tilted wheel, is left to the browser, which scrolls the row itself, so nothing scrolls twice.
+          if (row && row.scrollWidth > row.clientWidth && event.deltaX === 0) row.scrollLeft += event.deltaY;
         }}
       >
       {tabs.map((tab) => {
@@ -121,8 +129,8 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
             style={dragged ? { transform: `translateX(${drag.dx}px)` } : undefined}
             className={cn(
               'app-no-drag group relative flex h-7 w-[220px] min-w-[28px] shrink cursor-default select-none items-center gap-2 overflow-hidden rounded-lg pr-1 pl-2.5 text-xs outline-none transition-[background-color,color] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-              // The tab on screen keeps room for its icon and close button; the others shrink to their icon.
-              tab.active ? 'min-w-[60px] bg-toolbar text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted-foreground hover:bg-hover hover:text-foreground',
+              // The tab on screen keeps room for its icon and whole close button; the others shrink to their icon.
+              tab.active ? 'min-w-[66px] bg-toolbar text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted-foreground hover:bg-hover hover:text-foreground',
               dragged && 'z-10 transition-none',
               growing === tab.id && 'animate-tab-in',
               closing === tab.id && 'animate-tab-out',
