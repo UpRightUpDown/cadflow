@@ -28,7 +28,9 @@ app.setPath('userData', profileDir(process.env, app.getPath('appData')));
 // One cadflow per profile: a second start would share its cookies and session file. It hands
 // over to the first, which comes to the front.
 if (!app.requestSingleInstanceLock()) {
+  // Nothing has started yet, so this run ends here, before it opens the log or the user folder.
   app.exit(0);
+  process.exit(0);
 }
 
 // Windows stops drawing a window it thinks is covered, such as on a locked screen, and a covered
