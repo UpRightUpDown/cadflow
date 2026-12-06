@@ -24,16 +24,17 @@ export function samePath(a: string, b: string): boolean {
 }
 
 function canonical(path: string): string {
-  let real = path;
   try {
-    real = realpathSync.native(path);
+    return realpathSync.native(path);
   } catch {
     // Not there yet: compare the spelling.
   }
-  if (process.platform !== 'win32') return real;
-  // Windows opens `\\?\C:\a` and `C:\a. ` as `C:\a`.
-  return real
-    .replace(/^\\\\\?\\/, '')
+  if (process.platform !== 'win32') return path;
+  // Windows takes a `\\?\` path literally, so `\\?\C:\a.` is its own folder; it opens `\\.\C:\a`
+  // and `C:\a. ` as `C:\a`.
+  if (path.startsWith('\\\\?\\')) return path.slice(4);
+  return path
+    .replace(/^\\\\\.\\/, '')
     .split('\\')
     .map((segment) => segment.replace(/[. ]+$/, '') || segment)
     .join('\\');

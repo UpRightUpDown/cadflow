@@ -27,6 +27,16 @@ describe('samePath', () => {
   it.runIf(process.platform === 'win32')('sees through Windows spellings of a folder that does not exist yet', () => {
     expect(samePath('\\\\?\\C:\\Users\\me\\.cadflow', 'C:\\Users\\me\\.cadflow')).toBe(true);
     expect(samePath('C:\\Users\\me\\.cadflow. ', 'C:\\Users\\me\\.cadflow')).toBe(true);
+    expect(samePath('\\\\.\\C:\\Users\\me\\.cadflow', 'C:\\Users\\me\\.cadflow')).toBe(true);
+  });
+
+  it.runIf(process.platform === 'win32')('keeps a folder named with a trailing dot apart', () => {
+    // A \\?\ path is taken literally, so `cadflow.` there is its own folder.
+    const root = mkdtempSync(join(tmpdir(), 'cadflow-path-'));
+    mkdirSync(join(root, 'cadflow'));
+    mkdirSync(`\\\\?\\${join(root, 'cadflow.')}`);
+    expect(samePath(`\\\\?\\${join(root, 'cadflow.')}`, join(root, 'cadflow'))).toBe(false);
+    expect(samePath(`\\\\?\\${join(root, 'absent.')}`, join(root, 'absent'))).toBe(false);
   });
 
   it('sees through links to an existing folder', () => {
