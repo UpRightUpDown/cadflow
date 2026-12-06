@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, screen, session } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, screen, session, shell as desktop } from 'electron';
 import { z } from 'zod';
 import { channels } from '@cadflow/contracts/channels';
 import type { ShellState } from '@cadflow/contracts/shell';
@@ -59,7 +59,15 @@ const operations = new Operations();
 const sessionFile = join(app.getPath('userData'), 'session.json');
 let shell: ShellWindow | null = null;
 
-const updates = new Updates({ log, onChange: () => push(), packaged: app.isPackaged, env: process.env, configDir: app.getPath('userData') });
+const updates = new Updates({
+  log,
+  onChange: () => push(),
+  packaged: app.isPackaged,
+  env: process.env,
+  configDir: app.getPath('userData'),
+  platform: process.platform,
+  openPage: (url) => void desktop.openExternal(url),
+});
 const schedule = new UpdateSchedule(() => updates.check());
 
 function state(window: ShellWindow): ShellState {
@@ -179,7 +187,7 @@ let control: ControlServer | null = null;
 
 void app.whenReady().then(async () => {
   limitPermissions(session.defaultSession);
-  keepSessionCookies(session.defaultSession, () => settings.get('tabs.restore') === true, (message) => log.write('warn', 'cadflow', message));
+  keepSessionCookies(session.defaultSession, (message) => log.write('warn', 'cadflow', message));
   openWindow();
   schedule.setMode(settings.get('updates.mode') as UpdateMode);
   try {

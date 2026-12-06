@@ -1,4 +1,5 @@
 // Links a page opens in new windows, by target=_blank and by window.open, open as cadflow tabs.
+// The opener can still steer a window it opened, and a form posted into a new window stays a POST.
 // Then tabs are moved, closed and reopened, by operation and by the commands keys run.
 import assert from 'node:assert/strict';
 import { tabsClose, tabsList, tabsMove, tabsOpen, tabsReopen } from '@cadflow/contracts/operations';
@@ -10,22 +11,37 @@ const site = await serveSite({
   '/': html(
     'Opener',
     `<a id="link" href="/linked" target="_blank">A link that opens a new window</a>
-     <script>document.getElementById('link').click(); window.open('/opened');</script>`,
+     <form id="form" action="/posted" method="post" target="_blank"><input name="part" value="bracket"></form>
+     <script>
+       document.getElementById('link').click();
+       window.open('/opened');
+       const blank = window.open('');
+       if (blank) blank.location = '/steered';
+       document.getElementById('form').submit();
+     </script>`,
   ),
   '/linked': html('Linked page'),
   '/opened': html('Opened page'),
+  '/steered': html('Steered by its opener'),
+  '/posted': html('Posted form'),
 });
 const app = await launchApp();
 try {
   const linked = site.requested('/linked');
   const opened = site.requested('/opened');
+  const steered = site.requested('/steered');
+  const posted = site.requested('/posted');
   const { tab: opener } = await app.client.call(tabsOpen, { url: `${site.origin}/` });
-  await Promise.all([linked, opened]);
+  const [, , , post] = await Promise.all([linked, opened, steered, posted]);
+  assert.equal(post.method, 'POST');
+  console.log('  the opener steered the blank window it opened, and the form arrived as a POST');
 
   const urls = async () => (await app.client.call(tabsList, {})).tabs.map((tab) => new URL(tab.url).pathname);
   const after = await urls();
   assert.ok(after.includes('/linked'), `target=_blank opened a tab: ${after.join(', ')}`);
   assert.ok(after.includes('/opened'), `window.open opened a tab: ${after.join(', ')}`);
+  // The blank window may not have finished going to /steered yet; that it asked for it is the proof.
+  assert.ok(after.includes('/posted'), `the posted form opened a tab: ${after.join(', ')}`);
   console.log(`  tabs after the popups: ${after.join(', ')}`);
   console.log(`  picture: ${await app.windowShot('popups-as-tabs')}`);
 

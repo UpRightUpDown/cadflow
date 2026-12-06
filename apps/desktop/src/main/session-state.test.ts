@@ -23,6 +23,11 @@ describe('readSession', () => {
     expect(readSession(JSON.stringify(saved), screens)?.tabs).toEqual([{ url: 'https://a.example/', title: 'A' }]);
   });
 
+  it('keeps the same tab on screen when one before it is dropped', () => {
+    const tabs = [{ url: 'about:blank', title: '' }, { url: 'https://a.example/', title: 'A' }, { url: 'https://b.example/', title: 'B' }];
+    expect(readSession(JSON.stringify({ tabs, active: 1 }), screens)?.active).toBe(0);
+  });
+
   it('starts fresh from a missing or damaged file', () => {
     expect(readSession(null, screens)).toBeNull();
     expect(readSession('{"tabs": [', screens)).toBeNull();

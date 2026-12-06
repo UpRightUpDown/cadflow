@@ -27,10 +27,9 @@ export function keepDetails(cookie: Cookie, now: number): CookiesSetDetails | nu
   return details;
 }
 
-/** Keeps session cookies while `keeping()` says so, which follows the "Reopen tabs" setting. */
-export function keepSessionCookies(session: Session, keeping: () => boolean, warn: (message: string) => void): void {
+/** Keeps every session cookie across restarts, so a sign-in survives one as in any browser (PRD B8). */
+export function keepSessionCookies(session: Session, warn: (message: string) => void): void {
   const keep = (cookie: Cookie) => {
-    if (!keeping()) return;
     const details = keepDetails(cookie, Date.now());
     if (details) session.cookies.set(details).catch((error: unknown) => warn(`A cookie for ${cookie.domain} could not be kept: ${String(error)}`));
   };

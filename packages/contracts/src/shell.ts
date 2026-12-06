@@ -54,6 +54,7 @@ export type Screen = z.infer<typeof screen>;
 export const updateState = z.object({
   state: z.enum(['idle', 'checking', 'downloading', 'ready']),
   version: z.string().optional(),
+  install: z.enum(['restart', 'download']).optional().describe('How a ready update is put in: by restarting, or from its release page'),
 });
 export type UpdateState = z.infer<typeof updateState>;
 

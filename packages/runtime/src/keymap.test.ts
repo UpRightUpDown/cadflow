@@ -48,4 +48,13 @@ describe('Keymap', () => {
       { file: 'keys.json', line: 3, message: 'Each entry needs "keys" and "command", such as { "keys": "Ctrl+T", "command": "tabs.new" }.' },
     ]);
   });
+
+  it('removes and adds the right entry when an entry it cannot read comes first', () => {
+    const { keymap, path } = keymapIn('[\n  { "keys": "Ctrl+J" },\n  { "keys": "Ctrl+K", "command": "keys.open" }\n]');
+    keymap.remove('Ctrl+K', 'keys.open');
+    expect(keymap.bindings.some((b) => b.command === 'keys.open')).toBe(false);
+    expect(readFileSync(path, 'utf8')).toContain('"Ctrl+J"');
+    keymap.add('Ctrl+T', 'keys.open');
+    expect(keymap.bindings.find((b) => b.command === 'keys.open')).toMatchObject({ keys: 'Ctrl+T', runs: true });
+  });
 });

@@ -16,6 +16,8 @@ const session = z.object({
 });
 export type Session = z.infer<typeof session>;
 
+const web = (tab: { url: string }) => /^https?:\/\//.test(tab.url);
+
 // Some of the window's top edge is on a screen, so it can be grabbed and moved.
 function onScreen(bounds: Rect, screens: readonly Rect[]): boolean {
   return screens.some(
@@ -35,9 +37,11 @@ export function readSession(text: string | null, screens: readonly Rect[]): Sess
   } catch {
     return null;
   }
-  const tabs = parsed.tabs.filter((tab) => /^https?:\/\//.test(tab.url));
+  const tabs = parsed.tabs.filter(web);
+  // The tab on screen, counted among the tabs that are kept.
+  const active = parsed.tabs.slice(0, parsed.active).filter(web).length;
   const window = parsed.window && onScreen(parsed.window.bounds, screens) ? parsed.window : undefined;
-  return { ...(window ? { window } : {}), tabs, active: Math.min(parsed.active, Math.max(0, tabs.length - 1)) };
+  return { ...(window ? { window } : {}), tabs, active: Math.min(active, Math.max(0, tabs.length - 1)) };
 }
 
 export function readSessionFile(path: string, screens: readonly Rect[]): Session | null {

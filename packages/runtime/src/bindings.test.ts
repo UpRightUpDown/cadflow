@@ -98,4 +98,14 @@ describe('KeyDispatcher', () => {
     expect(keys.press(chord('H'), true)).toEqual({ kind: 'run', command: 'keys.open' });
     expect(keys.press(chord('Ctrl+T'), true)).toEqual({ kind: 'run', command: 'tabs.new' });
   });
+
+  it('lets a key that types text type it in a text box, even after the start of a sequence', () => {
+    const keys = dispatcher([{ keys: 'Ctrl+K G', command: 'keys.open' }]);
+    expect(keys.press(chord('Ctrl+K'), true)).toEqual({ kind: 'wait' });
+    expect(keys.press(chord('G'), true)).toEqual({ kind: 'pass' });
+    expect(keys.press(chord('Ctrl+K'), true)).toEqual({ kind: 'wait' });
+    expect(keys.press(chord('X'), true)).toEqual({ kind: 'pass' });
+    expect(keys.press(chord('Ctrl+K'), false)).toEqual({ kind: 'wait' });
+    expect(keys.press(chord('G'), false)).toEqual({ kind: 'run', command: 'keys.open' });
+  });
 });

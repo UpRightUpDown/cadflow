@@ -70,14 +70,9 @@ export class Tabs {
 
   /** `after` puts the tab after that one, as for a link it opened; `at` puts it at that place. */
   async open(url: string, options: { background?: boolean; wait?: boolean; after?: number; at?: number } = {}): Promise<Tab> {
-    const entry: Entry = { id: this.#nextId++, view: null, url, title: '' };
-    this.#entries.set(entry.id, entry);
-    const after = options.after === undefined ? -1 : this.#order.indexOf(options.after);
-    const at = options.at ?? (after >= 0 ? after + 1 : this.#order.length);
-    this.#order.splice(Math.min(at, this.#order.length), 0, entry.id);
+    const entry = this.#add(url, options);
     const loaded = this.#createView(entry);
-    if (!options.background || this.#active === null) this.#show(entry.id);
-    else this.#options.onChange();
+    this.#place(entry, options.background);
     if (options.wait) {
       let timer: NodeJS.Timeout | undefined;
       await Promise.race([loaded, new Promise((resolve) => (timer = setTimeout(resolve, longestLoad)))]);
@@ -117,14 +112,15 @@ export class Tabs {
   close(id: number): void {
     const entry = this.#entry(id);
     const index = this.#order.indexOf(id);
-    this.#closed.push({ url: entry.view?.webContents.getURL() || entry.url, title: this.#title(entry), index });
+    const live = entry.view && !entry.view.webContents.isDestroyed() ? entry.view.webContents : null;
+    this.#closed.push({ url: live?.getURL() || entry.url, title: live?.getTitle() || entry.title, index });
     if (this.#closed.length > closedKept) this.#closed.shift();
-    if (entry.view) {
-      this.#window.contentView.removeChildView(entry.view);
-      entry.view.webContents.close();
-    }
     this.#entries.delete(id);
     this.#order.splice(index, 1);
+    if (entry.view) {
+      this.#window.contentView.removeChildView(entry.view);
+      live?.close();
+    }
     if (this.#active === id) {
       this.#active = null;
       // Like other browsers: the tab to the right takes its place, else the one to the left.
@@ -209,16 +205,51 @@ export class Tabs {
     for (const entry of this.#entries.values()) entry.view?.setBounds(bounds);
   }
 
+  #add(url: string, options: { after?: number; at?: number }): Entry {
+    const entry: Entry = { id: this.#nextId++, view: null, url, title: '' };
+    this.#entries.set(entry.id, entry);
+    const after = options.after === undefined ? -1 : this.#order.indexOf(options.after);
+    const at = options.at ?? (after >= 0 ? after + 1 : this.#order.length);
+    this.#order.splice(Math.min(at, this.#order.length), 0, entry.id);
+    return entry;
+  }
+
+  #place(entry: Entry, background = false): void {
+    if (!background || this.#active === null) this.#show(entry.id);
+    else this.#options.onChange();
+  }
+
+  #webPreferences() {
+    return { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: this.#options.preload };
+  }
+
   #createView(entry: Entry): Promise<void> {
-    const view = new WebContentsView({
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: this.#options.preload },
-    });
+    const view = new WebContentsView({ webPreferences: this.#webPreferences() });
+    this.#attach(entry, view);
+    // A page that fails to load still has its tab, showing Chromium's error page.
+    return view.webContents.loadURL(entry.url).catch(() => {});
+  }
+
+  #attach(entry: Entry, view: WebContentsView): void {
     entry.view = view;
     const contents = view.webContents;
-    // A page's new windows, from target=_blank, window.open or a middle click, open as tabs.
+    // A page's new windows, from target=_blank, window.open or a middle click, open as tabs. The
+    // tab gets the new window's own page, so a form's POST stays a POST and the opener can still
+    // reach the window it opened, as in other browsers. Blank and blob: windows are ones a page
+    // fills in itself, such as an exported file.
     contents.setWindowOpenHandler(({ url, disposition }) => {
-      if (/^https?:/.test(url)) void this.open(url, { background: disposition === 'background-tab', after: entry.id });
-      return { action: 'deny' };
+      if (!/^(https?:|blob:)/.test(url) && url !== 'about:blank') return { action: 'deny' };
+      return {
+        action: 'allow',
+        outlivesOpener: true,
+        overrideBrowserWindowOptions: { webPreferences: this.#webPreferences() },
+        createWindow: (options) => {
+          const child = this.#add(url, { after: entry.id });
+          this.#attach(child, new WebContentsView(options as Electron.WebContentsViewConstructorOptions));
+          this.#place(child, disposition === 'background-tab');
+          return child.view!.webContents;
+        },
+      };
     });
     const changed = () => this.#options.onChange();
     contents.on('page-title-updated', changed);
@@ -230,13 +261,15 @@ export class Tabs {
       entry.favicon = favicons.find((icon) => /^(https?|data):/.test(icon));
       changed();
     });
+    // A page that closes itself, as a popup may, closes its tab.
+    contents.on('destroyed', () => {
+      if (this.#entries.get(entry.id)?.view === view) this.close(entry.id);
+    });
     this.#options.onContents(contents);
     view.setVisible(false);
     // At the bottom, so the shell's overlay stays above every page.
     this.#window.contentView.addChildView(view, 0);
     this.layout();
-    // A page that fails to load still has its tab, showing Chromium's error page.
-    return contents.loadURL(entry.url).catch(() => {});
   }
 
   #entry(id: number): Entry {

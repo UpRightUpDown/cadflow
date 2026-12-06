@@ -29,6 +29,10 @@ export class KeyInput {
   attach(contents: WebContents): void {
     const id = contents.id;
     contents.on('destroyed', () => this.#inText.delete(id));
+    // A new document starts with nothing focused, and its preload only reports changes.
+    contents.on('did-start-navigation', (details) => {
+      if (details.isMainFrame && !details.isSameDocument) this.#inText.set(id, false);
+    });
     contents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
       // The keys screen is listening for keys to bind; they must not run anything.

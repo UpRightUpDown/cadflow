@@ -7,11 +7,14 @@ import type { Log } from '@cadflow/runtime/log';
 // CADFLOW_UPDATE_FEED points a test run at an update feed on this computer. Only a loopback
 // address is taken, and an update from it is never installed.
 const loopback = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//;
+const releases = 'https://github.com/UpRightUpDown/cadflow/releases';
 
 /**
  * App updates from GitHub Releases (PRD B26 to B29): a found update downloads in the background,
  * checked against the SHA-512 in the release's manifest (X3), and installs when cadflow next quits.
- * A failed check is logged and changes nothing on screen.
+ * macOS installs only a signed update and cadflow's macOS builds are unsigned (electron-builder.yml),
+ * so there cadflow says an update is out and opens its release page instead. A failed check is
+ * logged and changes nothing on screen.
  */
 export class Updates {
   state: UpdateState = { state: 'idle' };
@@ -20,9 +23,24 @@ export class Updates {
   readonly #packaged: boolean;
   readonly #testFeed: string | null;
   readonly #configDir: string;
+  readonly #installsItself: boolean;
+  readonly #openPage: (url: string) => void;
+  readonly #loadUpdater: () => Promise<AppUpdater>;
   #updater: Promise<AppUpdater> | null = null;
 
-  constructor(options: { log: Log; onChange: () => void; packaged: boolean; env: NodeJS.ProcessEnv; configDir: string }) {
+  constructor(options: {
+    log: Log;
+    onChange: () => void;
+    packaged: boolean;
+    env: NodeJS.ProcessEnv;
+    configDir: string;
+    platform: string;
+    openPage: (url: string) => void;
+    load?: () => Promise<AppUpdater>;
+  }) {
+    this.#installsItself = options.platform !== 'darwin';
+    this.#openPage = options.openPage;
+    this.#loadUpdater = options.load ?? (async () => (await import('electron-updater')).default.autoUpdater);
     this.#log = options.log;
     this.#onChange = options.onChange;
     this.#packaged = options.packaged;
@@ -42,9 +60,10 @@ export class Updates {
     }
   }
 
-  /** Quits and installs the downloaded update. */
-  async restart(): Promise<void> {
+  /** Quits and installs the downloaded update, or opens the release page where cadflow cannot install it. */
+  async apply(): Promise<void> {
     if (this.state.state !== 'ready' || !this.#updater) return;
+    if (this.state.install === 'download') return this.#openPage(`${releases}/tag/v${this.state.version ?? ''}`);
     const updater = await this.#updater;
     if (this.#testFeed) {
       this.#log.write('info', 'updates', 'An update from a test feed is never installed.');
@@ -72,10 +91,10 @@ export class Updates {
       this.#log.write('info', 'updates', 'A cadflow run from source does not update itself.');
       return Promise.resolve(null);
     }
-    this.#updater ??= import('electron-updater').then(({ default: { autoUpdater } }) => {
+    this.#updater ??= this.#loadUpdater().then((autoUpdater) => {
       autoUpdater.logger = null;
-      autoUpdater.autoDownload = true;
-      autoUpdater.autoInstallOnAppQuit = this.#testFeed === null;
+      autoUpdater.autoDownload = this.#installsItself;
+      autoUpdater.autoInstallOnAppQuit = this.#installsItself && this.#testFeed === null;
       autoUpdater.allowDowngrade = false;
       if (this.#testFeed) {
         const config = join(this.#configDir, 'test-update.yml');
@@ -86,12 +105,16 @@ export class Updates {
       autoUpdater.on('checking-for-update', () => this.#set({ state: 'checking' }));
       autoUpdater.on('update-not-available', () => this.#set({ state: 'idle' }));
       autoUpdater.on('update-available', ({ version }) => {
+        if (!this.#installsItself) {
+          this.#log.write('info', 'updates', `cadflow ${version} is out. Its release page has the download.`);
+          return this.#set({ state: 'ready', version, install: 'download' });
+        }
         this.#log.write('info', 'updates', `Downloading cadflow ${version}.`);
         this.#set({ state: 'downloading', version });
       });
       autoUpdater.on('update-downloaded', ({ version }) => {
         this.#log.write('info', 'updates', `cadflow ${version} is ready and installs when cadflow restarts.`);
-        this.#set({ state: 'ready', version });
+        this.#set({ state: 'ready', version, install: 'restart' });
       });
       // A failed check also rejects checkForUpdates, which check() reports; this is for downloads.
       autoUpdater.on('error', (error) => {

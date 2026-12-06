@@ -1,9 +1,11 @@
 // Quit and start again: the tabs, the window's size and place, and a sign-in cookie come back.
 // The cookie is a session cookie, the kind Onshape's sign-in uses, which Chromium drops at quit.
+// With "Reopen tabs at start" off, the tabs stay closed and the sign-in is still kept.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tabsList, tabsOpen } from '@cadflow/contracts/operations';
+import { settingsSet } from '@cadflow/contracts/shell';
 import { launchApp } from '../src/launcher.ts';
 import { html, serveSite } from '../src/site.ts';
 
@@ -30,11 +32,23 @@ try {
     assert.equal(tab.title, 'Cookies: session=kept');
     console.log(`  after the restart the site sees: ${tab.title}`);
     console.log(`  picture: ${await second.windowShot('after-restart')}`);
+    await second.client.call(settingsSet, { id: 'tabs.restore', value: false });
   } finally {
     await second.quit();
   }
   assert.deepEqual(savedWindow(first.run), windowBefore);
   console.log(`  window came back at ${JSON.stringify(windowBefore)}`);
+
+  const third = await launchApp({ run: first.run });
+  try {
+    const tabs = (await third.client.call(tabsList, {})).tabs;
+    assert.ok(!tabs.some((tab) => tab.url.startsWith(site.origin)), 'tabs were not reopened');
+    const { tab } = await third.client.call(tabsOpen, { url: `${site.origin}/read` });
+    assert.equal(tab.title, 'Cookies: session=kept');
+    console.log(`  with tabs not reopened, ${tabs.length} tab came up and the site still sees: ${tab.title}`);
+  } finally {
+    await third.quit();
+  }
 } finally {
   await site.close();
 }

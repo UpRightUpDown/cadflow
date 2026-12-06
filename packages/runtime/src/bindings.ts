@@ -107,13 +107,15 @@ export class KeyDispatcher {
   /** `inText`: the focus is in a text box, where a key that types text types it (PRD B16). */
   press(chord: Chord, inText: boolean): Dispatch {
     const sequence = [...this.#pending, chord];
+    // In a text box, a binding whose keys so far include one that types text is not a candidate,
+    // so the text is typed, even partway through a sequence.
     const candidates = this.#bindings.filter(
-      (b) => startsWith(b.chords, sequence) && !(inText && !b.inText && typesText(b.chords[0]!)),
+      (b) => startsWith(b.chords, sequence) && !(inText && !b.inText && sequence.some(typesText)),
     );
     if (candidates.length === 0) {
       const waited = this.#pending.length > 0;
       this.#pending = [];
-      return waited ? { kind: 'swallow' } : { kind: 'pass' };
+      return waited && !(inText && typesText(chord)) ? { kind: 'swallow' } : { kind: 'pass' };
     }
     if (candidates.some((b) => b.chords.length > sequence.length)) {
       this.#pending = sequence;

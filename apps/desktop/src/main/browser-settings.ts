@@ -6,7 +6,7 @@ export const browserSettings: SettingDefinition[] = [
   {
     id: 'tabs.restore',
     title: 'Reopen tabs at start',
-    description: 'Open the tabs you had when cadflow closed, and keep sign-ins that would end when it closes.',
+    description: 'Open the tabs you had when cadflow closed.',
     group: 'Tabs',
     type: 'boolean',
     default: true,

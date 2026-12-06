@@ -24,7 +24,9 @@ export class Keymap {
   readonly #file: JsoncFile;
   readonly #platform: string;
   readonly dispatcher = new KeyDispatcher();
-  #entries: UserBinding[] = [];
+  // Each readable entry, with its place in the file's list, which counts the entries it skipped.
+  #entries: (UserBinding & { index: number })[] = [];
+  #fileLength = 0;
   #listeners = new Set<() => void>();
   bindings: Binding[] = [];
   problems: Problem[] = [];
@@ -39,12 +41,13 @@ export class Keymap {
   load(text = this.#file.readText()): void {
     const { root, problems, lineOf } = this.#file.parse(text);
     this.#entries = [];
+    this.#fileLength = root?.type === 'array' ? (root.children?.length ?? 0) : 0;
     if (root !== undefined && root.type !== 'array') {
       problems.push({ file: this.#file.name, line: 1, message: "The file must hold one list, in [ ]. cadflow's suggested keys are in use." });
     }
-    for (const node of root?.type === 'array' ? (root.children ?? []) : []) {
+    for (const [index, node] of (root?.type === 'array' ? (root.children ?? []) : []).entries()) {
       const parsed = entry.safeParse(getNodeValue(node));
-      if (parsed.success) this.#entries.push({ ...parsed.data, line: lineOf(node.offset) });
+      if (parsed.success) this.#entries.push({ ...parsed.data, line: lineOf(node.offset), index });
       else {
         problems.push({
           file: this.#file.name,
@@ -77,17 +80,17 @@ export class Keymap {
     if (!chords) throw new OperationError('invalid-keys', `"${keys}" is not a key cadflow knows.`);
     if (!this.#commands.has(command)) throw new OperationError('command-not-found', `There is no command named ${command}.`);
     const value = { keys: formatKeys(chords, this.#platform), command, ...(inText ? { inText } : {}) };
-    this.#save([this.#entries.length], value, true);
+    this.#save([this.#fileLength], value, true);
   }
 
   remove(keys: string, command: string): void {
     const chords = parseKeys(keys, this.#platform);
     const text = chords ? formatKeys(chords, this.#platform) : keys;
     const same = (b: { keys: string }) => formatKeys(parseKeys(b.keys, this.#platform) ?? [], this.#platform) === text;
-    const own = this.#entries.findIndex((e) => e.command === command && same(e));
-    if (own >= 0) return this.#save([own], undefined, false);
+    const own = this.#entries.find((e) => e.command === command && same(e));
+    if (own) return this.#save([own.index], undefined, false);
     if (this.bindings.some((b) => b.source === 'cadflow' && b.command === command && same(b))) {
-      return this.#save([this.#entries.length], { keys: text, command: `-${command}` }, true);
+      return this.#save([this.#fileLength], { keys: text, command: `-${command}` }, true);
     }
     throw new OperationError('binding-not-found', `No binding has the keys ${text} and the command ${command}.`);
   }

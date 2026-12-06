@@ -75,8 +75,13 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
         />
       </form>
       {state.update.state === 'ready' && (
-        <Button variant="quiet" size="sm" onClick={() => run('updates.restart')} title={`cadflow ${state.update.version ?? ''} is ready`}>
-          Restart to update
+        <Button
+          variant="quiet"
+          size="sm"
+          onClick={() => run(state.update.install === 'download' ? 'updates.download' : 'updates.restart')}
+          title={`cadflow ${state.update.version ?? ''} is ready`}
+        >
+          {state.update.install === 'download' ? 'Download update' : 'Restart to update'}
         </Button>
       )}
       {problem && (

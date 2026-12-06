@@ -59,6 +59,8 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     available: () => settings.get('updates.mode') !== 'off' && updates.state.state === 'idle',
     run: () => updates.check(),
   });
-  add({ id: 'updates.restart', title: 'Restart to update', available: () => updates.state.state === 'ready', run: () => updates.restart() });
+  const ready = (install: 'restart' | 'download') => updates.state.state === 'ready' && updates.state.install === install;
+  add({ id: 'updates.restart', title: 'Restart to update', available: () => ready('restart'), run: () => updates.apply() });
+  add({ id: 'updates.download', title: 'Download the update', available: () => ready('download'), run: () => updates.apply() });
   add({ id: 'app.quit', title: 'Quit cadflow', keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
 }
