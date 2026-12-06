@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, Menu, nativeTheme } from 'electron';
+import { app, BrowserWindow, Menu, nativeTheme, session } from 'electron';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Log } from '@cadflow/runtime/log';
 import { Operations } from '@cadflow/runtime/operations';
@@ -7,6 +7,7 @@ import { userFolder } from '@cadflow/runtime/user-folder';
 import { windowBackground } from '@cadflow/ui/window';
 import icon from '../../../../build/icon.png?asset';
 import { registerBrowserOperations } from './operations.ts';
+import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
 import { Tabs } from './tabs.ts';
 
@@ -62,6 +63,7 @@ registerBrowserOperations(operations, { tabs: () => tabs ?? openWindow(), log, q
 let control: ControlServer | null = null;
 
 void app.whenReady().then(async () => {
+  limitPermissions(session.defaultSession);
   openWindow();
   try {
     control = await startControlServer({
