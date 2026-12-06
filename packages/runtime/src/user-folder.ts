@@ -18,15 +18,23 @@ export function userFolder(env: NodeJS.ProcessEnv, home: string): string {
  * exists, and ignoring case where the file system does.
  */
 export function samePath(a: string, b: string): boolean {
-  const [x, y] = [real(a), real(b)];
+  const [x, y] = [canonical(a), canonical(b)];
   const folds = process.platform === 'win32' || process.platform === 'darwin';
   return folds ? x.toLowerCase() === y.toLowerCase() : x === y;
 }
 
-function real(path: string): string {
+function canonical(path: string): string {
+  let real = path;
   try {
-    return realpathSync.native(path);
+    real = realpathSync.native(path);
   } catch {
-    return path;
+    // Not there yet: compare the spelling.
   }
+  if (process.platform !== 'win32') return real;
+  // Windows opens `\\?\C:\a` and `C:\a. ` as `C:\a`.
+  return real
+    .replace(/^\\\\\?\\/, '')
+    .split('\\')
+    .map((segment) => segment.replace(/[. ]+$/, '') || segment)
+    .join('\\');
 }

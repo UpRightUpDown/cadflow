@@ -5,7 +5,6 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { controlFileName, type ControlFile } from '@cadflow/contracts/control';
-import { tabsList } from '@cadflow/contracts/operations';
 import { samePath } from '@cadflow/runtime/user-folder';
 import { ControlClient } from './client.ts';
 import { readControlFile, removeControlFile } from './control-file.ts';
@@ -19,8 +18,6 @@ export interface Launched {
 
 // Long enough for a slow first start; it only bounds a launch that will never succeed.
 const longestStart = 60_000;
-// For a peer that takes the connection and never answers.
-const longestAnswer = 5_000;
 
 // The app to start: CADFLOW_APP names an installed cadflow; otherwise this repository's built app,
 // run by its Electron.
@@ -45,24 +42,13 @@ export function profileFor(userFolder: string, defaultFolder: string): string | 
   return join(tmpdir(), 'cadflow-profiles', key);
 }
 
+// A cadflow serves the folder when its server takes the token in the control file: the same test the
+// server makes before it takes a folder, so the two never disagree about whether one is there.
 async function answering(userFolder: string): Promise<{ client: ControlClient; control: ControlFile } | null> {
   const control = readControlFile(userFolder);
   if (!control) return null;
   try {
-    const client = await ControlClient.connectTo(control);
-    let timer: NodeJS.Timeout | undefined;
-    try {
-      await Promise.race([
-        client.call(tabsList, {}),
-        new Promise((_, reject) => (timer = setTimeout(() => reject(new Error('no answer')), longestAnswer))),
-      ]);
-      return { client, control };
-    } catch {
-      await client.close();
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
+    return { client: await ControlClient.connectTo(control), control };
   } catch {
     return null;
   }

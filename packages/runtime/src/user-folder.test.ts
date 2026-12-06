@@ -24,6 +24,11 @@ describe('samePath', () => {
     expect(samePath('/a/b', '/a/b')).toBe(true);
   });
 
+  it.runIf(process.platform === 'win32')('sees through Windows spellings of a folder that does not exist yet', () => {
+    expect(samePath('\\\\?\\C:\\Users\\me\\.cadflow', 'C:\\Users\\me\\.cadflow')).toBe(true);
+    expect(samePath('C:\\Users\\me\\.cadflow. ', 'C:\\Users\\me\\.cadflow')).toBe(true);
+  });
+
   it('sees through links to an existing folder', () => {
     const root = mkdtempSync(join(tmpdir(), 'cadflow-path-'));
     const real = join(root, 'real');
