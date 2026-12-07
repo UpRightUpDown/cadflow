@@ -23,5 +23,5 @@ Each release lists every change to the package api, and what a package must do a
 - New: an error names the place in your source through the page code's source map, in `packages.list`, the log and the package's log.
 - New: the `packages.log` operation reads a package's log: each event it handled, command it ran and function it answered, how long each took, each call it made and each failure, with the event or arguments it was handling.
 - New: the `packages.eval` operation runs code in a package's world in a tab and answers what it returns.
-- Changed: a package's command that fails shows one notice naming the package, whether it ran from a key, the palette or outside control.
+- Changed: a package's command that fails shows one notice naming the package, whether it ran from a key, the palette or outside control. So does a function that throws an error its manifest does not list.
 - Removed: `cadflow.settings.onChange`. Listen for `setting.changed` instead, which comes once for each setting that changed.

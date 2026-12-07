@@ -137,6 +137,7 @@ export function registerBrowserOperations(
       if (error instanceof OperationError && error.code === 'no-tab') throw new OperationError('not-available', error.message);
       throw error;
     }
+    if (page === null) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
     const result = await packages.evaluate(id, code, page);
     return result === undefined ? {} : { result: result as never };
   });

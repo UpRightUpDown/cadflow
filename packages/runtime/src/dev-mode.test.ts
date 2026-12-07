@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 import { build } from 'rolldown';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MainToPage, PagePackage } from '@cadflow/contracts/page';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
 import { Commands } from './commands.ts';
@@ -21,9 +21,9 @@ const helper = ['export function count(parts: number): number {', '  if (parts >
 const working = ['import { count } from "./helper.ts";', '', 'declare const cadflow: { commands: { handle(id: string, fn: (args: { parts: number }) => unknown): void } };', 'cadflow.commands.handle("acme.count", (args) => count(args.parts));', ''].join('\n');
 const failing = ['import { count } from "./helper.ts";', '', 'count(5);', ''].join('\n');
 
-async function rebuild(folder: string, page: string): Promise<void> {
+async function rebuild(folder: string, page: string, out = 'dist'): Promise<void> {
   writeFileSync(join(folder, 'src', 'page.ts'), page);
-  await build({ cwd: folder, input: join(folder, 'src', 'page.ts'), output: { file: join(folder, 'dist', 'page.js'), format: 'iife', sourcemap: true }, logLevel: 'silent' });
+  await build({ cwd: folder, input: join(folder, 'src', 'page.ts'), output: { file: join(folder, out, 'page.js'), format: 'iife', sourcemap: true }, logLevel: 'silent' });
 }
 
 const opened: Packages[] = [];
@@ -95,6 +95,7 @@ describe('dev mode', () => {
     packages.watch(() => reads++);
     const first = code()!.revision;
     writeFileSync(join(folder, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;');
+    writeFileSync(join(folder, 'node_modules', 'left-pad', 'index.js.map'), '{}');
     writeFileSync(join(folder, 'src', 'helper.ts'), `${helper}// changed\n`);
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(reads).toBe(0);
@@ -111,6 +112,18 @@ describe('dev mode', () => {
     expect(logged).toContain(`acme: Read again from ${folder}: its code restarts in every tab where it runs.`);
     // It started again in place: the tab did not load again.
     await started(code()!.revision);
+  });
+
+  it("reads a rebuild that replaces the page code's whole folder", async () => {
+    const { folder, packages, code } = await setUp();
+    packages.watch(() => {});
+    const first = code()!.revision;
+    // Built aside, then swapped in by renames, as some build tools do: the watch hears only folder names.
+    await rebuild(folder, working.replace('count(args.parts)', 'count(args.parts) + 1'), 'next');
+    renameSync(join(folder, 'dist'), join(folder, 'old'));
+    renameSync(join(folder, 'next'), join(folder, 'dist'));
+    await vi.waitFor(() => expect(code()!.code).toContain('+ 1'), { timeout: 1000 });
+    expect(code()!.revision).not.toBe(first);
   });
 
   it("names the developer's own file and line, and the arguments, when a command fails", async () => {

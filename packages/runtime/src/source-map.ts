@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { SourceMap } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,21 +14,23 @@ export interface SourcePlace {
 
 // Page code larger than this is refused already; a map that size is not read either.
 const largestMap = 20 * 1024 * 1024;
+const scheme = /^[a-z][a-z0-9+.-]*:/i;
 
 /**
  * Maps places in a package's page file to the developer's source through the source map the page
  * file names (PRD V5): inline as a data address, or a file inside the package folder. A map that is
- * missing, outside the folder or broken leaves the places in the page file. Maps are read once per
- * page code.
+ * missing, outside the folder or broken leaves the places in the page file. A map is read again when
+ * the page code or the map's file changes, as a build can rewrite the map alone.
  */
 export class SourceMaps {
-  readonly #read = new Map<string, { code: string; map: { map: SourceMap; dir: string } | null }>();
+  readonly #read = new Map<string, { code: string; stamp: string; map: { map: SourceMap; dir: string } | null }>();
 
   places(folder: string, page: string, code: string, frames: readonly Frame[]): SourcePlace[] {
     const key = `${folder}\0${page}`;
     let cached = this.#read.get(key);
-    if (cached?.code !== code) {
-      cached = { code, map: readMap(folder, page, code) };
+    const stamp = stampOf(mapFile(folder, page, code));
+    if (cached?.code !== code || cached.stamp !== stamp) {
+      cached = { code, stamp, map: readMap(folder, page, code) };
       this.#read.set(key, cached);
     }
     const map = cached.map;
@@ -39,36 +41,55 @@ export class SourceMaps {
       return { file: shown(folder, sourcePath(map.dir, found.originalSource)), line: found.originalLine + 1, column: found.originalColumn + 1 };
     });
   }
+}
 
-  /** Forgets the maps of a package folder, as when it goes. */
-  forget(folder: string): void {
-    for (const key of this.#read.keys()) if (key.startsWith(`${folder}\0`)) this.#read.delete(key);
+// The last sourceMappingURL comment is the one that counts, as in a browser.
+const addressIn = (code: string) => [...code.matchAll(/^\s*\/\/[#@]\s*sourceMappingURL=(\S+)\s*$/gm)].at(-1)?.[1];
+
+// The map's file, when the page code names one inside the package folder: a page file must not make
+// cadflow read others.
+function mapFile(folder: string, page: string, code: string): string | null {
+  const address = addressIn(code);
+  if (!address || scheme.test(address)) return null;
+  try {
+    const file = resolve(dirname(resolve(folder, page)), decodeURIComponent(address));
+    return file.startsWith(resolve(folder) + sep) ? file : null;
+  } catch {
+    return null;
+  }
+}
+
+// What the map's file is now, so a changed one is read again.
+function stampOf(file: string | null): string {
+  if (file === null) return '';
+  try {
+    const { mtimeMs, size } = statSync(file);
+    return `${mtimeMs} ${size}`;
+  } catch {
+    return 'missing';
   }
 }
 
 function readMap(folder: string, page: string, code: string): { map: SourceMap; dir: string } | null {
-  // The last sourceMappingURL comment is the one that counts, as in a browser.
-  const address = [...code.matchAll(/^\s*\/\/[#@]\s*sourceMappingURL=(\S+)\s*$/gm)].at(-1)?.[1];
+  const address = addressIn(code);
   if (!address) return null;
-  const pageDir = dirname(resolve(folder, page));
   try {
     let text: string;
-    let dir = pageDir;
+    let dir: string;
     const inline = /^data:application\/json[^,]*?(;base64)?,(.*)$/s.exec(address);
     if (inline) {
       text = inline[1] ? Buffer.from(inline[2]!, 'base64').toString('utf8') : decodeURIComponent(inline[2]!);
+      dir = dirname(resolve(folder, page));
     } else {
-      if (/^[a-z][a-z0-9+.-]*:/i.test(address)) return null;
-      const file = resolve(pageDir, decodeURIComponent(address));
-      // Only a file inside the package folder: a page file must not make cadflow read others.
-      if (!file.startsWith(resolve(folder) + sep)) return null;
+      const file = mapFile(folder, page, code);
+      if (file === null) return null;
       text = readFileSync(file, 'utf8');
       dir = dirname(file);
     }
     if (text.length > largestMap) return null;
     const payload = JSON.parse(text) as { sourceRoot?: unknown };
     const root = typeof payload.sourceRoot === 'string' ? payload.sourceRoot : '';
-    return { map: new SourceMap(payload as never), dir: root && !/^[a-z][a-z0-9+.-]*:/i.test(root) ? resolve(dir, root) : dir };
+    return { map: new SourceMap(payload as never), dir: root && !scheme.test(root) ? resolve(dir, root) : dir };
   } catch {
     return null;
   }
@@ -84,7 +105,7 @@ function sourcePath(dir: string, source: string): string {
       return source;
     }
   }
-  if (/^[a-z][a-z0-9+.-]*:/i.test(source) && !/^[a-z]:[\\/]/i.test(source)) return source;
+  if (scheme.test(source) && !/^[a-z]:[\\/]/i.test(source)) return source;
   return isAbsolute(source) ? source : join(dir, source);
 }
 

@@ -115,7 +115,17 @@ export const pageMessage = z.discriminatedUnion('type', [
     stoppedBy: packageId.optional(),
     error: z.object({ code: text(40), message: text(2000) }).optional(),
   }),
-  z.object({ type: z.literal('handlerFailed'), package: packageId, name: text(100), message: text(2000), frames: frames.optional(), event: z.json().optional() }),
+  z.object({
+    type: z.literal('handlerFailed'),
+    package: packageId,
+    // The code the handler belonged to: a failure of code since replaced is not mapped through the new code's source map.
+    revision: z.number().int().optional(),
+    name: text(100),
+    message: text(2000),
+    ms: z.number().nonnegative().optional(),
+    frames: frames.optional(),
+    event: z.json().optional(),
+  }),
   // Entries of the package log (PRD V6), a few at a time.
   z.object({ type: z.literal('trace'), entries: z.array(traceEntry).max(200) }),
 ]);

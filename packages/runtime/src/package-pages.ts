@@ -432,11 +432,13 @@ export class PackagePages {
       case 'handlerFailed': {
         // One plain message naming the package (PRD P13); the log has the event too.
         if (current(message.package) === undefined) return;
+        if (message.revision !== undefined && message.revision !== current(message.package)) return;
         // Each failure goes in the package's log, with where it was thrown and the event it was given.
         const entry = this.packageLog.add({
           package: message.package,
           kind: 'event',
           name: message.name,
+          ...(message.ms === undefined ? {} : { ms: message.ms }),
           error: this.#error({ message: message.message }, this.#locate(message.package, message.frames ?? [])),
           ...(message.event === undefined ? {} : { values: message.event }),
         });
@@ -457,8 +459,9 @@ export class PackagePages {
           // The package's own code failed: a command or function that threw. A call that got an
           // error back is the package's to handle, and stays in its log.
           if (error && (each.kind === 'command' || each.kind === 'function') && error.code === 'failed') this.#log('error', each.package, failureLine(entry));
-          // The person ran the command, from a key, the palette or a program: one quiet notice names the package (PRD V5).
-          if (error && each.kind === 'command') this.say(`${this.#names(each.package)}: ${error.message}`, 'warning');
+          // One quiet notice names the package (PRD V5): for a command, wherever it was run from, and for
+          // a function that threw something other than an error its manifest lists.
+          if (error && (each.kind === 'command' || (each.kind === 'function' && error.code === 'failed'))) this.say(`${this.#names(each.package)}: ${error.message}`, 'warning');
         }
         return;
     }

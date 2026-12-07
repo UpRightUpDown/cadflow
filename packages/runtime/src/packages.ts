@@ -202,7 +202,9 @@ export class Packages {
     if (page === undefined) return true;
     // As the loader reads it: dist//page.js and /page.js name files inside the folder.
     const code = posix.normalize(page).replace(/^\/+/, '');
-    return changed === 'manifest.json' || changed === code || changed.endsWith('.map');
+    // A build that replaces the page code's folder, such as dist, says only that the folder changed.
+    const folderOf = posix.dirname(code);
+    return changed === 'manifest.json' || changed === code || code.startsWith(`${changed}/`) || (changed.endsWith('.map') && posix.dirname(changed) === folderOf);
   }
 
   #watchOne(dir: string, after: () => void, reads: (file: string | null) => boolean = () => true): FSWatcher | null {

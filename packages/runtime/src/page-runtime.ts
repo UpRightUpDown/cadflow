@@ -323,8 +323,18 @@ export function startPage(host: PageHost): void {
       const run = running.get(pkg);
       const frames = run && detail.error !== undefined ? framesOfError(run.pkg, detail.error) : [];
       const event = json(detail.event);
+      const ms = (detail.error as { ms?: unknown } | undefined)?.ms;
       flush();
-      host.send({ type: 'handlerFailed', package: pkg, name, message: why, ...(frames.length > 0 ? { frames } : {}), ...(event === undefined ? {} : { event: event as never }) });
+      host.send({
+        type: 'handlerFailed',
+        package: pkg,
+        ...(run ? { revision: run.pkg.revision } : {}),
+        name,
+        message: why,
+        ...(typeof ms === 'number' ? { ms } : {}),
+        ...(frames.length > 0 ? { frames } : {}),
+        ...(event === undefined ? {} : { event: event as never }),
+      });
     },
     onListening: (listening) => {
       const sent = listening.length <= mostListeners ? listening : [...new Set(listening.map((l) => l.name))].map((name) => ({ name, filter: null }));
@@ -565,8 +575,9 @@ export function startPage(host: PageHost): void {
     const url = codeUrl(pkg);
     let failed = false;
     // Each call the package makes goes into its log, with how long it took and the error it got.
-    const called = (kind: 'call' | 'sent', name: string, answer: ToolkitAnswer | Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> => {
+    const called = (kind: 'call' | 'sent', name: string, make: () => ToolkitAnswer | Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> => {
       const begun = now();
+      const answer = make();
       const note = (got: ToolkitAnswer) => {
         trace({ package: pkg.id, revision: pkg.revision, kind, name, ms: since(begun), ...('error' in got ? { error: { code: got.error.code, message: got.error.message } } : {}) });
         return got;
@@ -615,11 +626,11 @@ export function startPage(host: PageHost): void {
                 );
               }
             : undefined;
-          const handled = () => trace({ package: pkg.id, revision: pkg.revision, kind: 'event', name, ms: Math.max(0, Math.round((now() - begun - waited) * 10) / 10) });
+          const own = () => Math.max(0, Math.round((now() - begun - waited) * 10) / 10);
           return Promise.resolve(handler(event, rawNext)).then((answer) => {
-            // A failure is said by the chain, with the error's places in the page file.
-            if (answer && 'threw' in answer) throw Object.assign(new Error(answer.threw), { frames: framesOf(answer.stack, url, pkg.code) });
-            handled();
+            // A failure is said by the chain, with the error's places in the page file and its time.
+            if (answer && 'threw' in answer) throw Object.assign(new Error(answer.threw), { frames: framesOf(answer.stack, url, pkg.code), ms: own() });
+            trace({ package: pkg.id, revision: pkg.revision, kind: 'event', name, ms: own() });
             if (answer && 'passed' in answer) throw failure;
             return answer?.value;
           });
@@ -634,7 +645,7 @@ export function startPage(host: PageHost): void {
       },
       toolkit(name, args) {
         if (!run.alive) return off(pkg.name);
-        return called('call', `cadflow.${name}`, toolkitCall(pkg, name, args));
+        return called('call', `cadflow.${name}`, () => toolkitCall(pkg, name, args));
       },
       offer(id, fn) {
         if (!run.alive) return off(pkg.name);
@@ -651,11 +662,11 @@ export function startPage(host: PageHost): void {
       },
       call(id, args) {
         if (!run.alive) return off(pkg.name);
-        return called('call', id, callFunction({ id, args, caller: { pkg }, running: offerings, toolkit: (name, a) => toolkitCall(pkg, name, a) }));
+        return called('call', id, () => callFunction({ id, args, caller: { pkg }, running: offerings, toolkit: (name, a) => toolkitCall(pkg, name, a) }));
       },
       emit(name, data, final) {
         if (!run.alive) return off(pkg.name);
-        return called('sent', name, emit(pkg, name, data, final));
+        return called('sent', name, () => emit(pkg, name, data, final));
       },
       notify(text) {
         if (!run.alive) return off(pkg.name);
@@ -766,7 +777,15 @@ export function startPage(host: PageHost): void {
       host.send({ type: 'error', call, code: 'failed', message: `${answer.error.message}${line && line > 1 ? ` (line ${line - 1} of the code)` : ''}` });
       return;
     }
-    host.send({ type: 'result', call, ...(answer.json === undefined ? {} : { value: JSON.parse(answer.json) as never }) });
+    // The world makes the JSON text, and a package can change how its world does that.
+    let value: unknown;
+    try {
+      value = answer.json === undefined ? undefined : JSON.parse(answer.json);
+    } catch {
+      host.send({ type: 'error', call, code: 'failed', message: 'What the code returned did not come back as JSON.' });
+      return;
+    }
+    host.send({ type: 'result', call, ...(value === undefined ? {} : { value: value as never }) });
   }
 
   // Runs a before-event's chain for the main process. The end of the chain is the main process's

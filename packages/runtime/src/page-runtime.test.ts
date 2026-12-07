@@ -324,7 +324,7 @@ describe('startPage', () => {
       await page.send(packages([pkg('globex.b', "cadflow.events.on('command.running', () => { throw new Error('globex broke'); });")]));
       await page.send({ type: 'chain', chain: 3, name: 'command.running', event: command });
       // With the place in the page file it threw at, and the event it was given, for the package log.
-      expect(page.of('handlerFailed')).toEqual([{ type: 'handlerFailed', package: 'globex.b', name: 'command.running', message: 'it failed: globex broke', frames: [{ line: 1, column: 52 }], event: command }]);
+      expect(page.of('handlerFailed')).toEqual([{ type: 'handlerFailed', package: 'globex.b', revision: 1, name: 'command.running', message: 'it failed: globex broke', ms: expect.any(Number), frames: [{ line: 1, column: 52 }], event: command }]);
       expect(page.of('proceed')).toEqual([{ type: 'proceed', chain: 3, event: command }]);
     });
 
@@ -670,6 +670,17 @@ describe('startPage', () => {
         { p: 'acme.b', kind: 'command', name: 'acme.b.none', code: 'no-parts', values: {} },
         { p: 'acme.a', kind: 'event', name: 'setting.changed' },
       ]);
+    });
+
+    it('times a handler that fails, and a call from when it is made', async () => {
+      // The toolkit's own work takes 50 ms before it answers.
+      const page = tab({ call: () => { const until = Date.now() + 50; while (Date.now() < until); return { value: 1 }; } });
+      await page.send(packages([pkg('globex.b', "cadflow.events.on('setting.changed', () => { const until = Date.now() + 30; while (Date.now() < until); throw new Error('Too slow.'); });\ncadflow.commands.handle('globex.b.go', () => cadflow.document.info());")]));
+      await page.send({ type: 'settings', package: 'globex.b', values: { 'globex.b.view': 'front' } });
+      await page.send({ type: 'run', call: 1, package: 'globex.b', command: 'globex.b.go', args: {} });
+      expect(page.of('handlerFailed')[0]?.ms).toBeGreaterThanOrEqual(29);
+      const call = (await traced(page)).find((e) => e.kind === 'call');
+      expect(call?.ms).toBeGreaterThanOrEqual(49);
     });
 
     it("counts only a before-event handler's own time, not the rest of the chain", async () => {

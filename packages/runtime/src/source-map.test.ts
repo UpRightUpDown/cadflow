@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -55,13 +55,19 @@ describe('SourceMaps', () => {
     expect(new SourceMaps().places(join(folder, 'dist'), 'page.js', escaping, frames)).toEqual([{ file: 'page.js', line: 5, column: 3 }]);
   });
 
-  it('reads a map again when the page code changes', async () => {
+  it('reads a map again when its file changes or first appears, even when the page code does not', async () => {
     const { folder, page, code } = await built();
     const maps = new SourceMaps();
     const frames = framesOf(stackOf(code), codeUrl({ id: 'acme', file: 'page.js' }));
+    const map = readFileSync(join(folder, 'dist', 'page.js.map'), 'utf8');
     expect(maps.places(folder, page, code, frames)[0]?.file).toBe('src/helper.ts');
-    writeFileSync(join(folder, 'dist', 'page.js.map'), '{ not json');
+    // A build that rewrites only the map, here naming the helper by another path.
+    writeFileSync(join(folder, 'dist', 'page.js.map'), map.replace('"src/helper.ts"', '"lib/helper.ts"').replace('"../src/helper.ts"', '"../lib/helper.ts"'));
+    expect(maps.places(folder, page, code, frames)[0]?.file).toBe('lib/helper.ts');
+    // Gone, then back.
+    rmSync(join(folder, 'dist', 'page.js.map'));
+    expect(maps.places(folder, page, code, frames)[0]?.file).toBe('dist/page.js');
+    writeFileSync(join(folder, 'dist', 'page.js.map'), map);
     expect(maps.places(folder, page, code, frames)[0]?.file).toBe('src/helper.ts');
-    expect(maps.places(folder, page, `${code}\n`, frames)[0]?.file).toBe('dist/page.js');
   });
 });
