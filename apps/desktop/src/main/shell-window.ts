@@ -12,6 +12,7 @@ export interface ShellWindowOptions {
   maximized?: boolean;
   hidden: boolean;
   onContents: (contents: WebContents) => void;
+  onPage: (contents: WebContents) => void;
   onChange: () => void;
   onPageClosed: () => void;
 }
@@ -83,6 +84,7 @@ export class ShellWindow {
       top: () => this.pageTop(),
       onChange: () => this.#changed(),
       onContents: options.onContents,
+      onPage: options.onPage,
       onPageClosed: options.onPageClosed,
     });
     this.window.on('resize', () => this.#layoutOverlay());

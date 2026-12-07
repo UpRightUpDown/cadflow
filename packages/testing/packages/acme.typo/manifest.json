@@ -1,0 +1,8 @@
+{
+  // A package with a mistake in its manifest, for the scenarios.
+  "id": "acme.typo",
+  "name": "Acme typo",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "commands": [{ "id": "acme.typo.go", "title": "Go", "places": ["sketch"] }]
+}

@@ -84,13 +84,23 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
           {state.update.install === 'download' ? 'Download update' : 'Restart to update'}
         </Button>
       )}
-      {problem && (
+      {state.notice && (
+        <p
+          role="status"
+          title={state.notice.text}
+          className={`flex max-w-[40%] items-center gap-1.5 px-2 text-xs ${state.notice.tone === 'warning' ? 'text-warning' : 'text-muted-foreground'}`}
+        >
+          {state.notice.tone === 'warning' && <CircleAlert aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />}
+          <span className="truncate">{state.notice.text}</span>
+        </p>
+      )}
+      {problem && !state.notice && (
         <Button
           variant="ghost"
           size="sm"
           className="max-w-[40%] text-warning"
           title={problem.message}
-          onClick={() => void call(shellShow, { screen: problem.file === 'keys.json' ? 'keys' : 'settings' })}
+          onClick={() => void call(shellShow, { screen: problem.file === 'keys.json' ? 'keys' : problem.file === 'settings.json' ? 'settings' : 'packages' })}
         >
           <CircleAlert className="size-3.5" strokeWidth={1.75} />
           <span className="truncate">

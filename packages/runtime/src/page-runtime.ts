@@ -1,0 +1,232 @@
+import type { MainToPage, PageMessage, PagePackage, PagePlace } from '@cadflow/contracts/page';
+import type { SettingValue } from '@cadflow/contracts/shell';
+import { onshapePage, type OnshapePage, type ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
+
+/** What the page runtime needs from Electron in a tab's preload; a test gives its own. */
+export interface PageHost {
+  send(message: PageMessage): void;
+  onMessage(listener: (message: MainToPage) => void): void;
+  /** Runs `onshapePage` in the page's own world and answers it. */
+  toolkit(make: typeof onshapePage, fail: string[]): OnshapePage;
+  /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
+  world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[]): Promise<void>;
+}
+
+/** The object a package's world gets. The bootstrap below wraps it into `cadflow`. */
+export interface RawApi {
+  handle(command: string, fn: (...args: unknown[]) => unknown): ToolkitAnswer;
+  setting(id: string): ToolkitAnswer;
+  onSettings(fn: (values: Record<string, SettingValue>) => void): void;
+  toolkit(name: string, args: unknown): ToolkitAnswer;
+  notify(text: string): ToolkitAnswer;
+  log(text: string): void;
+  failed(message: string, stack: string): void;
+}
+
+// Runs first in each package's world: the `cadflow` a package uses, with errors that carry a
+// `code` (a copied error keeps only its message on the way between worlds).
+const bootstrap = `(() => {
+  const raw = globalThis.__cadflowRaw;
+  const unwrap = (answer) => {
+    if (answer && answer.error) { const error = new Error(answer.error.message); error.code = answer.error.code; throw error; }
+    return answer ? answer.value : undefined;
+  };
+  const toolkit = (name, args) => Promise.resolve().then(() => unwrap(raw.toolkit(name, args || {})));
+  globalThis.cadflow = Object.freeze({
+    commands: Object.freeze({ handle: (id, fn) => { unwrap(raw.handle(String(id), fn)); } }),
+    settings: Object.freeze({ get: (id) => unwrap(raw.setting(String(id))), onChange: (fn) => { raw.onSettings(fn); } }),
+    document: Object.freeze({ info: () => toolkit('document.info') }),
+    partStudio: Object.freeze({ features: () => toolkit('partStudio.features') }),
+    view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
+    notify: (text) => { unwrap(raw.notify(String(text))); },
+    log: (...parts) => { raw.log(parts.map(String).join(' ')); },
+  });
+})();`;
+
+interface Running {
+  pkg: PagePackage;
+  alive: boolean;
+  handlers: Map<string, (...args: unknown[]) => unknown>;
+  listeners: ((values: Record<string, SettingValue>) => void)[];
+  settings: Record<string, SettingValue>;
+}
+
+const off = (name: string) => ({ error: { code: 'off', message: `${name} is turned off.` } });
+// How often, and how long, a page waits for Onshape to open its document before the self-test.
+const readyEvery = 500;
+const readyFor = 60_000;
+// After the address changes inside Onshape, how long the tab on screen may take to change.
+const placeEvery = 250;
+const placeFor = 5000;
+
+/**
+ * The part of cadflow in each tab. In an Onshape document it starts each package that is on in
+ * a world of its own (PRD X4), gives it the toolkit, runs its commands for the main process and
+ * reports the place on screen and what the self-test found.
+ */
+export function startPage(host: PageHost): void {
+  const running = new Map<string, Running>();
+  let nextWorld = 1000;
+  let toolkit: OnshapePage | null = null;
+  let document = false;
+  let place: PagePlace = 'none';
+  let watching: ReturnType<typeof setTimeout> | undefined;
+
+  // Each kind of place is tested once, when Onshape has its tab on screen: a test while the tab is
+  // still loading would find pieces missing that are only late.
+  const tested = new Set<PagePlace>();
+  function check(): void {
+    if (!toolkit) return;
+    const now = toolkit.place();
+    if (now !== place) {
+      place = now;
+      host.send({ type: 'place', place });
+    }
+    if (place !== 'none' && !tested.has(place) && toolkit.ready()) {
+      tested.add(place);
+      host.send({ type: 'checks', checks: toolkit.selfTest() });
+    }
+  }
+
+  // Looks for the document every so often until it opens or the time is up, then tests once.
+  function waitForDocument(every: number, until: number, then: () => void): void {
+    clearTimeout(watching);
+    const tick = () => {
+      if (!document) return;
+      if (toolkit?.ready() || Date.now() >= until) return then();
+      watching = setTimeout(tick, every);
+    };
+    tick();
+  }
+
+  // Looks at the place for a while after the address changes, since Onshape switches its tab after.
+  function watchPlace(): void {
+    clearTimeout(watching);
+    const until = Date.now() + placeFor;
+    const tick = () => {
+      if (!document) return;
+      check();
+      if (Date.now() < until) watching = setTimeout(tick, placeEvery);
+    };
+    tick();
+  }
+
+  function stop(run: Running): void {
+    run.alive = false;
+    run.handlers.clear();
+    run.listeners = [];
+    running.delete(run.pkg.id);
+  }
+
+  function start(pkg: PagePackage): void {
+    const run: Running = { pkg, alive: true, handlers: new Map(), listeners: [], settings: { ...pkg.settings } };
+    running.set(pkg.id, run);
+    const url = `cadflow-package:///${pkg.file}`;
+    let failed = false;
+    const api: RawApi = {
+      handle(command, fn) {
+        if (!run.alive) return off(pkg.name);
+        if (!command.startsWith(`${pkg.id}.`)) return { error: { code: 'not-yours', message: `${command} is not one of ${pkg.id}'s commands.` } };
+        run.handlers.set(command, fn);
+        return { value: undefined };
+      },
+      setting(id) {
+        if (!run.alive) return off(pkg.name);
+        if (!(id in run.settings)) return { error: { code: 'setting-not-found', message: `${pkg.id} has no setting named ${id}.` } };
+        return { value: run.settings[id] };
+      },
+      onSettings(fn) {
+        if (run.alive) run.listeners.push(fn);
+      },
+      toolkit(name, args) {
+        if (!run.alive) return off(pkg.name);
+        if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
+        return toolkit.call(name, args);
+      },
+      notify(text) {
+        if (!run.alive) return off(pkg.name);
+        host.send({ type: 'notice', package: pkg.id, text });
+        return { value: undefined };
+      },
+      log(text) {
+        if (run.alive) host.send({ type: 'log', package: pkg.id, level: 'info', message: text });
+      },
+      failed(message, stack) {
+        failed = true;
+        const line = Number(new RegExp(`${url.replaceAll(/[.*+?^${}()|[\]\\/]/g, '\\$&')}:(\\d+)`).exec(stack)?.[1]);
+        stop(run);
+        host.send({ type: 'failed', package: pkg.id, revision: pkg.revision, message, ...(line > 0 ? { line } : {}) });
+      },
+    };
+    // The code's first line stays its first line, so an error names the developer's own line.
+    const guarded = `try{${pkg.code}\n}catch(error){__cadflowRaw.failed(String(error && error.message || error), String(error && error.stack || ''))}`;
+    host.world(nextWorld++, pkg.id, api, [{ code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guarded, url }]).then(
+      () => {
+        if (!failed && run.alive) host.send({ type: 'started', package: pkg.id, revision: pkg.revision });
+      },
+      (error: unknown) => api.failed(String(error), ''),
+    );
+  }
+
+  async function runCommand(call: number, pkg: string, command: string): Promise<void> {
+    const run = running.get(pkg);
+    const fn = run?.handlers.get(command);
+    if (!run || !fn) {
+      host.send({ type: 'error', call, code: 'no-handler', message: `${command} has no code in this tab: the package did not hand it to cadflow.commands.handle.` });
+      return;
+    }
+    try {
+      const value: unknown = await fn();
+      // Answers travel as JSON.
+      host.send({ type: 'result', call, ...(value === undefined ? {} : { value: JSON.parse(JSON.stringify(value)) as never }) });
+    } catch (error) {
+      const code = typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : 'failed';
+      // An error from a package's world is not an Error of this one.
+      const text = (error as { message?: unknown })?.message;
+      host.send({ type: 'error', call, code, message: typeof text === 'string' ? text : String(error) });
+    }
+  }
+
+  host.onMessage((message) => {
+    switch (message.type) {
+      case 'packages': {
+        document = message.onshape;
+        if (document && !toolkit) {
+          toolkit = host.toolkit(onshapePage, message.toolkit.fail);
+          waitForDocument(readyEvery, Date.now() + readyFor, () => {
+            check();
+            // Onshape never got ready: what is missing is reported all the same (PRD S4).
+            if (tested.size === 0 && document && toolkit) {
+              tested.add(place);
+              host.send({ type: 'checks', checks: toolkit.selfTest() });
+            }
+          });
+        }
+        const wanted = new Map(message.packages.map((p) => [p.id, p]));
+        for (const run of running.values()) if (wanted.get(run.pkg.id)?.revision !== run.pkg.revision) stop(run);
+        for (const pkg of message.packages) if (!running.has(pkg.id)) start(pkg);
+        break;
+      }
+      case 'settings': {
+        const run = running.get(message.package);
+        if (!run) break;
+        run.settings = { ...message.values };
+        for (const listener of run.listeners) {
+          try {
+            listener({ ...run.settings });
+          } catch (error) {
+            host.send({ type: 'log', package: run.pkg.id, level: 'error', message: `A settings listener failed: ${String(error)}` });
+          }
+        }
+        break;
+      }
+      case 'run':
+        void runCommand(message.call, message.package, message.command);
+        break;
+      case 'navigated':
+        if (toolkit) watchPlace();
+        break;
+    }
+  });
+  host.send({ type: 'hello' });
+}

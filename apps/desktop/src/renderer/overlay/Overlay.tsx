@@ -1,5 +1,6 @@
 import { useShellState } from '../bridge.ts';
 import { KeysScreen } from './KeysScreen.tsx';
+import { PackagesScreen } from './PackagesScreen.tsx';
 import { Palette } from './Palette.tsx';
 import { SettingsScreen } from './SettingsScreen.tsx';
 
@@ -11,5 +12,6 @@ export function Overlay() {
   if (state.screen === 'palette') return <Palette state={state} />;
   if (state.screen === 'keys') return <KeysScreen state={state} />;
   if (state.screen === 'settings') return <SettingsScreen state={state} />;
+  if (state.screen === 'packages') return <PackagesScreen state={state} />;
   return null;
 }

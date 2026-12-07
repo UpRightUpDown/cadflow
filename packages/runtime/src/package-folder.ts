@@ -77,7 +77,7 @@ export function readPackage(path: string, folder: string): PackageEntry {
 // before the code reaches a tab, where an error in it could not be seen.
 function syntaxError(code: string, file: string): Problem | null {
   try {
-    new Script(code, { filename: file });
+    void new Script(code, { filename: file });
     return null;
   } catch (error) {
     if (!(error instanceof SyntaxError)) return null;

@@ -1,3 +1,4 @@
+import { mkdirSync, watch, type FSWatcher } from 'node:fs';
 import { join } from 'node:path';
 import type { Problem } from '@cadflow/contracts/operations';
 import type { PackageInfo } from '@cadflow/contracts/package';
@@ -44,7 +45,6 @@ export class Packages {
   readonly #settings: Settings;
   readonly #keymap: Keymap;
   readonly #log: (level: Level, source: string, message: string) => void;
-  readonly #onChange: () => void;
   #installed: Installed[] = [];
   #on: string[] = [];
   #fileProblems: Problem[] = [];
@@ -65,7 +65,6 @@ export class Packages {
     this.#settings = options.settings;
     this.#keymap = options.keymap;
     this.#log = options.log;
-    this.#onChange = options.onChange;
     this.pages = new PackagePages({
       source: () => this.#running(),
       toolkitFail: options.toolkitFail,
@@ -80,6 +79,29 @@ export class Packages {
 
   get folder(): string {
     return this.#dir;
+  }
+
+  /**
+   * Reads the packages again when anything in the packages folder changes, as when one is dropped
+   * in or rebuilt, once the changes stop for a moment. Nothing is read while the folder sits still.
+   */
+  watch(after: () => void): FSWatcher | null {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      mkdirSync(this.#dir, { recursive: true });
+      const watcher = watch(this.#dir, { recursive: true }, () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          this.load();
+          after();
+        }, 100);
+      });
+      watcher.on('error', () => watcher.close());
+      watcher.on('close', () => clearTimeout(timer));
+      return watcher;
+    } catch {
+      return null;
+    }
   }
 
   /** Reads packages.json and every package folder again, as after a hand edit or a rebuild. */

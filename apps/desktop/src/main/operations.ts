@@ -23,10 +23,12 @@ import {
   shellShow,
   windowScreenshot,
 } from '@cadflow/contracts/shell';
+import { packagesList, packagesReload, packagesTurnOff, packagesTurnOn, toolkitChecks } from '@cadflow/contracts/package';
 import type { Commands } from '@cadflow/runtime/commands';
 import type { Keymap } from '@cadflow/runtime/keymap';
 import type { Log } from '@cadflow/runtime/log';
-import type { Operations } from '@cadflow/runtime/operations';
+import { OperationError, type Operations } from '@cadflow/runtime/operations';
+import type { Packages } from '@cadflow/runtime/packages';
 import type { Settings } from '@cadflow/runtime/settings';
 import { addressFor, type SearchEngine } from './address.ts';
 import { windowPicture } from './screenshot.ts';
@@ -35,9 +37,9 @@ import type { ShellWindow } from './shell-window.ts';
 // The browser's operations. The shell's screens call these same ones over IPC (PRD C2).
 export function registerBrowserOperations(
   operations: Operations,
-  browser: { shell: () => ShellWindow; log: Log; quit: () => void; commands: Commands; settings: Settings; keymap: Keymap },
+  browser: { shell: () => ShellWindow; log: Log; quit: () => void; commands: Commands; settings: Settings; keymap: Keymap; packages: Packages },
 ): void {
-  const { shell, log, quit, commands, settings, keymap } = browser;
+  const { shell, log, quit, commands, settings, keymap, packages } = browser;
   const tabs = () => shell().tabs;
   operations.handle(tabsList, () => ({ tabs: tabs().list() }));
   operations.handle(tabsOpen, async ({ url }) => ({ tab: await tabs().open(url, { wait: true }) }));
@@ -62,8 +64,18 @@ export function registerBrowserOperations(
 
   operations.handle(commandsList, () => ({ commands: commands.list(keymap.bindings) }));
   operations.handle(commandsRun, async ({ id }) => {
-    await commands.run(id);
-    return {};
+    const result = await commands.run(id);
+    return result === undefined ? {} : { result: result as never };
+  });
+  operations.handle(packagesList, () => ({ packages: packages.list(), problems: packages.problems }));
+  operations.handle(packagesTurnOn, ({ id }) => ({ package: packages.turnOn(id) }));
+  operations.handle(packagesTurnOff, ({ id }) => ({ package: packages.turnOff(id) }));
+  operations.handle(packagesReload, ({ id }) => ({ package: packages.reload(id) }));
+  operations.handle(toolkitChecks, ({ id }) => {
+    const contents = tabs().contentsOf(id);
+    const found = contents ? packages.pages.checks(contents.id) : null;
+    if (!found) throw new OperationError('tab-not-found', 'That tab has no page yet: switch to it first.');
+    return found;
   });
   operations.handle(settingsList, () => ({ settings: settings.list(), problems: settings.problems }));
   operations.handle(settingsSet, ({ id, value }) => ({ setting: settings.set(id, value) }));

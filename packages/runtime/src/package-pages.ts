@@ -138,7 +138,7 @@ export class PackagePages {
         page.started.delete(message.package);
         const file = this.#source().find((p) => p.id === message.package)?.file;
         this.#log('error', message.package, `${message.message} (${file}${message.line ? ` line ${message.line}` : ''})`);
-        this.#say(`${this.#names(message.package)} was turned off in this tab: ${message.message}`, 'warning');
+        this.say(`${this.#names(message.package)} was turned off in this tab: ${message.message}`, 'warning');
         break;
       }
       case 'result':
@@ -156,7 +156,7 @@ export class PackagePages {
         return;
       case 'notice':
         if (current(message.package) === undefined) return;
-        this.#say(`${this.#names(message.package)}: ${message.text}`, 'info');
+        this.say(`${this.#names(message.package)}: ${message.text}`, 'info');
         return;
     }
     this.#onChange();
@@ -215,8 +215,8 @@ export class PackagePages {
   }
 
   #send(page: PageState): void {
-    const packages = isOnshapeDocument(page.link.url()) ? this.#source() : [];
-    page.link.send({ type: 'packages', packages, toolkit: { fail: this.#toolkitFail } });
+    const onshape = isOnshapeDocument(page.link.url());
+    page.link.send({ type: 'packages', packages: onshape ? this.#source() : [], onshape, toolkit: { fail: this.#toolkitFail } });
   }
 
   // The same failure in many tabs is said once (PRD S4).
@@ -227,10 +227,11 @@ export class PackagePages {
     if (this.#announced.has(key)) return;
     this.#announced.add(key);
     this.#log('warn', 'toolkit', `Onshape's page has changed; these are off: ${failed.map((c) => `${c.piece} (${c.message ?? 'not found'})`).join('; ')}`);
-    this.#say(`Part of the toolkit is off because Onshape's page has changed (${key}). Packages that use it will say so. Onshape itself is fine.`, 'warning');
+    this.say(`Part of the toolkit is off because Onshape's page has changed (${key}). Packages that use it will say so. Onshape itself is fine.`, 'warning');
   }
 
-  #say(text: string, tone: 'info' | 'warning'): void {
+  /** Shows one quiet message in the shell for a few seconds. */
+  say(text: string, tone: 'info' | 'warning'): void {
     this.notice = { text, tone };
     clearTimeout(this.#noticeTimer);
     this.#noticeTimer = setTimeout(() => {

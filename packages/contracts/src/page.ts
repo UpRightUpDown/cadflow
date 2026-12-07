@@ -24,7 +24,7 @@ export interface PagePackage {
 }
 
 export type MainToPage =
-  | { type: 'packages'; packages: PagePackage[]; toolkit: { fail: string[] } }
+  | { type: 'packages'; packages: PagePackage[]; onshape: boolean; toolkit: { fail: string[] } }
   | { type: 'settings'; package: string; values: Record<string, SettingValue> }
   | { type: 'run'; call: number; package: string; command: string }
   | { type: 'navigated' };
