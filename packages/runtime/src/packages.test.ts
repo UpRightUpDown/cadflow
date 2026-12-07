@@ -620,6 +620,18 @@ describe('Packages calling each other', () => {
     expect(readFileSync(join(folder, 'packages.json'), 'utf8')).toBe(before);
   });
 
+  it('reads packages.json as it is now before deciding nothing needs writing, and checks every package it requires for a loop', () => {
+    const { packages, folder } = setUp({ more: { report }, packagesJson: '{ "on": ["acme.views", "initech.report"] }' });
+    // A hand edit turned Acme views off, and cadflow has not read it yet.
+    writeFileSync(join(folder, 'packages.json'), '{ "on": ["initech.report"] }');
+    packages.turnOn('initech.report');
+    expect(readFileSync(join(folder, 'packages.json'), 'utf8')).toContain('acme.views');
+    const views2 = { ...views, needs: [{ id: 'acme.other', optional: true }] };
+    const other2 = { ...other, needs: [{ id: 'acme.views', optional: true }] };
+    const looped = setUp({ more: { report, views: views2, other: other2 }, packagesJson: '{ "on": ["acme.views", "acme.other", "initech.report"] }' });
+    expect(() => looped.packages.turnOn('initech.report')).toThrow(expect.objectContaining({ code: 'needs', message: expect.stringContaining('needs it back') }));
+  });
+
   it('turns on the packages a package requires first, and refuses one whose required package is missing, naming it', () => {
     const { packages, folder } = setUp({ more });
     packages.turnOn('initech.report');

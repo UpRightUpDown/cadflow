@@ -218,13 +218,18 @@ export class Packages {
     };
     visit(p);
     // Checked against packages.json as it is when saving, which a hand edit may have changed.
-    // Nothing to add: nothing to write, as when it is on already.
-    if ([id, ...adding].every((each) => this.#on.includes(each)) && !this.#loopBack(id, this.#usableOn())) return this.#info(p);
-    this.#save(({ on }) => {
+    const refuseLoops = (on: readonly string[]) => {
       for (const each of [id, ...adding]) {
         const back = this.#loopBack(each, new Set([...this.#usableOn(on), id, ...adding]));
         if (back) throw new OperationError('needs', this.#loopMessage(each, back));
       }
+    };
+    // Nothing to add to packages.json as it is now: nothing to write, as when it is on already.
+    const now = this.#parse(this.#file.readText()).on;
+    refuseLoops(now);
+    if ([id, ...adding].every((each) => now.includes(each))) return this.#info(p);
+    this.#save(({ on }) => {
+      refuseLoops(on);
       const missing = [...adding, id].filter((each) => !on.includes(each));
       return missing.map((each, index) => ({ path: ['on', on.length + index], value: each, insertAt: on.length + index }));
     });
