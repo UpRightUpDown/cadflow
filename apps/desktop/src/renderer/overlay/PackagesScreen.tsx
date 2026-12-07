@@ -53,7 +53,7 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
         )}
         {item.reaches.map((reach) => (
           <p key={reach} className="mt-1 max-w-[60ch] text-xs text-muted-foreground">
-            Reaches: {reach}
+            Asks for: {reach}
           </p>
         ))}
         {from && <p className="mt-1 max-w-[60ch] break-all text-xs text-muted-foreground">{from}</p>}
@@ -118,7 +118,7 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
 }
 
 /**
- * The packages in the user folder: what each adds and reaches, before and after it is on
+ * The packages in the user folder: what each adds and asks for, before and after it is on
  * (PRD D4, H5), and a switch for each (P3). The ones that are on come first, in the order they
  * run, which the person can change (P12). A change applies at once, in every tab.
  */

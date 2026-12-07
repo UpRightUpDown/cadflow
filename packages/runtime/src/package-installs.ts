@@ -198,6 +198,7 @@ export class PackageInstalls {
             } else {
               this.#swap(waiting);
               if (held) this.#drop(id);
+              this.#packages.load();
               result.updated.push(id);
               this.#log('info', 'packages', `Updated ${next.manifest!.name} to ${next.manifest!.version} from ${release.repo} ${release.tag}.`);
             }
@@ -212,7 +213,6 @@ export class PackageInstalls {
           this.#log('warn', 'packages', `The update check of ${entry.manifest.name} failed, and it is unchanged: ${message}`);
         }
       }
-      if (result.updated.length > 0) this.#packages.load();
       if (result.updated.length > 0 || result.waiting.length > 0) this.#onChange();
       return result;
     });

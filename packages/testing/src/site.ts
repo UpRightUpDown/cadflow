@@ -15,9 +15,9 @@ type Page = (request: IncomingMessage, response: ServerResponse) => void;
 /**
  * A small web site on this computer for scenarios: plain pages that need no sign-in, so a
  * scenario can open popups and set cookies without touching a real site. It is not a stand-in
- * for Onshape.
+ * for Onshape. A path with no page goes to `fallback`, if given.
  */
-export async function serveSite(pages: Record<string, Page>): Promise<TestSite> {
+export async function serveSite(pages: Record<string, Page>, fallback?: Page): Promise<TestSite> {
   const waiting = new Map<string, ((request: IncomingMessage) => void)[]>();
   const server = createServer((request, response) => {
     const path = new URL(request.url ?? '/', 'http://localhost').pathname;
@@ -25,6 +25,7 @@ export async function serveSite(pages: Record<string, Page>): Promise<TestSite> 
     waiting.delete(path);
     const page = pages[path];
     if (page) page(request, response);
+    else if (fallback) fallback(request, response);
     else response.writeHead(404).end();
   });
   server.listen(0, '127.0.0.1');
