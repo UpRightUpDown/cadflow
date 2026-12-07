@@ -155,7 +155,8 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
         return;
       case 'ui.GBTUiCommit':
         if (!pending || pending.nodeId !== message.featureNodeId) return;
-        list.push({ ...copy([pending])[0]!, name: pending.name === 'Extrude' || pending.name === 'Sketch' ? `${pending.name} ${list.filter((f) => f.featureType === pending!.featureType).length + 1}` : pending.name });
+        // Onshape numbers the name a new feature brings.
+        list.push({ ...copy([pending])[0]!, name: `${pending.name} ${list.filter((f) => f.featureType === pending!.featureType).length + 1}` });
         pending = null;
         return record(String(message.editDescription), list);
       case 'ui.GBTUiCancel':
@@ -283,6 +284,17 @@ describe('onshapeChanges', () => {
     page.redo();
     await settle();
     expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  it('gives a new feature the name the package chose, in the same step', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { plan: plan([block[0], { add: { ...block[1]!.add, name: 'Block' } }]) });
+    expect(page.features()).toEqual(['Sketch 1', 'Block']);
+    expect(page.lists.undoStrings).toEqual(['Rename : Block', 'Insert feature : Extrude', 'Insert feature : Sketch']);
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual([]);
   });
 
   it('widens an undo only while the step is on top of the undo list', async () => {

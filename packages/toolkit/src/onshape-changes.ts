@@ -313,19 +313,35 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
     };
 
-    return plan.map((change): Prepared => {
+    // Onshape's own rename, which its feature list builds.
+    const renaming = (featureId: string, name: string): Prepared => {
+      const named = () => node(featureId).get('name') === name;
+      return {
+        start: () =>
+          named()
+            ? null
+            : {
+                description: `Rename : ${name}`,
+                async send() {
+                  await send(call(flc, 'createRenameMessage', { elementId, featureId, nodeId: node(featureId).get('nodeId'), newName: name, isDefaultFeature: false }) as Msg);
+                },
+              },
+        landed: named,
+      };
+    };
+
+    return plan.flatMap((change): Prepared | Prepared[] => {
       if ('add' in change || 'sketch' in change) {
         const { type, name, ref } = 'add' in change ? change.add : { type: 'newSketch', name: change.sketch.name, ref: change.sketch.ref };
         const spec = specFor(type);
         // Onshape's own default feature of that type, with its own new id, as its toolbar makes one.
         const feature = call(flc, 'createBelScriptFeature', spec) as Msg;
-        if (name) feature.name = name;
         if ('add' in change) fillAll(feature.parameters as Msg[], type, spec, change.add.parameters);
         else sketch(feature, change.sketch, geometry);
         const featureId = String(feature.featureId);
         known.set(featureId, { featureId, type });
         if (ref) known.set(ref, { featureId, type });
-        return {
+        const adding: Prepared = {
           start: () => ({
             description: `Insert feature : ${String(feature.name)}`,
             async send() {
@@ -346,6 +362,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           }),
           landed: () => nodeOf(featureId) !== undefined,
         };
+        // Onshape numbers the name a new feature brings, so a name of the package's own is a rename.
+        return name ? [adding, renaming(featureId, name)] : [adding];
       }
       if ('edit' in change) {
         const { featureId, type } = target(change.edit);
@@ -381,23 +399,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           landed: matches,
         };
       }
-      if ('rename' in change) {
-        const { featureId } = target(change.rename);
-        const named = () => node(featureId).get('name') === change.name;
-        return {
-          start: () =>
-            named()
-              ? null
-              : {
-                  description: `Rename : ${change.name}`,
-                  async send() {
-                    // Onshape's feature list builds its own rename.
-                    await send(call(flc, 'createRenameMessage', { elementId, featureId, nodeId: node(featureId).get('nodeId'), newName: change.name, isDefaultFeature: false }) as Msg);
-                  },
-                },
-          landed: named,
-        };
-      }
+      if ('rename' in change) return [renaming(target(change.rename).featureId, change.name)];
       if ('move' in change) {
         const { featureId } = target(change.move);
         const after = change.after === null ? null : target(change.after).featureId;
@@ -514,6 +516,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       throw fail('busy', 'A feature or sketch is open for editing in Onshape. Close it, then try again.');
     }
     const elementId = String(el.get('elementId'));
+    // Onshape loads its feature specs a while after the Part Studio shows.
+    const specs = use('featureSpecs');
+    if (has(specs, 'getAreFeatureSpecsLoadedForCurrentElement') && !(await until(() => call(specs, 'getAreFeatureSpecsLoadedForCurrentElement') === true, 15_000))) {
+      throw fail('busy', 'Onshape is still loading the Part Studio. Try again in a moment.');
+    }
     const known = new Map<string, { featureId: string; type: string }>();
     // Every change is checked and built before the first is sent.
     const prepared = prepare(plan, elementId, known);

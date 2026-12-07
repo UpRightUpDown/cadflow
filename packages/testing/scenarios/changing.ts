@@ -1,0 +1,96 @@
+// Changing the model on the scratch document, whose Part Studio must start empty. Acme blocks adds
+// a block as one step, edits, renames, suppresses and deletes it; Onshape rejects an extrude of
+// nothing and a step is taken back whole; Globex limits changes a depth and stops a step through
+// model.changing. The run leaves the Part Studio empty, as it found it.
+// Set CADFLOW_THEME to light or dark for the pictures.
+import assert from 'node:assert/strict';
+import { tabsOpen } from '@cadflow/contracts/operations';
+import { packagesTurnOn } from '@cadflow/contracts/package';
+import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
+import { launchApp, onshapeScratch } from '../src/launcher.ts';
+import { logLine, logMark } from '../src/logs.ts';
+
+const { profile, document } = onshapeScratch();
+const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
+
+const app = await launchApp({
+  profileFrom: profile,
+  packages: ['acme.blocks', 'globex.limits'],
+  files: {
+    // The first tab opens a page outside Onshape: the run touches the scratch document only.
+    'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
+    'packages.json': '{ "on": ["acme.blocks"] }\n',
+  },
+  env: { ...process.env, CADFLOW_THEME: theme },
+});
+const { client } = app;
+const run = async (id: string, args?: Record<string, string>) => (await client.call(commandsRun, { id, ...(args ? { args } : {}) })).result;
+const features = async () => (await run('acme.blocks.list')) as string[];
+// Every block the run added, so the end takes away what is left even when a check fails.
+const added: { block: string; sketch: string }[] = [];
+
+try {
+  const mark = await logMark(client);
+  await client.call(tabsOpen, { url: document });
+  await logLine(client, 'acme.blocks: Started in a tab', mark);
+  await logLine(client, 'toolkit: The self-test found everything', mark);
+  assert.deepEqual(await features(), [], 'The scratch Part Studio must start empty.');
+
+  // A sketch with a rectangle and two dimensions, then its extrude, as one step.
+  const block = (await run('acme.blocks.add')) as { block: string; sketch: string };
+  added.push(block);
+  assert.deepEqual(await features(), ['Sketch 1: ok', 'Extrude 1: ok']);
+  console.log(`  added ${JSON.stringify(block)}: ${(await features()).join(', ')}`);
+  console.log(`  picture: ${await app.screenshot(`block-added-${theme}`)}`);
+
+  assert.deepEqual(await run('acme.blocks.deepen'), { depth: '50 mm' });
+  assert.deepEqual(await run('acme.blocks.rename'), { name: 'Acme block' });
+  assert.deepEqual(await features(), ['Sketch 1: ok', 'Acme block: ok']);
+  console.log(`  deepened and renamed: ${(await features()).join(', ')}`);
+  console.log(`  picture: ${await app.screenshot(`block-deeper-${theme}`)}`);
+  assert.deepEqual(await run('acme.blocks.suppress'), { suppressed: true });
+  assert.deepEqual(await features(), ['Sketch 1: ok', 'Acme block: suppressed']);
+  assert.deepEqual(await run('acme.blocks.suppress'), { suppressed: false });
+  console.log('  suppressed and unsuppressed');
+
+  // Onshape rejects an extrude of a face that is not there, with its own message.
+  const bad = (await run('acme.blocks.badReference')) as { code: string; message: string };
+  assert.equal(bad.code, 'rejected');
+  assert.deepEqual(await features(), ['Sketch 1: ok', 'Acme block: ok']);
+  console.log(`  rejected: ${bad.message}`);
+
+  // The sketch is made, the extrude of nothing fails, and the whole step is taken back.
+  const half = (await run('acme.blocks.halfBlock')) as { code: string; message: string };
+  assert.equal(half.code, 'rejected');
+  assert.deepEqual(await features(), ['Sketch 1: ok', 'Acme block: ok']);
+  console.log(`  half a block, taken back: ${half.message}`);
+  console.log(`  picture: ${await app.screenshot(`after-rejected-${theme}`)}`);
+
+  assert.deepEqual(await run('acme.blocks.remove'), { deleted: [block.block, block.sketch] });
+  added.pop();
+  assert.deepEqual(await features(), []);
+  console.log('  deleted the block and its sketch');
+
+  // Globex limits changes the depth of Acme's extrude before it is sent, then stops a step.
+  await client.call(packagesTurnOn, { id: 'globex.limits' });
+  await logLine(client, 'globex.limits: Started in a tab', mark);
+  await client.call(settingsSet, { id: 'globex.limits.depth', value: '10 mm' });
+  const changed = await logMark(client);
+  const shallow = (await run('acme.blocks.add')) as { block: string; sketch: string };
+  added.push(shallow);
+  console.log(`  logged: ${await logLine(client, 'globex.limits: Set the depth of the extrudes acme.blocks adds to 10 mm.', changed)}`);
+  console.log(`  picture: ${await app.screenshot(`block-shallow-${theme}`)}`);
+  await client.call(settingsSet, { id: 'globex.limits.stop', value: true });
+  await assert.rejects(run('acme.blocks.deepen'), (error: { code: string; message: string }) => {
+    assert.equal(error.code, 'failed');
+    assert.match(error.message, /globex\.limits stopped this change/);
+    console.log(`  stopped: ${error.message}`);
+    return true;
+  });
+  await client.call(settingsSet, { id: 'globex.limits.stop', value: false });
+} finally {
+  // Leaves the Part Studio as it was.
+  for (const ids of added.toReversed()) await run('acme.blocks.remove', ids).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(ids)}: ${String(error)}`));
+  console.log(`  left: ${JSON.stringify(await features().catch(() => 'unknown'))}`);
+  await app.quit();
+}

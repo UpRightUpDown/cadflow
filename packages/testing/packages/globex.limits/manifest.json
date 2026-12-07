@@ -1,0 +1,26 @@
+{
+  // An example package that changes or stops other packages' changes to the model, through the
+  // model.changing event. Its code names nothing inside Onshape: it uses only `cadflow`.
+  "id": "globex.limits",
+  "name": "Globex limits",
+  "version": "1.0.0",
+  "developer": "Globex",
+  "description": "Can stop every change a package makes to the model, or set the depth of every extrude a package adds.",
+  "page": "page.js",
+  "settings": [
+    {
+      "id": "globex.limits.stop",
+      "title": "Stop changes to the model",
+      "description": "Stops every change a package asks for, before it is sent.",
+      "type": "boolean",
+      "default": false
+    },
+    {
+      "id": "globex.limits.depth",
+      "title": "Depth of new extrudes",
+      "description": "Sets the depth of every extrude a package adds, such as 10 mm. Left empty, depths stay as the package asked.",
+      "type": "text",
+      "default": ""
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  // An example package that changes the model. Its code names nothing inside Onshape: it uses only
+  // `cadflow`.
+  "id": "acme.blocks",
+  "name": "Acme blocks",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "description": "Adds a block to the Part Studio on screen, and changes the last block it added.",
+  "page": "page.js",
+  "commands": [
+    { "id": "acme.blocks.add", "title": "Add a block", "places": ["partStudio"], "keys": ["Alt+Shift+B"] },
+    { "id": "acme.blocks.deepen", "title": "Make the last block deeper", "places": ["partStudio"] },
+    { "id": "acme.blocks.rename", "title": "Rename the last block", "places": ["partStudio"] },
+    { "id": "acme.blocks.suppress", "title": "Suppress or unsuppress the last block", "places": ["partStudio"] },
+    { "id": "acme.blocks.remove", "title": "Delete the last block", "places": ["partStudio"] },
+    { "id": "acme.blocks.badReference", "title": "Add an extrude of geometry that is not there", "places": ["partStudio"] },
+    { "id": "acme.blocks.halfBlock", "title": "Add a sketch and an extrude of nothing", "places": ["partStudio"] },
+    { "id": "acme.blocks.list", "title": "List the features", "places": ["partStudio"] }
+  ],
+  "settings": [
+    {
+      "id": "acme.blocks.depth",
+      "title": "Depth of a new block",
+      "description": "How far Add a block extrudes, with its unit, such as 25 mm.",
+      "type": "text",
+      "default": "25 mm"
+    }
+  ]
+}
