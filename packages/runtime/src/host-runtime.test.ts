@@ -119,29 +119,50 @@ describe('host code', () => {
 });
 
 describe('what host code can reach', () => {
-  it('has nothing of Node or the web: no require, process, fetch or import', async () => {
-    const h = host(go(`
-      const kinds = [typeof require, typeof process, typeof fetch, typeof Buffer, typeof module, typeof globalThis.global];
-      let imported = 'no';
-      try { await import('node:fs'); imported = 'yes'; } catch {}
-      return [...kinds, imported];`));
-    expect(await h.call()).toEqual({ value: ['undefined', 'undefined', 'undefined', 'undefined', 'undefined', 'undefined', 'no'] });
+  it('has nothing of Node or the web: no require, process, fetch or Buffer', async () => {
+    const h = host(go('return [typeof require, typeof process, typeof fetch, typeof Buffer, typeof module, typeof globalThis.global];'));
+    expect(await h.call()).toEqual({ value: ['undefined', 'undefined', 'undefined', 'undefined', 'undefined', 'undefined'] });
   });
 
-  it('cannot reach out through the constructors of what cadflow gives it', async () => {
+  // Node answers import() with an error made outside the context, which would lead back to process,
+  // and a utility process cannot be given the flag that lets cadflow answer it instead.
+  it.each([
+    "import('node:fs')",
+    'import /* x */ (`node:fs`)',
+    "import <!-- x\n('node:fs')",
+    "import\n// x\n('node:fs')",
+  ])('refuses to start host code that holds an import(): %s', async (call) => {
+    const h = host(`${go(`try { await ${call}; } catch (e) { return e.constructor.constructor('return typeof process')(); }`)}`);
+    expect(await h.started()).toEqual({ type: 'failed', message: expect.stringContaining('import()'), line: 1 });
+  });
+
+  it('cannot make code from text, so it cannot write an import() that cadflow did not read', async () => {
     const h = host(go(`
-      const tries = [
-        () => this.constructor.constructor('return typeof process')(),
-        () => cadflow.files.read.constructor('return typeof process')(),
-        () => cadflow.constructor.constructor('return typeof process')(),
-        () => setTimeout.constructor('return typeof process')(),
-        () => { const asked = cadflow.net.fetch('x'); asked.catch(() => {}); return Object.getPrototypeOf(asked).constructor.constructor('return typeof process')(); },
-      ];
-      const found = tries.map((t) => { try { return t(); } catch (e) { return 'threw'; } });
-      try { await cadflow.files.read('/nowhere'); } catch (e) { found.push(e.constructor.constructor('return typeof process')()); }
-      try { cadflow.functions.handle(); } catch (e) { found.push(e.constructor.constructor('return typeof process')()); }
+      const made = [];
+      for (const make of [() => eval("1"), () => new Function("return 1")(), () => (async () => {}).constructor("return 1")()]) {
+        try { make(); made.push('made'); } catch (e) { made.push(e.constructor.constructor === Function ? e.name : 'outside'); }
+      }
+      return made;`));
+    expect(await h.call()).toEqual({ value: ['EvalError', 'EvalError', 'EvalError'] });
+  });
+
+  it('starts host code that names import only as a word or a property', async () => {
+    const h = host(go("const text = 'Import the parts list, or import nothing.'; const loader = { import: (x) => x }; return loader.import(text.length);"));
+    expect(await h.call()).toEqual({ value: 41 });
+  });
+
+  // An object from outside the context would lead back out of it: its constructor's constructor would
+  // be another realm's Function. Each must be the context's own.
+  it('gets nothing from outside the context through what cadflow gives it', async () => {
+    const h = host(go(`
+      const own = (value) => value.constructor.constructor === Function;
+      const asked = cadflow.net.fetch('x');
+      asked.catch(() => {});
+      const found = [own(this), own(cadflow.files.read), own(cadflow), own(setTimeout), own(Object.getPrototypeOf(asked))];
+      try { await cadflow.files.read('/nowhere'); } catch (e) { found.push(own(e)); }
+      try { cadflow.functions.handle(); } catch (e) { found.push(own(e)); }
       return found;`));
-    expect(await h.call()).toEqual({ value: ['undefined', 'undefined', 'undefined', 'undefined', 'undefined', 'undefined', 'undefined'] });
+    expect(await h.call()).toEqual({ value: [true, true, true, true, true, true, true] });
   });
 
   it('cannot reach out through the frames of a stack trace', async () => {
@@ -153,7 +174,7 @@ describe('what host code can reach', () => {
         Error.prepareStackTrace = (error, frames) => {
           for (const frame of frames) {
             for (const get of [() => frame.getThis(), () => frame.getFunction()]) {
-              try { const value = get(); if (value !== undefined && value !== null) found.push(typeof value.constructor === 'function' ? value.constructor.constructor('return typeof process')() : 'value'); } catch { found.push('threw'); }
+              try { const value = get(); if (value !== undefined && value !== null && value.constructor.constructor !== Function) found.push('outside'); } catch { found.push('threw'); }
             }
           }
           return 'looked';
@@ -162,7 +183,7 @@ describe('what host code can reach', () => {
       };
       const looked = [look()];
       setTimeout(() => looked.push(look()), 0);
-      ${go("looked.push(look()); return { looked, found: found.filter((each) => each !== 'undefined') };")}`);
+      ${go('looked.push(look()); return { looked, found };')}`);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await h.call()).toEqual({ value: { looked: ['looked', 'looked', 'looked'], found: [] } });
   });

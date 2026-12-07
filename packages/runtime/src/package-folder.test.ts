@@ -106,6 +106,11 @@ describe('a package with host code', () => {
     const [broken] = readPackages(folderWith({ views: { 'manifest.json': hosted, 'page.js': '', 'host.js': '\n\nconst = 1;' } }));
     expect(broken).toMatchObject({ manifest: null, problems: [{ file: 'packages/views/host.js', line: 3 }] });
   });
+
+  it('refuses host code that holds an import(), naming its line', () => {
+    const [entry] = readPackages(folderWith({ views: { 'manifest.json': hosted, 'page.js': '', 'host.js': 'const a = 1;\nimport("node:fs");' } }));
+    expect(entry).toMatchObject({ manifest: null, problems: [{ file: 'packages/views/host.js', line: 2, message: expect.stringContaining('import()') }] });
+  });
 });
 
 describe('reachesOf', () => {

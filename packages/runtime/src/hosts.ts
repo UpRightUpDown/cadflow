@@ -164,7 +164,12 @@ export class Hosts {
     if (!spec) return { error: { code: 'package-off', message: `${id} is not running, so its host cannot be used.` } };
     const off = this.#keptOf(id).off;
     if (off) return { error: { code: 'host-off', message: off } };
-    const running = this.#ensure(spec);
+    let running: Running;
+    try {
+      running = this.#ensure(spec);
+    } catch (error) {
+      return { error: { code: 'failed', message: `${spec.name}'s host could not start: ${error instanceof Error ? error.message : String(error)}` } };
+    }
     const call = this.#nextCall++;
     clearTimeout(running.idle);
     const answer = new Promise<FunctionAnswer>((resolve) => running.calls.set(call, { resolve, what }));

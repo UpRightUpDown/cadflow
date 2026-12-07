@@ -35,6 +35,23 @@ export function guardHostCode(code: string): string {
   return `(() => {try{(function(){${code}\n}).call(globalThis)}catch(error){__cadflowFailed(error)}})`;
 }
 
+// The keyword import, then anything a script may put before its "(": spaces, line breaks and
+// comments, including the <!-- and --> ones. A property such as loader.import does not count.
+const dynamicImport = /(?<![\w$.])import(?:\s|\/\*[\s\S]*?\*\/|(?:\/\/|<!--|-->).*)*\(/;
+
+/**
+ * Why host code cannot run, or null. Node answers an import() in a vm context with an error made
+ * outside the context, which leads back to `process`, and a utility process cannot be given the
+ * flag that would let cadflow answer it instead. The context makes no code from text, so an import()
+ * can only be written in the code itself, where this finds it. A text that holds "import(" is
+ * refused too, which costs little.
+ */
+export function hostCodeProblem(code: string): { message: string; line: number } | null {
+  const found = dynamicImport.exec(code);
+  if (!found) return null;
+  return { message: 'Host code cannot use import(). Bundle what it needs into the one file.', line: code.slice(0, found.index).split('\n').length };
+}
+
 // Runs first in the context, in strict mode, so no function in it can be reached through a caller.
 // Its value is `install`, which takes `send` and the package and answers `deliver`, which takes a
 // message, and `begin`, which starts the host code.
@@ -312,8 +329,11 @@ export function startHost(port: HostPort): void {
       case 'start': {
         if (pkg) return;
         pkg = message.package;
+        const refused = hostCodeProblem(pkg.code);
+        if (refused) return port.post({ type: 'failed', message: refused.message, line: refused.line });
         roots = rootsOf(pkg.grants);
-        const context = createContext(constants.DONT_CONTEXTIFY, { name: pkg.id, codeGeneration: { strings: true, wasm: true } });
+        // No code from text, so every import() is in the code hostCodeProblem read.
+        const context = createContext(constants.DONT_CONTEXTIFY, { name: pkg.id, codeGeneration: { strings: false, wasm: true } });
         try {
           const install = new Script(bootstrap, { filename: 'cadflow-host:///bootstrap.js' }).runInContext(context) as (send: unknown, start: string) => [(text: string) => void, (run: unknown) => void];
           const [take, begin] = install(fromPackage, JSON.stringify({ id: pkg.id, settings: pkg.settings, functions: pkg.functions, commands: pkg.commands, grants: { data: pkg.grants.data } }));

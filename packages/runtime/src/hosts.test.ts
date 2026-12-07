@@ -148,6 +148,12 @@ describe('Hosts', () => {
     expect(said).toEqual([expect.stringContaining('The host code of Acme stopped as it started')]);
   });
 
+  it('answers a call with an error when the host cannot start', async () => {
+    const h = new Hosts({ spawn: () => { throw new Error('no process'); }, log: () => {}, say: () => {}, onChange: () => {}, callOut: async () => ({ value: null }) });
+    h.sync([spec(answers)]);
+    expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ error: { code: 'failed', message: expect.stringContaining('no process') } });
+  });
+
   it("passes the host code's own calls to the runtime, as its package", async () => {
     const asked: unknown[] = [];
     const { h } = hosts({}, { callOut: async (from, id, args) => (asked.push([from, id, args]), { value: 'bolt' }) as never });

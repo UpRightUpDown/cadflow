@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { Problem } from '@cadflow/contracts/operations';
 import { manifest as manifestSchema, packageId, type Manifest } from '@cadflow/contracts/package';
 import { JsoncFile } from './jsonc-file.ts';
-import { guardHostCode } from './host-runtime.ts';
+import { guardHostCode, hostCodeProblem } from './host-runtime.ts';
 import { guardCode } from './page-runtime.ts';
 
 /** The file cadflow writes into a package it installed from GitHub: where to look for updates (PRD D5). */
@@ -147,6 +147,8 @@ function readCode(path: string, shown: string, file: string, kind: 'page' | 'hos
     return { file: `${shown}/manifest.json`, message: `${file} is not in the package folder.` };
   }
   if (code.length > largestCode) return { file: `${shown}/${file}`, message: `The ${kind} code is larger than 5 MB.` };
+  const refused = kind === 'host' ? hostCodeProblem(code) : null;
+  if (refused) return { file: `${shown}/${file}`, line: refused.line, message: refused.message };
   return syntaxError(code, `${shown}/${file}`, guard) ?? code;
 }
 
