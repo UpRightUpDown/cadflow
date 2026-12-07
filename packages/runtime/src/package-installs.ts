@@ -129,9 +129,10 @@ export class PackageInstalls {
   #installAndTurnOn(waiting: Waiting): void {
     // What can stop it turning on is checked before anything is placed.
     this.#packages.checkTurnOn(waiting.entry.manifest!);
-    // Renamed settings carry their values once packages.json says the package is on, before a tab
-    // starts it, so taking an install back leaves settings.json alone.
-    this.#packages.holdCarry = true;
+    // Until the install stands, no tab starts the package and its renamed settings keep their old
+    // ids, so taking it back leaves settings.json alone. Once it stands, the values carry and tabs
+    // start it with them.
+    this.#packages.installing = waiting.id;
     let placed: string | null = null;
     let added = false;
     try {
@@ -141,7 +142,7 @@ export class PackageInstalls {
         added = true;
       }
       this.#packages.load();
-      this.#packages.turnOn(waiting.id, () => this.#settings.carry(waiting.entry.manifest!.settings.map((s) => s.id)));
+      this.#packages.turnOn(waiting.id);
     } catch (error) {
       if (placed) {
         try {
@@ -152,14 +153,16 @@ export class PackageInstalls {
           throw back;
         }
       }
-      this.#packages.holdCarry = false;
-      // Only cadflow's own entry goes, so an edit someone saved meanwhile stays.
-      if (added) this.#packages.forget(waiting.id, waiting.entry.path);
+      this.#packages.installing = null;
+      // Only cadflow's own entry goes; everything else in packages.json stays as it is.
+      if (added) this.#packages.dropFolder(waiting.entry.path);
       this.#packages.load();
       throw error;
     } finally {
-      this.#packages.holdCarry = false;
+      this.#packages.installing = null;
     }
+    this.#settings.carry(waiting.entry.manifest!.settings.map((s) => s.id));
+    this.#packages.load();
     this.#waiting.delete(waiting.id);
   }
 
@@ -200,13 +203,20 @@ export class PackageInstalls {
       const owned = [...new Set([...declared(entry?.manifest?.settings ?? []), ...(entry?.release?.settings ?? []), ...this.#packages.kept(id)])].filter((s) => s.startsWith(`${id}.`));
       // packages.json first, in one save: off, forgotten, and the ids of its settings kept. If that
       // fails, nothing has moved. A folder that then cannot be moved stays, off, to remove again.
-      this.#packages.forget(id, entry && !ours ? entry.path : undefined, owned);
+      const was = this.#packages.forget(id, entry && !ours ? entry.path : undefined, owned);
       if (this.#waiting.get(id)?.kind === 'update') this.#drop(id);
       try {
         if (ours) {
           const aside = join(this.#staging, `${basename(entry.path)}.${hex()}${removed}`);
           mkdirSync(this.#staging, { recursive: true });
-          this.#move(entry.path, aside, `${entry.manifest?.name ?? id} is off, but its folder could not be removed`);
+          const still = settings ? ', and its settings stay' : '';
+          try {
+            this.#move(entry.path, aside, `${entry.manifest?.name ?? id} could not be removed${still}`);
+          } catch (error) {
+            // It is back as it was: on and allowed outside as before. Removing it again retries.
+            this.#packages.restore(id, was);
+            throw error;
+          }
           this.#clear(aside);
         }
       } finally {

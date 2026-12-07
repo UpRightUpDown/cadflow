@@ -701,3 +701,63 @@ describe('council round 4', () => {
   });
 });
 
+describe('council round 5', () => {
+  const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
+  const needsBack = (id: string, other: string, optional: boolean) => JSON.stringify({ id, name: id, version: '1.0.0', developer: 'Acme', needs: [{ id: other, optional }] });
+
+  it('keeps what packages.json says about a package when its install is taken back (G5)', async () => {
+    const { folder, packages, installs } = await setUp();
+    const b = mkdtempSync(join(tmpdir(), 'cadflow-b-'));
+    writeFileSync(join(b, 'manifest.json'), needsBack('acme.b', 'acme.a', true));
+    await installs.install(b);
+    await installs.agree('acme.b');
+    const json = JSON.parse(readFileSync(join(folder, 'packages.json'), 'utf8').replace(/^\/\/.*$/m, ''));
+    writeFileSync(join(folder, 'packages.json'), JSON.stringify({ ...json, outside: ['acme.a'] }));
+    packages.load();
+    const a = mkdtempSync(join(tmpdir(), 'cadflow-a-'));
+    writeFileSync(join(a, 'manifest.json'), needsBack('acme.a', 'acme.b', false));
+    await installs.install(a);
+    await expect(installs.agree('acme.a')).rejects.toMatchObject({ code: 'needs' });
+    expect(JSON.parse(readFileSync(join(folder, 'packages.json'), 'utf8')).outside).toEqual(['acme.a']);
+  });
+
+  it('starts a package listed as on already with its carried setting (G13)', async () => {
+    const edge = { id: 'acme.notes.edge', was: 'acme.notes.side', title: 'Edge', type: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }], default: 'left' };
+    const set = await setUp(new Map([['acme/notes', { tag: 'v1', files: { 'manifest.json': notes('1.0.0', { page: 'page.js', settings: [edge] }), 'page.js': 'cadflow.log(1);' } }]]));
+    writeFileSync(join(set.folder, 'settings.json'), '{ "acme.notes.side": "right" }');
+    writeFileSync(join(set.folder, 'packages.json'), '{ "on": ["acme.notes"] }');
+    set.settings.load();
+    set.packages.load();
+    const sent: { type: string; packages?: { settings: Record<string, unknown> }[] }[] = [];
+    set.packages.pages.attach({ id: 1, url: () => doc, send: (message) => sent.push(message as never), reload: () => {} });
+    set.packages.pages.receive(1, { type: 'hello' });
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    const first = sent.find((m) => m.type === 'packages' && (m.packages?.length ?? 0) > 0);
+    expect(first?.packages?.[0]?.settings).toEqual({ 'acme.notes.edge': 'right' });
+  });
+
+  it('removes a package even when a hand edit broke "kept" (C13, C14)', async () => {
+    const { folder, settings, installs } = await setUp();
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    settings.set('acme.notes.side', 'right');
+    const json = JSON.parse(readFileSync(join(folder, 'packages.json'), 'utf8').replace(/^\/\/.*$/m, ''));
+    writeFileSync(join(folder, 'packages.json'), JSON.stringify({ ...json, kept: 'broken' }));
+    await installs.remove('acme.notes', false);
+    expect(JSON.parse(readFileSync(join(folder, 'packages.json'), 'utf8')).kept).toEqual({ 'acme.notes': ['acme.notes.side'] });
+  });
+
+  it('leaves a package on, and allowed outside, when its folder cannot be moved to remove it (G14)', async () => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    const json = JSON.parse(readFileSync(join(set.folder, 'packages.json'), 'utf8').replace(/^\/\/.*$/m, ''));
+    writeFileSync(join(set.folder, 'packages.json'), JSON.stringify({ ...json, outside: ['acme.notes'] }));
+    set.packages.load();
+    set.options.failRename = (_from, to) => to.endsWith('.removed');
+    await expect(set.installs.remove('acme.notes', true)).rejects.toMatchObject({ code: 'not-saved', message: expect.stringContaining('settings') });
+    expect(set.packages.info('acme.notes')).toMatchObject({ on: true, outside: true });
+  });
+});
+

@@ -36,6 +36,8 @@ interface PackagesFile {
   on: string[];
   /** The setting ids kept from each removed package, by package id. */
   kept: Map<string, string[]>;
+  /** Whether "kept" is an object, or missing, so an entry can be written into it. */
+  keptIsObject: boolean;
   /** Folders the person picked, each loaded in place, with each one's place in the file's list. */
   foldersAt: { path: string; at: number }[];
   foldersLength: number | null;
@@ -82,8 +84,11 @@ export class Packages {
   #folderWatchers = new Map<string, FSWatcher>();
   #afterWatch: (() => void) | null = null;
 
-  /** While true, a package read is given its settings without carrying renamed values: an install that may yet be taken back sets it. */
-  holdCarry = false;
+  /**
+   * The package an install is placing and turning on, which may yet be taken back: its renamed
+   * settings do not carry their values and no tab starts it until the install clears this.
+   */
+  installing: string | null = null;
 
   /** A newer release of a package that waits for the person to agree (PRD D5), as packages.list shows it. */
   waitingUpdate: (id: string) => PackageInfo['update'] = () => undefined;
@@ -214,7 +219,6 @@ export class Packages {
     return { ...this.#info({ id, entry, revision: 0, signature: '', removeSettings: null, removeCommands: null, problem: null }), on: false, state: 'off', outside: false, source, review };
   }
 
-
   /** Loads a folder the person picked where it is (PRD D8), saved in packages.json's "folders". */
   addFolder(path: string): void {
     this.#save(({ foldersAt, foldersLength }) => {
@@ -227,15 +231,18 @@ export class Packages {
    * Takes a package out of packages.json, as removing it does: off, not allowed outside, and its
    * folder no longer loaded in place, in one save. Its folder on disk is the caller's to remove.
    */
-  forget(id: string, folder?: string, kept?: readonly string[] | null): void {
-    this.#save(({ on, outsideAt, foldersAt, kept: keptNow }) => {
+  forget(id: string, folder?: string, kept?: readonly string[] | null): { onAt: number | null; outside: boolean } {
+    let was = { onAt: null as number | null, outside: false };
+    this.#save(({ on, outsideAt, foldersAt, kept: keptNow, keptIsObject }) => {
+      was = { onAt: on.includes(id) ? on.indexOf(id) : null, outside: outsideAt.some((entry) => entry.id === id) };
       const at = (list: string[], each: string) => list.flatMap((value, index) => (value === each ? [index] : []));
       const drop = (key: string, indexes: number[]): Edit[] => indexes.toReversed().map((index) => ({ path: [key, index], value: undefined }));
       // The ids of the settings whose values stay, kept with them, so a later removal with its
       // settings can clear them even after a version that dropped some (PRD D9). Null clears the list.
       const union = [...new Set([...(keptNow.get(id) ?? []), ...(kept ?? [])])];
-      const keep: Edit[] =
-        kept === undefined ? [] : kept === null ? (keptNow.has(id) ? [{ path: ['kept', id], value: undefined }] : []) : union.length > 0 ? [{ path: ['kept', id], value: union }] : [];
+      // A "kept" a hand edit made into something else than an object is replaced, as its problem says.
+      const set: Edit[] = union.length === 0 ? [] : keptIsObject ? [{ path: ['kept', id], value: union }] : [{ path: ['kept'], value: { [id]: union } }];
+      const keep: Edit[] = kept === undefined ? [] : kept === null ? (keptNow.has(id) ? [{ path: ['kept', id], value: undefined }] : []) : set;
       return [
         ...drop('on', at(on, id)),
         ...drop('outside', outsideAt.filter((entry) => entry.id === id).map((entry) => entry.at)),
@@ -243,6 +250,33 @@ export class Packages {
         ...keep,
       ];
     });
+    return was;
+  }
+
+  /** Puts a package back on, at its place in the order, and allowed outside, as forget found it, when its removal cannot finish. */
+  restore(id: string, was: { onAt: number | null; outside: boolean }): void {
+    this.#save(({ on, outsideAt, outsideLength }) => {
+      const edits: Edit[] = [];
+      if (was.onAt !== null && !on.includes(id)) {
+        const at = Math.min(was.onAt, on.length);
+        edits.push({ path: ['on', at], value: id, insertAt: at });
+      }
+      if (was.outside && !outsideAt.some((entry) => entry.id === id)) {
+        edits.push(outsideLength === null ? { path: ['outside'], value: [id] } : { path: ['outside', outsideLength], value: id, insertAt: outsideLength });
+      }
+      return edits;
+    });
+  }
+
+  /** Stops loading a picked folder in place, and changes nothing else in packages.json, as a taken-back install does. */
+  dropFolder(path: string): void {
+    this.#save(({ foldersAt }) =>
+      foldersAt
+        .filter((entry) => entry.path === path)
+        .map((entry) => entry.at)
+        .toReversed()
+        .map((at): Edit => ({ path: ['folders', at], value: undefined })),
+    );
   }
 
   /** The ids of the settings kept from an earlier removal of this package. */
@@ -339,11 +373,7 @@ export class Packages {
   }
 
   /** Turns a package on, and first the packages it requires (PRD P18), or refuses, naming one that is missing or broken. */
-  /**
-   * Turns a package on. `committed` runs once packages.json says so, before any tab is told to start
-   * it, as an install's settings carry-over does.
-   */
-  turnOn(id: string, committed?: () => void): PackageInfo {
+  turnOn(id: string): PackageInfo {
     const p = this.#need(id);
     if (!p.entry.manifest) throw new OperationError('invalid', `${id} cannot be used: ${p.problem?.message ?? 'its manifest has a mistake'}.`);
     const adding = this.#required(p.entry.manifest, new Set([id]), []);
@@ -360,7 +390,6 @@ export class Packages {
     refuseLoops(now);
     if ([id, ...adding].every((each) => now.includes(each))) {
       // A hand edit cadflow has not read yet may be what turned it on: apply it before answering.
-      committed?.();
       if (now.length !== this.#on.length || now.some((each) => !this.#on.includes(each))) this.load(text);
       return this.#info(this.#need(id));
     }
@@ -368,7 +397,7 @@ export class Packages {
       refuseLoops(on);
       const missing = [...adding, id].filter((each) => !on.includes(each));
       return missing.map((each, index) => ({ path: ['on', on.length + index], value: each, insertAt: on.length + index }));
-    }, committed);
+    });
     return this.#info(this.#need(id));
   }
 
@@ -454,7 +483,7 @@ export class Packages {
     return this.#on.flatMap((id) => {
       const p = this.#find(id);
       const m = p?.entry.manifest;
-      if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
+      if (!p || !m || p.entry.code === null || !this.#active.has(id) || id === this.installing) return [];
       const settings: Record<string, SettingValue> = {};
       for (const s of m.settings) settings[s.id] = this.#settings.get(s.id);
       return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings, functions: m.functions, events: m.events, needs: m.needs }];
@@ -526,7 +555,7 @@ export class Packages {
       return [];
     });
     const keptNode = root?.type === 'object' ? root.children?.find((property) => property.children?.[0]?.value === 'kept')?.children?.[1] : undefined;
-    if (keptNode !== undefined && keptNode.type !== 'object') problems.push({ file: this.#file.name, line: lineOf(keptNode.offset), message: '"kept" holds, for each package id, a list of setting ids. It is ignored.' });
+    if (keptNode !== undefined && keptNode.type !== 'object') problems.push({ file: this.#file.name, line: lineOf(keptNode.offset), message: '"kept" holds, for each package id, a list of setting ids. It is ignored, and replaced the next time a package is removed.' });
     const kept = new Map<string, string[]>();
     for (const property of keptNode?.type === 'object' ? (keptNode.children ?? []) : []) {
       const [key, value] = property.children ?? [];
@@ -537,6 +566,7 @@ export class Packages {
     return {
       on,
       kept,
+      keptIsObject: keptNode === undefined || keptNode.type === 'object',
       foldersAt,
       foldersLength: folders?.type === 'array' ? (folders.children ?? []).length : null,
       // Each id with its place in the file's list, which may hold other values a hand edit put there.
@@ -600,7 +630,7 @@ export class Packages {
         try {
           p.removeSettings = this.#settings.define(
             m.settings.map((s) => ({ ...s, group: m.name, package: p.id })),
-            !this.holdCarry,
+            p.id !== this.installing,
           );
         } catch (error) {
           p.problem = { file: `${p.entry.where}/manifest.json`, message: String((error as Error).message) };
@@ -654,7 +684,7 @@ export class Packages {
     p.removeSettings = null;
   }
 
-  #save(edit: (file: PackagesFile) => Edit | Edit[], committed?: () => void): void {
+  #save(edit: (file: PackagesFile) => Edit | Edit[]): void {
     let text: string;
     try {
       text = this.#file.update((current) => edit(this.#parse(current)));
@@ -662,7 +692,6 @@ export class Packages {
       if (error instanceof OperationError) throw error;
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }
-    committed?.();
     const was = [...this.#on];
     const folders = [...this.#folders];
     this.#readOn(text);
