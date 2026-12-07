@@ -107,6 +107,8 @@ describe('GitHub releases', () => {
     });
     const github = new GitHub({ testServer: origin });
     expect(await github.repositoryId('acme/notes')).toBe(7);
+    // Given the id, the release is read by it, whatever answers at the address.
+    await expect(github.latest('acme/notes', undefined, 8)).rejects.toMatchObject({ code: 'no-release' });
     await expect(github.repositoryId('acme/none')).rejects.toMatchObject({ code: 'no-release', message: expect.stringContaining('acme/none') });
   });
 

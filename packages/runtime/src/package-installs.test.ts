@@ -20,7 +20,7 @@ interface Served {
   files: Record<string, string>;
   /** What the release does wrong, if anything. */
   fault?: 'hash' | 'truncated' | 'no-archive';
-  /** GitHub's id for the repository; 1 unless a test says otherwise. */
+  /** GitHub's id for the repository; one of its own for each address unless a test says otherwise. */
   repositoryId?: number;
 }
 
@@ -39,7 +39,9 @@ async function github(repos: Map<string, Served>) {
   let origin = '';
   const downloads: string[] = [];
   const moved = new Map<string, number>();
-  const byId = (id: string) => [...repos].find(([, served]) => String(served.repositoryId ?? 1) === id)?.[0];
+  const ids = new Map<string, number>();
+  const idOf = (repo: string, served: Served) => served.repositoryId ?? ids.get(repo) ?? (ids.set(repo, 1000 + ids.size), ids.get(repo)!);
+  const byId = (id: string) => [...repos].find(([repo, served]) => String(idOf(repo, served)) === id)?.[0];
   const archiveOf = (served: Served) => writeZip(Object.entries(served.files).map(([path, text]) => ({ path, data: Buffer.from(text) })));
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
@@ -51,7 +53,7 @@ async function github(repos: Map<string, Served>) {
     if (repository) {
       const served = repos.get(repository[1]!);
       if (!served) return void response.writeHead(404).end('{}');
-      return void response.writeHead(200).end(JSON.stringify({ id: served.repositoryId ?? 1, full_name: repository[1] }));
+      return void response.writeHead(200).end(JSON.stringify({ id: idOf(repository[1]!, served), full_name: repository[1] }));
     }
     if (url.pathname === '/search/repositories') {
       const items = [...repos.keys(), 'acme/other'].map((repo) => ({ full_name: repo === 'acme/notes' ? 'Acme/Notes' : repo, description: null, stargazers_count: 2 }));
@@ -125,6 +127,7 @@ async function setUp(repos = new Map<string, Served>([['acme/notes', v1]])) {
   const packages = new Packages({ userFolder: folder, commands, settings, keymap, log: (_l, source, message) => logged.push(`${source}: ${message}`), onChange: () => {}, toolkitFail: [] });
   packages.load();
   const server = await github(repos);
+  let changes = 0;
   let renames = 0;
   const options = { failRename: (_from: string, _to: string): boolean => false };
   const installs = new PackageInstalls({
@@ -133,14 +136,14 @@ async function setUp(repos = new Map<string, Served>([['acme/notes', v1]])) {
     settings,
     github: new GitHub({ testServer: server.origin }),
     log: (_l, source, message) => logged.push(`${source}: ${message}`),
-    onChange: () => {},
+    onChange: () => void changes++,
     rename: (from, to) => {
       renames++;
       if (options.failRename(from, to)) throw Object.assign(new Error('EPERM: the folder is in use'), { code: 'EPERM' });
       renameSync(from, to);
     },
   });
-  return { folder, packages, settings, installs, repos, server, logged, options, renames: () => renames };
+  return { folder, packages, settings, installs, repos, server, logged, options, renames: () => renames, changes: () => changes };
 }
 
 // Every file under a folder with its bytes' hash, to show a folder is exactly as it was.
@@ -1005,5 +1008,25 @@ describe('updates come only from the repository installed from', () => {
     repos.set('acme/notes', { ...v11, repositoryId: 8 });
     expect(await installs.checkUpdates()).toEqual({ updated: ['acme.notes'], waiting: [], failed: [] });
     expect(recordOf(folder)).toMatchObject({ tag: 'v1.1.0', repositoryId: 8 });
+  });
+
+  it("refuses another repository at the address even when its release is broken, and reads releases only by the installed repository's id", async () => {
+    const { packages, installs, repos, server } = await installed();
+    repos.set('acme/notes', { ...v11, repositoryId: 8, fault: 'no-archive' });
+    const result = await installs.checkUpdates();
+    expect(result.failed).toEqual([{ id: 'acme.notes', message: expect.stringContaining('no longer the one it was installed from') }]);
+    expect(packages.info('acme.notes').refused).toContain('no longer the one it was installed from');
+    expect(server.downloads).toEqual(['acme/notes v1.0.0']);
+  });
+
+  it('tells the screen when a notice goes, even when nothing else changed', async () => {
+    const { packages, installs, repos, changes } = await installed();
+    repos.set('acme/notes', { ...v11, repositoryId: 8 });
+    await installs.checkUpdates();
+    const before = changes();
+    repos.set('acme/notes', { ...v1, repositoryId: 7 });
+    expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: [], failed: [] });
+    expect(packages.info('acme.notes').refused).toBeUndefined();
+    expect(changes()).toBe(before + 1);
   });
 });

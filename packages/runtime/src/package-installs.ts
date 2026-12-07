@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, write
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { PackageInfo, PackageSource } from '@cadflow/contracts/package';
 import { repoOf, type GitHub, type Release } from './github.ts';
+import { writeWhole } from './jsonc-file.ts';
 import { OperationError } from './operations.ts';
 import { reachesOf, readPackage, releaseRecord, type PackageEntry, type ReleaseRecord } from './package-folder.ts';
 import type { Packages } from './packages.ts';
@@ -266,32 +267,23 @@ export class PackageInstalls {
       for (const { id, entry } of this.#packages.entries()) {
         const installed = entry.release;
         if (!installed || entry.inPlace || !entry.manifest) continue;
-        const refused = this.#refused.delete(id);
+        const refused = this.#refused.get(id);
         try {
           // A package installed before cadflow recorded repository ids takes this check on trust,
           // once: the id read now is recorded, and every later update must come from it.
           let known = installed.repositoryId;
-          const recordedNow = known === undefined;
           if (known === undefined) {
             known = await this.#github.repositoryId(installed.repo);
             writeRecord(entry.path, { ...installed, repositoryId: known });
             this.#packages.load();
             this.#log('info', 'packages', `Recorded GitHub's id for ${installed.repo}, where ${entry.manifest.name} updates from.`);
           }
-          const release = await this.#github.latest(installed.repo, this.#etags.get(installed.repo));
+          const release = await this.#latest(entry.manifest.name, installed.repo, known, id);
           const held = this.#waiting.get(id);
           if (!release || release.sha512 === installed.sha512 || (held?.kind === 'update' && held.release?.sha512 === release.sha512)) {
             if (release?.etag) this.#etags.set(installed.repo, release.etag);
             if (held?.kind === 'update') result.waiting.push(id);
             continue;
-          }
-          // The address must still hold the repository the package came from: one deleted or renamed
-          // and its name taken by someone else is another repository, with another id. Nothing is
-          // downloaded from it, and the installed version stays as it is.
-          if (!recordedNow && (await this.#github.repositoryId(installed.repo)) !== known) {
-            const message = `${entry.manifest.name} was not updated: the repository at ${installed.repo} is no longer the one it was installed from. The installed version keeps working.`;
-            this.#refused.set(id, message);
-            throw new OperationError('other-repository', message);
           }
           const next = await this.#stage(release);
           try {
@@ -319,12 +311,31 @@ export class PackageInstalls {
           const message = error instanceof Error ? error.message : String(error);
           result.failed.push({ id, message });
           this.#log('warn', 'packages', `The update check of ${entry.manifest.name} failed, and it is unchanged: ${message}`);
+        } finally {
+          if (refused !== this.#refused.get(id)) changed = true;
         }
-        if (refused !== this.#refused.has(id)) changed = true;
       }
       if (changed || result.updated.length > 0 || result.waiting.length > 0) this.#onChange();
       return result;
     });
+  }
+
+  // The latest release of the repository with GitHub's id `known`, read by that id, so it comes
+  // from that repository whatever now answers at its address. When the id answers nothing, as when
+  // the repository was deleted, the address says whether another repository took its place; if one
+  // did, the update is refused, and the notice stays until a check reads the release by id again.
+  async #latest(name: string, repo: string, known: number, id: string): Promise<Release | null> {
+    try {
+      const release = await this.#github.latest(repo, this.#etags.get(repo), known);
+      this.#refused.delete(id);
+      return release;
+    } catch (error) {
+      if (!(error instanceof OperationError) || error.code !== 'no-release') throw error;
+      if ((await this.#github.repositoryId(repo).catch(() => known)) === known) throw error;
+      const message = `${name} was not updated: the repository at ${repo} is no longer the one it was installed from. The installed version keeps working.`;
+      this.#refused.set(id, message);
+      throw new OperationError('other-repository', message);
+    }
   }
 
   #serial<T>(work: () => Promise<T>): Promise<T> {
@@ -342,7 +353,7 @@ export class PackageInstalls {
     const repo = repoOf(text);
     if (!repo) throw new OperationError('bad-address', `${text} names no GitHub repository. Paste an address such as https://github.com/acme/notes, or owner/repo.`);
     const repositoryId = await this.#github.repositoryId(repo);
-    const release = (await this.#github.latest(repo))!;
+    const release = (await this.#github.latest(repo, undefined, repositoryId))!;
     const entry = await this.#stage(release);
     const waiting: Waiting = { id: entry.manifest!.id, kind: 'install', entry, staged: entry.path, release, repositoryId, source: { type: 'github', repo, tag: release.tag }, more: [], review: reviewOf(entry, release, { type: 'github', repo, tag: release.tag }) };
     try {
@@ -564,10 +575,7 @@ const done = '.done';
 // Writes a package's release record whole: a half-written one would read as no record, and the
 // package would stop updating.
 function writeRecord(folder: string, record: ReleaseRecord): void {
-  const path = join(folder, releaseRecord);
-  const part = `${path}.${hex()}`;
-  writeFileSync(part, `${JSON.stringify(record, null, 2)}\n`);
-  renameSync(part, path);
+  writeWhole(join(folder, releaseRecord), `${JSON.stringify(record, null, 2)}\n`);
 }
 
 // A package's own setting ids and the old ids they carry values from.

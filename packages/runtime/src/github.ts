@@ -88,10 +88,11 @@ export class GitHub {
 
   /**
    * The latest release of a repository and the archive it names, or null when GitHub says the
-   * release is the one `etag` came with.
+   * release is the one `etag` came with. Given GitHub's id for the repository, it is read by that
+   * id, so it comes from that repository whatever now answers at its address.
    */
-  async latest(repo: string, etag?: string): Promise<Release | null> {
-    const response = await this.#get(`${this.#api}/repos/${repo}/releases/latest`, { api: true, etag });
+  async latest(repo: string, etag?: string, repositoryId?: number): Promise<Release | null> {
+    const response = await this.#get(`${this.#api}/${repositoryId ? `repositories/${repositoryId}` : `repos/${repo}`}/releases/latest`, { api: true, etag });
     if (response.status === 304) return null;
     if (response.status === 404) throw new OperationError('no-release', `GitHub has no release of ${repo}. The repository may have none yet, or be private.`);
     await this.#ok(response);
