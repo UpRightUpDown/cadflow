@@ -90,10 +90,25 @@ export function startOrder<T extends { id: string; needs: readonly { id: string;
   const ids = new Set(packages.map((p) => p.id));
   const placed = new Set<string>();
   const ordered: T[] = [];
+  const byId = new Map(packages.map((p) => [p.id, p]));
   const ready = (pkg: T, withOptional: boolean) => pkg.needs.every((need) => placed.has(need.id) || !ids.has(need.id) || (need.optional && !withOptional));
+  // Whether a package leads back to itself through needs not yet placed: it is in a loop.
+  const looped = (pkg: T) => {
+    const seen = new Set<string>();
+    const reaches = (at: T): boolean =>
+      at.needs.some((need) => {
+        if (need.id === pkg.id) return true;
+        const next = byId.get(need.id);
+        if (!next || placed.has(next.id) || seen.has(next.id)) return false;
+        seen.add(next.id);
+        return reaches(next);
+      });
+    return reaches(pkg);
+  };
   while (ordered.length < packages.length) {
     const left = packages.filter((p) => !placed.has(p.id));
-    const next = left.find((p) => ready(p, true)) ?? left.find((p) => ready(p, false)) ?? left[0]!;
+    // Only a package in a loop starts before an optional package it needs.
+    const next = left.find((p) => ready(p, true)) ?? left.find((p) => ready(p, false) && looped(p)) ?? left.find((p) => ready(p, false)) ?? left[0]!;
     placed.add(next.id);
     ordered.push(next);
   }

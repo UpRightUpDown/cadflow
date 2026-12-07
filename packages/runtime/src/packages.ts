@@ -327,9 +327,10 @@ export class Packages {
   #restartDependents(): void {
     const installed = this.#installed.flatMap((p) => (p.entry.manifest ? [{ id: p.id, needs: p.entry.manifest.needs, p }] : []));
     for (const { p, needs } of startOrder(installed)) {
-      // A required package's every restart, so a dependent retries in a tab where it failed with
-      // it; an optional one's reads only, so packages that need each other optionally settle.
-      const seen = needs.map((need) => `${need.id}@${this.#active.has(need.id) ? (need.optional ? this.#find(need.id)!.read : this.#find(need.id)!.revision) : '-'}`).join(',');
+      // A needed package's every restart, so a dependent retries in a tab where it, or a package
+      // under it, failed; in a loop of optional needs only its reads, so the loop settles.
+      const restarts = (need: { id: string }) => this.#active.has(need.id) && !this.#needsBack(need.id, p.id);
+      const seen = needs.map((need) => `${need.id}@${this.#active.has(need.id) ? (restarts(need) ? this.#find(need.id)!.revision : this.#find(need.id)!.read) : '-'}`).join(',');
       if (p.needsSeen !== undefined && p.needsSeen !== seen) p.revision = ++this.#revision;
       p.needsSeen = seen;
     }
@@ -483,6 +484,19 @@ export class Packages {
     for (const id of new Set([...was, ...this.#on])) {
       if (was.includes(id) !== this.#on.includes(id)) this.pages.emit('package.changed', { package: id, on: this.#on.includes(id) });
     }
+  }
+
+  /** Whether `from` needs `to`, directly or through others, optionally or not. */
+  #needsBack(from: string, to: string): boolean {
+    const seen = new Set<string>();
+    const reaches = (at: string): boolean =>
+      (this.#find(at)?.entry.manifest?.needs ?? []).some((need) => {
+        if (need.id === to) return true;
+        if (seen.has(need.id)) return false;
+        seen.add(need.id);
+        return reaches(need.id);
+      });
+    return reaches(from);
   }
 
   /**

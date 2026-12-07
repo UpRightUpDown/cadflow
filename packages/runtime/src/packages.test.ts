@@ -682,6 +682,17 @@ describe('Packages calling each other', () => {
     expect(revisionOf('aaa.top')).toBeGreaterThan(before);
   });
 
+  it('restarts a package when an optional package it needs restarts because one under it changed', () => {
+    const asks = { ...optional, needs: [{ id: 'initech.report', optional: true }] };
+    const { packages } = setUp({ more: { report, asks }, packagesJson: '{ "on": ["acme.views", "initech.report", "globex.ask"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const revisionOf = (id: string) => tab.last('packages')!.packages.find((p) => p.id === id)!.revision;
+    const before = revisionOf('globex.ask');
+    packages.reload('acme.views');
+    expect(revisionOf('globex.ask')).toBeGreaterThan(before);
+  });
+
   it('restarts a package when a package it needs, even an optional one, starts running or changes', () => {
     const asks = { ...optional, needs: [{ id: 'acme.views', optional: true }] };
     const { packages } = setUp({ more: { asks }, packagesJson: '{ "on": ["globex.ask"] }' });
