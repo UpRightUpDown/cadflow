@@ -89,6 +89,27 @@ describe('Packages', () => {
     expect(packages.problems[0]).toMatchObject({ file: 'packages/broken/manifest.json', line: 1 });
   });
 
+  it("lists the packages that are on first, in the person's order, and moves one to another place in it", () => {
+    const { folder, packages } = setUp({ packagesJson: '// Mine.\n{ "on": ["acme.views", "acme.other"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    expect(packages.list().map((p) => [p.id, p.on])).toEqual([
+      ['acme.views', true],
+      ['acme.other', true],
+      ['acme.broken', false],
+    ]);
+    packages.move('acme.other', 0);
+    expect(readFileSync(join(folder, 'packages.json'), 'utf8')).toContain('// Mine.');
+    expect(packages.list().map((p) => p.id)).toEqual(['acme.other', 'acme.views', 'acme.broken']);
+    // Every tab gets the new order at once; nothing restarts.
+    expect(tab.last('packages')?.packages.map((p) => p.id)).toEqual(['acme.other', 'acme.views']);
+    expect(tab.reloads()).toBe(0);
+    packages.move('acme.other', 99);
+    expect(packages.list().map((p) => p.id).slice(0, 2)).toEqual(['acme.views', 'acme.other']);
+    expect(() => packages.move('acme.broken', 0)).toThrow(expect.objectContaining({ code: 'not-on' }));
+    expect(() => packages.move('acme.none', 0)).toThrow(expect.objectContaining({ code: 'package-not-found' }));
+  });
+
   it('turns a package on: saved to packages.json, with its commands, keys and settings; off takes them all away', () => {
     const { folder, commands, keymap, settings, packages } = setUp();
     packages.turnOn('acme.views');

@@ -1,19 +1,20 @@
-import { CircleAlert } from 'lucide-react';
+import { ChevronDown, ChevronUp, CircleAlert } from 'lucide-react';
 import { useState } from 'react';
-import { packagesTurnOff, packagesTurnOn, type PackageInfo } from '@cadflow/contracts/package';
+import { packagesMove, packagesTurnOff, packagesTurnOn, type PackageInfo } from '@cadflow/contracts/package';
 import type { ShellState } from '@cadflow/contracts/shell';
+import { Button } from '@cadflow/ui/components/button';
 import { Kbd } from '@cadflow/ui/components/kbd';
 import { Switch } from '@cadflow/ui/components/switch';
 import { call, CallError } from '../bridge.ts';
 import { matches, Screen } from './Screen.tsx';
 
-function PackageRow({ item }: { item: PackageInfo }) {
+// A package that is on has a place in the order packages run in (PRD P12): `index` of `count`.
+function PackageRow({ item, place }: { item: PackageInfo; place?: { index: number; count: number } }) {
   const [error, setError] = useState<string | null>(null);
-  const toggle = (on: boolean) =>
-    (on ? call(packagesTurnOn, { id: item.id }) : call(packagesTurnOff, { id: item.id })).then(
-      () => setError(null),
-      (failure: unknown) => setError(failure instanceof CallError ? failure.message : String(failure)),
-    );
+  const done = () => setError(null);
+  const failed = (failure: unknown) => setError(failure instanceof CallError ? failure.message : String(failure));
+  const toggle = (on: boolean) => (on ? call(packagesTurnOn, { id: item.id }) : call(packagesTurnOff, { id: item.id })).then(done, failed);
+  const move = (index: number) => void call(packagesMove, { id: item.id, index }).then(done, failed);
   const label = `${item.on ? 'Turn off' : 'Turn on'} ${item.name}`;
   const shown = item.commands.slice(0, 6);
   return (
@@ -51,8 +52,19 @@ function PackageRow({ item }: { item: PackageInfo }) {
           </p>
         )}
       </div>
-      <div className="flex h-7 shrink-0 items-center">
+      <div className="flex h-7 shrink-0 items-center gap-1">
+        {place && place.count > 1 && (
+          <>
+            <Button variant="ghost" size="icon" aria-label={`Move ${item.name} up`} title="Run earlier" disabled={place.index === 0} onClick={() => move(place.index - 1)}>
+              <ChevronUp className="size-4" strokeWidth={1.75} />
+            </Button>
+            <Button variant="ghost" size="icon" aria-label={`Move ${item.name} down`} title="Run later" disabled={place.index === place.count - 1} onClick={() => move(place.index + 1)}>
+              <ChevronDown className="size-4" strokeWidth={1.75} />
+            </Button>
+          </>
+        )}
         <Switch
+          className="ml-2"
           id={`package-${item.id}`}
           aria-label={label}
           title={label}
@@ -68,12 +80,18 @@ function PackageRow({ item }: { item: PackageInfo }) {
 
 /**
  * The packages in the user folder: what each adds and reaches, before and after it is on
- * (PRD D4, H5), and a switch for each (P3). A change applies at once, in every tab.
+ * (PRD D4, H5), and a switch for each (P3). The ones that are on come first, in the order they
+ * run, which the person can change (P12). A change applies at once, in every tab.
  */
 export function PackagesScreen({ state }: { state: ShellState }) {
   const [search, setSearch] = useState(state.search);
   const found = state.packages.filter((p) => matches(search, p.name, p.description, p.developer, p.id, ...p.commands.map((c) => c.title)));
   const problems = state.problems.filter((p) => p.file === 'packages.json');
+  const on = state.packages.filter((p) => p.on);
+  const sections = [
+    { title: 'On', note: 'When two packages act on the same command or event, the higher one goes first.', items: found.filter((p) => p.on) },
+    { title: 'Off', note: null, items: found.filter((p) => !p.on) },
+  ].filter((section) => section.items.length > 0);
   return (
     <Screen title="Packages" search={search} onSearch={setSearch} problems={problems}>
       {state.packages.length === 0 && (
@@ -82,11 +100,19 @@ export function PackagesScreen({ state }: { state: ShellState }) {
         </p>
       )}
       {state.packages.length > 0 && found.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No package matches "{search}".</p>}
-      <div className="divide-y divide-border">
-        {found.map((item) => (
-          <PackageRow key={item.id} item={item} />
-        ))}
-      </div>
+      {sections.map((section) => (
+        <section key={section.title} aria-labelledby={`packages-${section.title}`} className="flex flex-col">
+          <h2 id={`packages-${section.title}`} className="mt-2 text-sm font-semibold text-foreground">
+            {section.title}
+          </h2>
+          {section.note && <p className="mt-0.5 text-xs text-muted-foreground">{section.note}</p>}
+          <div className="divide-y divide-border">
+            {section.items.map((item) => (
+              <PackageRow key={item.id} item={item} {...(item.on ? { place: { index: on.indexOf(item), count: on.length } } : {})} />
+            ))}
+          </div>
+        </section>
+      ))}
     </Screen>
   );
 }

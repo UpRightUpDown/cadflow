@@ -124,9 +124,37 @@ export class Packages {
     return this.pages.notice;
   }
 
-  /** Every installed package, and every id turned on in packages.json whose folder is gone, so it can be turned off. */
+  /**
+   * The packages that are on, in the order they run (PRD P12), then the rest. One turned on in
+   * packages.json whose folder is gone is listed too, so it can be turned off.
+   */
   list(): PackageInfo[] {
-    return [...this.#installed.map((p) => this.#info(p)), ...this.#on.filter((id) => !this.#find(id)).map((id) => this.#missing(id))];
+    const on = this.#on.map((id) => {
+      const p = this.#find(id);
+      return p ? this.#info(p) : this.#missing(id);
+    });
+    return [...on, ...this.#installed.filter((p) => !this.#on.includes(p.id)).map((p) => this.#info(p))];
+  }
+
+  /**
+   * Moves a package that is on to another place in the order packages run in, counted from 0. Its
+   * handlers then run before or after the others' at once, in every tab.
+   */
+  move(id: string, index: number): PackageInfo[] {
+    if (!this.#on.includes(id)) {
+      if (!this.#find(id)) throw new OperationError('package-not-found', `There is no package ${id} in the packages folder or packages.json.`);
+      throw new OperationError('not-on', `${id} is off. Only packages that are on have a place in the order.`);
+    }
+    this.#save((on) => {
+      const from = on.indexOf(id);
+      const to = Math.min(Math.max(index, 0), on.length - 1);
+      if (from === to) return [];
+      return [
+        { path: ['on', from], value: undefined },
+        { path: ['on', to], value: id, insertAt: to },
+      ];
+    });
+    return this.list();
   }
 
   #missing(id: string): PackageInfo {

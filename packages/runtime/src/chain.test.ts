@@ -47,7 +47,7 @@ describe('Listeners', () => {
     listeners.add('globex', 'command.running', null, (event: { args: object }, next: (changed: object) => Promise<unknown>) => next({ ...event, args: { view: 'top' } }));
     expect(await listeners.chain('command.running', { command: 'acme.turn', args: {} }, run)).toEqual({ value: { ran: 'acme.turn', args: { view: 'top' }, seenBy: 'acme' } });
 
-    const ran = vi.fn(run);
+    const ran = vi.fn<typeof run>(run);
     listeners.add('globex', 'command.running', { command: 'acme.count' }, () => ({ held: true }));
     expect(await listeners.chain('command.running', { command: 'acme.count', args: {} }, ran)).toEqual({ value: { held: true, seenBy: 'acme' }, stoppedBy: 'globex' });
     expect(ran).not.toHaveBeenCalled();

@@ -23,7 +23,7 @@ import {
   shellShow,
   windowScreenshot,
 } from '@cadflow/contracts/shell';
-import { packagesList, packagesReload, packagesTurnOff, packagesTurnOn, toolkitChecks } from '@cadflow/contracts/package';
+import { packagesList, packagesMove, packagesReload, packagesTurnOff, packagesTurnOn, toolkitChecks } from '@cadflow/contracts/package';
 import type { Commands } from '@cadflow/runtime/commands';
 import type { Keymap } from '@cadflow/runtime/keymap';
 import type { Log } from '@cadflow/runtime/log';
@@ -68,6 +68,7 @@ export function registerBrowserOperations(
   operations.handle(packagesTurnOn, ({ id }) => ({ package: packages.turnOn(id) }));
   operations.handle(packagesTurnOff, ({ id }) => ({ package: packages.turnOff(id) }));
   operations.handle(packagesReload, ({ id }) => ({ package: packages.reload(id) }));
+  operations.handle(packagesMove, ({ id, index }) => ({ packages: packages.move(id, index) }));
   operations.handle(toolkitChecks, ({ id }) => {
     const contents = tabs().contentsOf(id);
     const found = contents ? packages.pages.checks(contents.id) : null;

@@ -877,11 +877,28 @@ Errors:
 
 ### packages.list
 
-List the packages in the user folder's packages folder, with what each adds and whether it is on. Access: read.
+List the packages in the user folder's packages folder, with what each adds and whether it is on. The ones that are on come first, in the order they run. Access: read.
 
 Arguments: none.
 
 Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; reaches: string[] })[]; problems: { file: string; line?: number; message: string }[] }`
+
+### packages.move
+
+Move a package that is on to another place in the order packages run in, counted from 0. When packages handle the same event, the one earlier in the order runs first. Saved to packages.json, and it applies at once, with no restart. Access: act.
+
+Arguments:
+
+- `id`: `string`.
+- `index`: `number`. Its new place. Past the end means last.
+
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; reaches: string[] })[] }`
+
+Errors:
+
+- `package-not-found`: No package in the user folder has that id.
+- `not-saved`: packages.json could not be written.
+- `not-on`: The package is off: only packages that are on have a place in the order.
 
 ### packages.reload
 
