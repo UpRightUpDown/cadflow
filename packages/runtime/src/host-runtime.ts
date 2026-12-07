@@ -35,9 +35,10 @@ export function guardHostCode(code: string): string {
   return `(() => {try{(function(){${code}\n}).call(globalThis)}catch(error){__cadflowFailed(error)}})`;
 }
 
-// The keyword import, then anything a script may put before its "(": spaces, line breaks and
-// comments, including the <!-- and --> ones. A property such as loader.import does not count.
-const dynamicImport = /(?<![\w$.])import(?:\s|\/\*[\s\S]*?\*\/|(?:\/\/|<!--|-->).*)*\(/;
+// The word import, then anything a script may put before its "(": spaces, line breaks and
+// comments, including the <!-- and --> ones. Only a longer name, such as reimport, does not count:
+// a dot before it may be a spread, as in ...import(x).
+const dynamicImport = /(?<![\w$])import(?:\s|\/\*[\s\S]*?\*\/|(?:\/\/|<!--|-->).*)*\(/;
 
 /**
  * Why host code cannot run, or null. Node answers an import() in a vm context with an error made
@@ -419,9 +420,10 @@ function place(roots: Root[], grants: HostGrants, path: unknown, write: boolean)
   } catch {
     throw refuse(`${path} leads somewhere that does not exist.`);
   }
-  const root = roots.find((r) => within(r.real, real));
-  if (!root) throw refuse(`${path} is outside the folders it was given.`);
-  if (write && !root.write) throw refuse(`${path} is in a folder it may only read.`);
+  // Two settings may give the same folder, one to read and one to change.
+  const holding = roots.filter((r) => within(r.real, real));
+  if (holding.length === 0) throw refuse(`${path} is outside the folders it was given.`);
+  if (write && !holding.some((r) => r.write)) throw refuse(`${path} is in a folder it may only read.`);
   if (!write && existing !== full) throw new OperationError('not-found', `There is no ${path}.`);
   return real;
 }

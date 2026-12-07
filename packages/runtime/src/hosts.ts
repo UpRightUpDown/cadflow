@@ -32,6 +32,8 @@ interface Running {
   spec: HostSpec;
   process: HostProcess;
   started: Promise<void>;
+  /** Settles `started`: once the host says so, or once it stops first. */
+  settle: { resolve: () => void; reject: (error: Error) => void };
   ready: boolean;
   calls: Map<number, { resolve: (answer: FunctionAnswer) => void; what: string }>;
   idle: NodeJS.Timeout | undefined;
@@ -202,7 +204,7 @@ export class Hosts {
     const started = new Promise<void>((resolve, reject) => (settle = { resolve, reject }));
     // A call that waits on it handles a failed start; nothing else needs to.
     started.catch(() => {});
-    const running: Running = { spec, process, started, ready: false, calls: new Map(), idle: undefined, lastPong: Date.now(), stopping: null, fault: null };
+    const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), idle: undefined, lastPong: Date.now(), stopping: null, fault: null };
     this.#running.set(spec.id, running);
     process.onMessage((raw) => this.#receive(running, raw, settle));
     process.onExit(() => this.#exited(running, settle));
@@ -286,7 +288,10 @@ export class Hosts {
     this.#log('info', running.spec.id, `Its host stopped: ${why}.`);
     // A host that stopped because it was idle has shown it works: its count starts again.
     if (why === 'it had nothing to do') this.#keptOf(running.spec.id).faults = 0;
-    this.#failCalls(running, 'host-stopped', `The host of ${running.spec.name} stopped before it answered: ${why}.`);
+    const message = `The host of ${running.spec.name} stopped before it answered: ${why}.`;
+    // A call that waits for the host to start gets its answer too.
+    running.settle.reject(new OperationError('host-stopped', message));
+    this.#failCalls(running, 'host-stopped', message);
     running.process.kill();
     if (this.#running.get(running.spec.id) === running) this.#running.delete(running.spec.id);
     this.#watch();

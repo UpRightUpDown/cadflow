@@ -131,6 +131,8 @@ describe('what host code can reach', () => {
     'import /* x */ (`node:fs`)',
     "import <!-- x\n('node:fs')",
     "import\n// x\n('node:fs')",
+    "({ ...import('node:fs') })",
+    "[...import('node:fs')]",
   ])('refuses to start host code that holds an import(): %s', async (call) => {
     const h = host(`${go(`try { await ${call}; } catch (e) { return e.constructor.constructor('return typeof process')(); }`)}`);
     expect(await h.started()).toEqual({ type: 'failed', message: expect.stringContaining('import()'), line: 1 });
@@ -146,8 +148,8 @@ describe('what host code can reach', () => {
     expect(await h.call()).toEqual({ value: ['EvalError', 'EvalError', 'EvalError'] });
   });
 
-  it('starts host code that names import only as a word or a property', async () => {
-    const h = host(go("const text = 'Import the parts list, or import nothing.'; const loader = { import: (x) => x }; return loader.import(text.length);"));
+  it('starts host code that names import only as a word', async () => {
+    const h = host(go("const text = 'Import the parts list, or import nothing.'; return text.length;"));
     expect(await h.call()).toEqual({ value: 41 });
   });
 
@@ -208,6 +210,14 @@ describe('files', () => {
     expect(await h.call({ path: join(chosen, 'parts.csv') })).toEqual({ value: 'nut,4' });
     expect(await h.call({ path: join(chosen, 'parts.csv'), write: true })).toEqual({ value: 'not-allowed' });
     expect(readFileSync(join(chosen, 'parts.csv'), 'utf8')).toBe('nut,4');
+  });
+
+  it('changes a folder that one setting gives to read and another to change', async () => {
+    const chosen = folder();
+    const h = host(go("await cadflow.files.write(args.path, 'x'); return 'written';"), {
+      grants: { data: null, folders: [{ setting: 'acme.parts', path: chosen, write: false }, { setting: 'acme.out', path: chosen, write: true }], network: [], programs: [] },
+    });
+    expect(await h.call({ path: join(chosen, 'out.txt') })).toEqual({ value: 'written' });
   });
 
   it('is refused outside what it was granted, however the path is written', async () => {

@@ -148,6 +148,14 @@ describe('Hosts', () => {
     expect(said).toEqual([expect.stringContaining('The host code of Acme stopped as it started')]);
   });
 
+  it('answers a call that waits for the host to start when its package stops meanwhile', async () => {
+    const { h } = hosts();
+    h.sync([spec(answers)]);
+    const waiting = h.call('acme', 'acme.go', { n: 1 }, 'globex');
+    h.sync([]);
+    expect(await waiting).toEqual({ error: { code: 'host-stopped', message: expect.stringContaining('its package stopped running') } });
+  });
+
   it('answers a call with an error when the host cannot start', async () => {
     const h = new Hosts({ spawn: () => { throw new Error('no process'); }, log: () => {}, say: () => {}, onChange: () => {}, callOut: async () => ({ value: null }) });
     h.sync([spec(answers)]);
