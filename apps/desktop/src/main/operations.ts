@@ -44,10 +44,7 @@ export function registerBrowserOperations(
   operations.handle(tabsList, () => ({ tabs: tabs().list() }));
   operations.handle(tabsOpen, async ({ url }) => ({ tab: await tabs().open(url, { wait: true }) }));
   operations.handle(tabsSwitch, ({ id }) => ({ tab: tabs().switch(id) }));
-  operations.handle(tabsClose, ({ id }) => {
-    tabs().close(id);
-    return {};
-  });
+  operations.handle(tabsClose, async ({ id }) => await tabs().close(id));
   operations.handle(tabsMove, ({ id, index }) => ({ tabs: tabs().move(id, index) }));
   operations.handle(tabsReopen, async () => ({ tab: await tabs().reopen() }));
   operations.handle(tabsNavigate, ({ id, to }) => ({
@@ -63,9 +60,9 @@ export function registerBrowserOperations(
   });
 
   operations.handle(commandsList, () => ({ commands: commands.list(keymap.bindings) }));
-  operations.handle(commandsRun, async ({ id }) => {
-    const result = await commands.run(id);
-    return result === undefined ? {} : { result: result as never };
+  operations.handle(commandsRun, async ({ id, args }, caller) => {
+    const { value, stoppedBy } = await commands.run(id, { args, source: caller.via === 'shell' ? 'shell' : 'outside' });
+    return { ...(value === undefined ? {} : { result: value as never }), ...(stoppedBy ? { stoppedBy } : {}) };
   });
   operations.handle(packagesList, () => ({ packages: packages.list(), problems: packages.problems }));
   operations.handle(packagesTurnOn, ({ id }) => ({ package: packages.turnOn(id) }));

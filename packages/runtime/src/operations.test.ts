@@ -21,7 +21,7 @@ const change = defineOperation({
   errors: {},
 });
 
-const full = { access: 'full' } as const;
+const full = { access: 'full', via: 'outside' } as const;
 
 async function failure(promise: Promise<unknown>): Promise<OperationError> {
   try {
@@ -69,9 +69,9 @@ describe('Operations', () => {
       ran = true;
       return {};
     });
-    expect((await failure(operations.call('test.change', {}, { access: 'read' }))).code).toBe('not-allowed');
+    expect((await failure(operations.call('test.change', {}, { access: 'read', via: 'outside' }))).code).toBe('not-allowed');
     expect(ran).toBe(false);
-    expect(await operations.call('test.change', {}, { access: 'act' })).toEqual({});
+    expect(await operations.call('test.change', {}, { access: 'act', via: 'outside' })).toEqual({});
   });
 
   it("passes on an operation's documented error and hides anything else", async () => {

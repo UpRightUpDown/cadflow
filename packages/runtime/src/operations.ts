@@ -15,9 +15,11 @@ export class OperationError extends Error {
 
 export interface Caller {
   access: Access;
+  /** Where the call came from: cadflow's own shell, or an outside program. */
+  via: 'shell' | 'outside';
 }
 
-type Handler = (args: never) => unknown;
+type Handler = (args: never, caller: Caller) => unknown;
 
 /**
  * The one list of operations (PRD Q9). The desktop app, packages and outside control all register
@@ -28,7 +30,7 @@ export class Operations {
 
   handle<D extends OperationDefinition>(
     definition: D,
-    handler: (args: z.output<D['args']>) => z.input<D['result']> | Promise<z.input<D['result']>>,
+    handler: (args: z.output<D['args']>, caller: Caller) => z.input<D['result']> | Promise<z.input<D['result']>>,
   ): void {
     if (this.#entries.has(definition.name)) throw new Error(`${definition.name} already has a handler`);
     this.#entries.set(definition.name, { definition, handler });
@@ -53,7 +55,7 @@ export class Operations {
 
     let result: unknown;
     try {
-      result = await (handler as (args: unknown) => unknown)(parsed.data);
+      result = await (handler as (args: unknown, caller: Caller) => unknown)(parsed.data, caller);
     } catch (error) {
       if (error instanceof OperationError && error.code in definition.errors) throw error;
       // Anything else is a bug in cadflow. Its message may name files or internals, so the caller

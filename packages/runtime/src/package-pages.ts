@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
-import { pageMessage, type MainToPage, type PagePackage, type PagePlace } from '@cadflow/contracts/page';
+import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type JsonObject, type MainToPage, type PagePackage, type PagePlace } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
+import type { Outcome } from './chain.ts';
 import { OperationError } from './operations.ts';
 
 type Check = z.infer<typeof toolkitCheck>;
@@ -27,6 +28,22 @@ interface PageState {
   given: Set<string>;
   started: Map<string, number>;
   failed: Map<string, { revision: number; message: string; line?: number }>;
+  /** The events some package in the page listens for, as it last said. */
+  listening: Set<string>;
+  /** The document open in the page, once Onshape has it open. */
+  document: string | null;
+}
+
+// A chain sent to a page: what it is about, and what the end of the chain gave once it ran.
+interface Chain {
+  page: number;
+  name: BeforeEvent;
+  event: object;
+  final: (event: never) => Promise<unknown>;
+  ran: Promise<unknown> | null;
+  resolve: (outcome: Outcome) => void;
+  reject: (error: unknown) => void;
+  timer: NodeJS.Timeout;
 }
 
 /** Package code runs only in Onshape documents, never on the sign-in page or other sites (PRD X6). */
@@ -37,6 +54,26 @@ export function isOnshapeDocument(url: string): boolean {
 // A command that has not answered by then has failed; the page may have hung.
 const longestRun = 60_000;
 const noticeShown = 8000;
+// How long a page may take to answer each step of a chain. Each handler is skipped after five
+// seconds of its own time; a page that says nothing for this long is frozen or gone.
+const chainWait = 30_000;
+
+/** The document's id in an Onshape document's address, or null. */
+export function documentIdOf(url: string): string | null {
+  return isOnshapeDocument(url) ? (/\/documents\/([0-9a-f]{24})/.exec(url)?.[1] ?? null) : null;
+}
+
+const plainArgs = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value);
+const slow = 'A package in this tab did not answer in time';
+
+// What crosses to a page goes as JSON; anything else is left out.
+function jsonOf(value: unknown): unknown {
+  try {
+    return value === undefined ? undefined : (JSON.parse(JSON.stringify(value)) as unknown);
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * The tabs where packages run: what each was sent, which packages started there, the place it
@@ -53,6 +90,8 @@ export class PackagePages {
   #active: () => number | null = () => null;
   #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; name: string }>();
   #nextCall = 1;
+  #chains = new Map<number, Chain>();
+  #nextChain = 1;
   #announced = new Set<string>();
   #noticeTimer: NodeJS.Timeout | undefined;
   notice: { text: string; tone: 'info' | 'warning' } | null = null;
@@ -80,13 +119,137 @@ export class PackagePages {
   }
 
   attach(link: PageLink): void {
-    this.#pages.set(link.id, { link, ready: false, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map() });
+    this.#pages.set(link.id, { link, ready: false, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: new Set(), document: null });
   }
 
   detach(id: number): void {
+    const page = this.#pages.get(id);
     this.#pages.delete(id);
     this.#endCalls(id, 'the tab closed before the command finished.');
+    this.#endChains(id);
+    if (page) this.#closeDocument(page);
     this.#onChange();
+  }
+
+  /** Whether some page's packages listen for an event. */
+  listens(name: EventName): boolean {
+    return [...this.#pages.values()].some((page) => page.ready && page.listening.has(name));
+  }
+
+  /** Tells every page whose packages listen for it about an after-event. */
+  emit(name: EventName, event: object): void {
+    for (const page of this.#pages.values()) this.#tell(page, name, event);
+  }
+
+  #tell(page: PageState, name: EventName, event: object): void {
+    if (page.ready && page.listening.has(name) && isOnshapeDocument(page.link.url())) page.link.send({ type: 'event', name, event });
+  }
+
+  /**
+   * Runs a command through its chain in the tab on screen, where its packages' handlers are, then
+   * tells that tab it finished (PRD P11). With no handler there, the command just runs.
+   */
+  async command(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>): Promise<Outcome> {
+    const page = this.#activePage();
+    // Only the arguments can change on the way; the command and who asked stay as they were.
+    const accept = (changed: unknown): CommandEvent => {
+      const args = (changed as { args?: unknown } | null)?.args;
+      return plainArgs(args) ? { ...event, args } : event;
+    };
+    try {
+      const outcome = await this.before(page?.link.id ?? null, 'command.running', event, final, accept);
+      if (page) this.#tell(page, 'command.finished', { ...event, ...(outcome.value === undefined ? {} : { result: outcome.value }), ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}) });
+      return outcome;
+    } catch (error) {
+      if (page) this.#tell(page, 'command.finished', { ...event, error: { code: error instanceof OperationError ? error.code : 'failed', message: error instanceof Error ? error.message : String(error) } });
+      throw error;
+    }
+  }
+
+  /**
+   * Runs a before-event's chain in a page. A page whose packages do not listen for it, or that
+   * cannot answer, is passed by: what the event is about goes ahead (PRD P13).
+   */
+  before<E extends object>(id: number | null, name: BeforeEvent, event: E, final: (event: E) => Promise<unknown>, accept: (changed: unknown) => E = () => event): Promise<Outcome> {
+    const page = id === null ? undefined : this.#pages.get(id);
+    if (!page?.ready || !page.listening.has(name) || !isOnshapeDocument(page.link.url())) return final(event).then((value) => ({ value }));
+    const chain = this.#nextChain++;
+    return new Promise<Outcome>((resolve, reject) => {
+      const state: Chain = {
+        page: page.link.id,
+        name,
+        event,
+        final: ((changed: unknown) => final(accept(changed))) as (event: never) => Promise<unknown>,
+        ran: null,
+        resolve,
+        reject,
+        timer: setTimeout(() => this.#giveUp(chain, slow), chainWait),
+      };
+      this.#chains.set(chain, state);
+      page.link.send({ type: 'chain', chain, name, event });
+    });
+  }
+
+  // The page cannot finish the chain: what the event is about goes ahead, once.
+  #giveUp(chain: number, why: string): void {
+    const state = this.#chains.get(chain);
+    if (!state) return;
+    this.#chains.delete(chain);
+    clearTimeout(state.timer);
+    if (state.ran === null) {
+      this.#log('warn', 'cadflow', `${why}, so ${state.name} went ahead without its packages.`);
+      if (why === slow) this.say(`${slow}, so cadflow carried on without it.`, 'warning');
+    }
+    (state.ran ??= (state.final as (event: unknown) => Promise<unknown>)(state.event)).then((value) => state.resolve({ value }), state.reject);
+  }
+
+  #endChains(page: number): void {
+    for (const [chain, state] of this.#chains) if (state.page === page) this.#giveUp(chain, 'The tab loaded again or closed');
+  }
+
+  #proceed(page: PageState, chain: number, event: JsonObject): void {
+    const state = this.#chains.get(chain);
+    if (!state || state.page !== page.link.id || state.ran) return;
+    clearTimeout(state.timer);
+    const ran = (state.final as (event: unknown) => Promise<unknown>)(event);
+    state.ran = ran;
+    const answer = (message: MainToPage) => {
+      // The page may have gone, or given up on the chain, meanwhile.
+      if (this.#chains.get(chain) !== state) return;
+      state.timer = setTimeout(() => this.#giveUp(chain, slow), chainWait);
+      page.link.send(message);
+    };
+    ran.then(
+      (value) => answer({ type: 'proceeded', chain, ...(jsonOf(value) === undefined ? {} : { value: jsonOf(value) }) }),
+      (error: unknown) => answer({ type: 'proceeded', chain, error: { code: error instanceof OperationError ? error.code : 'failed', message: error instanceof Error ? error.message : String(error) } }),
+    );
+  }
+
+  #chained(page: PageState, message: Extract<ReturnType<typeof pageMessage.parse>, { type: 'chained' }>): void {
+    const state = this.#chains.get(message.chain);
+    if (!state || state.page !== page.link.id) return;
+    this.#chains.delete(message.chain);
+    clearTimeout(state.timer);
+    if (!message.error) return state.resolve({ value: message.value, ...(message.stoppedBy ? { stoppedBy: message.stoppedBy } : {}) });
+    // The failure of what the event was about keeps its own error; any other is the chain's.
+    const ran = state.ran;
+    if (ran) return void ran.then(() => state.reject(new OperationError('failed', message.error!.message)), state.reject);
+    state.reject(new OperationError('failed', message.error.message));
+  }
+
+  // A document is open once Onshape has it open in the page, and closes when the page leaves it.
+  #openDocument(page: PageState): void {
+    const documentId = documentIdOf(page.link.url());
+    if (page.document !== null || documentId === null || page.place === 'none') return;
+    page.document = documentId;
+    for (const other of this.#pages.values()) this.#tell(other, 'document.opened', { documentId, inThisTab: other === page });
+  }
+
+  #closeDocument(page: PageState): void {
+    const documentId = page.document;
+    if (documentId === null) return;
+    page.document = null;
+    for (const other of this.#pages.values()) if (other !== page) this.#tell(other, 'document.closed', { documentId, inThisTab: false });
   }
 
   #endCalls(page: number, why: string): void {
@@ -105,6 +268,10 @@ export class PackagePages {
   navigated(id: number): void {
     const page = this.#pages.get(id);
     if (!page?.ready) return;
+    if (page.document !== null && documentIdOf(page.link.url()) !== page.document) {
+      this.#closeDocument(page);
+      this.#openDocument(page);
+    }
     if (this.#send(page)) page.link.send({ type: 'navigated' });
   }
 
@@ -130,6 +297,9 @@ export class PackagePages {
     switch (message.type) {
       case 'hello':
         this.#endCalls(id, 'the tab loaded again before the command finished.');
+        this.#endChains(id);
+        this.#closeDocument(page);
+        page.listening.clear();
         page.ready = true;
         page.given.clear();
         page.started.clear();
@@ -140,6 +310,7 @@ export class PackagePages {
         break;
       case 'place':
         page.place = message.place;
+        this.#openDocument(page);
         break;
       case 'checks': {
         // Each place tests its own pieces; what an earlier place found stays, as it stays off.
@@ -181,6 +352,21 @@ export class PackagePages {
         if (current(message.package) === undefined) return;
         this.say(`${this.#names(message.package)}: ${message.text}`, 'info');
         return;
+      case 'listening':
+        page.listening = new Set(message.names);
+        break;
+      case 'proceed':
+        this.#proceed(page, message.chain, message.event);
+        return;
+      case 'chained':
+        this.#chained(page, message);
+        return;
+      case 'handlerFailed':
+        // One plain message naming the package (PRD P13); the log has the event too.
+        if (current(message.package) === undefined) return;
+        this.#log('warn', message.package, `Its handler for ${message.name} was skipped: ${message.message}.`);
+        this.say(`${this.#names(message.package)} was skipped because ${message.message}.`, 'warning');
+        return;
     }
     this.#onChange();
   }
@@ -195,7 +381,7 @@ export class PackagePages {
   }
 
   /** Runs a package's command in the tab on screen and answers what it gave back. */
-  run(pkg: string, command: string): Promise<unknown> {
+  run(pkg: string, command: string, args: JsonObject): Promise<unknown> {
     const page = this.#activePage();
     const name = this.#names(pkg);
     if (!page) return Promise.reject(new OperationError('not-available', 'No tab is open.'));
@@ -206,7 +392,7 @@ export class PackagePages {
         reject(new OperationError('failed', `${name}: ${command} did not finish within ${longestRun / 1000} seconds.`));
       }, longestRun);
       this.#calls.set(call, { page: page.link.id, resolve, reject, timer, name });
-      page.link.send({ type: 'run', call, package: pkg, command });
+      page.link.send({ type: 'run', call, package: pkg, command, args });
     });
   }
 

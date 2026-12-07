@@ -78,9 +78,9 @@ export class Listeners {
       if (only !== undefined && listener.package !== only) continue;
       try {
         const returned = (listener.handler as (event: unknown) => unknown)(structuredClone(event));
-        if (returned instanceof Promise) returned.catch((error: unknown) => this.#onFailure(listener.package, name, `it threw: ${message(error)}`));
+        if (returned instanceof Promise) returned.catch((error: unknown) => this.#onFailure(listener.package, name, `it failed: ${message(error)}`));
       } catch (error) {
-        this.#onFailure(listener.package, name, `it threw: ${message(error)}`);
+        this.#onFailure(listener.package, name, `it failed: ${message(error)}`);
       }
     }
   }
@@ -110,7 +110,7 @@ export class Listeners {
       const resume = () => {
         if (settled) return;
         since = Date.now();
-        timer = setTimeout(() => skip(`it did not answer within ${seconds(this.#limit)}`), left);
+        timer = setTimeout(() => skip(`it took longer than ${seconds(this.#limit)}`), left);
       };
       const pause = () => {
         clearTimeout(timer);
@@ -147,7 +147,7 @@ export class Listeners {
       try {
         returned = (listener.handler as (event: unknown, next: (changed?: unknown) => Promise<unknown>) => unknown)(structuredClone(event), next);
       } catch (error) {
-        return skip(`it threw: ${message(error)}`);
+        return skip(`it failed: ${message(error)}`);
       }
       Promise.resolve(returned).then(
         (value) =>
@@ -161,11 +161,11 @@ export class Listeners {
             );
           }),
         (error: unknown) => {
-          if (!passed) return skip(`it threw: ${message(error)}`);
+          if (!passed) return skip(`it failed: ${message(error)}`);
           // A handler that lets the rest of the chain's failure through is not itself failing.
           passed.then(
-            () => skip(`it threw: ${message(error)}`),
-            (failure: unknown) => (failure === error ? finish(() => reject(error)) : skip(`it threw: ${message(error)}`)),
+            () => skip(`it failed: ${message(error)}`),
+            (failure: unknown) => (failure === error ? finish(() => reject(error)) : skip(`it failed: ${message(error)}`)),
           );
         },
       );

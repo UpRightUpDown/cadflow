@@ -15,6 +15,7 @@ export interface ShellWindowOptions {
   onPage: (contents: WebContents) => void;
   onChange: () => void;
   onPageClosed: () => void;
+  closing: (contents: WebContents, id: number) => Promise<{ stoppedBy?: string }>;
 }
 
 const preloads = join(import.meta.dirname, '../preload');
@@ -87,6 +88,7 @@ export class ShellWindow {
       onContents: options.onContents,
       onPage: options.onPage,
       onPageClosed: options.onPageClosed,
+      closing: options.closing,
     });
     this.window.on('resize', () => this.#layoutOverlay());
     const retheme = () => {

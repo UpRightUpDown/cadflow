@@ -296,7 +296,7 @@ describe('startPage', () => {
       const page = tab();
       await page.send(packages([pkg('globex.b', "cadflow.events.on('command.running', () => { throw new Error('globex broke'); });")]));
       await page.send({ type: 'chain', chain: 3, name: 'command.running', event: command });
-      expect(page.of('handlerFailed')).toEqual([{ type: 'handlerFailed', package: 'globex.b', name: 'command.running', message: 'it threw: globex broke' }]);
+      expect(page.of('handlerFailed')).toEqual([{ type: 'handlerFailed', package: 'globex.b', name: 'command.running', message: 'it failed: globex broke' }]);
       expect(page.of('proceed')).toEqual([{ type: 'proceed', chain: 3, event: command }]);
     });
 

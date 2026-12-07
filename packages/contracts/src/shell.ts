@@ -104,10 +104,17 @@ export const commandsList = defineOperation({
 
 export const commandsRun = defineOperation({
   name: 'commands.run',
-  description: "Run a command, as its key or the palette would, and answer what it gave back. A package's command runs in the tab on screen.",
+  description:
+    "Run a command, as its key or the palette would, and answer what it gave back. It runs through its chain first, so a package listening for command.running in the tab on screen can act before it, change its arguments or stop it. A package's command runs in the tab on screen.",
   access: 'act',
-  args: z.object({ id: z.string() }),
-  result: z.object({ result: z.json().optional().describe('What the command gave back, if anything') }),
+  args: z.object({
+    id: z.string(),
+    args: z.record(z.string(), z.json()).optional().describe("Arguments for the command, which a package's command gets as an object. cadflow's own commands take none"),
+  }),
+  result: z.object({
+    result: z.json().optional().describe('What the command gave back, if anything'),
+    stoppedBy: z.string().optional().describe('The package that stopped the command before it ran, if one did. Then result is what that package answered'),
+  }),
   errors: { ...commandNotFound, 'not-available': 'The command cannot run now, or not in the place on screen.', failed: 'The command ran and failed. The message says why.' },
 });
 

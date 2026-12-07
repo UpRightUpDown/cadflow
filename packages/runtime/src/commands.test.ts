@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import type { CommandEvent } from '@cadflow/contracts/page';
+import { Commands } from './commands.ts';
+
+describe('Commands', () => {
+  it('runs a command with its arguments and answers what it gave back', async () => {
+    const commands = new Commands();
+    commands.register({ id: 'acme.turn', title: 'Turn', run: (args) => ({ turned: args.view }) });
+    expect(await commands.run('acme.turn', { args: { view: 'top' }, source: 'key' })).toEqual({ value: { turned: 'top' } });
+  });
+
+  it('runs every command through the chain, from every source, with what the chain passed on', async () => {
+    const commands = new Commands();
+    const seen: CommandEvent[] = [];
+    commands.register({ id: 'tabs.new', title: 'New tab', run: (args) => ({ opened: args.url ?? 'home' }) });
+    commands.setChain(async (event, final) => {
+      seen.push(event);
+      return { value: await final({ ...event, args: { url: 'https://example.com/' } }), stoppedBy: undefined };
+    });
+    expect(await commands.run('tabs.new', { source: 'shell' })).toEqual({ value: { opened: 'https://example.com/' } });
+    await commands.run('tabs.new', { source: 'outside', args: { url: 'https://example.org/' } });
+    expect(seen).toEqual([
+      { command: 'tabs.new', args: {}, source: 'shell' },
+      { command: 'tabs.new', args: { url: 'https://example.org/' }, source: 'outside' },
+    ]);
+  });
+
+  it('answers which package stopped a command, which then never ran', async () => {
+    const commands = new Commands();
+    let ran = false;
+    commands.register({ id: 'acme.turn', title: 'Turn', run: () => (ran = true) });
+    commands.setChain(async () => ({ value: { held: true }, stoppedBy: 'globex.watch' }));
+    expect(await commands.run('acme.turn', { source: 'key' })).toEqual({ value: { held: true }, stoppedBy: 'globex.watch' });
+    expect(ran).toBe(false);
+  });
+
+  it('does not offer a command that cannot run now to the chain', async () => {
+    const commands = new Commands();
+    let chained = 0;
+    commands.register({ id: 'tabs.close', title: 'Close tab', available: () => false, run: () => {} });
+    commands.setChain(async (event, final) => (chained++, { value: await final(event) }));
+    await expect(commands.run('tabs.close', { source: 'key' })).rejects.toMatchObject({ code: 'not-available' });
+    await expect(commands.run('tabs.none', { source: 'key' })).rejects.toMatchObject({ code: 'command-not-found' });
+    expect(chained).toBe(0);
+  });
+});

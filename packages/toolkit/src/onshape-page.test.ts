@@ -8,6 +8,25 @@ function backbone(attributes: Record<string, unknown>) {
   return { attributes, get: (key: string) => attributes[key] };
 }
 
+// A list of Onshape's selection manager: its entries, and a stream that tells of each change.
+function selectionList() {
+  const subscribers = new Set<() => void>();
+  return {
+    models: [] as { selectionId: string }[],
+    eventObservable: {
+      subscribe: (fn: () => void) => {
+        subscribers.add(fn);
+        return { unsubscribe: () => subscribers.delete(fn) };
+      },
+    },
+    change(ids: string[]) {
+      this.models = ids.map((selectionId) => ({ selectionId }));
+      for (const fn of subscribers) fn();
+    },
+    subscribers,
+  };
+}
+
 function page(elementType = 0) {
   const turned: string[] = [];
   const nodes = [
@@ -17,7 +36,18 @@ function page(elementType = 0) {
     backbone({ featureId: 'F3', name: 'Fillet 1', featureType: 'fillet', hasRegenError: 0, suppressed: true }),
     backbone({ featureId: '', name: '', featureType: null, isRollbackBar: true, hasRegenError: 0, suppressed: false }),
   ];
-  const element = { ...backbone({ elementId: 'e1', name: 'Part Studio 1', elementType }), nodes };
+  const changes = new Map<string, Set<() => void>>();
+  const element = {
+    ...backbone({ elementId: 'e1', name: 'Part Studio 1', elementType, microversionId: { theId: 'm1' } }),
+    nodes,
+    on: (name: string, fn: () => void) => changes.set(name, (changes.get(name) ?? new Set()).add(fn)),
+    off: (name: string, fn: () => void) => changes.get(name)?.delete(fn),
+    edited: () => {
+      for (const fn of changes.get('change:microversionId') ?? []) fn();
+    },
+  };
+  const selected = selectionList();
+  const hovered = selectionList();
   const model = { ...backbone({ documentId: 'd1', workspaceId: 'w1', canEdit: true }), getActiveElement: () => element };
   let shown = 'Trimetric';
   const canvas = { getAttribute: (name: string) => (name === 'data-view-shown' ? shown : null) };
@@ -32,10 +62,11 @@ function page(elementType = 0) {
     btTs: {
       ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } } },
       graphics: { viewer: { getActiveViewer: () => viewer } },
+      selectionMgr: { getSelectionList: () => selected, getPreselectionList: () => hovered },
     },
     document: { querySelector: (selector: string) => (selector === 'canvas#canvas' ? canvas : null) },
   };
-  return { root, turned };
+  return { root, turned, element, selected, hovered, changes };
 }
 
 describe('onshapePage', () => {
@@ -108,6 +139,9 @@ describe('onshapePage', () => {
       { piece: 'featureList', ok: true },
       { piece: 'shownView', ok: true },
       { piece: 'viewer', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
+      { piece: 'selection', ok: true },
+      { piece: 'pointer', ok: true },
+      { piece: 'modelVersion', ok: true },
       { piece: 'standardViews', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'zoomFit', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
     ]);
@@ -147,7 +181,62 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'standardViews', 'zoomFit']);
+    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'standardViews', 'zoomFit']);
+  });
+
+  describe('watch', () => {
+    const later = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it("tells of each change to the selection, after Onshape's own code, and stops when asked", async () => {
+      const { root, selected } = page();
+      const seen: unknown[] = [];
+      const stop = onshapePage({ fail: [] }, root).watch('selection', (data) => seen.push(data));
+      selected.change(['JDC']);
+      expect(seen).toEqual([]);
+      await later();
+      selected.change(['JDC']);
+      selected.change(['JDC', 'JHD']);
+      await later();
+      stop?.();
+      selected.change([]);
+      await later();
+      expect(seen).toEqual([{ ids: ['JDC'] }, { ids: ['JDC', 'JHD'] }]);
+      expect(selected.subscribers.size).toBe(0);
+    });
+
+    it('tells what is under the pointer, and nothing when it is the same', async () => {
+      const { root, hovered } = page();
+      const seen: unknown[] = [];
+      onshapePage({ fail: [] }, root).watch('pointer', (data) => seen.push(data));
+      hovered.change(['JDC']);
+      hovered.change(['JDC']);
+      hovered.change([]);
+      await later();
+      expect(seen).toEqual([{ over: 'JDC' }, { over: null }]);
+    });
+
+    it('tells of each change to the model, by its version', async () => {
+      const { root, element, changes } = page();
+      const seen: unknown[] = [];
+      const stop = onshapePage({ fail: [] }, root).watch('model', (data) => seen.push(data));
+      element.edited();
+      await later();
+      element.edited();
+      await later();
+      stop?.();
+      expect(seen).toEqual([{ elementId: 'e1' }, { elementId: 'e1' }]);
+      expect(changes.get('change:microversionId')?.size).toBe(0);
+    });
+
+    it('watches nothing when its piece is off, and never lets a watcher that fails reach Onshape', async () => {
+      const { root, selected } = page();
+      expect(onshapePage({ fail: ['selection'] }, root).watch('selection', () => {})).toBeNull();
+      onshapePage({ fail: [] }, root).watch('selection', () => {
+        throw new Error('the package broke');
+      });
+      expect(() => selected.change(['JDC'])).not.toThrow();
+      await later();
+    });
   });
 
   it('answers an unknown function with an error, not a throw', () => {

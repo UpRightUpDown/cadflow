@@ -74,6 +74,8 @@ export class Packages {
       onChange: options.onChange,
       names: (id) => this.#find(id)?.entry.manifest?.name ?? id,
     });
+    // Every command runs through its chain in the tab on screen (PRD P11).
+    options.commands.setChain((event, final) => this.pages.command(event, final));
     options.settings.onChange((ids) => {
       for (const p of this.#running()) if (ids.some((id) => id in p.settings)) this.pages.pushSettings(p.id, p.settings);
     });
@@ -108,8 +110,10 @@ export class Packages {
 
   /** Reads packages.json and every package folder again, as after a hand edit or a rebuild. */
   load(text = this.#file.readText()): void {
+    const was = [...this.#on];
     this.#readOn(text);
     this.#apply(readPackages(this.#dir));
+    this.#announce(was);
   }
 
   get problems(): Problem[] {
@@ -287,7 +291,7 @@ export class Packages {
             package: p.id,
             ...(c.keys ? { keys: c.keys } : {}),
             available: () => this.pages.canRun(p.id, c.places),
-            run: () => this.pages.run(p.id, c.id),
+            run: (args) => this.pages.run(p.id, c.id, args),
           }),
         );
       }
@@ -316,8 +320,17 @@ export class Packages {
     } catch (error) {
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }
+    const was = [...this.#on];
     this.#readOn(text);
     this.#apply(this.#installed.map((p) => p.entry));
+    this.#announce(was);
+  }
+
+  // Tells packages which were turned on or off, by the packages screen, a program or a hand edit.
+  #announce(was: readonly string[]): void {
+    for (const id of new Set([...was, ...this.#on])) {
+      if (was.includes(id) !== this.#on.includes(id)) this.pages.emit('package.changed', { package: id, on: this.#on.includes(id) });
+    }
   }
 
   #info(p: Installed): PackageInfo {

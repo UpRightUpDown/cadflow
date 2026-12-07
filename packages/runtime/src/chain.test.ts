@@ -81,7 +81,7 @@ describe('Listeners', () => {
       throw new Error('globex broke after');
     });
     expect(await listeners.chain('command.running', { command: 'acme.turn', args: {} }, run)).toEqual({ value: { ran: 'acme.turn', args: { view: 'front' } } });
-    expect(failures).toEqual(['acme command.running: it threw: acme broke', 'globex command.running: it threw: globex broke after']);
+    expect(failures).toEqual(['acme command.running: it failed: acme broke', 'globex command.running: it failed: globex broke after']);
   });
 
   it('skips a handler that takes too long of its own time, but not one that waits on the rest of the chain', async () => {
@@ -96,7 +96,7 @@ describe('Listeners', () => {
     const hung = listeners.chain('command.running', { command: 'acme.hang', args: {} }, slowCommand);
     await vi.advanceTimersByTimeAsync(6000);
     expect(await hung).toEqual({ value: 'acme.hang' });
-    expect(failures).toEqual(['globex command.running: it did not answer within 1 second']);
+    expect(failures).toEqual(['globex command.running: it took longer than 1 second']);
   });
 
   it('skips a handler whose change it cannot accept', async () => {
@@ -108,7 +108,7 @@ describe('Listeners', () => {
       return { ...event, args: args as Record<string, unknown> };
     };
     expect(await listeners.chain('command.running', { command: 'acme.turn', args: { view: 'top' } }, run, accept)).toEqual({ value: { ran: 'acme.turn', args: { view: 'top' } } });
-    expect(failures).toEqual(['acme command.running: it threw: args must be an object.']);
+    expect(failures).toEqual(['acme command.running: it failed: args must be an object.']);
   });
 
   it('gives each handler its own copy of the event', async () => {
@@ -134,7 +134,7 @@ describe('Listeners', () => {
     listeners.emit('place.changed', { place: 'assembly' });
     await vi.runAllTimersAsync();
     expect(seen).toEqual(['globex', 'acme assembly']);
-    expect(failures).toEqual(['globex place.changed: it threw: globex broke', 'globex place.changed: it threw: later']);
+    expect(failures).toEqual(['globex place.changed: it failed: globex broke', 'globex place.changed: it failed: later']);
   });
 
   it('sends an event to one package only, when asked', async () => {

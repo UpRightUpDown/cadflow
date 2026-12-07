@@ -29,6 +29,8 @@ The keys in the manifest are suggestions. They apply only where the person has n
 
 ## What a command answers
 
+The handler gets the command's arguments as an object. An outside program can give some, as in `cadflow call commands.run '{"id":"acme.turn","args":{"view":"top"}}'`, and a package wrapping the command can change them on the way. A key or the palette gives none, so the object is empty.
+
 What the handler returns is the command's answer, as JSON: `cadflow call commands.run '{"id":"acme.count"}'` prints it. A handler may return nothing. If the handler throws, the command fails with the error's message, and outside control gets the error `failed`:
 
 ```ts
@@ -67,15 +69,15 @@ cadflow.commands.handle('acme.count', async () => {
 });
 ```
 
-Read the setting when the command runs, as here, and the person's latest value is always used. To act as soon as the person changes a setting, listen for changes:
+Read the setting when the command runs, as here, and the person's latest value is always used. To act as soon as the person changes a setting, listen for the `setting.changed` event, which comes once for each setting that changed:
 
 ```ts
-cadflow.settings.onChange((values) => {
-  cadflow.log(`acme.view is now ${values['acme.view']}.`);
+cadflow.events.on('setting.changed', { id: 'acme.view' }, (event) => {
+  cadflow.log(`acme.view is now ${event.value}.`);
 });
 ```
 
-A change on the **Settings** screen or a saved edit to `settings.json` reaches the page code within a second.
+A change on the **Settings** screen or a saved edit to `settings.json` reaches the page code within a second. [Hear and change what happens](06_events.md) has the other events.
 
 ## When the package stops
 

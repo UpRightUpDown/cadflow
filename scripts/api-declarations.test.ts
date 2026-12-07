@@ -64,6 +64,26 @@ describe('readDeclarations', () => {
     expect(items[2]?.members[0]).toMatchObject({ name: 'tools', method: false, type: 'Tools' });
   });
 
+  it('reads a quoted member, such as an event name, and a generic method', () => {
+    const items = readDeclarations(`/** Events. */
+export interface EventMap {
+  /** After: the place changed. */
+  'place.changed': { place: string };
+  /**
+   * Listens.
+   * @places onshape
+   * @example
+   * cadflow.events.on('place.changed', () => {});
+   */
+  on<N extends keyof EventMap>(name: N, handler: (event: EventMap[N]) => unknown): () => void;
+}
+`);
+    expect(items[0]?.members.map((m) => [m.name, m.method, m.type])).toEqual([
+      ['place.changed', false, '{ place: string }'],
+      ['on', true, undefined],
+    ]);
+  });
+
   it('names the line of anything it does not understand', () => {
     expect(() => readDeclarations('/** Doc. */\nexport class Nope {}\n')).toThrow(/line 2/);
     expect(() => readDeclarations('export interface A {\n  /** Doc. */\n  x: string\n}\n')).toThrow(/line 3: .*;/);
