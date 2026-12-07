@@ -86,7 +86,7 @@ When a call fails, `call` throws an error with one of these codes, or one of the
 
 ## Required and optional packages
 
-A package in `needs` is required unless it says `"optional": true`. Two packages cannot require each other, since neither could start first; make one of the needs optional.
+A package in `needs` is required unless it says `"optional": true`. Packages cannot need each other, even optionally, directly or through others: neither could start first. cadflow refuses to turn such packages on.
 
 - **Required.** Turning your package on turns the required package on first, and its code starts first in each tab. If the required package is missing or broken, your package cannot be turned on, and the message names it. While the required package is off, your package stays on but does not run, and the **Packages** screen says which package it waits for.
 - **Optional.** Your package runs with or without it. Check for it when you need it, by calling it and catching `package-off`:

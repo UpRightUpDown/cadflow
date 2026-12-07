@@ -160,7 +160,7 @@ cadflow.functions.handle('acme.features', async (args, info) => {
 ### cadflow.functions.call
 
 ```ts
-call<F extends string>(id: F, ...args: [F] extends [keyof FunctionMap] ? ([Exclude<F, NoArgsFunction>] extends [never] ? [args?: FunctionMap[F]['args']] : [args: FunctionMap[F]['args']]) : [args?: JsonObject]): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
+call<F extends string>(id: F, ...args: {} extends ArgsOf<F> ? [args?: ArgsOf<F>] : [args: ArgsOf<F>]): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
 ```
 
 Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's, such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in `needs`. cadflow checks the arguments against that package's manifest before its code runs. The function runs in this tab, in that package's code.
@@ -516,12 +516,12 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.view.turnTo` | `{ args: { view: StandardView }; result: { view: StandardView } }` | The same as `cadflow.view.turnTo(view)`. |
 | `cadflow.view.fit` | `{ args: Record<string, never>; result: Record<string, never> }` | The same as `cadflow.view.fit()`. |
 
-### NoArgsFunction
+### ArgsOf
 
-The ids in `FunctionMap` of the functions that take no arguments, or only optional ones, so a call can leave them out.
+The arguments a call to `F` takes: those in `FunctionMap`, or any JSON object for a function it does not list. For an id that may be one of several, the arguments must fit every one of them.
 
 ```ts
-export type NoArgsFunction = { [F in keyof FunctionMap]: {} extends FunctionMap[F]['args'] ? F : never }[keyof FunctionMap];
+export type ArgsOf<F extends string> = (F extends keyof FunctionMap ? (args: FunctionMap[F]['args']) => void : (args: JsonObject) => void) extends (args: infer A) => void ? A : never;
 ```
 
 ### CallInfo

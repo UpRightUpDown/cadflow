@@ -83,34 +83,21 @@ export async function callFunction(options: {
 
 /**
  * The order packages start in a tab: each after the packages it needs, otherwise in the person's
- * order. A package always starts after the packages it requires, which never loop (the main
- * process refuses a loop). Where optional needs loop, the person's order breaks the loop.
+ * order. The main process refuses packages that need each other, so needs never loop here.
  */
-export function startOrder<T extends { id: string; needs: readonly { id: string; optional?: boolean }[] }>(packages: readonly T[]): T[] {
-  const ids = new Set(packages.map((p) => p.id));
+export function startOrder<T extends { id: string; needs: readonly { id: string }[] }>(packages: readonly T[]): T[] {
+  const byId = new Map(packages.map((p) => [p.id, p]));
   const placed = new Set<string>();
   const ordered: T[] = [];
-  const byId = new Map(packages.map((p) => [p.id, p]));
-  const ready = (pkg: T, withOptional: boolean) => pkg.needs.every((need) => placed.has(need.id) || !ids.has(need.id) || (need.optional && !withOptional));
-  // Whether a package leads back to itself through needs not yet placed: it is in a loop.
-  const looped = (pkg: T) => {
-    const seen = new Set<string>();
-    const reaches = (at: T): boolean =>
-      at.needs.some((need) => {
-        if (need.id === pkg.id) return true;
-        const next = byId.get(need.id);
-        if (!next || placed.has(next.id) || seen.has(next.id)) return false;
-        seen.add(next.id);
-        return reaches(next);
-      });
-    return reaches(pkg);
+  const visit = (pkg: T) => {
+    if (placed.has(pkg.id)) return;
+    placed.add(pkg.id);
+    for (const need of pkg.needs) {
+      const needed = byId.get(need.id);
+      if (needed) visit(needed);
+    }
+    ordered.push(pkg);
   };
-  while (ordered.length < packages.length) {
-    const left = packages.filter((p) => !placed.has(p.id));
-    // Only a package in a loop starts before an optional package it needs.
-    const next = left.find((p) => ready(p, true)) ?? left.find((p) => ready(p, false) && looped(p)) ?? left.find((p) => ready(p, false)) ?? left[0]!;
-    placed.add(next.id);
-    ordered.push(next);
-  }
+  for (const pkg of packages) visit(pkg);
   return ordered;
 }

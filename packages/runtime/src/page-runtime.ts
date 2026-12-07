@@ -452,10 +452,9 @@ export function startPage(host: PageHost): void {
 
   /**
    * Starts a package's code, once the packages it needs that this tab was given have started
-   * (PRD P18). `later` is what this tab starts after it: a package it needs that starts later
-   * needs it back, and they start in the person's order.
+   * (PRD P18). The packages come in start order, so the packages it needs are already starting.
    */
-  function start(pkg: PagePackage, given: ReadonlyMap<string, PagePackage>, later: ReadonlySet<string>): void {
+  function start(pkg: PagePackage, given: ReadonlyMap<string, PagePackage>): void {
     let settle!: (ok: boolean) => void;
     const ready = new Promise<boolean>((resolve) => (settle = resolve));
     const run: Running = { pkg, alive: true, handlers: new Map(), functions: new Map(), ready, settings: { ...pkg.settings }, stops: [] };
@@ -564,7 +563,7 @@ export function startPage(host: PageHost): void {
       );
     // A needed package this tab was given that is not starting failed here earlier.
     const waits = pkg.needs.flatMap((need) => {
-      if (!given.has(need.id) || later.has(need.id)) return [];
+      if (!given.has(need.id)) return [];
       return [(starting.get(need.id) ?? Promise.resolve(false)).then((ok) => ({ need, ok }))];
     });
     if (waits.length === 0) return void begin();
@@ -627,7 +626,7 @@ export function startPage(host: PageHost): void {
         for (const run of running.values()) if (wanted.get(run.pkg.id)?.revision !== run.pkg.revision) stop(run);
         const given = new Map(message.packages.map((p) => [p.id, p]));
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
-        for (const [index, pkg] of batch.entries()) start(pkg, given, new Set(batch.slice(index + 1).map((p) => p.id)));
+        for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
           toolkit = host.toolkit(onshapePage, message.toolkit.fail);
           waitForDocument(readyEvery, Date.now() + readyFor, () => {

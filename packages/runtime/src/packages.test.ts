@@ -644,30 +644,20 @@ describe('Packages calling each other', () => {
     expect(packages.list().find((p) => p.id === 'initech.report')?.state).toBe('on');
   });
 
-  it('refuses packages that require each other, and keeps them from running when packages.json turns them on', () => {
+  it('refuses packages that need each other, even optionally, and keeps them from running when packages.json turns them on', () => {
     const one = { ...report, id: 'aaa.one', name: 'One', needs: [{ id: 'bbb.two' }] };
-    const two = { ...report, id: 'bbb.two', name: 'Two', needs: [{ id: 'aaa.one' }] };
+    const two = { ...report, id: 'bbb.two', name: 'Two', needs: [{ id: 'aaa.one', optional: true }] };
     const { packages } = setUp({ more: { one, two } });
-    expect(() => packages.turnOn('aaa.one')).toThrow(expect.objectContaining({ code: 'needs', message: expect.stringContaining('requires it back') }));
+    expect(() => packages.turnOn('aaa.one')).toThrow(expect.objectContaining({ code: 'needs', message: expect.stringContaining('needs it back') }));
+    expect(() => packages.turnOn('bbb.two')).toThrow(expect.objectContaining({ code: 'needs' }));
     const edited = setUp({ more: { one, two }, packagesJson: '{ "on": ["aaa.one", "bbb.two"] }' });
     const tab = page(edited.packages, 1);
     edited.packages.pages.receive(1, { type: 'hello' });
     expect(tab.last('packages')!.packages).toEqual([]);
-    expect(edited.packages.list().find((p) => p.id === 'aaa.one')).toMatchObject({ state: 'waiting', problem: 'One requires Two, which requires it back, so neither can start first. Make one of the needs optional.' });
-  });
-
-  it('settles packages that need each other optionally: an unrelated change restarts neither', () => {
-    const one = { ...report, id: 'aaa.one', needs: [{ id: 'bbb.two', optional: true }] };
-    const two = { ...report, id: 'bbb.two', needs: [{ id: 'aaa.one', optional: true }] };
-    const { packages } = setUp({ more: { one, two }, packagesJson: '{ "on": ["bbb.two"] }' });
-    const tab = page(packages, 1);
-    packages.pages.receive(1, { type: 'hello' });
-    const revisions = () => tab.last('packages')!.packages.map((p) => `${p.id}@${p.revision}`);
-    packages.turnOn('aaa.one');
-    const before = revisions();
-    packages.turnOn('acme.other');
-    packages.load();
-    expect(revisions().filter((r) => !r.startsWith('acme.'))).toEqual(before);
+    expect(edited.packages.list().find((p) => p.id === 'aaa.one')).toMatchObject({
+      state: 'waiting',
+      problem: 'One needs Two, which needs it back, so neither can start first. Packages cannot need each other, even optionally.',
+    });
   });
 
   it('restarts every package that requires, through others, a package that was read again', () => {
