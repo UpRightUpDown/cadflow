@@ -218,7 +218,10 @@ export const acmeManifest = {
       errors: { 'wrong-place': 'The tab on screen is not a Part Studio.' },
     },
   ],
-  events: [{ id: 'acme.turned', kind: 'after', description: 'Acme turned the view.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } }],
+  events: [
+    { id: 'acme.turning', kind: 'before', description: 'Acme is about to turn the view. Pass on another view, or stop the turn.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } },
+    { id: 'acme.turned', kind: 'after', description: 'Acme turned the view.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } },
+  ],
 };
 
 /**

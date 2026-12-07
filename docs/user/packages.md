@@ -20,6 +20,16 @@ A package whose code stops with an error is turned off in that tab, and the shel
 
 Packages can act before a command runs, and change it or stop it, as one that asks you something before a reload might. When two packages act on the same command, the one higher on the **Packages** screen goes first. The packages that are on are listed first, in that order. Move one with its up and down buttons; the new order applies at once, with no restart.
 
+## Packages that need others
+
+A package can call another package, which it lists as required or optional. The **Packages** screen shows what it needs. Turning it on turns on the packages it requires first. If one of them is not in your packages folder, or cannot be used, the package stays off and the screen names the one that is missing.
+
+If you turn off a package that another one requires, the other one stays on but stops running, and the **Packages** screen says which package it waits for. It runs again once you turn that package back on.
+
+## Let outside programs call a package
+
+Some packages offer functions to other packages. An outside program, such as an AI agent you run, can call those functions too, once you allow it. To allow it, open the **Packages** screen and turn on **Outside programs can call its functions** under the package. An outside program cannot turn this on for itself. Turn the switch off to stop it.
+
 ## packages.json
 
 The packages you turned on are listed in `packages.json` in your user folder, in the order they run:
@@ -29,6 +39,8 @@ The packages you turned on are listed in `packages.json` in your user folder, in
   "on": ["acme.views"],
 }
 ```
+
+The packages whose functions outside programs can call are listed in `"outside"`, as in `"outside": ["acme.views"]`.
 
 Editing this file by hand has the same effect as the switches. cadflow applies a saved change within a second.
 

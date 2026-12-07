@@ -61,3 +61,11 @@ Every command goes through `Commands.run`, whoever asked, and from there through
 A tab can fail to finish a chain: it loads again, closes, or its page freezes. The main process then runs what the event was about anyway, once, so a broken package never stops the person from working. Each handler gets five seconds of its own time; the page runtime skips one that takes longer or throws, and the main process names its package once.
 
 Isolated worlds share the page's DOM, which is what lets a package put its interface on Onshape's screen. So a package can read and change the page, and can make the page load an address, as any script on it can. Being off by default, and the packages screen saying so before a person turns one on, is the guard.
+
+## Packages calling each other
+
+A call between packages never leaves the tab: both packages' code runs there, so the page runtime takes the call from the caller's world, checks it, and runs the function in the callee's world. The page runtime knows which world a call came from, so it checks the caller against its manifest's `needs`, and the arguments and the answer against the callee's manifest. Errors carry only the codes the manifest lists, so a caller can rely on them. A package's own events go through the same listeners and chain as cadflow's.
+
+A package's needs decide when it runs. The main process runs a package only while every package it requires runs, and gives it a new revision when a package it needs starts, stops or changes, so its code starts again and sees the packages it needs as they are. In a tab, a package's code starts after the code of the packages it needs.
+
+An outside program reaches a function through the main process, which checks that the person allowed that package, then asks the tab on screen as it does for a command. The person's choice is in `packages.json`, and no operation lets an outside program make it.
