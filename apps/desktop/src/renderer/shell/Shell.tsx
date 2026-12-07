@@ -3,6 +3,7 @@ import { Button } from '@cadflow/ui/components/button';
 import { run, useShellState } from '../bridge.ts';
 import { TabStrip } from './TabStrip.tsx';
 import { Toolbar } from './Toolbar.tsx';
+import { TourRow } from './TourRow.tsx';
 
 /** The window's own page: the two rows above the tabs, and what shows when no tab is open. */
 export function Shell() {
@@ -12,7 +13,7 @@ export function Shell() {
   const newTabKeys = state.commands.find((command) => command.id === 'tabs.new')?.keys[0];
 
   return (
-    <div className="flex h-full flex-col bg-background">
+    <div className="flex h-full flex-col bg-background" data-tour-step={state.tour ?? undefined}>
       {state.hidden ? (
         // What stays of the shell while hidden: room for the window's own buttons, and a place to move it by.
         state.platform !== 'darwin' && <div className="app-drag h-9 shrink-0 bg-chrome" />
@@ -20,6 +21,7 @@ export function Shell() {
         <>
           <TabStrip tabs={state.tabs} newTabKeys={newTabKeys} />
           <Toolbar state={state} tab={tab} />
+          {state.tour && <TourRow state={state} step={state.tour} />}
         </>
       )}
       {state.tabs.length === 0 && (

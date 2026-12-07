@@ -34,3 +34,7 @@ These need the shell's screens and come with them:
 `cadflow launch` and the scenario launcher start the app with its user folder and profile named in its environment, and wait for `control.json` to appear through the operating system's file-change notices, never by polling. A user folder given without a profile gets its own profile in the system's temp folder, because a profile holds the sign-in and must not travel with a user folder that is copied or shared.
 
 A launched app keeps drawing while its window is covered or the screen is locked. Windows otherwise stops drawing a covered window, and a tab that is not drawn cannot be pictured, which would break screenshots in unattended runs. A person's own start keeps the saving.
+
+## The installed command line
+
+The installed app carries the command line as `out/main/cli.js`, built with the app, and a launcher for it in `resources/bin`: `cadflow.cmd` on Windows, a shell script on macOS and Linux. The launcher runs the app's own executable as Node (`ELECTRON_RUN_AS_NODE`) and sets `CADFLOW_APP` to it, so `cadflow launch` starts the app it came with. Turning off Electron's `RunAsNode` fuse would break it. A Windows app cannot print to the terminal that started it unless that terminal waits for it, which a `.cmd` makes it do. The Windows installer puts `resources/bin` on the person's PATH, and the uninstaller takes it off.

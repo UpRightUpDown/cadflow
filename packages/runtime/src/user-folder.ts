@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { readdirSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /**
@@ -6,6 +6,18 @@ import { join, resolve } from 'node:path';
  */
 export function userFolder(env: NodeJS.ProcessEnv, home: string): string {
   return env.CADFLOW_USER_FOLDER ? resolve(env.CADFLOW_USER_FOLDER) : join(home, '.cadflow');
+}
+
+/**
+ * Whether a user folder is new: missing or empty. cadflow writes its logs there on its first start,
+ * so this holds only until then.
+ */
+export function isNew(folder: string): boolean {
+  try {
+    return readdirSync(folder).length === 0;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
 }
 
 /**

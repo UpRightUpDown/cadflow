@@ -56,6 +56,11 @@ export const screens = ['palette', 'keys', 'settings', 'packages'] as const;
 export const screen = z.enum(screens);
 export type Screen = z.infer<typeof screen>;
 
+/** The first-run tour's steps, in order (PRD B25). Each is done by the person, then the last row says so. */
+export const tourSteps = ['tabs', 'palette', 'keys', 'packages', 'done'] as const;
+export const tourStep = z.enum(tourSteps);
+export type TourStep = z.infer<typeof tourStep>;
+
 export const updateState = z.object({
   state: z.enum(['idle', 'checking', 'downloading', 'ready']),
   version: z.string().optional(),
@@ -78,6 +83,7 @@ export const shellState = z.object({
   packages: z.array(packageInfo),
   installs: z.array(packageInfo).describe('Packages waiting for the person to review and agree to install'),
   notice: z.object({ text: z.string(), tone: z.enum(['info', 'warning']) }).nullable().describe('One quiet message, such as a package saying something or part of the toolkit turning off'),
+  tour: tourStep.nullable().describe('The step of the first-run tour on show, or null when it is not running'),
 });
 export type ShellState = z.infer<typeof shellState>;
 

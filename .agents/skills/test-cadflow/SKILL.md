@@ -12,6 +12,8 @@ Drive the real app the way an outside program does. Never use the person's own u
 1. `npm run build`. The command line runs the built app, so build again after every change.
 2. Make an empty folder in your scratch or temp folder, then run `npx cadflow launch --user-folder <folder> --url https://example.com`. It returns once the app answers, and the app gets its own profile in the system's temp folder.
 
+An empty user folder starts with the first-run tour under the toolbar. Unless you are testing it, end it with `npx cadflow call commands.run '{"id":"tour.end"}'`.
+
 Pass the same `--user-folder` to every later command. `--json` prints any answer as JSON. A failed operation exits non-zero and prints its error code.
 
 ## Drive it

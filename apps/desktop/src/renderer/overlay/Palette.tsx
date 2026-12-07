@@ -2,9 +2,13 @@ import { useState } from 'react';
 import { commandsRun, shellShow, type ShellState } from '@cadflow/contracts/shell';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@cadflow/ui/components/command';
 import { Kbd } from '@cadflow/ui/components/kbd';
+import { cn } from '@cadflow/ui/cn';
 import { call } from '../bridge.ts';
 
 const close = () => void call(shellShow, { screen: null });
+
+// The commands the tour's steps name, which it rings in the palette.
+const tourCommands: Record<string, string> = { 'keys.open': 'keys', 'packages.open': 'packages' };
 
 /**
  * Every command that can run now, from cadflow and every package that is on, in one search box
@@ -13,12 +17,19 @@ const close = () => void call(shellShow, { screen: null });
 export function Palette({ state }: { state: ShellState }) {
   const available = state.commands.filter((command) => command.available && command.id !== 'palette.open');
   const [query, setQuery] = useState(state.search);
+  // The command the tour rings starts selected, so the list scrolls to it and Enter runs it.
+  const ringed = Object.keys(tourCommands).find((id) => tourCommands[id] === state.tour);
 
   return (
-    <div className="h-full overflow-hidden bg-scrim pt-[88px]" onPointerDown={(event) => event.target === event.currentTarget && close()}>
+    <div
+      // Below the shell's rows, and below the tour's row while it shows, so its words stay readable.
+      className={cn('h-full overflow-hidden bg-scrim', state.tour && !state.hidden ? 'pt-[124px]' : 'pt-[88px]')}
+      data-tour-step={state.tour ?? undefined}
+      onPointerDown={(event) => event.target === event.currentTarget && close()}>
       <div className="mx-auto w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-lg bg-surface shadow-overlay">
         <Command
           label="Commands"
+          defaultValue={ringed}
           loop
           onKeyDown={(event) => {
             if (event.key === 'Escape') close();
@@ -32,6 +43,7 @@ export function Palette({ state }: { state: ShellState }) {
                 key={command.id}
                 value={command.id}
                 keywords={[command.title]}
+                data-tour={tourCommands[command.id]}
                 onSelect={() => {
                   // The palette closes first, so a command that opens a screen or focuses a page keeps it.
                   void call(shellShow, { screen: null }).then(() => call(commandsRun, { id: command.id }));
