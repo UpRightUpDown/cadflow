@@ -3,14 +3,17 @@ import { Listeners } from './chain.ts';
 
 function setUp(order = ['acme', 'globex']) {
   const failures: string[] = [];
+  const times: number[] = [];
+  const answered: string[] = [];
   const listening: unknown[][] = [];
   const listeners = new Listeners({
     order: () => order,
     limit: 1000,
-    onFailure: (pkg, name, why, detail) => failures.push(`${pkg} ${name}: ${why}${detail.ms === undefined ? '' : ` (${detail.ms} ms)`}`),
+    onFailure: (pkg, name, why, detail) => (failures.push(`${pkg} ${name}: ${why}`), times.push(detail.ms)),
+    onAnswered: (pkg, name, ms) => answered.push(`${pkg} ${name} (${ms} ms)`),
     onListening: (names) => listening.push(names),
   });
-  return { listeners, failures, listening, order };
+  return { listeners, failures, times, answered, listening, order };
 }
 
 const run = (event: { command: string; args: Record<string, unknown> }) => Promise.resolve({ ran: event.command, args: event.args });
@@ -85,7 +88,7 @@ describe('Listeners', () => {
   });
 
   it('skips a handler that takes too long of its own time, but not one that waits on the rest of the chain', async () => {
-    const { listeners, failures } = setUp();
+    const { listeners, failures, times } = setUp();
     const slowCommand = (event: { command: string }) => new Promise((resolve) => setTimeout(() => resolve(event.command), 5000));
     listeners.add('acme', 'command.running', null, (_event: unknown, next: () => Promise<unknown>) => next());
     listeners.add('globex', 'command.running', { command: 'acme.hang' }, () => new Promise(() => {}));
@@ -96,7 +99,28 @@ describe('Listeners', () => {
     const hung = listeners.chain('command.running', { command: 'acme.hang', args: {} }, slowCommand);
     await vi.advanceTimersByTimeAsync(6000);
     expect(await hung).toEqual({ value: 'acme.hang' });
-    expect(failures).toEqual(['globex command.running: it took longer than 1 second (1000 ms)']);
+    expect(failures).toEqual(['globex command.running: it took longer than 1 second']);
+    expect(times).toEqual([1000]);
+  });
+
+  it('records a handler once: answered in time, or skipped and not answered when it answers later', async () => {
+    const { listeners, failures, answered } = setUp();
+    listeners.add('acme', 'command.running', null, (_event: unknown, next: () => Promise<unknown>) => new Promise((resolve) => setTimeout(resolve, 200)).then(() => next()));
+    listeners.add('globex', 'command.running', null, () => new Promise((resolve) => setTimeout(() => resolve('late'), 1500)));
+    const ran = listeners.chain('command.running', { command: 'acme.turn', args: {} }, run);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await ran).toEqual({ value: { ran: 'acme.turn', args: {} } });
+    expect(failures).toEqual(['globex command.running: it took longer than 1 second']);
+    // acme's own time is its 200 ms; it waited on globex for the rest.
+    expect(answered).toEqual(['acme command.running (200 ms)']);
+  });
+
+  it('records an after-event handler that answered', async () => {
+    const { listeners, answered } = setUp();
+    listeners.add('acme', 'setting.changed', null, () => new Promise((resolve) => setTimeout(resolve, 30)));
+    listeners.emit('setting.changed', { id: 'acme.view' });
+    await vi.advanceTimersByTimeAsync(30);
+    expect(answered).toEqual(['acme setting.changed (30 ms)']);
   });
 
   it("says nothing of a handler whose package's code stopped when it runs out of time or fails, but names one that only took itself off", async () => {

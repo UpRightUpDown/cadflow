@@ -283,11 +283,14 @@ export class Packages {
     const was = [...this.#on];
     this.#readOn(text);
     this.#apply(this.#read());
+    // After the read, so each folder's watch starts from what was read and does not read it again.
+    this.#watchFolders();
     this.#announce(was);
   }
 
   // Every package folder: those in the packages folder, then those the person picked, in place.
   #read(): PackageEntry[] {
+    for (const path of this.#readStamps.keys()) if (!this.#folders.includes(path)) this.#readStamps.delete(path);
     const inPlace = this.#folders.map((path): PackageEntry => {
       // Taken before the read, so a write during it shows as a change.
       this.#readStamps.set(path, stampOf(builtFiles(path)));
@@ -664,7 +667,6 @@ ${code}
     this.#on = read.on;
     this.#outside = read.outsideAt.map((entry) => entry.id);
     this.#folders = read.foldersAt.map((entry) => entry.path);
-    this.#watchFolders();
     this.#fileProblems = read.problems;
     this.#unknownLines = read.unknownLines;
   }
@@ -840,6 +842,7 @@ ${code}
     // A folder added or forgotten is read from disk; the rest stay as read.
     const same = folders.length === this.#folders.length && folders.every((path, index) => path === this.#folders[index]);
     this.#apply(same ? this.#installed.map((p) => p.entry) : this.#read());
+    this.#watchFolders();
     this.#announce(was);
   }
 

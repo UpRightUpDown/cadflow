@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { SourceMap } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,6 +59,18 @@ function mapFile(folder: string, page: string, code: string): string | null {
   }
 }
 
+// The map's text, when its real path is inside the package folder's real path, so a link or
+// junction in the folder cannot lead out of it. One that is not a plain file, or is too large, is
+// not read at all.
+function readInside(folder: string, file: string): string | null {
+  const real = realpathSync.native(file);
+  if (!real.startsWith(realpathSync.native(folder) + sep)) return null;
+  // Checked before opening: opening a named pipe would wait for a writer.
+  const stats = statSync(real);
+  if (!stats.isFile() || stats.size > largestMap) return null;
+  return readFileSync(real, 'utf8');
+}
+
 // What the map's file is now, so a changed one is read again.
 function stampOf(file: string | null): string {
   if (file === null) return '';
@@ -83,7 +95,9 @@ function readMap(folder: string, page: string, code: string): { map: SourceMap; 
     } else {
       const file = mapFile(folder, page, code);
       if (file === null) return null;
-      text = readFileSync(file, 'utf8');
+      const read = readInside(folder, file);
+      if (read === null) return null;
+      text = read;
       dir = dirname(file);
     }
     if (text.length > largestMap) return null;

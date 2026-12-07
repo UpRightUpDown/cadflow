@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -53,6 +53,26 @@ describe('SourceMaps', () => {
     writeFileSync(join(outside, 'page.js.map'), readFileSync(join(folder, 'dist', 'page.js.map')));
     const escaping = code.replace('sourceMappingURL=page.js.map', `sourceMappingURL=../../${outside.split(/[\\/]/).at(-1)}/page.js.map`);
     expect(new SourceMaps().places(join(folder, 'dist'), 'page.js', escaping, frames)).toEqual([{ file: 'page.js', line: 5, column: 3 }]);
+  });
+
+  it('does not follow a link or junction in the package folder that leads outside it', async () => {
+    const { folder, page, code } = await built();
+    const frames = [{ line: 5, column: 3 }];
+    const outside = mkdtempSync(join(tmpdir(), 'cadflow-outside-'));
+    writeFileSync(join(outside, 'page.js.map'), readFileSync(join(folder, 'dist', 'page.js.map')));
+    // A junction needs no rights on Windows; elsewhere it is a plain link to the folder.
+    symlinkSync(outside, join(folder, 'dist', 'linked'), 'junction');
+    const linked = code.replace('sourceMappingURL=page.js.map', 'sourceMappingURL=linked/page.js.map');
+    expect(new SourceMaps().places(folder, page, linked, frames)).toEqual([{ file: 'dist/page.js', line: 5, column: 3 }]);
+  });
+
+  it('does not read a map file larger than the limit, even one whose text is shorter', async () => {
+    const { folder, page, code } = await built();
+    const frames = framesOf(stackOf(code), codeUrl({ id: 'acme', file: 'page.js' }));
+    const map = JSON.parse(readFileSync(join(folder, 'dist', 'page.js.map'), 'utf8')) as Record<string, unknown>;
+    // 7 million characters of three bytes each: 21 MB on disk, under the limit as text.
+    writeFileSync(join(folder, 'dist', 'page.js.map'), JSON.stringify({ ...map, x_padding: '\u20ac'.repeat(7_000_000) }));
+    expect(new SourceMaps().places(folder, page, code, frames)[0]?.file).toBe('dist/page.js');
   });
 
   it('reads a map again when its file changes or first appears, even when the page code does not', async () => {

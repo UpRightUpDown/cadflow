@@ -114,6 +114,18 @@ describe('dev mode', () => {
     await started(code()!.revision);
   });
 
+  it('reads a folder added while watching once, not again when its watch begins', async () => {
+    const { packages } = await setUp();
+    let reads = 0;
+    packages.watch(() => reads++);
+    const other = mkdtempSync(join(tmpdir(), 'cadflow-globex-'));
+    writeFileSync(join(other, 'manifest.json'), JSON.stringify({ ...manifest, id: 'globex', name: 'Globex', commands: [] }));
+    packages.addFolder(other);
+    expect(packages.list().map((p) => p.id)).toContain('globex');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(reads).toBe(0);
+  });
+
   it("reads a rebuild that replaces the page code's whole folder", async () => {
     const { folder, packages, code } = await setUp();
     packages.watch(() => {});
@@ -164,7 +176,7 @@ describe('dev mode', () => {
 
   it('keeps watching, and keeps running, when the manifest names page code no package could have', async () => {
     const { folder, packages, logged } = await setUp();
-    writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ ...manifest, page: 'dist/pa ge.js' }));
+    writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ ...manifest, page: 'dist/p\u0000age.js' }));
     packages.load();
     expect(() => packages.watch(() => {})).not.toThrow();
     writeFileSync(join(folder, 'manifest.json'), JSON.stringify(manifest));

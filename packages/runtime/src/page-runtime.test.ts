@@ -712,6 +712,23 @@ describe('startPage', () => {
       expect(call?.ms).toBeGreaterThanOrEqual(49);
     });
 
+    it('records a handler that ran out of time as skipped only, even when it answers later', async () => {
+      vi.useFakeTimers();
+      try {
+        const page = tab();
+        const step = async (sending: Promise<void>, ms = 0) => {
+          await vi.advanceTimersByTimeAsync(ms);
+          await sending;
+        };
+        await step(page.send(packages([pkg('globex.b', "cadflow.events.on('command.running', () => new Promise((resolve) => setTimeout(resolve, 6000)));")])));
+        await step(page.send({ type: 'chain', chain: 1, name: 'command.running', event: { command: 'acme.go', args: {}, source: 'outside' } }), 7000);
+        expect(page.of('handlerFailed')).toMatchObject([{ package: 'globex.b', name: 'command.running', ms: 5000 }]);
+        expect(page.of('trace').flatMap((m) => m.entries)).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("counts only a before-event handler's own time, not the rest of the chain", async () => {
       const page = tab();
       await page.send(packages([pkg('globex.b', "cadflow.events.on('command.running', async (event, next) => next());")]));

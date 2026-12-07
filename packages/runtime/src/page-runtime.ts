@@ -323,7 +323,6 @@ export function startPage(host: PageHost): void {
       const run = running.get(pkg);
       const frames = run && detail.error !== undefined ? framesOfError(run.pkg, detail.error) : [];
       const event = json(detail.event);
-      const ms = (detail.error as { ms?: unknown } | undefined)?.ms ?? detail.ms;
       flush();
       host.send({
         type: 'handlerFailed',
@@ -331,10 +330,15 @@ export function startPage(host: PageHost): void {
         ...(run ? { revision: run.pkg.revision } : {}),
         name,
         message: why,
-        ...(typeof ms === 'number' ? { ms } : {}),
+        ms: detail.ms,
         ...(frames.length > 0 ? { frames } : {}),
         ...(event === undefined ? {} : { event: event as never }),
       });
+    },
+    // Only an answer the chain took: one that comes after its handler was skipped is not a success.
+    onAnswered: (pkg, name, ms) => {
+      const run = running.get(pkg);
+      if (run) trace({ package: pkg, revision: run.pkg.revision, kind: 'event', name, ms });
     },
     onListening: (listening) => {
       const sent = listening.length <= mostListeners ? listening : [...new Set(listening.map((l) => l.name))].map((name) => ({ name, filter: null }));
@@ -604,33 +608,22 @@ export function startPage(host: PageHost): void {
         if ('quiet' in kind) return { value: 0 };
         const before = kind.kind === 'before';
         // The handler the chain runs: the package's own answer, turned back into a value, the
-        // failure it let through, or a failure of its own.
-        // Its time in the package log is its own: waiting on the rest of the chain does not count.
+        // failure it let through, or a failure of its own. The chain times it and records it.
         const adapter = (event: never, next: never) => {
           let failure: unknown;
-          const begun = now();
-          let waited = 0;
           const rawNext: RawNext | undefined = before
-            ? (changed) => {
-                const asked = now();
-                return (next as unknown as (changed?: unknown) => Promise<unknown>)(changed).then(
-                  (value) => {
-                    waited += now() - asked;
-                    return { value: json(value) };
-                  },
+            ? (changed) =>
+                (next as unknown as (changed?: unknown) => Promise<unknown>)(changed).then(
+                  (value) => ({ value: json(value) }),
                   (error: unknown) => {
-                    waited += now() - asked;
                     failure = error;
                     return { error: failureOf(error) };
                   },
-                );
-              }
+                )
             : undefined;
-          const own = () => Math.max(0, Math.round((now() - begun - waited) * 10) / 10);
           return Promise.resolve(handler(event, rawNext)).then((answer) => {
-            // A failure is said by the chain, with the error's places in the page file and its time.
-            if (answer && 'threw' in answer) throw Object.assign(new Error(answer.threw), { frames: framesOf(answer.stack, url, pkg.code), ms: own() });
-            trace({ package: pkg.id, revision: pkg.revision, kind: 'event', name, ms: own() });
+            // A failure is said by the chain, with the error's places in the page file.
+            if (answer && 'threw' in answer) throw Object.assign(new Error(answer.threw), { frames: framesOf(answer.stack, url, pkg.code) });
             if (answer && 'passed' in answer) throw failure;
             return answer?.value;
           });

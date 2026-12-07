@@ -456,12 +456,13 @@ export class PackagePages {
           if (each.revision !== current(each.package)) continue;
           const { revision: _revision, error, ...rest } = each;
           const entry = this.packageLog.add({ ...rest, ...(error ? { error: this.#error(error, this.#locate(each.package, error.frames ?? [])) } : {}) });
-          // The package's own code failed: a command or function that threw. A call that got an
-          // error back is the package's to handle, and stays in its log.
-          if (error && (each.kind === 'command' || each.kind === 'function') && error.code === 'failed') this.#log('error', each.package, failureLine(entry));
-          // One quiet notice names the package (PRD V5): for a command, wherever it was run from, and for
-          // a function that threw something other than an error its manifest lists.
-          if (error && (each.kind === 'command' || (each.kind === 'function' && error.code === 'failed'))) this.say(`${this.#names(each.package)}: ${error.message}`, 'warning');
+          // A command that failed, with whatever code, and a function that threw something other
+          // than an error its manifest lists, go in cadflow's log with one quiet notice naming the
+          // package (PRD V5). A call that got an error back is the package's to handle, and stays in its log.
+          if (error && (each.kind === 'command' || (each.kind === 'function' && error.code === 'failed'))) {
+            this.#log('error', each.package, failureLine(entry));
+            this.say(`${this.#names(each.package)}: ${error.message}`, 'warning');
+          }
         }
         return;
     }
