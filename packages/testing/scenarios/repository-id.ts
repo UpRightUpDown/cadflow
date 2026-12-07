@@ -87,6 +87,18 @@ try {
   assert.equal((await info('acme.tidy'))?.version, '1.1.0');
   console.log('  renamed: acme/tidy redirects to acme/neat, and acme.tidy updated to 1.1.0');
 
+  // Someone else then takes the old address: the update is refused, even though the repository it
+  // was installed from still has a newer release under its new name.
+  const tidyBefore = snapshot(packagesFolder);
+  releases.set('acme/tidy', { ...release('acme.tidy', 'Acme tidy', '6.6.6'), repositoryId: 777 });
+  releases.set('acme/neat', release('acme.tidy', 'Acme tidy', '1.2.0'));
+  const taken = await client.call(packagesCheckUpdates, {});
+  assert.ok(taken.failed.some((f) => f.id === 'acme.tidy') && !taken.updated.includes('acme.tidy'), JSON.stringify(taken));
+  assert.equal((await info('acme.tidy'))?.version, '1.1.0');
+  assert.match((await info('acme.tidy'))?.refused ?? '', /repository at acme\/tidy is no longer the one/);
+  assert.deepEqual(snapshot(packagesFolder), tidyBefore);
+  console.log('  address taken: acme.tidy 1.2.0 under acme/neat refused while acme/tidy holds another repository');
+
   // No recorded id, as for a package installed before ids were recorded: the next check records it.
   const { repositoryId, ...older } = recordOf('acme.older');
   writeFileSync(join(packagesFolder, 'acme.older', 'cadflow-release.json'), JSON.stringify(older));

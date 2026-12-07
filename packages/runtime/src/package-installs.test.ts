@@ -1045,4 +1045,19 @@ describe('updates come only from the repository installed from', () => {
     expect(snapshot(join(folder, 'packages'))).toEqual(before);
     expect(server.downloads).toEqual(['acme/notes v1.0.0']);
   });
+
+  it('refuses an update that waited for the person when another repository has taken the address since', async () => {
+    const { folder, packages, installs, repos } = await installed();
+    repos.set('acme/notes', { ...v2, repositoryId: 7 });
+    expect(await installs.checkUpdates()).toMatchObject({ waiting: ['acme.notes'] });
+    const before = snapshot(join(folder, 'packages'));
+    repos.delete('acme/notes');
+    repos.set('acme/jotter', { ...v2, repositoryId: 7 });
+    repos.set('acme/notes', { ...v1, repositoryId: 8 });
+    await expect(installs.agree('acme.notes')).rejects.toMatchObject({ code: 'other-repository' });
+    expect(snapshot(join(folder, 'packages'))).toEqual(before);
+    expect(packages.info('acme.notes')).toMatchObject({ version: '1.0.0', refused: expect.stringContaining('no longer the one it was installed from') });
+    expect(packages.info('acme.notes').update).toBeUndefined();
+    expect(leftovers(folder)).toEqual([]);
+  });
 });

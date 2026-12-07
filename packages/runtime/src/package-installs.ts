@@ -116,6 +116,16 @@ export class PackageInstalls {
         throw new OperationError('changed', `What waits for ${name} has changed since you saw it: ${waiting.source.type === 'github' ? `${waiting.source.repo} ${waiting.source.tag}` : waiting.entry.path}. Review it again.`);
       }
       if (waiting.kind === 'update') {
+        // An update that waited is applied only while its address still holds the repository it
+        // came from, as one applied at once is. Refused, it goes, and the next check finds it again.
+        const { repo } = waiting.release!;
+        if ((await this.#github.repositoryId(repo)) !== waiting.repositoryId) {
+          this.#etags.delete(repo);
+          this.#drop(id);
+          const refusal = this.#refuse(id, name, repo);
+          this.#onChange();
+          throw refusal;
+        }
         this.#swap(waiting);
         this.#waiting.delete(id);
         this.#packages.load();
