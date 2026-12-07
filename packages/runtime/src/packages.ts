@@ -1,5 +1,5 @@
-import { mkdirSync, watch, type FSWatcher } from 'node:fs';
-import { isAbsolute, join, posix } from 'node:path';
+import { mkdirSync, statSync, watch, type FSWatcher } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
 import { Script } from 'node:vm';
 import type { Problem } from '@cadflow/contracts/operations';
 import { getNodeValue } from 'jsonc-parser';
@@ -169,8 +169,10 @@ export class Packages {
   }
 
   // A folder loaded in place, such as a developer's working folder in dev mode (PRD V4), is read
-  // again when its built output changes: its manifest, page code or source map. Changes to its
-  // source, node_modules and the rest are not what cadflow runs, so they read nothing.
+  // again when its built output changed: its manifest or its page code. Its source, node_modules and
+  // the rest are not what cadflow runs, so a change there reads nothing. What changed is told by the
+  // files themselves, once the changes stop: each system names the changes of a build differently,
+  // as when one swaps in a whole new dist folder.
   #watchFolders(): void {
     const after = this.#afterWatch;
     if (!after) return;
@@ -181,7 +183,14 @@ export class Packages {
     }
     for (const path of this.#folders) {
       if (this.#folderWatchers.has(path)) continue;
-      const watcher = this.#watchOne(path, after, (file) => this.#builtOutput(path, file));
+      let seen = this.#builtStamp(path);
+      const watcher = this.#watchOne(path, after, () => {
+        const now = this.#builtStamp(path);
+        // Until the manifest names page code, any change might be the one that makes it whole.
+        const changed = now === null || now !== seen;
+        seen = now;
+        return changed;
+      });
       if (watcher) this.#folderWatchers.set(path, watcher);
     }
   }
@@ -193,27 +202,30 @@ export class Packages {
     this.#folderWatchers.clear();
   }
 
-  // Whether a file changed in a folder loaded in place is one cadflow reads. Until the folder's
-  // manifest names its page code, any change might be the one that makes it whole.
-  #builtOutput(folder: string, file: string | null): boolean {
-    if (file === null) return true;
-    const changed = posix.normalize(file.replaceAll('\\', '/'));
+  // The manifest and page code of a folder loaded in place as they are on disk, or null when its
+  // manifest names no page code cadflow could read.
+  #builtStamp(folder: string): string | null {
     const page = this.#installed.find((p) => p.entry.inPlace && p.entry.path === folder)?.entry.manifest?.page;
-    if (page === undefined) return true;
-    // As the loader reads it: dist//page.js and /page.js name files inside the folder.
-    const code = posix.normalize(page).replace(/^\/+/, '');
-    // A build that replaces the page code's folder, such as dist, says only that the folder changed.
-    const folderOf = posix.dirname(code);
-    return changed === 'manifest.json' || changed === code || code.startsWith(`${changed}/`) || (changed.endsWith('.map') && posix.dirname(changed) === folderOf);
+    if (page === undefined) return null;
+    return [join(folder, 'manifest.json'), join(folder, page)]
+      .map((file) => {
+        try {
+          const { mtimeMs, size, ino } = statSync(file);
+          return `${mtimeMs} ${size} ${ino}`;
+        } catch {
+          return 'missing';
+        }
+      })
+      .join('|');
   }
 
-  #watchOne(dir: string, after: () => void, reads: (file: string | null) => boolean = () => true): FSWatcher | null {
+  #watchOne(dir: string, after: () => void, changed: () => boolean = () => true): FSWatcher | null {
     let timer: NodeJS.Timeout | undefined;
     try {
-      const watcher = watch(dir, { recursive: true }, (_event, file) => {
-        if (!reads(file === null ? null : String(file))) return;
+      const watcher = watch(dir, { recursive: true }, () => {
         clearTimeout(timer);
         timer = setTimeout(() => {
+          if (!changed()) return;
           this.load();
           after();
         }, 100);
