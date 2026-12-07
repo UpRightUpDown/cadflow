@@ -25,7 +25,9 @@ interface Installed {
   removeSettings: (() => void) | null;
   removeCommands: (() => void)[] | null;
   problem: Problem | null;
-  /** The packages it needs and their revisions, as when it was last sent; it restarts when this changes. */
+  /** The revision its files were read at, which a package that needs it watches. */
+  read: number;
+  /** The packages it needs and when they were read, as when it was last sent; it restarts when this changes. */
   needsSeen?: string;
 }
 
@@ -208,6 +210,10 @@ export class Packages {
       }
     };
     visit(p);
+    for (const each of [id, ...adding]) {
+      const back = this.#requiredBack(each);
+      if (back) throw new OperationError('needs', this.#loopMessage(each, back));
+    }
     const missing = [...adding, id].filter((each) => !this.#on.includes(each));
     if (missing.length > 0) this.#save((on) => missing.map((each, index) => ({ path: ['on', on.length + index], value: each, insertAt: on.length + index })));
     return this.#info(this.#need(id));
@@ -218,8 +224,8 @@ export class Packages {
     this.#need(id);
     if (this.#outside.includes(id) !== allowed) {
       this.#save(() => {
-        const at = this.#outside.indexOf(id);
-        if (!allowed) return { path: ['outside', at], value: undefined };
+        // A hand edit may list it twice; every entry goes.
+        if (!allowed) return this.#outside.flatMap((each, at) => (each === id ? [at] : [])).toReversed().map((at): Edit => ({ path: ['outside', at], value: undefined }));
         return this.#hasOutside ? { path: ['outside', this.#outside.length], value: id, insertAt: this.#outside.length } : { path: ['outside'], value: [id] };
       });
     }
@@ -237,6 +243,7 @@ export class Packages {
     if (!this.#outside.includes(owner.id)) throw new OperationError('not-allowed', `You have not let outside programs call ${m.name}'s functions. Allow it on the Packages screen.`);
     if (!m.functions.some((f) => f.id === id)) throw new OperationError('function-not-found', `${m.name} offers no function named ${id}.`);
     if (!this.#active.has(owner.id)) throw new OperationError('package-off', `${m.name} is not running: ${this.#on.includes(owner.id) ? 'a package it requires is off' : 'it is off'}.`);
+    if (!this.pages.onDocument()) throw new OperationError('not-available', 'The tab on screen is not an Onshape document. Switch to one first.');
     try {
       const value = await this.pages.callFunction(id, args as never);
       return value === undefined ? {} : { result: value };
@@ -301,7 +308,7 @@ export class Packages {
   #activeSet(): Set<string> {
     const active = new Set(this.#on.filter((id) => {
       const p = this.#find(id);
-      return p?.entry.manifest && !p.problem && p.removeSettings;
+      return p?.entry.manifest && !p.problem && p.removeSettings && !this.#requiredBack(id);
     }));
     for (let changed = true; changed; ) {
       changed = false;
@@ -320,7 +327,8 @@ export class Packages {
   #restartDependents(): void {
     const installed = this.#installed.flatMap((p) => (p.entry.manifest ? [{ id: p.id, needs: p.entry.manifest.needs, p }] : []));
     for (const { p, needs } of startOrder(installed)) {
-      const seen = needs.map((need) => `${need.id}@${this.#active.has(need.id) ? this.#find(need.id)!.revision : '-'}`).join(',');
+      // When each was read, not its own restarts, so packages that need each other settle.
+      const seen = needs.map((need) => `${need.id}@${this.#active.has(need.id) ? this.#find(need.id)!.read : '-'}`).join(',');
       if (p.needsSeen !== undefined && p.needsSeen !== seen) p.revision = ++this.#revision;
       p.needsSeen = seen;
     }
@@ -385,7 +393,8 @@ export class Packages {
       }
       if (old) this.#teardown(old);
       const first = entry.problems[0];
-      next.push({ id, entry, revision: ++this.#revision, signature, removeSettings: null, removeCommands: null, problem: first ?? null });
+      const revision = ++this.#revision;
+      next.push({ id, entry, revision, read: revision, signature, removeSettings: null, removeCommands: null, problem: first ?? null });
     }
     for (const old of this.#installed) if (!next.includes(old)) this.#teardown(old);
     this.#installed = next;
@@ -471,8 +480,36 @@ export class Packages {
     }
   }
 
-  // Why a package that is on does not run: the first package it requires that does not.
-  #waitingFor(needs: { id: string; optional: boolean }[]): string | null {
+  /**
+   * The package that requires `id` back through the packages `id` requires, if one does. cadflow
+   * refuses such a loop: no package in it could start first.
+   */
+  #requiredBack(id: string): string | null {
+    const seen = new Set<string>();
+    const walk = (at: string): string | null => {
+      for (const need of this.#find(at)?.entry.manifest?.needs ?? []) {
+        if (need.optional) continue;
+        if (need.id === id) return at;
+        if (seen.has(need.id)) continue;
+        seen.add(need.id);
+        const found = walk(need.id);
+        if (found) return found;
+      }
+      return null;
+    };
+    return walk(id);
+  }
+
+  #loopMessage(id: string, back: string): string {
+    const name = (each: string) => this.#find(each)?.entry.manifest?.name ?? each;
+    return `${name(id)} requires ${name(back)}, which requires it back, so neither can start first. Make one of the needs optional.`;
+  }
+
+  // Why a package that is on does not run: a loop of required packages, or the first package it
+  // requires that does not run.
+  #waitingFor(id: string, needs: { id: string; optional: boolean }[]): string | null {
+    const back = this.#requiredBack(id);
+    if (back) return this.#loopMessage(id, back);
     const need = needs.find((n) => !n.optional && !this.#active.has(n.id));
     if (!need) return null;
     const found = this.#find(need.id);
@@ -485,7 +522,7 @@ export class Packages {
     const m = p.entry.manifest;
     const on = this.#on.includes(p.id);
     const failed = m ? this.pages.failure(p.id) : undefined;
-    const waiting = m && on && !p.problem && !this.#active.has(p.id) ? this.#waitingFor(m.needs) : null;
+    const waiting = m && on && !p.problem && !this.#active.has(p.id) ? this.#waitingFor(p.id, m.needs) : null;
     const problem = p.problem ?? (failed ? { file: `packages/${p.entry.folder}/${m?.page}`, ...(failed.line ? { line: failed.line } : {}), message: failed.message } : null);
     const keysOf = (command: string) => this.#keymap.bindings.filter((b) => b.command === command && b.runs).map((b) => b.keys);
     return {

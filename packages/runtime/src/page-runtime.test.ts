@@ -457,6 +457,9 @@ describe('startPage', () => {
       const list = [pkg('acme.a', code, 1, loose)];
       expect((await from(codeOf("cadflow.functions.call('acme.a.loose', { wrong: true })"), list)).out).toEqual({ code: 'failed', message: 'Not listed.' });
       expect((await from(codeOf("cadflow.functions.call('acme.a.bad', { view: 'top' })"), list)).out).toEqual({ code: 'failed', message: expect.stringContaining('count') });
+      // An answer of nothing reaches the caller as the null its manifest allows.
+      const nothing = [pkg('acme.a', "cadflow.functions.handle('acme.a.none', () => {});", 1, { functions: [{ id: 'acme.a.none', description: 'x', result: { type: 'null' }, errors: {} }] })];
+      expect((await from("return [await cadflow.functions.call('acme.a.none')];", nothing)).out).toEqual([null]);
     });
 
     it('says when the package is off, offers no such function, did not hand it over, or is not one the caller needs', async () => {
@@ -490,12 +493,14 @@ describe('startPage', () => {
 
     it("sends a package's own after-event to the packages that listen, with their filters", async () => {
       const listen = "cadflow.events.on('acme.a.turned', { view: 'top' }, (event) => cadflow.log('heard', event.view));";
-      const emit = "cadflow.commands.handle('acme.a.go', (args) => { cadflow.events.emit('acme.a.turned', { view: args.view }); return true; });";
+      const emit = "cadflow.commands.handle('acme.a.go', async (args) => cadflow.events.emit('acme.a.turned', { view: args.view }));";
       const page = tab();
       await page.send(packages([pkg('acme.a', emit, 1, offers), pkg('globex.b', listen, 1, needsA)]));
       await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: { view: 'top' } });
       await page.send({ type: 'run', call: 2, package: 'acme.a', command: 'acme.a.go', args: { view: 'front' } });
       expect(page.of('log').map((m) => `${m.package}: ${m.message}`)).toEqual(['globex.b: heard top']);
+      // It answers what the types say: an Emitted, with nothing stopped.
+      expect(page.of('result').map((m) => m.value)).toEqual([{}, {}]);
     });
 
     it("runs a package's own before-event through the chain, in the person's order, which can change or stop it", async () => {

@@ -73,11 +73,12 @@ export async function callFunction(options: {
     return failure(code, answer.error.message);
   }
   const value = jsonCopy(answer.value);
-  if (declared.result) {
-    const bad = problemWith(declared.result, value === undefined ? null : value);
-    if (bad) return failure('failed', `${owner.name} answered ${id} with something its manifest does not allow: ${bad}.`);
-  }
-  return { value };
+  if (!declared.result) return { value };
+  // An answer of nothing travels as null, so the caller gets the value that was checked.
+  const checked = value === undefined ? null : value;
+  const bad = problemWith(declared.result, checked);
+  if (bad) return failure('failed', `${owner.name} answered ${id} with something its manifest does not allow: ${bad}.`);
+  return { value: checked };
 }
 
 /**

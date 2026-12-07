@@ -425,6 +425,12 @@ export class PackagePages {
     return places.includes('onshape') ? page.place !== 'none' : places.includes(page.place as Place);
   }
 
+  /** Whether the tab on screen shows an Onshape document, where packages run. */
+  onDocument(): boolean {
+    const page = this.#activePage();
+    return page !== undefined && isOnshapeDocument(page.link.url());
+  }
+
   /** The page on screen now, for a command to run in later, after its chain. */
   activeId(): number | null {
     return this.#activePage()?.link.id ?? null;

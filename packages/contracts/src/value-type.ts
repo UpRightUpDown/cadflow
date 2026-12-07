@@ -41,6 +41,10 @@ export const valueType: z.ZodType<ValueType> = z
     required: z.array(fieldName).max(100).optional().describe('For an object: the fields it must have. The rest may be left out'),
   })
   .strict()
+  .refine(
+    (type) => !type.enum || (type.type === 'string' ? type.enum.every((v) => typeof v === 'string') : (type.type === 'number' || type.type === 'integer') && type.enum.every((v) => typeof v === 'number')),
+    { message: 'Give enum only to a string, with strings, or to a number, with numbers', path: ['enum'] },
+  )
   .meta({ id: 'valueType', description: 'A small part of JSON Schema, such as { "type": "object", "properties": { "view": { "type": "string" } } }' });
 
 /** A Zod schema that checks a value against a value type. */
@@ -89,7 +93,7 @@ const quote = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.s
 
 /** The TypeScript type of a value type, such as `{ view: 'top' | 'front'; count?: number }`. */
 export function typeScriptOf(type: ValueType, indent = ''): string {
-  if (type.enum) return type.enum.map((value) => (typeof value === 'string' ? `'${value.replaceAll("'", "\\'")}'` : String(value))).join(' | ');
+  if (type.enum) return type.enum.map((value) => JSON.stringify(value)).join(' | ');
   switch (type.type) {
     case 'string':
     case 'boolean':

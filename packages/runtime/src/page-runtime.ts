@@ -424,7 +424,7 @@ export function startPage(host: PageHost): void {
     if (wrong) return { error: { code: 'invalid-args', message: `${name} cannot carry this: ${wrong}.` } };
     if (declared.kind === 'after') {
       listeners.emit(name, event as object);
-      return { value: undefined };
+      return { value: {} };
     }
     if (!final) return { error: { code: 'invalid-args', message: `${name} is a before-event: give emit a function that does what it is about, which runs once the chain passes the event on.` } };
     const accept = (_event: object, changed: unknown) => {

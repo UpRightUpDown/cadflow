@@ -160,7 +160,7 @@ cadflow.functions.handle('acme.features', async (args, info) => {
 ### cadflow.functions.call
 
 ```ts
-call<F extends string>(id: F, args?: F extends keyof FunctionMap ? FunctionMap[F]['args'] : JsonObject): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
+call<F extends string>(id: F, ...args: F extends keyof FunctionMap ? ({} extends FunctionMap[F]['args'] ? [args?: FunctionMap[F]['args']] : [args: FunctionMap[F]['args']]) : [args?: JsonObject]): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
 ```
 
 Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's, such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in `needs`. cadflow checks the arguments against that package's manifest before its code runs. The function runs in this tab, in that package's code.

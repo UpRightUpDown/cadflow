@@ -17,6 +17,10 @@ describe('value types', () => {
     const wrong = valueType.safeParse({ type: 'object', properties: { view: { type: 'string', pattern: '^a' } } });
     expect(wrong.success).toBe(false);
     expect(JSON.stringify(wrong.error?.issues)).toContain('pattern');
+    // An enum fits its type, or the check and the types would disagree.
+    expect(valueType.safeParse({ type: 'boolean', enum: ['yes'] }).success).toBe(false);
+    expect(valueType.safeParse({ type: 'number', enum: ['one'] }).success).toBe(false);
+    expect(valueType.safeParse({ type: 'integer', enum: [1, 2] }).success).toBe(true);
   });
 
   it('checks a value, naming each field that is wrong', () => {
@@ -32,9 +36,11 @@ describe('value types', () => {
 
   it('writes the TypeScript type, with each field described', () => {
     expect(typeScriptOf(count)).toBe(
-      ["{", "  /** The view to turn to */", "  view: 'top' | 'front';", '  times?: number;', '  tags?: string[];', '}'].join('\n'),
+      ["{", "  /** The view to turn to */", '  view: "top" | "front";', '  times?: number;', '  tags?: string[];', '}'].join('\n'),
     );
     expect(typeScriptOf({ type: 'object' })).toBe('Record<string, never>');
-    expect(typeScriptOf({ type: 'array', items: { type: 'string', enum: ['a', 'b'] } })).toBe("Array<'a' | 'b'>");
+    expect(typeScriptOf({ type: 'array', items: { type: 'string', enum: ['a', 'b'] } })).toBe('Array<"a" | "b">');
+    // Any string is a valid literal, quotes, backslashes and line breaks too.
+    expect(typeScriptOf({ type: 'string', enum: ["it's", 'a\\b', 'two\nlines'] })).toBe(String.raw`"it's" | "a\\b" | "two\nlines"`);
   });
 });

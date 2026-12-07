@@ -644,6 +644,32 @@ describe('Packages calling each other', () => {
     expect(packages.list().find((p) => p.id === 'initech.report')?.state).toBe('on');
   });
 
+  it('refuses packages that require each other, and keeps them from running when packages.json turns them on', () => {
+    const one = { ...report, id: 'aaa.one', name: 'One', needs: [{ id: 'bbb.two' }] };
+    const two = { ...report, id: 'bbb.two', name: 'Two', needs: [{ id: 'aaa.one' }] };
+    const { packages } = setUp({ more: { one, two } });
+    expect(() => packages.turnOn('aaa.one')).toThrow(expect.objectContaining({ code: 'needs', message: expect.stringContaining('requires it back') }));
+    const edited = setUp({ more: { one, two }, packagesJson: '{ "on": ["aaa.one", "bbb.two"] }' });
+    const tab = page(edited.packages, 1);
+    edited.packages.pages.receive(1, { type: 'hello' });
+    expect(tab.last('packages')!.packages).toEqual([]);
+    expect(edited.packages.list().find((p) => p.id === 'aaa.one')).toMatchObject({ state: 'waiting', problem: 'One requires Two, which requires it back, so neither can start first. Make one of the needs optional.' });
+  });
+
+  it('settles packages that need each other optionally: an unrelated change restarts neither', () => {
+    const one = { ...report, id: 'aaa.one', needs: [{ id: 'bbb.two', optional: true }] };
+    const two = { ...report, id: 'bbb.two', needs: [{ id: 'aaa.one', optional: true }] };
+    const { packages } = setUp({ more: { one, two }, packagesJson: '{ "on": ["bbb.two"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const revisions = () => tab.last('packages')!.packages.map((p) => `${p.id}@${p.revision}`);
+    packages.turnOn('aaa.one');
+    const before = revisions();
+    packages.turnOn('acme.other');
+    packages.load();
+    expect(revisions().filter((r) => !r.startsWith('acme.'))).toEqual(before);
+  });
+
   it('restarts a package when a package it needs, even an optional one, starts running or changes', () => {
     const asks = { ...optional, needs: [{ id: 'acme.views', optional: true }] };
     const { packages } = setUp({ more: { asks }, packagesJson: '{ "on": ["globex.ask"] }' });
@@ -687,7 +713,13 @@ describe('Packages calling each other', () => {
 
     await expect(packages.callFunction('acme.views.nothing', {})).rejects.toMatchObject({ code: 'function-not-found' });
     await expect(packages.callFunction('initech.none.count', {})).rejects.toMatchObject({ code: 'package-not-found' });
-    packages.allowOutside('acme.views', false);
+    // Not in an Onshape document, no package runs there.
+    tab.go('https://example.com/');
+    await expect(packages.callFunction('acme.views.count', {})).rejects.toMatchObject({ code: 'not-available' });
+    // A hand edit may list it twice: turning it off takes both.
+    writeFileSync(join(folder, 'packages.json'), '{ "on": ["acme.views"], "outside": ["acme.views", "acme.views"] }');
+    packages.load();
+    expect(packages.allowOutside('acme.views', false).outside).toBe(false);
     await expect(packages.callFunction('acme.views.count', {})).rejects.toMatchObject({ code: 'not-allowed' });
   });
 });

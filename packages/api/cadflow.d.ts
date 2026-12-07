@@ -337,7 +337,7 @@ export interface Functions {
    * const info = await cadflow.functions.call('cadflow.document.info');
    * cadflow.notify(`${info.elementName} is open.`);
    */
-  call<F extends string>(id: F, args?: F extends keyof FunctionMap ? FunctionMap[F]['args'] : JsonObject): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
+  call<F extends string>(id: F, ...args: F extends keyof FunctionMap ? ({} extends FunctionMap[F]['args'] ? [args?: FunctionMap[F]['args']] : [args: FunctionMap[F]['args']]) : [args?: JsonObject]): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
 }
 
 /** The document open in the tab. Part of the toolkit. */

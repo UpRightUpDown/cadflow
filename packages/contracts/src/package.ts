@@ -7,7 +7,7 @@ import { valueType } from './value-type.ts';
 // list, turn on, turn off and reload them.
 
 /** The first words of ids that belong to cadflow itself, so no package can take one of its names. */
-export const reservedIds = ['address', 'app', 'cadflow', 'commands', 'keys', 'logs', 'packages', 'page', 'palette', 'search', 'settings', 'shell', 'tabs', 'toolkit', 'updates', 'window'];
+export const reservedIds = ['address', 'app', 'cadflow', 'commands', 'keys', 'logs', 'outside', 'packages', 'page', 'palette', 'search', 'settings', 'shell', 'tabs', 'toolkit', 'updates', 'window'];
 
 /**
  * cadflow's events (PRD "Events"), by name: a before-event runs through its listeners as a chain
@@ -123,7 +123,13 @@ const manifestSetting = z.discriminatedUnion('type', [
 ]).describe('A setting the person can change on the Settings screen. Its type decides the rest of its fields');
 
 const objectType = valueType.refine((type) => type.type === 'object', 'Give an object type: { "type": "object", "properties": { ... } }');
-const errorCode = z.string().regex(/^[a-z][a-z0-9-]*$/, 'Use lowercase words joined by -, such as no-part-studio').max(40);
+// The codes cadflow gives a call itself, which a function's own errors cannot reuse.
+const callCodes = ['package-off', 'not-needed', 'function-not-found', 'invalid-args', 'no-handler', 'failed', 'not-available', 'not-allowed', 'off'];
+const errorCode = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]*$/, 'Use lowercase words joined by -, such as no-part-studio')
+  .max(40)
+  .refine((code) => !callCodes.includes(code), "That code is one of cadflow's own for a call");
 
 const manifestFunction = z
   .object({

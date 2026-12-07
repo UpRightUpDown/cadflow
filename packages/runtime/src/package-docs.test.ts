@@ -24,6 +24,7 @@ const views = manifest.parse({
       errors: { 'no-part-studio': 'The tab on screen is not a Part Studio.' },
     },
     { id: 'acme.views.anything', description: 'Answers anything.' },
+    { id: 'acme.views.read', description: 'Reads some.', args: { type: 'object', properties: { limit: { type: 'integer' } }, required: ['limit'] } },
   ],
   events: [
     { id: 'acme.views.turned', kind: 'after', description: 'Acme turned the view.', data: { type: 'object', properties: { view: { type: 'string', enum: ['top', 'front'] } }, required: ['view'] } },
@@ -49,6 +50,12 @@ function typeCheck(code: string): string {
 }
 
 describe('package docs', () => {
+  it("refuses a function error that reuses one of cadflow's codes, and the id outside", () => {
+    const base = { id: 'acme.views', name: 'Acme views', version: '1.0.0', developer: 'Acme' };
+    expect(manifest.safeParse({ ...base, functions: [{ id: 'acme.views.x', description: 'x', errors: { failed: 'x' } }] }).success).toBe(false);
+    expect(manifest.safeParse({ ...base, id: 'outside' }).success).toBe(false);
+  });
+
   it("makes types that check a call to the package's functions and a handler of its events", () => {
     const good = `
       const { features } = await cadflow.functions.call('acme.views.count', { failing: true });
@@ -62,6 +69,8 @@ describe('package docs', () => {
     expect(typeCheck("await cadflow.functions.call('acme.views.count', { failing: 'yes' });")).toContain("Type 'string' is not assignable to type 'boolean");
     expect(typeCheck("const { parts } = await cadflow.functions.call('acme.views.count');")).toContain("Property 'parts' does not exist");
     expect(typeCheck("cadflow.events.on('acme.views.turned', { view: 'side' }, () => {});")).toContain('"side"');
+    // A function whose arguments have a required field cannot be called without them.
+    expect(typeCheck("await cadflow.functions.call('acme.views.read');")).toContain('Expected 2 arguments');
   });
 
   it('writes the reference: needs, functions with their arguments, answer and errors, and events', () => {
