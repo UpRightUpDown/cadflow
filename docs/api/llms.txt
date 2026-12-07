@@ -1088,7 +1088,7 @@ Host code is plain JavaScript with nothing else in scope: no `require`, `process
 ### How a host lives
 
 - It starts the first time something needs it: a command in the app place, or a call to a host function.
-- It stops after five minutes with nothing to do, when your package is turned off or changes, and when the person chooses another folder. Keep what must last in your data folder, not in memory.
+- It stops after five minutes with nothing to do, when your package is turned off or changes, and when the person chooses another folder. In dev mode, a rebuild of your host file is a change: the next call runs the new code. Keep what must last in your data folder, not in memory.
 - It may use 512 MB of memory, and must answer cadflow within 30 seconds. Long work that waits on the network or a program is fine; a loop that holds the process for that long is not.
 - If it stops for any other reason, the calls it was answering fail with `host-stopped`, the person sees one notice naming your package, and the next call starts it again. If it stops a second time before it went idle, cadflow leaves it off, and calls fail with `host-off` until the package changes or the person turns it off and on.
 

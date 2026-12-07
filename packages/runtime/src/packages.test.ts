@@ -940,6 +940,26 @@ describe('Packages with hosts', () => {
     expect(packages.info('acme.parts').host).toBeUndefined();
   });
 
+  it('starts the host afresh with the new code when a folder loaded in place rebuilds its host code (PRD V4)', async () => {
+    const { packages } = withHosts('{ "on": [] }');
+    const working = mkdtempSync(join(tmpdir(), 'cadflow-working-'));
+    const answer = (n: number) => `cadflow.functions.handle('globex.count.get', () => ${n});`;
+    writeFileSync(join(working, 'manifest.json'), JSON.stringify({ id: 'globex.count', name: 'Globex count', version: '1.0.0', developer: 'Globex', host: 'host.js', functions: [{ id: 'globex.count.get', description: 'Answers a number.', host: true }] }));
+    writeFileSync(join(working, 'host.js'), answer(1));
+    packages.addFolder(working);
+    packages.turnOn('globex.count');
+    packages.allowOutside('globex.count', true);
+    expect(await packages.callFunction('globex.count.get', {})).toEqual({ result: 1 });
+    packages.watch(() => {});
+    try {
+      writeFileSync(join(working, 'host.js'), `${answer(2)}
+`);
+      await vi.waitFor(async () => expect(await packages.callFunction('globex.count.get', {})).toEqual({ result: 2 }), { timeout: 2000 });
+    } finally {
+      packages.closeWatchers();
+    }
+  });
+
   it('refuses a chosen folder that holds the user folder, or is inside its packages or data', () => {
     const { settings, folder } = withHosts();
     for (const path of [folder, dirname(folder), join(folder, 'packages', 'parts'), join(folder, 'data')]) {

@@ -60,21 +60,26 @@ const builtOutputEvery = 250;
 
 // The page code a folder's manifest names, read even when the package cannot be used yet, as when
 // its page code is not built: building it is the change to see.
-function pageNamed(folder: string): string | null {
+function codeNamed(folder: string, kind: 'page' | 'host'): string | null {
   try {
-    const page = manifestSchema.shape.page.safeParse((parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as { page?: unknown } | undefined)?.page);
-    // Checked as the loader checks it, so a page no package could name is never watched.
-    return page.success && page.data !== undefined ? page.data : null;
+    const code = manifestSchema.shape[kind].safeParse((parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as Record<string, unknown> | undefined)?.[kind]);
+    // Checked as the loader checks it, so a file no package could name is never watched.
+    return code.success && code.data !== undefined ? code.data : null;
   } catch {
     return null;
   }
 }
+// The code files a manifest names, so a manifest that names others is watched afresh.
+const pageNamed = (folder: string) => `${codeNamed(folder, 'page')} ${codeNamed(folder, 'host')}`;
 
-// The files of a folder loaded in place that cadflow reads: its manifest and the page code it names.
-const builtFiles = (folder: string) => {
-  const page = pageNamed(folder);
-  return [join(folder, 'manifest.json'), ...(page === null ? [] : [join(folder, page)])];
-};
+// The files of a folder loaded in place that cadflow reads: its manifest and the page and host code it names.
+const builtFiles = (folder: string) => [
+  join(folder, 'manifest.json'),
+  ...(['page', 'host'] as const).flatMap((kind) => {
+    const code = codeNamed(folder, kind);
+    return code === null ? [] : [join(folder, code)];
+  }),
+];
 
 // The files as they are on disk; ctime too, as a copy can keep the time and size it had.
 function stampOf(files: readonly string[]): string {
@@ -128,7 +133,7 @@ export class Packages {
   #fileProblems: Problem[] = [];
   #revision = 0;
   #folders: string[] = [];
-  #folderWatchers = new Map<string, { page: string | null; stop: () => void }>();
+  #folderWatchers = new Map<string, { page: string; stop: () => void }>();
   // The built output of each folder loaded in place as it was when last read.
   readonly #readStamps = new Map<string, string>();
   #afterWatch: (() => void) | null = null;
@@ -235,7 +240,7 @@ export class Packages {
   }
 
   // A folder loaded in place, such as a developer's working folder in dev mode (PRD V4), is read
-  // again when its built output changes: its manifest or its page code. Those two files are watched
+  // again when its built output changes: its manifest, its page code or its host code. Those files are watched
   // by path, a few times a second, so a build that swaps in a new dist folder is seen however the
   // system names it, and changes to the source or node_modules, however many, are never looked at.
   #watchFolders(): void {
@@ -786,7 +791,7 @@ ${code}
         entry = { ...rest, manifest: null, code: null, problems: [{ file: `${entry.where}/manifest.json`, message }] };
         id = entry.where;
       }
-      const signature = `${JSON.stringify(entry.manifest)}\0${entry.code}\0${entry.where}\0${JSON.stringify(entry.problems)}\0${JSON.stringify(entry.release ?? null)}`;
+      const signature = `${JSON.stringify(entry.manifest)}\0${entry.code}\0${entry.hostCode ?? ''}\0${entry.where}\0${JSON.stringify(entry.problems)}\0${JSON.stringify(entry.release ?? null)}`;
       const old = this.#find(id);
       if (old && old.signature === signature && old.signature !== '') {
         next.push(old);
