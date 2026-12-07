@@ -280,7 +280,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (descriptions.length === 0) return;
     const lists = use('undoList') as { undoStrings: string[] };
     // Another edit sent during the step is in the list too, so the list cannot show the step alone.
-    const shown = (await until(() => others !== othersAtStart || aligned(lists.undoStrings, descriptions, before))) && others === othersAtStart;
+    const shown = (await until(() => others !== othersAtStart || aligned(lists.undoStrings, descriptions, before), 1500)) && others === othersAtStart;
     if (!shown && others === othersAtStart) unsure = true;
     // A step of one change is kept too, so its Ctrl+Z is a step's and not another edit.
     if (!shown) return;

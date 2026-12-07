@@ -293,7 +293,8 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
       delete waitingPromises['7'];
     }, ms);
   };
-  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater };
+  const slow = (ms: number) => (options.lag = ms);
+  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow };
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -528,7 +529,7 @@ describe('onshapeChanges', () => {
   });
 
   it('takes nothing back after Onshape was too slow to show an earlier step, rather than guess', async () => {
-    const page = studio({ lag: 3100 });
+    const page = studio({ lag: 1600 });
     const changes = onshapeChanges({ fail: [] }, page.root);
     const { value } = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([block[0]]) })) as { value: { refs: Record<string, string> } };
     const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: value.refs.sketch!, name: 'Outline' }, { delete: 'F404_0'.replace('F404_0', value.refs.sketch!) }, { rename: value.refs.sketch!, name: 'Gone' }]) });
@@ -588,6 +589,22 @@ describe('onshapeChanges', () => {
     page.personEditsLater('Suppress : Sketch 1', 200, (list) => (list[0]!.suppressed = true));
     expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude.featureId, name: 'Block' }]) })).toHaveProperty('value');
     expect(page.features()).toEqual(['Sketch 1 (suppressed)', 'Block (failing)']);
+  });
+
+  it('stops widening Ctrl+Z once Onshape was too slow to show a step', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    page.slow(1600);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: page.now()[1]!.featureId, name: 'Block' }]) });
+    page.slow(0);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    page.undo();
+    await settle();
+    page.undo();
+    await settle();
+    // The block step would come back whole; once unsure, Onshape's one-entry undo takes the extrude alone.
+    expect(page.features()).toEqual(['Sketch 1']);
   });
 
   it('sends nothing when the Part Studio on screen is not the one the step was asked for in', async () => {
