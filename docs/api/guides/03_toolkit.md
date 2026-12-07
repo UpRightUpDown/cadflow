@@ -1,0 +1,69 @@
+# Use the toolkit
+
+The toolkit is how a package reads the model and controls the 3D view. It is the `document`, `partStudio` and `view` parts of `cadflow`. Each function works through Onshape's own page, so it needs no API key, and none hands your code a raw Onshape object.
+
+## What the toolkit has
+
+| Function | Does | Works in |
+|---|---|---|
+| `cadflow.document.info()` | Answers the document, workspace and tab ids, the tab's name, its kind and whether the person can edit | Any Onshape document |
+| `cadflow.partStudio.features()` | Answers the Part Studio's features in order, with their names, kinds and states | A Part Studio |
+| `cadflow.view.turnTo(view)` | Turns the view to a standard view and answers once Onshape shows it | A Part Studio or an Assembly |
+| `cadflow.view.fit()` | Zooms the view so the whole model fits | A Part Studio or an Assembly |
+
+Reading the model and turning the view never change the model. The toolkit cannot change the model yet.
+
+## Read the document and the model
+
+Every toolkit function answers a promise. This command names the tab on screen and lists the features that failed:
+
+```ts
+cadflow.commands.handle('acme.count', async () => {
+  const info = await cadflow.document.info();
+  const features = await cadflow.partStudio.features();
+  const failed = features.filter((feature) => feature.state === 'error').map((feature) => feature.name);
+  cadflow.notify(failed.length === 0 ? `Every feature in ${info.elementName} built.` : `${failed.join(', ')} failed.`);
+  return { part: info.elementName, failed };
+});
+```
+
+A feature's `state` is `ok`, `info`, `warning`, `error` or `suppressed`. The default planes and the origin are not in the list.
+
+## Control the view
+
+```ts
+cadflow.commands.handle('acme.turn', async () => {
+  await cadflow.view.turnTo('front');
+  await cadflow.view.fit();
+  return { view: 'front' };
+});
+```
+
+The standard views are `isometric`, `dimetric`, `trimetric`, `top`, `front` and `right`.
+
+## Places and errors
+
+Each function works only in its places. Called anywhere else, it throws a `CadflowError` with the code `wrong-place` and a message that names the place, so it never does nothing quietly. Each function's errors are listed in the reference. Every error has a `code` your code can test:
+
+```ts
+try {
+  await cadflow.partStudio.features();
+} catch (error) {
+  if (error instanceof Error && 'code' in error && error.code === 'wrong-place') cadflow.notify('Open a Part Studio first.');
+  else throw error;
+}
+```
+
+A command that names its places in the manifest runs only there, so its handler seldom meets `wrong-place`.
+
+## When Onshape changes
+
+The toolkit relies on parts of Onshape's page that Onshape can change in a release. Each time a document opens, cadflow checks that every part is there. If one is missing, only the functions that need it turn off. They throw `not-available` with a message naming what is missing, the shell tells the person once, and Onshape and every other function keep working. A fix arrives as an ordinary cadflow update.
+
+To see what the check found in the tab on screen, run:
+
+```sh
+cadflow call toolkit.checks
+```
+
+It answers the place on screen and each part with whether it was found.

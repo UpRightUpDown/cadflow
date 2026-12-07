@@ -1,3 +1,16 @@
 # cadflow api
 
-The reference for package developers is generated here from the doc comments on the api's types, beside the guides and `llms.txt`, one plain-text file of all of it for an agent's context. Nothing is generated yet.
+Everything a developer, or their agent, needs to build a package for cadflow.
+
+- [Build your first package](guides/01_first-package.md): a tutorial, from an empty folder to a command with a key
+- [Add commands and settings](guides/02_commands-and-settings.md)
+- [Use the toolkit](guides/03_toolkit.md): read the model and control the 3D view
+- [Drive cadflow from outside](guides/04_outside-control.md): the command line, JSON-RPC and MCP
+- [Change and check a package](guides/05_the-loop.md): the loop an agent runs
+- [The reference](reference.md): every function, type, manifest field and operation
+- [`llms.txt`](llms.txt): every guide and the whole reference as one file, for an agent's context
+- [Api changes](changes.md): what changed in each release, and what a package must do
+
+The running cadflow serves the same docs for its own version: `cadflow docs`, or the `docs.read` operation over JSON-RPC and MCP.
+
+`reference.md` and `llms.txt` are made by `npm run docs` from the doc comments in `packages/api/cadflow.d.ts`, the manifest's schema in `packages/contracts/src/package.ts`, the operations, and the guides. Edit those, never the made files. `npm run check:docs` fails when an api item has no doc comment or example, when an example does not type-check, or when the made files are out of date. The `api-examples` scenario runs every example on the scratch document.

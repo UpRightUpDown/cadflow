@@ -15,15 +15,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - name: Check the tag matches the app's version
         run: |
           v="$(node -p "require('./apps/desktop/package.json').version")"
           [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} but apps/desktop/package.json says $v"; exit 1; }
+      # The notes carry the version's api changes from docs/api/changes.md, and fail without them.
+      - name: Write the release notes
+        run: node scripts/release-notes.ts "${GITHUB_REF_NAME#v}" > release-notes.md
       # One job makes the draft, so the three upload jobs never race to create it.
       - name: Make the draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes ""
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file release-notes.md
 
   upload:
     needs: draft
@@ -42,6 +48,7 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: npm test
+      - run: npm run check:docs
       - run: npm run build
       - name: Package and upload
         working-directory: apps/desktop

@@ -1,0 +1,61 @@
+# Drive cadflow from outside
+
+Outside control is how a developer, or their agent, runs and checks a package: open a document, turn the package on, run its command, read the log and take a picture. cadflow serves the same operations three ways while it runs, with the same names, arguments and answers:
+
+- the `cadflow` command line, for people and scripts;
+- JSON-RPC 2.0 over a WebSocket, for programs;
+- MCP, for AI agents.
+
+Every operation is in the reference, under "Outside control operations".
+
+## How a client finds cadflow
+
+While cadflow runs, it writes `control.json` to the user folder. The file holds the port cadflow listens on, on 127.0.0.1 only, and a token. Every request carries the token as the header `Authorization: Bearer <token>`. cadflow makes a new port and token each time it starts and deletes the file when it closes. Whoever can read the file can do anything the person can, so never copy the token anywhere else.
+
+## The command line
+
+The command line reads `control.json` for you. These are the commands a developer uses most:
+
+```sh
+cadflow launch --user-folder /tmp/acme-run --url https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>
+cadflow tabs list
+cadflow call packages.list
+cadflow call packages.turnOn '{"id":"acme"}'
+cadflow call commands.run '{"id":"acme.count"}'
+cadflow logs --grep acme
+cadflow screenshot --out acme.png
+cadflow docs
+cadflow quit
+```
+
+`cadflow launch` starts cadflow on a user folder of its own and waits until it answers, so a test never touches your own setup. A user folder named without `--profile` gets a fresh browser profile, which is signed out of Onshape. Pass `--user-folder` to every later command to talk to that cadflow. `cadflow call <operation> <json>` runs any operation. Add `--json` to any command to print its answer as JSON. A failed command exits with code 1 and prints why.
+
+`cadflow quit` closes cadflow by its windows, the way a person would. Close it that way rather than ending its process, or it loses its session.
+
+## MCP
+
+cadflow serves MCP over Streamable HTTP at `http://127.0.0.1:<port>/mcp`, with the token in the `Authorization` header. Each operation is one tool with the same name, and each tool's description lists its errors. To add cadflow to Claude Code, for example:
+
+```sh
+claude mcp add --transport http cadflow http://127.0.0.1:<port>/mcp --header "Authorization: Bearer <token>"
+```
+
+Take the port and the token from `control.json`. They change each time cadflow starts.
+
+## JSON-RPC
+
+Open a WebSocket to `ws://127.0.0.1:<port>/rpc` with the token in the `Authorization` header of the upgrade request. A request names the operation as its method:
+
+```json
+{ "jsonrpc": "2.0", "id": 1, "method": "commands.run", "params": { "id": "acme.count" } }
+```
+
+An answer carries `result`, or `error` with the operation's own error code in `error.data.error`.
+
+## Read the docs of the running cadflow
+
+`docs.read` answers the docs of the cadflow you are talking to, so they always match it: `llms.txt`, the api's types in `cadflow.d.ts` and the manifest's schema in `manifest.schema.json`. From the command line, `cadflow docs` prints `llms.txt` and `cadflow docs cadflow.d.ts` prints the types.
+
+## Access
+
+A request from a web page is always refused. Every operation needs an access level: read, act or full. Today every client holds the token from `control.json`, which grants full access. Pairing a client at a lower level is not built yet.
