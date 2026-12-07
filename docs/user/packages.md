@@ -22,7 +22,7 @@ Packages can act before a command runs, and change it or stop it, as one that as
 
 ## When a package changes your model
 
-A package can add, change and delete features in the Part Studio on screen, as you would in Onshape. Each command's changes are one step in Onshape's undo: one Ctrl+Z takes back everything the command changed, and one Ctrl+Y puts it back, as long as you changed nothing after it. If Onshape refuses part of a command's changes, cadflow takes back the rest, so nothing is left half done. The command's changes show in the document's history as your own.
+A package can add, change and delete features in the Part Studio on screen, as you would in Onshape. Each command's changes are one step in Onshape's undo: one Ctrl+Z takes back everything the command changed, and one Ctrl+Y puts it back, as long as you changed nothing after it. If Onshape refuses part of a command's changes, cadflow takes back the rest, so nothing is left half done. In Onshape's undo list, each change is followed by the package's name in brackets.
 
 A package does not change the model while you have a feature or sketch open for editing.
 

@@ -84,4 +84,14 @@ cadflow.commands.handle('acme.blocks.halfBlock', async () => {
   }
 });
 
+// Moved above its sketch, the block cannot build: the rename and the move are both taken back.
+cadflow.commands.handle('acme.blocks.misorder', async (args) => {
+  try {
+    await cadflow.partStudio.change([{ rename: block(args).block, name: 'Misplaced' }, { move: block(args).block, after: null }]);
+    return { moved: true };
+  } catch (error) {
+    return failure(error);
+  }
+});
+
 cadflow.commands.handle('acme.blocks.list', async () => (await cadflow.partStudio.features()).map((feature) => `${feature.name}: ${feature.state}`));

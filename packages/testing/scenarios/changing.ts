@@ -66,6 +66,12 @@ try {
   console.log(`  half a block, taken back: ${half.message}`);
   console.log(`  picture: ${await app.screenshot(`after-rejected-${theme}`)}`);
 
+  // A rename, then a move above the sketch, which leaves the block failing: both are taken back.
+  const misorder = (await run('acme.blocks.misorder')) as { code: string; message: string };
+  assert.equal(misorder.code, 'rejected');
+  assert.deepEqual(await features(), ['Sketch 1: ok', 'Acme block: ok']);
+  console.log(`  renamed and moved above its sketch, taken back: ${misorder.message}`);
+
   assert.deepEqual(await run('acme.blocks.remove'), { deleted: [block.block, block.sketch] });
   added.pop();
   assert.deepEqual(await features(), []);

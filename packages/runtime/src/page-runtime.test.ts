@@ -572,7 +572,7 @@ describe('startPage', () => {
     // and acme.a's sets globalThis.out to what its change answered.
     async function changing(handlers: string, change = `cadflow.partStudio.change(${JSON.stringify(extrude)})`) {
       const plans: unknown[] = [];
-      const page = tab({ call: (name: string, args: unknown) => (plans.push({ name, args }), { value: { added: ['F1'], refs: {} } }) });
+      const page = tab({ element: () => 'e1', call: (name: string, args: unknown) => (plans.push({ name, args }), { value: { added: ['F1'], refs: {} } }) });
       await page.send(packages([pkg('globex.b', handlers), pkg('acme.a', `globalThis.out = (async () => { ${codeOf(change)} })();`)]));
       const out = await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
       return { plans, out, page };
@@ -585,7 +585,7 @@ describe('startPage', () => {
           return next({ ...event, changes: event.changes.map((c) => ({ add: { ...c.add, parameters: { depth: '10 mm' } } })) });
         });`);
       expect(out).toEqual({ added: ['F1'], refs: {} });
-      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' } } } }], elementId: null } }]);
+      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' } } } }], elementId: 'e1', by: 'acme.a' } }]);
     });
 
     it('lets a handler stop a step, so nothing is sent, and names the package that stopped it', async () => {

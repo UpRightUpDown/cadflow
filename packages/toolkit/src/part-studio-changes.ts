@@ -150,6 +150,7 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
   for (const e of entities) {
     const entityId = 'line' in e ? e.line : e.circle;
     if (names.has(entityId)) throw about(`two sketch entities are named ${entityId}.`);
+    if (entityId.startsWith('cadflow.')) throw about(`${entityId} starts with cadflow., which cadflow keeps for the constraints it names.`);
     for (const part of 'line' in e ? ['', '.start', '.end'] : ['', '.center']) names.add(entityId + part);
   }
   (given.constraints ?? []).forEach((c, index) => {

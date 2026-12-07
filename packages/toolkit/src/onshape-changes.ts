@@ -12,8 +12,8 @@ export interface OnshapeChanges {
   /** Looks for every piece changing a Part Studio needs, as `OnshapePage.selfTest` does. */
   selfTest(commit?: boolean): ToolkitCheck[];
   /**
-   * Runs `partStudio.change` with `{ plan, elementId }`: the step goes only to the Part Studio with
-   * that id, the one on screen when it was asked for. Any other name answers `unknown-function`. Never throws.
+   * Runs `partStudio.change` with `{ plan, elementId, by }`: the step goes only to the Part Studio
+   * with that id, the one on screen when it was asked for, and its undo entries name `by`. Any other name answers `unknown-function`. Never throws.
    */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
 }
@@ -259,7 +259,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   }
   type Value = { boolean: boolean } | { text: string } | { geometry: unknown };
 
-  function prepare(plan: PlannedChange[], elementId: string, known: Map<string, { featureId: string; type: string }>): Prepared[] {
+  function prepare(plan: PlannedChange[], elementId: string, by: string, known: Map<string, { featureId: string; type: string }>): Prepared[] {
+    // Each change's entry in Onshape's undo list names the package, so the person sees who made it
+    // and an edit of their own never reads as the step's.
+    const label = (text: string) => `${text} (${by})`;
     const flc = use('featureListController');
     const specs = use('featureSpecs');
     const specFor = (type: string) => {
@@ -328,6 +331,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         start() {
           if (named()) return null;
           const message = call(flc, 'createRenameMessage', { elementId, featureId, nodeId: node(featureId).get('nodeId'), newName: name, isDefaultFeature: false }) as Msg;
+          message.editDescription = label(String(message.editDescription));
           return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
         },
         landed: named,
@@ -347,7 +351,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (ref) known.set(ref, { featureId, type });
         const adding: Prepared = {
           start: () => ({
-            description: `Insert feature : ${String(feature.name)}`,
+            description: label(`Insert feature : ${String(feature.name)}`),
             async send() {
               const insertion = make('diff.GBTTreeEditInsertion');
               call(element(), 'locationBeforeNode', insertion.location, call(element(), 'getRollbackBarNodeId'));
@@ -389,7 +393,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               });
             if (matches()) return null;
             return {
-              description: `Edit : ${nameOf(featureId)}`,
+              description: label(`Edit : ${nameOf(featureId)}`),
               async send() {
                 const edits = wanted.map((w) => {
                   const edit = make('diff.GBTTreeEditChange', { newNode: w });
@@ -420,7 +424,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             moved()
               ? null
               : {
-                  description: `Move : ${nameOf(featureId)}`,
+                  description: label(`Move : ${nameOf(featureId)}`),
                   async send() {
                     const move = make('diff.GBTTreeEditMove');
                     (move.source as Msg).nodeId = node(featureId).get('nodeId');
@@ -440,7 +444,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             is()
               ? null
               : {
-                  description: `${change.suppressed ? 'Suppress' : 'Unsuppress'} : ${nameOf(featureId)}`,
+                  description: label(`${change.suppressed ? 'Suppress' : 'Unsuppress'} : ${nameOf(featureId)}`),
                   async send() {
                     await send(make('ui.GBTUiFeatureSuppressionStatus', { elementId, nodeIds: [node(featureId).get('nodeId')], suppress: change.suppressed, editDescription: this.description }));
                   },
@@ -451,7 +455,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const { featureId } = target(change.delete);
       return {
         start: () => ({
-          description: `Delete  : ${nameOf(featureId)}`,
+          description: label(`Delete  : ${nameOf(featureId)}`),
           async send() {
             const deletion = make('diff.GBTTreeEditDeletion');
             (deletion.node as Msg).nodeId = node(featureId).get('nodeId');
@@ -501,30 +505,29 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     );
   }
 
-  // Takes back what a failed step made, with Onshape's own undo, but only entries that are the
-  // step's own: the newest entries of the undo list must be the step's changes, in order, on top of
-  // the list as it was before the step. `sent` ends with a change that may or may not have landed.
-  async function takeBack(sent: string[], elementId: string, before: string[]): Promise<void> {
+  // Takes back what a failed step made, with Onshape's own undo, but only the step's own entries:
+  // the newest entries of the undo list must be the step's changes, in order, each labelled with its
+  // package, on top of the list as it was before. Every change that landed has its entry; the last
+  // one sent counts only if the list grew by it too, since an earlier step can have its label.
+  async function takeBack(made: string[], sent: string[], elementId: string, before: string[]): Promise<void> {
     const lists = use('undoList') as { undoStrings: string[] };
     const what = (n: number) => `${n} change${n === 1 ? '' : 's'}`;
-    if (element().get('elementId') !== elementId) {
-      throw fail('failed', `The tab on screen changed during the step, so cadflow could not take back its ${what(sent.length)}. Undo them in the Part Studio they were made in.`);
-    }
-    const owned = () => {
-      for (let n = sent.length; n >= 0; n--) {
-        const top = lists.undoStrings.slice(0, n);
-        const rest = lists.undoStrings.slice(n);
-        if (sameList(top, sent.slice(0, n).toReversed()) && top.length === n && rest.every((entry, i) => before[i] === entry)) return n;
-      }
-      return -1;
+    const here = () => element().get('elementId') === elementId;
+    const ours = (n: number) => {
+      const list = lists.undoStrings;
+      return list.length >= n && sameList(list, sent.slice(0, n).toReversed()) && list.slice(n).every((entry, i) => before[i] === entry);
     };
+    const owned = () => (sent.length > made.length && lists.undoStrings.length > before.length + made.length && ours(sent.length) ? sent.length : ours(made.length) ? made.length : -1);
     let count = -1;
     // Onshape shows its undo list a moment after it answers.
-    await until(() => (count = owned()) >= 0, 1000);
+    await until(() => !here() || (count = owned()) >= 0, 1500);
+    if (!here()) throw fail('failed', `The tab on screen changed during the step, so cadflow could not take back its ${what(sent.length)}. Undo them in the Part Studio they were made in.`);
     if (count === -1) {
       throw fail('failed', `The undo list changed during the step, so cadflow did not take back its ${what(sent.length)}, to keep from undoing anything else. Undo them with Onshape's undo.`);
     }
     if (count === 0) return;
+    // Onshape undoes in the Part Studio on screen: it must still be the step's, with the step on top.
+    if (!here() || owned() !== count) throw fail('failed', `The model changed as cadflow took back the step, so it stopped. Check the step's ${what(count)} in the undo list.`);
     const undo = make('ui.GBTUiUndo', { undoSteps: count });
     undo.editDescription = undo.constructEditMessage('Undo', `${count} steps`);
     call(use('documentController'), 'sendUndoRedo', undo, 'Undoing changes');
@@ -533,11 +536,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   }
 
-  async function runStep(plan: PlannedChange[], target: string | null): Promise<{ added: string[]; refs: Record<string, string> }> {
+  async function runStep(plan: PlannedChange[], target: string, by: string): Promise<{ added: string[]; refs: Record<string, string> }> {
     if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
     const el = element();
     // The step was asked for in the Part Studio that was on screen then.
-    if (target !== null && el.get('elementId') !== target) throw fail('failed', 'The Part Studio on screen changed before the step was sent, so nothing was changed.');
+    if (el.get('elementId') !== target) throw fail('failed', 'The Part Studio on screen changed before the step was sent, so nothing was changed.');
     if (call(use('featureListController'), 'getActiveFeatureController') || el.get('idEditingFeature')) {
       throw fail('busy', 'A feature or sketch is open for editing in Onshape. Close it, then try again.');
     }
@@ -549,7 +552,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
     const known = new Map<string, { featureId: string; type: string }>();
     // Every change is checked and built before the first is sent.
-    const prepared = prepare(plan, elementId, known);
+    const prepared = prepare(plan, elementId, by, known);
     const before = [...(use('undoList') as { undoStrings: string[] }).undoStrings];
     const failingBefore = failing();
     const made: string[] = [];
@@ -565,7 +568,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         } catch (error) {
           throw error instanceof Failure ? fail(codeOf(error), `Change ${index + 1}: ${error.message}`) : error;
         }
-        if (!(await until(pending.landed))) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+        if (!(await until(pending.landed, 2000))) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
         made.push(started.description);
       }
       const broken = [...failing()].filter((id) => !failingBefore.has(id)).map((id) => nodeOf(id)!);
@@ -574,7 +577,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         throw fail('rejected', `Onshape could not build the result. ${why}`);
       }
     } catch (error) {
-      if (sent.length > 0) await takeBack(sent, elementId, before);
+      if (sent.length > 0) await takeBack(made, sent, elementId, before);
       throw error;
     }
     if (made.length > 1) await remember(elementId, made);
@@ -606,8 +609,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const missing = needs.find((piece) => off.has(piece) || options.fail.includes(piece));
       if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
       if (!inPartStudio()) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio, and the tab on screen is not one.` } };
-      const { plan, elementId = null } = args as { plan: PlannedChange[]; elementId?: string | null };
-      const run = queue.then(() => runStep(plan, elementId));
+      const { plan, elementId, by } = args as { plan: PlannedChange[]; elementId?: unknown; by?: unknown };
+      // The step belongs to the Part Studio on screen when it was asked for; without it, it goes nowhere.
+      if (typeof elementId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio, and none was on screen when it was asked for.` } };
+      const run = queue.then(() => runStep(plan, elementId, typeof by === 'string' ? by : 'cadflow'));
       queue = run.catch(() => {});
       return run.then(
         (value) => ({ value }),

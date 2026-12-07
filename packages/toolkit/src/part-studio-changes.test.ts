@@ -118,6 +118,7 @@ describe('planChanges', () => {
     expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'a', center: [0, 0], radius: 1 }, { line: 'a', from: [0, 0], to: [1, 0] }] } }]).message).toBe(
       'Change 1: two sketch entities are named a.',
     );
+    expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'cadflow.c1', center: [0, 0], radius: 1 }] } }]).message).toBe('Change 1: cadflow.c1 starts with cadflow., which cadflow keeps for the constraints it names.');
     expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'a', center: [0, 0], radius: 1 }], constraints: [{ horizontal: 'a.start' }] } }]).message).toBe(
       'Change 1: constraint 1 names a.start, which is not in the sketch. Name a line, a circle, or a point such as line.start, line.end or circle.center.',
     );

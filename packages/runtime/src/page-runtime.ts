@@ -417,7 +417,7 @@ export function startPage(host: PageHost): void {
     // What the toolkit did is the answer, whatever a handler returns after passing the step on.
     let done: ToolkitAnswer | undefined;
     const send = (event: { changes?: unknown }) =>
-      Promise.resolve(toolkit!.call(name, { plan: (planChanges(event.changes) as { plan: unknown }).plan, elementId })).then((answer) => {
+      Promise.resolve(toolkit!.call(name, { plan: (planChanges(event.changes) as { plan: unknown }).plan, elementId, by: pkg.name })).then((answer) => {
         done = answer;
         if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
         return answer.value;
