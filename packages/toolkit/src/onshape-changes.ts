@@ -107,7 +107,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     connection: () => {
       const connection = (call(use('documentController'), 'getActiveElementController') as Any | null)?.elementConnection;
       if (connection == null) throw new Missing('Not found.');
-      if (!has(connection, 'callAndPromise') || !has((connection as Any).connection, 'getMessagesToServerObservable')) throw shapeless();
+      const raw = (connection as Any).connection as Any | undefined;
+      if (!has(connection, 'callAndPromise') || !has(raw, 'getMessagesToServerObservable') || typeof raw?.waitingPromises !== 'object') throw shapeless();
+      watch(raw!);
       return connection;
     },
     featureSpecs: () => {
@@ -175,6 +177,29 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     });
   }
 
+  // Every edit this tab sends that no step sent, such as the person's own or their Ctrl+Z, counted
+  // from the first look at the connection. While the count stays the same, Onshape's undo list holds
+  // nothing from this tab but the steps' changes. A reconnect brings a new connection, watched anew.
+  let others = 0;
+  const watched = new WeakSet<object>();
+  function watch(raw: Any): void {
+    if (watched.has(raw)) return;
+    const observable = call(raw, 'getMessagesToServerObservable');
+    if (!has(observable, 'subscribe')) throw shapeless();
+    watched.add(raw);
+    let subscribing = true;
+    call(observable, 'subscribe', (message: unknown) => {
+      try {
+        // Runs inside Onshape's sending: never throws. A message from before the watch is not one.
+        const sent = ((message as { call?: unknown } | null)?.call ?? message) as { editDescription?: unknown } | null;
+        if (!subscribing && sent && typeof sent.editDescription === 'string' && sent.editDescription && !sending.has(sent)) others++;
+      } catch {
+        // Whatever it was, no step sent it.
+      }
+    });
+    subscribing = false;
+  }
+
   // Looks every so often until `done` holds; a change Onshape never shows did not happen.
   // A look that throws, as when Onshape took the Part Studio away, ends the wait with its error.
   function until(done: () => boolean, within = 3000): Promise<boolean> {
@@ -211,6 +236,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     elementId: string;
     descriptions: string[];
     after: string[];
+    /** The count of other edits when it was kept: once another is sent, the step is not widened. */
+    others: number;
   }
   const done: Step[] = [];
   const undone: Step[] = [];
@@ -221,14 +248,16 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const name = message.getMessageName();
       if (name === 'ui.GBTUiUndo' && message.undoSteps === 1) {
         const step = done.at(-1);
-        if (!step || step.elementId !== message.elementId || !sameList(lists.undoStrings, step.after)) return;
+        if (!step || step.elementId !== message.elementId || step.others !== others || !sameList(lists.undoStrings, step.after)) return;
+        sending.add(message);
         message.undoSteps = step.descriptions.length;
         message.editDescription = message.constructEditMessage('Undo', `${step.descriptions.length} steps`);
         undone.push(done.pop()!);
       } else if (name === 'ui.GBTUiRedo' && message.redoSteps === 1) {
         const step = undone.at(-1);
-        if (!step || step.elementId !== message.elementId) return;
+        if (!step || step.elementId !== message.elementId || step.others !== others) return;
         if (!sameList(lists.undoStrings, step.after.slice(step.descriptions.length)) || !sameList(lists.redoStrings, step.descriptions)) return;
+        sending.add(message);
         message.redoSteps = step.descriptions.length;
         message.editDescription = message.constructEditMessage('Redo', `${step.descriptions.length} steps`);
         done.push(undone.pop()!);
@@ -238,17 +267,24 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   }
   // Waits until Onshape shows a step's entries, so the next step starts from the undo list as it
-  // is, and keeps a step of several changes for Ctrl+Z and Ctrl+Y.
-  async function remember(elementId: string, descriptions: string[], before: string[]): Promise<void> {
+  // is, and keeps the step for Ctrl+Z and Ctrl+Y.
+  // Whether the undo list a step starts from is known to hold the steps before it. Once Onshape does
+  // not show a step's entries in time, no later step takes anything back until one is shown again.
+  let unsure = false;
+  async function remember(elementId: string, descriptions: string[], before: string[], othersAtStart: number): Promise<void> {
     if (descriptions.length === 0) return;
     const lists = use('undoList') as { undoStrings: string[] };
-    if (!(await until(() => aligned(lists.undoStrings, descriptions, before))) || descriptions.length === 1) return;
+    // Another edit sent during the step is in the list too, so the list cannot show the step alone.
+    const shown = (await until(() => others !== othersAtStart || aligned(lists.undoStrings, descriptions, before))) && others === othersAtStart;
+    unsure = !shown;
+    // A step of one change is kept too, so its Ctrl+Z is a step's and not another edit.
+    if (!shown) return;
     const model = documentModel();
     if (!hooked.has(model)) {
       call(model, 'on', 'beforeSendUndoRedoMessage', widen);
       hooked.add(model);
     }
-    done.push({ elementId, descriptions, after: [...lists.undoStrings] });
+    done.push({ elementId, descriptions, after: [...lists.undoStrings], others });
     if (done.length > 50) done.shift();
     undone.length = 0;
   }
@@ -256,9 +292,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // What a parameter holds, for comparing a change with what Onshape read back.
   function holds(parameter: Msg): string {
     const queries = Array.isArray(parameter.queries) ? (parameter.queries as Msg[]).map((q) => [q.deterministicIds, q.featureId]) : undefined;
-    // Onshape may space an expression its own way.
-    const expression = typeof parameter.expression === 'string' ? parameter.expression.replaceAll(/\s+/g, '') : parameter.expression;
-    return JSON.stringify([parameter.value, expression, queries]);
+    return JSON.stringify([parameter.value, parameter.expression, queries]);
   }
 
   /**
@@ -521,17 +555,19 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // only while their entries are the newest in the undo list, on top of the list as it was before,
   // and only when nothing else sent an edit from this tab during the step. Otherwise it leaves the
   // model as it is and says what is left, rather than guess whose an entry is.
-  async function takeBack(made: string[], elementId: string, before: string[], by: string, foreign: () => string): Promise<void> {
+  async function takeBack(made: string[], elementId: string, before: string[], by: string, foreign: () => boolean, sure: boolean): Promise<void> {
     if (made.length === 0) return;
     const lists = use('undoList') as { undoStrings: string[] };
     const what = `${made.length} change${made.length === 1 ? '' : 's'}`;
     const where = `Each ends with (${by}) in Onshape's undo list.`;
+    if (!sure) throw new Error(`Onshape did not show an earlier step in its undo list in time, so cadflow did not take back the ${what} this step made, to keep from undoing anything else. ${where}`);
     const here = () => element().get('elementId') === elementId;
     const ours = () => aligned(lists.undoStrings, made, before);
     // Onshape shows its undo list a moment after it answers.
     await until(() => !here() || ours(), 1500);
     if (!here()) throw new Error(`The tab on screen changed during the step, so cadflow did not take back the ${what} it made in that Part Studio. ${where}`);
-    if (foreign()) throw new Error(`"${foreign()}" was sent to Onshape during the step, so cadflow did not take back the ${what} it made, to keep from undoing it. ${where}`);
+    if (foreign()) throw new Error(`Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the ${what} it made, to keep from undoing it. ${where}`);
+    if (!sure) throw new Error(`Onshape did not show an earlier step in its undo list in time, so cadflow did not take back the ${what} this step made, to keep from undoing anything else. ${where}`);
     if (!ours()) throw new Error(`The undo list changed during the step, so cadflow did not take back the ${what} it made, to keep from undoing anything else. ${where}`);
     const undo = make('ui.GBTUiUndo', { undoSteps: made.length });
     undo.editDescription = undo.constructEditMessage('Undo', `${made.length} steps`);
@@ -558,21 +594,18 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const known = new Map<string, { featureId: string; type: string }>();
     // Every change is checked and built before the first is sent.
     const prepared = prepare(plan, elementId, by, known);
-    const before = [...(use('undoList') as { undoStrings: string[] }).undoStrings];
     const failingBefore = failing();
     const made: string[] = [];
     const lists = use('undoList') as { undoStrings: string[] };
-    // Any edit sent from this tab during the step that is not the step's own, such as the person's.
-    let foreign = '';
-    const outgoing = (call((use('connection') as Any).connection, 'getMessagesToServerObservable') as { subscribe(fn: (message: unknown) => void): { unsubscribe(): void } }).subscribe((message) => {
-      try {
-        // Runs inside Onshape's sending: never throws.
-        const sent = ((message as { call?: unknown } | null)?.call ?? message) as { editDescription?: unknown } | null;
-        if (sent && typeof sent.editDescription === 'string' && sent.editDescription && !sending.has(sent)) foreign ||= sent.editDescription;
-      } catch {
-        // Whatever it was, it was not the step's.
-      }
-    });
+    // An edit in flight shows in the undo list only once Onshape answers it, so the step starts when
+    // none is waiting; Onshape sends its undo list before it answers.
+    const raw = (use('connection') as Any).connection as { waitingPromises: object };
+    if (!(await until(() => Object.keys(raw.waitingPromises).length === 0, 5000))) throw fail('busy', 'Onshape is still busy with an earlier change. Try again in a moment.');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const before = [...lists.undoStrings];
+    const othersAtStart = others;
+    const sure = !unsure;
+    const foreign = () => others !== othersAtStart;
     try {
       for (const [index, pending] of prepared.entries()) {
         if (element().get('elementId') !== elementId) throw fail('failed', 'The tab on screen changed during the step.');
@@ -585,7 +618,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         }
         // Made when the feature list shows it, or when its entry is the newest in the undo list.
         const ahead = [...made, started.description];
-        if (!(await until(() => pending.landed() || aligned(lists.undoStrings, ahead, before), 2000))) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+        // The undo list is evidence only while nothing else was sent from this tab.
+        if (!(await until(() => pending.landed() || (!foreign() && aligned(lists.undoStrings, ahead, before)), 2000))) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
         made.push(started.description);
       }
       const broken = [...failing()].filter((id) => !failingBefore.has(id)).map((id) => nodeOf(id)!);
@@ -595,16 +629,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
     } catch (error) {
       try {
-        await takeBack(made, elementId, before, by, () => foreign);
+        await takeBack(made, elementId, before, by, foreign, sure);
       } catch (left) {
         // Part of the step stays: the call fails, with what went wrong first and what is left.
         throw fail('failed', `${error instanceof Error ? error.message : String(error)} ${(left as Error).message}`);
       }
       throw error;
-    } finally {
-      outgoing.unsubscribe();
     }
-    await remember(elementId, made, before);
+    await remember(elementId, made, before, othersAtStart);
     // Only added features are known by more than their id: by their ref, if they have one.
     const refs = Object.fromEntries([...known].filter(([key, value]) => key !== value.featureId).map(([key, value]) => [key, value.featureId]));
     return { added: [...new Set([...known.values()].map((value) => value.featureId))], refs };

@@ -172,7 +172,8 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
           for (const f of list) {
             const i = f.parameters.findIndex((p) => p.nodeId === (edit.oldNode as Fields).nodeId);
             if (i >= 0) {
-              f.parameters[i] = edit.newNode as Fields;
+              // Onshape keeps its own copy of what it was sent.
+              f.parameters[i] = Object.assign(Object.create(Object.getPrototypeOf(edit.newNode)) as Fields, edit.newNode);
               const rewritten = f.parameters[i]!;
               if (options.rewrite && typeof rewritten.expression === 'string') rewritten.expression = options.rewrite(rewritten.expression);
               changed = true;
@@ -210,6 +211,8 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   const listeners = new Map<string, ((message: unknown) => void)[]>();
   // Every message the tab sends, as Onshape's connection wraps a call.
   const outgoing = new Set<(message: unknown) => void>();
+  // The calls Onshape is waiting on an answer for, by call id.
+  const waitingPromises: Record<string, unknown> = {};
   const tell = (message: unknown) => {
     for (const fn of outgoing) fn({ callId: 1, call: message });
   };
@@ -241,7 +244,7 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
           tell(message);
           return Promise.resolve().then(() => server(message));
         },
-        connection: { getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
+        connection: { waitingPromises, getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
       },
     }),
     getActiveFeatureListController: () => featureList,
@@ -278,7 +281,16 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
     if (fromThisTab) tell({ editDescription: description });
     record(description, copy(now()));
   };
-  return { root, sent, features, lists, undo, redo, now, personEdits };
+  // An edit the person sent that Onshape answers, and shows, only after `ms`.
+  const personEditsLater = (description: string, ms: number) => {
+    tell({ editDescription: description });
+    waitingPromises['7'] = {};
+    setTimeout(() => {
+      record(description, copy(now()));
+      delete waitingPromises['7'];
+    }, ms);
+  };
+  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater };
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -316,6 +328,19 @@ describe('onshapeChanges', () => {
     await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([block[0], { add: { ...block[1]!.add, name: 'Block' } }]) });
     expect(page.features()).toEqual(['Sketch 1', 'Block']);
     expect(page.lists.undoStrings).toEqual(['Rename : Block (Acme)', 'Insert feature : Extrude (Acme)', 'Insert feature : Sketch (Acme)']);
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual([]);
+  });
+
+  it('widens Ctrl+Z over a step after Ctrl+Z took back a one-change step on top of it', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: page.now()[1]!.featureId, name: 'Block' }]) });
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
     page.undo();
     await settle();
     expect(page.features()).toEqual([]);
@@ -450,7 +475,7 @@ describe('onshapeChanges', () => {
     await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
     const [, extrude] = page.now();
     const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }]) });
-    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('"Rename : Mine" was sent to Onshape during the step') } });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Another edit was sent to Onshape from this tab during the step') } });
     await settle();
     await settle();
     expect(page.lists.undoStrings.slice(0, 3)).toEqual(['Move : Block (Acme)', 'Rename : Mine', 'Rename : Block (Acme)']);
@@ -461,6 +486,50 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges({ fail: [] }, page.root);
     const { value } = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } };
     expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ edit: value.refs.block!, parameters: { depth: '50mm' } }]) })).toHaveProperty('value');
+  });
+
+  it("does not widen Ctrl+Z over a step when the person sent an edit during it", async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({ lag: 250, beforeSend: (name) => name === 'ui.GBTUiAddFeatureCall' && page.now().length === 1 && page.personEdits('Rename : Mine', true) });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    page.undo();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(page.lists.undoStrings).toEqual(['Rename : Mine', 'Insert feature : Sketch (Acme)']);
+  });
+
+  it('starts a step only once the edit the person sent before it is answered', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (change: unknown) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(Array.isArray(change) ? change : [change]) });
+    await run(block);
+    const [, extrude] = page.now();
+    page.personEditsLater('Rename : Mine', 300);
+    expect(await run([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }])).toMatchObject({ error: { code: 'rejected' } });
+    expect(page.lists.undoStrings.slice(0, 2)).toEqual(['Rename : Mine', 'Insert feature : Extrude (Acme)']);
+  });
+
+  it('waits for a step whose entry reads the same as the one under it before the next step starts', async () => {
+    const page = studio({ lag: 200 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (change: unknown) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(Array.isArray(change) ? change : [change]) });
+    await run(block);
+    const [, extrude] = page.now();
+    await run({ edit: extrude!.featureId, parameters: { depth: '30 mm' } });
+    await run({ edit: extrude!.featureId, parameters: { depth: '40 mm' } });
+    expect(await run([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }])).toMatchObject({ error: { code: 'rejected' } });
+    await settle();
+    await settle();
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  it('takes nothing back after Onshape was too slow to show an earlier step, rather than guess', async () => {
+    const page = studio({ lag: 3100 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const { value } = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([block[0]]) })) as { value: { refs: Record<string, string> } };
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: value.refs.sketch!, name: 'Outline' }, { delete: 'F404_0'.replace('F404_0', value.refs.sketch!) }, { rename: value.refs.sketch!, name: 'Gone' }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not show an earlier step') } });
   });
 
   it('sends nothing when the Part Studio on screen is not the one the step was asked for in', async () => {
