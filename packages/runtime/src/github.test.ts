@@ -98,6 +98,18 @@ describe('GitHub releases', () => {
     await expect(github.latest('acme/none')).rejects.toMatchObject({ code: 'no-release', message: expect.stringContaining('acme/none') });
   });
 
+  it("reads a repository's id, following GitHub's redirect for a renamed one", async () => {
+    // As GitHub's API answers for a renamed or transferred repository: a 301 to /repositories/<id>.
+    const origin = await serve((url) => {
+      if (url.pathname === '/repos/acme/notes') return { status: 301, headers: { location: '/repositories/7' } };
+      if (url.pathname === '/repositories/7') return { body: JSON.stringify({ id: 7, full_name: 'acme/jotter' }) };
+      return undefined;
+    });
+    const github = new GitHub({ testServer: origin });
+    expect(await github.repositoryId('acme/notes')).toBe(7);
+    await expect(github.repositoryId('acme/none')).rejects.toMatchObject({ code: 'no-release', message: expect.stringContaining('acme/none') });
+  });
+
   it('follows a download only to GitHub over HTTPS, or to the test server', async () => {
     const origin = await serve((url) => (url.pathname === '/away' ? { status: 302, headers: { location: 'http://example.com/archive.zip' } } : undefined));
     const github = new GitHub({ testServer: origin });

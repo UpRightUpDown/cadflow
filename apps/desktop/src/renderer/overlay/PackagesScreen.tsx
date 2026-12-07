@@ -67,6 +67,12 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
             </Button>
           </div>
         )}
+        {item.refused && (
+          <p role="status" className="mt-1 flex max-w-[60ch] items-start gap-1.5 text-xs text-warning">
+            <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" strokeWidth={1.75} />
+            <span>{item.refused}</span>
+          </p>
+        )}
         {removing && (
           <div role="group" aria-label={`Remove ${item.name}?`} className="mt-2 flex flex-wrap items-center gap-2">
             <p className="w-full text-xs text-foreground">

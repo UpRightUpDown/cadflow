@@ -15,6 +15,9 @@ const release = z.object({
   repo: z.string(),
   tag: z.string(),
   sha512: z.string().regex(/^[0-9a-f]{128}$/),
+  // GitHub's id for the repository it came from: an update comes only from the same one. Missing
+  // for a package installed before cadflow recorded it, until its next update check.
+  repositoryId: z.number().int().positive().optional(),
   // Every setting id any installed version declared, so removing with settings clears them all.
   settings: z.array(z.string()).default([]),
 });

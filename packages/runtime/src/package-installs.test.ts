@@ -20,6 +20,8 @@ interface Served {
   files: Record<string, string>;
   /** What the release does wrong, if anything. */
   fault?: 'hash' | 'truncated' | 'no-archive';
+  /** GitHub's id for the repository; 1 unless a test says otherwise. */
+  repositoryId?: number;
 }
 
 const servers: Server[] = [];
@@ -31,13 +33,26 @@ afterEach(async () => {
 });
 
 // A server on this computer that answers like GitHub, for the releases in `repos`, which a test
-// can change between checks. It counts the archives it sent.
+// can change between checks. It counts the archives it sent. An address in `moved` redirects by
+// repository id, as GitHub's API does for a renamed or transferred repository.
 async function github(repos: Map<string, Served>) {
   let origin = '';
   const downloads: string[] = [];
+  const moved = new Map<string, number>();
+  const byId = (id: string) => [...repos].find(([, served]) => String(served.repositoryId ?? 1) === id)?.[0];
   const archiveOf = (served: Served) => writeZip(Object.entries(served.files).map(([path, text]) => ({ path, data: Buffer.from(text) })));
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    const old = /^\/repos\/([^/]+\/[^/]+)(\/.*)?$/.exec(url.pathname);
+    if (old && !repos.has(old[1]!) && moved.has(old[1]!)) return void response.writeHead(301, { location: `${origin}/repositories/${moved.get(old[1]!)}${old[2] ?? ''}` }).end();
+    const now = /^\/repositories\/(\d+)(\/.*)?$/.exec(url.pathname);
+    if (now) url.pathname = `/repos/${byId(now[1]!) ?? 'none/none'}${now[2] ?? ''}`;
+    const repository = /^\/repos\/([^/]+\/[^/]+)$/.exec(url.pathname);
+    if (repository) {
+      const served = repos.get(repository[1]!);
+      if (!served) return void response.writeHead(404).end('{}');
+      return void response.writeHead(200).end(JSON.stringify({ id: served.repositoryId ?? 1, full_name: repository[1] }));
+    }
     if (url.pathname === '/search/repositories') {
       const items = [...repos.keys(), 'acme/other'].map((repo) => ({ full_name: repo === 'acme/notes' ? 'Acme/Notes' : repo, description: null, stargazers_count: 2 }));
       return void response.writeHead(200).end(JSON.stringify({ items }));
@@ -67,7 +82,7 @@ async function github(repos: Map<string, Served>) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { origin, downloads };
+  return { origin, downloads, moved };
 }
 
 const notes = (version: string, extra: object = {}) =>
@@ -907,3 +922,88 @@ describe('council round 7', () => {
   });
 });
 
+
+describe('updates come only from the repository installed from', () => {
+  const recordOf = (folder: string) => JSON.parse(readFileSync(join(folder, 'packages', 'acme.notes', 'cadflow-release.json'), 'utf8')) as Record<string, unknown>;
+  async function installed() {
+    const set = await setUp(new Map([['acme/notes', { ...v1, repositoryId: 7 }]]));
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    return set;
+  }
+
+  it("records GitHub's id for the repository at install", async () => {
+    const { folder } = await installed();
+    expect(recordOf(folder)).toMatchObject({ repo: 'acme/notes', repositoryId: 7 });
+  });
+
+  it('applies an update from the same repository, and keeps its id', async () => {
+    const { folder, packages, installs, repos } = await installed();
+    repos.set('acme/notes', { ...v11, repositoryId: 7 });
+    expect(await installs.checkUpdates()).toEqual({ updated: ['acme.notes'], waiting: [], failed: [] });
+    expect(packages.info('acme.notes')).toMatchObject({ version: '1.1.0' });
+    expect(recordOf(folder)).toMatchObject({ tag: 'v1.1.0', repositoryId: 7 });
+  });
+
+  it('refuses an update from another repository at the same address, and says so until the repository is back', async () => {
+    const { folder, packages, installs, repos, server } = await installed();
+    const before = snapshot(join(folder, 'packages'));
+    repos.set('acme/notes', { ...v11, repositoryId: 8 });
+    const notice = 'Acme notes was not updated: the repository at acme/notes is no longer the one it was installed from. The installed version keeps working.';
+    expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: [], failed: [{ id: 'acme.notes', message: notice }] });
+    expect(packages.info('acme.notes')).toMatchObject({ version: '1.0.0', on: true, refused: notice });
+    expect(snapshot(join(folder, 'packages'))).toEqual(before);
+    expect(server.downloads).toEqual(['acme/notes v1.0.0']);
+    expect(leftovers(folder)).toEqual([]);
+    // Asked again, it is refused again; once the address holds the repository again, it updates.
+    expect((await installs.checkUpdates()).failed).toHaveLength(1);
+    repos.set('acme/notes', { ...v11, repositoryId: 7 });
+    expect(await installs.checkUpdates()).toEqual({ updated: ['acme.notes'], waiting: [], failed: [] });
+    expect(packages.info('acme.notes').refused).toBeUndefined();
+  });
+
+  it('forgets a refusal when the package is removed', async () => {
+    const { packages, installs, repos } = await installed();
+    repos.set('acme/notes', { ...v11, repositoryId: 8 });
+    await installs.checkUpdates();
+    await installs.remove('acme.notes', false);
+    repos.set('acme/notes', { ...v1, repositoryId: 7 });
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    expect(packages.info('acme.notes').refused).toBeUndefined();
+  });
+
+  it('follows a renamed repository, whose old address GitHub redirects to the same id', async () => {
+    const { packages, installs, repos, server } = await installed();
+    repos.delete('acme/notes');
+    repos.set('acme/jotter', { ...v11, repositoryId: 7 });
+    server.moved.set('acme/notes', 7);
+    expect(await installs.checkUpdates()).toEqual({ updated: ['acme.notes'], waiting: [], failed: [] });
+    expect(packages.info('acme.notes')).toMatchObject({ version: '1.1.0' });
+  });
+
+  it('records the id of a package installed before ids were recorded at its next check, taking that check on trust', async () => {
+    const { folder, packages, installs, repos, logged } = await installed();
+    const path = join(folder, 'packages', 'acme.notes', 'cadflow-release.json');
+    const { repositoryId: _, ...older } = recordOf(folder);
+    writeFileSync(path, JSON.stringify(older));
+    packages.load();
+    expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: [], failed: [] });
+    expect(recordOf(folder)).toMatchObject({ repositoryId: 7 });
+    expect(logged).toContain("packages: Recorded GitHub's id for acme/notes, where Acme notes updates from.");
+    // From then on, an update must come from that repository.
+    repos.set('acme/notes', { ...v11, repositoryId: 8 });
+    expect((await installs.checkUpdates()).failed).toHaveLength(1);
+    expect(packages.info('acme.notes')).toMatchObject({ version: '1.0.0' });
+  });
+
+  it('takes an update found at the check that records the id', async () => {
+    const { folder, packages, installs, repos } = await installed();
+    const { repositoryId: _, ...older } = recordOf(folder);
+    writeFileSync(join(folder, 'packages', 'acme.notes', 'cadflow-release.json'), JSON.stringify(older));
+    packages.load();
+    repos.set('acme/notes', { ...v11, repositoryId: 8 });
+    expect(await installs.checkUpdates()).toEqual({ updated: ['acme.notes'], waiting: [], failed: [] });
+    expect(recordOf(folder)).toMatchObject({ tag: 'v1.1.0', repositoryId: 8 });
+  });
+});

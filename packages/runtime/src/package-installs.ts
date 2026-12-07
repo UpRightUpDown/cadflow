@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { PackageInfo, PackageSource } from '@cadflow/contracts/package';
 import { repoOf, type GitHub, type Release } from './github.ts';
 import { OperationError } from './operations.ts';
-import { reachesOf, readPackage, releaseRecord, type PackageEntry } from './package-folder.ts';
+import { reachesOf, readPackage, releaseRecord, type PackageEntry, type ReleaseRecord } from './package-folder.ts';
 import type { Packages } from './packages.ts';
 import type { Settings } from './settings.ts';
 import { readZip } from './zip.ts';
@@ -20,6 +20,8 @@ interface Waiting {
   /** The folder it was unpacked into, which is cadflow's to move or delete; null for a picked folder. */
   staged: string | null;
   release: Release | null;
+  /** GitHub's id for the repository the release came from, recorded with it; null for a picked folder. */
+  repositoryId: number | null;
   source: PackageSource;
   /** What an update asks for that the installed version does not. */
   more: string[];
@@ -52,6 +54,8 @@ export class PackageInstalls {
   // GitHub's tag for each repository's last answer that was dealt with, so a check that finds the
   // same release again costs nothing against GitHub's limit on requests.
   readonly #etags = new Map<string, string>();
+  // Why the last check refused each package's update, by package id, until a check finds otherwise.
+  readonly #refused = new Map<string, string>();
   #queue: Promise<unknown> = Promise.resolve();
 
   constructor(options: {
@@ -75,6 +79,7 @@ export class PackageInstalls {
       if (waiting?.kind !== 'update' || !waiting.release) return undefined;
       return { version: waiting.entry.manifest!.version, tag: waiting.release.tag, reaches: waiting.more, review: waiting.review };
     };
+    this.#packages.refusedUpdate = (id) => this.#refused.get(id);
     this.#recover();
   }
 
@@ -229,6 +234,7 @@ export class PackageInstalls {
         this.#onChange();
       }
       if (this.#waiting.get(id)?.kind === 'update') this.#drop(id);
+      this.#refused.delete(id);
       if (settings) {
         try {
           this.#settings.forget(owned);
@@ -256,10 +262,22 @@ export class PackageInstalls {
   checkUpdates(): Promise<{ updated: string[]; waiting: string[]; failed: { id: string; message: string }[] }> {
     return this.#serial(async () => {
       const result = { updated: [] as string[], waiting: [] as string[], failed: [] as { id: string; message: string }[] };
+      let changed = false;
       for (const { id, entry } of this.#packages.entries()) {
         const installed = entry.release;
         if (!installed || entry.inPlace || !entry.manifest) continue;
+        const refused = this.#refused.delete(id);
         try {
+          // A package installed before cadflow recorded repository ids takes this check on trust,
+          // once: the id read now is recorded, and every later update must come from it.
+          let known = installed.repositoryId;
+          const recordedNow = known === undefined;
+          if (known === undefined) {
+            known = await this.#github.repositoryId(installed.repo);
+            writeRecord(entry.path, { ...installed, repositoryId: known });
+            this.#packages.load();
+            this.#log('info', 'packages', `Recorded GitHub's id for ${installed.repo}, where ${entry.manifest.name} updates from.`);
+          }
           const release = await this.#github.latest(installed.repo, this.#etags.get(installed.repo));
           const held = this.#waiting.get(id);
           if (!release || release.sha512 === installed.sha512 || (held?.kind === 'update' && held.release?.sha512 === release.sha512)) {
@@ -267,12 +285,20 @@ export class PackageInstalls {
             if (held?.kind === 'update') result.waiting.push(id);
             continue;
           }
+          // The address must still hold the repository the package came from: one deleted or renamed
+          // and its name taken by someone else is another repository, with another id. Nothing is
+          // downloaded from it, and the installed version stays as it is.
+          if (!recordedNow && (await this.#github.repositoryId(installed.repo)) !== known) {
+            const message = `${entry.manifest.name} was not updated: the repository at ${installed.repo} is no longer the one it was installed from. The installed version keeps working.`;
+            this.#refused.set(id, message);
+            throw new OperationError('other-repository', message);
+          }
           const next = await this.#stage(release);
           try {
             if (next.manifest!.id !== id) throw new OperationError('invalid', `${release.repo} ${release.tag} holds the package ${next.manifest!.id}, not ${id}.`);
             const kinds = new Set(reachesOf(entry.manifest).map((reach) => reach.kind));
             const more = reachesOf(next.manifest!).filter((reach) => !kinds.has(reach.kind)).map((reach) => reach.text);
-            const waiting: Waiting = { id, kind: 'update', entry: next, staged: next.path, release, source: { type: 'github', repo: release.repo, tag: release.tag }, more, review: reviewOf(next, release, { type: 'github', repo: release.repo, tag: release.tag }) };
+            const waiting: Waiting = { id, kind: 'update', entry: next, staged: next.path, release, repositoryId: known, source: { type: 'github', repo: release.repo, tag: release.tag }, more, review: reviewOf(next, release, { type: 'github', repo: release.repo, tag: release.tag }) };
             if (more.length > 0) {
               this.#hold(waiting);
               result.waiting.push(id);
@@ -294,8 +320,9 @@ export class PackageInstalls {
           result.failed.push({ id, message });
           this.#log('warn', 'packages', `The update check of ${entry.manifest.name} failed, and it is unchanged: ${message}`);
         }
+        if (refused !== this.#refused.has(id)) changed = true;
       }
-      if (result.updated.length > 0 || result.waiting.length > 0) this.#onChange();
+      if (changed || result.updated.length > 0 || result.waiting.length > 0) this.#onChange();
       return result;
     });
   }
@@ -314,9 +341,10 @@ export class PackageInstalls {
   async #fromGitHub(text: string): Promise<Waiting> {
     const repo = repoOf(text);
     if (!repo) throw new OperationError('bad-address', `${text} names no GitHub repository. Paste an address such as https://github.com/acme/notes, or owner/repo.`);
+    const repositoryId = await this.#github.repositoryId(repo);
     const release = (await this.#github.latest(repo))!;
     const entry = await this.#stage(release);
-    const waiting: Waiting = { id: entry.manifest!.id, kind: 'install', entry, staged: entry.path, release, source: { type: 'github', repo, tag: release.tag }, more: [], review: reviewOf(entry, release, { type: 'github', repo, tag: release.tag }) };
+    const waiting: Waiting = { id: entry.manifest!.id, kind: 'install', entry, staged: entry.path, release, repositoryId, source: { type: 'github', repo, tag: release.tag }, more: [], review: reviewOf(entry, release, { type: 'github', repo, tag: release.tag }) };
     try {
       this.#mustBeNew(waiting.id);
       this.#notWaiting(waiting.id);
@@ -340,7 +368,7 @@ export class PackageInstalls {
     if (!entry.manifest) throw new OperationError('invalid', this.#problem(entry));
     this.#mustBeNew(entry.manifest.id);
     this.#notWaiting(entry.manifest.id);
-    const waiting: Waiting = { id: entry.manifest.id, kind: 'install', entry, staged: null, release: null, source: { type: 'folder', path }, more: [], review: reviewOf(entry, null, { type: 'folder', path }) };
+    const waiting: Waiting = { id: entry.manifest.id, kind: 'install', entry, staged: null, release: null, repositoryId: null, source: { type: 'folder', path }, more: [], review: reviewOf(entry, null, { type: 'folder', path }) };
     this.#hold(waiting);
     return waiting;
   }
@@ -412,7 +440,7 @@ export class PackageInstalls {
   #record(waiting: Waiting): void {
     const { repo, tag, sha512 } = waiting.release!;
     const settings = [...new Set([...(this.#packages.entry(waiting.id)?.release?.settings ?? []), ...declared(waiting.entry.manifest!.settings)])];
-    writeFileSync(join(waiting.staged!, releaseRecord), `${JSON.stringify({ repo, tag, sha512, settings }, null, 2)}\n`);
+    writeRecord(waiting.staged!, { repo, tag, sha512, settings, ...(waiting.repositoryId ? { repositoryId: waiting.repositoryId } : {}) });
   }
 
   // A new package's folder goes into the packages folder by one rename, under its id, or its id
@@ -532,6 +560,15 @@ export class PackageInstalls {
 const previous = '.previous';
 const removed = '.removed';
 const done = '.done';
+
+// Writes a package's release record whole: a half-written one would read as no record, and the
+// package would stop updating.
+function writeRecord(folder: string, record: ReleaseRecord): void {
+  const path = join(folder, releaseRecord);
+  const part = `${path}.${hex()}`;
+  writeFileSync(part, `${JSON.stringify(record, null, 2)}\n`);
+  renameSync(part, path);
+}
 
 // A package's own setting ids and the old ids they carry values from.
 const declared = (settings: readonly { id: string; was?: string | undefined }[]) => settings.flatMap((s) => [s.id, ...(s.was ? [s.was] : [])]);

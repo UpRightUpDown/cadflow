@@ -109,6 +109,9 @@ export class Packages {
   /** A newer release of a package that waits for the person to agree (PRD D5), as packages.list shows it. */
   waitingUpdate: (id: string) => PackageInfo['update'] = () => undefined;
 
+  /** Why the last update check refused a package's update, as packages.list shows it. */
+  refusedUpdate: (id: string) => string | undefined = () => undefined;
+
   constructor(options: {
     userFolder: string;
     commands: Commands;
@@ -803,6 +806,7 @@ export class Packages {
           ? { type: 'folder', path: p.entry.path }
           : { type: 'copied' },
       ...(this.waitingUpdate(p.id) ? { update: this.waitingUpdate(p.id) } : {}),
+      ...(this.refusedUpdate(p.id) ? { refused: this.refusedUpdate(p.id) } : {}),
     };
   }
 }

@@ -55,6 +55,7 @@ const releaseManifest = z.object({
   archive: z.string().min(1),
   sha512: z.string().regex(/^[0-9a-f]{128}$/i, 'Give the SHA-512 as 128 hex characters'),
 });
+const repositoryAnswer = z.object({ id: z.number().int().positive() });
 const searchAnswer = z.object({
   items: z.array(z.object({ full_name: z.string(), description: z.string().nullable(), stargazers_count: z.number() })),
 });
@@ -113,6 +114,20 @@ export class GitHub {
     if (!archive) throw new OperationError('no-archive', `${repo}'s ${releaseFile} in ${tag} names ${manifest.data.archive}, which is not attached to the release.`);
     const tagOf = response.headers.get('etag');
     return { repo, tag, archive: archive.name, url: archive.browser_download_url, sha512: manifest.data.sha512.toLowerCase(), ...(tagOf ? { etag: tagOf } : {}) };
+  }
+
+  /**
+   * GitHub's numeric id for the repository at `owner/repo`. A renamed or transferred repository
+   * keeps its id, and GitHub redirects its old address to it; a new repository that takes over the
+   * address gets another id.
+   */
+  async repositoryId(repo: string): Promise<number> {
+    const response = await this.#get(`${this.#api}/repos/${repo}`, { api: true });
+    if (response.status === 404) throw new OperationError('no-release', `GitHub has no repository ${repo}. It may have been deleted, or be private.`);
+    await this.#ok(response);
+    const parsed = repositoryAnswer.safeParse(await response.json().catch(() => null));
+    if (!parsed.success) throw new OperationError('github-failed', `GitHub's answer about ${repo} could not be read.`);
+    return parsed.data.id;
   }
 
   /** The release's archive, refused unless it matches the SHA-512 its release names (PRD X3). */

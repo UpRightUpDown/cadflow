@@ -24,6 +24,8 @@ A package you got from GitHub updates itself: cadflow looks for a newer release 
 
 An update that asks for more than the version you have waits for you. The **Packages** screen says what it asks for; choose **Update** to install it. Until then the version you have keeps working.
 
+An update comes only from the repository you installed the package from. If that repository was deleted and someone else made one at the same address, cadflow refuses the update, says so on the **Packages** screen, and keeps the version you have.
+
 ## Remove a package
 
 Choose the bin beside the package on the **Packages** screen. **Remove** takes the package away, deleting its folder from the packages folder, and keeps the values you set for its settings, in case you install it again. **Remove with its settings** takes those too. A package you added from a folder is only forgotten: cadflow never deletes your folder.
