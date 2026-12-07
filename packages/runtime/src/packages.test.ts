@@ -613,6 +613,13 @@ describe('Packages calling each other', () => {
   const optional = { id: 'globex.ask', name: 'Globex ask', version: '1.0.0', developer: 'Globex', page: 'page.js', needs: [{ id: 'initech.missing', optional: true }] };
   const more = { report, lost, optional };
 
+  it('turns on a package that is on already without writing packages.json, even one with a mistake cadflow can read past', () => {
+    const { packages, folder } = setUp({ packagesJson: '{ "on": ["acme.views"], } oops' });
+    const before = readFileSync(join(folder, 'packages.json'), 'utf8');
+    expect(packages.turnOn('acme.views').state).toBe('on');
+    expect(readFileSync(join(folder, 'packages.json'), 'utf8')).toBe(before);
+  });
+
   it('turns on the packages a package requires first, and refuses one whose required package is missing, naming it', () => {
     const { packages, folder } = setUp({ more });
     packages.turnOn('initech.report');
@@ -658,6 +665,12 @@ describe('Packages calling each other', () => {
     const raced = setUp({ more: { one, two } });
     writeFileSync(join(raced.folder, 'packages.json'), '{ "on": ["aaa.one"] }');
     expect(() => raced.packages.turnOn('bbb.two')).toThrow(expect.objectContaining({ code: 'needs', message: expect.stringContaining('needs it back') }));
+    // The refused turn-on changed nothing in cadflow: loading the edit still tells packages One came on.
+    const racedTab = page(raced.packages, 1);
+    raced.packages.pages.receive(1, { type: 'hello' });
+    raced.packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'package.changed', filter: null }] });
+    raced.packages.load();
+    expect(racedTab.sent.filter((m) => m.type === 'event')).toContainEqual({ type: 'event', name: 'package.changed', event: { package: 'aaa.one', on: true } });
     const edited = setUp({ more: { one, two }, packagesJson: '{ "on": ["aaa.one", "bbb.two"] }' });
     const tab = page(edited.packages, 1);
     edited.packages.pages.receive(1, { type: 'hello' });

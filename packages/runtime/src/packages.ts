@@ -29,6 +29,15 @@ interface Installed {
   needsSeen?: string;
 }
 
+/** packages.json as written. */
+interface PackagesFile {
+  on: string[];
+  outsideAt: { id: string; at: number }[];
+  outsideLength: number | null;
+  problems: Problem[];
+  unknownLines: Map<string, number>;
+}
+
 // The errors of a function call that are cadflow's own; any other is the function's (PRD P14).
 const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', 'invalid-args', 'not-available', 'failed', 'not-needed']);
 
@@ -156,7 +165,7 @@ export class Packages {
       if (!this.#find(id)) throw new OperationError('package-not-found', `There is no package ${id} in the packages folder or packages.json.`);
       throw new OperationError('not-on', `${id} is off. Only packages that are on have a place in the order.`);
     }
-    this.#save((on) => {
+    this.#save(({ on }) => {
       const from = on.indexOf(id);
       const to = Math.min(Math.max(index, 0), on.length - 1);
       if (from === to) return [];
@@ -209,9 +218,11 @@ export class Packages {
     };
     visit(p);
     // Checked against packages.json as it is when saving, which a hand edit may have changed.
-    this.#save((on) => {
+    // Nothing to add: nothing to write, as when it is on already.
+    if ([id, ...adding].every((each) => this.#on.includes(each)) && !this.#loopBack(id, this.#usableOn())) return this.#info(p);
+    this.#save(({ on }) => {
       for (const each of [id, ...adding]) {
-        const back = this.#loopBack(each, new Set([...this.#usableOn(), id, ...adding]));
+        const back = this.#loopBack(each, new Set([...this.#usableOn(on), id, ...adding]));
         if (back) throw new OperationError('needs', this.#loopMessage(each, back));
       }
       const missing = [...adding, id].filter((each) => !on.includes(each));
@@ -224,10 +235,10 @@ export class Packages {
   allowOutside(id: string, allowed: boolean): PackageInfo {
     this.#need(id);
     if (this.#outside.includes(id) !== allowed) {
-      this.#save(() => {
+      this.#save(({ outsideAt, outsideLength }) => {
         // A hand edit may list it twice; every entry goes.
-        if (!allowed) return this.#outsideAt.filter((entry) => entry.id === id).toReversed().map((entry): Edit => ({ path: ['outside', entry.at], value: undefined }));
-        return this.#outsideLength === null ? { path: ['outside'], value: [id] } : { path: ['outside', this.#outsideLength], value: id, insertAt: this.#outsideLength };
+        if (!allowed) return outsideAt.filter((entry) => entry.id === id).toReversed().map((entry): Edit => ({ path: ['outside', entry.at], value: undefined }));
+        return outsideLength === null ? { path: ['outside'], value: [id] } : { path: ['outside', outsideLength], value: id, insertAt: outsideLength };
       });
     }
     return this.#info(this.#need(id));
@@ -258,7 +269,7 @@ export class Packages {
   turnOff(id: string): PackageInfo {
     const p = this.#find(id);
     if (!p && !this.#on.includes(id)) throw new OperationError('package-not-found', `There is no package ${id} in the packages folder or packages.json.`);
-    this.#save((on) =>
+    this.#save(({ on }) =>
       on
         .flatMap((each, index) => (each === id ? [index] : []))
         .toReversed()
@@ -336,6 +347,18 @@ export class Packages {
   }
 
   #readOn(text: string | null): void {
+    const read = this.#parse(text);
+    this.#on = read.on;
+    this.#outsideAt = read.outsideAt;
+    this.#outside = read.outsideAt.map((entry) => entry.id);
+    this.#outsideLength = read.outsideLength;
+    this.#fileProblems = read.problems;
+    this.#unknownLines = read.unknownLines;
+  }
+
+  // packages.json as written, without changing what cadflow runs: a save reads it this way, so a
+  // refused change leaves cadflow as it was and the next load still sees a hand edit as new.
+  #parse(text: string | null): PackagesFile {
     const { root, problems, lineOf } = this.#file.parse(text);
     const on: string[] = [];
     const list = root?.type === 'object' ? root.children?.find((property) => property.children?.[0]?.value === 'on')?.children?.[1] : undefined;
@@ -347,19 +370,20 @@ export class Packages {
       else problems.push({ file: this.#file.name, line: lineOf(node.offset), message: 'Each entry is a package id in quotes, such as "acme.views".' });
     }
     const outside = root?.type === 'object' ? root.children?.find((property) => property.children?.[0]?.value === 'outside')?.children?.[1] : undefined;
-    this.#outsideLength = outside?.type === 'array' ? (outside.children ?? []).length : null;
     if (outside !== undefined && outside.type !== 'array') problems.push({ file: this.#file.name, line: lineOf(outside.offset), message: '"outside" is a list of package ids. No package\'s functions can be called from outside.' });
-    // Each id with its place in the file's list, which may hold other values a hand edit put there.
-    this.#outsideAt = (outside?.type === 'array' ? (outside.children ?? []) : []).flatMap((node, at) => (node.type === 'string' ? [{ id: node.value as string, at }] : []));
-    this.#outside = this.#outsideAt.map((entry) => entry.id);
-    this.#on = on;
-    this.#fileProblems = problems;
-    this.#unknownLines = new Map((list?.children ?? []).flatMap((node) => (node.type === 'string' ? [[node.value as string, lineOf(node.offset)] as const] : [])));
+    return {
+      on,
+      // Each id with its place in the file's list, which may hold other values a hand edit put there.
+      outsideAt: (outside?.type === 'array' ? (outside.children ?? []) : []).flatMap((node, at) => (node.type === 'string' ? [{ id: node.value as string, at }] : [])),
+      // The length of the file's "outside" list, or null when it has none.
+      outsideLength: outside?.type === 'array' ? (outside.children ?? []).length : null,
+      problems,
+      unknownLines: new Map((list?.children ?? []).flatMap((node) => (node.type === 'string' ? [[node.value as string, lineOf(node.offset)] as const] : []))),
+    };
   }
 
   #unknownLines = new Map<string, number>();
   #outsideAt: { id: string; at: number }[] = [];
-  // The length of the file's "outside" list, or null when it has none.
   #outsideLength: number | null = null;
 
   #apply(entries: PackageEntry[]): void {
@@ -461,13 +485,10 @@ export class Packages {
     p.removeSettings = null;
   }
 
-  #save(edit: (on: string[]) => Edit | Edit[]): void {
+  #save(edit: (file: PackagesFile) => Edit | Edit[]): void {
     let text: string;
     try {
-      text = this.#file.update((current) => {
-        this.#readOn(current);
-        return edit(this.#on);
-      });
+      text = this.#file.update((current) => edit(this.#parse(current)));
     } catch (error) {
       if (error instanceof OperationError) throw error;
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
@@ -505,8 +526,8 @@ export class Packages {
 
   // The packages that are on and can be used: those a loop of needs is looked for among, since a
   // package that is off runs nothing and cannot stop another.
-  #usableOn(): Set<string> {
-    return new Set(this.#on.filter((id) => {
+  #usableOn(on: readonly string[] = this.#on): Set<string> {
+    return new Set(on.filter((id) => {
       const p = this.#find(id);
       return p?.entry.manifest && !p.problem && p.removeSettings;
     }));
