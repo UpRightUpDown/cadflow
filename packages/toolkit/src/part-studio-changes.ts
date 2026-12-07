@@ -1,0 +1,224 @@
+import { z } from 'zod';
+
+// The changes a package asks for with `cadflow.partStudio.change`, as packages write them (the
+// types are in packages/api/cadflow.d.ts), checked where they enter and turned into a plan in
+// Onshape's own terms, which onshape-changes.ts sends. Nothing here needs Onshape's page, so what a
+// package can ask for is checked before anything is sent.
+
+/** Onshape's ids of the default planes. */
+const planes = { top: 'JDC', front: 'JCC', right: 'JEC' } as const;
+
+/** Geometry, as a plan names it: Onshape's ids, or every region of a sketch by its feature id or ref. */
+export type PlannedGeometry = { ids: string[] } | { sketchRegions: string };
+/** A parameter's value before the page knows the parameter's kind: a check box, text, or geometry. */
+export type PlannedValue = { boolean: boolean } | { text: string } | { geometry: PlannedGeometry[] };
+export type PlannedEntity =
+  | { line: string; x: number; y: number; dx: number; dy: number; length: number; construction: boolean }
+  | { circle: string; x: number; y: number; radius: number; construction: boolean };
+/** A constraint by Onshape's name for its type, between the entities or points it names. */
+export interface PlannedConstraint {
+  id: string;
+  type: ConstraintType;
+  first: string;
+  second?: string;
+  value?: string;
+  direction?: 'MINIMUM' | 'HORIZONTAL' | 'VERTICAL';
+}
+export type ConstraintType = 'COINCIDENT' | 'PARALLEL' | 'VERTICAL' | 'HORIZONTAL' | 'PERPENDICULAR' | 'CONCENTRIC' | 'TANGENT' | 'EQUAL' | 'LENGTH' | 'DISTANCE' | 'RADIUS' | 'FIX' | 'DIAMETER';
+export type PlannedChange =
+  | { add: { type: string; name?: string; ref?: string; parameters: Record<string, PlannedValue> } }
+  | { sketch: { plane: { ids: string[] }; name?: string; ref?: string; entities: PlannedEntity[]; constraints: PlannedConstraint[] } }
+  | { edit: string; parameters: Record<string, PlannedValue> }
+  | { rename: string; name: string }
+  | { move: string; after: string | null }
+  | { suppress: string; suppressed: boolean }
+  | { delete: string };
+
+const id = z.string().min(1).max(200);
+const name = z.string().min(1).max(200);
+const point = z.tuple([z.number().finite(), z.number().finite()]);
+const expression = z.string().min(1).max(500);
+const geometry = z.union([z.strictObject({ plane: z.enum(['top', 'front', 'right']) }), z.strictObject({ id }), z.strictObject({ sketchRegions: id })]);
+const value = z.union([z.boolean(), z.string().max(2000), z.array(geometry).max(500)]);
+const parameters = z.record(z.string().min(1).max(200), value).refine((p) => Object.keys(p).length <= 200, 'at most 200 parameters');
+
+const entity = z.union([
+  z.strictObject({ line: id, from: point, to: point, construction: z.boolean().optional() }),
+  z.strictObject({ circle: id, center: point, radius: z.number().finite().positive(), construction: z.boolean().optional() }),
+  z.strictObject({ rectangle: id, from: point, to: point }),
+]);
+const pair = z.tuple([id, id]);
+const constraint = z.union([
+  z.strictObject({ coincident: pair }),
+  z.strictObject({ parallel: pair }),
+  z.strictObject({ perpendicular: pair }),
+  z.strictObject({ equal: pair }),
+  z.strictObject({ concentric: pair }),
+  z.strictObject({ tangent: pair }),
+  z.strictObject({ horizontal: id }),
+  z.strictObject({ vertical: id }),
+  z.strictObject({ fix: id }),
+  z.strictObject({ length: id, value: expression }),
+  z.strictObject({ radius: id, value: expression }),
+  z.strictObject({ diameter: id, value: expression }),
+  z.strictObject({ distance: pair, value: expression, direction: z.enum(['minimum', 'horizontal', 'vertical']).optional() }),
+]);
+
+// One schema per kind of change, picked by the key the change has, so a mistake is named precisely.
+const kinds = {
+  add: z.strictObject({ add: z.strictObject({ type: name, name: name.optional(), ref: id.optional(), parameters: parameters.optional() }) }),
+  sketch: z.strictObject({
+    sketch: z.strictObject({ on: geometry, name: name.optional(), ref: id.optional(), entities: z.array(entity).max(500), constraints: z.array(constraint).max(1000).optional() }),
+  }),
+  edit: z.strictObject({ edit: id, parameters }),
+  rename: z.strictObject({ rename: id, name }),
+  move: z.strictObject({ move: id, after: id.nullable() }),
+  suppress: z.strictObject({ suppress: id }),
+  unsuppress: z.strictObject({ unsuppress: id }),
+  delete: z.strictObject({ delete: id }),
+};
+type Kind = keyof typeof kinds;
+const kindNames = Object.keys(kinds) as Kind[];
+const mostChanges = 100;
+
+// Thrown with the end of the message that follows "Change <n>".
+class Unplannable extends Error {}
+const about = (text: string) => new Unplannable(`: ${text}`);
+
+const metres = (mm: number) => mm / 1000;
+const constraintTypes = {
+  coincident: 'COINCIDENT',
+  parallel: 'PARALLEL',
+  perpendicular: 'PERPENDICULAR',
+  equal: 'EQUAL',
+  concentric: 'CONCENTRIC',
+  tangent: 'TANGENT',
+  horizontal: 'HORIZONTAL',
+  vertical: 'VERTICAL',
+  fix: 'FIX',
+  length: 'LENGTH',
+  radius: 'RADIUS',
+  diameter: 'DIAMETER',
+  distance: 'DISTANCE',
+} as const satisfies Record<string, ConstraintType>;
+
+function planGeometry(given: z.infer<typeof geometry>): PlannedGeometry {
+  if ('plane' in given) return { ids: [planes[given.plane]] };
+  if ('id' in given) return { ids: [given.id] };
+  return { sketchRegions: given.sketchRegions };
+}
+
+function planParameters(given: z.infer<typeof parameters> | undefined): Record<string, PlannedValue> {
+  const planned: Record<string, PlannedValue> = {};
+  for (const [key, v] of Object.entries(given ?? {})) planned[key] = typeof v === 'boolean' ? { boolean: v } : typeof v === 'string' ? { text: v } : { geometry: v.map(planGeometry) };
+  return planned;
+}
+
+function line(lineId: string, from: [number, number], to: [number, number], construction: boolean): PlannedEntity {
+  const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+  const length = Math.hypot(dx, dy);
+  if (length === 0) throw about(`line ${lineId} starts and ends at the same point.`);
+  return { line: lineId, x: metres(from[0]), y: metres(from[1]), dx: dx / length, dy: dy / length, length: metres(length), construction };
+}
+
+function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<PlannedChange, { sketch: unknown }>['sketch'] {
+  if (!('plane' in given.on) && !('id' in given.on)) throw about('a sketch goes on a plane or a face, such as { plane: "top" } or { id: "JHK" }.');
+  const entities: PlannedEntity[] = [];
+  const constraints: PlannedConstraint[] = [];
+  for (const e of given.entities) {
+    if ('line' in e) entities.push(line(e.line, e.from, e.to, e.construction ?? false));
+    else if ('circle' in e) entities.push({ circle: e.circle, x: metres(e.center[0]), y: metres(e.center[1]), radius: metres(e.radius), construction: e.construction ?? false });
+    else {
+      // Four lines round the rectangle, joined at the corners, as Onshape's own rectangle tool draws it.
+      const [x1, x2] = [Math.min(e.from[0], e.to[0]), Math.max(e.from[0], e.to[0])];
+      const [y1, y2] = [Math.min(e.from[1], e.to[1]), Math.max(e.from[1], e.to[1])];
+      if (x1 === x2 || y1 === y2) throw about(`rectangle ${e.rectangle} has no width or no height.`);
+      const r = e.rectangle;
+      entities.push(line(`${r}.bottom`, [x1, y1], [x2, y1], false), line(`${r}.right`, [x2, y1], [x2, y2], false), line(`${r}.top`, [x2, y2], [x1, y2], false), line(`${r}.left`, [x1, y2], [x1, y1], false));
+      const sides = ['bottom', 'right', 'top', 'left'];
+      sides.forEach((side, i) => constraints.push({ id: `${r}.corner${i + 1}`, type: 'COINCIDENT', first: `${r}.${side}.end`, second: `${r}.${sides[(i + 1) % 4]}.start` }));
+      constraints.push(
+        { id: `${r}.level1`, type: 'HORIZONTAL', first: `${r}.bottom` },
+        { id: `${r}.level2`, type: 'HORIZONTAL', first: `${r}.top` },
+        { id: `${r}.upright1`, type: 'VERTICAL', first: `${r}.right` },
+        { id: `${r}.upright2`, type: 'VERTICAL', first: `${r}.left` },
+      );
+    }
+  }
+  // What a constraint may name: each entity, and the points Onshape gives it.
+  const names = new Set<string>();
+  for (const e of entities) {
+    const entityId = 'line' in e ? e.line : e.circle;
+    if (names.has(entityId)) throw about(`two sketch entities are named ${entityId}.`);
+    if (entityId.startsWith('cadflow.')) throw about(`${entityId} starts with cadflow., which cadflow keeps for the constraints it names.`);
+    for (const part of 'line' in e ? ['', '.start', '.end'] : ['', '.center']) names.add(entityId + part);
+  }
+  (given.constraints ?? []).forEach((c, index) => {
+    const key = Object.keys(c).find((k) => k in constraintTypes) as keyof typeof constraintTypes;
+    const named = (c as Record<string, unknown>)[key] as string | [string, string];
+    const [first, second] = Array.isArray(named) ? named : [named];
+    for (const ref of [first, second]) {
+      if (ref !== undefined && !names.has(ref)) {
+        throw about(`constraint ${index + 1} names ${ref}, which is not in the sketch. Name a line, a circle, or a point such as line.start, line.end or circle.center.`);
+      }
+    }
+    // An id no entity a package names is likely to have.
+    const planned: PlannedConstraint = { id: `cadflow.c${index + 1}`, type: constraintTypes[key], first: first! };
+    if (second !== undefined) planned.second = second;
+    if ('value' in c) planned.value = c.value;
+    if (key === 'length') planned.direction = 'MINIMUM';
+    if ('distance' in c) planned.direction = (c.direction ?? 'minimum').toUpperCase() as PlannedConstraint['direction'];
+    constraints.push(planned);
+  });
+  const plane = planGeometry(given.on) as { ids: string[] };
+  return { plane, ...(given.ref ? { ref: given.ref } : {}), ...(given.name ? { name: given.name } : {}), entities, constraints };
+}
+
+function planOne(change: unknown): PlannedChange {
+  const present = typeof change === 'object' && change !== null && !Array.isArray(change) ? kindNames.filter((k) => Object.hasOwn(change, k)) : [];
+  if (present.length !== 1) throw new Unplannable(` must have one of ${kindNames.slice(0, -1).join(', ')} or ${kindNames.at(-1)}.`);
+  const kind = present[0]!;
+  const parsed = kinds[kind].safeParse(change);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!;
+    throw new Unplannable(`, ${issue.path.join('.')}: ${issue.message}`);
+  }
+  const c = parsed.data;
+  if ('add' in c) return { add: { type: c.add.type, ...(c.add.name ? { name: c.add.name } : {}), ...(c.add.ref ? { ref: c.add.ref } : {}), parameters: planParameters(c.add.parameters) } };
+  if ('sketch' in c) return { sketch: planSketch(c.sketch) };
+  if ('edit' in c) return { edit: c.edit, parameters: planParameters(c.parameters) };
+  if ('rename' in c) return { rename: c.rename, name: c.name };
+  if ('move' in c) return { move: c.move, after: c.after };
+  if ('suppress' in c) return { suppress: c.suppress, suppressed: true };
+  if ('unsuppress' in c) return { suppress: c.unsuppress, suppressed: false };
+  return { delete: c.delete };
+}
+
+/**
+ * Checks a step's changes as a package wrote them and plans them in Onshape's terms. A mistake
+ * answers `invalid-args`, naming the change by its place in the list and the field.
+ */
+export function planChanges(changes: unknown): { plan: PlannedChange[] } | { error: { code: 'invalid-args'; message: string } } {
+  const invalid = (message: string) => ({ error: { code: 'invalid-args' as const, message } });
+  if (!Array.isArray(changes)) return invalid('Give partStudio.change a list of changes, such as [{ add: { type: "extrude" } }].');
+  if (changes.length === 0) return invalid('Give partStudio.change at least one change.');
+  if (changes.length > mostChanges) return invalid(`Give partStudio.change at most ${mostChanges} changes at once.`);
+  const plan: PlannedChange[] = [];
+  const refs = new Map<string, number>();
+  for (const [index, change] of changes.entries()) {
+    try {
+      const planned = planOne(change);
+      plan.push(planned);
+      const ref = 'add' in planned ? planned.add.ref : 'sketch' in planned ? planned.sketch.ref : undefined;
+      if (ref !== undefined) {
+        const earlier = refs.get(ref);
+        if (earlier !== undefined) return invalid(`Change ${index + 1} gives the ref ${ref}, which change ${earlier + 1} gave already.`);
+        refs.set(ref, index);
+      }
+    } catch (error) {
+      if (!(error instanceof Unplannable)) throw error;
+      return invalid(`Change ${index + 1}${error.message}`);
+    }
+  }
+  return { plan };
+}

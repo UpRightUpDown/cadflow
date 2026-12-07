@@ -13,18 +13,32 @@ import { logLine, logMark } from '../src/logs.ts';
 
 const { profile, document } = onshapeScratch();
 const examples = examplesOf(readSources()).filter((example) => example.lang === 'ts');
+const handledBy = (code: string) => [...code.matchAll(/cadflow\.commands\.handle\('([^']+)'/g)].map((m) => m[1]!);
+// The commands examples hand over that acme's manifest does not declare, such as the guides' own.
+const declared = new Set<string>(acmeManifest.commands.map((c) => c.id));
+const more = [...new Set(examples.flatMap((example) => handledBy(example.code)))].filter((id) => !declared.has(id));
 const manifest = {
   ...acmeManifest,
   commands: [
     ...acmeManifest.commands,
+    ...more.map((id) => ({ id, title: id, places: ['partStudio'] })),
     { id: 'acme.settle', title: 'Settle the view', places: ['partStudio'] },
+    { id: 'acme.features', title: 'List the features', places: ['partStudio'] },
+    { id: 'acme.tidy', title: 'Delete every feature', places: ['partStudio'] },
     ...examples.map((example, index) => ({ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: ['partStudio'] })),
   ],
 };
 // Onshape opens a document at the view it was left at, and view.turnTo cannot tell when it is asked
 // for that same view first, so the run first turns to two views, either of which may be that one.
 const settle = "cadflow.commands.handle('acme.settle', async () => { for (const view of ['front', 'right']) { try { await cadflow.view.turnTo(view); } catch {} } });";
-const page = [settle, ...examples.map((example, index) => `cadflow.commands.handle('acme.example${index}', async () => {\n${example.code}\n});`)].join('\n\n');
+// Examples that change the model may leave features behind: the run takes them out at the end.
+const tidy = `cadflow.commands.handle('acme.features', async () => (await cadflow.partStudio.features()).map((f) => f.id));
+cadflow.commands.handle('acme.tidy', async () => {
+  const ids = (await cadflow.partStudio.features()).map((f) => f.id);
+  if (ids.length > 0) await cadflow.partStudio.change(ids.toReversed().map((id) => ({ delete: id })));
+  return ids;
+});`;
+const page = [settle, tidy, ...examples.map((example, index) => `cadflow.commands.handle('acme.example${index}', async () => {\n${example.code}\n});`)].join('\n\n');
 
 const app = await launchApp({
   profileFrom: profile,
@@ -44,6 +58,7 @@ try {
   await logLine(client, 'acme: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
   await client.call(commandsRun, { id: 'acme.settle' });
+  assert.deepEqual((await client.call(commandsRun, { id: 'acme.features' })).result, [], 'The scratch Part Studio must start empty.');
 
   for (const [index, example] of examples.entries()) {
     const run = async (id: string) => {
@@ -54,7 +69,7 @@ try {
       }
     };
     await run(`acme.example${index}`);
-    const handled = [...example.code.matchAll(/cadflow\.commands\.handle\('([^']+)'/g)].map((m) => m[1]!);
+    const handled = handledBy(example.code);
     const answers = [];
     for (const id of handled) answers.push(`${id} answered ${JSON.stringify(await run(id))}`);
     console.log(`  ran ${example.where}${answers.length > 0 ? `; ${answers.join('; ')}` : ''}`);
@@ -66,5 +81,8 @@ try {
   console.log(`  all ${examples.length} examples ran on the scratch document`);
   console.log(`  picture: ${await app.screenshot('after-examples')}`);
 } finally {
+  // Leaves the Part Studio as it was.
+  const left = await client.call(commandsRun, { id: 'acme.tidy' }).catch((error: unknown) => ({ result: String(error) }));
+  console.log(`  took out what the examples added: ${JSON.stringify(left.result)}`);
   await app.quit();
 }

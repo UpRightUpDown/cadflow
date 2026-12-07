@@ -58,6 +58,8 @@ There is one event system, and it lives in the page runtime, because that is whe
 
 Every command goes through `Commands.run`, whoever asked, and from there through its chain in the tab on screen. The main process sends the tab the event; the tab runs the handlers in the person's order of packages and, when the last one passes it on, asks the main process to run the command, then hands the answer back up the chain. So the command itself always runs in the main process, with the arguments the chain passed on. Closing a tab runs that tab's chain the same way.
 
+A package's step of changes to the model goes through `model.changing` in its own tab, before the toolkit sends anything. The main process takes no part: the step runs where the page is.
+
 A tab can fail to finish a chain: it loads again, closes, or its page freezes. The main process then runs what the event was about anyway, once, so a broken package never stops the person from working. Each handler gets five seconds of its own time; the page runtime skips one that takes longer or throws, and the main process names its package once.
 
 Isolated worlds share the page's DOM, which is what lets a package put its interface on Onshape's screen. So a package can read and change the page, and can make the page load an address, as any script on it can. Being off by default, and the packages screen saying so before a person turns one on, is the guard.

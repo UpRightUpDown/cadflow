@@ -26,6 +26,7 @@ export const eventKinds = {
   'person.active': 'after',
   'selection.changed': 'after',
   'pointer.moved': 'after',
+  'model.changing': 'before',
   'model.changed': 'after',
 } as const;
 export const packageId = z

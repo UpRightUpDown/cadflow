@@ -20,6 +20,12 @@ A package whose code stops with an error is turned off in that tab, and the shel
 
 Packages can act before a command runs, and change it or stop it, as one that asks you something before a reload might. When two packages act on the same command, the one higher on the **Packages** screen goes first. The packages that are on are listed first, in that order. Move one with its up and down buttons; the new order applies at once, with no restart.
 
+## When a package changes your model
+
+A package can add, change and delete features in the Part Studio on screen, as you would in Onshape. Each command's changes are one step in Onshape's undo: one Ctrl+Z takes back everything the command changed, and one Ctrl+Y puts it back, as long as you changed nothing after it. If Onshape refuses part of a command's changes, cadflow takes back the rest, so nothing is left half done. In Onshape's undo list, each change is followed by the package's name in brackets.
+
+A package does not change the model while you have a feature or sketch open for editing.
+
 ## Packages that need others
 
 A package can call another package, which it lists as required or optional. The **Packages** screen shows what it needs. Turning it on turns on the packages it requires first. If one of them is not in your packages folder, or cannot be used, the package stays off and the screen names the one that is missing.

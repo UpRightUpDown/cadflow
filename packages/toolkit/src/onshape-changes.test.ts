@@ -1,0 +1,660 @@
+import { describe, expect, it } from 'vitest';
+import { onshapeChanges } from './onshape-changes.ts';
+import { planChanges, type PlannedChange } from './part-studio-changes.ts';
+
+// A stand-in for the parts of Onshape's page that changing a Part Studio uses. Its server keeps a
+// feature list and an undo list the way Onshape's does, so these test the toolkit's own rules: what
+// it sends, what it reads back and what it takes back. Whether Onshape's page has these shapes and
+// answers this way is checked against the real page by the changing scenario.
+type Fields = Record<string, unknown>;
+interface Feature {
+  featureId: string;
+  nodeId: string;
+  name: string;
+  featureType: string;
+  suppressed: boolean;
+  parameters: Fields[];
+}
+
+let ids = 0;
+const location = () => ({
+  nodeId: '',
+  before: false,
+  beforeNode(id: string) {
+    this.nodeId = id;
+    this.before = true;
+  },
+  afterNode(id: string) {
+    this.nodeId = id;
+    this.before = false;
+  },
+});
+const defaults: Record<string, () => Fields> = {
+  'diff.GBTTreeEditList': () => ({ edits: [] }),
+  'diff.GBTTreeEditInsertion': () => ({ location: location(), newNode: null }),
+  'diff.GBTTreeEditChange': () => ({ oldNode: { nodeId: '' }, newNode: null }),
+  'diff.GBTTreeEditMove': () => ({ source: { nodeId: '' }, destination: location() }),
+  'diff.GBTTreeEditDeletion': () => ({ node: { nodeId: '' } }),
+  'bsedit.GBTMParameterQueryList': () => ({ queries: [] }),
+};
+const names = [
+  'ui.GBTUiAddFeatureCall',
+  'ui.GBTUiCommit',
+  'ui.GBTUiCancel',
+  'ui.GBTUiQuickEditFeature',
+  'ui.GBTUiFeatureSuppressionStatus',
+  'ui.GBTUiReorderFeatures',
+  'ui.GBTUiDeleteFeature',
+  'ui.GBTUiRenameFeature',
+  'ui.GBTUiUndo',
+  'ui.GBTUiRedo',
+  'bsedit.GBTMIndividualQuery',
+  'bsedit.GBTMIndividualSketchRegionQuery',
+  'bsedit.GBTMSketchCurveSegment',
+  'bsedit.GBTMSketchCurve',
+  'bsedit.GBTCurveGeometryLine',
+  'bsedit.GBTCurveGeometryCircle',
+  'bsedit.GBTMSketchConstraint',
+  'bsedit.GBTMParameterString',
+  'bsedit.GBTMParameterEnum',
+  'bsedit.GBTMParameterQuantity',
+  'bsedit.GBTMParameterBoolean',
+  'bsedit.GBTMParameterQueryList',
+  'bsedit.GBTMFeature',
+  'bsedit.GBTMSketch',
+  ...Object.keys(defaults),
+];
+function classOf(name: string) {
+  const made = class {
+    constructor() {
+      Object.assign(this, { nodeId: `N${++ids}` }, defaults[name]?.() ?? {});
+    }
+  };
+  Object.assign(made.prototype, {
+    getMessageName: () => name,
+    constructEditMessage: (what: string, detail: string) => `${what} : ${detail}`,
+    clone(this: Fields) {
+      return Object.assign(new made(), this, Array.isArray(this.queries) ? { queries: [...this.queries] } : {});
+    },
+  });
+  return made;
+}
+const classes = new Map([...new Set(names)].map((name) => [name, classOf(name)]));
+const make = (name: string, fields: Fields = {}) => Object.assign(new (classes.get(name)!)(), fields) as Fields & { getMessageName(): string };
+
+// What each feature type offers, as Onshape's feature specs describe it.
+const specs: Record<string, { parameters: Fields[] }> = {
+  newSketch: { parameters: [{ parameterId: 'sketchPlane', kind: 'bsedit.GBTMParameterQueryList' }] },
+  extrude: {
+    parameters: [
+      { parameterId: 'entities', kind: 'bsedit.GBTMParameterQueryList' },
+      { parameterId: 'endBound', kind: 'bsedit.GBTMParameterEnum', options: ['BLIND', 'THROUGH_ALL'], value: 'BLIND' },
+      { parameterId: 'depth', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' },
+      { parameterId: 'oppositeDirection', kind: 'bsedit.GBTMParameterBoolean', value: false },
+    ],
+  },
+};
+
+function studio(options: { canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
+  const sent: string[] = [];
+  const base: Feature[] = [];
+  // Onshape's undo list: each entry with the feature list after it.
+  const entries: { description: string; after: Feature[] }[] = [];
+  let at = 0;
+  let pending: Feature | null = null;
+  const copy = (list: Feature[]) => list.map((f) => ({ ...f, parameters: f.parameters.map((p) => (p as { clone(): Fields }).clone()) }));
+  const now = () => (at === 0 ? base : entries[at - 1]!.after);
+  const lists = { undoStrings: [] as string[], redoStrings: [] as string[] };
+  // Onshape shows its undo list as its push arrives, which can be after the answer.
+  const show = () => {
+    const [undo, redo] = [entries.slice(0, at).map((e) => e.description).toReversed(), entries.slice(at).map((e) => e.description)];
+    const apply = () => Object.assign(lists, { undoStrings: undo, redoStrings: redo });
+    if (options.lag) setTimeout(apply, options.lag);
+    else apply();
+  };
+  const record = (description: string, after: Feature[]) => {
+    entries.splice(at, entries.length - at, { description, after });
+    at = entries.length;
+    show();
+  };
+  // An extrude fails when the sketch it extrudes is not before it, or is suppressed.
+  const failure = (list: Feature[], f: Feature) => {
+    if (f.featureType !== 'extrude' || f.suppressed) return '';
+    const regions = (f.parameters.find((p) => p.parameterId === 'entities')?.queries as Fields[]) ?? [];
+    const before = list.slice(0, list.indexOf(f));
+    return regions.every((q) => !q.featureId || before.some((b) => b.featureId === q.featureId && !b.suppressed)) ? '' : 'Select face or sketch region to extrude.';
+  };
+  const node = (list: Feature[], f: Feature) => {
+    const error = failure(list, f);
+    const attributes: Fields = { ...f, hasRegenError: error ? 3 : 0, regenErrorMsg: error, featureMsg: { parameters: f.parameters }, isFeature: true };
+    return { get: (key: string) => attributes[key] };
+  };
+  const fixed = (attributes: Fields) => ({ get: (key: string) => attributes[key] });
+  const defaultNode = fixed({ featureId: 'Top', name: 'Top', isDefaultFeature: true });
+  const rollbackBar = fixed({ featureId: '', isRollbackBar: true, nodeId: 'RB' });
+  const element = {
+    get: (key: string) => ({ elementId: 'e1', elementType: options.elementType ?? 0, idEditingFeature: null })[key],
+    get nodes() {
+      const list = now();
+      return [defaultNode, ...list.map((f) => node(list, f)), rollbackBar];
+    },
+    getRollbackBarNodeId: () => 'RB',
+    locationBeforeNode: (where: ReturnType<typeof location>, id: string) => where.beforeNode(id),
+    getNodeModelFromFeatureId: (id: string) => {
+      const list = now();
+      const found = list.find((f) => f.featureId === id);
+      return found ? node(list, found) : id === 'Top' ? defaultNode : undefined;
+    },
+  };
+  const server = (message: Fields & { getMessageName(): string }) => {
+    const name = message.getMessageName();
+    sent.push(name);
+    options.beforeSend?.(name);
+    if (options.drop?.includes(name)) return;
+    const list = copy(now());
+    const byNode = (id: unknown) => list.find((f) => f.nodeId === id);
+    switch (name) {
+      case 'ui.GBTUiAddFeatureCall':
+        pending = ((message.newFeature as Fields).edits as Fields[])[0]!.newNode as unknown as Feature;
+        return;
+      case 'ui.GBTUiCommit':
+        if (!pending || pending.nodeId !== message.featureNodeId) return;
+        // Onshape numbers the name a new feature brings.
+        list.push({ ...copy([pending])[0]!, name: `${pending.name} ${list.filter((f) => f.featureType === pending!.featureType).length + 1}` });
+        pending = null;
+        return record(String(message.editDescription), list);
+      case 'ui.GBTUiCancel':
+        pending = null;
+        return;
+      case 'ui.GBTUiQuickEditFeature': {
+        let changed = false;
+        for (const edit of (message.featureChange as Fields).edits as Fields[]) {
+          for (const f of list) {
+            const i = f.parameters.findIndex((p) => p.nodeId === (edit.oldNode as Fields).nodeId);
+            if (i >= 0) {
+              // Onshape keeps its own copy of what it was sent.
+              f.parameters[i] = Object.assign(Object.create(Object.getPrototypeOf(edit.newNode)) as Fields, edit.newNode);
+              const rewritten = f.parameters[i]!;
+              if (options.rewrite && typeof rewritten.expression === 'string') rewritten.expression = options.rewrite(rewritten.expression);
+              changed = true;
+            }
+          }
+        }
+        // An edit of nothing answers cleanly and changes nothing, as Onshape's does.
+        return changed ? record(String(message.editDescription), list) : undefined;
+      }
+      case 'ui.GBTUiRenameFeature':
+        byNode(message.nodeId)!.name = String(message.newName);
+        return record(String(message.editDescription), list);
+      case 'ui.GBTUiFeatureSuppressionStatus':
+        for (const id of message.nodeIds as string[]) byNode(id)!.suppressed = Boolean(message.suppress);
+        return record(String(message.editDescription), list);
+      case 'ui.GBTUiReorderFeatures': {
+        const move = message.featureReorder as { source: { nodeId: string }; destination: ReturnType<typeof location> };
+        const moving = byNode(move.source.nodeId)!;
+        list.splice(list.indexOf(moving), 1);
+        const anchor = list.findIndex((f) => f.nodeId === move.destination.nodeId);
+        list.splice(move.destination.before ? anchor : anchor + 1, 0, moving);
+        return record(String(message.editDescription), list);
+      }
+      case 'ui.GBTUiDeleteFeature':
+        for (const edit of (message.featureDeletion as Fields).edits as { node: { nodeId: string } }[]) list.splice(list.indexOf(byNode(edit.node.nodeId)!), 1);
+        return record(String(message.editDescription), list);
+      case 'ui.GBTUiUndo':
+        at -= Number(message.undoSteps);
+        return show();
+      case 'ui.GBTUiRedo':
+        at += Number(message.redoSteps);
+        return show();
+    }
+  };
+  const listeners = new Map<string, ((message: unknown) => void)[]>();
+  // Every message the tab sends, as Onshape's connection wraps a call.
+  const outgoing = new Set<(message: unknown) => void>();
+  // The calls Onshape is waiting on an answer for, by call id.
+  const waitingPromises: Record<string, unknown> = {};
+  const tell = (message: unknown) => {
+    for (const fn of outgoing) fn({ callId: 1, call: message });
+  };
+  const documentModel = {
+    get: (key: string) => ({ canEdit: options.canEdit ?? true })[key],
+    getActiveElement: () => element,
+    on: (name: string, fn: (message: unknown) => void) => listeners.set(name, [...(listeners.get(name) ?? []), fn]),
+  };
+  const featureList = {
+    createBelScriptFeature: (spec: { type: string }) => {
+      const n = ++ids;
+      return make(spec.type === 'newSketch' ? 'bsedit.GBTMSketch' : 'bsedit.GBTMFeature', {
+        featureType: spec.type,
+        featureId: `F${n}_0`,
+        name: spec.type === 'newSketch' ? 'Sketch' : 'Extrude',
+        suppressed: false,
+        parameters: specs[spec.type]!.parameters.map(({ kind, options: _options, ...p }) => make(String(kind), { ...p })),
+      });
+    },
+    createRenameMessage: (fields: Fields) => make('ui.GBTUiRenameFeature', { ...fields, editDescription: `Rename : ${String(fields.newName)}` }),
+    getActiveFeatureController: () => (options.editing ? {} : null),
+  };
+  const controller = {
+    documentModel,
+    commandToolbarController: { commandToolbarModel: lists },
+    getActiveElementController: () => ({
+      elementConnection: {
+        callAndPromise: (message: Fields & { getMessageName(): string }) => {
+          tell(message);
+          return Promise.resolve().then(() => server(message));
+        },
+        connection: { waitingPromises, getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
+      },
+    }),
+    getActiveFeatureListController: () => featureList,
+    // As Onshape's own undo and redo: its document model hears of the message before it goes.
+    sendUndoRedo: (message: Fields & { getMessageName(): string }) => {
+      message.elementId = 'e1';
+      for (const fn of listeners.get('beforeSendUndoRedoMessage') ?? []) fn(message);
+      tell(message);
+      void Promise.resolve().then(() => server(message));
+    },
+  };
+  const exported = Object.fromEntries([...classes.values()].map((c, i) => [`x${i}`, c]));
+  const require = Object.assign((id: string) => (id === '7' ? exported : {}), {
+    // Module sources as Onshape's build writes them; a test transform would rewrite a literal's quotes.
+    m: { '3': () => 'nothing here', '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') },
+  });
+  const chunks: unknown[] = [];
+  chunks.push = (chunk: unknown) => {
+    (chunk as [unknown, unknown, (r: unknown) => void])[2](require);
+    return 0;
+  };
+  const root = {
+    webpackChunkNewton: chunks,
+    btTs: {
+      ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
+      elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: (type: string) => (specs[type] ? { type, getBTFeatureSpec: () => specs[type] } : null) } } } },
+    },
+  };
+  const features = () => now().map((f) => `${f.name}${f.suppressed ? ' (suppressed)' : ''}${failure(now(), f) ? ' (failing)' : ''}`);
+  // Ctrl+Z and Ctrl+Y, as Onshape sends them.
+  const undo = () => controller.sendUndoRedo(make('ui.GBTUiUndo', { undoSteps: 1 }));
+  const redo = () => controller.sendUndoRedo(make('ui.GBTUiRedo', { redoSteps: 1 }));
+  // An edit the person makes in Onshape, as cadflow's step runs.
+  const personEdits = (description: string, fromThisTab = false) => {
+    if (fromThisTab) tell({ editDescription: description });
+    record(description, copy(now()));
+  };
+  // An edit the person sent that Onshape answers, and shows, only after `ms`.
+  const personEditsLater = (description: string, ms: number, change: (list: Feature[]) => void = () => {}) => {
+    tell({ editDescription: description });
+    waitingPromises['7'] = {};
+    setTimeout(() => {
+      const list = copy(now());
+      change(list);
+      record(description, list);
+      delete waitingPromises['7'];
+    }, ms);
+  };
+  const slow = (ms: number) => (options.lag = ms);
+  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow };
+}
+
+const plan = (changes: unknown): PlannedChange[] => {
+  const planned = planChanges(changes);
+  if ('error' in planned) throw new Error(planned.error.message);
+  return planned.plan;
+};
+const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
+const block = [
+  { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [0, 0], to: [40, 20] }], constraints: [{ length: 'r.bottom', value: '40 mm' }] } },
+  { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '25 mm' } } },
+];
+
+describe('onshapeChanges', () => {
+  it('adds a sketch and its extrude as one step, which one undo takes back and one redo puts back', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })) as { value: { added: string[]; refs: Record<string, string> } };
+    expect(answer.value.added).toHaveLength(2);
+    expect(answer.value.refs).toEqual({ sketch: answer.value.added[0], block: answer.value.added[1] });
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+    expect(page.sent).toEqual(['ui.GBTUiAddFeatureCall', 'ui.GBTUiCommit', 'ui.GBTUiAddFeatureCall', 'ui.GBTUiCommit']);
+    expect(page.lists.undoStrings).toEqual(['Insert feature : Extrude (Acme)', 'Insert feature : Sketch (Acme)']);
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual([]);
+    page.redo();
+    await settle();
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  it('gives a new feature the name the package chose, in the same step', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([block[0], { add: { ...block[1]!.add, name: 'Block' } }]) });
+    expect(page.features()).toEqual(['Sketch 1', 'Block']);
+    expect(page.lists.undoStrings).toEqual(['Rename : Block (Acme)', 'Insert feature : Extrude (Acme)', 'Insert feature : Sketch (Acme)']);
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual([]);
+  });
+
+  it('widens Ctrl+Z over a step after Ctrl+Z took back a one-change step on top of it', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: page.now()[1]!.featureId, name: 'Block' }]) });
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual([]);
+  });
+
+  it('widens an undo only while the step is on top of the undo list', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    const [, extrude] = page.now();
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude!.featureId, name: 'Block' }]) });
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual([]);
+  });
+
+  it('edits, renames, moves, suppresses and deletes, each read back from the feature list', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const { value } = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } };
+    const extrude = value.refs.block!;
+    const run = (change: unknown) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([change]) });
+    expect(await run({ edit: extrude, parameters: { depth: '50 mm', endBound: 'THROUGH_ALL', oppositeDirection: true } })).toHaveProperty('value');
+    expect(page.now()[1]!.parameters.map((p) => p.expression ?? p.value)).toEqual([undefined, 'THROUGH_ALL', '50 mm', true]);
+    expect(await run({ rename: extrude, name: 'Block' })).toHaveProperty('value');
+    expect(await run({ suppress: extrude })).toHaveProperty('value');
+    expect(page.features()).toEqual(['Sketch 1', 'Block (suppressed)']);
+    // Moved above its sketch, the extrude would fail: suppressed, it does not.
+    expect(await run({ move: extrude, after: null })).toHaveProperty('value');
+    expect(page.features()).toEqual(['Block (suppressed)', 'Sketch 1']);
+    expect(await run({ delete: extrude })).toHaveProperty('value');
+    expect(page.features()).toEqual(['Sketch 1']);
+    expect(page.lists.undoStrings.slice(0, 5)).toEqual(['Delete  : Block (Acme)', 'Move : Block (Acme)', 'Suppress : Block (Acme)', 'Rename : Block (Acme)', 'Edit : Extrude 1 (Acme)']);
+  });
+
+  it('sends nothing for a change the model already shows', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const { value } = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } };
+    page.sent.length = 0;
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ edit: value.refs.block!, parameters: { depth: '25 mm' } }, { unsuppress: value.refs.block! }]) })).toHaveProperty('value');
+    expect(page.sent).toEqual([]);
+  });
+
+  it("takes a whole step back when it leaves a feature failing, with Onshape's message", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    const before = [...page.lists.undoStrings];
+    const [sketch, extrude] = page.now();
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }]) });
+    expect(answer).toEqual({ error: { code: 'rejected', message: 'Onshape could not build the result. Block: Select face or sketch region to extrude.' } });
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+    expect(page.lists.undoStrings).toEqual(before);
+    // An extrude of a sketch that is not there is taken out again.
+    const bad = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'F404_0' }] } } }]) });
+    expect(bad).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('F404_0 is not a feature') } });
+    const deleted = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ delete: sketch!.featureId }]) });
+    expect(deleted).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Extrude 1: Select face or sketch region to extrude.') } });
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  it('takes back the first change when the second is answered but not made', async () => {
+    const page = studio({ drop: ['ui.GBTUiFeatureSuppressionStatus'] });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([block[0], { suppress: 'sketch' }]) });
+    expect(answer).toEqual({ error: { code: 'rejected', message: 'Change 2: Onshape answered, but did not make the change.' } });
+    expect(page.features()).toEqual([]);
+    expect(page.lists.undoStrings).toEqual([]);
+  });
+
+  it("takes back nothing when the person's own edit is on top of the step's, so it never undoes their work", async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({ drop: ['ui.GBTUiFeatureSuppressionStatus'], beforeSend: (name) => name === 'ui.GBTUiFeatureSuppressionStatus' && page.personEdits('Edit : something of theirs') });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([block[0], { suppress: 'sketch' }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('The undo list changed during the step') } });
+    expect(page.lists.undoStrings).toEqual(['Edit : something of theirs', 'Insert feature : Sketch (Acme)']);
+  });
+
+  it("takes back nothing of the person's own edit with the same words", async () => {
+    let page: ReturnType<typeof studio>;
+    // The person suppresses the sketch as the step tries to, so their entry has the step's words, but not its package's label.
+    page = studio({ drop: ['ui.GBTUiFeatureSuppressionStatus'], beforeSend: (name) => name === 'ui.GBTUiFeatureSuppressionStatus' && page.personEdits('Suppress : Sketch 1') });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([block[0]]) });
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ suppress: page.now()[0]!.featureId }]) });
+    // Nothing of the step was made, so nothing is taken back, and the error is the step's own.
+    expect(answer).toMatchObject({ error: { code: 'rejected', message: 'Change 1: Onshape answered, but did not make the change.' } });
+    expect(page.lists.undoStrings).toEqual(['Suppress : Sketch 1', 'Insert feature : Sketch (Acme)']);
+  });
+
+  it("takes back nothing for a change that never landed, though an earlier step's entry reads the same", async () => {
+    const again = studio({ drop: ['ui.GBTUiCommit'] });
+    const twice = onshapeChanges({ fail: [] }, again.root);
+    again.personEdits('Insert feature : Sketch (Acme)');
+    expect(await twice.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([block[0]]) })).toMatchObject({ error: { code: 'rejected' } });
+    expect(again.lists.undoStrings).toEqual(['Insert feature : Sketch (Acme)']);
+  });
+
+  it('waits for Onshape to show the undo list before taking a step back', async () => {
+    const page = studio({ lag: 200 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    await settle();
+    const [, extrude] = page.now();
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }]) });
+    expect(answer).toMatchObject({ error: { code: 'rejected' } });
+    await settle();
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  it('starts each step from the undo list as Onshape shows it after the step before', async () => {
+    const page = studio({ lag: 200 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (change: unknown) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(Array.isArray(change) ? change : [change]) });
+    await run(block);
+    const [, extrude] = page.now();
+    expect(await run({ rename: extrude!.featureId, name: 'Block' })).toHaveProperty('value');
+    expect(await run({ move: extrude!.featureId, after: null })).toMatchObject({ error: { code: 'rejected' } });
+    await settle();
+    expect(page.features()).toEqual(['Sketch 1', 'Block']);
+  });
+
+  it('takes back nothing when the person sends an edit from the tab during the step, though the undo list does not show it yet', async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({ lag: 250, beforeSend: (name) => name === 'ui.GBTUiReorderFeatures' && page.personEdits('Rename : Mine', true) });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    const [, extrude] = page.now();
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Another edit was sent to Onshape from this tab during the step') } });
+    await settle();
+    await settle();
+    expect(page.lists.undoStrings.slice(0, 3)).toEqual(['Move : Block (Acme)', 'Rename : Mine', 'Rename : Block (Acme)']);
+  });
+
+  it('counts a change as made when its entry tops the undo list, though Onshape wrote its value its own way', async () => {
+    const page = studio({ rewrite: (expression) => (expression === '50mm' ? '0.05 m' : expression) });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const { value } = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } };
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ edit: value.refs.block!, parameters: { depth: '50mm' } }]) })).toHaveProperty('value');
+  });
+
+  it("does not widen Ctrl+Z over a step when the person sent an edit during it", async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({ lag: 250, beforeSend: (name) => name === 'ui.GBTUiAddFeatureCall' && page.now().length === 1 && page.personEdits('Rename : Mine', true) });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    page.undo();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(page.lists.undoStrings).toEqual(['Rename : Mine', 'Insert feature : Sketch (Acme)']);
+  });
+
+  it('starts a step only once the edit the person sent before it is answered', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (change: unknown) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(Array.isArray(change) ? change : [change]) });
+    await run(block);
+    const [, extrude] = page.now();
+    page.personEditsLater('Rename : Mine', 300);
+    expect(await run([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }])).toMatchObject({ error: { code: 'rejected' } });
+    expect(page.lists.undoStrings.slice(0, 2)).toEqual(['Rename : Mine', 'Insert feature : Extrude (Acme)']);
+  });
+
+  it('waits for a step whose entry reads the same as the one under it before the next step starts', async () => {
+    const page = studio({ lag: 200 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (change: unknown) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(Array.isArray(change) ? change : [change]) });
+    await run(block);
+    const [, extrude] = page.now();
+    await run({ edit: extrude!.featureId, parameters: { depth: '30 mm' } });
+    await run({ edit: extrude!.featureId, parameters: { depth: '40 mm' } });
+    expect(await run([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }])).toMatchObject({ error: { code: 'rejected' } });
+    await settle();
+    await settle();
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  it('takes nothing back after Onshape was too slow to show an earlier step, rather than guess', async () => {
+    const page = studio({ lag: 1600 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const { value } = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([block[0]]) })) as { value: { refs: Record<string, string> } };
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: value.refs.sketch!, name: 'Outline' }, { delete: 'F404_0'.replace('F404_0', value.refs.sketch!) }, { rename: value.refs.sketch!, name: 'Gone' }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not show an earlier step') } });
+  });
+
+  it('widens Ctrl+Z over a step after a later step was refused and taken back', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    const [, extrude] = page.now();
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }]) })).toMatchObject({ error: { code: 'rejected' } });
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual([]);
+  });
+
+  it('widens Ctrl+Z over a step again once the person took back an edit of their own made after it', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    page.personEdits('Rename : Mine', true);
+    page.undo();
+    await settle();
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual([]);
+  });
+
+  it("still takes back a refused step after the person edited during an earlier step", async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({ beforeSend: (name) => name === 'ui.GBTUiAddFeatureCall' && page.now().length === 1 && page.personEdits('Rename : Mine', true) });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    const before = [...page.lists.undoStrings];
+    const extrude = page.now()[1]!;
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude.featureId, name: 'Block' }, { move: extrude.featureId, after: null }]) })).toMatchObject({ error: { code: 'rejected' } });
+    expect(page.lists.undoStrings).toEqual(before);
+  });
+
+  it('does not widen a Ctrl+Z pressed while a step is being sent', async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({ beforeSend: (name) => name === 'ui.GBTUiAddFeatureCall' && page.now().length === 2 && page.undo() });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'front' }, entities: [{ circle: 'c', center: [0, 0], radius: 1 }] } }]) });
+    await settle();
+    // Onshape's one-entry undo took back the extrude alone, not the sketch under it.
+    expect(page.features()).toHaveLength(2);
+  });
+
+  it("does not blame a step for a feature the person's edit, answered as the step waited to start, left failing", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    const extrude = page.now()[1]!;
+    page.personEditsLater('Suppress : Sketch 1', 200, (list) => (list[0]!.suppressed = true));
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude.featureId, name: 'Block' }]) })).toHaveProperty('value');
+    expect(page.features()).toEqual(['Sketch 1 (suppressed)', 'Block (failing)']);
+  });
+
+  it('stops widening Ctrl+Z once Onshape was too slow to show a step', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    page.slow(1600);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: page.now()[1]!.featureId, name: 'Block' }]) });
+    page.slow(0);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    page.undo();
+    await settle();
+    page.undo();
+    await settle();
+    // The block step would come back whole; once unsure, Onshape's one-entry undo takes the extrude alone.
+    expect(page.features()).toEqual(['Sketch 1']);
+  });
+
+  it('sends nothing when the Part Studio on screen is not the one the step was asked for in', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e2', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('changed before the step was sent') } });
+    expect(page.sent).toEqual([]);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
+  });
+
+  it('refuses to move a feature after one an earlier change in the step deleted', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const { value } = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } };
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ delete: value.refs.block! }, { move: value.refs.sketch!, after: value.refs.block! }]) });
+    expect(answer).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('is no longer in the feature list') } });
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  it('checks every change against the feature specs before sending any', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const tries = [
+      [{ add: { type: 'loft' } }, 'This Part Studio has no feature of type loft.'],
+      [{ add: { type: 'extrude', parameters: { length: '1 mm' } } }, 'extrude has no parameter length. Its parameters are entities, endBound, depth, oppositeDirection.'],
+      [{ add: { type: 'extrude', parameters: { endBound: 'FAR' } } }, "extrude's endBound takes one of BLIND, THROUGH_ALL."],
+      [{ add: { type: 'extrude', parameters: { depth: true } } }, "extrude's depth takes an expression with its unit, such as '25 mm'."],
+      [{ add: { type: 'extrude', parameters: { oppositeDirection: 'yes' } } }, "extrude's oppositeDirection takes true or false."],
+      [{ add: { type: 'extrude', parameters: { entities: 'sketch' } } }, "extrude's entities takes a list of geometry"],
+      [{ rename: 'F404_0', name: 'Block' }, 'F404_0 is not a feature in this Part Studio'],
+    ] as const;
+    for (const [change, message] of tries) {
+      expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([block[0], change]) })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining(message) } });
+    }
+    expect(page.sent).toEqual([]);
+  });
+
+  it('refuses to change while a feature is open, in a document the person cannot edit, or outside a Part Studio', async () => {
+    const go = (options: Parameters<typeof studio>[0]) => onshapeChanges({ fail: [] }, studio(options).root).call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    expect(await go({ editing: true })).toMatchObject({ error: { code: 'busy' } });
+    expect(await go({ canEdit: false })).toMatchObject({ error: { code: 'cannot-edit' } });
+    expect(await go({ elementType: 1 })).toMatchObject({ error: { code: 'wrong-place' } });
+  });
+
+  it('turns off only changing when a piece it needs is missing, and says which', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: ['messageClasses'] }, page.root);
+    expect(changes.selfTest()).toContainEqual({ piece: 'messageClasses', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('messageClasses') } });
+    expect(onshapeChanges({ fail: [] }, { ...page.root, webpackChunkNewton: undefined }).selfTest()).toContainEqual({ piece: 'messageClasses', ok: false, message: 'Not found.' });
+    expect(onshapeChanges({ fail: [] }, page.root).selfTest().every((check) => check.ok)).toBe(true);
+  });
+});
