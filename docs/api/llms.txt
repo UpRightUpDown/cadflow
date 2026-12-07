@@ -101,7 +101,7 @@ The page code is a script, not a module: it has no `import` or `export`, and `ca
 
 To build `page.js` with TypeScript, do the following in the working folder:
 
-1. Install TypeScript with `npm install --save-dev typescript`.
+1. Run `npm init -y`, so the folder has its own `package.json`, then install TypeScript with `npm install --save-dev typescript`.
 2. Save this as `tsconfig.json`:
 
    ```json
