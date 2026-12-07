@@ -23,11 +23,52 @@ export interface PagePackage {
   settings: Record<string, SettingValue>;
 }
 
+/**
+ * cadflow's events (PRD "Events"), by name: a before-event runs through its listeners as a chain
+ * that can change or stop it; an after-event tells each listener.
+ */
+export const eventKinds = {
+  'command.running': 'before',
+  'command.finished': 'after',
+  'tab.closing': 'before',
+  'place.changed': 'after',
+  'document.opened': 'after',
+  'document.closed': 'after',
+  'setting.changed': 'after',
+  'package.changed': 'after',
+  'person.idle': 'after',
+  'person.active': 'after',
+  'selection.changed': 'after',
+  'pointer.moved': 'after',
+  'model.changed': 'after',
+} as const;
+export type EventName = keyof typeof eventKinds;
+export type BeforeEvent = { [N in EventName]: (typeof eventKinds)[N] extends 'before' ? N : never }[EventName];
+
+/** Who asked for a command: a key, the shell (the palette or one of its buttons), or an outside program. */
+export const commandSource = z.enum(['key', 'shell', 'outside']);
+export type CommandSource = z.infer<typeof commandSource>;
+export type JsonObject = Record<string, z.core.util.JSONType>;
+
+/** The event a command's chain carries. Only `args` can be changed on the way. */
+export interface CommandEvent {
+  command: string;
+  args: JsonObject;
+  source: CommandSource;
+}
+
 export type MainToPage =
+  /** The packages that are on, in the person's order, which is the order of every chain (PRD P12). */
   | { type: 'packages'; packages: PagePackage[]; onshape: boolean; toolkit: { fail: string[] } }
   | { type: 'settings'; package: string; values: Record<string, SettingValue> }
-  | { type: 'run'; call: number; package: string; command: string }
-  | { type: 'navigated' };
+  | { type: 'run'; call: number; package: string; command: string; args: JsonObject }
+  | { type: 'navigated' }
+  /** Runs a before-event's chain in this page. The page answers `proceed` when the chain reaches its end, and `chained` when it is done. */
+  | { type: 'chain'; chain: number; name: BeforeEvent; event: object }
+  /** What the end of a chain gave: the command's result or its failure. */
+  | { type: 'proceeded'; chain: number; value?: unknown; error?: { code: string; message: string } }
+  /** An after-event that happened outside this page. */
+  | { type: 'event'; name: EventName; event: object };
 
 const packageId = z.string().max(60);
 const text = (max: number) => z.string().transform((s) => s.slice(0, max));
@@ -48,5 +89,16 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('error'), call: z.number().int(), code: text(40), message: text(2000) }),
   z.object({ type: z.literal('log'), package: packageId, level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
   z.object({ type: z.literal('notice'), package: packageId, text: text(300) }),
+  // The events some package in the page listens for, so the main process sends only those.
+  z.object({ type: z.literal('listening'), names: z.array(z.string().max(100)).max(100) }),
+  z.object({ type: z.literal('proceed'), chain: z.number().int(), event: z.record(z.string(), z.json()) }),
+  z.object({
+    type: z.literal('chained'),
+    chain: z.number().int(),
+    value: z.json().optional(),
+    stoppedBy: packageId.optional(),
+    error: z.object({ code: text(40), message: text(2000) }).optional(),
+  }),
+  z.object({ type: z.literal('handlerFailed'), package: packageId, name: text(100), message: text(2000) }),
 ]);
 export type PageMessage = z.infer<typeof pageMessage>;

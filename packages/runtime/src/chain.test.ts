@@ -1,0 +1,159 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Listeners } from './chain.ts';
+
+function setUp(order = ['acme', 'globex']) {
+  const failures: string[] = [];
+  const listening: string[][] = [];
+  const listeners = new Listeners({
+    order: () => order,
+    limit: 1000,
+    onFailure: (pkg, name, why) => failures.push(`${pkg} ${name}: ${why}`),
+    onListening: (names) => listening.push(names),
+  });
+  return { listeners, failures, listening, order };
+}
+
+const run = (event: { command: string; args: Record<string, unknown> }) => Promise.resolve({ ran: event.command, args: event.args });
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe('Listeners', () => {
+  it("runs a chain in the person's order of packages, then the order each registered", async () => {
+    const { listeners } = setUp(['globex', 'acme']);
+    const seen: string[] = [];
+    const log = (who: string) => (_event: unknown, next: () => Promise<unknown>) => (seen.push(who), next());
+    listeners.add('acme', 'command.running', null, log('acme 1'));
+    listeners.add('globex', 'command.running', null, log('globex 1'));
+    listeners.add('acme', 'command.running', null, log('acme 2'));
+    listeners.add('globex', 'command.running', null, log('globex 2'));
+    const outcome = await listeners.chain('command.running', { command: 'acme.turn', args: {} }, run);
+    expect(seen).toEqual(['globex 1', 'globex 2', 'acme 1', 'acme 2']);
+    expect(outcome).toEqual({ value: { ran: 'acme.turn', args: {} } });
+  });
+
+  it('runs a handler only for events that match its filter', async () => {
+    const { listeners } = setUp();
+    const seen: string[] = [];
+    listeners.add('acme', 'command.running', { command: 'acme.turn' }, (event: { command: string }, next: () => Promise<unknown>) => (seen.push(event.command), next()));
+    await listeners.chain('command.running', { command: 'acme.count', args: {} }, run);
+    await listeners.chain('command.running', { command: 'acme.turn', args: {} }, run);
+    expect(seen).toEqual(['acme.turn']);
+  });
+
+  it('lets a handler act on the result, pass on a changed event, or stop the event', async () => {
+    const { listeners } = setUp();
+    listeners.add('acme', 'command.running', null, async (_event: unknown, next: () => Promise<{ ran: string }>) => ({ ...(await next()), seenBy: 'acme' }));
+    listeners.add('globex', 'command.running', null, (event: { args: object }, next: (changed: object) => Promise<unknown>) => next({ ...event, args: { view: 'top' } }));
+    expect(await listeners.chain('command.running', { command: 'acme.turn', args: {} }, run)).toEqual({ value: { ran: 'acme.turn', args: { view: 'top' }, seenBy: 'acme' } });
+
+    const ran = vi.fn(run);
+    listeners.add('globex', 'command.running', { command: 'acme.count' }, () => ({ held: true }));
+    expect(await listeners.chain('command.running', { command: 'acme.count', args: {} }, ran)).toEqual({ value: { held: true, seenBy: 'acme' }, stoppedBy: 'globex' });
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it("keeps what the rest of the chain answered when a handler that passed it on returns nothing", async () => {
+    const { listeners } = setUp();
+    listeners.add('acme', 'command.running', null, async (_event: unknown, next: () => Promise<unknown>) => {
+      await next();
+    });
+    expect(await listeners.chain('command.running', { command: 'acme.turn', args: {} }, run)).toEqual({ value: { ran: 'acme.turn', args: {} } });
+  });
+
+  it('lets a handler see the command fail, and passes the failure on unless it answers otherwise', async () => {
+    const { listeners, failures } = setUp();
+    const fail = () => Promise.reject(new Error('No parts to turn.'));
+    listeners.add('acme', 'command.running', null, (_event: unknown, next: () => Promise<unknown>) => next());
+    await expect(listeners.chain('command.running', { command: 'acme.turn', args: {} }, fail)).rejects.toThrow('No parts to turn.');
+    listeners.add('globex', 'command.running', null, (_event: unknown, next: () => Promise<unknown>) => next().catch(() => 'recovered'));
+    expect(await listeners.chain('command.running', { command: 'acme.turn', args: {} }, fail)).toEqual({ value: 'recovered' });
+    expect(failures).toEqual([]);
+  });
+
+  it('skips a handler that throws, as if it had passed the event on unchanged, and names its package', async () => {
+    const { listeners, failures } = setUp();
+    listeners.add('acme', 'command.running', null, () => {
+      throw new Error('acme broke');
+    });
+    listeners.add('globex', 'command.running', null, async (event: { args: object }, next: (changed: object) => Promise<unknown>) => {
+      await next({ ...event, args: { view: 'front' } });
+      throw new Error('globex broke after');
+    });
+    expect(await listeners.chain('command.running', { command: 'acme.turn', args: {} }, run)).toEqual({ value: { ran: 'acme.turn', args: { view: 'front' } } });
+    expect(failures).toEqual(['acme command.running: it threw: acme broke', 'globex command.running: it threw: globex broke after']);
+  });
+
+  it('skips a handler that takes too long of its own time, but not one that waits on the rest of the chain', async () => {
+    const { listeners, failures } = setUp();
+    const slowCommand = (event: { command: string }) => new Promise((resolve) => setTimeout(() => resolve(event.command), 5000));
+    listeners.add('acme', 'command.running', null, (_event: unknown, next: () => Promise<unknown>) => next());
+    listeners.add('globex', 'command.running', { command: 'acme.hang' }, () => new Promise(() => {}));
+    const waited = listeners.chain('command.running', { command: 'acme.slow', args: {} }, slowCommand);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await waited).toEqual({ value: 'acme.slow' });
+
+    const hung = listeners.chain('command.running', { command: 'acme.hang', args: {} }, slowCommand);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(await hung).toEqual({ value: 'acme.hang' });
+    expect(failures).toEqual(['globex command.running: it did not answer within 1 second']);
+  });
+
+  it('skips a handler whose change it cannot accept', async () => {
+    const { listeners, failures } = setUp();
+    listeners.add('acme', 'command.running', null, (event: object, next: (changed: object) => Promise<unknown>) => next({ ...event, args: 'not an object' }));
+    const accept = (event: { command: string; args: Record<string, unknown> }, changed: unknown) => {
+      const args = (changed as { args?: unknown }).args;
+      if (typeof args !== 'object' || args === null || Array.isArray(args)) throw new TypeError('args must be an object.');
+      return { ...event, args: args as Record<string, unknown> };
+    };
+    expect(await listeners.chain('command.running', { command: 'acme.turn', args: { view: 'top' } }, run, accept)).toEqual({ value: { ran: 'acme.turn', args: { view: 'top' } } });
+    expect(failures).toEqual(['acme command.running: it threw: args must be an object.']);
+  });
+
+  it('gives each handler its own copy of the event', async () => {
+    const { listeners } = setUp();
+    listeners.add('acme', 'command.running', null, (event: { args: { view?: string } }, next: () => Promise<unknown>) => {
+      event.args.view = 'changed in place';
+      return next();
+    });
+    expect(await listeners.chain('command.running', { command: 'acme.turn', args: { view: 'top' } }, run)).toEqual({ value: { ran: 'acme.turn', args: { view: 'top' } } });
+  });
+
+  it('tells every listener of an after-event, in order, and names a handler that throws without stopping the rest', async () => {
+    const { listeners, failures } = setUp(['globex', 'acme']);
+    const seen: string[] = [];
+    listeners.add('acme', 'place.changed', null, (event: { place: string }) => seen.push(`acme ${event.place}`));
+    listeners.add('globex', 'place.changed', { place: 'assembly' }, () => {
+      throw new Error('globex broke');
+    });
+    listeners.add('globex', 'place.changed', null, async () => {
+      seen.push('globex');
+      throw new Error('later');
+    });
+    listeners.emit('place.changed', { place: 'assembly' });
+    await vi.runAllTimersAsync();
+    expect(seen).toEqual(['globex', 'acme assembly']);
+    expect(failures).toEqual(['globex place.changed: it threw: globex broke', 'globex place.changed: it threw: later']);
+  });
+
+  it('sends an event to one package only, when asked', async () => {
+    const { listeners } = setUp();
+    const seen: string[] = [];
+    listeners.add('acme', 'setting.changed', null, () => seen.push('acme'));
+    listeners.add('globex', 'setting.changed', null, () => seen.push('globex'));
+    listeners.emit('setting.changed', { id: 'acme.view', value: 'top' }, 'acme');
+    expect(seen).toEqual(['acme']);
+  });
+
+  it('says which events are listened for as that changes, and forgets a package', () => {
+    const { listeners, listening } = setUp();
+    const stop = listeners.add('acme', 'place.changed', null, () => {});
+    listeners.add('globex', 'command.running', null, () => {});
+    listeners.add('globex', 'place.changed', null, () => {});
+    stop();
+    listeners.forget('globex');
+    expect(listening).toEqual([['place.changed'], ['command.running', 'place.changed'], []]);
+    expect(listeners.listens('place.changed')).toBe(false);
+  });
+});

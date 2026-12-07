@@ -110,7 +110,7 @@ describe('the cadflow object a package gets', () => {
     startPage({
       send: () => {},
       onMessage: (fn) => (listener = fn as never),
-      toolkit: () => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }) }),
+      toolkit: () => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), watch: () => null }),
       world: async (_id, _name, api, scripts) => {
         context = createContext({ __cadflowRaw: api });
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
