@@ -95,7 +95,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!has(controller, 'getActiveElementController', 'getActiveFeatureListController', 'sendUndoRedo') || !has((controller as Any).documentModel, 'on', 'get')) throw shapeless();
       return controller;
     },
-    featureList: () => {
+    featureListController: () => {
       const list = call(use('documentController'), 'getActiveFeatureListController');
       if (list == null) throw new Missing('Not found.');
       if (!has(list, 'createBelScriptFeature', 'createRenameMessage', 'getActiveFeatureController')) throw shapeless();
@@ -252,7 +252,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   type Value = { boolean: boolean } | { text: string } | { geometry: unknown };
 
   function prepare(plan: PlannedChange[], elementId: string, known: Map<string, { featureId: string; type: string }>): Prepared[] {
-    const flc = use('featureList');
+    const flc = use('featureListController');
     const specs = use('featureSpecs');
     const specFor = (type: string) => {
       const spec = call(specs, 'getFeatureSpec', type, '') as Any | null;
@@ -512,7 +512,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   async function runStep(plan: PlannedChange[]): Promise<{ added: string[]; refs: Record<string, string> }> {
     if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
     const el = element();
-    if (call(use('featureList'), 'getActiveFeatureController') || el.get('idEditingFeature')) {
+    if (call(use('featureListController'), 'getActiveFeatureController') || el.get('idEditingFeature')) {
       throw fail('busy', 'A feature or sketch is open for editing in Onshape. Close it, then try again.');
     }
     const elementId = String(el.get('elementId'));
@@ -557,7 +557,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
   // Steps never overlap: Onshape's edits must never interleave.
   let queue: Promise<unknown> = Promise.resolve();
-  const needs = ['messageClasses', 'documentController', 'featureList', 'connection', 'featureSpecs', 'undoList'];
+  const needs = ['messageClasses', 'documentController', 'featureListController', 'connection', 'featureSpecs', 'undoList'];
 
   return {
     selfTest(commit = true) {
