@@ -388,7 +388,8 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges({ fail: [] }, page.root);
     await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([block[0]]) });
     const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ suppress: page.now()[0]!.featureId }]) });
-    expect(answer).toMatchObject({ error: { code: 'failed' } });
+    // Nothing of the step was made, so nothing is taken back, and the error is the step's own.
+    expect(answer).toMatchObject({ error: { code: 'rejected', message: 'Change 1: Onshape answered, but did not make the change.' } });
     expect(page.lists.undoStrings).toEqual(['Suppress : Sketch 1', 'Insert feature : Sketch (Acme)']);
   });
 
@@ -410,6 +411,18 @@ describe('onshapeChanges', () => {
     expect(answer).toMatchObject({ error: { code: 'rejected' } });
     await settle();
     expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  it('starts each step from the undo list as Onshape shows it after the step before', async () => {
+    const page = studio({ lag: 200 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (change: unknown) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(Array.isArray(change) ? change : [change]) });
+    await run(block);
+    const [, extrude] = page.now();
+    expect(await run({ rename: extrude!.featureId, name: 'Block' })).toHaveProperty('value');
+    expect(await run({ move: extrude!.featureId, after: null })).toMatchObject({ error: { code: 'rejected' } });
+    await settle();
+    expect(page.features()).toEqual(['Sketch 1', 'Block']);
   });
 
   it('sends nothing when the Part Studio on screen is not the one the step was asked for in', async () => {

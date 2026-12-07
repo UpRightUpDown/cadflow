@@ -26,6 +26,8 @@ cadflow.commands.handle('acme.block', async () => {
 });
 ```
 
+In Onshape's undo list, each change a step makes ends with your package's name in brackets, such as `Insert feature : Sketch (Acme)`, so the person can see what your package did.
+
 A `ref` names a feature the step adds, so a later change in the same step can point at it. The answer gives the id Onshape gave each feature, by its ref, and `added` lists every feature the step added.
 
 ## Sketches
@@ -108,7 +110,7 @@ A sketch on something that is not a flat face fails with `rejected`, as describe
 
 ## When Onshape refuses a step
 
-If Onshape refuses a change, or the step leaves a feature failing that did not fail before, cadflow takes back everything the step made and `change` throws `rejected` with Onshape's own message, such as "Select face or sketch region to extrude." No dialog is left open and the feature list is as it was. Onshape keeps the taken-back changes in its redo list until the next change. If the person edited the model while the step ran, cadflow takes back nothing, so it never undoes their work, and `change` throws `failed` saying what to undo.
+If Onshape refuses a change, or the step leaves a feature failing that did not fail before, cadflow takes back everything the step made and `change` throws `rejected` with Onshape's own message, such as "Select face or sketch region to extrude." No dialog is left open and the feature list is as it was. Onshape keeps the taken-back changes in its redo list until the next change. cadflow takes back only what it knows the step made. If the person edited the model while the step ran, it takes back nothing, so it never undoes their work, and `change` throws `failed` saying what is left.
 
 ```ts
 cadflow.commands.handle('acme.tryExtrude', async () => {
