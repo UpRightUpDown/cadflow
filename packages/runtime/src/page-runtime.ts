@@ -321,10 +321,6 @@ export function startPage(host: PageHost): void {
     limit: handlerLimit,
     onFailure: (pkg, name, why, detail) => {
       const run = running.get(pkg);
-      // A handler's error carries the revision of the code it came from: a late failure of code
-      // since replaced is not said, nor read against the new code's source map.
-      const from = (detail.error as { revision?: unknown } | undefined)?.revision;
-      if (typeof from === 'number' && from !== run?.pkg.revision) return;
       const frames = run && detail.error !== undefined ? framesOfError(run.pkg, detail.error) : [];
       const event = json(detail.event);
       const ms = (detail.error as { ms?: unknown } | undefined)?.ms ?? detail.ms;
@@ -633,7 +629,7 @@ export function startPage(host: PageHost): void {
           const own = () => Math.max(0, Math.round((now() - begun - waited) * 10) / 10);
           return Promise.resolve(handler(event, rawNext)).then((answer) => {
             // A failure is said by the chain, with the error's places in the page file and its time.
-            if (answer && 'threw' in answer) throw Object.assign(new Error(answer.threw), { frames: framesOf(answer.stack, url, pkg.code), ms: own(), revision: pkg.revision });
+            if (answer && 'threw' in answer) throw Object.assign(new Error(answer.threw), { frames: framesOf(answer.stack, url, pkg.code), ms: own() });
             trace({ package: pkg.id, revision: pkg.revision, kind: 'event', name, ms: own() });
             if (answer && 'passed' in answer) throw failure;
             return answer?.value;
@@ -658,9 +654,17 @@ export function startPage(host: PageHost): void {
         run.functions.set(id, async (args, info) => {
           const begun = now();
           const answer = await fn(args, info);
-          // As the caller gets it: only a code the manifest lists keeps its code (PRD P14).
-          const listed = (code: string) => Object.hasOwn(pkg.functions.find((f) => f.id === id)?.errors ?? {}, code);
-          const error = 'error' in answer ? { error: failureIn(pkg, { ...answer.error, code: listed(answer.error.code) ? answer.error.code : 'failed' }), values: json(args) as never } : {};
+          // As the caller gets it (functions.ts): only a code the manifest lists keeps its code, and an
+          // answer the manifest does not allow fails (PRD P14).
+          const declared = pkg.functions.find((f) => f.id === id);
+          const value = 'value' in answer ? json(answer.value) : undefined;
+          const bad = 'value' in answer && declared?.result ? problemWith(declared.result, value === undefined ? null : value) : null;
+          const failure = 'error' in answer
+            ? failureIn(pkg, { ...answer.error, code: Object.hasOwn(declared?.errors ?? {}, answer.error.code) ? answer.error.code : 'failed' })
+            : bad
+              ? { code: 'failed', message: `It answered with something its manifest does not allow: ${bad}.` }
+              : null;
+          const error = failure ? { error: failure, values: json(args) as never } : {};
           trace({ package: pkg.id, revision: pkg.revision, kind: 'function', name: id, ms: since(begun), ...error });
           return answer;
         });

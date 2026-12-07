@@ -105,9 +105,9 @@ export class Listeners {
       if (only !== undefined && listener.package !== only) continue;
       try {
         const returned = (listener.handler as (event: unknown) => unknown)(structuredClone(event));
-        if (returned instanceof Promise) returned.catch((error: unknown) => this.#onFailure(listener.package, name, `it failed: ${message(error)}`, { error, event }));
+        if (returned instanceof Promise) returned.catch((error: unknown) => this.#fail(listener, name, `it failed: ${message(error)}`, { error, event }));
       } catch (error) {
-        this.#onFailure(listener.package, name, `it failed: ${message(error)}`, { error, event });
+        this.#fail(listener, name, `it failed: ${message(error)}`, { error, event });
       }
     }
   }
@@ -152,7 +152,7 @@ export class Listeners {
       // Skipped: the event carries on as if the handler had passed it on unchanged.
       const skip = (why: string, error?: unknown, ms?: number) =>
         finish(() => {
-          this.#onFailure(listener.package, name, why, { event, ...(error === undefined ? {} : { error }), ...(ms === undefined ? {} : { ms }) });
+          this.#fail(listener, name, why, { event, ...(error === undefined ? {} : { error }), ...(ms === undefined ? {} : { ms }) });
           (passed ??= rest(undefined)).then(resolve, reject);
         });
       const next = (changed?: unknown): Promise<unknown> => {
@@ -199,6 +199,12 @@ export class Listeners {
         },
       );
     });
+  }
+
+  // A handler of code since stopped, as after a rebuild, fails or runs out of time unheard: its
+  // package's new code is not to blame, and its places are not in the new code's source map.
+  #fail(listener: Listener, name: string, why: string, detail: Failure): void {
+    if (this.#list.includes(listener)) this.#onFailure(listener.package, name, why, detail);
   }
 
   #matching(name: string, event: object): Listener[] {

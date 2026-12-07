@@ -692,6 +692,15 @@ describe('startPage', () => {
       expect((await traced(page))[0]).toMatchObject({ kind: 'function', error: { code: 'failed', message: 'None.' } });
     });
 
+    it('records a function that answered something its manifest does not allow as failed', async () => {
+      const page = tab();
+      const functions = [{ id: 'acme.a.count', description: 'Counts.', result: { type: 'number' as const }, errors: {} }];
+      await page.send(packages([pkg('acme.a', "cadflow.functions.handle('acme.a.count', () => 'three');", 1, { functions })]));
+      await page.send({ type: 'call', call: 1, function: 'acme.a.count', args: {} });
+      expect(page.of('error')).toMatchObject([{ call: 1, code: 'failed' }]);
+      expect((await traced(page))[0]).toMatchObject({ kind: 'function', error: { code: 'failed', message: expect.stringContaining('does not allow') } });
+    });
+
     it('times a handler that fails, and a call from when it is made', async () => {
       // The toolkit's own work takes 50 ms before it answers.
       const page = tab({ call: () => { const until = Date.now() + 50; while (Date.now() < until); return { value: 1 }; } });
