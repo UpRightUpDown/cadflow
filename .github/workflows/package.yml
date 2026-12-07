@@ -9,6 +9,7 @@ on:
       - apps/desktop/package.json
       - .github/workflows/package.yml
       - .github/workflows/release.yml
+      - scripts/check-fuses.ts
 
 permissions:
   contents: read
@@ -35,3 +36,4 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npx electron-builder --publish never
+      - run: node scripts/check-fuses.ts apps/desktop/dist
