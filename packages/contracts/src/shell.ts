@@ -43,7 +43,7 @@ export const settingInfo = z.object({
   title: z.string(),
   description: z.string(),
   group: z.string(),
-  type: z.enum(['boolean', 'choice', 'text']),
+  type: z.enum(['boolean', 'choice', 'text', 'folder']).describe('folder: a full path the person chooses, or empty while none is chosen'),
   options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
   default: settingValue,
   value: settingValue,

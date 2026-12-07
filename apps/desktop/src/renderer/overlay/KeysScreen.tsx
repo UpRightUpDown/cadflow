@@ -9,7 +9,7 @@ import { matches, Screen } from './Screen.tsx';
 
 const longest = 3;
 
-const placeNames = { onshape: 'Onshape documents', partStudio: 'Part Studios', assembly: 'Assemblies' } as const;
+const placeNames = { app: 'Anywhere', onshape: 'Onshape documents', partStudio: 'Part Studios', assembly: 'Assemblies' } as const;
 
 // Where a binding's command runs: anywhere for cadflow's own, the places a package's command names.
 function placesOf(state: ShellState, command: string): string {

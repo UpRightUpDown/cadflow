@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { Problem } from '@cadflow/contracts/operations';
 import { manifest as manifestSchema, packageId, type Manifest } from '@cadflow/contracts/package';
 import { JsoncFile } from './jsonc-file.ts';
+import { guardHostCode } from './host-runtime.ts';
 import { guardCode } from './page-runtime.ts';
 
 /** The file cadflow writes into a package it installed from GitHub: where to look for updates (PRD D5). */
@@ -40,19 +41,36 @@ export interface PackageEntry {
   /** Null when the package cannot be used; `problems` says why. */
   manifest: Manifest | null;
   code: string | null;
+  /** The host code, when the manifest names one. */
+  hostCode?: string | null;
   problems: Problem[];
 }
 
 /**
  * What a package asks for, in plain words, by kind (PRD D4, H5). An update that asks for a kind the
- * installed version does not waits for the person (D5). Today a package can ask only to run in
- * Onshape document tabs; hosts add files, network and programs here.
+ * installed version does not waits for the person (D5), so each folder, host and program is a kind
+ * of its own.
  */
 export function reachesOf(manifest: Manifest): { kind: string; text: string }[] {
-  return manifest.page ? [{ kind: 'pages', text: 'Your Onshape document tabs: its code runs inside them, where it can see and change the page.' }] : [];
+  const reaches = manifest.page ? [{ kind: 'pages', text: 'Your Onshape document tabs: its code runs inside them, where it can see and change the page.' }] : [];
+  if (!manifest.host) return reaches;
+  const asks = manifest.asks ?? { data: false, network: [], programs: [] };
+  reaches.push({ kind: 'host', text: 'A process of its own on your computer, apart from your tabs, which runs while it has work to do.' });
+  if (asks.data) reaches.push({ kind: 'data', text: `Its own folder in your user folder, data/${manifest.id}, to keep files in.` });
+  for (const s of manifest.settings) {
+    if (s.type !== 'folder') continue;
+    reaches.push(
+      s.write
+        ? { kind: `folder-write:${s.id}`, text: `The files in the folder you choose for ${s.title}, to read and change.` }
+        : { kind: `folder:${s.id}`, text: `The files in the folder you choose for ${s.title}, to read.` },
+    );
+  }
+  for (const host of asks.network) reaches.push({ kind: `network:${host}`, text: `The internet, at ${host} only.` });
+  for (const program of asks.programs) reaches.push({ kind: `program:${program}`, text: `The program ${program} on your computer, which can do anything ${program} can.` });
+  return reaches;
 }
 
-// Page code larger than this is refused: it is sent to every Onshape tab.
+// Code larger than this is refused: page code is sent to every Onshape tab.
 const largestCode = 5 * 1024 * 1024;
 
 /**
@@ -113,27 +131,31 @@ export function readPackage(path: string, folder: string, shown: string): Packag
   }
 
   const manifest = parsed.data;
-  if (manifest.page === undefined) return { ...place, manifest, code: null, problems: [] };
-  let code: string;
-  try {
-    code = readFileSync(join(path, manifest.page), 'utf8');
-  } catch {
-    return { ...place, id: manifest.id, manifest: null, code: null, problems: [{ file: `${shown}/manifest.json`, message: `${manifest.page} is not in the package folder.` }] };
-  }
-  if (code.length > largestCode) {
-    return { ...place, id: manifest.id, manifest: null, code: null, problems: [{ file: `${shown}/${manifest.page}`, message: 'The page code is larger than 5 MB.' }] };
-  }
-  const syntax = syntaxError(code, `${shown}/${manifest.page}`);
-  if (syntax) return { ...place, id: manifest.id, manifest: null, code: null, problems: [syntax] };
-  return { ...place, manifest, code, problems: [] };
+  const page = manifest.page === undefined ? null : readCode(path, shown, manifest.page, 'page', guardCode);
+  const host = manifest.host === undefined ? null : readCode(path, shown, manifest.host, 'host', guardHostCode);
+  const failed = [page, host].find((code) => typeof code === 'object' && code !== null);
+  if (failed) return { ...place, id: manifest.id, manifest: null, code: null, problems: [failed] };
+  return { ...place, manifest, code: page as string | null, ...(manifest.host === undefined ? {} : { hostCode: host as string }), problems: [] };
 }
 
-// Compiles the page code here, without running it, so a syntax error is named with its line
-// before the code reaches a tab, where an error in it could not be seen.
-function syntaxError(code: string, file: string): Problem | null {
+// Reads one of a package's code files, or the problem with it.
+function readCode(path: string, shown: string, file: string, kind: 'page' | 'host', guard: (code: string) => string): string | Problem {
+  let code: string;
   try {
-    // The form a tab runs, so what passes here also parses there.
-    void new Script(guardCode(code), { filename: file });
+    code = readFileSync(join(path, file), 'utf8');
+  } catch {
+    return { file: `${shown}/manifest.json`, message: `${file} is not in the package folder.` };
+  }
+  if (code.length > largestCode) return { file: `${shown}/${file}`, message: `The ${kind} code is larger than 5 MB.` };
+  return syntaxError(code, `${shown}/${file}`, guard) ?? code;
+}
+
+// Compiles the code here, without running it, so a syntax error is named with its line before the
+// code reaches a tab or a host, where an error in it could not be seen.
+function syntaxError(code: string, file: string, guard: (code: string) => string): Problem | null {
+  try {
+    // The form it runs in, so what passes here also parses there.
+    void new Script(guard(code), { filename: file });
     return null;
   } catch (error) {
     if (!(error instanceof SyntaxError)) return null;

@@ -421,9 +421,10 @@ describe('startPage', () => {
           args: { type: 'object', properties: { view: { type: 'string', enum: ['top', 'front'] } }, required: ['view'] },
           result: { type: 'object', properties: { count: { type: 'integer' } }, required: ['count'] },
           errors: { 'no-parts': 'Nothing to count.' },
+          host: false,
         },
-        { id: 'acme.a.loose', description: 'Answers anything.', errors: {} },
-        { id: 'acme.a.unhandled', description: 'Never handed over.', errors: {} },
+        { id: 'acme.a.loose', description: 'Answers anything.', errors: {}, host: false },
+        { id: 'acme.a.unhandled', description: 'Never handed over.', errors: {}, host: false },
       ],
       events: [
         { id: 'acme.a.turned', kind: 'after', description: 'Turned.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } },
@@ -463,13 +464,13 @@ describe('startPage', () => {
     });
 
     it('keeps only the error codes the manifest lists, and refuses an answer the manifest does not allow', async () => {
-      const loose = { ...offers, functions: [...offers.functions!.slice(0, 1).map((f) => ({ ...f, id: 'acme.a.bad' })), { id: 'acme.a.loose', description: 'x', args: { type: 'object' as const, properties: { wrong: { type: 'boolean' as const } } }, errors: {} }] };
+      const loose = { ...offers, functions: [...offers.functions!.slice(0, 1).map((f) => ({ ...f, id: 'acme.a.bad' })), { id: 'acme.a.loose', description: 'x', args: { type: 'object' as const, properties: { wrong: { type: 'boolean' as const } } }, errors: {}, host: false }] };
       const code = "cadflow.functions.handle('acme.a.bad', () => ({ count: 'many' })); cadflow.functions.handle('acme.a.loose', () => { const e = new Error('Not listed.'); e.code = 'not-listed'; throw e; });";
       const list = [pkg('acme.a', code, 1, loose)];
       expect((await from(codeOf("cadflow.functions.call('acme.a.loose', { wrong: true })"), list)).out).toEqual({ code: 'failed', message: 'Not listed.' });
       expect((await from(codeOf("cadflow.functions.call('acme.a.bad', { view: 'top' })"), list)).out).toEqual({ code: 'failed', message: expect.stringContaining('count') });
       // An answer of nothing reaches the caller as the null its manifest allows.
-      const nothing = [pkg('acme.a', "cadflow.functions.handle('acme.a.none', () => {});", 1, { functions: [{ id: 'acme.a.none', description: 'x', result: { type: 'null' }, errors: {} }] })];
+      const nothing = [pkg('acme.a', "cadflow.functions.handle('acme.a.none', () => {});", 1, { functions: [{ id: 'acme.a.none', description: 'x', result: { type: 'null' }, errors: {}, host: false }] })];
       expect((await from("return [await cadflow.functions.call('acme.a.none')];", nothing)).out).toEqual([null]);
     });
 

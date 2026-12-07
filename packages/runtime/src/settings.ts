@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { getNodeValue } from 'jsonc-parser';
 import type { Problem } from '@cadflow/contracts/operations';
 import { reservedIds } from '@cadflow/contracts/package';
@@ -20,7 +21,9 @@ interface Common {
 export type SettingDefinition =
   | (Common & { type: 'boolean'; default: boolean })
   | (Common & { type: 'choice'; options: { value: string; label: string }[]; default: string })
-  | (Common & { type: 'text'; default: string; check?: (value: string) => boolean });
+  | (Common & { type: 'text'; default: string; check?: (value: string) => boolean })
+  /** A folder the person chooses, as its full path, or empty while none is chosen. */
+  | (Common & { type: 'folder'; default: ''; write: boolean; check?: (value: string) => boolean });
 
 const header = `// cadflow's settings. Each entry is "setting id": value; a setting left out keeps its default.
 // The settings screen writes to this file too, and keeps your comments.
@@ -36,6 +39,9 @@ function fits(definition: SettingDefinition, value: unknown): value is SettingVa
       return typeof value === 'string' && definition.options.some((option) => option.value === value);
     case 'text':
       return typeof value === 'string' && value.length <= 2000 && (definition.check?.(value) ?? true);
+    case 'folder':
+      // Only a full path: a relative one would be read against whatever folder cadflow started in.
+      return typeof value === 'string' && value.length <= 1000 && (value === '' || (isAbsolute(value) && (definition.check?.(value) ?? true)));
   }
 }
 

@@ -37,9 +37,10 @@ export const packageId = z
 
 /**
  * Where a command works (PRD P6). `onshape` is any Onshape document; `partStudio` and `assembly`
- * are the tab of the document on screen.
+ * are the tab of the document on screen. `app` is anywhere, even with no document open: such a
+ * command runs in the package's host (H6).
  */
-export const place = z.enum(['onshape', 'partStudio', 'assembly']);
+export const place = z.enum(['app', 'onshape', 'partStudio', 'assembly']);
 export type Place = z.infer<typeof place>;
 
 const ownId = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+$/, 'Use dotted words, such as acme.views.turn');
@@ -51,10 +52,10 @@ const manifestCommand = z
     id: ownId.describe("The command's id: your package's id, a dot, then a name of its own, such as acme.count"),
     title: z.string().min(1).max(80).describe('What the palette and the Keys screen show, such as Count the features'),
     places: z
-      .array(place.describe('onshape is any Onshape document; partStudio and assembly are the kind of tab on screen'))
+      .array(place.describe('onshape is any Onshape document; partStudio and assembly are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code'))
       .min(1)
       .default(['onshape'])
-      .describe('Where it works. cadflow offers it and runs its keys only there'),
+      .describe('Where it works. cadflow offers it and runs its keys only there. app stands alone'),
     keys: z
       .array(z.string().min(1).max(60).describe('Such as Alt+Shift+C, written as the Keys screen shows keys'))
       .max(4)
@@ -62,7 +63,8 @@ const manifestCommand = z
       .describe('Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them'),
   })
   .strict()
-  .describe('A command your page code handles with cadflow.commands.handle');
+  .refine((c) => !c.places.includes('app') || c.places.length === 1, { message: 'app runs in the host, so it cannot share a command with a place in a tab', path: ['places'] })
+  .describe('A command your code handles with cadflow.commands.handle: your page code, or your host code for a command in the app place');
 
 const settingCommon = {
   id: ownId.describe("The setting's id: your package's id, a dot, then a name of its own, such as acme.view"),
@@ -126,11 +128,24 @@ const manifestSetting = z.discriminatedUnion('type', [
       description: 'A line of text. Your code reads the text',
       examples: [{ id: 'acme.prefix', title: 'Notice prefix', type: 'text', default: 'Acme' }],
     }),
+  z
+    .object({
+      ...settingCommon,
+      type: z.literal('folder').describe('A folder the person chooses'),
+      default: z.literal('').default('').describe('Always empty: no folder is chosen until the person chooses one'),
+      write: z.boolean().default(false).describe('Whether your host code may also change files in the folder. Without it, it may only read them'),
+    })
+    .strict()
+    .meta({
+      description:
+        'A folder the person chooses on the Settings screen. Your code reads its full path, or an empty text while none is chosen. Your host code may read the files in it, and change them with write',
+      examples: [{ id: 'acme.parts', title: 'Parts folder', type: 'folder' }],
+    }),
 ]).describe('A setting the person can change on the Settings screen. Its type decides the rest of its fields');
 
 const objectType = valueType.refine((type) => type.type === 'object', 'Give an object type: { "type": "object", "properties": { ... } }');
 // The codes cadflow gives a call itself, which a function's own errors cannot reuse.
-const callCodes = ['package-not-found', 'package-off', 'not-needed', 'function-not-found', 'invalid-args', 'no-handler', 'failed', 'not-available', 'not-allowed', 'off'];
+const callCodes = ['package-not-found', 'package-off', 'not-needed', 'function-not-found', 'invalid-args', 'no-handler', 'failed', 'not-available', 'not-allowed', 'off', 'host-stopped', 'host-off'];
 const errorCode = z
   .string()
   .regex(/^[a-z][a-z0-9-]*$/, 'Use lowercase words joined by -, such as no-part-studio')
@@ -149,10 +164,11 @@ const manifestFunction = z
       .record(errorCode, z.string().min(1).max(300))
       .default({})
       .describe("The errors your code can throw on purpose, as code and meaning. A caller gets an error with that code; an error whose code is not listed reaches the caller as failed"),
+    host: z.boolean().default(false).describe('Whether its code is in your host code, which runs in your host. Without it, it is in your page code and runs in the tab'),
   })
   .strict()
   .meta({
-    description: 'A function other packages can call with cadflow.functions.call. Your page code hands cadflow its code with cadflow.functions.handle',
+    description: 'A function other packages can call with cadflow.functions.call. Your page code, or your host code for a host function, hands cadflow its code with cadflow.functions.handle',
     examples: [
       {
         id: 'acme.features',
@@ -177,6 +193,30 @@ const manifestEvent = z
   .meta({
     description: 'An event your page code sends with cadflow.events.emit, which other packages hear with cadflow.events.on',
     examples: [{ id: 'acme.turned', kind: 'after', description: 'Acme turned the view.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } }],
+  });
+
+// A host name such as api.acme.example: no scheme, port or path, which cadflow would otherwise
+// have to read the same way the host's requests do.
+const hostName = z
+  .string()
+  .max(253)
+  .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/, 'Name a host in lowercase, such as api.acme.example, with no https://, port or path');
+// A program by its name alone, found the way the person's command line finds it.
+const programName = z
+  .string()
+  .max(60)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/, 'Name a program by its name alone, such as git, with no folder');
+
+const manifestAsks = z
+  .object({
+    data: z.boolean().default(false).describe('A folder of your own in the user folder, data/<your id>, where your host code reads and writes files. It stays when your package updates'),
+    network: z.array(hostName).max(20).default([]).describe('The hosts your host code may send requests to, such as api.acme.example. Each is exactly that host, by http or https'),
+    programs: z.array(programName).max(20).default([]).describe('The programs on the person\'s computer your host code may run, by name, such as git'),
+  })
+  .strict()
+  .meta({
+    description: 'What your host code may reach beyond its own memory. It gets nothing it does not ask for, and the person sees each before turning your package on',
+    examples: [{ data: true, network: ['api.acme.example'], programs: ['git'] }],
   });
 
 const manifestNeed = z
@@ -256,6 +296,12 @@ export const manifest = z
       .regex(/^(?!.*\.\.)[\w./-]+\.js$/, 'Name a .js file inside the package folder, such as page.js')
       .optional()
       .describe('The page code: a JavaScript file in the package folder that runs in each Onshape document tab while the package is on'),
+    host: z
+      .string()
+      .regex(/^(?!.*\.\.)[\w./-]+\.js$/, 'Name a .js file inside the package folder, such as host.js')
+      .optional()
+      .describe("The host code: a JavaScript file in the package folder that runs in your package's host, a process of its own, from when something first needs it until it has been idle a while"),
+    asks: manifestAsks.optional().describe('What your host code may reach: its own data folder, hosts on the network, and programs'),
     commands: z.array(manifestCommand).max(200).default([]).describe('The commands it adds'),
     settings: z.array(manifestSetting).max(200).default([]).describe('The settings it adds, in the order the Settings screen shows them'),
     functions: z.array(manifestFunction).max(200).default([]).describe('The functions it offers other packages'),
@@ -282,6 +328,12 @@ export const manifest = z
       if (!was.startsWith(`${m.id}.`)) context.addIssue({ code: 'custom', path: ['settings', index, 'was'], message: `Start it with the package's id: ${m.id}.` });
       if (ids.has(was)) context.addIssue({ code: 'custom', path: ['settings', index, 'was'], message: `${was} is still a setting of this package` });
       if (m.settings.findIndex((s) => s.was === was) !== index) context.addIssue({ code: 'custom', path: ['settings', index, 'was'], message: `${was} is named as an old id twice` });
+    }
+    // Only host code can use what asks names, run a host function or a command in the app place.
+    if (!m.host) {
+      if (m.asks) context.addIssue({ code: 'custom', path: ['asks'], message: 'Only host code can use what asks names. Add host' });
+      for (const [index, c] of m.commands.entries()) if (c.places.includes('app')) context.addIssue({ code: 'custom', path: ['commands', index, 'places'], message: 'A command in the app place runs in host code. Add host' });
+      for (const [index, f] of m.functions.entries()) if (f.host) context.addIssue({ code: 'custom', path: ['functions', index, 'host'], message: 'A host function runs in host code. Add host' });
     }
     for (const [index, { id }] of m.events.entries()) {
       if (Object.hasOwn(eventKinds, id)) context.addIssue({ code: 'custom', path: ['events', index, 'id'], message: `${id} is one of cadflow's events` });
