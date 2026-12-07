@@ -34,7 +34,7 @@ export function pack(folder: string, out: string): { archive: string; release: s
   walk(root);
   const page = entry.manifest.page;
   // Compared as the loader reads it, which joins the path: ./page.js and dist//page.js are fine.
-  if (page !== undefined && !files.some((f) => f.path === posix.normalize(page))) {
+  if (page !== undefined && !files.some((f) => f.path === posix.normalize(page).replace(/^\//, ''))) {
     throw new PackError(`${page}, the manifest's page code, would be left out: a hidden file or one in node_modules is not packed. Rename it.`);
   }
   const archive = writeZip(files);

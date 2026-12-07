@@ -535,9 +535,80 @@ describe('council round 2', () => {
     writeFileSync(join(staging, 'other.0123456789ab.removed', 'manifest.json'), notes('0.9.0', { id: 'acme.other' }));
     expect(new PackageInstalls({ userFolder: set.folder, packages: set.packages, settings: set.settings, github: new GitHub({}), log: () => {}, onChange: () => {} }).waiting).toEqual([]);
     expect(existsSync(join(set.folder, 'packages', 'acme.notes'))).toBe(false);
-    // A removal that never finished is put back.
-    expect(existsSync(join(set.folder, 'packages', 'other', 'manifest.json'))).toBe(true);
+    // A removed package never comes back.
+    expect(existsSync(join(set.folder, 'packages', 'other'))).toBe(false);
     expect(leftovers(set.folder)).toEqual([]);
+  });
+});
+
+describe('council round 3', () => {
+  it('agrees only to the folder reviewed, not a copy elsewhere (G1)', async () => {
+    const { installs } = await setUp();
+    const [a, b] = [mkdtempSync(join(tmpdir(), 'cadflow-mine-')), mkdtempSync(join(tmpdir(), 'cadflow-mine-'))];
+    for (const dir of [a, b]) writeFileSync(join(dir, 'manifest.json'), notes('0.1.0'));
+    const seen = (await installs.install(a)).review;
+    installs.decline('acme.notes');
+    await installs.install(b);
+    await expect(installs.agree('acme.notes', seen)).rejects.toMatchObject({ code: 'changed' });
+  });
+
+  it('checks a package can be turned on before anything is placed, and carries settings only once it is in (G5)', async () => {
+    const edge = { id: 'acme.notes.edge', was: 'acme.notes.side', title: 'Edge', type: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }], default: 'left' };
+    const set = await setUp(new Map([['acme/notes', { tag: 'v1', files: { 'manifest.json': notes('0.1.0', { needs: [{ id: 'acme.views' }], settings: [edge] }) } }]]));
+    writeFileSync(join(set.folder, 'settings.json'), '{ "acme.notes.side": "right" }');
+    set.settings.load();
+    const settingsBefore = readFileSync(join(set.folder, 'settings.json'), 'utf8');
+    await set.installs.install('acme/notes');
+    const renames = set.renames();
+    await expect(set.installs.agree('acme.notes')).rejects.toMatchObject({ code: 'needs' });
+    expect(set.renames()).toBe(renames);
+    expect(readFileSync(join(set.folder, 'settings.json'), 'utf8')).toBe(settingsBefore);
+    set.installs.decline('acme.notes');
+    set.repos.set('acme/notes', { tag: 'v2', files: { 'manifest.json': notes('0.2.0', { settings: [edge] }) } });
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    expect(set.settings.get('acme.notes.edge')).toBe('right');
+  });
+
+  it('keeps the ids of settings it keeps on removal, so a later removal with settings clears them (G6)', async () => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    set.settings.set('acme.notes.side', 'right');
+    await set.installs.remove('acme.notes', false);
+    set.repos.set('acme/notes', { tag: 'v1.5.0', files: { 'manifest.json': notes('1.5.0', { settings: [] }) } });
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    await set.installs.remove('acme.notes', true);
+    expect(readFileSync(join(set.folder, 'settings.json'), 'utf8')).not.toContain('acme.notes.side');
+    expect(readFileSync(join(set.folder, 'packages.json'), 'utf8')).not.toContain('acme.notes.side');
+  });
+
+  it('clears only settings that start with its own id, whatever its release record says (C9)', async () => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    const record = join(set.folder, 'packages', 'acme.notes', 'cadflow-release.json');
+    writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, 'utf8')), settings: ['tabs.restore', 'globex.size'] }));
+    writeFileSync(join(set.folder, 'settings.json'), '{ "globex.size": 3 }');
+    set.packages.load();
+    await set.installs.remove('acme.notes', true);
+    expect(readFileSync(join(set.folder, 'settings.json'), 'utf8')).toContain('globex.size');
+  });
+
+  it('keeps a version it could not put back at start, and leaves reading packages to the start (G7, G10, C8)', async () => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    const aside = join(set.folder, '.staging', 'acme.notes.0123456789ab.previous');
+    renameSync(join(set.folder, 'packages', 'acme.notes'), aside);
+    let changes = 0;
+    const options = { userFolder: set.folder, packages: set.packages, settings: set.settings, github: new GitHub({}), log: () => {}, onChange: () => changes++ };
+    expect(new PackageInstalls({ ...options, rename: () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); } }).waiting).toEqual([]);
+    expect(existsSync(aside)).toBe(true);
+    expect(new PackageInstalls(options).waiting).toEqual([]);
+    expect(existsSync(join(set.folder, 'packages', 'acme.notes', 'manifest.json'))).toBe(true);
+    expect(changes).toBe(0);
   });
 });
 

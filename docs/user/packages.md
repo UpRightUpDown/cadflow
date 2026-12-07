@@ -66,7 +66,7 @@ The packages you turned on are listed in `packages.json` in your user folder, in
 }
 ```
 
-The packages whose functions outside programs can call are listed in `"outside"`, as in `"outside": ["acme.views"]`. The folders you added, which cadflow loads where they are, are listed in `"folders"` by their full path.
+The packages whose functions outside programs can call are listed in `"outside"`, as in `"outside": ["acme.views"]`. The folders you added, which cadflow loads where they are, are listed in `"folders"` by their full path. `"kept"` lists, for each package you removed, the settings whose values stay in `settings.json`, so removing it later with its settings clears them.
 
 Editing this file by hand has the same effect as the switches. cadflow applies a saved change within a second.
 

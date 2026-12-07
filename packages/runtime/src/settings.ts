@@ -2,8 +2,7 @@ import { getNodeValue } from 'jsonc-parser';
 import type { Problem } from '@cadflow/contracts/operations';
 import { reservedIds } from '@cadflow/contracts/package';
 import type { SettingInfo, SettingValue } from '@cadflow/contracts/shell';
-import { rmSync } from 'node:fs';
-import { JsoncFile, writeWhole } from './jsonc-file.ts';
+import { JsoncFile } from './jsonc-file.ts';
 import { OperationError } from './operations.ts';
 
 interface Common {
@@ -122,15 +121,20 @@ export class Settings {
    * Adds settings, as a package does while it is installed, and answers a function that takes them
    * away again. The file's values for them apply at once, as if just read.
    */
-  define(definitions: readonly SettingDefinition[]): () => void {
+  define(definitions: readonly SettingDefinition[], carry = true): () => void {
     for (const d of definitions) if (this.#definitions.has(d.id)) throw new Error(`There is already a setting named ${d.id}.`);
     for (const d of definitions) this.#definitions.set(d.id, d);
     this.load(this.#text);
-    this.#carry(definitions);
+    if (carry) this.#carry(definitions);
     return () => {
       for (const d of definitions) if (this.#definitions.get(d.id) === d) this.#definitions.delete(d.id);
       this.load(this.#text);
     };
+  }
+
+  /** Carries the values of these settings from their old ids, as define does, for settings defined without it. */
+  carry(ids: readonly string[]): void {
+    this.#carry(ids.flatMap((id) => this.#definitions.get(id) ?? []));
   }
 
   // Moves the person's value from a renamed setting's old id to its new one, once, when it fits and
@@ -176,18 +180,6 @@ export class Settings {
     } catch (error) {
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }
-  }
-
-  /** settings.json as it is, or null when there is none, to put back with putBack. */
-  text(): string | null {
-    return this.#file.readText();
-  }
-
-  /** Writes settings.json back as `text` was, as a taken-back install does, and applies it. */
-  putBack(text: string | null): void {
-    if (text === null) rmSync(this.#file.path, { force: true });
-    else writeWhole(this.#file.path, text);
-    this.load();
   }
 
   get(id: string): SettingValue {

@@ -1,7 +1,9 @@
 import { mkdirSync, rmSync, watch, type FSWatcher } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import type { Problem } from '@cadflow/contracts/operations';
-import type { PackageInfo, PackageSource } from '@cadflow/contracts/package';
+import { getNodeValue } from 'jsonc-parser';
+import { z } from 'zod';
+import type { Manifest, PackageInfo, PackageSource } from '@cadflow/contracts/package';
 import type { PagePackage } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import type { Commands } from './commands.ts';
@@ -32,6 +34,8 @@ interface Installed {
 /** packages.json as written. */
 interface PackagesFile {
   on: string[];
+  /** The setting ids kept from each removed package, by package id. */
+  kept: Record<string, string[]>;
   /** Folders the person picked, each loaded in place, with each one's place in the file's list. */
   foldersAt: { path: string; at: number }[];
   foldersLength: number | null;
@@ -40,6 +44,8 @@ interface PackagesFile {
   problems: Problem[];
   unknownLines: Map<string, number>;
 }
+
+const keptList = z.record(z.string(), z.array(z.string()));
 
 // The errors of a function call that are cadflow's own; any other is the function's (PRD P14).
 const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', 'invalid-args', 'not-available', 'failed', 'not-needed']);
@@ -75,6 +81,9 @@ export class Packages {
   #folders: string[] = [];
   #folderWatchers = new Map<string, FSWatcher>();
   #afterWatch: (() => void) | null = null;
+
+  /** While true, a package read is given its settings without carrying renamed values: an install that may yet be taken back sets it. */
+  holdCarry = false;
 
   /** A newer release of a package that waits for the person to agree (PRD D5), as packages.list shows it. */
   waitingUpdate: (id: string) => PackageInfo['update'] = () => undefined;
@@ -229,16 +238,51 @@ export class Packages {
    * Takes a package out of packages.json, as removing it does: off, not allowed outside, and its
    * folder no longer loaded in place, in one save. Its folder on disk is the caller's to remove.
    */
-  forget(id: string, folder?: string): void {
-    this.#save(({ on, outsideAt, foldersAt }) => {
+  forget(id: string, folder?: string, kept?: readonly string[] | null): void {
+    this.#save(({ on, outsideAt, foldersAt, kept: keptNow }) => {
       const at = (list: string[], each: string) => list.flatMap((value, index) => (value === each ? [index] : []));
       const drop = (key: string, indexes: number[]): Edit[] => indexes.toReversed().map((index) => ({ path: [key, index], value: undefined }));
+      // The ids of the settings whose values stay, kept with them, so a later removal with its
+      // settings can clear them even after a version that dropped some (PRD D9). Null clears the list.
+      const keep: Edit[] =
+        kept === undefined ? [] : kept === null ? (keptNow[id] ? [{ path: ['kept', id], value: undefined }] : []) : [{ path: ['kept', id], value: [...new Set([...(keptNow[id] ?? []), ...kept])] }];
       return [
         ...drop('on', at(on, id)),
         ...drop('outside', outsideAt.filter((entry) => entry.id === id).map((entry) => entry.at)),
         ...(folder === undefined ? [] : drop('folders', foldersAt.filter((entry) => entry.path === folder).map((entry) => entry.at))),
+        ...keep,
       ];
     });
+  }
+
+  /** The ids of the settings kept from an earlier removal of this package. */
+  kept(id: string): string[] {
+    return this.#parse(this.#file.readText()).kept[id] ?? [];
+  }
+
+  /**
+   * Throws what turnOn would for a package not installed yet: packages.json has a mistake, or a
+   * package it requires is missing or cannot be used. An install checks this before it places anything.
+   */
+  checkTurnOn(manifest: Manifest): void {
+    const syntax = this.#file.parse(this.#file.readText()).problems[0];
+    if (syntax) throw new OperationError('not-saved', `${this.#file.name} has a mistake on line ${syntax.line}. Fix it first.`);
+    this.#required(manifest, new Set([manifest.id]), []);
+  }
+
+  // The packages a manifest requires, and the ones they require, in the order to turn them on, or
+  // the refusal naming the first that is missing or cannot be used (PRD P18).
+  #required(manifest: Manifest, seen: Set<string>, adding: string[]): string[] {
+    for (const need of manifest.needs) {
+      if (need.optional || seen.has(need.id)) continue;
+      seen.add(need.id);
+      const found = this.#find(need.id);
+      if (!found) throw new OperationError('needs', `${manifest.name} needs ${need.id}, which is not in the packages folder.`);
+      if (!found.entry.manifest || found.problem) throw new OperationError('needs', `${manifest.name} needs ${need.id}, which cannot be used: ${found.problem?.message ?? 'its manifest has a mistake'}.`);
+      this.#required(found.entry.manifest, seen, adding);
+      adding.push(need.id);
+    }
+    return adding;
   }
 
   get problems(): Problem[] {
@@ -308,21 +352,7 @@ export class Packages {
   turnOn(id: string): PackageInfo {
     const p = this.#need(id);
     if (!p.entry.manifest) throw new OperationError('invalid', `${id} cannot be used: ${p.problem?.message ?? 'its manifest has a mistake'}.`);
-    const adding: string[] = [];
-    const seen = new Set([id]);
-    const visit = (pkg: Installed) => {
-      for (const need of pkg.entry.manifest?.needs ?? []) {
-        if (need.optional || seen.has(need.id)) continue;
-        seen.add(need.id);
-        const found = this.#find(need.id);
-        const name = pkg.entry.manifest?.name ?? pkg.id;
-        if (!found) throw new OperationError('needs', `${name} needs ${need.id}, which is not in the packages folder.`);
-        if (!found.entry.manifest || found.problem) throw new OperationError('needs', `${name} needs ${need.id}, which cannot be used: ${found.problem?.message ?? 'its manifest has a mistake'}.`);
-        visit(found);
-        adding.push(need.id);
-      }
-    };
-    visit(p);
+    const adding = this.#required(p.entry.manifest, new Set([id]), []);
     // Checked against packages.json as it is when saving, which a hand edit may have changed.
     const refuseLoops = (on: readonly string[]) => {
       for (const each of [id, ...adding]) {
@@ -500,8 +530,12 @@ export class Packages {
       problems.push({ file: this.#file.name, line: lineOf(node.offset), message: 'Each entry in "folders" is the full path to a package folder, in quotes.' });
       return [];
     });
+    const keptNode = root?.type === 'object' ? root.children?.find((property) => property.children?.[0]?.value === 'kept')?.children?.[1] : undefined;
+    const keptValue: unknown = keptNode ? getNodeValue(keptNode) : {};
+    const kept = keptList.safeParse(keptValue).success ? (keptValue as Record<string, string[]>) : {};
     return {
       on,
+      kept,
       foldersAt,
       foldersLength: folders?.type === 'array' ? (folders.children ?? []).length : null,
       // Each id with its place in the file's list, which may hold other values a hand edit put there.
@@ -545,7 +579,7 @@ export class Packages {
         entry = { ...rest, manifest: null, code: null, problems: [{ file: `${entry.where}/manifest.json`, message }] };
         id = entry.where;
       }
-      const signature = `${JSON.stringify(entry.manifest)}\0${entry.code}\0${entry.where}\0${JSON.stringify(entry.problems)}\0${entry.release?.sha512 ?? ''}`;
+      const signature = `${JSON.stringify(entry.manifest)}\0${entry.code}\0${entry.where}\0${JSON.stringify(entry.problems)}\0${JSON.stringify(entry.release ?? null)}`;
       const old = this.#find(id);
       if (old && old.signature === signature && old.signature !== '') {
         next.push(old);
@@ -563,7 +597,10 @@ export class Packages {
       if (m && !p.removeSettings) {
         // Settings are defined one package at a time, so until then a package is not running.
         try {
-          p.removeSettings = this.#settings.define(m.settings.map((s) => ({ ...s, group: m.name, package: p.id })));
+          p.removeSettings = this.#settings.define(
+            m.settings.map((s) => ({ ...s, group: m.name, package: p.id })),
+            !this.holdCarry,
+          );
         } catch (error) {
           p.problem = { file: `${p.entry.where}/manifest.json`, message: String((error as Error).message) };
         }

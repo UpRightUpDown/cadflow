@@ -172,5 +172,13 @@ describe('the cadflow command line', () => {
     const { code, err } = await cli('pack', source, '--out', `${source}-out`);
     expect([code, err]).toEqual([0, '']);
   });
+
+  it('packs a page named from the folder root with a leading slash, as the loader reads it (C10)', async () => {
+    const source = mkdtempSync(join(tmpdir(), 'cadflow-pack-'));
+    writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: '/page.js' }));
+    writeFileSync(join(source, 'page.js'), 'cadflow.log(1);');
+    const { code, err } = await cli('pack', source, '--out', `${source}-out`);
+    expect([code, err]).toEqual([0, '']);
+  });
 });
 
