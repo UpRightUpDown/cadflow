@@ -4,7 +4,7 @@ import { Script } from 'node:vm';
 import type { Problem } from '@cadflow/contracts/operations';
 import { getNodeValue, parse } from 'jsonc-parser';
 import { z } from 'zod';
-import type { Manifest, PackageInfo, PackageSource } from '@cadflow/contracts/package';
+import { manifest as manifestSchema, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
 import type { Frame, PagePackage } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import type { Commands } from './commands.ts';
@@ -59,12 +59,19 @@ const builtOutputEvery = 250;
 // its page code is not built: building it is the change to see.
 function pageNamed(folder: string): string | null {
   try {
-    const page = (parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as { page?: unknown } | undefined)?.page;
-    return typeof page === 'string' && !page.includes('..') ? page : null;
+    const page = manifestSchema.shape.page.safeParse((parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as { page?: unknown } | undefined)?.page);
+    // Checked as the loader checks it, so a page no package could name is never watched.
+    return page.success && page.data !== undefined ? page.data : null;
   } catch {
     return null;
   }
 }
+
+// The files of a folder loaded in place that cadflow reads: its manifest and the page code it names.
+const builtFiles = (folder: string) => {
+  const page = pageNamed(folder);
+  return [join(folder, 'manifest.json'), ...(page === null ? [] : [join(folder, page)])];
+};
 
 // The files as they are on disk; ctime too, as a copy can keep the time and size it had.
 function stampOf(files: readonly string[]): string {
@@ -113,6 +120,8 @@ export class Packages {
   #revision = 0;
   #folders: string[] = [];
   #folderWatchers = new Map<string, { page: string | null; stop: () => void }>();
+  // The built output of each folder loaded in place as it was when last read.
+  readonly #readStamps = new Map<string, string>();
   #afterWatch: (() => void) | null = null;
   readonly #sourceMaps = new SourceMaps();
 
@@ -212,8 +221,10 @@ export class Packages {
     for (const path of this.#folders) {
       if (this.#folderWatchers.has(path)) continue;
       const page = pageNamed(path);
-      const files = [join(path, 'manifest.json'), ...(page === null ? [] : [join(path, page)])];
-      let seen = stampOf(files);
+      const files = builtFiles(path);
+      // As the folder was when it was last read, so a build that lands before this watch starts, or
+      // a manifest naming other page code that no read has seen yet, is read at once.
+      let seen = this.#readStamps.get(path) ?? '';
       let timer: NodeJS.Timeout | undefined;
       const changed = () => {
         clearTimeout(timer);
@@ -225,7 +236,13 @@ export class Packages {
           after();
         }, 100);
       };
-      for (const file of files) watchFile(file, { interval: builtOutputEvery, persistent: false }, changed);
+      try {
+        for (const file of files) watchFile(file, { interval: builtOutputEvery, persistent: false }, changed);
+      } catch (error) {
+        // A folder that cannot be watched is still loaded; Onshape and the rest carry on.
+        this.#log('warn', 'packages', `${path} is not watched, so build it and run packages.reload: ${String((error as Error).message)}`);
+      }
+      changed();
       this.#folderWatchers.set(path, {
         page,
         stop: () => {
@@ -271,7 +288,11 @@ export class Packages {
 
   // Every package folder: those in the packages folder, then those the person picked, in place.
   #read(): PackageEntry[] {
-    const inPlace = this.#folders.map((path): PackageEntry => ({ ...readPackage(path, path, path), inPlace: true }));
+    const inPlace = this.#folders.map((path): PackageEntry => {
+      // Taken before the read, so a write during it shows as a change.
+      this.#readStamps.set(path, stampOf(builtFiles(path)));
+      return { ...readPackage(path, path, path), inPlace: true };
+    });
     return [...readPackages(this.#dir), ...inPlace];
   }
 

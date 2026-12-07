@@ -145,6 +145,33 @@ describe('dev mode', () => {
     }
   });
 
+  it('reads a build that landed after the folder was read but before the watch began', async () => {
+    const { folder, packages, code } = await setUp();
+    await rebuild(folder, working.replace('count(args.parts)', 'count(args.parts) + 5'));
+    packages.watch(() => {});
+    await vi.waitFor(() => expect(code()!.code).toContain('+ 5'), { timeout: 1000 });
+  });
+
+  it('reads a manifest that names other page code, even when packages.json is saved meanwhile', async () => {
+    const { folder, packages, code } = await setUp();
+    packages.watch(() => {});
+    await rebuild(folder, working.replace('count(args.parts)', 'count(args.parts) + 6'), 'out');
+    writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ ...manifest, page: 'out/page.js' }));
+    // A save to packages.json that reads no folder, before the watch's own check comes round.
+    packages.allowOutside('acme', true);
+    await vi.waitFor(() => expect(code()?.code).toContain('+ 6'), { timeout: 1500 });
+  });
+
+  it('keeps watching, and keeps running, when the manifest names page code no package could have', async () => {
+    const { folder, packages, logged } = await setUp();
+    writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ ...manifest, page: 'dist/pa ge.js' }));
+    packages.load();
+    expect(() => packages.watch(() => {})).not.toThrow();
+    writeFileSync(join(folder, 'manifest.json'), JSON.stringify(manifest));
+    await vi.waitFor(() => expect(packages.list()[0]?.state).not.toBe('invalid'), { timeout: 1000 });
+    expect(logged.filter((line) => line.includes('is not watched'))).toEqual([]);
+  });
+
   it("names the developer's own file and line, and the arguments, when a command fails", async () => {
     const { packages, logged } = await setUp();
     await packages.pages.run('acme', 'acme.count', { parts: 1 }).then((value) => expect(value).toBe(1));
