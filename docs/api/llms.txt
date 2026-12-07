@@ -940,7 +940,7 @@ A person pastes your repository's address on the **Packages** screen, finds it b
 
 cadflow looks for a newer release of every package installed from GitHub when it looks for a new version of itself: on the schedule the person picks in its **Check for updates** setting, and when they run the **Check for updates** command. An outside program can ask with the `packages.checkUpdates` operation.
 
-An update that asks for nothing more than the installed version installs by itself. One that asks for more, such as page code in a release that had none, waits on the **Packages** screen until the person agrees. An install or update finishes whole or changes nothing: if the archive fails its hash, holds a package with another id, or has a mistake in its manifest, the installed version stays exactly as it was.
+An update that asks for nothing more than the installed version installs by itself. One that asks for more waits on the **Packages** screen until the person agrees. What a package asks for is what the **Packages** screen lists under **Asks for**, and `reaches` in `packages.list`. Today that is one thing: a package with page code asks to run in Onshape document tabs. So a release that adds page code to a package that had none waits. An install or update finishes whole or changes nothing: if the archive fails its hash, holds a package with another id, or has a mistake in its manifest, the installed version stays exactly as it was.
 
 ### Keep people's settings
 
