@@ -129,20 +129,19 @@ export class PackageInstalls {
   #installAndTurnOn(waiting: Waiting): void {
     // What can stop it turning on is checked before anything is placed.
     this.#packages.checkTurnOn(waiting.entry.manifest!);
-    const before = this.#packages.text();
-    let saved: string | null = null;
-    // Renamed settings carry their values only once the install stands, so taking it back leaves
-    // settings.json alone.
+    // Renamed settings carry their values once packages.json says the package is on, before a tab
+    // starts it, so taking an install back leaves settings.json alone.
     this.#packages.holdCarry = true;
     let placed: string | null = null;
+    let added = false;
     try {
       placed = waiting.staged ? this.#place(waiting) : null;
       if (!placed) {
         this.#packages.addFolder(waiting.entry.path);
-        saved = this.#packages.text();
+        added = true;
       }
       this.#packages.load();
-      this.#packages.turnOn(waiting.id);
+      this.#packages.turnOn(waiting.id, () => this.#settings.carry(waiting.entry.manifest!.settings.map((s) => s.id)));
     } catch (error) {
       if (placed) {
         try {
@@ -153,16 +152,14 @@ export class PackageInstalls {
           throw back;
         }
       }
-      // Only cadflow's own edit is taken back; a file someone saved meanwhile is left as it is.
-      if (saved !== null && this.#packages.text() === saved) this.#packages.putBack(before);
-      else if (saved !== null) this.#packages.forget(waiting.id, waiting.entry.path);
       this.#packages.holdCarry = false;
+      // Only cadflow's own entry goes, so an edit someone saved meanwhile stays.
+      if (added) this.#packages.forget(waiting.id, waiting.entry.path);
       this.#packages.load();
       throw error;
     } finally {
       this.#packages.holdCarry = false;
     }
-    this.#settings.carry(waiting.entry.manifest!.settings.map((s) => s.id));
     this.#waiting.delete(waiting.id);
   }
 
@@ -196,31 +193,36 @@ export class PackageInstalls {
     return this.#serial(async () => {
       const entry = this.#packages.entry(id);
       if (!entry && !this.#packages.list().some((p) => p.id === id)) throw new OperationError('package-not-found', `There is no package ${id} to remove.`);
-      // Set aside first, so a failure to save packages.json can put it back.
-      let aside: string | null = null;
       // Only a folder inside the packages folder is cadflow's to delete; any other is only forgotten.
       const ours = entry !== undefined && !entry.inPlace && resolve(dirname(entry.path)) === resolve(this.#packages.folder);
       // Its settings: those it declares, those any version of it declared, and those kept from an
       // earlier removal, each starting with its own id, as every id it declares must (PRD P4).
       const owned = [...new Set([...declared(entry?.manifest?.settings ?? []), ...(entry?.release?.settings ?? []), ...this.#packages.kept(id)])].filter((s) => s.startsWith(`${id}.`));
-      if (ours) {
-        aside = join(this.#staging, `${basename(entry.path)}.${hex()}${removed}`);
-        mkdirSync(this.#staging, { recursive: true });
-        this.#move(entry.path, aside, `${id} could not be removed`);
-      }
-      try {
-        this.#packages.forget(id, entry && !ours ? entry.path : undefined, settings ? null : owned);
-      } catch (error) {
-        if (aside) this.#move(aside, entry!.path, `${id} could not be put back`);
-        throw error;
-      }
-      if (aside) this.#clear(aside);
+      // packages.json first, in one save: off, forgotten, and the ids of its settings kept. If that
+      // fails, nothing has moved. A folder that then cannot be moved stays, off, to remove again.
+      this.#packages.forget(id, entry && !ours ? entry.path : undefined, owned);
       if (this.#waiting.get(id)?.kind === 'update') this.#drop(id);
-      this.#packages.load();
+      try {
+        if (ours) {
+          const aside = join(this.#staging, `${basename(entry.path)}.${hex()}${removed}`);
+          mkdirSync(this.#staging, { recursive: true });
+          this.#move(entry.path, aside, `${entry.manifest?.name ?? id} is off, but its folder could not be removed`);
+          this.#clear(aside);
+        }
+      } finally {
+        this.#packages.load();
+        this.#onChange();
+      }
+      if (settings) {
+        try {
+          this.#settings.forget(owned);
+        } catch (error) {
+          throw new OperationError('not-saved', `${entry?.manifest?.name ?? id} is removed, but its settings could not be: ${(error as Error).message} Their ids stay in packages.json, so removing it with its settings later clears them.`);
+        }
+        // Cleared: their ids need not be kept.
+        this.#packages.forget(id, undefined, null);
+      }
       this.#log('info', 'packages', `Removed ${entry?.manifest?.name ?? id}${settings ? ' and its settings' : ''}.`);
-      // Only the settings it declares: another package's ids can start with the same words.
-      if (settings) this.#settings.forget(owned);
-      this.#onChange();
     });
   }
 

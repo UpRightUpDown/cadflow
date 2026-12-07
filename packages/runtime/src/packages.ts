@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, watch, type FSWatcher } from 'node:fs';
+import { mkdirSync, watch, type FSWatcher } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import type { Problem } from '@cadflow/contracts/operations';
 import { getNodeValue } from 'jsonc-parser';
@@ -7,7 +7,7 @@ import type { Manifest, PackageInfo, PackageSource } from '@cadflow/contracts/pa
 import type { PagePackage } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import type { Commands } from './commands.ts';
-import { JsoncFile, writeWhole, type Edit } from './jsonc-file.ts';
+import { JsoncFile, type Edit } from './jsonc-file.ts';
 import type { Keymap } from './keymap.ts';
 import { OperationError } from './operations.ts';
 import { ownerOf, startOrder } from './functions.ts';
@@ -35,7 +35,7 @@ interface Installed {
 interface PackagesFile {
   on: string[];
   /** The setting ids kept from each removed package, by package id. */
-  kept: Record<string, string[]>;
+  kept: Map<string, string[]>;
   /** Folders the person picked, each loaded in place, with each one's place in the file's list. */
   foldersAt: { path: string; at: number }[];
   foldersLength: number | null;
@@ -45,7 +45,7 @@ interface PackagesFile {
   unknownLines: Map<string, number>;
 }
 
-const keptList = z.record(z.string(), z.array(z.string()));
+const keptIds = z.array(z.string());
 
 // The errors of a function call that are cadflow's own; any other is the function's (PRD P14).
 const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', 'invalid-args', 'not-available', 'failed', 'not-needed']);
@@ -214,17 +214,6 @@ export class Packages {
     return { ...this.#info({ id, entry, revision: 0, signature: '', removeSettings: null, removeCommands: null, problem: null }), on: false, state: 'off', outside: false, source, review };
   }
 
-  /** packages.json as it is, or null when there is none, to put back with putBack. */
-  text(): string | null {
-    return this.#file.readText();
-  }
-
-  /** Writes packages.json back as `text` was, as a taken-back install does, and applies it. */
-  putBack(text: string | null): void {
-    if (text === null) rmSync(this.#file.path, { force: true });
-    else writeWhole(this.#file.path, text);
-    this.load();
-  }
 
   /** Loads a folder the person picked where it is (PRD D8), saved in packages.json's "folders". */
   addFolder(path: string): void {
@@ -244,8 +233,9 @@ export class Packages {
       const drop = (key: string, indexes: number[]): Edit[] => indexes.toReversed().map((index) => ({ path: [key, index], value: undefined }));
       // The ids of the settings whose values stay, kept with them, so a later removal with its
       // settings can clear them even after a version that dropped some (PRD D9). Null clears the list.
+      const union = [...new Set([...(keptNow.get(id) ?? []), ...(kept ?? [])])];
       const keep: Edit[] =
-        kept === undefined ? [] : kept === null ? (keptNow[id] ? [{ path: ['kept', id], value: undefined }] : []) : [{ path: ['kept', id], value: [...new Set([...(keptNow[id] ?? []), ...kept])] }];
+        kept === undefined ? [] : kept === null ? (keptNow.has(id) ? [{ path: ['kept', id], value: undefined }] : []) : union.length > 0 ? [{ path: ['kept', id], value: union }] : [];
       return [
         ...drop('on', at(on, id)),
         ...drop('outside', outsideAt.filter((entry) => entry.id === id).map((entry) => entry.at)),
@@ -257,7 +247,7 @@ export class Packages {
 
   /** The ids of the settings kept from an earlier removal of this package. */
   kept(id: string): string[] {
-    return this.#parse(this.#file.readText()).kept[id] ?? [];
+    return this.#parse(this.#file.readText()).kept.get(id) ?? [];
   }
 
   /**
@@ -349,7 +339,11 @@ export class Packages {
   }
 
   /** Turns a package on, and first the packages it requires (PRD P18), or refuses, naming one that is missing or broken. */
-  turnOn(id: string): PackageInfo {
+  /**
+   * Turns a package on. `committed` runs once packages.json says so, before any tab is told to start
+   * it, as an install's settings carry-over does.
+   */
+  turnOn(id: string, committed?: () => void): PackageInfo {
     const p = this.#need(id);
     if (!p.entry.manifest) throw new OperationError('invalid', `${id} cannot be used: ${p.problem?.message ?? 'its manifest has a mistake'}.`);
     const adding = this.#required(p.entry.manifest, new Set([id]), []);
@@ -366,6 +360,7 @@ export class Packages {
     refuseLoops(now);
     if ([id, ...adding].every((each) => now.includes(each))) {
       // A hand edit cadflow has not read yet may be what turned it on: apply it before answering.
+      committed?.();
       if (now.length !== this.#on.length || now.some((each) => !this.#on.includes(each))) this.load(text);
       return this.#info(this.#need(id));
     }
@@ -373,7 +368,7 @@ export class Packages {
       refuseLoops(on);
       const missing = [...adding, id].filter((each) => !on.includes(each));
       return missing.map((each, index) => ({ path: ['on', on.length + index], value: each, insertAt: on.length + index }));
-    });
+    }, committed);
     return this.#info(this.#need(id));
   }
 
@@ -531,8 +526,14 @@ export class Packages {
       return [];
     });
     const keptNode = root?.type === 'object' ? root.children?.find((property) => property.children?.[0]?.value === 'kept')?.children?.[1] : undefined;
-    const keptValue: unknown = keptNode ? getNodeValue(keptNode) : {};
-    const kept = keptList.safeParse(keptValue).success ? (keptValue as Record<string, string[]>) : {};
+    if (keptNode !== undefined && keptNode.type !== 'object') problems.push({ file: this.#file.name, line: lineOf(keptNode.offset), message: '"kept" holds, for each package id, a list of setting ids. It is ignored.' });
+    const kept = new Map<string, string[]>();
+    for (const property of keptNode?.type === 'object' ? (keptNode.children ?? []) : []) {
+      const [key, value] = property.children ?? [];
+      const ids = value ? keptIds.safeParse(getNodeValue(value)) : null;
+      if (typeof key?.value === 'string' && ids?.success) kept.set(key.value, ids.data);
+      else problems.push({ file: this.#file.name, line: lineOf(property.offset), message: 'Each entry in "kept" is a package id and a list of setting ids. This one is ignored.' });
+    }
     return {
       on,
       kept,
@@ -653,7 +654,7 @@ export class Packages {
     p.removeSettings = null;
   }
 
-  #save(edit: (file: PackagesFile) => Edit | Edit[]): void {
+  #save(edit: (file: PackagesFile) => Edit | Edit[], committed?: () => void): void {
     let text: string;
     try {
       text = this.#file.update((current) => edit(this.#parse(current)));
@@ -661,6 +662,7 @@ export class Packages {
       if (error instanceof OperationError) throw error;
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }
+    committed?.();
     const was = [...this.#on];
     const folders = [...this.#folders];
     this.#readOn(text);

@@ -612,3 +612,92 @@ describe('council round 3', () => {
   });
 });
 
+describe('council round 4', () => {
+  const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
+  const needsBack = (id: string, other: string, optional: boolean) => JSON.stringify({ id, name: id, version: '1.0.0', developer: 'Acme', needs: [{ id: other, optional }] });
+
+  it('takes back only its own entry in packages.json when turning on fails after the checks (G5)', async () => {
+    const { folder, packages, installs } = await setUp();
+    const b = mkdtempSync(join(tmpdir(), 'cadflow-b-'));
+    writeFileSync(join(b, 'manifest.json'), needsBack('acme.b', 'acme.a', true));
+    await installs.install(b);
+    await installs.agree('acme.b');
+    const a = mkdtempSync(join(tmpdir(), 'cadflow-a-'));
+    writeFileSync(join(a, 'manifest.json'), needsBack('acme.a', 'acme.b', false));
+    await installs.install(a);
+    // A loop of needs passes the checks before placing, and turning on refuses it.
+    await expect(installs.agree('acme.a')).rejects.toMatchObject({ code: 'needs' });
+    const text = readFileSync(join(folder, 'packages.json'), 'utf8');
+    expect(text).toContain(JSON.stringify(b).slice(1, -1));
+    expect(text).not.toContain(JSON.stringify(a).slice(1, -1));
+    expect(packages.info('acme.b').on).toBe(true);
+  });
+
+  it('changes nothing when a removal cannot save packages.json (C7, C11)', async () => {
+    const { folder, installs } = await setUp();
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    const before = userFiles(folder);
+    writeFileSync(join(folder, 'packages.json'), `${before.json!.trimEnd()} x`);
+    const broken = userFiles(folder);
+    await expect(installs.remove('acme.notes', false)).rejects.toMatchObject({ code: 'not-saved' });
+    expect(userFiles(folder)).toEqual(broken);
+    expect(leftovers(folder)).toEqual([]);
+  });
+
+  it('removes a package whose id is a name objects already have (G11)', async () => {
+    const { packages, installs } = await setUp();
+    const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
+    writeFileSync(join(mine, 'manifest.json'), JSON.stringify({ id: 'constructor', name: 'C', version: '1.0.0', developer: 'Acme' }));
+    await installs.install(mine);
+    await installs.agree('constructor');
+    await installs.remove('constructor', false);
+    expect(packages.list()).toEqual([]);
+  });
+
+  it('keeps the ids of its settings until their values are cleared (G12)', async () => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    set.settings.set('acme.notes.side', 'right');
+    const good = readFileSync(join(set.folder, 'settings.json'), 'utf8');
+    writeFileSync(join(set.folder, 'settings.json'), `${good.trimEnd()} x`);
+    await expect(set.installs.remove('acme.notes', true)).rejects.toMatchObject({ code: 'not-saved' });
+    writeFileSync(join(set.folder, 'settings.json'), good);
+    set.settings.load();
+    set.repos.set('acme/notes', { tag: 'v1.5.0', files: { 'manifest.json': notes('1.5.0', { settings: [] }) } });
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    await set.installs.remove('acme.notes', true);
+    expect(readFileSync(join(set.folder, 'settings.json'), 'utf8')).not.toContain('acme.notes.side');
+  });
+
+  it('gives a tab the carried value of a renamed setting when it first starts the package (G13)', async () => {
+    const edge = { id: 'acme.notes.edge', was: 'acme.notes.side', title: 'Edge', type: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }], default: 'left' };
+    const set = await setUp(new Map([['acme/notes', { tag: 'v1', files: { 'manifest.json': notes('1.0.0', { page: 'page.js', settings: [edge] }), 'page.js': 'cadflow.log(1);' } }]]));
+    writeFileSync(join(set.folder, 'settings.json'), '{ "acme.notes.side": "right" }');
+    set.settings.load();
+    const sent: { type: string; packages?: { settings: Record<string, unknown> }[] }[] = [];
+    set.packages.pages.attach({ id: 1, url: () => doc, send: (message) => sent.push(message as never), reload: () => {} });
+    set.packages.pages.receive(1, { type: 'hello' });
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    const first = sent.find((m) => m.type === 'packages' && (m.packages?.length ?? 0) > 0);
+    expect(first?.packages?.[0]?.settings).toEqual({ 'acme.notes.edge': 'right' });
+  });
+
+  it('keeps nothing in packages.json for a package with no settings, and reads a hand-edited kept list entry by entry (C12, C13)', async () => {
+    const { folder, packages, installs } = await setUp();
+    const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
+    writeFileSync(join(mine, 'manifest.json'), JSON.stringify({ id: 'acme.bare', name: 'Bare', version: '1.0.0', developer: 'Acme' }));
+    await installs.install(mine);
+    await installs.agree('acme.bare');
+    await installs.remove('acme.bare', false);
+    expect(readFileSync(join(folder, 'packages.json'), 'utf8')).not.toContain('kept');
+    writeFileSync(join(folder, 'packages.json'), '{ "on": [], "kept": { "acme.notes": ["acme.notes.side"], "acme.bad": 3 } }');
+    packages.load();
+    expect(packages.kept('acme.notes')).toEqual(['acme.notes.side']);
+    expect(packages.problems.map((p) => p.message).join()).toContain('kept');
+  });
+});
+
