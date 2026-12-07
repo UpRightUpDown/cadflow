@@ -98,6 +98,7 @@ interface Dispatchable {
   chords: Chord[];
   command: string;
   inText: boolean;
+  source: Binding['source'];
 }
 
 /**
@@ -106,10 +107,14 @@ interface Dispatchable {
  * left out unless it applies there, so the text is typed, even partway through a sequence.
  */
 function decide(bindings: readonly Dispatchable[], sequence: Chord[], inText: boolean): { kind: 'run'; index: number } | { kind: 'wait' } | { kind: 'none' } {
-  const candidates = bindings
+  let candidates = bindings
     .map((binding, index) => ({ binding, index }))
     .filter(({ binding }) => startsWith(binding.chords, sequence) && !(inText && !binding.inText && sequence.some(typesText)));
   if (candidates.length === 0) return { kind: 'none' };
+  // The person's own bindings always win over suggestions (PRD P5), even where a suggested
+  // sequence starts with the person's key.
+  const own = candidates.filter(({ binding }) => binding.source === 'you');
+  if (own.length > 0) candidates = own;
   if (candidates.some(({ binding }) => binding.chords.length > sequence.length)) return { kind: 'wait' };
   return { kind: 'run', index: candidates.at(-1)!.index };
 }
@@ -131,7 +136,7 @@ export class KeyDispatcher {
     // kept, in the order resolveBindings gives, where a later one wins: the winner is picked at each
     // press among those that may run there, so one that applies in text boxes runs in one even
     // when another of the same keys wins elsewhere.
-    this.#bindings = bindings.map((b) => ({ chords: parseKeys(b.keys, '') ?? [], command: b.command, inText: b.inText }));
+    this.#bindings = bindings.map((b) => ({ chords: parseKeys(b.keys, '') ?? [], command: b.command, inText: b.inText, source: b.source }));
     this.#pending = [];
   }
 

@@ -59,6 +59,12 @@ describe('readPackages', () => {
     expect(entry?.problems).toEqual([{ file: 'packages/views/page.js', line: 2, message: expect.stringContaining('Unexpected token') }]);
   });
 
+  it('refuses page code that parses alone but not as a tab runs it', () => {
+    const [entry] = readPackages(folderWith({ views: { 'manifest.json': good, 'page.js': '#!/usr/bin/env node\ncadflow.log(1);' } }));
+    expect(entry?.manifest).toBeNull();
+    expect(entry?.problems[0]).toMatchObject({ file: 'packages/views/page.js', line: 1 });
+  });
+
   it('says when the page code named in the manifest is missing', () => {
     const [entry] = readPackages(folderWith({ views: { 'manifest.json': good } }));
     expect(entry?.problems).toEqual([{ file: 'packages/views/manifest.json', message: 'page.js is not in the package folder.' }]);

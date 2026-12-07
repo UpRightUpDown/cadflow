@@ -85,6 +85,14 @@ describe('onshapePage', () => {
     });
   });
 
+  it('ends a turn with an error when Onshape takes the canvas away while it waits', async () => {
+    const { root } = page();
+    const toolkit = onshapePage({ fail: [] }, root);
+    const turning = toolkit.call('view.turnTo', { view: 'dimetric' });
+    (root as { document: { querySelector: () => unknown } }).document.querySelector = () => null;
+    await expect(turning).resolves.toMatchObject({ error: { code: 'not-available' } });
+  });
+
   it('says plainly when a function is called in a place it does not work in', () => {
     const toolkit = onshapePage({ fail: [] }, page(1).root);
     expect(toolkit.call('partStudio.features', {})).toEqual({

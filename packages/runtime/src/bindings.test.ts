@@ -123,6 +123,15 @@ describe('KeyDispatcher', () => {
     expect(keys.press(chord('Ctrl+T'), false)).toEqual({ kind: 'run', command: 'keys.open' });
   });
 
+  it("runs the person's own key at once, even where a suggested sequence starts with it", () => {
+    const keys = new KeyDispatcher();
+    keys.set(
+      resolveBindings([...suggested, { command: 'acme.save', keys: 'Ctrl+K Ctrl+S', package: 'acme' }], [{ keys: 'Ctrl+K', command: 'keys.open' }], 'win32', () => true)
+        .bindings,
+    );
+    expect(keys.press(chord('Ctrl+K'), false)).toEqual({ kind: 'run', command: 'keys.open' });
+  });
+
   it('waits for the rest of a sequence', () => {
     const keys = dispatcher([{ keys: 'Ctrl+K Ctrl+S', command: 'keys.open' }]);
     expect(keys.press(chord('Ctrl+K'), false)).toEqual({ kind: 'wait' });

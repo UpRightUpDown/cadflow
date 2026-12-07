@@ -149,6 +149,8 @@ function openWindow(): ShellWindow {
     },
     onPage: (contents) => {
       const id = contents.id;
+      // A reload that stops a package's code must happen: a page asking to stay is not asked.
+      let reloading = false;
       packages.pages.attach({
         id,
         url: () => (contents.isDestroyed() ? '' : contents.getURL()),
@@ -161,12 +163,11 @@ function openWindow(): ShellWindow {
           contents.reload();
         },
       });
-      // A reload that stops a package's code must happen: a page asking to stay is not asked.
-      let reloading = false;
       contents.on('will-prevent-unload', (event) => {
         if (reloading) event.preventDefault();
       });
       contents.on('did-navigate', () => (reloading = false));
+      contents.on('did-fail-load', () => (reloading = false));
       contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
         if (isMainFrame) packages.pages.navigated(id);
       });

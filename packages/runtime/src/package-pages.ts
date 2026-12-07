@@ -141,10 +141,14 @@ export class PackagePages {
       case 'place':
         page.place = message.place;
         break;
-      case 'checks':
-        page.checks = message.checks;
+      case 'checks': {
+        // Each place tests its own pieces; what an earlier place found stays, as it stays off.
+        const found = new Map((page.checks ?? []).map((check) => [check.piece, check]));
+        for (const check of message.checks) found.set(check.piece, check);
+        page.checks = [...found.values()];
         this.#announce(message.checks);
         break;
+      }
       case 'started':
         if (message.revision !== current(message.package)) return;
         page.started.set(message.package, message.revision);

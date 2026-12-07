@@ -14,7 +14,7 @@ function tab(toolkit: Partial<OnshapePage> = {}) {
     onMessage: (fn) => (listener = fn),
     toolkit: () => ({ ready: () => true, selfTest: () => [], place: () => 'partStudio', call: () => ({ value: 'toolkit answer' }), ...toolkit }),
     world: async (id, name, api, scripts) => {
-      const context = createContext({ __cadflowRaw: api });
+      const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval });
       worlds.push({ id, name, context });
       for (const { code, url } of scripts) runInContext(code, context, { filename: url });
     },
@@ -95,6 +95,43 @@ describe('startPage', () => {
     expect(page.worlds).toHaveLength(1);
     await page.send(packages([{ ...broken, revision: 2, code: '' }]));
     expect(page.of('started').map((m) => m.revision)).toEqual([2]);
+  });
+
+  it('ends the timers a package started when its code fails or it stops', async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', 'setTimeout(() => { globalThis.late = true; }, 20);\nmissing();')]));
+    await page.send(packages([pkg('acme.b', 'globalThis.ticks = 0; setInterval(() => { globalThis.ticks++; }, 5);')]));
+    await page.send(packages([]));
+    const ticks = page.worlds[1]?.context.ticks;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(page.worlds[0]?.context.late).toBeUndefined();
+    expect(page.worlds[1]?.context.ticks).toBe(ticks);
+  });
+
+  it('lets a late failure of a replaced revision leave its replacement alone', async () => {
+    const sent: PageMessage[] = [];
+    let listener: (message: MainToPage) => void = () => {};
+    let failFirst: (error: Error) => void = () => {};
+    startPage({
+      send: (message) => sent.push(message),
+      onMessage: (fn) => (listener = fn),
+      toolkit: () => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }) }),
+      world: (id, _name, api, scripts) => {
+        if (id === 1000) return new Promise((_resolve, reject) => (failFirst = reject));
+        const context = createContext({ __cadflowRaw: api });
+        for (const { code, url } of scripts) runInContext(code, context, { filename: url });
+        return Promise.resolve();
+      },
+    });
+    listener(packages([pkg('acme.a', '', 1)]));
+    listener(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => 'two');", 2)]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    failFirst(new Error('too late'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    listener({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent.filter((m) => m.type === 'failed')).toEqual([]);
+    expect(sent.filter((m) => m.type === 'result')).toEqual([{ type: 'result', call: 1, value: 'two' }]);
   });
 
   it('keeps looking for a piece that comes late before the self-test turns it off', async () => {

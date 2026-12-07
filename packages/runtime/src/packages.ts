@@ -67,7 +67,8 @@ export class Packages {
     this.#log = options.log;
     this.pages = new PackagePages({
       source: () => this.#running(),
-      on: () => this.#on,
+      // A tab keeps a package's code only while it is on and installed; otherwise the tab reloads.
+      on: () => this.#on.filter((id) => this.#find(id)),
       toolkitFail: options.toolkitFail,
       log: options.log,
       onChange: options.onChange,
@@ -119,8 +120,26 @@ export class Packages {
     return this.pages.notice;
   }
 
+  /** Every installed package, and every id turned on in packages.json whose folder is gone, so it can be turned off. */
   list(): PackageInfo[] {
-    return this.#installed.map((p) => this.#info(p));
+    return [...this.#installed.map((p) => this.#info(p)), ...this.#on.filter((id) => !this.#find(id)).map((id) => this.#missing(id))];
+  }
+
+  #missing(id: string): PackageInfo {
+    return {
+      id,
+      name: id,
+      version: '',
+      developer: '',
+      description: '',
+      folder: '',
+      on: true,
+      state: 'invalid',
+      problem: 'It is on in packages.json, but no folder in packages has it.',
+      commands: [],
+      settings: [],
+      reaches: [],
+    };
   }
 
   turnOn(id: string): PackageInfo {
@@ -130,15 +149,18 @@ export class Packages {
     return this.#info(this.#need(id));
   }
 
+  /** Works for any id in packages.json, even one whose folder is gone or broken, so a package can always be turned off. */
   turnOff(id: string): PackageInfo {
-    const p = this.#need(id);
+    const p = this.#find(id);
+    if (!p && !this.#on.includes(id)) throw new OperationError('package-not-found', `There is no package ${id} in the packages folder or packages.json.`);
     this.#save((on) =>
       on
         .flatMap((each, index) => (each === id ? [index] : []))
         .toReversed()
         .map((index): Edit => ({ path: ['on', index], value: undefined })),
     );
-    return this.#info(p.id === id ? this.#need(id) : p);
+    const now = this.#find(id);
+    return now ? this.#info(now) : { ...this.#missing(id), on: false };
   }
 
   /** Reads one package again and restarts its code in every tab, even if nothing changed. */
@@ -190,6 +212,11 @@ export class Packages {
 
   #apply(entries: PackageEntry[]): void {
     const next: Installed[] = [];
+    // Two folders with the same id are both refused until one goes, so neither takes the other's
+    // place, or its turned-on state, by how the folders sort.
+    const idOf = (e: PackageEntry) => e.manifest?.id ?? e.id ?? e.folder;
+    const folders = new Map<string, string[]>();
+    for (const e of entries) folders.set(idOf(e), [...(folders.get(idOf(e)) ?? []), e.folder]);
     // Every id a package declares starts with its own (PRD P4), so two packages whose ids start the
     // same way, such as acme and acme.views, could declare the same names. Neither is used.
     const declared = entries.flatMap((e) => (e.manifest ? [{ id: e.manifest.id, folder: e.folder }] : []));
@@ -201,9 +228,11 @@ export class Packages {
         const message = `Its id and ${nested.id}'s, in packages/${nested.folder}, start the same way, so their names could clash. Neither is used.`;
         entry = { ...entry, manifest: null, code: null, problems: [{ file: `packages/${entry.folder}/manifest.json`, message }] };
       }
-      const twin = next.find((p) => p.id === id);
-      if (twin) {
-        entry = { ...entry, manifest: null, code: null, problems: [{ file: `packages/${entry.folder}/manifest.json`, message: `packages/${twin.entry.folder} has the same id, ${id}. Only that one is used.` }] };
+      const twins = folders.get(id) ?? [];
+      if (twins.length > 1) {
+        const where = twins.map((folder) => `packages/${folder}`).join(' and ');
+        const message = `${where} have the same id, ${id}. Remove one; until then neither is used.`;
+        entry = { folder: entry.folder, manifest: null, code: null, problems: [{ file: `packages/${entry.folder}/manifest.json`, message }] };
         id = `packages/${entry.folder}`;
       }
       const signature = `${JSON.stringify(entry.manifest)}\0${entry.code}\0${entry.folder}\0${JSON.stringify(entry.problems)}`;

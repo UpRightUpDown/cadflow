@@ -21,12 +21,61 @@ export interface RawApi {
   notify(text: string): ToolkitAnswer;
   log(text: string): void;
   failed(message: string, stack: string): void;
+  /** The bootstrap hands over how to clear what the package's code set going, for when it stops. */
+  onStop(fn: () => void): void;
+}
+
+/** The page code as a tab runs it: guarded, with its first line still its first line. */
+export function guardCode(code: string): string {
+  return `try{${code}\n}catch(error){__cadflowRaw.failed(String(error && error.message || error), String(error && error.stack || ''))}`;
 }
 
 // Runs first in each package's world: the `cadflow` a package uses, with errors that carry a
-// `code` (a copied error keeps only its message on the way between worlds).
+// `code` (a copied error keeps only its message on the way between worlds). It also keeps track of
+// the timers, frames, listeners and observers the package's code starts through the usual browser
+// functions, so that stopping the package, after a failed start or a rebuild, ends them too. Each
+// world has its own copies of these functions, so this changes nothing for the page or another
+// package. Code that means harm can get round it; turning a package off reloads the tab instead.
 const bootstrap = `(() => {
   const raw = globalThis.__cadflowRaw;
+  const ends = new Set();
+  const track = (end) => { ends.add(end); return () => ends.delete(end); };
+  const g = globalThis;
+  if (typeof g.setTimeout === 'function') {
+    const [set, clear, every, stopEvery] = [g.setTimeout, g.clearTimeout, g.setInterval, g.clearInterval];
+    const timers = new Map();
+    g.setTimeout = (fn, ms, ...args) => { const id = set(() => { timers.delete(id); if (typeof fn === 'function') fn(...args); }, ms); timers.set(id, clear); return id; };
+    g.clearTimeout = (id) => { timers.delete(id); clear(id); };
+    g.setInterval = (fn, ms, ...args) => { const id = every(fn, ms, ...args); timers.set(id, stopEvery); return id; };
+    g.clearInterval = (id) => { timers.delete(id); stopEvery(id); };
+    track(() => { for (const [id, end] of timers) end(id); timers.clear(); });
+  }
+  if (typeof g.requestAnimationFrame === 'function') {
+    const [ask, cancel] = [g.requestAnimationFrame, g.cancelAnimationFrame];
+    const frames = new Set();
+    g.requestAnimationFrame = (fn) => { const id = ask((time) => { frames.delete(id); fn(time); }); frames.add(id); return id; };
+    g.cancelAnimationFrame = (id) => { frames.delete(id); cancel(id); };
+    track(() => { for (const id of frames) cancel(id); frames.clear(); });
+  }
+  if (typeof g.EventTarget === 'function') {
+    const proto = g.EventTarget.prototype;
+    const [add, remove] = [proto.addEventListener, proto.removeEventListener];
+    const added = new Set();
+    const capture = (options) => Boolean(typeof options === 'object' && options !== null ? options.capture : options);
+    proto.addEventListener = function (type, listener, options) { added.add([this, type, listener, options]); return add.call(this, type, listener, options); };
+    proto.removeEventListener = function (type, listener, options) {
+      for (const entry of added) if (entry[0] === this && entry[1] === type && entry[2] === listener && capture(entry[3]) === capture(options)) added.delete(entry);
+      return remove.call(this, type, listener, options);
+    };
+    track(() => { for (const [target, type, listener, options] of added) remove.call(target, type, listener, options); added.clear(); });
+  }
+  if (typeof g.MutationObserver === 'function') {
+    const Original = g.MutationObserver;
+    const made = new Set();
+    g.MutationObserver = class extends Original { constructor(fn) { super(fn); made.add(this); } };
+    track(() => { for (const observer of made) observer.disconnect(); made.clear(); });
+  }
+  raw.onStop(() => { for (const end of ends) { try { end(); } catch {} } });
   const unwrap = (answer) => {
     if (answer && answer.error) { const error = new Error(answer.error.message); error.code = answer.error.code; throw error; }
     return answer ? answer.value : undefined;
@@ -49,6 +98,7 @@ interface Running {
   handlers: Map<string, (...args: unknown[]) => unknown>;
   listeners: ((values: Record<string, SettingValue>) => void)[];
   settings: Record<string, SettingValue>;
+  stops: (() => void)[];
 }
 
 const off = (name: string) => ({ error: { code: 'off', message: `${name} is turned off.` } });
@@ -90,8 +140,17 @@ export function startPage(host: PageHost): void {
       place = now;
       host.send({ type: 'place', place });
     }
-    if (place === 'none' || tested.has(place) || !toolkit.ready()) return;
-    const until = testUntil.get(place) ?? Date.now() + settleFor;
+    if (place === 'none' || tested.has(place)) return;
+    const pending = testUntil.get(place);
+    // Not ready: wait, but a test already under way still ends on time.
+    if (!toolkit.ready() && (pending === undefined || Date.now() < pending)) {
+      if (pending !== undefined) {
+        clearTimeout(retest);
+        retest = setTimeout(check, readyEvery);
+      }
+      return;
+    }
+    const until = pending ?? Date.now() + settleFor;
     testUntil.set(place, until);
     if (toolkit.selfTest(false).every((found) => found.ok) || Date.now() >= until) {
       tested.add(place);
@@ -126,14 +185,23 @@ export function startPage(host: PageHost): void {
   }
 
   function stop(run: Running): void {
+    if (!run.alive) return;
     run.alive = false;
     run.handlers.clear();
     run.listeners = [];
-    running.delete(run.pkg.id);
+    for (const end of run.stops) {
+      try {
+        end();
+      } catch {
+        // Clearing up is best effort; the bridge is already cut.
+      }
+    }
+    // A late answer from a run already replaced must not take its replacement away.
+    if (running.get(run.pkg.id) === run) running.delete(run.pkg.id);
   }
 
   function start(pkg: PagePackage): void {
-    const run: Running = { pkg, alive: true, handlers: new Map(), listeners: [], settings: { ...pkg.settings } };
+    const run: Running = { pkg, alive: true, handlers: new Map(), listeners: [], settings: { ...pkg.settings }, stops: [] };
     running.set(pkg.id, run);
     const url = `cadflow-package:///${pkg.file}`;
     let failed = false;
@@ -165,7 +233,11 @@ export function startPage(host: PageHost): void {
       log(text) {
         if (run.alive) host.send({ type: 'log', package: pkg.id, level: 'info', message: text });
       },
+      onStop(fn) {
+        run.stops.push(fn);
+      },
       failed(message, stack) {
+        if (!run.alive) return;
         failed = true;
         failedHere.add(`${pkg.id}@${pkg.revision}`);
         const line = Number(new RegExp(`${url.replaceAll(/[.*+?^${}()|[\]\\/]/g, '\\$&')}:(\\d+)`).exec(stack)?.[1]);
@@ -173,9 +245,7 @@ export function startPage(host: PageHost): void {
         host.send({ type: 'failed', package: pkg.id, revision: pkg.revision, message, ...(line > 0 ? { line } : {}) });
       },
     };
-    // The code's first line stays its first line, so an error names the developer's own line.
-    const guarded = `try{${pkg.code}\n}catch(error){__cadflowRaw.failed(String(error && error.message || error), String(error && error.stack || ''))}`;
-    host.world(nextWorld++, pkg.id, api, [{ code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guarded, url }]).then(
+    host.world(nextWorld++, pkg.id, api, [{ code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }]).then(
       () => {
         if (!failed && run.alive) host.send({ type: 'started', package: pkg.id, revision: pkg.revision });
       },

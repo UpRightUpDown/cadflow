@@ -57,7 +57,8 @@ function PackageRow({ item }: { item: PackageInfo }) {
           aria-label={label}
           title={label}
           checked={item.on}
-          disabled={item.state === 'invalid'}
+          // One that cannot be used can still be turned off.
+          disabled={item.state === 'invalid' && !item.on}
           onCheckedChange={(checked) => void toggle(checked)}
         />
       </div>

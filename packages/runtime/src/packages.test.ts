@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -206,6 +206,50 @@ describe('Packages', () => {
     writeFileSync(join(folder, 'packages', 'broken', 'manifest.json'), '{\n  "id": "acme.broken",\n  "name": \n}');
     packages.load();
     expect(packages.list().find((p) => p.folder === 'packages/broken')?.problem).toContain('line 4');
+  });
+
+  it('reloads the tabs of a package that is on when its folder goes, and still lets it be turned off', () => {
+    const { folder, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    rmSync(join(folder, 'packages', 'views'), { recursive: true });
+    packages.load();
+    expect(tab.reloads()).toBe(1);
+    expect(packages.list().find((p) => p.id === 'acme.views')).toMatchObject({ on: true, state: 'invalid' });
+    expect(packages.turnOff('acme.views')).toMatchObject({ on: false });
+    expect(packages.list().map((p) => p.id)).not.toContain('acme.views');
+  });
+
+  it('reloads the tabs of a package that is on when its manifest breaks past reading its id, and turns it off by id', () => {
+    const { folder, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    writeFileSync(join(folder, 'packages', 'views', 'manifest.json'), '{ "id": ');
+    packages.load();
+    expect(tab.reloads()).toBe(1);
+    expect(() => packages.turnOff('acme.views')).not.toThrow();
+  });
+
+  it('refuses both folders that have the same id, so neither takes the other\'s place', () => {
+    const { folder, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    mkdirSync(join(folder, 'packages', 'a-copy'));
+    writeFileSync(join(folder, 'packages', 'a-copy', 'manifest.json'), JSON.stringify(views));
+    writeFileSync(join(folder, 'packages', 'a-copy', 'page.js'), '// a copy');
+    packages.load();
+    const twins = packages.list().filter((p) => p.folder === 'packages/views' || p.folder === 'packages/a-copy');
+    expect(twins.map((p) => p.state)).toEqual(['invalid', 'invalid']);
+    expect(twins[0]?.problem).toContain('packages/a-copy and packages/views have the same id');
+  });
+
+  it("keeps what each place's self-test found, so a piece found missing earlier stays listed", () => {
+    const { packages } = setUp();
+    page(packages, 1);
+    packages.pages.receive(1, { type: 'checks', checks: [{ piece: 'featureList', ok: false, message: 'Not found.' }] });
+    packages.pages.receive(1, { type: 'checks', checks: [{ piece: 'viewer', ok: true }] });
+    expect(packages.pages.checks(1)?.checks).toEqual([
+      { piece: 'featureList', ok: false, message: 'Not found.' },
+      { piece: 'viewer', ok: true },
+    ]);
   });
 
   it('restarts a rebuilt package in place, without reloading the page', () => {

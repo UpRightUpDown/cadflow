@@ -143,7 +143,12 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     const until = Date.now() + 3000;
     return new Promise((resolve, reject) => {
       const look = () => {
-        if (done()) return resolve(value);
+        try {
+          if (done()) return resolve(value);
+        } catch (error) {
+          // Onshape took away what was being watched, such as the canvas.
+          return reject(error);
+        }
         if (Date.now() >= until) return reject(new Refused(refused));
         setTimeout(look, 50);
       };
