@@ -79,7 +79,7 @@ describe('Packages', () => {
     const { packages } = setUp();
     const list = packages.list();
     expect(list.map((p) => [p.id, p.state])).toEqual([
-      ['packages/broken', 'invalid'],
+      ['acme.broken', 'invalid'],
       ['acme.other', 'off'],
       ['acme.views', 'off'],
     ]);
@@ -106,7 +106,7 @@ describe('Packages', () => {
 
   it('refuses to turn on a package that cannot be used, or one that is not there', () => {
     const { packages } = setUp();
-    expect(() => packages.turnOn('packages/broken')).toThrow(expect.objectContaining({ code: 'invalid' }));
+    expect(() => packages.turnOn('acme.broken')).toThrow(expect.objectContaining({ code: 'invalid' }));
     expect(() => packages.turnOn('acme.nothing')).toThrow(expect.objectContaining({ code: 'package-not-found' }));
   });
 

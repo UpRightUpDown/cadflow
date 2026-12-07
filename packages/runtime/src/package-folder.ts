@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Script } from 'node:vm';
 import { findNodeAtLocation, getNodeValue } from 'jsonc-parser';
 import type { Problem } from '@cadflow/contracts/operations';
-import { manifest as manifestSchema, type Manifest } from '@cadflow/contracts/package';
+import { manifest as manifestSchema, packageId, type Manifest } from '@cadflow/contracts/package';
 import { JsoncFile } from './jsonc-file.ts';
 import { guardCode } from './page-runtime.ts';
 
@@ -57,7 +57,9 @@ export function readPackage(path: string, folder: string): PackageEntry {
       const field = issue.path.join('.') || 'The manifest';
       return { file: `${shown}/manifest.json`, line: lineOf(nearest?.parent?.offset ?? nearest?.offset ?? 0), message: `${field}: ${issue.message}` };
     });
-    return { folder, manifest: null, code: null, problems: mistakes };
+    // A mistake elsewhere in the manifest leaves the package its id, so it can still be turned off.
+    const id = packageId.safeParse(root && findNodeAtLocation(root, ['id'])?.value);
+    return { folder, ...(id.success ? { id: id.data } : {}), manifest: null, code: null, problems: mistakes };
   }
 
   const manifest = parsed.data;

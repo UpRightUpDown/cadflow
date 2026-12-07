@@ -38,6 +38,7 @@ describe('readPackages', () => {
     const [entry] = readPackages(folderWith({ views: { 'manifest.json': broken, 'page.js': '' } }));
     expect(entry?.manifest).toBeNull();
     expect(entry?.problems).toEqual([{ file: 'packages/views/manifest.json', line: 4, message: expect.stringContaining('name') }]);
+    expect(entry?.id).toBe('acme.views');
   });
 
   it("refuses ids that do not start with the package's own", () => {
