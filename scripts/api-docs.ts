@@ -295,13 +295,14 @@ export function docsProblems(sources: Sources): string[] {
 export interface Example {
   /** Where it is written, such as `cadflow.view.fit` or `01_first-package.md, line 40`. */
   where: string;
-  lang: 'ts' | 'json';
+  /** The language as its fence names it, such as ts, json, jsonc or sh. */
+  lang: string;
   /** The mark after the language in its fence, such as `manifest` in ```json manifest. */
   schema?: string;
   code: string;
 }
 
-/** Every example in the docs: the api's @example tags, and each ts and json block in the guides. */
+/** Every example in the docs: the api's @example tags, and every code block in the guides. */
 export function examplesOf(sources: Sources): Example[] {
   const items = readDeclarations(sources.declarations);
   const fromApi = apiFunctions(items).flatMap(({ path, member }) => tag(member.doc, 'example').map((code) => ({ where: path, lang: 'ts' as const, code })));
@@ -310,10 +311,11 @@ export function examplesOf(sources: Sources): Example[] {
     const lines = text.split('\n');
     for (let i = 0; i < lines.length; i++) {
       // A block inside a list step is indented; its lines lose that indent.
-      // Any word after the language is kept as written, so scripts/docs.ts can refuse a mistyped mark.
-      const open = /^( *)```(ts|jsonc?)(?:\s+(\S.*?))?\s*$/.exec(lines[i]!);
+      // The language and any mark after it are kept as written, so scripts/docs.ts can refuse a
+      // mistyped one rather than skip the block.
+      const open = /^( *)```(\S*)(?:\s+(\S.*?))?\s*$/.exec(lines[i]!);
       if (!open) continue;
-      const [indent, lang, schema] = [open[1]!, open[2] === 'ts' ? ('ts' as const) : ('json' as const), open[3]];
+      const [indent, lang, schema] = [open[1]!, open[2]!, open[3]];
       const start = i;
       while (++i < lines.length && lines[i] !== `${indent}\`\`\``);
       const code = lines.slice(start + 1, i).map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line));

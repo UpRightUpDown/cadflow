@@ -86,8 +86,9 @@ describe('examplesOf', () => {
     expect(examples.filter((e) => e.where.startsWith('docs/'))).toEqual([
       { where: 'docs/api/guides/01_first.md, line 7', lang: 'ts', code: 'cadflow.log(1);' },
       { where: 'docs/api/guides/01_first.md, line 11', lang: 'json', schema: 'command', code: '{ "id": "acme" }' },
+      { where: 'docs/api/guides/01_first.md, line 15', lang: 'sh', code: 'cadflow docs' },
       { where: 'docs/api/guides/01_first.md, line 21', lang: 'ts', code: 'cadflow.log(2);\n  cadflow.log(3);' },
-      { where: 'docs/api/guides/01_first.md, line 26', lang: 'json', schema: 'comand', code: '{}' },
+      { where: 'docs/api/guides/01_first.md, line 26', lang: 'jsonc', schema: 'comand', code: '{}' },
     ]);
   });
 });

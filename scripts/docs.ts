@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parse as parseJsonc, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import { acmeManifest, manifest } from '@cadflow/contracts/package';
 import { docsProblems, examplesOf, manifestSchema, readSources, renderAll, type Example } from './api-docs.ts';
 import { root } from './run.ts';
@@ -49,10 +50,15 @@ function typeProblems(examples: Example[]): string[] {
 
 function exampleProblems(examples: Example[]): string[] {
   const problems: string[] = [];
-  // A mistyped mark would leave its block unchecked, so only the three known marks, on json, pass.
+  // A mistyped language or mark would leave its block unchecked, so only known ones pass. sh blocks
+  // are shown, not run.
+  const languages = ['ts', 'json', 'jsonc', 'sh'];
   const marks = ['manifest', 'command', 'setting'];
+  const isJson = (example: Example) => example.lang === 'json' || example.lang === 'jsonc';
   for (const example of examples) {
-    if (example.schema !== undefined && (example.lang !== 'json' || !marks.includes(example.schema))) {
+    if (!languages.includes(example.lang)) {
+      problems.push(`${example.where}: "${example.lang}" is not a language the check knows. Name the block ts, json, jsonc or sh.`);
+    } else if (example.schema !== undefined && (!isJson(example) || !marks.includes(example.schema))) {
       problems.push(`${example.where}: "${example.schema}" is not a mark the check knows. Mark a json block manifest, command or setting, or leave the mark out.`);
     }
   }
@@ -64,13 +70,23 @@ function exampleProblems(examples: Example[]): string[] {
       problems.push(`${example.where}: the example is not plain JavaScript, so page code cannot run it: ${(error as Error).message}`);
     }
   }
-  for (const example of examples.filter((e) => e.lang === 'json')) {
+  for (const example of examples.filter(isJson)) {
     let value: unknown;
-    try {
-      value = JSON.parse(example.code);
-    } catch (error) {
-      problems.push(`${example.where}: not JSON: ${(error as Error).message}`);
-      continue;
+    if (example.lang === 'jsonc') {
+      // The same rules cadflow reads its own files and a package's manifest with.
+      const errors: ParseError[] = [];
+      value = parseJsonc(example.code, errors, { allowTrailingComma: true, disallowComments: false });
+      if (errors.length > 0) {
+        problems.push(`${example.where}: not JSON with comments: ${printParseErrorCode(errors[0]!.error)} at character ${errors[0]!.offset}.`);
+        continue;
+      }
+    } else {
+      try {
+        value = JSON.parse(example.code);
+      } catch (error) {
+        problems.push(`${example.where}: not JSON, so write it as jsonc if it has comments: ${(error as Error).message}`);
+        continue;
+      }
     }
     // A block marked ```json manifest must be a manifest cadflow accepts; one marked command or
     // setting is checked inside acme's manifest. A manifest, command or setting with no mark fails.
@@ -102,7 +118,7 @@ if (process.argv.includes('--check')) {
   }
   for (const problem of problems) console.error(problem);
   if (problems.length > 0) process.exit(1);
-  console.log(`docs: ${Object.keys(files).length} generated files are current and ${examplesOf(sources).length} examples check.`);
+  console.log(`docs: ${Object.keys(files).length} generated files are current and ${examplesOf(sources).filter((e) => e.lang !== 'sh').length} examples check.`);
 } else {
   const problems = docsProblems(sources);
   for (const problem of problems) console.error(problem);
