@@ -28,7 +28,7 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
                                           Print the running cadflow's developer docs
   call <operation> [<json arguments>]     Run any operation by name
 
---user-folder picks which cadflow to talk to (default ~/cadflow). --json prints answers as JSON.
+--user-folder picks which cadflow to talk to (default ~/.cadflow). --json prints answers as JSON.
 `;
 
 class UsageError extends Error {}
