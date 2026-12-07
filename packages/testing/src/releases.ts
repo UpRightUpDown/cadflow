@@ -1,0 +1,68 @@
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { pack } from '@cadflow/control/pack';
+import { serveSite, type TestSite } from './site.ts';
+
+/** A package release as a scenario serves it: its files, and what is wrong with it, if anything. */
+export interface Fixture {
+  tag: string;
+  files: Record<string, string>;
+  fault?: 'hash' | 'truncated' | 'no-archive';
+}
+
+interface Served {
+  tag: string;
+  fault?: Fixture['fault'];
+  archive: Buffer;
+  sha512: string;
+}
+
+/**
+ * A server on this computer that answers like GitHub's API for package releases, so a scenario can
+ * install and update packages without publishing anything. Start cadflow with
+ * `CADFLOW_GITHUB=<origin>`. `set` changes a repository's latest release between checks. Each
+ * release is made by `cadflow pack`, as a developer makes one.
+ */
+export async function serveReleases(): Promise<TestSite & { set(repo: string, release: Fixture): void }> {
+  const repos = new Map<string, Served>();
+  const work = mkdtempSync(join(tmpdir(), 'cadflow-releases-'));
+  let origin = '';
+  const site = await serveSite({}, (request, response) => {
+    const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+    const json = (status: number, value: unknown, headers: Record<string, string> = {}) =>
+      response.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(value));
+    if (path === '/search/repositories') {
+      return json(200, { items: [...repos.keys()].map((repo) => ({ full_name: repo, description: 'A package for trying out cadflow.', stargazers_count: 3 })) });
+    }
+    const latest = /^\/repos\/([^/]+\/[^/]+)\/releases\/latest$/.exec(path);
+    if (latest) {
+      const release = repos.get(latest[1]!);
+      if (!release) return json(404, { message: 'Not Found' });
+      const etag = `"${release.tag}-${release.fault ?? 'whole'}"`;
+      if (request.headers['if-none-match'] === etag) return void response.writeHead(304).end();
+      const names = release.fault === 'no-archive' ? ['cadflow-package.json'] : ['cadflow-package.json', 'package.zip'];
+      const assets = names.map((name) => ({ name, browser_download_url: `${origin}/download/${latest[1]}/${release.tag}/${name}` }));
+      return json(200, { tag_name: release.tag, assets }, { etag });
+    }
+    const asset = /^\/download\/([^/]+\/[^/]+)\/([^/]+)\/(.+)$/.exec(path);
+    const release = asset ? repos.get(asset[1]!) : undefined;
+    if (!asset || !release || release.tag !== asset[2]) return json(404, { message: 'Not Found' });
+    if (asset[3] === 'cadflow-package.json') return json(200, { archive: 'package.zip', sha512: release.fault === 'hash' ? '0'.repeat(128) : release.sha512 });
+    response.writeHead(200, { 'content-type': 'application/octet-stream' }).end(release.fault === 'truncated' ? release.archive.subarray(0, release.archive.length - 40) : release.archive);
+  });
+  origin = site.origin;
+  return {
+    ...site,
+    set(repo, fixture) {
+      const folder = join(work, repo.replace('/', '-'), fixture.tag);
+      for (const [name, text] of Object.entries(fixture.files)) {
+        mkdirSync(dirname(join(folder, 'package', name)), { recursive: true });
+        writeFileSync(join(folder, 'package', name), text);
+      }
+      const written = pack(join(folder, 'package'), join(folder, 'release'));
+      const { sha512 } = JSON.parse(readFileSync(written.release, 'utf8')) as { sha512: string };
+      repos.set(repo, { tag: fixture.tag, ...(fixture.fault ? { fault: fixture.fault } : {}), archive: readFileSync(written.archive), sha512 });
+    },
+  };
+}

@@ -26,3 +26,5 @@ cadflow uses one word for one thing, in its screens, its api and its docs. Use t
 | User folder | The one folder that holds everything the person chose |
 | Profile | Chromium's own data for the app, such as cookies and caches. It is not part of the user folder |
 | Self-test | The check, on each document open, that Onshape's page is as the toolkit expects |
+| Release | A package as people get it: a zip of its built folder and the `cadflow-package.json` naming the archive's SHA-512, attached to a GitHub release |
+| Review | What the person sees before a package is installed: its name, developer, what it adds and what it asks for |

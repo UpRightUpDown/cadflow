@@ -41,6 +41,12 @@ A command written with `-` in front takes away a binding cadflow suggested. Your
 
 A key that types a character, such as `G` or `Shift+1`, types it while you are in a text box. To make a binding run there too, add `"inText": true`.
 
+## packages
+
+One folder for each package. A package cadflow installed from GitHub holds `cadflow-release.json`, which names the repository its updates come from. Delete that file and cadflow stops updating the package.
+
+`.staging` holds packages while cadflow checks them, before they are installed or after they are removed. cadflow empties it when it starts.
+
 ## logs
 
 One file a day, deleted after some days. cadflow has no log screen; outside control reads the logs.

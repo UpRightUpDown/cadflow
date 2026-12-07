@@ -1,5 +1,6 @@
 import { getNodeValue } from 'jsonc-parser';
 import type { Problem } from '@cadflow/contracts/operations';
+import { reservedIds } from '@cadflow/contracts/package';
 import type { SettingInfo, SettingValue } from '@cadflow/contracts/shell';
 import { JsoncFile } from './jsonc-file.ts';
 import { OperationError } from './operations.ts';
@@ -11,6 +12,8 @@ interface Common {
   group: string;
   /** The package it belongs to; none for cadflow's own. */
   package?: string;
+  /** Its id in an earlier version of its package, whose value it takes once (PRD D7). */
+  was?: string;
 }
 
 /** A setting someone can change (PRD P20). Only the types cadflow's own settings need so far. */
@@ -63,6 +66,8 @@ export class Settings {
     this.#text = text;
     const { root, problems, lineOf } = this.#file.parse(text);
     const values = new Map<string, SettingValue>();
+    // How many times each name is written, whether or not cadflow knows it.
+    const raw = new Map<string, number>();
     if (root !== undefined && root.type !== 'object') {
       problems.push({ file: this.#file.name, line: 1, message: 'The file must hold one object, in { }. The defaults are in use.' });
     } else {
@@ -74,6 +79,7 @@ export class Settings {
         const value: unknown = getNodeValue(valueNode);
         return [{ id, line: lineOf(key.offset), definition, value, fits: definition !== undefined && fits(definition, value) }];
       });
+      for (const { id } of entries) raw.set(id, (raw.get(id) ?? 0) + 1);
       // Of a name written more than once, the last copy that fits is in use.
       for (const [i, { id, line, definition, value, fits: good }] of entries.entries()) {
         const others = entries.filter((other, j) => j !== i && other.id === id);
@@ -82,7 +88,7 @@ export class Settings {
           problems.push({ file: this.#file.name, line, message: `${id} is set more than once.${inUse}` });
         }
         if (!definition) {
-          problems.push({ file: this.#file.name, line, message: `cadflow has no setting named ${id}.` });
+          if (this.#mistaken(id)) problems.push({ file: this.#file.name, line, message: `cadflow has no setting named ${id}.` });
         } else if (!good) {
           const fallback = others.some((other) => other.fits) ? 'It is ignored.' : 'Its default is in use.';
           problems.push({ file: this.#file.name, line, message: `${JSON.stringify(value)} is not a value ${id} takes. ${fallback}` });
@@ -91,6 +97,7 @@ export class Settings {
         }
       }
     }
+    this.#raw = raw;
     this.problems = problems.toSorted((a, b) => (a.line ?? 0) - (b.line ?? 0));
     const changed = [...this.#definitions.keys()].filter((id) => !this.#known.has(id) || this.#value(id, values) !== this.#value(id, this.#values));
     this.#known = new Set(this.#definitions.keys());
@@ -100,19 +107,79 @@ export class Settings {
 
   // The settings whose values listeners have heard, so one that a package adds counts as changed.
   #known = new Set<string>();
+  #raw = new Map<string, number>();
+
+  // A name nothing defines is a mistake when it is cadflow's, or an installed package's. Any other
+  // is a value kept for a package that is not installed, ready for when it comes back (PRD D9).
+  #mistaken(id: string): boolean {
+    // A package's setting ids are its own id, a dot and a name (PRD P4).
+    if (!id.includes('.') || reservedIds.includes(id.split('.')[0]!)) return true;
+    return [...this.#definitions.values()].some((d) => d.package !== undefined && id.startsWith(`${d.package}.`));
+  }
 
   /**
    * Adds settings, as a package does while it is installed, and answers a function that takes them
    * away again. The file's values for them apply at once, as if just read.
    */
-  define(definitions: readonly SettingDefinition[]): () => void {
+  define(definitions: readonly SettingDefinition[], carry = true): () => void {
     for (const d of definitions) if (this.#definitions.has(d.id)) throw new Error(`There is already a setting named ${d.id}.`);
     for (const d of definitions) this.#definitions.set(d.id, d);
     this.load(this.#text);
+    if (carry) this.#carry(definitions);
     return () => {
       for (const d of definitions) if (this.#definitions.get(d.id) === d) this.#definitions.delete(d.id);
       this.load(this.#text);
     };
+  }
+
+  /** Carries the values of these settings from their old ids, as define does, for settings defined without it. */
+  carry(ids: readonly string[]): void {
+    this.#carry(ids.flatMap((id) => this.#definitions.get(id) ?? []));
+  }
+
+  // Moves the person's value from a renamed setting's old id to its new one, once, when it fits and
+  // the new one has none. A file cadflow cannot write leaves the value where it is, for next time.
+  #carry(definitions: readonly SettingDefinition[]): void {
+    const moves = definitions.flatMap((d) => (d.was !== undefined && this.#raw.get(d.was) === 1 && !this.#raw.has(d.id) ? [d as SettingDefinition & { was: string }] : []));
+    if (moves.length === 0) return;
+    const value = (text: string, id: string): unknown => {
+      const node = this.#file.parse(text).root?.children?.find((property) => property.children?.[0]?.value === id)?.children?.[1];
+      return node ? getNodeValue(node) : undefined;
+    };
+    try {
+      const text = this.#file.update((current) =>
+        moves.flatMap((d) => {
+          const old = value(current, d.was);
+          if (!fits(d, old) || value(current, d.id) !== undefined) return [];
+          return [
+            { path: [d.id], value: old },
+            { path: [d.was], value: undefined },
+          ];
+        }),
+      );
+      this.load(text);
+    } catch {
+      // Left for the next time the package is read.
+    }
+  }
+
+  /**
+   * Removes the values of these settings from the file, every copy, as removing a package with its
+   * settings does (PRD D9). Only ids a package declares are given: another package's id can start
+   * with the same words.
+   */
+  forget(ids: readonly string[]): void {
+    try {
+      const text = this.#file.update((current) =>
+        (this.#file.parse(current).root?.children ?? []).flatMap((property) => {
+          const id = property.children?.[0]?.value;
+          return typeof id === 'string' && ids.includes(id) ? [{ path: [id], value: undefined }] : [];
+        }),
+      );
+      this.load(text);
+    } catch (error) {
+      throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
+    }
   }
 
   get(id: string): SettingValue {

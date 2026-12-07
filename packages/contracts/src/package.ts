@@ -68,6 +68,11 @@ const settingCommon = {
   id: ownId.describe("The setting's id: your package's id, a dot, then a name of its own, such as acme.view"),
   title: z.string().min(1).max(80).describe('What the Settings screen shows, such as View to turn to'),
   description: z.string().max(300).default('').describe('One or two sentences under the title on the Settings screen'),
+  was: ownId
+    .optional()
+    .describe(
+      "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+    ),
 };
 
 const manifestSetting = z.discriminatedUnion('type', [
@@ -271,6 +276,13 @@ export const manifest = z
     check(m.settings, 'settings');
     check(m.functions, 'functions');
     check(m.events, 'events');
+    const ids = new Set(m.settings.map((s) => s.id));
+    for (const [index, { was }] of m.settings.entries()) {
+      if (was === undefined) continue;
+      if (!was.startsWith(`${m.id}.`)) context.addIssue({ code: 'custom', path: ['settings', index, 'was'], message: `Start it with the package's id: ${m.id}.` });
+      if (ids.has(was)) context.addIssue({ code: 'custom', path: ['settings', index, 'was'], message: `${was} is still a setting of this package` });
+      if (m.settings.findIndex((s) => s.was === was) !== index) context.addIssue({ code: 'custom', path: ['settings', index, 'was'], message: `${was} is named as an old id twice` });
+    }
     for (const [index, { id }] of m.events.entries()) {
       if (Object.hasOwn(eventKinds, id)) context.addIssue({ code: 'custom', path: ['events', index, 'id'], message: `${id} is one of cadflow's events` });
     }
@@ -283,6 +295,15 @@ export const manifest = z
   })
   .meta({ description: "A package's manifest.json: everything the package adds, which cadflow reads without running its code", examples: [acmeManifest] });
 export type Manifest = z.infer<typeof manifest>;
+
+export const packageSource = z
+  .discriminatedUnion('type', [
+    z.object({ type: z.literal('github'), repo: z.string().describe('Such as acme/notes'), tag: z.string().describe("The installed release's tag") }),
+    z.object({ type: z.literal('folder'), path: z.string().describe('The folder it loads from, in place') }),
+    z.object({ type: z.literal('copied') }),
+  ])
+  .describe('Where it came from: a GitHub release, which updates itself; a folder the person picked, loaded in place and never updated; or a folder copied into the packages folder by hand, never updated');
+export type PackageSource = z.infer<typeof packageSource>;
 
 export const packageState = z.enum(['off', 'on', 'failed', 'waiting', 'invalid']);
 
@@ -304,7 +325,18 @@ export const packageInfo = z.object({
   events: z.array(z.object({ id: z.string(), kind: z.enum(['before', 'after']) })).describe('The events it sends'),
   needs: z.array(z.object({ id: z.string(), optional: z.boolean() })).describe('The packages it calls or hears'),
   outside: z.boolean().describe('Whether the person lets outside programs call its functions, in packages.json'),
-  reaches: z.array(z.string()).describe('What its code can reach, in plain words'),
+  reaches: z.array(z.string()).describe('What it asks for: what its code can reach, in plain words'),
+  source: packageSource,
+  review: z.string().optional().describe('For a package waiting to be installed: names exactly what was shown. Pass it to packages.agree'),
+  update: z
+    .object({
+      version: z.string(),
+      tag: z.string().describe("The release's tag on GitHub"),
+      review: z.string().describe('Names exactly this release. Pass it to packages.agree'),
+      reaches: z.array(z.string()).describe('What it asks for that the installed version does not'),
+    })
+    .optional()
+    .describe('A newer release that waits for the person to agree, because it asks for more than the installed version'),
 });
 export type PackageInfo = z.infer<typeof packageInfo>;
 
@@ -316,7 +348,11 @@ export const packagesList = defineOperation({
   description: "List the packages in the user folder's packages folder, with what each adds and whether it is on. The ones that are on come first, in the order they run.",
   access: 'read',
   args: z.object({}),
-  result: z.object({ packages: z.array(packageInfo), problems: z.array(problem) }),
+  result: z.object({
+    packages: z.array(packageInfo),
+    installs: z.array(packageInfo).describe('Packages got ready by packages.install that wait for the person to review and agree'),
+    problems: z.array(problem),
+  }),
   errors: {},
 });
 

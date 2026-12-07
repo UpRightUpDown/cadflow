@@ -40,7 +40,7 @@ export const browserSettings: SettingDefinition[] = [
   {
     id: 'updates.mode',
     title: 'Check for updates',
-    description: 'When cadflow looks for a new version. It downloads one in the background and never restarts by itself.',
+    description: 'When cadflow looks for a new version of itself and of the packages you got from GitHub. It downloads one in the background and never restarts by itself.',
     group: 'Updates',
     type: 'choice',
     options: [

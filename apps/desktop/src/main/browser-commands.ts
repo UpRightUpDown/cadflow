@@ -1,4 +1,5 @@
 import type { Commands } from '@cadflow/runtime/commands';
+import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { OperationError } from '@cadflow/runtime/operations';
 import type { Settings } from '@cadflow/runtime/settings';
 import type { ShellWindow } from './shell-window.ts';
@@ -9,6 +10,10 @@ export interface Browser {
   settings: Settings;
   updates: Updates;
   quit: () => void;
+  /** Looks for updates of cadflow and of the packages installed from GitHub. */
+  checkAll: () => Promise<void>;
+  chooseFolder: () => Promise<string | null>;
+  installs: PackageInstalls;
 }
 
 const mac = process.platform === 'darwin';
@@ -67,13 +72,23 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({ id: 'keys.open', title: 'Open keys', run: () => shell().setScreen('keys') });
   add({ id: 'settings.open', title: 'Open settings', keys: ['Mod+,'], run: () => shell().setScreen('settings') });
   add({ id: 'packages.open', title: 'Open packages', run: () => shell().setScreen('packages') });
+  add({
+    id: 'packages.addFolder',
+    title: 'Add a package from a folder',
+    run: async () => {
+      const path = await browser.chooseFolder();
+      if (path === null) return;
+      shell().setScreen('packages');
+      await browser.installs.install(path);
+    },
+  });
   add({ id: 'shell.hide', title: 'Hide the tabs and address bar', available: () => !shell().hidden, run: () => settings.set('shell.hidden', true) });
   add({ id: 'shell.show', title: 'Show the tabs and address bar', available: () => shell().hidden, run: () => settings.set('shell.hidden', false) });
   add({
     id: 'updates.check',
     title: 'Check for updates',
     available: () => settings.get('updates.mode') !== 'off' && updates.state.state === 'idle',
-    run: () => updates.check(),
+    run: () => browser.checkAll(),
   });
   const ready = (install: 'restart' | 'download') => updates.state.state === 'ready' && updates.state.install === install;
   add({ id: 'updates.restart', title: 'Restart to update', available: () => ready('restart'), run: () => updates.apply() });

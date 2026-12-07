@@ -2,15 +2,35 @@
 
 A package adds commands, keys and settings to cadflow. Its code runs inside your Onshape document tabs while it is on. cadflow adds nothing to Onshape by itself, so everything that changes how you model comes from a package you turned on.
 
-## Add a package
+## Get a package
 
-Put the package's folder in the `packages` folder of your user folder. The folder holds the package's `manifest.json` and its code. cadflow sees the new folder within a second, with no restart, and lists the package off on the **Packages** screen. Open the screen from the palette with **Open packages**.
+Open the **Packages** screen from the palette with **Open packages**. Under **Get a package**:
+
+- **From GitHub.** Paste the address of the package's repository, such as `https://github.com/acme-co/acme`, and press Enter. cadflow downloads its latest release and checks it against the hash the release gives. A release that does not match is refused.
+- **By searching.** Type words and press Enter. cadflow searches GitHub for public repositories marked as cadflow packages. Choose **Review** beside one.
+- **From a folder.** Choose **Add a folder** and pick the package's folder. cadflow loads it where it is, sees each change to it within a second, and never updates it. This is how you try a package someone is still writing. The palette's **Add a package from a folder** does the same.
+
+Before anything is installed, cadflow shows the package: its name, who made it, what it adds and what it asks for. Choose **Install and turn on** to install it, or **Cancel** to leave everything as it was.
+
+An outside program, such as an AI agent you run, can ask for a package too, with `cadflow install acme-co/acme`. The package waits for you on the **Packages** screen in the same way.
+
+You can also put a package's folder in the `packages` folder of your user folder yourself. cadflow lists it off within a second, with no restart, and never updates it.
 
 If a package cannot be used, the **Packages** screen says why, with the file and line, and the rest of cadflow carries on.
 
+## Updates
+
+A package you got from GitHub updates itself: cadflow looks for a newer release when it looks for a new version of itself, as the **Check for updates** setting says, and when you run **Check for updates**. An update installs whole, or not at all, and keeps the values you set for the package's settings.
+
+An update that asks for more than the version you have waits for you. The **Packages** screen says what it asks for; choose **Update** to install it. Until then the version you have keeps working.
+
+## Remove a package
+
+Choose the bin beside the package on the **Packages** screen. **Remove** takes the package away, deleting its folder from the packages folder, and keeps the values you set for its settings, in case you install it again. **Remove with its settings** takes those too. A package you added from a folder is only forgotten: cadflow never deletes your folder.
+
 ## Turn a package on or off
 
-Before you turn a package on, read what it adds and what it reaches on the **Packages** screen. To turn it on, turn on its switch. Its commands show in the palette with their keys, its settings show on the **Settings** screen under its name, and its code starts in every Onshape document tab.
+Before you turn a package on, read what it adds and what it asks for on the **Packages** screen. To turn it on, turn on its switch. Its commands show in the palette with their keys, its settings show on the **Settings** screen under its name, and its code starts in every Onshape document tab.
 
 To turn it off, turn off its switch. Its commands, keys and settings go at once, with no restart. Each Onshape tab its code ran in loads again, because that is the only way to stop code already running in a page. Onshape saves each change as you make it, so the document comes back as you left it, though a dialog you had open closes. The values you set for its settings stay in `settings.json`, ready for when you turn it on again.
 
@@ -46,11 +66,11 @@ The packages you turned on are listed in `packages.json` in your user folder, in
 }
 ```
 
-The packages whose functions outside programs can call are listed in `"outside"`, as in `"outside": ["acme.views"]`.
+The packages whose functions outside programs can call are listed in `"outside"`, as in `"outside": ["acme.views"]`. The folders you added, which cadflow loads where they are, are listed in `"folders"` by their full path. `"kept"` lists, for each package you removed, the settings whose values stay in `settings.json`, so removing it later with its settings clears them.
 
 Editing this file by hand has the same effect as the switches. cadflow applies a saved change within a second.
 
-## What a package can reach
+## What a package asks for
 
 A package's code runs only in Onshape document tabs, never on the sign-in page or another site. Each package runs apart from Onshape's code and from every other package's, and sees only its own settings. It cannot make network requests of its own.
 

@@ -1,14 +1,16 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop } from 'electron';
 import { z } from 'zod';
 import { channels } from '@cadflow/contracts/channels';
 import type { ShellState } from '@cadflow/contracts/shell';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
+import { GitHub } from '@cadflow/runtime/github';
 import { watchFiles, writeWhole } from '@cadflow/runtime/jsonc-file';
 import { Keymap } from '@cadflow/runtime/keymap';
 import { Log } from '@cadflow/runtime/log';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
+import { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { Packages } from '@cadflow/runtime/packages';
 import { Settings } from '@cadflow/runtime/settings';
 import { userFolder } from '@cadflow/runtime/user-folder';
@@ -75,6 +77,26 @@ const packages = new Packages({
   toolkitFail: (process.env.CADFLOW_TOOLKIT_FAIL ?? '').split(',').filter(Boolean),
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
+const installs = new PackageInstalls({
+  userFolder: folder,
+  packages,
+  settings,
+  github: github(),
+  log: (level, source, message) => log.write(level, source, message),
+  onChange: () => push(),
+});
+
+// CADFLOW_GITHUB points a test run at a server on this computer that answers like GitHub; any
+// other address is refused, and cadflow uses GitHub itself.
+function github(): GitHub {
+  const test = process.env.CADFLOW_GITHUB;
+  try {
+    return new GitHub(test ? { testServer: test } : {});
+  } catch (error) {
+    log.write('warn', 'packages', `CADFLOW_GITHUB is ignored: ${error instanceof Error ? error.message : String(error)}`);
+    return new GitHub({});
+  }
+}
 const sessionFile = join(app.getPath('userData'), 'session.json');
 let shell: ShellWindow | null = null;
 
@@ -87,7 +109,11 @@ const updates = new Updates({
   platform: process.platform,
   openPage: (url) => void desktop.openExternal(url),
 });
-const schedule = new UpdateSchedule(() => updates.check());
+// Packages are looked for on the same schedule as cadflow itself, so one setting turns both off.
+const checkAll = async () => {
+  await Promise.all([updates.check(), installs.checkUpdates().then(() => {})]);
+};
+const schedule = new UpdateSchedule(checkAll);
 
 function state(window: ShellWindow): ShellState {
   return {
@@ -102,6 +128,7 @@ function state(window: ShellWindow): ShellState {
     settings: settings.list(),
     bindings: keymap.bindings,
     packages: packages.list(),
+    installs: installs.waiting,
     notice: packages.notice,
   };
 }
@@ -200,7 +227,23 @@ function openWindow(): ShellWindow {
   return opened;
 }
 
-const browser = { shell: () => shell ?? openWindow(), log, quit: () => app.quit(), commands, settings, keymap, updates, packages };
+const browser = {
+  shell: () => shell ?? openWindow(),
+  log,
+  quit: () => app.quit(),
+  commands,
+  settings,
+  keymap,
+  updates,
+  packages,
+  installs,
+  checkAll,
+  chooseFolder: async () => {
+    const window = (shell ?? openWindow()).window;
+    const picked = await dialog.showOpenDialog(window, { title: 'Choose a package folder', properties: ['openDirectory'] });
+    return picked.canceled ? null : (picked.filePaths[0] ?? null);
+  },
+};
 registerBrowserCommands(commands, browser);
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
@@ -297,6 +340,7 @@ app.on('will-quit', (event) => {
   schedule.stop();
   watcher?.close();
   packageWatcher?.close();
+  packages.closeWatchers();
   void Promise.allSettled([control?.close(), session.defaultSession.cookies.flushStore()]).then(async () => {
     await log.close();
     closed = true;

@@ -1,9 +1,12 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { docsRead, logsRead, tabsList, tabsOpen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
+import { packagesInstall } from '@cadflow/contracts/package-install';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
+import { readZip } from '@cadflow/runtime/zip';
 import { main } from './cli.ts';
 import { startControlServer, type ControlServer } from './server.ts';
 
@@ -35,6 +38,26 @@ async function running() {
     next: 0,
   }));
   operations.handle(docsRead, ({ file }) => ({ version: '0.1.0', file, text: `the text of ${file}\n` }));
+  operations.handle(packagesInstall, ({ from }) => ({
+    package: {
+      id: 'acme.notes',
+      name: 'Acme notes',
+      version: '2.0.0',
+      developer: 'Acme',
+      description: '',
+      folder: from,
+      on: false,
+      state: 'off' as const,
+      commands: [{ id: 'acme.notes.add', title: 'Add a note', places: ['onshape' as const], keys: ['Alt+N'] }],
+      settings: [{ id: 'acme.notes.side', title: 'Side' }],
+      functions: [],
+      events: [],
+      needs: [],
+      outside: false,
+      reaches: ['Your Onshape document tabs.'],
+      source: { type: 'github' as const, repo: from, tag: 'v2.0.0' },
+    },
+  }));
   servers.push(await startControlServer({ operations, userFolder, log: () => {} }));
   return userFolder;
 }
@@ -93,4 +116,69 @@ describe('the cadflow command line', () => {
     expect(code).toBe(2);
     expect(err).toContain('Usage');
   });
+
+  it('asks cadflow to install a package from GitHub or a folder, and says it waits for the person', async () => {
+    const folder = await running();
+    const { code, out, err } = await cli('install', 'acme/notes', '--user-folder', folder);
+    expect([code, err]).toEqual([0, '']);
+    expect(out).toContain('Acme notes 2.0.0 by Acme, from acme/notes v2.0.0');
+    expect(out).toContain('Adds: Add a note (Alt+N), 1 setting');
+    expect(out).toContain('Asks for: Your Onshape document tabs.');
+    expect(out).toContain('packages.agree');
+    const local = await cli('install', '.', '--user-folder', folder, '--json');
+    expect(JSON.parse(local.out).package.folder).toBe(process.cwd());
+  });
+
+  it('packs a package folder into an archive and the cadflow-package.json that names its SHA-512', async () => {
+    const source = mkdtempSync(join(tmpdir(), 'cadflow-pack-'));
+    writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: 'page.js' }));
+    mkdirSync(join(source, 'lib'));
+    writeFileSync(join(source, 'page.js'), 'cadflow.log("hi");');
+    writeFileSync(join(source, 'lib', 'data.json'), '[]');
+    mkdirSync(join(source, '.git'));
+    writeFileSync(join(source, '.git', 'HEAD'), 'x');
+    const out = `${source}-release`;
+    const { code, out: printed } = await cli('pack', source, '--out', out);
+    expect(code).toBe(0);
+    const release = JSON.parse(readFileSync(join(out, 'cadflow-package.json'), 'utf8'));
+    expect(release.archive).toBe('acme.notes-2.0.0.zip');
+    const archive = readFileSync(join(out, release.archive));
+    expect(release.sha512).toBe(createHash('sha512').update(archive).digest('hex'));
+    expect(readZip(archive).map((f) => f.path).toSorted()).toEqual(['lib/data.json', 'manifest.json', 'page.js']);
+    expect(printed).toContain('gh release create');
+  });
+
+  it('refuses to pack a folder whose manifest has a mistake, naming the line', async () => {
+    const source = mkdtempSync(join(tmpdir(), 'cadflow-pack-'));
+    writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'acme.notes' }, null, 2));
+    const { code, err } = await cli('pack', source, '--out', join(source, 'out'));
+    expect(code).toBe(1);
+    expect(err).toContain('manifest.json');
+  });
+
+  it('refuses to pack a release that would leave out its page code (G8)', async () => {
+    const source = mkdtempSync(join(tmpdir(), 'cadflow-pack-'));
+    writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: '.built.js' }));
+    writeFileSync(join(source, '.built.js'), 'cadflow.log(1);');
+    const { code, err } = await cli('pack', source, '--out', join(source, 'out'));
+    expect([code, err]).toEqual([1, expect.stringContaining('.built.js')]);
+  });
+
+  it('packs a page named with a doubled slash, as the loader reads it (G9)', async () => {
+    const source = mkdtempSync(join(tmpdir(), 'cadflow-pack-'));
+    mkdirSync(join(source, 'dist'));
+    writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: 'dist//page.js' }));
+    writeFileSync(join(source, 'dist', 'page.js'), 'cadflow.log(1);');
+    const { code, err } = await cli('pack', source, '--out', `${source}-out`);
+    expect([code, err]).toEqual([0, '']);
+  });
+
+  it('packs a page named from the folder root with a leading slash, as the loader reads it (C10)', async () => {
+    const source = mkdtempSync(join(tmpdir(), 'cadflow-pack-'));
+    writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: '/page.js' }));
+    writeFileSync(join(source, 'page.js'), 'cadflow.log(1);');
+    const { code, err } = await cli('pack', source, '--out', `${source}-out`);
+    expect([code, err]).toEqual([0, '']);
+  });
 });
+
