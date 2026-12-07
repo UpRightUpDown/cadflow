@@ -103,12 +103,18 @@ describe('Listeners', () => {
     const { listeners, failures } = setUp();
     listeners.add('globex', 'command.running', null, () => new Promise(() => {}));
     listeners.add('globex', 'setting.changed', null, () => new Promise((_resolve, reject) => setTimeout(() => reject(new Error('old code')), 100)));
+    // One that took itself off before its code stopped, and fails after.
+    const gone = listeners.add('globex', 'place.changed', null, () => {
+      gone();
+      return new Promise((_resolve, reject) => setTimeout(() => reject(new Error('older code')), 100));
+    });
     const once = listeners.add('acme', 'setting.changed', null, () => {
       once();
       throw new Error('ran once');
     });
     const ran = listeners.chain('command.running', { command: 'acme.turn', args: {} }, run);
     listeners.emit('setting.changed', {});
+    listeners.emit('place.changed', {});
     listeners.forget('globex');
     await vi.advanceTimersByTimeAsync(1500);
     await expect(ran).resolves.toMatchObject({ value: { ran: 'acme.turn' } });
