@@ -49,6 +49,13 @@ function typeProblems(examples: Example[]): string[] {
 
 function exampleProblems(examples: Example[]): string[] {
   const problems: string[] = [];
+  // A mistyped mark would leave its block unchecked, so only the three known marks, on json, pass.
+  const marks = ['manifest', 'command', 'setting'];
+  for (const example of examples) {
+    if (example.schema !== undefined && (example.lang !== 'json' || !marks.includes(example.schema))) {
+      problems.push(`${example.where}: "${example.schema}" is not a mark the check knows. Mark a json block manifest, command or setting, or leave the mark out.`);
+    }
+  }
   const code = examples.filter((e) => e.lang === 'ts');
   for (const example of code) {
     try {
@@ -69,7 +76,7 @@ function exampleProblems(examples: Example[]): string[] {
     // setting is checked inside acme's manifest. A manifest, command or setting with no mark fails.
     const looksLike = typeof value === 'object' && value !== null && 'id' in value && ('version' in value || 'title' in value);
     if (looksLike && !example.schema) problems.push(`${example.where}: mark this block \`\`\`json manifest, command or setting, so the check knows what it must be.`);
-    if (example.schema) {
+    if (example.schema !== undefined && marks.includes(example.schema)) {
       const whole = example.schema === 'manifest' ? value : example.schema === 'setting' ? { ...acmeManifest, settings: [value] } : { ...acmeManifest, commands: [value] };
       const checked = manifest.safeParse(whole);
       if (!checked.success) problems.push(`${example.where}: cadflow would refuse this manifest: ${checked.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);

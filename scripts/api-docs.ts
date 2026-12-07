@@ -296,8 +296,8 @@ export interface Example {
   /** Where it is written, such as `cadflow.view.fit` or `01_first-package.md, line 40`. */
   where: string;
   lang: 'ts' | 'json';
-  /** For a json block, what it is, from its fence: ```json manifest, command or setting. */
-  schema?: 'manifest' | 'command' | 'setting';
+  /** The mark after the language in its fence, such as `manifest` in ```json manifest. */
+  schema?: string;
   code: string;
 }
 
@@ -310,9 +310,10 @@ export function examplesOf(sources: Sources): Example[] {
     const lines = text.split('\n');
     for (let i = 0; i < lines.length; i++) {
       // A block inside a list step is indented; its lines lose that indent.
-      const open = /^( *)```(ts|json)(?: (manifest|command|setting))?\s*$/.exec(lines[i]!);
+      // Any word after the language is kept as written, so scripts/docs.ts can refuse a mistyped mark.
+      const open = /^( *)```(ts|jsonc?)(?:\s+(\S.*?))?\s*$/.exec(lines[i]!);
       if (!open) continue;
-      const [indent, lang, schema] = [open[1]!, open[2] as 'ts' | 'json', open[3] as Example['schema']];
+      const [indent, lang, schema] = [open[1]!, open[2] === 'ts' ? ('ts' as const) : ('json' as const), open[3]];
       const start = i;
       while (++i < lines.length && lines[i] !== `${indent}\`\`\``);
       const code = lines.slice(start + 1, i).map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line));
