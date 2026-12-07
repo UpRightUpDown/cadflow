@@ -9,7 +9,7 @@ You need Node.js 24 or later and Git.
 1. Clone the repository and run `npm install`. It also downloads Electron's binary.
 2. Run `npm run dev`. The app opens with hot reload for the shell.
 
-To keep the app away from your own sign-in and caches, set `CADFLOW_PROFILE_DIR` to an empty folder before you start it:
+A run from source keeps its own profile, `cadflow-dev` in the app data folder, apart from an installed cadflow's. To start on an empty profile instead, set `CADFLOW_PROFILE_DIR` to an empty folder:
 
 ```sh
 CADFLOW_PROFILE_DIR=/tmp/cadflow-run npm run dev

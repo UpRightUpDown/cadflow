@@ -11,8 +11,8 @@ To publish a new version, do the following:
    git push origin v0.2.0
    ```
 
-4. When the `release` workflow finishes, open the draft release named after the tag on GitHub, check it, and click **Publish release**.
+4. When the `release` workflow has passed, open the draft release named after the tag on GitHub, check it, and click **Publish release**. If it failed, delete the draft instead: it may hold installers already.
 
-The workflow builds the installers on Windows, macOS and Linux and uploads them, with the version's api changes as the release notes, with the `latest*.yml` files the updater reads, to the draft. Installed apps see the version only once the draft is published. The workflow fails if the tag and the version differ, or if `docs/api/changes.md` has no section for the version.
+The workflow builds the installers on Windows, macOS and Linux and uploads them, with the version's api changes as the release notes, with the `latest*.yml` files the updater reads, to the draft. Installed apps see the version only once the draft is published. The workflow fails if the tag and the version differ, if `docs/api/changes.md` has no section for the version, or if an installer would keep cookies unencrypted.
 
 To try packaging on your own computer without publishing, run `npm run build` and then `npx electron-builder --dir` in `apps/desktop`. The unpacked app is in `apps/desktop/dist`.
