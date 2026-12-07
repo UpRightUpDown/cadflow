@@ -1,11 +1,45 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync as makeTemp, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { build } from 'rolldown';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { codeUrl, framesOf, guardCode } from './page-runtime.ts';
 import { SourceMaps } from './source-map.ts';
+
+// How much the source map reader takes from the disk, and a map that grows after its size is checked.
+const disk = vi.hoisted(() => ({ read: 0, grown: false }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  return {
+    ...fs,
+    statSync: ((path: string, options?: never) => {
+      const stats = fs.statSync(path, options);
+      return disk.grown && stats && String(path).endsWith('.map') ? Object.assign(stats, { size: 1 }) : stats;
+    }) as typeof fs.statSync,
+    readSync: ((...args: Parameters<typeof fs.readSync>) => {
+      const got = fs.readSync(...args);
+      disk.read += got;
+      return got;
+    }) as typeof fs.readSync,
+    readFileSync: ((...args: Parameters<typeof fs.readFileSync>) => {
+      const got = fs.readFileSync(...args);
+      disk.read += typeof got === 'string' ? Buffer.byteLength(got) : got.length;
+      return got;
+    }) as typeof fs.readFileSync,
+  };
+});
+
+const temps: string[] = [];
+const mkdtempSync = (prefix: string) => {
+  const folder = makeTemp(prefix);
+  temps.push(folder);
+  return folder;
+};
+afterEach(() => {
+  disk.grown = false;
+  for (const folder of temps.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
 
 // A package as a developer builds it: two TypeScript files bundled by a real bundler into one
 // script, with its source map beside it.
@@ -73,6 +107,35 @@ describe('SourceMaps', () => {
     // 7 million characters of three bytes each: 21 MB on disk, under the limit as text.
     writeFileSync(join(folder, 'dist', 'page.js.map'), JSON.stringify({ ...map, x_padding: '\u20ac'.repeat(7_000_000) }));
     expect(new SourceMaps().places(folder, page, code, frames)[0]?.file).toBe('dist/page.js');
+  });
+
+  it('stops reading a map at the limit when the file grew after its size was checked', async () => {
+    const { folder, page, code } = await built();
+    const frames = framesOf(stackOf(code), codeUrl({ id: 'acme', file: 'page.js' }));
+    const map = JSON.parse(readFileSync(join(folder, 'dist', 'page.js.map'), 'utf8')) as Record<string, unknown>;
+    writeFileSync(join(folder, 'dist', 'page.js.map'), JSON.stringify({ ...map, x_padding: '€'.repeat(7_000_000) }));
+    disk.grown = true;
+    disk.read = 0;
+    expect(new SourceMaps().places(folder, page, code, frames)[0]?.file).toBe('dist/page.js');
+    expect(disk.read).toBeLessThanOrEqual(20 * 1024 * 1024 + 1);
+  });
+
+  it('reads a map again when it is swapped for another of the same size and time', async () => {
+    const { folder, page, code } = await built();
+    const maps = new SourceMaps();
+    const frames = framesOf(stackOf(code), codeUrl({ id: 'acme', file: 'page.js' }));
+    const file = join(folder, 'dist', 'page.js.map');
+    const map = readFileSync(file, 'utf8');
+    // A whole second, so the time put back is the same to the last digit.
+    const time = new Date('2026-01-01T00:00:00Z');
+    utimesSync(file, time, time);
+    const before = statSync(file);
+    expect(maps.places(folder, page, code, frames)[0]?.file).toBe('src/helper.ts');
+    // A path of the same length, with the old time put back.
+    writeFileSync(file, map.replace('"src/helper.ts"', '"lib/helper.ts"').replace('"../src/helper.ts"', '"../lib/helper.ts"'));
+    utimesSync(file, time, time);
+    expect(statSync(file)).toMatchObject({ size: before.size, mtimeMs: before.mtimeMs });
+    expect(maps.places(folder, page, code, frames)[0]?.file).toBe('lib/helper.ts');
   });
 
   it('reads a map again when its file changes or first appears, even when the page code does not', async () => {

@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
 import { SourceMap } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,15 +68,31 @@ function readInside(folder: string, file: string): string | null {
   // Checked before opening: opening a named pipe would wait for a writer.
   const stats = statSync(real);
   if (!stats.isFile() || stats.size > largestMap) return null;
-  return readFileSync(real, 'utf8');
+  // The read itself stops past the limit too, as the file can grow after the check.
+  const fd = openSync(real, 'r');
+  try {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for (;;) {
+      const chunk = Buffer.allocUnsafe(Math.min(1 << 20, largestMap + 1 - total));
+      const got = readSync(fd, chunk, 0, chunk.length, null);
+      if (got === 0) return Buffer.concat(chunks).toString('utf8');
+      total += got;
+      if (total > largestMap) return null;
+      chunks.push(chunk.subarray(0, got));
+    }
+  } finally {
+    closeSync(fd);
+  }
 }
 
 // What the map's file is now, so a changed one is read again.
 function stampOf(file: string | null): string {
   if (file === null) return '';
   try {
-    const { mtimeMs, size } = statSync(file);
-    return `${mtimeMs} ${size}`;
+    // A map swapped for another of the same size and time still has another file or change time.
+    const { ino, ctimeMs, mtimeMs, size } = statSync(file);
+    return `${ino} ${ctimeMs} ${mtimeMs} ${size}`;
   } catch {
     return 'missing';
   }

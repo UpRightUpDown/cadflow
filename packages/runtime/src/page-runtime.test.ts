@@ -647,6 +647,16 @@ describe('startPage', () => {
       ]);
     });
 
+    it('records a command the running package never handed over as a failure, as any other', async () => {
+      const page = tab();
+      await page.send(packages([pkg('acme.a', '/* hands over nothing */')]));
+      await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: { parts: 2 } });
+      expect(page.of('error')).toMatchObject([{ call: 1, code: 'no-handler' }]);
+      expect(await traced(page)).toEqual([
+        { package: 'acme.a', revision: 1, kind: 'command', name: 'acme.a.go', ms: 0, error: { code: 'no-handler', message: expect.stringContaining('acme.a.go') }, values: { parts: 2 } },
+      ]);
+    });
+
     it('records each event handled, function answered and call made, with how long each took', async () => {
       const page = tab();
       const functions = [{ id: 'acme.a.count', description: 'Counts.', args: { type: 'object' as const, properties: { none: { type: 'boolean' as const } } }, errors: { 'no-parts': 'None.' } }];

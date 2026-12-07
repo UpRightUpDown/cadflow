@@ -734,7 +734,13 @@ export function startPage(host: PageHost): void {
     const run = running.get(pkg);
     const fn = run?.handlers.get(command);
     if (!run || !fn) {
-      host.send({ type: 'error', call, code: 'no-handler', message: `${command} has no code in this tab: the package did not hand it to cadflow.commands.handle.` });
+      const message = `${command} has no code in this tab: the package did not hand it to cadflow.commands.handle.`;
+      // A package running here that left its command out is the package's failure, said as any other.
+      if (run) {
+        trace({ package: pkg, revision: run.pkg.revision, kind: 'command', name: command, ms: 0, error: { code: 'no-handler', message }, values: args });
+        flush();
+      }
+      host.send({ type: 'error', call, code: 'no-handler', message });
       return;
     }
     const begun = now();
