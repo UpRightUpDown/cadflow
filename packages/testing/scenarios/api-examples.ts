@@ -15,9 +15,16 @@ const { profile, document } = onshapeScratch();
 const examples = examplesOf(readSources()).filter((example) => example.lang === 'ts');
 const manifest = {
   ...acmeManifest,
-  commands: [...acmeManifest.commands, ...examples.map((example, index) => ({ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: ['partStudio'] }))],
+  commands: [
+    ...acmeManifest.commands,
+    { id: 'acme.settle', title: 'Settle the view', places: ['partStudio'] },
+    ...examples.map((example, index) => ({ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: ['partStudio'] })),
+  ],
 };
-const page = examples.map((example, index) => `cadflow.commands.handle('acme.example${index}', async () => {\n${example.code}\n});`).join('\n\n');
+// Onshape opens a document at the view it was left at, and view.turnTo cannot tell when it is asked
+// for that same view first, so the run first turns to two views, either of which may be that one.
+const settle = "cadflow.commands.handle('acme.settle', async () => { for (const view of ['front', 'right']) { try { await cadflow.view.turnTo(view); } catch {} } });";
+const page = [settle, ...examples.map((example, index) => `cadflow.commands.handle('acme.example${index}', async () => {\n${example.code}\n});`)].join('\n\n');
 
 const app = await launchApp({
   profileFrom: profile,
@@ -36,6 +43,7 @@ try {
   await client.call(tabsOpen, { url: document });
   await logLine(client, 'acme: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
+  await client.call(commandsRun, { id: 'acme.settle' });
 
   for (const [index, example] of examples.entries()) {
     const run = async (id: string) => {
