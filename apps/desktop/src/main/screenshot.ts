@@ -23,7 +23,10 @@ function blend(bottom: Buffer, width: number, top: Buffer, topWidth: number, top
  * over both. Each is its own page, so they are pictured apart and put together here.
  */
 export async function windowPicture(shell: ShellWindow): Promise<{ png: string; width: number; height: number }> {
-  const parts = await shell.capture().catch(() => {
+  // A minimised window draws nothing new: its pages keep their last frame, or none.
+  if (shell.window.isMinimized()) throw new OperationError('not-on-screen', 'The window is minimised: restore it first.');
+  const parts = await shell.capture().catch((error: unknown) => {
+    if (error instanceof OperationError) throw error;
     throw new OperationError('not-on-screen', 'The window is not drawn: it is covered, minimised or on a locked screen.');
   });
   const { width, height } = parts.shell.getSize();

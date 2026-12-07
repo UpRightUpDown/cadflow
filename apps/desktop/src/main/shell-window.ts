@@ -179,7 +179,9 @@ export class ShellWindow {
   /** The pictures that make up the window, top to bottom, for window.screenshot. */
   async capture(): Promise<{ shell: Electron.NativeImage; tab: Electron.NativeImage | null; overlay: Electron.NativeImage | null; top: number }> {
     const shell = await this.window.webContents.capturePage();
-    const tab = this.tabs.count > 0 ? await this.tabs.captureImage().catch(() => null) : null;
+    // A tab that cannot be pictured fails the whole picture: a window with an empty page in it
+    // would look like Onshape had drawn nothing.
+    const tab = this.tabs.count > 0 && this.tabs.activeId !== null ? await this.tabs.captureImage() : null;
     const overlay = this.#screen !== null ? await this.#overlay.webContents.capturePage() : null;
     return { shell, tab, overlay, top: this.pageTop() };
   }

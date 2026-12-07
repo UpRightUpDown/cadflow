@@ -217,9 +217,13 @@ export class Tabs {
     const entry = this.#entry(target);
     const live = this.#live(entry);
     if (target !== this.#active || !live) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
-    return live.capturePage().catch(() => {
+    if (this.#window.isMinimized()) throw new OperationError('not-on-screen', 'The window is minimised: restore it first.');
+    const image = await live.capturePage().catch(() => {
       throw new OperationError('not-on-screen', notDrawn);
     });
+    // A page that is not drawn, as in a window Windows thinks is hidden, pictures as nothing.
+    if (image.isEmpty()) throw new OperationError('not-on-screen', notDrawn);
+    return image;
   }
 
   /** What to put back next run. */
