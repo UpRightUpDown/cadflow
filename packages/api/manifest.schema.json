@@ -16,6 +16,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 60,
+      "pattern": "^[^\\n\\r\\u2028\\u2029]*$",
       "description": "The name the person sees, such as Acme"
     },
     "version": {
@@ -28,6 +29,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 60,
+      "pattern": "^[^\\n\\r\\u2028\\u2029]*$",
       "description": "Who made it, as the Packages screen shows"
     },
     "description": {

@@ -225,9 +225,14 @@ export class Packages {
       }
     };
     // Nothing to add to packages.json as it is now: nothing to write, as when it is on already.
-    const now = this.#parse(this.#file.readText()).on;
+    const text = this.#file.readText();
+    const now = this.#parse(text).on;
     refuseLoops(now);
-    if ([id, ...adding].every((each) => now.includes(each))) return this.#info(p);
+    if ([id, ...adding].every((each) => now.includes(each))) {
+      // A hand edit cadflow has not read yet may be what turned it on: apply it before answering.
+      if (now.length !== this.#on.length || now.some((each) => !this.#on.includes(each))) this.load(text);
+      return this.#info(this.#need(id));
+    }
     this.#save(({ on }) => {
       refuseLoops(on);
       const missing = [...adding, id].filter((each) => !on.includes(each));
@@ -239,7 +244,12 @@ export class Packages {
   /** Lets outside programs call a package's functions, or stops them. Only the person decides this (PRD P19). */
   allowOutside(id: string, allowed: boolean): PackageInfo {
     this.#need(id);
-    if (this.#outside.includes(id) !== allowed) {
+    // Decided from packages.json as it is now, which a hand edit cadflow has not read yet may have changed.
+    const text = this.#file.readText();
+    const listed = this.#parse(text).outsideAt.some((entry) => entry.id === id);
+    if (listed === allowed) {
+      if (this.#outside.includes(id) !== allowed) this.load(text);
+    } else {
       this.#save(({ outsideAt, outsideLength }) => {
         // A hand edit may list it twice; every entry goes.
         if (!allowed) return outsideAt.filter((entry) => entry.id === id).toReversed().map((entry): Edit => ({ path: ['outside', entry.at], value: undefined }));

@@ -45,3 +45,10 @@ describe('value types', () => {
     expect(typeScriptOf({ type: 'string', enum: ["it's", 'a\\b', 'two\nlines'] })).toBe(String.raw`"it's" | "a\\b" | "two\nlines"`);
   });
 });
+
+describe('valueType', () => {
+  it('refuses a required field that is not one of the properties, so a misspelling is caught', () => {
+    expect(valueType.safeParse({ type: 'object', properties: { view: { type: 'string' } }, required: ['veiw'] }).success).toBe(false);
+    expect(valueType.safeParse({ type: 'object', properties: { view: { type: 'string' } }, required: ['view'] }).success).toBe(true);
+  });
+});

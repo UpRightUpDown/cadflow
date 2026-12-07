@@ -632,6 +632,14 @@ describe('Packages calling each other', () => {
     expect(() => looped.packages.turnOn('initech.report')).toThrow(expect.objectContaining({ code: 'needs', message: expect.stringContaining('needs it back') }));
   });
 
+  it('answers with what packages.json says now when a hand edit already turned the package on', () => {
+    const { packages, folder } = setUp({ more: { report } });
+    // A hand edit turned both on, and cadflow has not read it yet.
+    writeFileSync(join(folder, 'packages.json'), '{ "on": ["acme.views", "initech.report"] }');
+    expect(packages.turnOn('initech.report').state).toBe('on');
+    expect(packages.list().filter((p) => p.on).map((p) => p.id)).toEqual(['acme.views', 'initech.report']);
+  });
+
   it('turns on the packages a package requires first, and refuses one whose required package is missing, naming it', () => {
     const { packages, folder } = setUp({ more });
     packages.turnOn('initech.report');
@@ -767,6 +775,13 @@ describe('Packages calling each other', () => {
     packages.load();
     expect(packages.allowOutside('acme.views', false).outside).toBe(false);
     expect(packages.list().find((p) => p.id === 'acme.other')?.outside).toBe(true);
+
+    // A hand edit allowed it again, and cadflow has not read it yet: stopping it still takes it out of the file.
+    writeFileSync(join(folder, 'packages.json'), '{ "on": ["acme.views"], "outside": ["acme.views"] }');
+    expect(packages.allowOutside('acme.views', false).outside).toBe(false);
+    expect(readFileSync(join(folder, 'packages.json'), 'utf8')).not.toContain('"acme.views" ]');
+    packages.load();
+    expect(packages.list()[0]?.outside).toBe(false);
     await expect(packages.callFunction('acme.views.count', {})).rejects.toMatchObject({ code: 'not-allowed' });
   });
 });
