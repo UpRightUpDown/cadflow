@@ -188,7 +188,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const connected = await connect();
       const loaded = (await connected.call(packagesList, {})).packages.find((p) => p.source.type === 'folder' && resolve(p.source.path) === path);
       // Where the log stands before the package starts, so --follow also prints what its start logged.
-      const mark = async (id: string) => (values.follow ? (await connected.call(packagesLog, { id, limit: 1 })).next : 0);
+      const mark = async (pkg: string) => (values.follow ? (await connected.call(packagesLog, { id: pkg, limit: 1 })).next : 0);
       let item: PackageInfo;
       let after: number;
       if (loaded) {
@@ -196,7 +196,8 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
         item = loaded.on ? (await connected.call(packagesReload, { id: loaded.id })).package : (await connected.call(packagesTurnOn, { id: loaded.id })).package;
       } else {
         const waiting = (await connected.call(packagesInstall, { from: path })).package;
-        after = await mark(waiting.id);
+        // Not installed until agreed, so it has no log to mark yet: follow it from its first entry.
+        after = -1;
         item = (await connected.call(packagesAgree, { id: waiting.id, ...(waiting.review ? { review: waiting.review } : {}) })).package;
       }
       print(item, `${item.name} ${item.version} runs from ${path}: ${item.state}${item.problem ? `. ${item.problem}` : ''}\ncadflow reads it again each time you build it.\n`);

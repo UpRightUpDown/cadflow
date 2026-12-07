@@ -243,4 +243,34 @@ describe('the cadflow command line', () => {
     const { out } = await cli('dev', working, '--follow', '--user-folder', userFolder);
     expect(out).toContain('page.js threw at start');
   });
+
+  it('follows a package it installs fresh from its first entry, without reading a log it does not have yet', async () => {
+    const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-cli-'));
+    const working = mkdtempSync(join(tmpdir(), 'cadflow-acme-'));
+    const operations = new Operations();
+    const acme = (on: boolean): PackageInfo => ({ id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', description: '', folder: working, on, state: on ? 'on' : 'off', commands: [], settings: [], functions: [], events: [], needs: [], outside: false, reaches: [], source: { type: 'folder', path: working }, ...(on ? {} : { review: 'r1' }) });
+    let agreed = false;
+    const entries: { seq: number; time: string; package: string; kind: 'started'; name: string; ms: number; error: { message: string } }[] = [];
+    operations.handle(packagesList, () => ({ packages: [], installs: [], problems: [] }));
+    operations.handle(packagesInstall, () => ({ package: acme(false) }));
+    // Agreeing starts it, and its start fails at once.
+    operations.handle(packagesAgree, () => {
+      agreed = true;
+      entries.push({ seq: 3, time: '2026-12-07T10:00:00.000Z', package: 'acme', kind: 'started', name: 'acme', ms: 1, error: { message: 'page.js threw at start' } });
+      return { package: acme(true) };
+    });
+    let follows = 0;
+    // As cadflow does, the log answers only for an installed package.
+    operations.handle(packagesLog, ({ after }) => {
+      if (!agreed) throw new OperationError('package-not-found', 'There is no package acme.');
+      if (++follows > 1) throw new OperationError('internal', 'closed');
+      const newer = entries.filter((e) => e.seq > (after ?? -1));
+      return { entries: newer, next: newer.at(-1)?.seq ?? after ?? 0 };
+    });
+    servers.push(await startControlServer({ operations, userFolder, log: () => {} }));
+    // The stub ends the follow by failing its second read, as the tests above do.
+    const { out, err } = await cli('dev', working, '--follow', '--user-folder', userFolder);
+    expect(err).not.toContain('There is no package');
+    expect(out).toContain('page.js threw at start');
+  });
 });
