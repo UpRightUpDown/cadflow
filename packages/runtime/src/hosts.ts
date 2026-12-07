@@ -150,7 +150,7 @@ export class Hosts {
   /** Runs one of a package's commands in the app place in its host (PRD H6). */
   async run(id: string, command: string, args: JsonObject): Promise<unknown> {
     const answer = await this.#ask(id, command, (call) => ({ type: 'run', call, command, args }));
-    if ('error' in answer) throw new OperationError(answer.error.code === 'host-stopped' || answer.error.code === 'host-off' ? answer.error.code : 'failed', answer.error.message);
+    if ('error' in answer) throw new OperationError('failed', answer.error.message);
     return answer.value;
   }
 
@@ -226,7 +226,7 @@ export class Hosts {
         const why = `Its host code stopped as it started: ${message.message} (${where}). It stays off until the package changes or is turned off and on.`;
         this.#keptOf(id).off = why;
         this.#log('error', id, `${message.message} (${where})`);
-        this.#say(`${name}'s host code stopped as it started: ${message.message}`, 'warning');
+        this.#say(`The host code of ${name} stopped as it started: ${message.message}`, 'warning');
         settle.reject(new OperationError('host-off', why));
         this.#stop(running, 'its code failed as it started');
         return;
@@ -281,7 +281,7 @@ export class Hosts {
     this.#log('info', running.spec.id, `Its host stopped: ${why}.`);
     // A host that stopped because it was idle has shown it works: its count starts again.
     if (why === 'it had nothing to do') this.#keptOf(running.spec.id).faults = 0;
-    this.#failCalls(running, 'host-stopped', `${running.spec.name}'s host stopped before it answered: ${why}.`);
+    this.#failCalls(running, 'host-stopped', `The host of ${running.spec.name} stopped before it answered, because ${why}.`);
     running.process.kill();
     if (this.#running.get(running.spec.id) === running) this.#running.delete(running.spec.id);
     this.#watch();
@@ -300,10 +300,10 @@ export class Hosts {
     this.#watch();
     if (running.stopping && !running.fault) return this.#onChange();
     const { id, name } = running.spec;
-    const why = running.fault ?? 'it stopped by itself';
+    const why = running.fault ?? 'it quit unexpectedly';
     running.stopping ??= why;
     clearTimeout(running.idle);
-    const message = `${name}'s host stopped: ${why}.`;
+    const message = `The host of ${name} stopped because ${why}.`;
     settle.reject(new OperationError('host-stopped', message));
     this.#failCalls(running, 'host-stopped', message);
     // A fault of a host of code that changed since counts for nothing.
@@ -311,10 +311,10 @@ export class Hosts {
       const kept = this.#keptOf(id);
       kept.faults += 1;
       if (kept.faults >= 2) {
-        kept.off = `Its host stopped twice (${why}), so cadflow left it off. Turn ${name} off and on to try again.`;
-        this.#say(`${name}'s host stopped again, so cadflow left it off. Your tabs are not affected.`, 'warning');
+        kept.off = `Its host stopped twice, the second time because ${why}, so cadflow left it off. Turn ${name} off and on to try again.`;
+        this.#say(`The host of ${name} stopped again because ${why}, so cadflow left it off. Your tabs are not affected.`, 'warning');
       } else {
-        this.#say(`${name}'s host stopped: ${why}. It starts again when next needed. Your tabs are not affected.`, 'warning');
+        this.#say(`The host of ${name} stopped because ${why}. It starts again when next needed, and your tabs are not affected.`, 'warning');
       }
     }
     this.#log('warn', id, message);

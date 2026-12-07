@@ -17,6 +17,7 @@ import {
   keysChange,
   keysList,
   keysRemove,
+  settingsChooseFolder,
   settingsList,
   settingsReset,
   settingsSet,
@@ -67,7 +68,7 @@ export function registerBrowserOperations(
     keymap: Keymap;
     packages: Packages;
     installs: PackageInstalls;
-    chooseFolder: () => Promise<string | null>;
+    chooseFolder: (title?: string) => Promise<string | null>;
   },
 ): void {
   const { shell, log, quit, commands, settings, keymap, packages, installs } = browser;
@@ -148,7 +149,26 @@ export function registerBrowserOperations(
     return found;
   });
   operations.handle(settingsList, () => ({ settings: settings.list(), problems: settings.problems }));
-  operations.handle(settingsSet, ({ id, value }) => ({ setting: settings.set(id, value) }));
+  operations.handle(settingsSet, ({ id, value }, caller) => {
+    // A folder setting gives a package's host the files in it (PRD H4).
+    if (caller.access !== 'full' && settings.list().find((s) => s.id === id)?.type === 'folder') {
+      throw new OperationError('not-allowed', 'Setting a folder gives a package its files, so it needs full access.');
+    }
+    return { setting: settings.set(id, value) };
+  });
+  operations.handle(settingsChooseFolder, async ({ id }) => {
+    const setting = settings.list().find((s) => s.id === id);
+    if (!setting) throw new OperationError('setting-not-found', `There is no setting named ${id}.`);
+    if (setting.type !== 'folder') throw new OperationError('not-a-folder', `${setting.title} is not a folder setting.`);
+    const path = await browser.chooseFolder(`Choose a folder for ${setting.title}`);
+    if (path === null) return {};
+    try {
+      return { setting: settings.set(id, path) };
+    } catch (error) {
+      if (!(error instanceof OperationError) || error.code !== 'invalid-value') throw error;
+      throw new OperationError('invalid-value', `cadflow cannot give ${path} to a package: it holds your user folder or cadflow's profile, or lies inside cadflow's own packages.`);
+    }
+  });
   operations.handle(settingsReset, ({ id }) => ({ setting: settings.reset(id) }));
   operations.handle(keysList, () => ({ bindings: keymap.bindings, problems: keymap.problems }));
   operations.handle(keysAdd, ({ keys, command, inText }) => {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { settingsReset, settingsSet, type SettingInfo, type ShellState } from '@cadflow/contracts/shell';
+import { settingsChooseFolder, settingsReset, settingsSet, type SettingInfo, type ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Input } from '@cadflow/ui/components/input';
 import { NativeSelect } from '@cadflow/ui/components/native-select';
@@ -9,6 +9,7 @@ import { matches, Screen } from './Screen.tsx';
 
 function shown(setting: SettingInfo, value: SettingInfo['value']): string {
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (setting.type === 'folder' && value === '') return 'no folder';
   return setting.options?.find((option) => option.value === value)?.label ?? value;
 }
 
@@ -37,6 +38,27 @@ function TextSetting({ setting, onError }: { setting: SettingInfo; onError: (mes
         }
       }}
     />
+  );
+}
+
+// A folder is chosen in the system's dialog, never typed: what the person picks is what a package's
+// host may read (PRD H4).
+function FolderSetting({ setting, onError }: { setting: SettingInfo; onError: (message: string | null) => void }) {
+  const path = String(setting.value);
+  const choose = () =>
+    call(settingsChooseFolder, { id: setting.id }).then(
+      () => onError(null),
+      (error: unknown) => onError(error instanceof CallError ? error.message : String(error)),
+    );
+  return (
+    <div className="flex items-center gap-2">
+      <span className={`max-w-56 truncate text-xs ${path ? 'text-foreground' : 'text-muted-foreground'}`} title={path || undefined}>
+        {path || 'No folder chosen'}
+      </span>
+      <Button id={setting.id} variant="outline" size="sm" onClick={() => void choose()}>
+        Choose…
+      </Button>
+    </div>
   );
 }
 
@@ -85,6 +107,7 @@ function SettingRow({ setting }: { setting: SettingInfo }) {
           </NativeSelect>
         )}
         {setting.type === 'text' && <TextSetting setting={setting} onError={setError} />}
+        {setting.type === 'folder' && <FolderSetting setting={setting} onError={setError} />}
       </div>
     </div>
   );

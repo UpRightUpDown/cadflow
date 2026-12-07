@@ -145,7 +145,21 @@ export const settingsSet = defineOperation({
   access: 'act',
   args: z.object({ id: z.string(), value: settingValue }),
   result: z.object({ setting: settingInfo }),
-  errors: { ...settingErrors, 'invalid-value': 'The value does not fit the setting.' },
+  errors: {
+    ...settingErrors,
+    'invalid-value': 'The value does not fit the setting.',
+    'not-allowed': "A folder setting gives a package's host its files, so an outside program needs full access to set one.",
+  },
+});
+
+export const settingsChooseFolder = defineOperation({
+  name: 'settings.chooseFolder',
+  description:
+    "Ask the person to choose a folder for a folder setting in a dialog, and set it. A package's host code may then read the files in it, and change them when the setting allows. Answers no setting when the person cancels.",
+  access: 'full',
+  args: z.object({ id: z.string() }),
+  result: z.object({ setting: settingInfo.optional() }),
+  errors: { ...settingErrors, 'not-a-folder': 'The setting is not a folder setting.', 'invalid-value': 'cadflow cannot give that folder to a package. The message says why.' },
 });
 
 export const settingsReset = defineOperation({

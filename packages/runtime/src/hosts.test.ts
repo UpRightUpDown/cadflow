@@ -72,8 +72,8 @@ describe('Hosts', () => {
     const waiting = h.call('acme', 'acme.go', {}, 'globex');
     await Promise.resolve().then(() => new Promise((resolve) => setTimeout(resolve, 5)));
     made[0]!.kill();
-    expect(await waiting).toEqual({ error: { code: 'host-stopped', message: "Acme's host stopped: it stopped by itself." } });
-    expect(said).toEqual(["Acme's host stopped: it stopped by itself. It starts again when next needed. Your tabs are not affected."]);
+    expect(await waiting).toEqual({ error: { code: 'host-stopped', message: 'The host of Acme stopped because it quit unexpectedly.' } });
+    expect(said).toEqual(['The host of Acme stopped because it quit unexpectedly. It starts again when next needed, and your tabs are not affected.']);
     h.sync([spec(answers)]);
     expect(await h.call('acme', 'acme.go', { n: 1 }, 'globex')).toEqual({ value: 2 });
   });
@@ -88,7 +88,7 @@ describe('Hosts', () => {
     }
     expect(h.state('acme')).toEqual({ state: 'off', problem: expect.stringContaining('stopped twice') });
     expect(await h.call('acme', 'acme.go', { n: 1 }, 'globex')).toEqual({ error: { code: 'host-off', message: expect.stringContaining('Turn Acme off and on') } });
-    expect(said.at(-1)).toBe("Acme's host stopped again, so cadflow left it off. Your tabs are not affected.");
+    expect(said.at(-1)).toBe('The host of Acme stopped again because it quit unexpectedly, so cadflow left it off. Your tabs are not affected.');
     expect(made).toHaveLength(2);
     h.sync([spec(answers, { revision: 2 })]);
     expect(await h.call('acme', 'acme.go', { n: 1 }, 'globex')).toEqual({ value: 2 });
@@ -114,14 +114,14 @@ describe('Hosts', () => {
     const waiting = h.call('acme', 'acme.go', {}, 'globex');
     await new Promise((resolve) => setTimeout(resolve, 5));
     made[0]!.hung = true;
-    expect(await waiting).toEqual({ error: { code: 'host-stopped', message: "Acme's host stopped: it stopped answering for 0 seconds." } });
+    expect(await waiting).toEqual({ error: { code: 'host-stopped', message: 'The host of Acme stopped because it stopped answering for 0 seconds.' } });
     expect(made[0]!.alive).toBe(false);
   });
 
   it('stops a host that uses more memory than it may', async () => {
     const { h, made } = hosts({ checkEvery: 10, memory: 1000 }, { memory: () => 2000 });
     h.sync([spec("cadflow.functions.handle('acme.go', () => new Promise(() => {}));")]);
-    expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ error: { code: 'host-stopped', message: "Acme's host stopped: it used more than 0 MB of memory." } });
+    expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ error: { code: 'host-stopped', message: 'The host of Acme stopped because it used more than 0 MB of memory.' } });
     expect(made[0]!.alive).toBe(false);
   });
 
@@ -145,7 +145,7 @@ describe('Hosts', () => {
     h.sync([spec('const a = 1;\nnull.boom;')]);
     expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ error: { code: 'host-off', message: expect.stringContaining('packages/acme/host.js, line 2') } });
     expect(h.state('acme')).toMatchObject({ state: 'off' });
-    expect(said).toEqual([expect.stringContaining("Acme's host code stopped as it started")]);
+    expect(said).toEqual([expect.stringContaining('The host code of Acme stopped as it started')]);
   });
 
   it("passes the host code's own calls to the runtime, as its package", async () => {

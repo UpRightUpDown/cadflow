@@ -489,7 +489,7 @@ export const packagesDocs = defineOperation({
 export const functionsCall = defineOperation({
   name: 'functions.call',
   description:
-    "Call a package's function in the tab on screen, as another package would, and answer what it gave back. The person must first allow outside programs to call that package's functions, on the Packages screen.",
+    "Call a package's function, as another package would, and answer what it gave back: a page function in the tab on screen, a host function in the package's host, with no tab needed. The person must first allow outside programs to call that package's functions, on the Packages screen.",
   access: 'act',
   args: z.object({
     id: z.string().describe("The function's id, such as acme.features"),
@@ -511,6 +511,8 @@ export const functionsCall = defineOperation({
     'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
     'not-available': 'No tab is open, or the tab on screen is not an Onshape document.',
     failed: 'The function failed, its answer did not fit its manifest, or it did not finish in time.',
+    'host-stopped': "The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.",
+    'host-off': "The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.",
   },
 });
 
