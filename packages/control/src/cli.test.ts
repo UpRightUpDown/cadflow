@@ -218,4 +218,29 @@ describe('the cadflow command line', () => {
     expect(asked).toEqual([`install ${working}`, 'agree acme r1', 'reload acme']);
     expect(again.out).toContain('10:00:00.123 command acme.count 2.5 ms failed: Cannot count 3 parts. at src/helper.ts:3:11 given {"parts":3}\n');
   });
+
+  it('follows from before the package starts, so a failure its start logged is printed', async () => {
+    const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-cli-'));
+    const working = mkdtempSync(join(tmpdir(), 'cadflow-acme-'));
+    const operations = new Operations();
+    const acme: PackageInfo = { id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', description: '', folder: working, on: true, state: 'on', commands: [], settings: [], functions: [], events: [], needs: [], outside: false, reaches: [], source: { type: 'folder', path: working } };
+    const entries: { seq: number; time: string; package: string; kind: 'started'; name: string; ms: number; error: { message: string } }[] = [];
+    operations.handle(packagesList, () => ({ packages: [acme], installs: [], problems: [] }));
+    // Starting again fails at once, and the failure is in the log before the command line reads it.
+    operations.handle(packagesReload, () => {
+      entries.push({ seq: 7, time: '2026-12-07T10:00:00.000Z', package: 'acme', kind: 'started', name: 'acme', ms: 1, error: { message: 'page.js threw at start' } });
+      return { package: acme };
+    });
+    let follows = 0;
+    operations.handle(packagesLog, ({ after, limit }) => {
+      if (after === undefined) return { entries: entries.slice(-limit), next: entries.at(-1)?.seq ?? 0 };
+      if (++follows > 1) throw new OperationError('internal', 'closed');
+      const newer = entries.filter((e) => e.seq > after);
+      return { entries: newer, next: newer.at(-1)?.seq ?? after };
+    });
+    servers.push(await startControlServer({ operations, userFolder, log: () => {} }));
+    // The stub ends the follow by failing its second read, as the test above does.
+    const { out } = await cli('dev', working, '--follow', '--user-folder', userFolder);
+    expect(out).toContain('page.js threw at start');
+  });
 });

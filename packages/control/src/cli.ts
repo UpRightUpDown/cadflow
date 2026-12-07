@@ -187,19 +187,24 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const path = resolve(sub);
       const connected = await connect();
       const loaded = (await connected.call(packagesList, {})).packages.find((p) => p.source.type === 'folder' && resolve(p.source.path) === path);
+      // Where the log stands before the package starts, so --follow also prints what its start logged.
+      const mark = async (id: string) => (values.follow ? (await connected.call(packagesLog, { id, limit: 1 })).next : 0);
       let item: PackageInfo;
+      let after: number;
       if (loaded) {
+        after = await mark(loaded.id);
         item = loaded.on ? (await connected.call(packagesReload, { id: loaded.id })).package : (await connected.call(packagesTurnOn, { id: loaded.id })).package;
       } else {
         const waiting = (await connected.call(packagesInstall, { from: path })).package;
+        after = await mark(waiting.id);
         item = (await connected.call(packagesAgree, { id: waiting.id, ...(waiting.review ? { review: waiting.review } : {}) })).package;
       }
       print(item, `${item.name} ${item.version} runs from ${path}: ${item.state}${item.problem ? `. ${item.problem}` : ''}\ncadflow reads it again each time you build it.\n`);
-      let read = await connected.call(packagesLog, { id: item.id, limit: 1 });
       // As logs --follow: the server waits for the next entries, so nothing here sleeps.
       while (values.follow) {
-        read = await connected.call(packagesLog, { id: item.id, after: read.next, wait: true });
+        const read = await connected.call(packagesLog, { id: item.id, after, wait: true });
         for (const entry of read.entries) print(entry, entryLine(entry));
+        after = read.next;
       }
     } else if (command === 'pack' && sub) {
       const written = pack(sub, values.out ?? 'release');
