@@ -216,9 +216,9 @@ export class PackagePages {
   // A package that changed or went meanwhile does not hold the rest up: only the code the page
   // runs now must have started or failed.
   #deliverWaiting(page: PageState): void {
-    const running = this.#source().filter((p) => page.given.has(p.id));
+    if (!page.waiting || !page.ready) return;
     const settled = (p: PagePackage) => page.started.get(p.id) === p.revision || page.failed.get(p.id)?.revision === p.revision;
-    if (!page.waiting || !page.ready || !running.every(settled)) return;
+    if (!this.#source().filter((p) => page.given.has(p.id)).every(settled)) return;
     const waiting = page.waiting;
     page.waiting = null;
     for (const { name, event } of waiting) this.#tell(page, name, event);
@@ -236,10 +236,13 @@ export class PackagePages {
     clearTimeout(state.timer);
     const ran = (state.final as (event: unknown) => Promise<unknown>)(event);
     state.ran = ran;
+    // The page's next always gets its answer, even once cadflow went ahead without the chain; a
+    // page that loaded again does not know the chain and ignores it.
     const answer = (message: MainToPage) => {
-      // The page may have gone, or given up on the chain, meanwhile.
-      if (this.#chains.get(chain) !== state) return;
-      state.timer = setTimeout(() => this.#giveUp(chain, slow), chainWait);
+      if (this.#chains.get(chain) === state) {
+        clearTimeout(state.timer);
+        state.timer = setTimeout(() => this.#giveUp(chain, slow), chainWait);
+      }
       page.link.send(message);
     };
     ran.then(

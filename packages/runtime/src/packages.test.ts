@@ -533,17 +533,16 @@ describe('Packages', () => {
       expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' });
       expect(other.last('run')).toBeUndefined();
     });
-    it('tells a reloaded tab what it waited for once the code it runs now has started, even if a package changed meanwhile', () => {
-      const { packages, tab } = listening(['package.changed'], 1, { packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
+    it('tells a reloaded tab what it waited for, even if a package it was given has no code to run any more', () => {
+      const { packages, tab, folder } = listening(['package.changed'], 1, { packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
       packages.pages.receive(1, { type: 'started', package: 'acme.other', revision: tab.last('packages')!.packages[1]!.revision });
       packages.turnOff('acme.other');
       packages.pages.receive(1, { type: 'hello' });
-      const old = tab.last('packages')!.packages[0]!.revision;
-      packages.reload('acme.views');
       packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'package.changed', filter: null }] });
-      packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: old });
       expect(tab.last('event')).toBeUndefined();
-      packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+      // acme.views stays on, but its code is gone, so it will never say it started.
+      rmSync(join(folder, 'packages', 'views', 'page.js'));
+      packages.reload('acme.views');
       expect(tab.last('event')).toEqual({ type: 'event', name: 'package.changed', event: { package: 'acme.other', on: false } });
     });
 
@@ -559,6 +558,41 @@ describe('Packages', () => {
           await vi.advanceTimersByTimeAsync(10_000);
           packages.pages.receive(1, { type: 'chainAlive', chain });
         }
+        packages.pages.receive(1, { type: 'chained', chain, value: 'went, and noted' });
+        await expect(ran).resolves.toEqual({ value: 'went, and noted' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+    it("answers the tab's next when the command finishes, even after cadflow went ahead without a silent chain", async () => {
+      vi.useFakeTimers();
+      try {
+        const { commands, packages, tab } = listening(['command.running']);
+        commands.register({ id: 'test.go', title: 'Go', run: () => new Promise((resolve) => setTimeout(() => resolve('done'), 20_000)) });
+        const ran = commands.run('test.go', { source: 'key' });
+        const chain = tab.last('chain')!.chain;
+        packages.pages.receive(1, { type: 'proceed', chain, event: { command: 'test.go', args: {}, source: 'key' } });
+        packages.pages.receive(1, { type: 'chainAlive', chain });
+        await vi.advanceTimersByTimeAsync(20_000);
+        await expect(ran).resolves.toEqual({ value: 'done' });
+        expect(tab.last('proceeded')).toEqual({ type: 'proceeded', chain, value: 'done' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('leaves no earlier timer armed once the command answers', async () => {
+      vi.useFakeTimers();
+      try {
+        const { commands, packages, tab } = listening(['command.running']);
+        commands.register({ id: 'test.go', title: 'Go', run: () => new Promise((resolve) => setTimeout(() => resolve('went'), 12_000)) });
+        const ran = commands.run('test.go', { source: 'key' });
+        const chain = tab.last('chain')!.chain;
+        packages.pages.receive(1, { type: 'proceed', chain, event: { command: 'test.go', args: {}, source: 'key' } });
+        await vi.advanceTimersByTimeAsync(10_000);
+        packages.pages.receive(1, { type: 'chainAlive', chain });
+        // The command answers at 12 s; the heartbeat's timer would have ended the chain at 25 s.
+        await vi.advanceTimersByTimeAsync(16_000);
         packages.pages.receive(1, { type: 'chained', chain, value: 'went, and noted' });
         await expect(ran).resolves.toEqual({ value: 'went, and noted' });
       } finally {
