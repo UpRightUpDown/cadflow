@@ -91,11 +91,13 @@ async function setUp() {
 describe('dev mode', () => {
   it('sends a rebuild to every tab within a second, and reads nothing for a change to the source or node_modules', async () => {
     const { folder, packages, logged, code, started } = await setUp();
-    packages.watch(() => {});
+    let reads = 0;
+    packages.watch(() => reads++);
     const first = code()!.revision;
     writeFileSync(join(folder, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;');
     writeFileSync(join(folder, 'src', 'helper.ts'), `${helper}// changed\n`);
     await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(reads).toBe(0);
     expect(code()!.revision).toBe(first);
 
     const saved = Date.now();

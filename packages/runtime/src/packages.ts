@@ -1,5 +1,5 @@
 import { mkdirSync, watch, type FSWatcher } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, posix } from 'node:path';
 import { Script } from 'node:vm';
 import type { Problem } from '@cadflow/contracts/operations';
 import { getNodeValue } from 'jsonc-parser';
@@ -197,10 +197,11 @@ export class Packages {
   // manifest names its page code, any change might be the one that makes it whole.
   #builtOutput(folder: string, file: string | null): boolean {
     if (file === null) return true;
-    const changed = file.replaceAll('\\', '/');
+    const changed = posix.normalize(file.replaceAll('\\', '/'));
     const page = this.#installed.find((p) => p.entry.inPlace && p.entry.path === folder)?.entry.manifest?.page;
     if (page === undefined) return true;
-    const code = page.replaceAll('\\', '/').replace(/^\.\//, '');
+    // As the loader reads it: dist//page.js and /page.js name files inside the folder.
+    const code = posix.normalize(page).replace(/^\/+/, '');
     return changed === 'manifest.json' || changed === code || changed.endsWith('.map');
   }
 
