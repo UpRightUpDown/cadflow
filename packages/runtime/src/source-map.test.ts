@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync as makeTemp, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync as makeTemp, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -131,9 +131,11 @@ describe('SourceMaps', () => {
     utimesSync(file, time, time);
     const before = statSync(file);
     expect(maps.places(folder, page, code, frames)[0]?.file).toBe('src/helper.ts');
-    // A path of the same length, with the old time put back.
-    writeFileSync(file, map.replace('"src/helper.ts"', '"lib/helper.ts"').replace('"../src/helper.ts"', '"../lib/helper.ts"'));
-    utimesSync(file, time, time);
+    // A path of the same length, with the old time put back. Swapped in by a rename, as a build
+    // writes it, so the file is a new one whatever the clock does between the two writes.
+    writeFileSync(`${file}.new`, map.replace('"src/helper.ts"', '"lib/helper.ts"').replace('"../src/helper.ts"', '"../lib/helper.ts"'));
+    utimesSync(`${file}.new`, time, time);
+    renameSync(`${file}.new`, file);
     expect(statSync(file)).toMatchObject({ size: before.size, mtimeMs: before.mtimeMs });
     expect(maps.places(folder, page, code, frames)[0]?.file).toBe('lib/helper.ts');
   });
