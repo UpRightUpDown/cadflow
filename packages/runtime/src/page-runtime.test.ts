@@ -672,6 +672,26 @@ describe('startPage', () => {
       ]);
     });
 
+    it('says nothing of a late failure from code since replaced', async () => {
+      const page = tab();
+      await page.send(packages([pkg('globex.b', "cadflow.events.on('setting.changed', () => new Promise((r) => { globalThis.release = r; }).then(() => { throw new Error('old code'); }));", 1)]));
+      await page.send({ type: 'settings', package: 'globex.b', values: { 'globex.b.view': 'front' } });
+      const release = page.worlds[0]!.context.release as () => void;
+      await page.send(packages([pkg('globex.b', '/* new */', 2)]));
+      release();
+      await page.settle();
+      await page.settle();
+      expect(page.of('handlerFailed')).toEqual([]);
+    });
+
+    it('records a function error its manifest does not list as failed, as its caller gets it', async () => {
+      const page = tab();
+      const functions = [{ id: 'acme.a.count', description: 'Counts.', errors: {} }];
+      await page.send(packages([pkg('acme.a', "cadflow.functions.handle('acme.a.count', () => { const e = new Error('None.'); e.code = 'no-items'; throw e; });", 1, { functions })]));
+      await page.send({ type: 'call', call: 1, function: 'acme.a.count', args: {} });
+      expect((await traced(page))[0]).toMatchObject({ kind: 'function', error: { code: 'failed', message: 'None.' } });
+    });
+
     it('times a handler that fails, and a call from when it is made', async () => {
       // The toolkit's own work takes 50 ms before it answers.
       const page = tab({ call: () => { const until = Date.now() + 50; while (Date.now() < until); return { value: 1 }; } });

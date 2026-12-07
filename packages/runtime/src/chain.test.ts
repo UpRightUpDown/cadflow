@@ -7,7 +7,7 @@ function setUp(order = ['acme', 'globex']) {
   const listeners = new Listeners({
     order: () => order,
     limit: 1000,
-    onFailure: (pkg, name, why) => failures.push(`${pkg} ${name}: ${why}`),
+    onFailure: (pkg, name, why, detail) => failures.push(`${pkg} ${name}: ${why}${detail.ms === undefined ? '' : ` (${detail.ms} ms)`}`),
     onListening: (names) => listening.push(names),
   });
   return { listeners, failures, listening, order };
@@ -96,7 +96,7 @@ describe('Listeners', () => {
     const hung = listeners.chain('command.running', { command: 'acme.hang', args: {} }, slowCommand);
     await vi.advanceTimersByTimeAsync(6000);
     expect(await hung).toEqual({ value: 'acme.hang' });
-    expect(failures).toEqual(['globex command.running: it took longer than 1 second']);
+    expect(failures).toEqual(['globex command.running: it took longer than 1 second (1000 ms)']);
   });
 
   it('skips a handler whose change it cannot accept', async () => {

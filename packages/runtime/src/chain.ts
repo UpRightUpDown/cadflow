@@ -17,6 +17,8 @@ interface Listener {
 export interface Failure {
   error?: unknown;
   event: object;
+  /** How long it ran before it was skipped, when it ran out of time. */
+  ms?: number;
 }
 
 /** What a before-event's chain ended with, and the package that stopped it, if one did. */
@@ -135,7 +137,7 @@ export class Listeners {
       const resume = () => {
         if (settled) return;
         since = Date.now();
-        timer = setTimeout(() => skip(`it took longer than ${seconds(this.#limit)}`), left);
+        timer = setTimeout(() => skip(`it took longer than ${seconds(this.#limit)}`, undefined, this.#limit), left);
       };
       const pause = () => {
         clearTimeout(timer);
@@ -148,9 +150,9 @@ export class Listeners {
         then();
       };
       // Skipped: the event carries on as if the handler had passed it on unchanged.
-      const skip = (why: string, error?: unknown) =>
+      const skip = (why: string, error?: unknown, ms?: number) =>
         finish(() => {
-          this.#onFailure(listener.package, name, why, error === undefined ? { event } : { error, event });
+          this.#onFailure(listener.package, name, why, { event, ...(error === undefined ? {} : { error }), ...(ms === undefined ? {} : { ms }) });
           (passed ??= rest(undefined)).then(resolve, reject);
         });
       const next = (changed?: unknown): Promise<unknown> => {
