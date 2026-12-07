@@ -9,7 +9,7 @@ export class PackError extends Error {}
 
 /**
  * Writes a package's release files from its built folder (PRD D3, X3): a zip archive of the folder
- * and the cadflow-package.json that names it and its SHA-512. The manifest and page code are
+ * and the cadflow-package.json that names it and its SHA-512. The manifest and the code are
  * checked first, as cadflow will check them, so a release cadflow would refuse is never made.
  * Hidden files and node_modules stay out.
  */
@@ -32,10 +32,14 @@ export function pack(folder: string, out: string): { archive: string; release: s
     }
   };
   walk(root);
-  const page = entry.manifest.page;
-  // Compared as the loader reads it, which joins the path: ./page.js and dist//page.js are fine.
-  if (page !== undefined && !files.some((f) => f.path === posix.normalize(page).replace(/^\//, ''))) {
-    throw new PackError(`${page}, the manifest's page code, would be left out: a hidden file or one in node_modules is not packed. Rename it.`);
+  for (const [code, what] of [
+    [entry.manifest.page, 'page code'],
+    [entry.manifest.host, 'host code'],
+  ] as const) {
+    // Compared as the loader reads it, which joins the path: ./page.js and dist//page.js are fine.
+    if (code !== undefined && !files.some((f) => f.path === posix.normalize(code).replace(/^\//, ''))) {
+      throw new PackError(`${code}, the manifest's ${what}, would be left out: a hidden file or one in node_modules is not packed. Rename it.`);
+    }
   }
   const archive = writeZip(files);
   const name = `${entry.manifest.id}-${entry.manifest.version.replaceAll(/[^\w.-]/g, '-')}.zip`;

@@ -305,6 +305,27 @@ describe('updating packages', () => {
     expect(readFileSync(join(folder, 'packages', 'acme.notes', 'page.js'), 'utf8')).toContain('acme.notes.add');
   });
 
+  it('holds a release whose host asks for a new address, program or folder, and applies one whose host asks for the same', async () => {
+    const hosted = (version: string, asks: object, settings: object[] = []) => ({
+      tag: `v${version}`,
+      files: { 'manifest.json': notes(version, { host: 'host.js', asks, settings }), 'host.js': 'cadflow.log("host");' },
+    });
+    const folder = { id: 'acme.notes.folder', title: 'Notes folder', type: 'folder' };
+    const { packages, installs, repos } = await installed(hosted('1.0.0', { network: ['api.acme.example'] }));
+    repos.set('acme/notes', hosted('1.1.0', { network: ['api.acme.example'] }));
+    expect(await installs.checkUpdates()).toEqual({ updated: ['acme.notes'], waiting: [], failed: [] });
+    for (const [version, asks, settings, more] of [
+      ['2.0.0', { network: ['api.acme.example', 'other.example'] }, [], 'The internet, at other.example only.'],
+      ['3.0.0', { network: ['api.acme.example'], programs: ['git'] }, [], 'The program git'],
+      ['4.0.0', { network: ['api.acme.example'] }, [folder], 'Notes folder, to read.'],
+      ['5.0.0', { network: ['api.acme.example'] }, [{ ...folder, write: true }], 'Notes folder, to read and change.'],
+    ] as const) {
+      repos.set('acme/notes', hosted(version, asks, settings as object[]));
+      expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: ['acme.notes'], failed: [] });
+      expect(packages.info('acme.notes')).toMatchObject({ version: '1.1.0', update: { version, reaches: [expect.stringContaining(more)] } });
+    }
+  });
+
   it.each(['hash', 'truncated', 'no-archive'] as const)('leaves the installed version byte for byte after a release with a %s fault (PRD D6)', async (fault) => {
     const { folder, packages, installs, repos } = await installed();
     const before = snapshot(join(folder, 'packages'));

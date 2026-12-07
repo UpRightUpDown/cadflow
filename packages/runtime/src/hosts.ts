@@ -281,7 +281,7 @@ export class Hosts {
     this.#log('info', running.spec.id, `Its host stopped: ${why}.`);
     // A host that stopped because it was idle has shown it works: its count starts again.
     if (why === 'it had nothing to do') this.#keptOf(running.spec.id).faults = 0;
-    this.#failCalls(running, 'host-stopped', `The host of ${running.spec.name} stopped before it answered, because ${why}.`);
+    this.#failCalls(running, 'host-stopped', `The host of ${running.spec.name} stopped before it answered: ${why}.`);
     running.process.kill();
     if (this.#running.get(running.spec.id) === running) this.#running.delete(running.spec.id);
     this.#watch();
@@ -300,10 +300,10 @@ export class Hosts {
     this.#watch();
     if (running.stopping && !running.fault) return this.#onChange();
     const { id, name } = running.spec;
-    const why = running.fault ?? 'it quit unexpectedly';
+    const why = running.fault ?? 'quit unexpectedly';
     running.stopping ??= why;
     clearTimeout(running.idle);
-    const message = `The host of ${name} stopped because ${why}.`;
+    const message = `The host of ${name} stopped before it answered: it ${why}.`;
     settle.reject(new OperationError('host-stopped', message));
     this.#failCalls(running, 'host-stopped', message);
     // A fault of a host of code that changed since counts for nothing.
@@ -311,13 +311,13 @@ export class Hosts {
       const kept = this.#keptOf(id);
       kept.faults += 1;
       if (kept.faults >= 2) {
-        kept.off = `Its host stopped twice, the second time because ${why}, so cadflow left it off. Turn ${name} off and on to try again.`;
-        this.#say(`The host of ${name} stopped again because ${why}, so cadflow left it off. Your tabs are not affected.`, 'warning');
+        kept.off = `Its host stopped twice, the last time because it ${why}, so cadflow left it off. Turn ${name} off and on to try again.`;
+        this.#say(`The host of ${name} ${why} again, so cadflow left it off.`, 'warning');
       } else {
-        this.#say(`The host of ${name} stopped because ${why}. It starts again when next needed, and your tabs are not affected.`, 'warning');
+        this.#say(`The host of ${name} ${why}. It starts again when next needed.`, 'warning');
       }
     }
-    this.#log('warn', id, message);
+    this.#log('warn', id, `Its host ${why}.`);
     this.#onChange();
   }
 
@@ -342,9 +342,9 @@ export class Hosts {
       const pid = running.process.pid;
       const used = pid === undefined ? undefined : this.#memory(pid);
       if (used !== undefined && used > this.#limits.memory) {
-        this.#fault(running, `it used more than ${Math.round(this.#limits.memory / 1024 / 1024)} MB of memory`);
+        this.#fault(running, `used more than ${Math.round(this.#limits.memory / 1024 / 1024)} MB of memory`);
       } else if (now - running.lastPong > this.#limits.hungAfter) {
-        this.#fault(running, `it stopped answering for ${Math.round(this.#limits.hungAfter / 1000)} seconds`);
+        this.#fault(running, `stopped answering for ${Math.round(this.#limits.hungAfter / 1000)} seconds`);
       } else {
         running.process.post({ type: 'ping' });
       }
