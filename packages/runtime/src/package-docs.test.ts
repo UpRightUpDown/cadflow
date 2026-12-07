@@ -71,12 +71,13 @@ describe('package docs', () => {
     expect(typeCheck("cadflow.events.on('acme.views.turned', { view: 'side' }, () => {});")).toContain('"side"');
     // A function whose arguments have a required field cannot be called without them.
     expect(typeCheck("await cadflow.functions.call('acme.views.read');")).toContain('Expected 2 arguments');
-    // Nor through an id that may be it: the arguments must fit every id it may be.
+    // Nor through an id that may be one of several: the code narrows it first. A plain string is any function.
     const either = (other: string, args: string) => typeCheck(`const id = Math.random() > 0.5 ? 'acme.views.read' : '${other}';\nawait cadflow.functions.call(id${args});`);
     expect(either('acme.views.anything', '')).not.toBe('');
     expect(either('acme.views.anything', ', { limit: 1 }')).not.toBe('');
     expect(either('globex.untyped', '')).not.toBe('');
-    expect(either('globex.untyped', ', { limit: 1 }')).toBe('');
+    expect(either('globex.untyped', ', { limit: 1 }')).not.toBe('');
+    expect(typeCheck("const id: string = 'globex.any';\nawait cadflow.functions.call(id, { any: 1 });")).toBe('');
   });
 
   it('writes the reference: needs, functions with their arguments, answer and errors, and events', () => {

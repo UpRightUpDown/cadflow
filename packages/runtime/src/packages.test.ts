@@ -648,8 +648,12 @@ describe('Packages calling each other', () => {
     const one = { ...report, id: 'aaa.one', name: 'One', needs: [{ id: 'bbb.two' }] };
     const two = { ...report, id: 'bbb.two', name: 'Two', needs: [{ id: 'aaa.one', optional: true }] };
     const { packages } = setUp({ more: { one, two } });
+    // Turning on One would turn on Two, which needs One back.
     expect(() => packages.turnOn('aaa.one')).toThrow(expect.objectContaining({ code: 'needs', message: expect.stringContaining('needs it back') }));
-    expect(() => packages.turnOn('bbb.two')).toThrow(expect.objectContaining({ code: 'needs' }));
+    // Two alone runs: One is off, so nothing loops. Turning on One then closes the loop, and is refused.
+    expect(packages.turnOn('bbb.two').state).toBe('on');
+    expect(() => packages.turnOn('aaa.one')).toThrow(expect.objectContaining({ code: 'needs', message: 'One needs Two, which needs it back, so neither can start first. Packages cannot need each other, even optionally.' }));
+    expect(packages.list().find((p) => p.id === 'bbb.two')?.state).toBe('on');
     const edited = setUp({ more: { one, two }, packagesJson: '{ "on": ["aaa.one", "bbb.two"] }' });
     const tab = page(edited.packages, 1);
     edited.packages.pages.receive(1, { type: 'hello' });

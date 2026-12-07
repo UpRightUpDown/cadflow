@@ -209,7 +209,7 @@ export class Packages {
     };
     visit(p);
     for (const each of [id, ...adding]) {
-      const back = this.#loopBack(each);
+      const back = this.#loopBack(each, new Set([...this.#usableOn(), id, ...adding]));
       if (back) throw new OperationError('needs', this.#loopMessage(each, back));
     }
     const missing = [...adding, id].filter((each) => !this.#on.includes(each));
@@ -304,10 +304,8 @@ export class Packages {
   // Which packages run: those on and usable, less any whose required package does not run, until
   // nothing changes. A loop of packages that need each other does not run.
   #activeSet(): Set<string> {
-    const active = new Set(this.#on.filter((id) => {
-      const p = this.#find(id);
-      return p?.entry.manifest && !p.problem && p.removeSettings && !this.#loopBack(id);
-    }));
+    const usable = this.#usableOn();
+    const active = new Set([...usable].filter((id) => !this.#loopBack(id, usable)));
     for (let changed = true; changed; ) {
       changed = false;
       for (const id of active) {
@@ -323,8 +321,9 @@ export class Packages {
   // A package starts again in each tab when a package it needs starts or stops running, or changes,
   // so its code sees the packages it needs as they are now.
   #restartDependents(): void {
-    const installed = this.#installed.flatMap((p) => (p.entry.manifest ? [{ id: p.id, needs: p.entry.manifest.needs, p }] : []));
-    for (const { p, needs } of startOrder(installed)) {
+    // Ordered by the needs that run, which never loop, so a package comes after every one it needs.
+    const installed = this.#installed.flatMap((p) => (p.entry.manifest ? [{ id: p.id, p, all: p.entry.manifest.needs, needs: p.entry.manifest.needs.filter((n) => this.#active.has(n.id)) }] : []));
+    for (const { p, all: needs } of startOrder(installed)) {
       // Every restart of a needed package, so a dependent retries in a tab where it, or a package
       // under it, failed. Needs never loop, and the order puts needs first, so this settles.
       const seen = needs.map((need) => `${need.id}@${this.#active.has(need.id) ? this.#find(need.id)!.revision : '-'}`).join(',');
@@ -487,16 +486,26 @@ export class Packages {
    * one does. cadflow refuses such a loop: no package in it could start first, and it could not
    * say which of them to restart when one changes.
    */
-  #loopBack(id: string): string | null {
+  #loopBack(id: string, among: ReadonlySet<string>): string | null {
     const seen = new Set<string>();
     const reaches = (at: string): boolean =>
       (this.#find(at)?.entry.manifest?.needs ?? []).some((need) => {
+        if (!among.has(need.id)) return false;
         if (need.id === id) return true;
         if (seen.has(need.id)) return false;
         seen.add(need.id);
         return reaches(need.id);
       });
-    return (this.#find(id)?.entry.manifest?.needs ?? []).find((need) => need.id === id || reaches(need.id))?.id ?? null;
+    return (this.#find(id)?.entry.manifest?.needs ?? []).find((need) => among.has(need.id) && (need.id === id || reaches(need.id)))?.id ?? null;
+  }
+
+  // The packages that are on and can be used: those a loop of needs is looked for among, since a
+  // package that is off runs nothing and cannot stop another.
+  #usableOn(): Set<string> {
+    return new Set(this.#on.filter((id) => {
+      const p = this.#find(id);
+      return p?.entry.manifest && !p.problem && p.removeSettings;
+    }));
   }
 
   #loopMessage(id: string, back: string): string {
@@ -507,7 +516,7 @@ export class Packages {
   // Why a package that is on does not run: a loop of packages that need each other, or the first
   // package it requires that does not run.
   #waitingFor(id: string, needs: { id: string; optional: boolean }[]): string | null {
-    const back = this.#loopBack(id);
+    const back = this.#loopBack(id, this.#usableOn());
     if (back) return this.#loopMessage(id, back);
     const need = needs.find((n) => !n.optional && !this.#active.has(n.id));
     if (!need) return null;

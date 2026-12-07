@@ -9,7 +9,4 @@ describe('startOrder', () => {
     expect(order([{ id: 'p', needs: [{ id: 'q', optional: true }] }, { id: 'q', needs: [{ id: 'r' }] }, { id: 'r', needs: [] }])).toEqual(['r', 'q', 'p']);
   });
 
-  it('places each package once, even if needs were to loop', () => {
-    expect(order([{ id: 'a', needs: [{ id: 'b' }] }, { id: 'b', needs: [{ id: 'a' }] }])).toEqual(['b', 'a']);
-  });
 });

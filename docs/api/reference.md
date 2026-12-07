@@ -518,10 +518,10 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 
 ### ArgsOf
 
-The arguments a call to `F` takes: those in `FunctionMap`, or any JSON object for a function it does not list. For an id that may be one of several, the arguments must fit every one of them.
+The arguments a call to `F` takes: those in `FunctionMap`, or any JSON object for a function it does not list. An id that may be one of several takes none until your code narrows it to one.
 
 ```ts
-export type ArgsOf<F extends string> = (F extends keyof FunctionMap ? (args: FunctionMap[F]['args']) => void : (args: JsonObject) => void) extends (args: infer A) => void ? A : never;
+export type ArgsOf<F extends string> = string extends F ? JsonObject : (F extends unknown ? (id: F) => void : never) extends (id: infer One) => void ? ([One] extends [never] ? never : F extends keyof FunctionMap ? FunctionMap[F]['args'] : JsonObject) : never;
 ```
 
 ### CallInfo
