@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { samePath, userFolder } from './user-folder.ts';
+import { isNew, samePath, userFolder } from './user-folder.ts';
 
 describe('userFolder', () => {
   it('is .cadflow in the home folder by default', () => {
@@ -41,5 +41,16 @@ describe('samePath', () => {
     mkdirSync(real);
     symlinkSync(real, join(root, 'link'), 'junction');
     expect(samePath(join(root, 'link'), real)).toBe(true);
+  });
+});
+
+describe('isNew', () => {
+  it('is new when the folder is missing or empty, and not once anything is in it', () => {
+    const folder = join(mkdtempSync(join(tmpdir(), 'cadflow-new-')), 'user');
+    expect(isNew(folder)).toBe(true);
+    mkdirSync(folder);
+    expect(isNew(folder)).toBe(true);
+    mkdirSync(join(folder, 'logs'));
+    expect(isNew(folder)).toBe(false);
   });
 });

@@ -135,6 +135,7 @@ describe('the cadflow object a package gets', () => {
         context = createContext({ __cadflowRaw: api });
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
       },
+      run: async () => {},
     });
     listener({ type: 'packages', packages: [{ id: 'acme', name: 'Acme', revision: 1, code: '', file: 'packages/acme/page.js', settings: {}, functions: [], events: [], needs: [] }], onshape: false, toolkit: { fail: [] } } as never);
     await new Promise((resolve) => setImmediate(resolve));

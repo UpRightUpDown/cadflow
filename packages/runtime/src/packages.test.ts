@@ -448,6 +448,25 @@ describe('Packages', () => {
       expect(logged).toContain('acme.views: Its handler for command.running was skipped: it failed: globex broke.');
     });
 
+    it("says one notice for a function that threw, not for one that answered an error its manifest lists, and drops a failure from code since replaced", () => {
+      const { packages, tab } = listening([]);
+      const revision = tab.last('packages')!.packages[0]!.revision;
+      const failure = (code: string, message: string) => ({ type: 'trace', entries: [{ package: 'acme.views', revision, kind: 'function', name: 'acme.views.count', ms: 1, error: { code, message } }] });
+      packages.pages.receive(1, failure('no-parts', 'Nothing to count.'));
+      expect(packages.notice).toBeNull();
+      packages.pages.receive(1, failure('failed', 'x is not defined'));
+      expect(packages.notice).toEqual({ text: 'Acme views: x is not defined', tone: 'warning' });
+      packages.pages.receive(1, { type: 'handlerFailed', package: 'acme.views', revision: revision - 1, name: 'setting.changed', message: 'it failed: old code' });
+      expect(packages.notice?.text).toBe('Acme views: x is not defined');
+    });
+
+    it("writes a command that failed with a code of its own to cadflow's log, with where and what it was given", () => {
+      const { packages, tab, logged } = listening([]);
+      const revision = tab.last('packages')!.packages[0]!.revision;
+      packages.pages.receive(1, { type: 'trace', entries: [{ package: 'acme.views', revision, kind: 'command', name: 'acme.views.count', ms: 1, error: { code: 'no-items', message: 'Nothing selected.' }, values: { parts: 2 } }] });
+      expect(logged).toContain('acme.views: Nothing selected, in acme.views.count. It was given: {"parts":2}');
+    });
+
     it('tells every listening tab when a document opens in a tab and when it leaves', () => {
       const { packages, tab } = listening(['document.opened', 'document.closed']);
       const other = page(packages, 2, doc.replace('/documents/0123456789abcdef01234567', '/documents/fedcba9876543210fedcba98'));

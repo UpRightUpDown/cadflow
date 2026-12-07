@@ -2,7 +2,7 @@ import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appQuit, tabsScreenshot } from '@cadflow/contracts/operations';
-import { windowScreenshot } from '@cadflow/contracts/shell';
+import { commandsList, commandsRun, windowScreenshot } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
 import { launch } from '@cadflow/control/launch';
 
@@ -42,9 +42,11 @@ export function onshapeScratch(): { profile: string; document: string } {
  * person's, and answers once outside control does. Given the `run` folder of an earlier launch, it
  * starts again on the same folders, as a restart would. `profileFrom` copies a signed-in profile
  * first; `packages` copies example packages into the user folder and `files` writes files there.
+ * A fresh user folder shows the first-run tour; it is ended at once unless `tour` is true, so
+ * pictures show the shell as a person has it after the tour.
  */
 export async function launchApp(
-  options: { run?: string; env?: NodeJS.ProcessEnv; profileFrom?: string; packages?: string[]; files?: Record<string, string> } = {},
+  options: { run?: string; env?: NodeJS.ProcessEnv; profileFrom?: string; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
 ): Promise<LaunchedApp & { run: string }> {
   const run = options.run ?? mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
   const userFolder = join(run, 'user');
@@ -58,6 +60,8 @@ export async function launchApp(
   const { client, child } = await launch({ userFolder, profile: join(run, 'profile'), detached: false, env: options.env });
   if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
+  const touring = (await client.call(commandsList, {})).commands.some((command) => command.id === 'tour.end' && command.available);
+  if (touring && !options.tour) await client.call(commandsRun, { id: 'tour.end' });
 
   return {
     run,

@@ -1,0 +1,79 @@
+import type { z } from 'zod';
+import type { PackageLogEntry, packagesLog } from '@cadflow/contracts/package-dev';
+
+type ReadArgs = Omit<z.output<typeof packagesLog.args>, 'id'>;
+
+// Entries kept per package, in memory: a pointer handler can run every frame, so this is a window,
+// not a history. Failures also go to cadflow's log, which keeps them.
+const keptPerPackage = 500;
+const longestWait = 25_000;
+// A value longer than this as JSON is kept as the start of its text.
+const longestValue = 4000;
+
+/**
+ * Each package's log (PRD V6): what it handled, how long each took, what it called and what
+ * failed, for developers to read through outside control.
+ */
+export class PackageLog {
+  readonly #entries = new Map<string, PackageLogEntry[]>();
+  readonly #waiters = new Set<() => void>();
+  readonly #now: () => Date;
+  #seq = 0;
+
+  constructor(now: () => Date = () => new Date()) {
+    this.#now = now;
+  }
+
+  add(entry: Omit<PackageLogEntry, 'seq' | 'time'>): PackageLogEntry {
+    const kept: PackageLogEntry = { seq: this.#seq++, time: this.#now().toISOString(), ...entry, ...(entry.values === undefined ? {} : { values: shortened(entry.values) }) };
+    const list = this.#entries.get(entry.package) ?? [];
+    list.push(kept);
+    if (list.length > keptPerPackage) list.splice(0, list.length - keptPerPackage);
+    this.#entries.set(entry.package, list);
+    for (const wake of this.#waiters) wake();
+    return kept;
+  }
+
+  async read(pkg: string, args: ReadArgs): Promise<{ entries: PackageLogEntry[]; next: number }> {
+    const answer = this.#match(pkg, args);
+    if (answer.entries.length > 0 || !args.wait) return answer;
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.#waiters.delete(check);
+        resolve();
+      };
+      const check = () => {
+        if (this.#match(pkg, args).entries.length > 0) done();
+      };
+      const timer = setTimeout(done, longestWait);
+      this.#waiters.add(check);
+    });
+    return this.#match(pkg, args);
+  }
+
+  #match(pkg: string, { after, limit }: ReadArgs): { entries: PackageLogEntry[]; next: number } {
+    const all = this.#entries.get(pkg) ?? [];
+    const latest = this.#seq - 1;
+    if (after === undefined) return { entries: all.slice(-limit), next: latest };
+    const found = all.filter((entry) => entry.seq > after);
+    const entries = found.slice(0, limit);
+    return { entries, next: found.length > limit ? (entries.at(-1)?.seq ?? latest) : latest };
+  }
+}
+
+function shortened(value: z.core.util.JSONType): z.core.util.JSONType {
+  const text = JSON.stringify(value);
+  return text.length <= longestValue ? value : `${text.slice(0, longestValue)}…`;
+}
+
+/** One line of cadflow's log for a failure in the package log: what failed, where, and what it was handling. */
+export function failureLine(entry: PackageLogEntry): string {
+  // A handler's failure is named with its event by the line that says it was skipped.
+  const what = entry.kind === 'started' ? ', as it started' : entry.kind === 'event' ? '' : `, in ${entry.name}`;
+  const at = entry.error?.at ? ` at ${entry.error.at}` : '';
+  const values = entry.values === undefined ? '' : ` It was given: ${shortLine(JSON.stringify(entry.values))}`;
+  return `${(entry.error?.message ?? '').replace(/\.+$/, '')}${at}${what}.${values}`;
+}
+
+const shortLine = (text: string) => (text.length > 500 ? `${text.slice(0, 500)}…` : text);

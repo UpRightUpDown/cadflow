@@ -24,9 +24,9 @@ npm run build
 npx cadflow launch --user-folder /tmp/cadflow-run --url https://example.com
 ```
 
-The command returns once the app answers. `npx cadflow --help` lists the commands for tabs, screenshots, logs and quitting; pass the same `--user-folder` to each. `npx cadflow screenshot --window --out <file>.png` pictures the shell as well as the page. `npm run scenario` builds the app and runs the scenarios in `packages/testing/scenarios`.
+The command returns once the app answers. An installed cadflow carries the same command line as `cadflow` ([docs/user/command-line.md](../user/command-line.md)). `npx cadflow --help` lists the commands for tabs, screenshots, logs and quitting; pass the same `--user-folder` to each. `npx cadflow screenshot --window --out <file>.png` pictures the shell as well as the page. `npm run scenario` builds the app and runs the scenarios in `packages/testing/scenarios`.
 
-To picture the shell in light or dark whatever your system uses, set `CADFLOW_THEME` to `light` or `dark` before starting the app.
+To picture the shell in light or dark whatever your system uses, set `CADFLOW_THEME` to `light` or `dark` before starting the app. An empty user folder starts with the first-run tour under the toolbar; `npx cadflow call commands.run '{"id":"tour.end"}'` ends it.
 
 ## Check a change
 

@@ -3,8 +3,9 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { appQuit, docsFiles, docsRead, logsRead, tabsClose, tabsList, tabsOpen, tabsScreenshot, tabsSwitch, type LogLine, type Tab } from '@cadflow/contracts/operations';
-import type { PackageInfo } from '@cadflow/contracts/package';
-import { packagesInstall } from '@cadflow/contracts/package-install';
+import { packagesList, packagesReload, packagesTurnOn, type PackageInfo } from '@cadflow/contracts/package';
+import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-dev';
+import { packagesAgree, packagesInstall } from '@cadflow/contracts/package-install';
 import { windowScreenshot } from '@cadflow/contracts/shell';
 import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
 import { ControlClient, ControlError } from './client.ts';
@@ -32,6 +33,9 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
   install <owner/repo | folder>           Get a package ready to install from its latest
                                           GitHub release, or from a folder (./ for a relative
                                           path). It waits for you on cadflow's Packages screen
+  dev <folder> [--follow]                 Load a package from your working folder where it is and
+                                          turn it on. Each build restarts it in every tab.
+                                          --follow prints the package's log as it runs
   pack <folder> [--out <dir>]             Write a package's release: its archive and the
                                           cadflow-package.json to attach to a GitHub release
   call <operation> [<json arguments>]     Run any operation by name
@@ -77,6 +81,13 @@ function review(item: PackageInfo): string {
     `It waits for you on cadflow's Packages screen. To install it and turn it on from here: cadflow call packages.agree '${JSON.stringify({ id: item.id, review: item.review })}'`,
     '',
   ].join('\n');
+}
+
+// One entry of a package's log, as dev --follow prints it.
+function entryLine(entry: PackageLogEntry): string {
+  const ms = entry.ms === undefined ? '' : ` ${entry.ms} ms`;
+  const failed = entry.error ? ` failed: ${entry.error.message}${entry.error.at ? ` at ${entry.error.at}` : ''}${entry.values === undefined ? '' : ` given ${JSON.stringify(entry.values)}`}` : '';
+  return `${entry.time.slice(11, 23)} ${entry.kind} ${entry.name}${ms}${failed}\n`;
 }
 
 function id(text: string | undefined): number {
@@ -170,6 +181,32 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const local = isAbsolute(sub) || sub.startsWith('.') || sub.includes('\\');
       const answer = await (await connect()).call(packagesInstall, { from: local ? resolve(sub) : sub });
       print(answer, review(answer.package));
+    } else if (command === 'dev' && sub) {
+      // Dev mode is a folder loaded in place (PRD V4): installed and turned on at once, since the
+      // developer asking is the person, or started again if it is loaded already.
+      const path = resolve(sub);
+      const connected = await connect();
+      const loaded = (await connected.call(packagesList, {})).packages.find((p) => p.source.type === 'folder' && resolve(p.source.path) === path);
+      // Where the log stands before the package starts, so --follow also prints what its start logged.
+      const mark = async (pkg: string) => (values.follow ? (await connected.call(packagesLog, { id: pkg, limit: 1 })).next : 0);
+      let item: PackageInfo;
+      let after: number;
+      if (loaded) {
+        after = await mark(loaded.id);
+        item = loaded.on ? (await connected.call(packagesReload, { id: loaded.id })).package : (await connected.call(packagesTurnOn, { id: loaded.id })).package;
+      } else {
+        const waiting = (await connected.call(packagesInstall, { from: path })).package;
+        // Not installed until agreed, so it has no log to mark yet: follow it from its first entry.
+        after = -1;
+        item = (await connected.call(packagesAgree, { id: waiting.id, ...(waiting.review ? { review: waiting.review } : {}) })).package;
+      }
+      print(item, `${item.name} ${item.version} runs from ${path}: ${item.state}${item.problem ? `. ${item.problem}` : ''}\ncadflow reads it again each time you build it.\n`);
+      // As logs --follow: the server waits for the next entries, so nothing here sleeps.
+      while (values.follow) {
+        const read = await connected.call(packagesLog, { id: item.id, after, wait: true });
+        for (const entry of read.entries) print(entry, entryLine(entry));
+        after = read.next;
+      }
     } else if (command === 'pack' && sub) {
       const written = pack(sub, values.out ?? 'release');
       const next = `Attach both to a GitHub release, such as: gh release create v1.0.0 "${written.archive}" "${written.release}"`;

@@ -109,7 +109,7 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
           </span>
         </Button>
       )}
-      <Button variant="ghost" size="icon" aria-label="Show all commands" title={label('Show all commands', keysOf(state, 'palette.open'))} onClick={() => run('palette.open')}>
+      <Button variant="ghost" size="icon" aria-label="Show all commands" data-tour="palette keys packages" title={label('Show all commands', keysOf(state, 'palette.open'))} onClick={() => run('palette.open')}>
         <Menu {...icon} />
       </Button>
     </div>

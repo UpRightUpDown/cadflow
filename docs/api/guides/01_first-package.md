@@ -6,7 +6,7 @@ This tutorial builds acme, the made-up package every guide and the reference use
 
 - cadflow is running, and you are signed in to Onshape in it.
 - You have a Part Studio you may read, open in a cadflow tab.
-- You have the `cadflow` command line. It comes with cadflow's source: in a clone of the cadflow repository, run it as `npx cadflow`. These guides write it as `cadflow`. Each command talks to the cadflow that uses your user folder, `~/.cadflow`. To talk to one on another folder, add `--user-folder <folder>`.
+- You have the `cadflow` command line. It is in the installed app's `resources/bin`, which the Windows installer puts on your PATH, and in a clone of cadflow's repository it runs as `npx cadflow`. These guides write it as `cadflow`. Each command talks to the cadflow that uses your user folder, `~/.cadflow`. To talk to one on another folder, add `--user-folder <folder>`.
 - Optional: Node.js, to write the code in TypeScript. Plain JavaScript works too.
 
 ## What a package is
@@ -114,6 +114,8 @@ Any other build tool works if it writes one plain script. To skip the build, wri
 ## Install it
 
 Make the folder `~/.cadflow/packages/acme`, and copy `manifest.json`, `page.js` and `page.js.map` into it. cadflow sees the new folder within a second and lists the package, off.
+
+To run it from your working folder instead, with no copying, use dev mode, which [the loop](05_the-loop.md) explains.
 
 ## Turn it on and run it
 

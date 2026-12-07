@@ -1,0 +1,10 @@
+#!/bin/sh
+# The `cadflow` command line of an installed cadflow on macOS and Linux. Put this folder on your PATH,
+# or link this file from a folder that is. It runs cadflow's own executable as Node on the command
+# line it carries, and `cadflow launch` starts that same cadflow.
+self=$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")
+resources=$(cd "$(dirname "$self")/.." && pwd)
+# macOS keeps the executable in Contents/MacOS; Linux keeps it beside the resources folder.
+contents=$(dirname "$resources")
+if [ -x "$contents/MacOS/cadflow" ]; then app="$contents/MacOS/cadflow"; else app="$contents/cadflow"; fi
+CADFLOW_APP="$app" ELECTRON_RUN_AS_NODE=1 exec "$app" "$resources/app.asar/out/main/cli.js" "$@"

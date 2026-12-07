@@ -8,6 +8,20 @@ html[data-role="overlay"] body {
   background: transparent;
 }
 
+/* The tour's ring on the real control its step names (PRD B25). It is still: nothing repaints while idle. */
+[data-tour-step="tabs"] [data-tour~="tabs"],
+[data-tour-step="palette"] [data-tour~="palette"],
+[data-tour-step="keys"] [data-tour~="keys"],
+[data-tour-step="packages"] [data-tour~="packages"] {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+/* Inside the palette's list, which clips what is drawn outside an item. */
+[data-tour-step] [cmdk-item][data-tour] {
+  outline-offset: -2px;
+}
+
 @utility app-drag {
   app-region: drag;
 }

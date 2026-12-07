@@ -15,6 +15,11 @@ files:
 electronFuses:
   enableCookieEncryption: true
   resetAdHocDarwinSignature: true
+# The `cadflow` command line's launchers, in resources/bin. The Windows installer puts that folder on
+# the PATH (build/installer.nsh); macOS and Linux take a step the docs describe.
+extraResources:
+  - from: bin
+    to: bin
 publish:
   provider: github
   owner: UpRightUpDown
