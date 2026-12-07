@@ -1581,6 +1581,7 @@ Each setting has these fields, and the fields of its type below.
 | `settings[].id` | `string` | yes | The setting's id: your package's id, a dot, then a name of its own, such as acme.view. |
 | `settings[].title` | `string` | yes | What the Settings screen shows, such as View to turn to. |
 | `settings[].description` | `string` | no | One or two sentences under the title on the Settings screen. Without it: `""`. |
+| `settings[].was` | `string` | no | The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help. |
 
 ##### boolean
 
@@ -2210,7 +2211,7 @@ Arguments:
 - `id`: `string`.
 - `allowed`: `boolean`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[] } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
 
 Errors:
 
@@ -2239,7 +2240,7 @@ List the packages in the user folder's packages folder, with what each adds and 
 
 Arguments: none.
 
-Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[] })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } })[]; installs: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } })[]; problems: { file: string; line?: number; message: string }[] }`
 
 #### packages.move
 
@@ -2250,7 +2251,7 @@ Arguments:
 - `id`: `string`.
 - `index`: `number`. Its new place. Past the end means last.
 
-Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[] })[] }`
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } })[] }`
 
 Errors:
 
@@ -2266,7 +2267,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[] } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
 
 Errors:
 
@@ -2280,7 +2281,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[] } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
 
 Errors:
 
@@ -2295,7 +2296,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[] } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
 
 Errors:
 
@@ -2318,3 +2319,111 @@ Errors:
 
 - `tab-not-found`: No open tab has that id.
 - `no-tab`: No tab is open.
+
+#### packages.agree
+
+Install a package that waits for review, then turn it on, or apply an update that waits because it asks for more. The install or update finishes whole or changes nothing. Access: full.
+
+Arguments:
+
+- `id`: `string`. The waiting package's id.
+
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
+
+Errors:
+
+- `nothing-waiting`: No install or update of that package waits for review.
+- `installed`: A package with that id was installed meanwhile. Remove it first.
+- `not-saved`: The packages folder or packages.json could not be written. Nothing changed.
+
+#### packages.checkUpdates
+
+Look for a newer release of each package installed from GitHub. One that asks for nothing more than the installed version is installed at once, whole or not at all, and keeps the person's settings. One that asks for more waits for packages.agree. cadflow also checks by itself, on the schedule of its own updates. Access: full.
+
+Arguments: none.
+
+Answers: `{ updated: string[]; waiting: string[]; failed: { id: string; message: string }[] }`
+
+#### packages.chooseFolder
+
+Ask the person to pick a package folder in a dialog, then get it ready to install as packages.install does. Answers no package when the person cancels. Access: full.
+
+Arguments: none.
+
+Answers: `{ package?: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
+
+Errors:
+
+- `bad-address`: The address names no GitHub repository and no folder on this computer.
+- `no-release`: GitHub has no release of the repository, or the repository is private.
+- `no-archive`: The latest release has no cadflow-package.json, or it does not name an archive attached to the release.
+- `hash-mismatch`: The archive does not match the SHA-512 in the release's cadflow-package.json, so cadflow refused it.
+- `too-large`: The archive is larger than cadflow takes.
+- `github-failed`: GitHub could not be reached, refused the request, or sent something cadflow could not read. The message says which.
+- `invalid`: The archive or folder holds no package cadflow can use. The message names the file and line.
+- `installed`: A package with that id is already installed. Remove it first.
+
+#### packages.decline
+
+Drop an install or an update that waits for review. Nothing is installed. A declined update is offered again when the next check finds it. Access: full.
+
+Arguments:
+
+- `id`: `string`.
+
+Answers: `{}`
+
+Errors:
+
+- `nothing-waiting`: No install or update of that package waits for review.
+
+#### packages.install
+
+Get a package ready to install, from a GitHub repository's latest release or from a folder on this computer, and show it on the Packages screen for the person to review. A release's archive is downloaded and checked against the SHA-512 in its cadflow-package.json. Nothing is installed until packages.agree: until then the packages folder and packages.json are unchanged. Access: full.
+
+Arguments:
+
+- `from`: `string`. A GitHub repository, as owner/repo or its address such as https://github.com/acme/notes, or a folder's full path.
+
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
+
+Errors:
+
+- `bad-address`: The address names no GitHub repository and no folder on this computer.
+- `no-release`: GitHub has no release of the repository, or the repository is private.
+- `no-archive`: The latest release has no cadflow-package.json, or it does not name an archive attached to the release.
+- `hash-mismatch`: The archive does not match the SHA-512 in the release's cadflow-package.json, so cadflow refused it.
+- `too-large`: The archive is larger than cadflow takes.
+- `github-failed`: GitHub could not be reached, refused the request, or sent something cadflow could not read. The message says which.
+- `invalid`: The archive or folder holds no package cadflow can use. The message names the file and line.
+- `installed`: A package with that id is already installed. Remove it first.
+
+#### packages.remove
+
+Remove a package: turn it off and delete its folder from the packages folder. A package loaded from a folder the person picked is only forgotten; its folder stays. The person's values for its settings stay in settings.json, ready for when it comes back, unless settings is true. Access: full.
+
+Arguments:
+
+- `id`: `string`.
+- `settings` (optional): `boolean`. Also remove the person's values for its settings from settings.json. Without it: `false`.
+
+Answers: `{}`
+
+Errors:
+
+- `package-not-found`: No package in the user folder has that id.
+- `not-saved`: The package or packages.json could not be changed. Nothing changed.
+
+#### packages.search
+
+Search GitHub for public repositories marked with the cadflow-package topic. Install one with packages.install. Access: read.
+
+Arguments:
+
+- `words` (optional): `string`. Words to search for. Empty lists every package repository. Without it: `""`.
+
+Answers: `{ results: { repo: string; description: string; stars: number; installed: boolean }[] }`
+
+Errors:
+
+- `github-failed`: GitHub could not be reached or refused the search. The message says why, such as its limit on requests.

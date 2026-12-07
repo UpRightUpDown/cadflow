@@ -1,0 +1,371 @@
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Commands } from './commands.ts';
+import { GitHub } from './github.ts';
+import { Keymap } from './keymap.ts';
+import { PackageInstalls } from './package-installs.ts';
+import { Packages } from './packages.ts';
+import { Settings } from './settings.ts';
+import { writeZip } from './zip.ts';
+
+// A release on the test server: the package's files, or a broken release to refuse.
+interface Served {
+  tag: string;
+  files: Record<string, string>;
+  /** What the release does wrong, if anything. */
+  fault?: 'hash' | 'truncated' | 'no-archive';
+}
+
+const servers: Server[] = [];
+afterEach(async () => {
+  for (const server of servers.splice(0)) {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+// A server on this computer that answers like GitHub, for the releases in `repos`, which a test
+// can change between checks. It counts the archives it sent.
+async function github(repos: Map<string, Served>) {
+  let origin = '';
+  const downloads: string[] = [];
+  const archiveOf = (served: Served) => writeZip(Object.entries(served.files).map(([path, text]) => ({ path, data: Buffer.from(text) })));
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    if (url.pathname === '/search/repositories') {
+      const items = [...repos.keys(), 'acme/other'].map((repo) => ({ full_name: repo === 'acme/notes' ? 'Acme/Notes' : repo, description: null, stargazers_count: 2 }));
+      return void response.writeHead(200).end(JSON.stringify({ items }));
+    }
+    const latest = /^\/repos\/([^/]+\/[^/]+)\/releases\/latest$/.exec(url.pathname);
+    const asset = /^\/download\/([^/]+\/[^/]+)\/([^/]+)\/(.+)$/.exec(url.pathname);
+    if (latest) {
+      const served = repos.get(latest[1]!);
+      if (!served) return void response.writeHead(404).end('{}');
+      const etag = `"${served.tag}${served.fault ?? ''}"`;
+      if (request.headers['if-none-match'] === etag) return void response.writeHead(304).end();
+      const names = served.fault === 'no-archive' ? ['cadflow-package.json'] : ['cadflow-package.json', 'package.zip'];
+      const assets = names.map((name) => ({ name, browser_download_url: `${origin}/download/${latest[1]}/${served.tag}/${name}` }));
+      return void response.writeHead(200, { etag }).end(JSON.stringify({ tag_name: served.tag, assets }));
+    }
+    const served = asset && repos.get(asset[1]!);
+    if (!asset || !served || served.tag !== asset[2]) return void response.writeHead(404).end();
+    const archive = archiveOf(served);
+    if (asset[3] === 'cadflow-package.json') {
+      const sha512 = createHash('sha512').update(served.fault === 'hash' ? Buffer.from('other') : archive).digest('hex');
+      return void response.writeHead(200).end(JSON.stringify({ archive: 'package.zip', sha512 }));
+    }
+    downloads.push(`${asset[1]} ${asset[2]}`);
+    response.writeHead(200).end(served.fault === 'truncated' ? archive.subarray(0, archive.length - 40) : archive);
+  });
+  servers.push(server);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return { origin, downloads };
+}
+
+const notes = (version: string, extra: object = {}) =>
+  JSON.stringify({
+    id: 'acme.notes',
+    name: 'Acme notes',
+    version,
+    developer: 'Acme',
+    description: 'Keeps notes.',
+    settings: [{ id: 'acme.notes.side', title: 'Side', type: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }], default: 'left' }],
+    ...extra,
+  });
+
+// v1 asks for nothing; v1.1 renames its setting; v2 also runs in document tabs.
+const v1: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0') } };
+const v11: Served = {
+  tag: 'v1.1.0',
+  files: {
+    'manifest.json': notes('1.1.0', {
+      settings: [{ id: 'acme.notes.edge', was: 'acme.notes.side', title: 'Edge', type: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }], default: 'left' }],
+    }),
+  },
+};
+const v2: Served = {
+  tag: 'v2.0.0',
+  files: {
+    'manifest.json': notes('2.0.0', { page: 'page.js', commands: [{ id: 'acme.notes.add', title: 'Add a note', keys: ['Alt+N'] }] }),
+    'page.js': 'cadflow.commands.handle("acme.notes.add", () => 1);',
+  },
+};
+
+async function setUp(repos = new Map<string, Served>([['acme/notes', v1]])) {
+  const folder = mkdtempSync(join(tmpdir(), 'cadflow-installs-'));
+  const commands = new Commands();
+  const settings = new Settings([], join(folder, 'settings.json'));
+  settings.load();
+  const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
+  keymap.load();
+  const logged: string[] = [];
+  const packages = new Packages({ userFolder: folder, commands, settings, keymap, log: (_l, source, message) => logged.push(`${source}: ${message}`), onChange: () => {}, toolkitFail: [] });
+  packages.load();
+  const server = await github(repos);
+  let renames = 0;
+  const options = { failRename: (_from: string, _to: string): boolean => false };
+  const installs = new PackageInstalls({
+    userFolder: folder,
+    packages,
+    settings,
+    github: new GitHub({ testServer: server.origin }),
+    log: (_l, source, message) => logged.push(`${source}: ${message}`),
+    onChange: () => {},
+    rename: (from, to) => {
+      renames++;
+      if (options.failRename(from, to)) throw Object.assign(new Error('EPERM: the folder is in use'), { code: 'EPERM' });
+      renameSync(from, to);
+    },
+  });
+  return { folder, packages, settings, installs, repos, server, logged, options, renames: () => renames };
+}
+
+// Every file under a folder with its bytes' hash, to show a folder is exactly as it was.
+function snapshot(dir: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  const walk = (at: string) => {
+    for (const name of readdirSync(at)) {
+      const path = join(at, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else files[relative(dir, path)] = createHash('sha256').update(readFileSync(path)).digest('hex');
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return files;
+}
+
+// What the staging folder still holds, which after any install, update or refusal is nothing.
+const leftovers = (folder: string) => (existsSync(join(folder, '.staging')) ? readdirSync(join(folder, '.staging')) : []);
+
+const userFiles = (folder: string) => ({ packages: snapshot(join(folder, 'packages')), json: existsSync(join(folder, 'packages.json')) ? readFileSync(join(folder, 'packages.json'), 'utf8') : null });
+
+describe('installing a package from GitHub', () => {
+  it('waits for review with what it adds and asks for, and changes nothing until the person agrees (PRD D3, D4)', async () => {
+    const { folder, packages, installs } = await setUp(new Map([['acme/notes', v2]]));
+    const before = userFiles(folder);
+    const review = await installs.install('https://github.com/acme/notes');
+    expect(review).toMatchObject({
+      id: 'acme.notes',
+      name: 'Acme notes',
+      version: '2.0.0',
+      developer: 'Acme',
+      on: false,
+      source: { type: 'github', repo: 'acme/notes', tag: 'v2.0.0' },
+      commands: [{ id: 'acme.notes.add', title: 'Add a note', keys: ['Alt+N'] }],
+      settings: [{ id: 'acme.notes.side', title: 'Side' }],
+      reaches: [expect.stringContaining('Onshape document tabs')],
+    });
+    expect(installs.waiting.map((p) => p.id)).toEqual(['acme.notes']);
+    expect(userFiles(folder)).toEqual(before);
+    expect(packages.list()).toEqual([]);
+
+    const installed = await installs.agree('acme.notes');
+    expect(installed).toMatchObject({ id: 'acme.notes', on: true, version: '2.0.0', source: { type: 'github', repo: 'acme/notes', tag: 'v2.0.0' } });
+    expect(installs.waiting).toEqual([]);
+    expect(JSON.parse(readFileSync(join(folder, 'packages', 'acme.notes', 'cadflow-release.json'), 'utf8'))).toMatchObject({ repo: 'acme/notes', tag: 'v2.0.0' });
+    expect(leftovers(folder)).toEqual([]);
+  });
+
+  it('installs by owner/repo too, and drops a declined install without a trace', async () => {
+    const { folder, installs } = await setUp();
+    const before = userFiles(folder);
+    await installs.install('acme/notes');
+    installs.decline('acme.notes');
+    expect(installs.waiting).toEqual([]);
+    expect(userFiles(folder)).toEqual(before);
+    expect(leftovers(folder)).toEqual([]);
+    expect(() => installs.decline('acme.notes')).toThrow(expect.objectContaining({ code: 'nothing-waiting' }));
+  });
+
+  it.each([
+    ['hash', 'hash-mismatch'],
+    ['truncated', 'hash-mismatch'],
+    ['no-archive', 'no-archive'],
+  ] as const)('refuses a release with a %s fault, and nothing changes (PRD X3, D6)', async (fault, code) => {
+    const { folder, installs } = await setUp(new Map([['acme/notes', { ...v1, fault }]]));
+    const before = userFiles(folder);
+    await expect(installs.install('acme/notes')).rejects.toMatchObject({ code });
+    expect(installs.waiting).toEqual([]);
+    expect(userFiles(folder)).toEqual(before);
+    expect(leftovers(folder)).toEqual([]);
+  });
+
+  it('refuses an archive with no usable package in it, naming the file', async () => {
+    const { installs } = await setUp(new Map([['acme/notes', { tag: 'v1', files: { 'manifest.json': '{ "id": "acme.notes" }' } }]]));
+    await expect(installs.install('acme/notes')).rejects.toMatchObject({ code: 'invalid', message: expect.stringContaining('manifest.json') });
+  });
+
+  it('refuses an address that names no repository, and a second package with an installed id', async () => {
+    const { installs } = await setUp();
+    await expect(installs.install('acme')).rejects.toMatchObject({ code: 'bad-address' });
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    await expect(installs.install('acme/notes')).rejects.toMatchObject({ code: 'installed' });
+  });
+});
+
+describe('installing a package from a folder', () => {
+  it('loads it in place, saved in packages.json, and never updates it (PRD D8)', async () => {
+    const { folder, packages, installs, server } = await setUp();
+    const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
+    writeFileSync(join(mine, 'manifest.json'), notes('0.1.0'));
+    const before = snapshot(mine);
+    const review = await installs.install(mine);
+    expect(review).toMatchObject({ id: 'acme.notes', version: '0.1.0', source: { type: 'folder', path: mine } });
+    expect(packages.list()).toEqual([]);
+    await installs.agree('acme.notes');
+    expect(packages.info('acme.notes')).toMatchObject({ on: true, folder: mine, source: { type: 'folder', path: mine } });
+    expect(JSON.parse(readFileSync(join(folder, 'packages.json'), 'utf8').replace(/^\/\/.*$/m, ''))).toMatchObject({ folders: [mine] });
+    expect(existsSync(join(folder, 'packages', 'acme.notes'))).toBe(false);
+
+    expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: [], failed: [] });
+    expect(server.downloads).toEqual([]);
+    expect(snapshot(mine)).toEqual(before);
+  });
+
+  it('refuses a folder with no package in it', async () => {
+    const { installs } = await setUp();
+    const empty = mkdtempSync(join(tmpdir(), 'cadflow-empty-'));
+    await expect(installs.install(empty)).rejects.toMatchObject({ code: 'invalid', message: expect.stringContaining('manifest.json') });
+    await expect(installs.install(join(empty, 'none'))).rejects.toMatchObject({ code: 'bad-address' });
+  });
+});
+
+describe('updating packages', () => {
+  async function installed(served: Served = v1) {
+    const set = await setUp(new Map([['acme/notes', served]]));
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    return set;
+  }
+
+  it("applies a release that asks for nothing new by itself, carrying the person's setting across a rename (PRD D5, D7)", async () => {
+    const { folder, packages, settings, installs, repos } = await installed();
+    settings.set('acme.notes.side', 'right');
+    expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: [], failed: [] });
+    repos.set('acme/notes', v11);
+    expect(await installs.checkUpdates()).toEqual({ updated: ['acme.notes'], waiting: [], failed: [] });
+    expect(packages.info('acme.notes')).toMatchObject({ version: '1.1.0', on: true, source: { tag: 'v1.1.0' } });
+    expect(settings.get('acme.notes.edge')).toBe('right');
+    expect(readFileSync(join(folder, 'settings.json'), 'utf8')).not.toContain('acme.notes.side');
+    expect(leftovers(folder)).toEqual([]);
+  });
+
+  it('asks GitHub with the tag of its last answer, so an unchanged release is not downloaded again', async () => {
+    const { installs, server } = await installed();
+    await installs.checkUpdates();
+    await installs.checkUpdates();
+    expect(server.downloads).toEqual(['acme/notes v1.0.0']);
+  });
+
+  it('holds a release that asks for more until the person agrees, and says what it asks for (PRD D5)', async () => {
+    const { folder, packages, installs, repos } = await installed();
+    repos.set('acme/notes', v2);
+    const before = snapshot(join(folder, 'packages'));
+    expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: ['acme.notes'], failed: [] });
+    expect(snapshot(join(folder, 'packages'))).toEqual(before);
+    expect(packages.info('acme.notes')).toMatchObject({ version: '1.0.0', update: { version: '2.0.0', tag: 'v2.0.0', reaches: [expect.stringContaining('Onshape document tabs')] } });
+    // Found again, it still waits, and is not downloaded twice.
+    expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: ['acme.notes'], failed: [] });
+
+    expect(await installs.agree('acme.notes')).toMatchObject({ version: '2.0.0', on: true });
+    expect(packages.info('acme.notes').update).toBeUndefined();
+    expect(readFileSync(join(folder, 'packages', 'acme.notes', 'page.js'), 'utf8')).toContain('acme.notes.add');
+  });
+
+  it.each(['hash', 'truncated', 'no-archive'] as const)('leaves the installed version byte for byte after a release with a %s fault (PRD D6)', async (fault) => {
+    const { folder, packages, installs, repos } = await installed();
+    const before = snapshot(join(folder, 'packages'));
+    repos.set('acme/notes', { ...v11, fault });
+    const result = await installs.checkUpdates();
+    expect(result).toMatchObject({ updated: [], waiting: [], failed: [{ id: 'acme.notes' }] });
+    expect(snapshot(join(folder, 'packages'))).toEqual(before);
+    expect(packages.info('acme.notes')).toMatchObject({ version: '1.0.0', on: true });
+    expect(leftovers(folder)).toEqual([]);
+  });
+
+  it('puts the installed version back when the new one cannot be moved into place', async () => {
+    const { folder, packages, installs, repos, options } = await installed();
+    const before = snapshot(join(folder, 'packages'));
+    repos.set('acme/notes', v11);
+    options.failRename = (from) => from.includes('.staging') && !from.endsWith('.previous');
+    expect(await installs.checkUpdates()).toMatchObject({ updated: [], failed: [{ id: 'acme.notes', message: expect.stringContaining('in use') }] });
+    expect(snapshot(join(folder, 'packages'))).toEqual(before);
+    expect(packages.info('acme.notes')).toMatchObject({ version: '1.0.0' });
+  });
+
+  it('refuses a release of another package', async () => {
+    const { installs, repos } = await installed();
+    repos.set('acme/notes', { tag: 'v9', files: { 'manifest.json': notes('9.0.0', { id: 'acme.other', settings: [] }) } });
+    expect(await installs.checkUpdates()).toMatchObject({ failed: [{ id: 'acme.notes', message: expect.stringContaining('acme.other') }] });
+  });
+
+  it('finds an update left half done by a stop, and puts the installed version back at start', async () => {
+    const { folder, packages, settings, logged } = await installed();
+    const staging = join(folder, '.staging');
+    const aside = join(staging, 'acme.notes.0123456789ab.previous');
+    renameSync(join(folder, 'packages', 'acme.notes'), aside);
+    const restarted = new PackageInstalls({ userFolder: folder, packages, settings, github: new GitHub({}), log: (_l, s, m) => logged.push(`${s}: ${m}`), onChange: () => {} });
+    expect(restarted.waiting).toEqual([]);
+    expect(existsSync(join(folder, 'packages', 'acme.notes', 'manifest.json'))).toBe(true);
+    expect(readdirSync(staging)).toEqual([]);
+  });
+});
+
+describe('removing packages', () => {
+  it("keeps the person's settings, or removes them on the second choice (PRD D9)", async () => {
+    const { folder, packages, settings, installs } = await setUp();
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    settings.set('acme.notes.side', 'right');
+    await installs.remove('acme.notes', false);
+    expect(packages.list()).toEqual([]);
+    expect(existsSync(join(folder, 'packages', 'acme.notes'))).toBe(false);
+    expect(readFileSync(join(folder, 'settings.json'), 'utf8')).toContain('"acme.notes.side": "right"');
+    expect(settings.problems).toEqual([]);
+
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    expect(settings.get('acme.notes.side')).toBe('right');
+    await installs.remove('acme.notes', true);
+    expect(readFileSync(join(folder, 'settings.json'), 'utf8')).not.toContain('acme.notes');
+  });
+
+  it('forgets a folder loaded in place without deleting it', async () => {
+    const { folder, packages, installs } = await setUp();
+    const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
+    mkdirSync(join(mine, 'data'));
+    writeFileSync(join(mine, 'manifest.json'), notes('0.1.0'));
+    await installs.install(mine);
+    await installs.agree('acme.notes');
+    await installs.remove('acme.notes', false);
+    expect(packages.list()).toEqual([]);
+    expect(existsSync(join(mine, 'manifest.json'))).toBe(true);
+    expect(readFileSync(join(folder, 'packages.json'), 'utf8')).not.toContain('cadflow-mine');
+  });
+
+  it('refuses to remove a package that is not there', async () => {
+    const { installs } = await setUp();
+    await expect(installs.remove('acme.none', false)).rejects.toMatchObject({ code: 'package-not-found' });
+  });
+});
+
+describe('searching', () => {
+  it('marks the repositories whose package is installed', async () => {
+    const { installs } = await setUp();
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    expect(await installs.search('notes')).toEqual([
+      { repo: 'Acme/Notes', description: '', stars: 2, installed: true },
+      { repo: 'acme/other', description: '', stars: 2, installed: false },
+    ]);
+  });
+});

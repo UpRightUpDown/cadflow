@@ -43,12 +43,12 @@ describe('Settings', () => {
   });
 
   it('ignores a bad value, uses the rest, and names the line', () => {
-    const { settings } = settingsIn('{\n  "tabs.restore": false,\n  "updates.mode": "sometimes",\n  "no.such": 1\n}');
+    const { settings } = settingsIn('{\n  "tabs.restore": false,\n  "updates.mode": "sometimes",\n  "tabs.such": 1\n}');
     expect(settings.get('tabs.restore')).toBe(false);
     expect(settings.get('updates.mode')).toBe('automatic');
     expect(settings.problems).toEqual([
       { file: 'settings.json', line: 3, message: '"sometimes" is not a value updates.mode takes. Its default is in use.' },
-      { file: 'settings.json', line: 4, message: 'cadflow has no setting named no.such.' },
+      { file: 'settings.json', line: 4, message: 'cadflow has no setting named tabs.such.' },
     ]);
   });
 
@@ -98,7 +98,7 @@ describe('Settings', () => {
   });
 
   it('counts lines ended by a lone carriage return', () => {
-    const { settings } = settingsIn('{\r  "tabs.restore": 5,\r  "no.such": 1\r}');
+    const { settings } = settingsIn('{\r  "tabs.restore": 5,\r  "tabs.such": 1\r}');
     expect(settings.problems.map((p) => p.line)).toEqual([2, 3]);
   });
 
@@ -143,7 +143,6 @@ describe('Settings', () => {
 
   it("takes a package's settings while it is installed: the file's values apply, and they go with it", () => {
     const { settings } = settingsIn('{ "acme.views.view": "top" }');
-    expect(settings.problems).toMatchObject([{ message: 'cadflow has no setting named acme.views.view.' }]);
     const heard: string[][] = [];
     settings.onChange((ids) => heard.push(ids));
     const remove = settings.define([
@@ -161,5 +160,68 @@ describe('Settings', () => {
   it('refuses a second definition of a setting that exists', () => {
     const { settings } = settingsIn();
     expect(() => settings.define([{ id: 'tabs.restore', title: 'Mine', description: '', group: 'X', type: 'boolean', default: false }])).toThrow('already');
+  });
+
+  it('keeps quiet about a value for a package that is not installed, and names one an installed package does not have', () => {
+    const { settings } = settingsIn(`{
+  "acme.notes.view": "top",
+  "tabs.such": 1,
+  "acme.views.veiw": 1
+}`);
+    expect(settings.problems.map((p) => p.message)).toEqual(['cadflow has no setting named tabs.such.']);
+    settings.define([{ id: 'acme.views.view', title: 'View', description: '', group: 'Acme views', package: 'acme.views', type: 'boolean', default: true }]);
+    expect(settings.problems.map((p) => p.message)).toEqual(['cadflow has no setting named tabs.such.', 'cadflow has no setting named acme.views.veiw.']);
+  });
+
+  const renamed: SettingDefinition = {
+    id: 'acme.notes.view',
+    was: 'acme.notes.side',
+    title: 'View',
+    description: '',
+    group: 'Acme notes',
+    package: 'acme.notes',
+    type: 'choice',
+    options: [
+      { value: 'top', label: 'Top' },
+      { value: 'front', label: 'Front' },
+    ],
+    default: 'front',
+  };
+
+  it("moves the person's value from a setting's old id to its new one, when it fits (PRD D7)", () => {
+    const { settings, path } = settingsIn(`{
+  // mine
+  "acme.notes.side": "top",
+  "tabs.restore": false
+}`);
+    settings.define([renamed]);
+    expect(settings.get('acme.notes.view')).toBe('top');
+    expect(JSON.parse(readFileSync(path, 'utf8').replace('// mine', ''))).toEqual({ 'tabs.restore': false, 'acme.notes.view': 'top' });
+    expect(readFileSync(path, 'utf8')).toContain('// mine');
+  });
+
+  it("leaves a value that does not fit the renamed setting, and one the new id already has", () => {
+    const misfit = settingsIn('{ "acme.notes.side": "left" }');
+    misfit.settings.define([renamed]);
+    expect(misfit.settings.get('acme.notes.view')).toBe('front');
+    expect(readFileSync(misfit.path, 'utf8')).toContain('"acme.notes.side": "left"');
+    const both = settingsIn('{ "acme.notes.side": "top", "acme.notes.view": "front" }');
+    both.settings.define([renamed]);
+    expect(both.settings.get('acme.notes.view')).toBe('front');
+    expect(readFileSync(both.path, 'utf8')).toContain('"acme.notes.side": "top"');
+  });
+
+  it("forgets every value of a package's settings, and only those (PRD D9)", () => {
+    const { settings, path } = settingsIn(`{
+  // mine
+  "acme.notes.view": "top",
+  "acme.notesy.view": 1,
+  "tabs.restore": false,
+  "acme.notes.view": "front",
+  "acme.notes.old": 2
+}`);
+    settings.forget('acme.notes');
+    expect(JSON.parse(readFileSync(path, 'utf8').replace('// mine', ''))).toEqual({ 'acme.notesy.view': 1, 'tabs.restore': false });
+    expect(settings.get('tabs.restore')).toBe(false);
   });
 });

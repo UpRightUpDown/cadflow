@@ -34,10 +34,20 @@ import {
   packagesTurnOn,
   toolkitChecks,
 } from '@cadflow/contracts/package';
+import {
+  packagesAgree,
+  packagesCheckUpdates,
+  packagesChooseFolder,
+  packagesDecline,
+  packagesInstall,
+  packagesRemove,
+  packagesSearch,
+} from '@cadflow/contracts/package-install';
 import type { Commands } from '@cadflow/runtime/commands';
 import type { Keymap } from '@cadflow/runtime/keymap';
 import type { Log } from '@cadflow/runtime/log';
 import { OperationError, type Operations } from '@cadflow/runtime/operations';
+import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import type { Packages } from '@cadflow/runtime/packages';
 import type { Settings } from '@cadflow/runtime/settings';
 import { addressFor, type SearchEngine } from './address.ts';
@@ -47,9 +57,19 @@ import type { ShellWindow } from './shell-window.ts';
 // The browser's operations. The shell's screens call these same ones over IPC (PRD C2).
 export function registerBrowserOperations(
   operations: Operations,
-  browser: { shell: () => ShellWindow; log: Log; quit: () => void; commands: Commands; settings: Settings; keymap: Keymap; packages: Packages },
+  browser: {
+    shell: () => ShellWindow;
+    log: Log;
+    quit: () => void;
+    commands: Commands;
+    settings: Settings;
+    keymap: Keymap;
+    packages: Packages;
+    installs: PackageInstalls;
+    chooseFolder: () => Promise<string | null>;
+  },
 ): void {
-  const { shell, log, quit, commands, settings, keymap, packages } = browser;
+  const { shell, log, quit, commands, settings, keymap, packages, installs } = browser;
   const tabs = () => shell().tabs;
   operations.handle(tabsList, () => ({ tabs: tabs().list() }));
   operations.handle(tabsOpen, async ({ url }) => ({ tab: await tabs().open(url, { wait: true }) }));
@@ -74,7 +94,28 @@ export function registerBrowserOperations(
     const { value, stoppedBy } = await commands.run(id, { args, source: caller.via === 'shell' ? 'shell' : 'outside' });
     return { ...(value === undefined ? {} : { result: value as never }), ...(stoppedBy ? { stoppedBy } : {}) };
   });
-  operations.handle(packagesList, () => ({ packages: packages.list(), problems: packages.problems }));
+  operations.handle(packagesList, () => ({ packages: packages.list(), installs: installs.waiting, problems: packages.problems }));
+  operations.handle(packagesInstall, async ({ from }, caller) => {
+    const review = await installs.install(from);
+    // The person sees what a program asked to install, waiting for them on the Packages screen (PRD D4).
+    if (caller.via === 'outside') shell().setScreen('packages');
+    return { package: review };
+  });
+  operations.handle(packagesChooseFolder, async () => {
+    const path = await browser.chooseFolder();
+    return path === null ? {} : { package: await installs.install(path) };
+  });
+  operations.handle(packagesAgree, async ({ id }) => ({ package: await installs.agree(id) }));
+  operations.handle(packagesDecline, ({ id }) => {
+    installs.decline(id);
+    return {};
+  });
+  operations.handle(packagesRemove, async ({ id, settings: andSettings }) => {
+    await installs.remove(id, andSettings);
+    return {};
+  });
+  operations.handle(packagesSearch, async ({ words }) => ({ results: await installs.search(words) }));
+  operations.handle(packagesCheckUpdates, () => installs.checkUpdates());
   operations.handle(packagesTurnOn, ({ id }) => ({ package: packages.turnOn(id) }));
   operations.handle(packagesTurnOff, ({ id }) => ({ package: packages.turnOff(id) }));
   operations.handle(packagesReload, ({ id }) => ({ package: packages.reload(id) }));

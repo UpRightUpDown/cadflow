@@ -1,7 +1,7 @@
 import { mkdirSync, watch, type FSWatcher } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import type { Problem } from '@cadflow/contracts/operations';
-import type { PackageInfo } from '@cadflow/contracts/package';
+import type { PackageInfo, PackageSource } from '@cadflow/contracts/package';
 import type { PagePackage } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import type { Commands } from './commands.ts';
@@ -10,7 +10,7 @@ import type { Keymap } from './keymap.ts';
 import { OperationError } from './operations.ts';
 import { ownerOf, startOrder } from './functions.ts';
 import { packageReference, packageTypes } from './package-docs.ts';
-import { readPackages, type PackageEntry } from './package-folder.ts';
+import { reachesOf, readPackage, readPackages, type PackageEntry } from './package-folder.ts';
 import { PackagePages } from './package-pages.ts';
 import type { Settings } from './settings.ts';
 
@@ -32,6 +32,9 @@ interface Installed {
 /** packages.json as written. */
 interface PackagesFile {
   on: string[];
+  /** Folders the person picked, each loaded in place, with each one's place in the file's list. */
+  foldersAt: { path: string; at: number }[];
+  foldersLength: number | null;
   outsideAt: { id: string; at: number }[];
   outsideLength: number | null;
   problems: Problem[];
@@ -69,6 +72,12 @@ export class Packages {
   #active = new Set<string>();
   #fileProblems: Problem[] = [];
   #revision = 0;
+  #folders: string[] = [];
+  #folderWatchers = new Map<string, FSWatcher>();
+  #afterWatch: (() => void) | null = null;
+
+  /** A newer release of a package that waits for the person to agree (PRD D5), as packages.list shows it. */
+  waitingUpdate: (id: string) => PackageInfo['update'] = () => undefined;
 
   constructor(options: {
     userFolder: string;
@@ -110,10 +119,43 @@ export class Packages {
    * in or rebuilt, once the changes stop for a moment. Nothing is read while the folder sits still.
    */
   watch(after: () => void): FSWatcher | null {
-    let timer: NodeJS.Timeout | undefined;
+    this.#afterWatch = after;
+    this.#watchFolders();
     try {
       mkdirSync(this.#dir, { recursive: true });
-      const watcher = watch(this.#dir, { recursive: true }, () => {
+    } catch {
+      return null;
+    }
+    return this.#watchOne(this.#dir, after);
+  }
+
+  // A folder loaded in place is watched as the packages folder is, so a rebuild there applies too.
+  #watchFolders(): void {
+    const after = this.#afterWatch;
+    if (!after) return;
+    for (const [path, watcher] of this.#folderWatchers) {
+      if (this.#folders.includes(path)) continue;
+      watcher.close();
+      this.#folderWatchers.delete(path);
+    }
+    for (const path of this.#folders) {
+      if (this.#folderWatchers.has(path)) continue;
+      const watcher = this.#watchOne(path, after);
+      if (watcher) this.#folderWatchers.set(path, watcher);
+    }
+  }
+
+  /** Stops watching the packages folder's companions, the folders loaded in place. */
+  closeWatchers(): void {
+    this.#afterWatch = null;
+    for (const watcher of this.#folderWatchers.values()) watcher.close();
+    this.#folderWatchers.clear();
+  }
+
+  #watchOne(dir: string, after: () => void): FSWatcher | null {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const watcher = watch(dir, { recursive: true }, () => {
         clearTimeout(timer);
         timer = setTimeout(() => {
           this.load();
@@ -132,8 +174,59 @@ export class Packages {
   load(text = this.#file.readText()): void {
     const was = [...this.#on];
     this.#readOn(text);
-    this.#apply(readPackages(this.#dir));
+    this.#apply(this.#read());
     this.#announce(was);
+  }
+
+  // Every package folder: those in the packages folder, then those the person picked, in place.
+  #read(): PackageEntry[] {
+    const inPlace = this.#folders.map((path): PackageEntry => ({ ...readPackage(path, path, path), inPlace: true }));
+    return [...readPackages(this.#dir), ...inPlace];
+  }
+
+  /** The package with that id as read from disk, if one is installed. */
+  entry(id: string): PackageEntry | undefined {
+    return this.#find(id)?.entry;
+  }
+
+  /** Every package folder as read, with its id. */
+  entries(): { id: string; entry: PackageEntry }[] {
+    return this.#installed.map((p) => ({ id: p.id, entry: p.entry }));
+  }
+
+  /** One installed package as packages.list shows it. */
+  info(id: string): PackageInfo {
+    return this.#info(this.#need(id));
+  }
+
+  /** A package read from a folder that is not installed yet, as the person reviews it before installing (PRD D4). */
+  review(entry: PackageEntry, source: PackageSource): PackageInfo {
+    const id = entry.manifest?.id ?? entry.where;
+    return { ...this.#info({ id, entry, revision: 0, signature: '', removeSettings: null, removeCommands: null, problem: null }), on: false, state: 'off', outside: false, source };
+  }
+
+  /** Loads a folder the person picked where it is (PRD D8), saved in packages.json's "folders". */
+  addFolder(path: string): void {
+    this.#save(({ foldersAt, foldersLength }) => {
+      if (foldersAt.some((entry) => entry.path === path)) return [];
+      return foldersLength === null ? { path: ['folders'], value: [path] } : { path: ['folders', foldersLength], value: path, insertAt: foldersLength };
+    });
+  }
+
+  /**
+   * Takes a package out of packages.json, as removing it does: off, not allowed outside, and its
+   * folder no longer loaded in place, in one save. Its folder on disk is the caller's to remove.
+   */
+  forget(id: string, folder?: string): void {
+    this.#save(({ on, outsideAt, foldersAt }) => {
+      const at = (list: string[], each: string) => list.flatMap((value, index) => (value === each ? [index] : []));
+      const drop = (key: string, indexes: number[]): Edit[] => indexes.toReversed().map((index) => ({ path: [key, index], value: undefined }));
+      return [
+        ...drop('on', at(on, id)),
+        ...drop('outside', outsideAt.filter((entry) => entry.id === id).map((entry) => entry.at)),
+        ...(folder === undefined ? [] : drop('folders', foldersAt.filter((entry) => entry.path === folder).map((entry) => entry.at))),
+      ];
+    });
   }
 
   get problems(): Problem[] {
@@ -195,6 +288,7 @@ export class Packages {
       needs: [],
       outside: this.#outside.includes(id),
       reaches: [],
+      source: { type: 'copied' },
     };
   }
 
@@ -326,7 +420,7 @@ export class Packages {
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
       const settings: Record<string, SettingValue> = {};
       for (const s of m.settings) settings[s.id] = this.#settings.get(s.id);
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `packages/${p.entry.folder}/${m.page}`, settings, functions: m.functions, events: m.events, needs: m.needs }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings, functions: m.functions, events: m.events, needs: m.needs }];
     });
   }
 
@@ -365,6 +459,8 @@ export class Packages {
     const read = this.#parse(text);
     this.#on = read.on;
     this.#outside = read.outsideAt.map((entry) => entry.id);
+    this.#folders = read.foldersAt.map((entry) => entry.path);
+    this.#watchFolders();
     this.#fileProblems = read.problems;
     this.#unknownLines = read.unknownLines;
   }
@@ -384,8 +480,18 @@ export class Packages {
     }
     const outside = root?.type === 'object' ? root.children?.find((property) => property.children?.[0]?.value === 'outside')?.children?.[1] : undefined;
     if (outside !== undefined && outside.type !== 'array') problems.push({ file: this.#file.name, line: lineOf(outside.offset), message: '"outside" is a list of package ids. No package\'s functions can be called from outside.' });
+    const folders = root?.type === 'object' ? root.children?.find((property) => property.children?.[0]?.value === 'folders')?.children?.[1] : undefined;
+    if (folders !== undefined && folders.type !== 'array') problems.push({ file: this.#file.name, line: lineOf(folders.offset), message: '"folders" is a list of full paths to package folders. None is loaded.' });
+    const foldersAt = (folders?.type === 'array' ? (folders.children ?? []) : []).flatMap((node, at) => {
+      // Only a full path: a relative one would load whatever folder cadflow happened to start in.
+      if (node.type === 'string' && isAbsolute(node.value as string)) return [{ path: node.value as string, at }];
+      problems.push({ file: this.#file.name, line: lineOf(node.offset), message: 'Each entry in "folders" is the full path to a package folder, in quotes.' });
+      return [];
+    });
     return {
       on,
+      foldersAt,
+      foldersLength: folders?.type === 'array' ? (folders.children ?? []).length : null,
       // Each id with its place in the file's list, which may hold other values a hand edit put there.
       outsideAt: (outside?.type === 'array' ? (outside.children ?? []) : []).flatMap((node, at) => (node.type === 'string' ? [{ id: node.value as string, at }] : [])),
       // The length of the file's "outside" list, or null when it has none.
@@ -404,28 +510,28 @@ export class Packages {
     const folders = new Map<string, string[]>();
     for (const e of entries) {
       const read = e.manifest?.id ?? e.id;
-      if (read !== undefined) folders.set(read, [...(folders.get(read) ?? []), e.folder]);
+      if (read !== undefined) folders.set(read, [...(folders.get(read) ?? []), e.where]);
     }
     // Every id a package declares starts with its own (PRD P4), so two packages whose ids start the
     // same way, such as acme and acme.views, could declare the same names. Neither is used.
-    const declared = entries.flatMap((e) => (e.manifest ? [{ id: e.manifest.id, folder: e.folder }] : []));
+    const declared = entries.flatMap((e) => (e.manifest ? [{ id: e.manifest.id, where: e.where }] : []));
     for (const read of entries) {
       let entry = read;
       // A folder whose manifest names no id is known by its folder, which no package id can be.
-      let id = entry.manifest?.id ?? entry.id ?? `packages/${entry.folder}`;
-      const nested = declared.find((o) => o.folder !== entry.folder && (o.id.startsWith(`${id}.`) || id.startsWith(`${o.id}.`)));
+      let id = entry.manifest?.id ?? entry.id ?? entry.where;
+      const nested = declared.find((o) => o.where !== entry.where && (o.id.startsWith(`${id}.`) || id.startsWith(`${o.id}.`)));
       if (entry.manifest && nested) {
-        const message = `Its id and ${nested.id}'s, in packages/${nested.folder}, start the same way, so their names could clash. Neither is used.`;
-        entry = { ...entry, manifest: null, code: null, problems: [{ file: `packages/${entry.folder}/manifest.json`, message }] };
+        const message = `Its id and ${nested.id}'s, in ${nested.where}, start the same way, so their names could clash. Neither is used.`;
+        entry = { ...entry, manifest: null, code: null, problems: [{ file: `${entry.where}/manifest.json`, message }] };
       }
       const twins = folders.get(id) ?? [];
       if (twins.length > 1) {
-        const where = twins.map((folder) => `packages/${folder}`).join(' and ');
+        const where = twins.join(' and ');
         const message = `${where} have the same id, ${id}. Remove one; until then neither is used.`;
-        entry = { folder: entry.folder, manifest: null, code: null, problems: [{ file: `packages/${entry.folder}/manifest.json`, message }] };
-        id = `packages/${entry.folder}`;
+        entry = { folder: entry.folder, where: entry.where, path: entry.path, manifest: null, code: null, problems: [{ file: `${entry.where}/manifest.json`, message }] };
+        id = entry.where;
       }
-      const signature = `${JSON.stringify(entry.manifest)}\0${entry.code}\0${entry.folder}\0${JSON.stringify(entry.problems)}`;
+      const signature = `${JSON.stringify(entry.manifest)}\0${entry.code}\0${entry.where}\0${JSON.stringify(entry.problems)}\0${entry.release?.sha512 ?? ''}`;
       const old = this.#find(id);
       if (old && old.signature === signature && old.signature !== '') {
         next.push(old);
@@ -445,7 +551,7 @@ export class Packages {
         try {
           p.removeSettings = this.#settings.define(m.settings.map((s) => ({ ...s, group: m.name, package: p.id })));
         } catch (error) {
-          p.problem = { file: `packages/${p.entry.folder}/manifest.json`, message: String((error as Error).message) };
+          p.problem = { file: `${p.entry.where}/manifest.json`, message: String((error as Error).message) };
         }
       }
       const on = this.#on.includes(p.id) && m !== null && p.problem === null;
@@ -484,7 +590,7 @@ export class Packages {
       p.removeCommands = removes;
     } catch (error) {
       for (const remove of removes) remove();
-      p.problem = { file: `packages/${p.entry.folder}/manifest.json`, message: String((error as Error).message) };
+      p.problem = { file: `${p.entry.where}/manifest.json`, message: String((error as Error).message) };
       this.#log('error', p.id, p.problem.message);
     }
   }
@@ -505,8 +611,11 @@ export class Packages {
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }
     const was = [...this.#on];
+    const folders = [...this.#folders];
     this.#readOn(text);
-    this.#apply(this.#installed.map((p) => p.entry));
+    // A folder added or forgotten is read from disk; the rest stay as read.
+    const same = folders.length === this.#folders.length && folders.every((path, index) => path === this.#folders[index]);
+    this.#apply(same ? this.#installed.map((p) => p.entry) : this.#read());
     this.#announce(was);
   }
 
@@ -567,7 +676,7 @@ export class Packages {
     const on = this.#on.includes(p.id);
     const failed = m ? this.pages.failure(p.id) : undefined;
     const waiting = m && on && !p.problem && !this.#active.has(p.id) ? this.#waitingFor(p.id, m.needs) : null;
-    const problem = p.problem ?? (failed ? { file: `packages/${p.entry.folder}/${m?.page}`, ...(failed.line ? { line: failed.line } : {}), message: failed.message } : null);
+    const problem = p.problem ?? (failed ? { file: `${p.entry.where}/${m?.page}`, ...(failed.line ? { line: failed.line } : {}), message: failed.message } : null);
     const keysOf = (command: string) => this.#keymap.bindings.filter((b) => b.command === command && b.runs).map((b) => b.keys);
     return {
       id: p.id,
@@ -575,7 +684,7 @@ export class Packages {
       version: m?.version ?? '',
       developer: m?.developer ?? '',
       description: m?.description ?? '',
-      folder: `packages/${p.entry.folder}`,
+      folder: p.entry.where,
       on,
       state: !m || p.problem ? 'invalid' : !on ? 'off' : waiting ? 'waiting' : failed ? 'failed' : 'on',
       // Waiting is about other packages, not a file of this one.
@@ -586,7 +695,13 @@ export class Packages {
       events: (m?.events ?? []).map((e) => ({ id: e.id, kind: e.kind })),
       needs: (m?.needs ?? []).map((n) => ({ id: n.id, optional: n.optional })),
       outside: this.#outside.includes(p.id),
-      reaches: m?.page ? ['Your Onshape document tabs: its code runs inside them, where it can see and change the page.'] : [],
+      reaches: m ? reachesOf(m).map((reach) => reach.text) : [],
+      source: p.entry.release
+        ? { type: 'github', repo: p.entry.release.repo, tag: p.entry.release.tag }
+        : p.entry.inPlace
+          ? { type: 'folder', path: p.entry.path }
+          : { type: 'copied' },
+      ...(this.waitingUpdate(p.id) ? { update: this.waitingUpdate(p.id) } : {}),
     };
   }
 }

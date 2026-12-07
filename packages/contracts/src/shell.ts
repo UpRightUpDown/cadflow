@@ -76,6 +76,7 @@ export const shellState = z.object({
   settings: z.array(settingInfo),
   bindings: z.array(binding),
   packages: z.array(packageInfo),
+  installs: z.array(packageInfo).describe('Packages waiting for the person to review and agree to install'),
   notice: z.object({ text: z.string(), tone: z.enum(['info', 'warning']) }).nullable().describe('One quiet message, such as a package saying something or part of the toolkit turning off'),
 });
 export type ShellState = z.infer<typeof shellState>;

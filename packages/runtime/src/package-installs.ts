@@ -1,0 +1,400 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import type { PackageInfo, PackageSource } from '@cadflow/contracts/package';
+import { repoOf, type GitHub, type Release } from './github.ts';
+import { OperationError } from './operations.ts';
+import { reachesOf, readPackage, releaseRecord, type PackageEntry } from './package-folder.ts';
+import type { Packages } from './packages.ts';
+import type { Settings } from './settings.ts';
+import { readZip } from './zip.ts';
+
+type Level = 'info' | 'warn' | 'error';
+
+/** An install or update that waits for the person to agree (PRD D4, D5). */
+interface Waiting {
+  id: string;
+  kind: 'install' | 'update';
+  /** The package as read where it waits: unpacked in the staging folder, or the folder the person picked. */
+  entry: PackageEntry;
+  /** The folder it was unpacked into, which is cadflow's to move or delete; null for a picked folder. */
+  staged: string | null;
+  release: Release | null;
+  source: PackageSource;
+  /** What an update asks for that the installed version does not. */
+  more: string[];
+}
+
+const hex = () => randomBytes(6).toString('hex');
+
+/**
+ * Gets packages from GitHub releases and from folders, keeps them up to date, and removes them
+ * (PRD "Getting and updating packages"). Each install or update finishes whole or changes nothing
+ * (D6): a release is downloaded, checked and unpacked into the user folder's `.staging`, then moved
+ * into the packages folder by renaming, with the version it replaces set aside until the new one
+ * is in place. Work runs one piece at a time, so two never move the same folder.
+ */
+export class PackageInstalls {
+  readonly #staging: string;
+  readonly #packages: Packages;
+  readonly #settings: Settings;
+  readonly #github: GitHub;
+  readonly #log: (level: Level, source: string, message: string) => void;
+  readonly #onChange: () => void;
+  readonly #rename: (from: string, to: string) => void;
+  readonly #waiting = new Map<string, Waiting>();
+  // GitHub's tag for each repository's last answer that was dealt with, so a check that finds the
+  // same release again costs nothing against GitHub's limit on requests.
+  readonly #etags = new Map<string, string>();
+  #queue: Promise<unknown> = Promise.resolve();
+
+  constructor(options: {
+    userFolder: string;
+    packages: Packages;
+    settings: Settings;
+    github: GitHub;
+    log: (level: Level, source: string, message: string) => void;
+    onChange: () => void;
+    rename?: (from: string, to: string) => void;
+  }) {
+    this.#staging = join(options.userFolder, '.staging');
+    this.#packages = options.packages;
+    this.#settings = options.settings;
+    this.#github = options.github;
+    this.#log = options.log;
+    this.#onChange = options.onChange;
+    this.#rename = options.rename ?? renameSync;
+    this.#packages.waitingUpdate = (id) => {
+      const waiting = this.#waiting.get(id);
+      if (waiting?.kind !== 'update' || !waiting.release) return undefined;
+      return { version: waiting.entry.manifest!.version, tag: waiting.release.tag, reaches: waiting.more };
+    };
+    this.#recover();
+  }
+
+  /** The installs that wait for the person to review and agree, as they will be installed. */
+  get waiting(): PackageInfo[] {
+    return [...this.#waiting.values()].filter((w) => w.kind === 'install').map((w) => this.#packages.review(w.entry, w.source));
+  }
+
+  /**
+   * Gets a package ready to install from a GitHub repository's latest release or from a folder,
+   * and keeps it waiting for the person (PRD D1, D3, D4). Nothing in the packages folder or
+   * packages.json changes until `agree`.
+   */
+  install(from: string): Promise<PackageInfo> {
+    return this.#serial(async () => {
+      const text = from.trim();
+      const waiting = isAbsolute(text) ? this.#fromFolder(text) : await this.#fromGitHub(text);
+      this.#onChange();
+      return this.#packages.review(waiting.entry, waiting.source);
+    });
+  }
+
+  /** Installs a waiting package and turns it on, or applies a waiting update. */
+  agree(id: string): Promise<PackageInfo> {
+    return this.#serial(async () => {
+      const waiting = this.#waiting.get(id);
+      if (!waiting) throw new OperationError('nothing-waiting', `No install or update of ${id} waits for you.`);
+      if (waiting.kind === 'update') {
+        this.#swap(waiting);
+      } else {
+        if (this.#packages.entry(id)) {
+          this.#drop(id);
+          throw new OperationError('installed', `A package with the id ${id} is installed already. Remove it first.`);
+        }
+        if (waiting.staged) this.#place(waiting);
+        else this.#packages.addFolder(waiting.entry.path);
+      }
+      this.#waiting.delete(id);
+      this.#packages.load();
+      const name = waiting.entry.manifest!.name;
+      this.#log('info', 'packages', `${waiting.kind === 'update' ? 'Updated' : 'Installed'} ${name} ${waiting.entry.manifest!.version} from ${this.#from(waiting.source)}.`);
+      if (waiting.kind === 'install') {
+        try {
+          this.#packages.turnOn(id);
+        } catch (error) {
+          // Installed whole; it stays off, and the Packages screen says what it needs.
+          this.#log('warn', 'packages', `${name} is installed but could not be turned on: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      this.#onChange();
+      return this.#packages.info(id);
+    });
+  }
+
+  /** Drops a waiting install or update. A declined update is found again by the next check. */
+  decline(id: string): void {
+    if (!this.#waiting.has(id)) throw new OperationError('nothing-waiting', `No install or update of ${id} waits for you.`);
+    this.#drop(id);
+    this.#onChange();
+  }
+
+  /**
+   * Removes a package: off, and its folder gone from the packages folder; a folder the person picked
+   * is only forgotten. Its settings' values stay unless `settings` is true (PRD D9).
+   */
+  remove(id: string, settings: boolean): Promise<void> {
+    return this.#serial(async () => {
+      const entry = this.#packages.entry(id);
+      if (!entry && !this.#packages.list().some((p) => p.id === id)) throw new OperationError('package-not-found', `There is no package ${id} to remove.`);
+      // Set aside first, so a failure to save packages.json can put it back.
+      let aside: string | null = null;
+      if (entry && !entry.inPlace) {
+        aside = join(this.#staging, `${basename(entry.path)}.${hex()}.removed`);
+        mkdirSync(this.#staging, { recursive: true });
+        this.#move(entry.path, aside, `${id} could not be removed`);
+      }
+      try {
+        this.#packages.forget(id, entry?.inPlace ? entry.path : undefined);
+      } catch (error) {
+        if (aside) this.#move(aside, entry!.path, `${id} could not be put back`);
+        throw error;
+      }
+      if (aside) rmSync(aside, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      if (this.#waiting.get(id)?.kind === 'update') this.#drop(id);
+      this.#packages.load();
+      this.#log('info', 'packages', `Removed ${entry?.manifest?.name ?? id}${settings ? ' and its settings' : ''}.`);
+      if (settings) this.#settings.forget(id);
+      this.#onChange();
+    });
+  }
+
+  /** Public repositories marked as cadflow packages (PRD D2), each saying whether its package is installed. */
+  async search(words: string): Promise<{ repo: string; description: string; stars: number; installed: boolean }[]> {
+    const installed = new Set(this.#packages.entries().flatMap(({ entry }) => (entry.release ? [entry.release.repo.toLowerCase()] : [])));
+    return (await this.#github.search(words)).map((found) => ({ ...found, installed: installed.has(found.repo.toLowerCase()) }));
+  }
+
+  /**
+   * Looks for a newer release of every package installed from GitHub (PRD D5). One that asks for
+   * nothing more than the installed version replaces it; one that asks for more waits. A failure
+   * leaves that package as it was.
+   */
+  checkUpdates(): Promise<{ updated: string[]; waiting: string[]; failed: { id: string; message: string }[] }> {
+    return this.#serial(async () => {
+      const result = { updated: [] as string[], waiting: [] as string[], failed: [] as { id: string; message: string }[] };
+      for (const { id, entry } of this.#packages.entries()) {
+        const installed = entry.release;
+        if (!installed || entry.inPlace || !entry.manifest) continue;
+        try {
+          const release = await this.#github.latest(installed.repo, this.#etags.get(installed.repo));
+          const held = this.#waiting.get(id);
+          if (!release || release.sha512 === installed.sha512 || (held?.kind === 'update' && held.release?.sha512 === release.sha512)) {
+            if (release?.etag) this.#etags.set(installed.repo, release.etag);
+            if (held?.kind === 'update') result.waiting.push(id);
+            continue;
+          }
+          const next = await this.#stage(release);
+          try {
+            if (next.manifest!.id !== id) throw new OperationError('invalid', `${release.repo} ${release.tag} holds the package ${next.manifest!.id}, not ${id}.`);
+            const kinds = new Set(reachesOf(entry.manifest).map((reach) => reach.kind));
+            const more = reachesOf(next.manifest!).filter((reach) => !kinds.has(reach.kind)).map((reach) => reach.text);
+            const waiting: Waiting = { id, kind: 'update', entry: next, staged: next.path, release, source: { type: 'github', repo: release.repo, tag: release.tag }, more };
+            if (more.length > 0) {
+              this.#hold(waiting);
+              result.waiting.push(id);
+              this.#log('info', 'packages', `${next.manifest!.name} ${next.manifest!.version} waits for you: it asks for more than the installed version.`);
+            } else {
+              this.#swap(waiting);
+              if (held) this.#drop(id);
+              result.updated.push(id);
+              this.#log('info', 'packages', `Updated ${next.manifest!.name} to ${next.manifest!.version} from ${release.repo} ${release.tag}.`);
+            }
+          } catch (error) {
+            if (this.#waiting.get(id)?.staged !== next.path) rmSync(next.path, { recursive: true, force: true });
+            throw error;
+          }
+          if (release.etag) this.#etags.set(installed.repo, release.etag);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          result.failed.push({ id, message });
+          this.#log('warn', 'packages', `The update check of ${entry.manifest.name} failed, and it is unchanged: ${message}`);
+        }
+      }
+      if (result.updated.length > 0) this.#packages.load();
+      if (result.updated.length > 0 || result.waiting.length > 0) this.#onChange();
+      return result;
+    });
+  }
+
+  #serial<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.#queue.then(work, work);
+    this.#queue = next.catch(() => {});
+    return next;
+  }
+
+  async #fromGitHub(text: string): Promise<Waiting> {
+    const repo = repoOf(text);
+    if (!repo) throw new OperationError('bad-address', `${text} names no GitHub repository. Paste an address such as https://github.com/acme/notes, or owner/repo.`);
+    const release = (await this.#github.latest(repo))!;
+    const entry = await this.#stage(release);
+    const waiting: Waiting = { id: entry.manifest!.id, kind: 'install', entry, staged: entry.path, release, source: { type: 'github', repo, tag: release.tag }, more: [] };
+    try {
+      this.#mustBeNew(waiting.id);
+    } catch (error) {
+      rmSync(entry.path, { recursive: true, force: true });
+      throw error;
+    }
+    this.#hold(waiting);
+    return waiting;
+  }
+
+  #fromFolder(path: string): Waiting {
+    let folder = false;
+    try {
+      folder = statSync(path).isDirectory();
+    } catch {
+      // Said below.
+    }
+    if (!folder) throw new OperationError('bad-address', `There is no folder at ${path}.`);
+    const entry: PackageEntry = { ...readPackage(path, path, path), inPlace: true };
+    if (!entry.manifest) throw new OperationError('invalid', this.#problem(entry));
+    this.#mustBeNew(entry.manifest.id);
+    const waiting: Waiting = { id: entry.manifest.id, kind: 'install', entry, staged: null, release: null, source: { type: 'folder', path }, more: [] };
+    this.#hold(waiting);
+    return waiting;
+  }
+
+  #mustBeNew(id: string): void {
+    if (this.#packages.entry(id)) throw new OperationError('installed', `A package with the id ${id} is installed already. Remove it first, or wait for it to update itself.`);
+  }
+
+  // Downloads a release, checks it against its hash, and unpacks it into a folder of its own in
+  // the staging folder. Answers the package read there, or throws and leaves nothing behind.
+  async #stage(release: Release): Promise<PackageEntry> {
+    const data = await this.#github.download(release);
+    let files;
+    try {
+      files = readZip(data);
+    } catch (error) {
+      throw new OperationError('invalid', `${release.archive} from ${release.repo} ${release.tag} cannot be used: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const dir = join(this.#staging, hex());
+    try {
+      mkdirSync(dir, { recursive: true });
+      for (const file of files) {
+        const path = resolve(dir, file.path);
+        // readZip refused every path that leaves the folder; this holds even if it missed one.
+        if (!path.startsWith(dir + sep)) throw new OperationError('invalid', `${file.path} leaves the package folder.`);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, file.data, { flag: 'wx' });
+      }
+    } catch (error) {
+      rmSync(dir, { recursive: true, force: true });
+      if (error instanceof OperationError) throw error;
+      throw new OperationError('not-saved', `${release.archive} could not be unpacked: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const entry = readPackage(dir, basename(dir), `${release.repo} ${release.tag}`);
+    if (!entry.manifest) {
+      rmSync(dir, { recursive: true, force: true });
+      throw new OperationError('invalid', this.#problem(entry));
+    }
+    return entry;
+  }
+
+  #problem(entry: PackageEntry): string {
+    const first = entry.problems[0];
+    return first ? `${first.file}${first.line ? `, line ${first.line}` : ''}: ${first.message}` : `${entry.where} holds no package cadflow can use.`;
+  }
+
+  // Keeps one waiting install or update per package: a newer one replaces the one before.
+  #hold(waiting: Waiting): void {
+    if (this.#waiting.get(waiting.id)?.staged !== waiting.staged) this.#drop(waiting.id);
+    this.#waiting.set(waiting.id, waiting);
+  }
+
+  #drop(id: string): void {
+    const waiting = this.#waiting.get(id);
+    this.#waiting.delete(id);
+    if (waiting?.staged) rmSync(waiting.staged, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+
+  #record(waiting: Waiting): void {
+    const { repo, tag, sha512 } = waiting.release!;
+    writeFileSync(join(waiting.staged!, releaseRecord), `${JSON.stringify({ repo, tag, sha512 }, null, 2)}\n`);
+  }
+
+  // A new package's folder goes into the packages folder by one rename, under its id, or its id
+  // and a number when a folder of that name is there already.
+  #place(waiting: Waiting): void {
+    this.#record(waiting);
+    mkdirSync(this.#packages.folder, { recursive: true });
+    let name = waiting.id;
+    for (let n = 2; existsSync(join(this.#packages.folder, name)); n++) name = `${waiting.id}-${n}`;
+    this.#move(waiting.staged!, join(this.#packages.folder, name), `${waiting.id} could not be installed`);
+  }
+
+  // Replaces an installed package's folder with the new version's: the old one is set aside, the new
+  // one moved in, and the old one deleted. If the new one cannot move in, the old one goes back.
+  #swap(waiting: Waiting): void {
+    const current = this.#packages.entry(waiting.id);
+    if (!current?.release || current.inPlace) throw new OperationError('not-saved', `${waiting.id} is no longer installed from GitHub. Nothing changed.`);
+    this.#record(waiting);
+    const aside = join(this.#staging, `${basename(current.path)}.${hex()}.previous`);
+    this.#move(current.path, aside, `${waiting.id} could not be updated`);
+    try {
+      this.#move(waiting.staged!, current.path, `${waiting.id} could not be updated`);
+    } catch (error) {
+      try {
+        this.#rename(aside, current.path);
+      } catch (back) {
+        // The next start puts it back (see #recover).
+        this.#log('error', 'packages', `${waiting.id} could not be put back from ${aside}: ${String(back)}`);
+      }
+      throw error;
+    }
+    rmSync(aside, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+
+  // Windows refuses to rename a folder while another program, such as a virus scanner, has a file
+  // in it open for a moment, so a refused rename is tried again a few times.
+  #move(from: string, to: string, what: string): void {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        this.#rename(from, to);
+        return;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (attempt < 4 && (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES')) {
+          Atomics.wait(pause, 0, 0, 50);
+          continue;
+        }
+        throw new OperationError('not-saved', `${what}: ${error instanceof Error ? error.message : String(error)}. Nothing changed.`);
+      }
+    }
+  }
+
+  #from(source: PackageSource): string {
+    return source.type === 'github' ? `${source.repo} ${source.tag}` : source.type === 'folder' ? source.path : 'the packages folder';
+  }
+
+  // At start, puts back a version set aside by an update that stopped half way, then clears what an
+  // earlier run left in the staging folder.
+  #recover(): void {
+    let names: string[] = [];
+    try {
+      names = readdirSync(this.#staging);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const path = join(this.#staging, name);
+      const aside = /^(.+)\.[0-9a-f]{12}\.previous$/.exec(name);
+      const target = aside ? join(this.#packages.folder, aside[1]!) : null;
+      if (target && !existsSync(target)) {
+        try {
+          renameSync(path, target);
+          this.#log('warn', 'packages', `An update of ${aside![1]} stopped half way. The version before it is back.`);
+          continue;
+        } catch (error) {
+          this.#log('error', 'packages', `${path} could not be put back: ${String(error)}`);
+          continue;
+        }
+      }
+      rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    }
+  }
+}
+
+const pause = new Int32Array(new SharedArrayBuffer(4));

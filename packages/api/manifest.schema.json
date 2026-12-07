@@ -126,6 +126,11 @@
                 "type": "string",
                 "maxLength": 300
               },
+              "was": {
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
+              },
               "type": {
                 "type": "string",
                 "const": "boolean",
@@ -172,6 +177,11 @@
                 "description": "One or two sentences under the title on the Settings screen",
                 "type": "string",
                 "maxLength": 300
+              },
+              "was": {
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
               },
               "type": {
                 "type": "string",
@@ -259,6 +269,11 @@
                 "description": "One or two sentences under the title on the Settings screen",
                 "type": "string",
                 "maxLength": 300
+              },
+              "was": {
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
               },
               "type": {
                 "type": "string",

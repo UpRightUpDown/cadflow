@@ -1,12 +1,15 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { appQuit, docsFiles, docsRead, logsRead, tabsClose, tabsList, tabsOpen, tabsScreenshot, tabsSwitch, type LogLine, type Tab } from '@cadflow/contracts/operations';
+import type { PackageInfo } from '@cadflow/contracts/package';
+import { packagesInstall } from '@cadflow/contracts/package-install';
 import { windowScreenshot } from '@cadflow/contracts/shell';
 import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
 import { ControlClient, ControlError } from './client.ts';
 import { launch, profileFor } from './launch.ts';
+import { pack, PackError } from './pack.ts';
 
 export interface Output {
   out: (text: string) => void;
@@ -26,6 +29,11 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
   quit                                    Close cadflow by its windows
   docs [llms.txt|cadflow.d.ts|manifest.schema.json]
                                           Print the running cadflow's developer docs
+  install <owner/repo | folder>           Get a package ready to install from its latest
+                                          GitHub release, or from a folder (./ for a relative
+                                          path). It waits for you on cadflow's Packages screen
+  pack <folder> [--out <dir>]             Write a package's release: its archive and the
+                                          cadflow-package.json to attach to a GitHub release
   call <operation> [<json arguments>]     Run any operation by name
 
 --user-folder picks which cadflow to talk to (default ~/.cadflow). --json prints answers as JSON.
@@ -52,6 +60,23 @@ function tabLine(tab: Tab): string {
 
 function logLine(line: LogLine): string {
   return `${line.time} ${line.level} ${line.source}: ${line.message}\n`;
+}
+
+// What a person reads before agreeing to install a package (PRD D4).
+function review(item: PackageInfo): string {
+  const from = item.source.type === 'github' ? `, from ${item.source.repo} ${item.source.tag}` : item.source.type === 'folder' ? `, from ${item.source.path}` : '';
+  const adds = [
+    ...item.commands.map((c) => `${c.title}${c.keys[0] ? ` (${c.keys[0]})` : ''}`),
+    ...(item.settings.length > 0 ? [item.settings.length === 1 ? '1 setting' : `${item.settings.length} settings`] : []),
+  ];
+  return [
+    `${item.name} ${item.version} by ${item.developer}${from}`,
+    ...(item.description ? [item.description] : []),
+    `Adds: ${adds.join(', ') || 'nothing you can see'}`,
+    `Asks for: ${item.reaches.join(' ') || 'nothing: it does not run in your tabs'}`,
+    `It waits for you on cadflow's Packages screen. To install it and turn it on from here: cadflow call packages.agree '${JSON.stringify({ id: item.id })}'`,
+    '',
+  ].join('\n');
 }
 
 function id(text: string | undefined): number {
@@ -140,6 +165,15 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       if (!docsFiles.includes(file as never)) throw new UsageError(`cadflow docs prints llms.txt, cadflow.d.ts or manifest.schema.json, not ${file}.`);
       const answer = await (await connect()).call(docsRead, { file: file as (typeof docsFiles)[number] });
       print(answer, answer.text);
+    } else if (command === 'install' && sub) {
+      // A folder is a full path, or one starting with a dot; anything else names a repository.
+      const local = isAbsolute(sub) || sub.startsWith('.') || sub.includes('\\');
+      const answer = await (await connect()).call(packagesInstall, { from: local ? resolve(sub) : sub });
+      print(answer, review(answer.package));
+    } else if (command === 'pack' && sub) {
+      const written = pack(sub, values.out ?? 'release');
+      const next = `Attach both to a GitHub release, such as: gh release create v1.0.0 "${written.archive}" "${written.release}"`;
+      print(written, `${written.archive}\n${written.release}\n${next}\n`);
     } else if (command === 'call' && sub) {
       let args: unknown = {};
       try {
@@ -158,7 +192,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       io.err(`${error.message}\n\n${usage}`);
       return 2;
     }
-    const code = error instanceof ControlError ? error.code : 'failed';
+    const code = error instanceof ControlError ? error.code : error instanceof PackError ? 'invalid' : 'failed';
     const message = error instanceof Error ? error.message : String(error);
     if (code === 'closed' && argv.includes('--follow')) return 0;
     io.err(json ? `${JSON.stringify({ error: { code, message } })}\n` : `${message}\n`);
