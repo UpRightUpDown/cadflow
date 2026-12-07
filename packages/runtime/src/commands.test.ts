@@ -34,6 +34,17 @@ describe('Commands', () => {
     expect(ran).toBe(false);
   });
 
+  it('acts on what was meant when it was asked for, however long its chain takes', async () => {
+    const commands = new Commands();
+    let onScreen = 1;
+    commands.register({ id: 'tabs.close', title: 'Close tab', capture: () => onScreen, run: (_args, tab) => ({ closed: tab }) });
+    commands.setChain(async (event, final) => {
+      onScreen = 2;
+      return { value: await final(event) };
+    });
+    expect(await commands.run('tabs.close', { source: 'key' })).toEqual({ value: { closed: 1 } });
+  });
+
   it('does not offer a command that cannot run now to the chain', async () => {
     const commands = new Commands();
     let chained = 0;

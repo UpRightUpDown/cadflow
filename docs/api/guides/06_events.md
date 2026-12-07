@@ -46,7 +46,7 @@ The reference gives each event's fields in `EventMap`.
 A few things to know:
 
 - Your code starts as the tab loads, usually before Onshape has the document open, so it hears the first `place.changed`, from `none`. Code that starts later, as when the person turns your package on, hears only the changes after it starts. Call `cadflow.document.info()` to know where it is now.
-- When a package is turned off, every tab its code ran in loads again. The packages in those tabs start afresh rather than hear `package.changed`.
+- When a package is turned off, every tab its code ran in loads again. The packages in those tabs start afresh, then hear `package.changed`.
 - `selection.changed` and `pointer.moved` give Onshape's ids of what is selected or under the pointer. No toolkit function takes those ids yet.
 - If Onshape's page has changed so that cadflow cannot watch the selection, the pointer or the model, those events stop coming in that tab, and the shell says that part of the toolkit is off.
 

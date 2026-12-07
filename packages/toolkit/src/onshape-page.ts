@@ -24,6 +24,8 @@ export interface OnshapePage {
    */
   selfTest(commit?: boolean): ToolkitCheck[];
   place(): ToolkitPlace;
+  /** The id of the tab of the document on screen, or null before one is open. */
+  element(): string | null;
   /** Runs a toolkit function by name. Never throws. */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
   /**
@@ -274,6 +276,14 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         });
     },
     place,
+    element() {
+      try {
+        const id = get(use('activeElement'), 'elementId');
+        return typeof id === 'string' ? id : null;
+      } catch {
+        return null;
+      }
+    },
     watch(kind, fn) {
       // Onshape's own code is mid-change when it tells a watcher: what cadflow does about it waits
       // for a task of its own, so a slow or failing package never holds Onshape up.

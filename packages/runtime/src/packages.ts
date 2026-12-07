@@ -319,7 +319,8 @@ export class Packages {
             package: p.id,
             ...(c.keys ? { keys: c.keys } : {}),
             available: () => this.pages.canRun(p.id, c.places),
-            run: (args) => this.pages.run(p.id, c.id, args),
+            capture: () => this.pages.activeId(),
+            run: (args, page) => this.pages.run(p.id, c.id, args, page as number | null),
           }),
         );
       }

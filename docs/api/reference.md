@@ -355,7 +355,7 @@ cadflow's events, by name, with what each carries. `command.running` and `tab.cl
 | `document.opened` | `{ documentId: string; inThisTab: boolean }` | After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. |
 | `document.closed` | `{ documentId: string; inThisTab: boolean }` | After: another tab left a document, by going elsewhere or closing. |
 | `setting.changed` | `{ id: string; value: SettingValue }` | After: the person changed one of your package's settings, on the **Settings** screen or in `settings.json`. |
-| `package.changed` | `{ package: string; on: boolean }` | After: a package was turned on or off. A tab where the turned-off package's code ran loads again instead of hearing it. |
+| `package.changed` | `{ package: string; on: boolean }` | After: a package was turned on or off. A tab where a turned-off package's code ran loads again first, and its packages hear this once they have started. |
 | `person.idle` | `Record<string, never>` | After: no input anywhere on the computer for five minutes. |
 | `person.active` | `Record<string, never>` | After: input came again after the person was idle. |
 | `selection.changed` | `{ ids: string[] }` | After: what is selected in the Part Studio or Assembly on screen changed. `ids` are Onshape's ids of what is selected. |

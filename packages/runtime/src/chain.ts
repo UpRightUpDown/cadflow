@@ -19,6 +19,24 @@ export interface Outcome {
   stoppedBy?: string;
 }
 
+/** One event a package listens for, with its filter: what a tab tells the main process. */
+export interface Listening {
+  name: string;
+  filter: Filter | null;
+}
+
+/** Whether an event has every value a filter asks for. */
+export const fits = (filter: Filter | null, event: object) => filter === null || Object.entries(filter).every(([key, value]) => (event as Filter)[key] === value);
+
+/** A value as it travels between processes, as JSON, or undefined when it cannot. */
+export function jsonCopy(value: unknown): unknown {
+  try {
+    return value === undefined ? undefined : (JSON.parse(JSON.stringify(value)) as unknown);
+  } catch {
+    return undefined;
+  }
+}
+
 const seconds = (ms: number) => (ms === 1000 ? '1 second' : `${ms / 1000} seconds`);
 const message = (error: unknown) => (typeof (error as { message?: unknown })?.message === 'string' ? (error as { message: string }).message : String(error));
 
@@ -32,7 +50,7 @@ export class Listeners {
   readonly #order: () => readonly string[];
   readonly #limit: number;
   readonly #onFailure: (pkg: string, name: string, why: string) => void;
-  readonly #onListening: (names: string[]) => void;
+  readonly #onListening: (listening: Listening[]) => void;
   #list: Listener[] = [];
   #seq = 0;
   #names = '';
@@ -43,8 +61,8 @@ export class Listeners {
     /** How long a handler may take of its own time, in milliseconds. */
     limit: number;
     onFailure: (pkg: string, name: string, why: string) => void;
-    /** The names of the events listened for, each time that changes. */
-    onListening: (names: string[]) => void;
+    /** The events listened for, with their filters, each time that changes. */
+    onListening: (listening: Listening[]) => void;
   }) {
     this.#order = options.order;
     this.#limit = options.limit;
@@ -129,6 +147,8 @@ export class Listeners {
           (passed ??= rest(undefined)).then(resolve, reject);
         });
       const next = (changed?: unknown): Promise<unknown> => {
+        // A handler that already stopped the event, or was skipped, cannot start the rest later.
+        if (!passed && settled) return Promise.reject(new Error('This event already ended: call next before your handler answers.'));
         if (!passed) {
           if (!settled) pause();
           try {
@@ -178,15 +198,15 @@ export class Listeners {
       const at = order.indexOf(pkg);
       return at === -1 ? order.length : at;
     };
-    const fits = (filter: Filter | null) => filter === null || Object.entries(filter).every(([key, value]) => (event as Filter)[key] === value);
-    return this.#list.filter((l) => l.name === name && fits(l.filter)).toSorted((a, b) => rank(a.package) - rank(b.package) || a.seq - b.seq);
+    return this.#list.filter((l) => l.name === name && fits(l.filter, event)).toSorted((a, b) => rank(a.package) - rank(b.package) || a.seq - b.seq);
   }
 
   #changed(): void {
-    const names = [...new Set(this.#list.map((l) => l.name))].toSorted();
-    const key = names.join('\n');
+    const unique = new Map(this.#list.map((l) => [JSON.stringify([l.name, l.filter]), { name: l.name, filter: l.filter }]));
+    const keys = [...unique.keys()].toSorted();
+    const key = keys.join('\n');
     if (key === this.#names) return;
     this.#names = key;
-    this.#onListening(names);
+    this.#onListening(keys.map((k) => unique.get(k)!));
   }
 }

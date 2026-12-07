@@ -181,7 +181,12 @@ export class ShellWindow {
     // The shell gets its state a moment after a change, then draws it: the picture waits for both,
     // so it shows what was just done, such as a screen opened or a notice.
     await new Promise((resolve) => setImmediate(resolve));
-    const drawn = (contents: WebContents) => contents.executeJavaScript('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))').catch(() => {});
+    // A window that is not drawn has no frames to wait for: the capture then fails as not drawn.
+    const drawn = (contents: WebContents) =>
+      Promise.race([
+        contents.executeJavaScript('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))').catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 500)),
+      ]);
     await Promise.all([drawn(this.window.webContents), ...(this.#screen !== null ? [drawn(this.#overlay.webContents)] : [])]);
     const shell = await this.window.webContents.capturePage();
     // A tab that cannot be pictured fails the whole picture: a window with an empty page in it

@@ -14,8 +14,13 @@ export interface CommandSpec {
   keys?: string[];
   /** Whether it can run now. A command that cannot is hidden from the palette (PRD B11). */
   available?: () => boolean;
-  /** Runs it with the arguments its caller gave, or a package in its chain passed on. */
-  run: (args: JsonObject) => unknown;
+  /**
+   * What it acts on, taken when it is asked for, such as the tab on screen. Its chain may take a
+   * while, and the person may switch tabs meanwhile; the command still acts on what they meant.
+   */
+  capture?: () => unknown;
+  /** Runs it with the arguments its caller gave, or a package in its chain passed on, and what `capture` took. */
+  run: (args: JsonObject, captured: unknown) => unknown;
 }
 
 /**
@@ -74,11 +79,12 @@ export class Commands {
     if (!spec) throw new OperationError('command-not-found', `There is no command named ${id}.`);
     if (!(spec.available?.() ?? true)) throw new OperationError('not-available', `${spec.title} cannot run now.`);
     const event: CommandEvent = { command: id, args: options.args ?? {}, source: options.source };
+    const captured = spec.capture?.();
     // The command may have gone while the chain ran, as when a handler turned its package off.
     const final = async (passed: CommandEvent) => {
       const now = this.#specs.get(id);
       if (!now) throw new OperationError('command-not-found', `There is no command named ${id}.`);
-      return await now.run(passed.args);
+      return await now.run(passed.args, captured);
     };
     return await this.#chain(event, final);
   }

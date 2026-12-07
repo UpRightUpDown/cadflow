@@ -1,4 +1,5 @@
 import type { Commands } from '@cadflow/runtime/commands';
+import { OperationError } from '@cadflow/runtime/operations';
 import type { Settings } from '@cadflow/runtime/settings';
 import type { ShellWindow } from './shell-window.ts';
 import type { Updates } from './updates.ts';
@@ -25,7 +26,18 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   const add = commands.register.bind(commands);
 
   add({ id: 'tabs.new', title: 'New tab', keys: ['Mod+T'], run: () => tabs().open(String(settings.get('tabs.home'))).then(() => shell().focusAddress()) });
-  add({ id: 'tabs.close', title: 'Close tab', keys: ['Mod+W'], available: hasTab, run: () => tabs().close(tabs().activeId!) });
+  add({
+    id: 'tabs.close',
+    title: 'Close tab',
+    keys: ['Mod+W'],
+    available: hasTab,
+    // The tab on screen when the person asked, even if another is on screen once its chain is done.
+    capture: () => tabs().activeId,
+    run: (_args, id) => {
+      if (typeof id !== 'number' || !tabs().list().some((tab) => tab.id === id)) throw new OperationError('not-available', 'That tab has already closed.');
+      return tabs().close(id);
+    },
+  });
   add({ id: 'tabs.reopen', title: 'Reopen closed tab', keys: ['Mod+Shift+T'], available: () => tabs().canReopen, run: () => tabs().reopen() });
   add({ id: 'tabs.next', title: 'Next tab', keys: ['Ctrl+Tab'], available: () => tabs().count > 1, run: () => tabs().step(1) });
   add({ id: 'tabs.previous', title: 'Previous tab', keys: ['Ctrl+Shift+Tab'], available: () => tabs().count > 1, run: () => tabs().step(-1) });

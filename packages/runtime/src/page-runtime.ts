@@ -1,7 +1,7 @@
 import { eventKinds, type CommandEvent, type EventName, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
-import { Listeners } from './chain.ts';
+import { jsonCopy, Listeners } from './chain.ts';
 
 /** What the page runtime needs from Electron in a tab's preload; a test gives its own. */
 export interface PageHost {
@@ -161,6 +161,8 @@ interface Running {
 // How long a handler may take of its own time before it is skipped (PRD P13). Waiting on the rest of
 // the chain, such as the command itself, does not count.
 const handlerLimit = 5000;
+// How often a running chain tells the main process it is still at work.
+const chainAliveEvery = 5000;
 
 // The events that come from watching Onshape's page, and what each watches.
 const watched: Partial<Record<EventName, Watch>> = { 'selection.changed': 'selection', 'pointer.moved': 'pointer', 'model.changed': 'model' };
@@ -182,14 +184,7 @@ function acceptCommand(event: CommandEvent, changed: unknown): CommandEvent {
 }
 
 // Answers travel as JSON; anything else is left out.
-function json(value: unknown): unknown {
-  if (value === undefined) return undefined;
-  try {
-    return JSON.parse(JSON.stringify(value)) as unknown;
-  } catch {
-    return undefined;
-  }
-}
+const json = jsonCopy;
 
 function failureOf(error: unknown): { code: string; message: string } {
   const code = typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : 'failed';
@@ -222,6 +217,8 @@ export function startPage(host: PageHost): void {
   let toolkit: OnshapePage | null = null;
   let document = false;
   let place: PagePlace = 'none';
+  // The id of the tab of the document on screen, whose selection and model are watched.
+  let element: string | null = null;
   let watching: ReturnType<typeof setTimeout> | undefined;
   // The person's order of the packages that are on, which every chain follows.
   let order: string[] = [];
@@ -229,8 +226,8 @@ export function startPage(host: PageHost): void {
     order: () => order,
     limit: handlerLimit,
     onFailure: (pkg, name, why) => host.send({ type: 'handlerFailed', package: pkg, name, message: why }),
-    onListening: (names) => {
-      host.send({ type: 'listening', names });
+    onListening: (listening) => {
+      host.send({ type: 'listening', listeners: listening as never });
       watch();
     },
   });
@@ -289,11 +286,17 @@ export function startPage(host: PageHost): void {
   function check(): void {
     if (!toolkit) return;
     const now = toolkit.place();
+    const shown = toolkit.element();
     if (now !== place) {
       const previous = place;
       place = now;
+      element = shown;
       host.send({ type: 'place', place });
       listeners.emit('place.changed', { place, previous });
+      watch(true);
+    } else if (shown !== element) {
+      // Another tab of the same kind, such as a second Part Studio: what is watched is its own.
+      element = shown;
       watch(true);
     }
     if (place === 'none' || tested.has(place)) return;
@@ -463,6 +466,8 @@ export function startPage(host: PageHost): void {
         proceeding.set(chain, { resolve, reject });
         host.send({ type: 'proceed', chain, event: current as JsonObject });
       });
+    // The main process gives up on a page that falls silent; a chain still at work says so.
+    const alive = setInterval(() => host.send({ type: 'chainAlive', chain }), chainAliveEvery);
     try {
       const outcome = name === 'command.running' ? await listeners.chain(name, event as CommandEvent, final, acceptCommand) : await listeners.chain(name, event, final, (original) => original);
       const value = json(outcome.value);
@@ -470,6 +475,7 @@ export function startPage(host: PageHost): void {
     } catch (error) {
       host.send({ type: 'chained', chain, error: failureOf(error) });
     } finally {
+      clearInterval(alive);
       proceeding.delete(chain);
     }
   }

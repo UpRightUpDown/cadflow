@@ -159,7 +159,7 @@ export interface EventMap {
   'document.closed': { documentId: string; inThisTab: boolean };
   /** After: the person changed one of your package's settings, on the **Settings** screen or in `settings.json`. */
   'setting.changed': { id: string; value: SettingValue };
-  /** After: a package was turned on or off. A tab where the turned-off package's code ran loads again instead of hearing it. */
+  /** After: a package was turned on or off. A tab where a turned-off package's code ran loads again first, and its packages hear this once they have started. */
   'package.changed': { package: string; on: boolean };
   /** After: no input anywhere on the computer for five minutes. */
   'person.idle': Record<string, never>;

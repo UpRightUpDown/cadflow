@@ -3,7 +3,7 @@ import { Listeners } from './chain.ts';
 
 function setUp(order = ['acme', 'globex']) {
   const failures: string[] = [];
-  const listening: string[][] = [];
+  const listening: unknown[][] = [];
   const listeners = new Listeners({
     order: () => order,
     limit: 1000,
@@ -146,14 +146,28 @@ describe('Listeners', () => {
     expect(seen).toEqual(['acme']);
   });
 
-  it('says which events are listened for as that changes, and forgets a package', () => {
+  it('says which events are listened for, with their filters, as that changes, and forgets a package', () => {
     const { listeners, listening } = setUp();
     const stop = listeners.add('acme', 'place.changed', null, () => {});
-    listeners.add('globex', 'command.running', null, () => {});
+    listeners.add('globex', 'command.running', { command: 'acme.turn' }, () => {});
     listeners.add('globex', 'place.changed', null, () => {});
     stop();
     listeners.forget('globex');
-    expect(listening).toEqual([['place.changed'], ['command.running', 'place.changed'], []]);
+    const place = { name: 'place.changed', filter: null };
+    expect(listening).toEqual([[place], [{ name: 'command.running', filter: { command: 'acme.turn' } }, place], []]);
     expect(listeners.listens('place.changed')).toBe(false);
+  });
+
+  it('refuses a next called after its handler answered, so a stopped event stays stopped', async () => {
+    const { listeners } = setUp();
+    let saved: () => Promise<unknown> = () => Promise.resolve();
+    const ran = vi.fn<typeof run>(run);
+    listeners.add('acme', 'command.running', null, (_event: unknown, next: () => Promise<unknown>) => {
+      saved = next;
+      return 'held';
+    });
+    expect(await listeners.chain('command.running', { command: 'acme.turn', args: {} }, ran)).toEqual({ value: 'held', stoppedBy: 'acme' });
+    await expect(saved()).rejects.toThrow('already ended');
+    expect(ran).not.toHaveBeenCalled();
   });
 });

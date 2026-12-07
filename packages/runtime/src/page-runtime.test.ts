@@ -12,7 +12,7 @@ function tab(toolkit: Partial<OnshapePage> = {}) {
   const host: PageHost = {
     send: (message) => sent.push(message),
     onMessage: (fn) => (listener = fn),
-    toolkit: () => ({ ready: () => true, selfTest: () => [], place: () => 'partStudio', call: () => ({ value: 'toolkit answer' }), watch: () => null, ...toolkit }),
+    toolkit: () => ({ ready: () => true, selfTest: () => [], place: () => 'partStudio', call: () => ({ value: 'toolkit answer' }), element: () => null, watch: () => null, ...toolkit }),
     world: async (id, name, api, scripts) => {
       const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval, EventTarget, Event, WeakRef });
       worlds.push({ id, name, context });
@@ -125,7 +125,7 @@ describe('startPage', () => {
     startPage({
       send: () => {},
       onMessage: (fn) => (listener = fn),
-      toolkit: () => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), watch: () => null }),
+      toolkit: () => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, watch: () => null }),
       world: async (_id, _name, api, scripts) => {
         context = createContext({ __cadflowRaw: api, EventTarget: Target, WeakRef });
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
@@ -159,7 +159,7 @@ describe('startPage', () => {
     startPage({
       send: (message) => sent.push(message),
       onMessage: (fn) => (listener = fn),
-      toolkit: () => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), watch: () => null }),
+      toolkit: () => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, watch: () => null }),
       world: (id, _name, api, scripts) => {
         if (id === 1000) return new Promise((_resolve, reject) => (failFirst = reject));
         const context = createContext({ __cadflowRaw: api });
@@ -266,7 +266,10 @@ describe('startPage', () => {
           pkg('acme.a', "cadflow.events.on('command.running', (event, next) => { cadflow.log('acme sees', event.command, event.args.view); return next(); });"),
         ]),
       );
-      expect(page.of('listening').at(-1)).toEqual({ type: 'listening', names: ['command.running'] });
+      expect(page.of('listening').at(-1)?.listeners).toEqual([
+        { name: 'command.running', filter: null },
+        { name: 'command.running', filter: { command: 'acme.a.turn' } },
+      ]);
       await page.send({ type: 'chain', chain: 7, name: 'command.running', event: command });
       expect(page.of('proceed')).toEqual([{ type: 'proceed', chain: 7, event: { ...command, args: { view: 'top' } } }]);
       await page.send({ type: 'proceeded', chain: 7, value: { view: 'top' } });
@@ -318,12 +321,12 @@ describe('startPage', () => {
     it('stops listening when asked, and when the package stops', async () => {
       const page = tab();
       await page.send(packages([pkg('acme.a', "const stop = cadflow.events.on('person.idle', () => cadflow.log('idle')); cadflow.events.on('person.active', () => cadflow.log('active')); stop(); stop();")]));
-      expect(page.of('listening').at(-1)?.names).toEqual(['person.active']);
+      expect(page.of('listening').at(-1)?.listeners).toEqual([{ name: 'person.active', filter: null }]);
       await page.send({ type: 'event', name: 'person.idle', event: {} });
       await page.send({ type: 'event', name: 'person.active', event: {} });
       expect(page.of('log').map((m) => m.message)).toEqual(['active']);
       await page.send(packages([]));
-      expect(page.of('listening').at(-1)?.names).toEqual([]);
+      expect(page.of('listening').at(-1)?.listeners).toEqual([]);
     });
 
     it('tells packages when the place changes, and watches the selection only while one listens', async () => {
@@ -348,6 +351,23 @@ describe('startPage', () => {
       expect(watching).toEqual(['start selection', 'stop selection', 'start selection']);
       await page.send(packages([]));
       expect(watching.at(-1)).toBe('stop selection');
+    });
+
+    it('watches the model of the new tab when the person moves to another tab of the same kind', async () => {
+      let element = 'e1';
+      const watching: string[] = [];
+      const page = tab({
+        element: () => element,
+        watch: (kind) => {
+          watching.push(`start ${kind} ${element}`);
+          return () => watching.push(`stop ${kind}`);
+        },
+      });
+      await page.send(packages([pkg('acme.a', "cadflow.events.on('model.changed', () => {});")]));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      element = 'e2';
+      await page.send({ type: 'navigated' });
+      expect(watching).toEqual(['start model e1', 'stop model', 'start model e2']);
     });
   });
 

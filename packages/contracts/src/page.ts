@@ -89,8 +89,16 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('error'), call: z.number().int(), code: text(40), message: text(2000) }),
   z.object({ type: z.literal('log'), package: packageId, level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
   z.object({ type: z.literal('notice'), package: packageId, text: text(300) }),
-  // The events some package in the page listens for, so the main process sends only those.
-  z.object({ type: z.literal('listening'), names: z.array(z.string().max(100)).max(100) }),
+  // The events some package in the page listens for, with their filters, so the main process sends
+  // only the events that some handler would run for.
+  z.object({
+    type: z.literal('listening'),
+    listeners: z
+      .array(z.object({ name: z.string().max(100), filter: z.record(z.string().max(100), z.union([z.string(), z.number(), z.boolean(), z.null()])).nullable() }))
+      .max(500),
+  }),
+  // A chain is still running in the page: its handlers are working or waiting on the person.
+  z.object({ type: z.literal('chainAlive'), chain: z.number().int() }),
   z.object({ type: z.literal('proceed'), chain: z.number().int(), event: z.record(z.string(), z.json()) }),
   z.object({
     type: z.literal('chained'),

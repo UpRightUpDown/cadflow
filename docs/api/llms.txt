@@ -489,7 +489,7 @@ The reference gives each event's fields in `EventMap`.
 A few things to know:
 
 - Your code starts as the tab loads, usually before Onshape has the document open, so it hears the first `place.changed`, from `none`. Code that starts later, as when the person turns your package on, hears only the changes after it starts. Call `cadflow.document.info()` to know where it is now.
-- When a package is turned off, every tab its code ran in loads again. The packages in those tabs start afresh rather than hear `package.changed`.
+- When a package is turned off, every tab its code ran in loads again. The packages in those tabs start afresh, then hear `package.changed`.
 - `selection.changed` and `pointer.moved` give Onshape's ids of what is selected or under the pointer. No toolkit function takes those ids yet.
 - If Onshape's page has changed so that cadflow cannot watch the selection, the pointer or the model, those events stop coming in that tab, and the shell says that part of the toolkit is off.
 
@@ -920,7 +920,7 @@ cadflow's events, by name, with what each carries. `command.running` and `tab.cl
 | `document.opened` | `{ documentId: string; inThisTab: boolean }` | After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. |
 | `document.closed` | `{ documentId: string; inThisTab: boolean }` | After: another tab left a document, by going elsewhere or closing. |
 | `setting.changed` | `{ id: string; value: SettingValue }` | After: the person changed one of your package's settings, on the **Settings** screen or in `settings.json`. |
-| `package.changed` | `{ package: string; on: boolean }` | After: a package was turned on or off. A tab where the turned-off package's code ran loads again instead of hearing it. |
+| `package.changed` | `{ package: string; on: boolean }` | After: a package was turned on or off. A tab where a turned-off package's code ran loads again first, and its packages hear this once they have started. |
 | `person.idle` | `Record<string, never>` | After: no input anywhere on the computer for five minutes. |
 | `person.active` | `Record<string, never>` | After: input came again after the person was idle. |
 | `selection.changed` | `{ ids: string[] }` | After: what is selected in the Part Studio or Assembly on screen changed. `ids` are Onshape's ids of what is selected. |
