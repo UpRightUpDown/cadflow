@@ -14,21 +14,21 @@ While cadflow runs, it writes `control.json` to the user folder. The file holds 
 
 ## The command line
 
-The command line reads `control.json` for you. These are the commands a developer uses most:
+The command line reads `control.json` for you. Each command talks to the cadflow on the user folder you name with `--user-folder`, or on your own user folder without it. To test, start a cadflow on a user folder of its own and name that folder in every command, so a test never touches your own setup. These are the commands a developer uses most:
 
 ```sh
 cadflow launch --user-folder /tmp/acme-run --url https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>
-cadflow tabs list
-cadflow call packages.list
-cadflow call packages.turnOn '{"id":"acme"}'
-cadflow call commands.run '{"id":"acme.count"}'
-cadflow logs --grep acme
-cadflow screenshot --out acme.png
-cadflow docs
-cadflow quit
+cadflow --user-folder /tmp/acme-run tabs list
+cadflow --user-folder /tmp/acme-run call packages.list
+cadflow --user-folder /tmp/acme-run call packages.turnOn '{"id":"acme"}'
+cadflow --user-folder /tmp/acme-run call commands.run '{"id":"acme.count"}'
+cadflow --user-folder /tmp/acme-run logs --grep acme
+cadflow --user-folder /tmp/acme-run screenshot --out acme.png
+cadflow --user-folder /tmp/acme-run docs
+cadflow --user-folder /tmp/acme-run quit
 ```
 
-`cadflow launch` starts cadflow on a user folder of its own and waits until it answers, so a test never touches your own setup. A user folder named without `--profile` gets a fresh browser profile, which is signed out of Onshape. Pass `--user-folder` to every later command to talk to that cadflow. `cadflow call <operation> <json>` runs any operation. Add `--json` to any command to print its answer as JSON. A failed command exits with code 1 and prints why; with `--json`, it also prints the error's code.
+`cadflow launch` starts cadflow and waits until it answers. A user folder named without `--profile` gets a fresh browser profile, which is signed out of Onshape. `cadflow call <operation> <json>` runs any operation. Add `--json` to any command to print its answer as JSON. A failed command exits with code 1 and prints why; with `--json`, it also prints the error's code.
 
 `cadflow quit` closes cadflow by its windows, the way a person would. Close it that way rather than ending its process, or it loses its session.
 

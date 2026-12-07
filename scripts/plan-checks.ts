@@ -13,11 +13,15 @@ export interface Plan {
   lint: string[];
   projects: string[];
   tests: string[];
+  /** Whether a source of the generated api docs changed, so `npm run check:docs` must run. */
+  docs: boolean;
 }
 
 const codeFile = /\.(ts|tsx|js|mjs|cjs)$/;
 // A workspace's own config changes what its compiler sees, so it counts as touching the workspace.
 const workspaceConfig = /(^|\/)(package\.json|tsconfig(\..+)?\.json)$/;
+// What docs/api/reference.md, llms.txt and the manifest schema are made from (scripts/docs.ts).
+const docsSource = /^(packages\/api\/|packages\/contracts\/src\/|docs\/api\/|scripts\/(api-|docs\.ts))/;
 const sharedConfig =
   /^(package\.json|package-lock\.json|tsconfig\.json|tsconfig\.base\.json|\.oxlintrc\.json|vitest\.config\.ts)$/;
 
@@ -62,5 +66,5 @@ export function planChecks(changed: string[], workspaces: Workspace[], deleted: 
     .toSorted((a, b) => workspaces.indexOf(a) - workspaces.indexOf(b))
     .flatMap((w) => w.projects.map((p) => (w.dir === '.' ? p : `${w.dir}/${p}`)));
 
-  return { everything, lint: present, projects, tests: present };
+  return { everything, lint: present, projects, tests: present, docs: files.some((f) => docsSource.test(f)) };
 }

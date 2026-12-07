@@ -30,6 +30,7 @@ function typeProblems(examples: Example[]): string[] {
     const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
     const result = spawnSync(process.execPath, [tsc, '-p', join(dir, 'tsconfig.json'), '--pretty', 'false'], { encoding: 'utf8' });
     if (result.status === 0) return [];
+    if (!`${result.stdout}${result.stderr}`.trim()) return [`tsc stopped without checking the examples: ${result.status ?? result.signal ?? result.error}`];
     return `${result.stdout}${result.stderr}`
       .split('\n')
       .filter((line) => line.trim())
@@ -64,8 +65,10 @@ function exampleProblems(examples: Example[]): string[] {
       continue;
     }
     // A block that names a package and its version is a manifest, and must be one cadflow accepts.
-    if (typeof value === 'object' && value !== null && 'id' in value && 'version' in value) {
-      const checked = manifest.safeParse(value);
+    // One with an id and a title is a command or, with a type, a setting, checked inside acme's manifest.
+    if (typeof value === 'object' && value !== null && 'id' in value && ('version' in value || 'title' in value)) {
+      const whole = 'version' in value ? value : 'type' in value ? { ...acmeManifest, settings: [value] } : { ...acmeManifest, commands: [value] };
+      const checked = manifest.safeParse(whole);
       if (!checked.success) problems.push(`${example.where}: cadflow would refuse this manifest: ${checked.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
     }
   }

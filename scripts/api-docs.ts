@@ -100,7 +100,14 @@ const cell = (text: string) => text.replaceAll('|', '\\|');
 
 function renderFunctions(items: ApiItem[]): string {
   const cadflow = items.find((item) => item.name === 'Cadflow');
-  const out = ['## Page code', '', cadflow?.doc?.text ?? '', ''];
+  const out = [
+    '## Page code',
+    '',
+    cadflow?.doc?.text ?? '',
+    '',
+    "An example that uses `await` is the body of a command's handler, such as `cadflow.commands.handle('acme.count', async () => { ... })`. Page code itself is a script, so `await` cannot stand at its top level.",
+    '',
+  ];
   for (const { path, member } of apiFunctions(items)) {
     const errors = tag(member.doc, 'throws').map((text) => {
       const [code, ...why] = text.split(' ');
@@ -166,7 +173,7 @@ function renderManifest(schema: Schema): string {
   const out = [
     '## The manifest',
     '',
-    "A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. cadflow checks it when it reads the folder. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. The same rules are in `manifest.schema.json`, which an editor uses to flag a mistake as you type.",
+    "A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. cadflow checks it when it reads the folder. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. `manifest.schema.json` holds the rules for each field, so an editor flags a mistake in one as you type. cadflow also checks what the schema cannot: that every command and setting id starts with the package's id, that no id is declared twice, and that a choice's default is one of its options.",
     '',
     ...fieldTable(schema, ''),
     '### Commands',

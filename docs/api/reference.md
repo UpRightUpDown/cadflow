@@ -8,6 +8,8 @@ Everything a package and an outside program can use, for this version of cadflow
 
 What a package's page code gets as the global `cadflow`. Page code runs in every Onshape document tab while its package is on, each package apart from Onshape's code and every other package's, and reaches cadflow only through this object.
 
+An example that uses `await` is the body of a command's handler, such as `cadflow.commands.handle('acme.count', async () => { ... })`. Page code itself is a script, so `await` cannot stand at its top level.
+
 ### cadflow.commands.handle
 
 ```ts
@@ -88,6 +90,7 @@ Answers which document, workspace and tab are open, and whether the person can c
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot read it.
+- `failed`: Onshape refused the call. The message says why.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -111,6 +114,7 @@ Answers the features of the Part Studio on screen, in the order of its feature l
 
 - `wrong-place`: The tab on screen is not a Part Studio.
 - `not-available`: Onshape's page has changed and cadflow cannot find the feature list.
+- `failed`: Onshape refused the call. The message says why.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -160,6 +164,7 @@ Zooms the view so the whole model fits, as Onshape's own zoom to fit does.
 
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot find the 3D view.
+- `failed`: Onshape refused the call. The message says why.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -276,7 +281,7 @@ One feature in a Part Studio's feature list.
 
 ## The manifest
 
-A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. cadflow checks it when it reads the folder. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. The same rules are in `manifest.schema.json`, which an editor uses to flag a mistake as you type.
+A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. cadflow checks it when it reads the folder. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. `manifest.schema.json` holds the rules for each field, so an editor flags a mistake in one as you type. cadflow also checks what the schema cannot: that every command and setting id starts with the package's id, that no id is declared twice, and that a choice's default is one of its options.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|

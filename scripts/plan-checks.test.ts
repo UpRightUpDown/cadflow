@@ -29,6 +29,14 @@ describe('planChecks', () => {
     expect(plan.projects).toEqual(['tsconfig.json']);
   });
 
+  it('checks the api docs when one of their sources changes', () => {
+    expect(planChecks(['docs/api/guides/01_first-package.md'], workspaces).docs).toBe(true);
+    expect(planChecks(['packages/contracts/src/shell.ts'], workspaces).docs).toBe(true);
+    expect(planChecks(['packages/api/cadflow.d.ts'], workspaces).docs).toBe(true);
+    expect(planChecks(['scripts/api-docs.ts'], workspaces).docs).toBe(true);
+    expect(planChecks(['packages/runtime/src/commands.ts', 'docs/user/packages.md'], workspaces).docs).toBe(false);
+  });
+
   it('checks everything when shared config changes', () => {
     const plan = planChecks(['package-lock.json'], workspaces);
     expect(plan.everything).toBe(true);

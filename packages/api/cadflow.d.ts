@@ -113,6 +113,7 @@ export interface DocumentTools {
    * document.
    * @places onshape
    * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot read it.
+   * @throws failed Onshape refused the call. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const info = await cadflow.document.info();
@@ -129,6 +130,7 @@ export interface PartStudioTools {
    * @places partStudio
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find the feature list.
+   * @throws failed Onshape refused the call. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const features = await cadflow.partStudio.features();
@@ -159,6 +161,7 @@ export interface ViewTools {
    * @places partStudio, assembly
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view.
+   * @throws failed Onshape refused the call. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * await cadflow.view.fit();
