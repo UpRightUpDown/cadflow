@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { docsRead, logsRead, tabsList, tabsOpen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
-import { packagesInstall } from '@cadflow/contracts/package-install';
+import { packagesList, packagesReload, type PackageInfo } from '@cadflow/contracts/package';
+import { packagesLog } from '@cadflow/contracts/package-dev';
+import { packagesAgree, packagesInstall } from '@cadflow/contracts/package-install';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
 import { readZip } from '@cadflow/runtime/zip';
 import { main } from './cli.ts';
@@ -180,5 +182,95 @@ describe('the cadflow command line', () => {
     const { code, err } = await cli('pack', source, '--out', `${source}-out`);
     expect([code, err]).toEqual([0, '']);
   });
-});
 
+  it('loads a working folder in place and turns it on, or starts it again once it is loaded, and follows its log', async () => {
+    const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-cli-'));
+    const working = mkdtempSync(join(tmpdir(), 'cadflow-acme-'));
+    const operations = new Operations();
+    const asked: string[] = [];
+    const acme = (on: boolean): PackageInfo => ({ id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', description: '', folder: working, on, state: on ? 'on' : 'off', commands: [], settings: [], functions: [], events: [], needs: [], outside: false, reaches: [], source: { type: 'folder', path: working }, ...(on ? {} : { review: 'r1' }) });
+    let installed = false;
+    operations.handle(packagesList, () => ({ packages: installed ? [acme(true)] : [], installs: [], problems: [] }));
+    operations.handle(packagesInstall, ({ from }) => {
+      asked.push(`install ${from}`);
+      return { package: acme(false) };
+    });
+    operations.handle(packagesAgree, ({ id, review }) => {
+      asked.push(`agree ${id} ${review}`);
+      installed = true;
+      return { package: acme(true) };
+    });
+    operations.handle(packagesReload, ({ id }) => {
+      asked.push(`reload ${id}`);
+      return { package: acme(true) };
+    });
+    let reads = 0;
+    operations.handle(packagesLog, ({ after }) => {
+      reads++;
+      if (reads === 4) throw new OperationError('internal', 'closed');
+      return { entries: after === undefined ? [] : [{ seq: 1, time: '2026-12-07T10:00:00.123Z', package: 'acme', kind: 'command' as const, name: 'acme.count', ms: 2.5, error: { message: 'Cannot count 3 parts.', at: 'src/helper.ts:3:11' }, values: { parts: 3 } }], next: 1 };
+    });
+    servers.push(await startControlServer({ operations, userFolder, log: () => {} }));
+    const first = await cli('dev', working, '--user-folder', userFolder);
+    expect([first.code, first.err]).toEqual([0, '']);
+    expect(first.out).toBe(`Acme 1.0.0 runs from ${working}: on\ncadflow reads it again each time you build it.\n`);
+    const again = await cli('dev', working, '--follow', '--user-folder', userFolder);
+    expect(asked).toEqual([`install ${working}`, 'agree acme r1', 'reload acme']);
+    expect(again.out).toContain('10:00:00.123 command acme.count 2.5 ms failed: Cannot count 3 parts. at src/helper.ts:3:11 given {"parts":3}\n');
+  });
+
+  it('follows from before the package starts, so a failure its start logged is printed', async () => {
+    const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-cli-'));
+    const working = mkdtempSync(join(tmpdir(), 'cadflow-acme-'));
+    const operations = new Operations();
+    const acme: PackageInfo = { id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', description: '', folder: working, on: true, state: 'on', commands: [], settings: [], functions: [], events: [], needs: [], outside: false, reaches: [], source: { type: 'folder', path: working } };
+    const entries: { seq: number; time: string; package: string; kind: 'started'; name: string; ms: number; error: { message: string } }[] = [];
+    operations.handle(packagesList, () => ({ packages: [acme], installs: [], problems: [] }));
+    // Starting again fails at once, and the failure is in the log before the command line reads it.
+    operations.handle(packagesReload, () => {
+      entries.push({ seq: 7, time: '2026-12-07T10:00:00.000Z', package: 'acme', kind: 'started', name: 'acme', ms: 1, error: { message: 'page.js threw at start' } });
+      return { package: acme };
+    });
+    let follows = 0;
+    operations.handle(packagesLog, ({ after, limit }) => {
+      if (after === undefined) return { entries: entries.slice(-limit), next: entries.at(-1)?.seq ?? 0 };
+      if (++follows > 1) throw new OperationError('internal', 'closed');
+      const newer = entries.filter((e) => e.seq > after);
+      return { entries: newer, next: newer.at(-1)?.seq ?? after };
+    });
+    servers.push(await startControlServer({ operations, userFolder, log: () => {} }));
+    // The stub ends the follow by failing its second read, as the test above does.
+    const { out } = await cli('dev', working, '--follow', '--user-folder', userFolder);
+    expect(out).toContain('page.js threw at start');
+  });
+
+  it('follows a package it installs fresh from its first entry, without reading a log it does not have yet', async () => {
+    const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-cli-'));
+    const working = mkdtempSync(join(tmpdir(), 'cadflow-acme-'));
+    const operations = new Operations();
+    const acme = (on: boolean): PackageInfo => ({ id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', description: '', folder: working, on, state: on ? 'on' : 'off', commands: [], settings: [], functions: [], events: [], needs: [], outside: false, reaches: [], source: { type: 'folder', path: working }, ...(on ? {} : { review: 'r1' }) });
+    let agreed = false;
+    const entries: { seq: number; time: string; package: string; kind: 'started'; name: string; ms: number; error: { message: string } }[] = [];
+    operations.handle(packagesList, () => ({ packages: [], installs: [], problems: [] }));
+    operations.handle(packagesInstall, () => ({ package: acme(false) }));
+    // Agreeing starts it, and its start fails at once.
+    operations.handle(packagesAgree, () => {
+      agreed = true;
+      entries.push({ seq: 3, time: '2026-12-07T10:00:00.000Z', package: 'acme', kind: 'started', name: 'acme', ms: 1, error: { message: 'page.js threw at start' } });
+      return { package: acme(true) };
+    });
+    let follows = 0;
+    // As cadflow does, the log answers only for an installed package.
+    operations.handle(packagesLog, ({ after }) => {
+      if (!agreed) throw new OperationError('package-not-found', 'There is no package acme.');
+      if (++follows > 1) throw new OperationError('internal', 'closed');
+      const newer = entries.filter((e) => e.seq > (after ?? -1));
+      return { entries: newer, next: newer.at(-1)?.seq ?? after ?? 0 };
+    });
+    servers.push(await startControlServer({ operations, userFolder, log: () => {} }));
+    // The stub ends the follow by failing its second read, as the tests above do.
+    const { out, err } = await cli('dev', working, '--follow', '--user-folder', userFolder);
+    expect(err).not.toContain('There is no package');
+    expect(out).toContain('page.js threw at start');
+  });
+});

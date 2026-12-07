@@ -11,6 +11,16 @@ interface Listener {
   filter: Filter | null;
   handler: Handler;
   seq: number;
+  /** Which run of its package's code added it: forget starts the next, as after a rebuild. */
+  run: number;
+}
+
+/** What a skipped handler threw, if it threw, and the event it was handling. */
+export interface Failure {
+  error?: unknown;
+  event: object;
+  /** Its own time before it was skipped, to a tenth of a millisecond. */
+  ms: number;
 }
 
 /** What a before-event's chain ended with, and the package that stopped it, if one did. */
@@ -38,6 +48,7 @@ export function jsonCopy(value: unknown): unknown {
 }
 
 const seconds = (ms: number) => (ms === 1000 ? '1 second' : `${ms / 1000} seconds`);
+const tenths = (ms: number) => Math.max(0, Math.round(ms * 10) / 10);
 const message = (error: unknown) => (typeof (error as { message?: unknown })?.message === 'string' ? (error as { message: string }).message : String(error));
 
 /**
@@ -49,10 +60,12 @@ const message = (error: unknown) => (typeof (error as { message?: unknown })?.me
 export class Listeners {
   readonly #order: () => readonly string[];
   readonly #limit: number;
-  readonly #onFailure: (pkg: string, name: string, why: string) => void;
+  readonly #onFailure: (pkg: string, name: string, why: string, detail: Failure) => void;
+  readonly #onAnswered: (pkg: string, name: string, ms: number) => void;
   readonly #onListening: (listening: Listening[]) => void;
   #list: Listener[] = [];
   #seq = 0;
+  readonly #runs = new Map<string, number>();
   #names = '';
 
   constructor(options: {
@@ -60,18 +73,22 @@ export class Listeners {
     order: () => readonly string[];
     /** How long a handler may take of its own time, in milliseconds. */
     limit: number;
-    onFailure: (pkg: string, name: string, why: string) => void;
+    /** A handler that was skipped, with the error it threw, if it threw, and the event it was given. */
+    onFailure: (pkg: string, name: string, why: string, detail: Failure) => void;
+    /** A handler that answered in time, with its own time to a tenth of a millisecond. */
+    onAnswered: (pkg: string, name: string, ms: number) => void;
     /** The events listened for, with their filters, each time that changes. */
     onListening: (listening: Listening[]) => void;
   }) {
     this.#order = options.order;
     this.#limit = options.limit;
     this.#onFailure = options.onFailure;
+    this.#onAnswered = options.onAnswered;
     this.#onListening = options.onListening;
   }
 
   add(pkg: string, name: string, filter: Filter | null, handler: Handler): () => void {
-    const listener: Listener = { package: pkg, name, filter, handler, seq: this.#seq++ };
+    const listener: Listener = { package: pkg, name, filter, handler, seq: this.#seq++, run: this.#runs.get(pkg) ?? 0 };
     this.#list.push(listener);
     this.#changed();
     return () => {
@@ -82,6 +99,7 @@ export class Listeners {
 
   /** Drops every handler of a package, as when its code stops. */
   forget(pkg: string): void {
+    this.#runs.set(pkg, (this.#runs.get(pkg) ?? 0) + 1);
     this.#list = this.#list.filter((l) => l.package !== pkg);
     this.#changed();
   }
@@ -94,11 +112,15 @@ export class Listeners {
   emit(name: string, event: object, only?: string): void {
     for (const listener of this.#matching(name, event)) {
       if (only !== undefined && listener.package !== only) continue;
+      const begun = performance.now();
       try {
         const returned = (listener.handler as (event: unknown) => unknown)(structuredClone(event));
-        if (returned instanceof Promise) returned.catch((error: unknown) => this.#onFailure(listener.package, name, `it failed: ${message(error)}`));
+        Promise.resolve(returned).then(
+          () => this.#answered(listener, name, performance.now() - begun),
+          (error: unknown) => this.#fail(listener, name, `it failed: ${message(error)}`, { error, event, ms: performance.now() - begun }),
+        );
       } catch (error) {
-        this.#onFailure(listener.package, name, `it failed: ${message(error)}`);
+        this.#fail(listener, name, `it failed: ${message(error)}`, { error, event, ms: performance.now() - begun });
       }
     }
   }
@@ -125,14 +147,19 @@ export class Listeners {
       let timer: ReturnType<typeof setTimeout> | undefined;
       let left = this.#limit;
       let since = 0;
+      let timing = false;
+      // The handler's own time so far: the time it waited on the rest of the chain is not counted.
+      const own = () => this.#limit - left + (timing ? performance.now() - since : 0);
       const resume = () => {
         if (settled) return;
-        since = Date.now();
-        timer = setTimeout(() => skip(`it took longer than ${seconds(this.#limit)}`), left);
+        since = performance.now();
+        timing = true;
+        timer = setTimeout(() => skip(`it took longer than ${seconds(this.#limit)}`, undefined, this.#limit), left);
       };
       const pause = () => {
         clearTimeout(timer);
-        left -= Date.now() - since;
+        left -= performance.now() - since;
+        timing = false;
       };
       const finish = (then: () => void) => {
         if (settled) return;
@@ -141,9 +168,9 @@ export class Listeners {
         then();
       };
       // Skipped: the event carries on as if the handler had passed it on unchanged.
-      const skip = (why: string) =>
+      const skip = (why: string, error: unknown, ms = own()) =>
         finish(() => {
-          this.#onFailure(listener.package, name, why);
+          this.#fail(listener, name, why, { event, ...(error === undefined ? {} : { error }), ms });
           (passed ??= rest(undefined)).then(resolve, reject);
         });
       const next = (changed?: unknown): Promise<unknown> => {
@@ -167,11 +194,15 @@ export class Listeners {
       try {
         returned = (listener.handler as (event: unknown, next: (changed?: unknown) => Promise<unknown>) => unknown)(structuredClone(event), next);
       } catch (error) {
-        return skip(`it failed: ${message(error)}`);
+        return skip(`it failed: ${message(error)}`, error);
       }
+      // A handler is recorded once: as answered here, or as skipped, never both, even when it
+      // answers after it was skipped.
       Promise.resolve(returned).then(
-        (value) =>
+        (value) => {
+          const ms = own();
           finish(() => {
+            this.#answered(listener, name, ms);
             if (!passed) return resolve({ value, stoppedBy: listener.package });
             // A handler that passed the event on and answered nothing keeps the answer, or the
             // failure, it got. One that answered something answers that, even after a failure.
@@ -179,17 +210,36 @@ export class Listeners {
               (outcome) => resolve(value === undefined ? outcome : { ...outcome, value }),
               (failure: unknown) => (value === undefined ? reject(failure) : resolve({ value })),
             );
-          }),
+          });
+        },
         (error: unknown) => {
-          if (!passed) return skip(`it failed: ${message(error)}`);
+          const ms = own();
+          if (!passed) return skip(`it failed: ${message(error)}`, error, ms);
           // A handler that lets the rest of the chain's failure through is not itself failing.
           passed.then(
-            () => skip(`it failed: ${message(error)}`),
-            (failure: unknown) => (failure === error ? finish(() => reject(error)) : skip(`it failed: ${message(error)}`)),
+            () => skip(`it failed: ${message(error)}`, error, ms),
+            (failure: unknown) =>
+              failure === error
+                ? finish(() => {
+                    this.#answered(listener, name, ms);
+                    reject(error);
+                  })
+                : skip(`it failed: ${message(error)}`, error, ms),
           );
         },
       );
     });
+  }
+
+  // A handler of code since stopped, as after a rebuild, fails or runs out of time unheard: its
+  // package's new code is not to blame, and its places are not in the new code's source map.
+  #fail(listener: Listener, name: string, why: string, detail: Failure): void {
+    // Also a handler that took itself off before then: it belongs to the code that added it.
+    if (listener.run === (this.#runs.get(listener.package) ?? 0)) this.#onFailure(listener.package, name, why, { ...detail, ms: tenths(detail.ms) });
+  }
+
+  #answered(listener: Listener, name: string, ms: number): void {
+    if (listener.run === (this.#runs.get(listener.package) ?? 0)) this.#onAnswered(listener.package, name, tenths(ms));
   }
 
   #matching(name: string, event: object): Listener[] {

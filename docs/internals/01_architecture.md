@@ -52,6 +52,12 @@ Nothing can stop code that is already running in an isolated world: its timers a
 
 A package's command runs in the tab on screen. The main process sends it there and waits for the answer, so a key, the palette and outside control get the same result.
 
+## A package's log and its errors
+
+The page runtime knows what a package handled and called, because every call crosses it, so it records each with its time and sends the records a few at a time. It sends an error's places in the page code, read from the stack in the package's world, where the error still has one. The main process maps them to the developer's source through the source map, because it already holds the package's files, and the tab, which runs Onshape's code, never reads the disk. It reads a map only from inside the package folder, and keeps each package's log in memory only. Failures also go to cadflow's log, which is kept for days.
+
+Code an outside program runs in a package's world goes in as one more script in that world. Its answer comes back through the world's own link to cadflow, since the world's content security policy forbids `eval`, and a script's value is not something to wait on.
+
 ## Events and the chain
 
 There is one event system, and it lives in the page runtime, because that is where package code runs. A tab reports which events its packages listen for, and the main process sends only those, so nothing is sent or watched that nobody hears. The toolkit watches Onshape's selection, pointer and model only while a package in that tab listens.

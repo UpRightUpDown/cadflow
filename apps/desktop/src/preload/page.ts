@@ -20,4 +20,7 @@ startPage({
     contextBridge.exposeInIsolatedWorld(id, '__cadflowRaw', api);
     await webFrame.executeJavaScriptInIsolatedWorld(id, scripts);
   },
+  run: async (id, script) => {
+    await webFrame.executeJavaScriptInIsolatedWorld(id, [script]);
+  },
 });

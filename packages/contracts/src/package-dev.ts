@@ -1,0 +1,69 @@
+import { z } from 'zod';
+import { defineOperation } from './operation.ts';
+
+// What a developer, or their agent, uses to see a package at work (PRD V5 to V7).
+
+/** What one entry of a package's log is about. */
+export const packageLogKind = z.enum(['started', 'event', 'command', 'function', 'call', 'sent']);
+
+export const packageLogEntry = z.object({
+  seq: z.number().int().nonnegative().describe("Counts up from 0 each time cadflow starts, across every package's log"),
+  time: z.string(),
+  package: z.string(),
+  kind: packageLogKind.describe(
+    'started: its code started in a tab, or failed to. event: one of its handlers ran. command: one of its commands ran. function: one of its functions answered a call. call: it called a toolkit function, as cadflow.<name>, or another package\'s function. sent: it sent one of its own events',
+  ),
+  name: z.string().describe('The event, command, function or call, such as selection.changed or cadflow.view.turnTo; for started, the package'),
+  ms: z.number().nonnegative().optional().describe('How long it took, in milliseconds. A handler of a before-event counts only its own time, not the rest of the chain it waited on'),
+  error: z
+    .object({
+      code: z.string().optional(),
+      message: z.string(),
+      at: z.string().optional().describe("Where it was thrown, in your own source through the page code's source map, such as src/page.ts:12:5"),
+      stack: z.array(z.string()).optional().describe('Each place in the stack, in your own source where the source map says'),
+    })
+    .optional()
+    .describe('What failed, if it did. For a call, the error the package got back'),
+  values: z.json().optional().describe('On a failure: the event, or the arguments, it was handling. Long values are cut short'),
+});
+export type PackageLogEntry = z.infer<typeof packageLogEntry>;
+
+const packageNotFound = { 'package-not-found': 'No package in the user folder has that id.' };
+
+export const packagesLog = defineOperation({
+  name: 'packages.log',
+  description:
+    "Read a package's log since cadflow started: each event it handled, command it ran and function it answered, how long each took, what it called, and what failed, with the place in your source. Kept in memory, the latest few hundred entries per package. Failures also go to cadflow's log.",
+  access: 'read',
+  args: z.object({
+    id: z.string(),
+    after: z.number().int().min(-1).optional().describe('Only entries after this seq. Without it, the latest entries'),
+    limit: z.number().int().min(1).max(1000).default(200),
+    wait: z.boolean().default(false).describe('If no entry is there yet, wait for one, for up to 25 seconds'),
+  }),
+  result: z.object({
+    entries: z.array(packageLogEntry),
+    next: z.number().int().describe('Pass as `after` to read on from here'),
+  }),
+  errors: packageNotFound,
+});
+
+export const packagesEval = defineOperation({
+  name: 'packages.eval',
+  description:
+    "Run code in a package's world in a tab, as its page code runs, and answer what it returns. The code is the body of an async function: it reaches the package's `cadflow`, can await, and answers with `return`, such as `return await cadflow.partStudio.features()`. The answer must turn into JSON. Without a tab, the tab on screen.",
+  access: 'full',
+  args: z.object({
+    id: z.string().describe("The package whose world runs the code"),
+    code: z.string().min(1).max(100_000),
+    tab: z.number().int().positive().optional().describe("The tab's id, from tabs.list"),
+  }),
+  result: z.object({ result: z.json().optional().describe('What the code returned, if anything') }),
+  errors: {
+    ...packageNotFound,
+    'tab-not-found': 'No open tab has that id.',
+    'not-available': 'No tab is open, the tab is not an Onshape document, or the package does not run in it.',
+    'invalid-args': 'The code does not parse. The message says where.',
+    failed: 'The code threw, its answer could not be turned into JSON, or it did not finish within 60 seconds.',
+  },
+});

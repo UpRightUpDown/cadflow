@@ -19,4 +19,9 @@ Each release lists every change to the package api, and what a package must do a
 - New: the `model.changing` before-event runs before a step is sent. A handler can change the step's changes or stop it, which throws `cancelled`.
 - New: packages come from GitHub releases. A release holds a zip of the built package and `cadflow-package.json`, which names the archive and its SHA-512; `cadflow pack` writes both. The operations `packages.install`, `packages.agree`, `packages.decline`, `packages.remove`, `packages.search`, `packages.checkUpdates` and `packages.chooseFolder` get, update and remove packages, and `cadflow install` asks for one. `packages.list` answers the installs that wait for the person in `installs`, and gives each package its `source` and any `update` that waits.
 - New: a setting may name its old id in `was`. cadflow moves the person's value to the new id once, if it fits.
+- New: dev mode. `cadflow dev <folder>` installs a working folder where it is and turns it on. A folder loaded in place is read again when its manifest, page code or source map changes, and nothing else in it.
+- New: an error names the place in your source through the page code's source map, in `packages.list`, the log and the package's log.
+- New: the `packages.log` operation reads a package's log: each event it handled, command it ran and function it answered, how long each took, each call it made and each failure, with the event or arguments it was handling.
+- New: the `packages.eval` operation runs code in a package's world in a tab and answers what it returns.
+- Changed: a package's command that fails shows one notice naming the package, whether it ran from a key, the palette or outside control. So does a function that throws an error its manifest does not list.
 - Removed: `cadflow.settings.onChange`. Listen for `setting.changed` instead, which comes once for each setting that changed.

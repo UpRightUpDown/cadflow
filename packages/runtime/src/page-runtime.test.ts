@@ -23,6 +23,9 @@ function tab(toolkit: Partial<OnshapePage> = {}) {
       worlds.push({ id, name, context });
       for (const { code, url } of scripts) runInContext(code, context, { filename: url });
     },
+    run: async (id, { code, url }) => {
+      runInContext(code, worlds.find((w) => w.id === id)!.context, { filename: url });
+    },
   };
   startPage(host);
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -108,7 +111,7 @@ describe('startPage', () => {
     const broken = pkg('acme.a', 'const a = 1;\nundefinedThing.go();\n');
     await page.send(packages([broken]));
     expect(page.of('started')).toEqual([]);
-    expect(page.of('failed')).toEqual([{ type: 'failed', package: 'acme.a', revision: 1, message: 'undefinedThing is not defined', line: 2 }]);
+    expect(page.of('failed')).toEqual([{ type: 'failed', package: 'acme.a', revision: 1, message: 'undefinedThing is not defined', line: 2, frames: [{ line: 2, column: 1 }] }]);
     // Sent again, as on a move inside the document, it is not run again; a new revision is.
     await page.send(packages([broken]));
     expect(page.worlds).toHaveLength(1);
@@ -149,6 +152,7 @@ describe('startPage', () => {
         context = createContext({ __cadflowRaw: api, EventTarget: Target, WeakRef });
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
       },
+      run: async () => {},
     });
     listener(packages([pkg('acme.a', "globalThis.target = new EventTarget(); const options = { capture: false }; target.addEventListener('ping', () => {}, options); options.capture = true;")]));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -185,6 +189,7 @@ describe('startPage', () => {
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
         return Promise.resolve();
       },
+      run: async () => {},
     });
     listener(packages([pkg('acme.a', '', 1)]));
     listener(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => 'two');", 2)]));
@@ -318,7 +323,8 @@ describe('startPage', () => {
       const page = tab();
       await page.send(packages([pkg('globex.b', "cadflow.events.on('command.running', () => { throw new Error('globex broke'); });")]));
       await page.send({ type: 'chain', chain: 3, name: 'command.running', event: command });
-      expect(page.of('handlerFailed')).toEqual([{ type: 'handlerFailed', package: 'globex.b', name: 'command.running', message: 'it failed: globex broke' }]);
+      // With the place in the page file it threw at, and the event it was given, for the package log.
+      expect(page.of('handlerFailed')).toEqual([{ type: 'handlerFailed', package: 'globex.b', revision: 1, name: 'command.running', message: 'it failed: globex broke', ms: expect.any(Number), frames: [{ line: 1, column: 52 }], event: command }]);
       expect(page.of('proceed')).toEqual([{ type: 'proceed', chain: 3, event: command }]);
     });
 
@@ -601,7 +607,7 @@ describe('startPage', () => {
       // A handler that passes on changes that cannot be planned is skipped, as a handler that fails is.
       const passed = await changing("cadflow.events.on('model.changing', (event, next) => next({ ...event, changes: [] }));");
       expect(passed.out).toEqual({ added: ['F1'], refs: {} });
-      expect(passed.page.of('handlerFailed')).toEqual([{ type: 'handlerFailed', package: 'globex.b', name: 'model.changing', message: expect.stringContaining('at least one change') }]);
+      expect(passed.page.of('handlerFailed')).toEqual([expect.objectContaining({ type: 'handlerFailed', package: 'globex.b', name: 'model.changing', message: expect.stringContaining('at least one change') })]);
     });
 
     it("answers what the toolkit did, even when a handler answers something else after passing the step on", async () => {
@@ -620,5 +626,144 @@ describe('startPage', () => {
     const page = tab();
     await page.send({ type: 'packages', packages: [], onshape: false, toolkit: { fail: [] } });
     expect(page.of('place')).toEqual([]);
+  });
+
+  describe('the package log and code from outside', () => {
+    // Entries go to the main process a few at a time, a tenth of a second after the first.
+    const traced = async (page: ReturnType<typeof tab>) => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return page.of('trace').flatMap((m) => m.entries);
+    };
+
+    it('records a command that failed with its place in the page file and the arguments it was given', async () => {
+      const page = tab();
+      await page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => 1);\ncadflow.commands.handle('acme.a.fail', (args) => {\n  throw new Error('No parts to turn.');\n});")]));
+      await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
+      await page.send({ type: 'run', call: 2, package: 'acme.a', command: 'acme.a.fail', args: { parts: 2 } });
+      expect(page.of('error')).toEqual([{ type: 'error', call: 2, code: 'failed', message: 'No parts to turn.' }]);
+      expect(await traced(page)).toEqual([
+        { package: 'acme.a', revision: 1, kind: 'command', name: 'acme.a.go', ms: expect.any(Number) },
+        { package: 'acme.a', revision: 1, kind: 'command', name: 'acme.a.fail', ms: expect.any(Number), error: { code: 'failed', message: 'No parts to turn.', frames: [{ line: 3, column: 9 }] }, values: { parts: 2 } },
+      ]);
+    });
+
+    it('records a command the running package never handed over as a failure, as any other', async () => {
+      const page = tab();
+      await page.send(packages([pkg('acme.a', '/* hands over nothing */')]));
+      await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: { parts: 2 } });
+      expect(page.of('error')).toMatchObject([{ call: 1, code: 'no-handler' }]);
+      expect(await traced(page)).toEqual([
+        { package: 'acme.a', revision: 1, kind: 'command', name: 'acme.a.go', ms: 0, error: { code: 'no-handler', message: expect.stringContaining('acme.a.go') }, values: { parts: 2 } },
+      ]);
+    });
+
+    it('records each event handled, function answered and call made, with how long each took', async () => {
+      const page = tab();
+      const functions = [{ id: 'acme.a.count', description: 'Counts.', args: { type: 'object' as const, properties: { none: { type: 'boolean' as const } } }, errors: { 'no-parts': 'None.' } }];
+      await page.send(
+        packages([
+          pkg('acme.a', "cadflow.functions.handle('acme.a.count', (args) => { if (args.none) { const e = new Error('None here.'); e.code = 'no-parts'; throw e; } return 2; });\ncadflow.events.on('setting.changed', () => {});", 1, { functions }),
+          pkg('acme.b', "cadflow.commands.handle('acme.b.go', async () => [await cadflow.functions.call('acme.a.count'), await cadflow.document.info()]);\ncadflow.commands.handle('acme.b.none', () => cadflow.functions.call('acme.a.count', { none: true }));", 1, { needs: [{ id: 'acme.a', optional: false }] }),
+        ]),
+      );
+      await page.send({ type: 'run', call: 1, package: 'acme.b', command: 'acme.b.go', args: {} });
+      await page.send({ type: 'run', call: 2, package: 'acme.b', command: 'acme.b.none', args: {} });
+      await page.send({ type: 'settings', package: 'acme.a', values: { 'acme.a.view': 'front' } });
+      const entries = (await traced(page)).map(({ package: p, kind, name, error, values }) => ({ p, kind, name, ...(error ? { code: error.code } : {}), ...(values ? { values } : {}) }));
+      expect(entries).toEqual([
+        { p: 'acme.a', kind: 'function', name: 'acme.a.count' },
+        { p: 'acme.b', kind: 'call', name: 'acme.a.count' },
+        { p: 'acme.b', kind: 'call', name: 'cadflow.document.info' },
+        { p: 'acme.b', kind: 'command', name: 'acme.b.go' },
+        { p: 'acme.a', kind: 'function', name: 'acme.a.count', code: 'no-parts', values: { none: true } },
+        { p: 'acme.b', kind: 'call', name: 'acme.a.count', code: 'no-parts' },
+        { p: 'acme.b', kind: 'command', name: 'acme.b.none', code: 'no-parts', values: {} },
+        { p: 'acme.a', kind: 'event', name: 'setting.changed' },
+      ]);
+    });
+
+    it('says nothing of a late failure from code since replaced', async () => {
+      const page = tab();
+      await page.send(packages([pkg('globex.b', "cadflow.events.on('setting.changed', () => new Promise((r) => { globalThis.release = r; }).then(() => { throw new Error('old code'); }));", 1)]));
+      await page.send({ type: 'settings', package: 'globex.b', values: { 'globex.b.view': 'front' } });
+      const release = page.worlds[0]!.context.release as () => void;
+      await page.send(packages([pkg('globex.b', '/* new */', 2)]));
+      release();
+      await page.settle();
+      await page.settle();
+      expect(page.of('handlerFailed')).toEqual([]);
+    });
+
+    it('records a function error its manifest does not list as failed, as its caller gets it', async () => {
+      const page = tab();
+      const functions = [{ id: 'acme.a.count', description: 'Counts.', errors: {} }];
+      await page.send(packages([pkg('acme.a', "cadflow.functions.handle('acme.a.count', () => { const e = new Error('None.'); e.code = 'no-items'; throw e; });", 1, { functions })]));
+      await page.send({ type: 'call', call: 1, function: 'acme.a.count', args: {} });
+      expect((await traced(page))[0]).toMatchObject({ kind: 'function', error: { code: 'failed', message: 'None.' } });
+    });
+
+    it('records a function that answered something its manifest does not allow as failed', async () => {
+      const page = tab();
+      const functions = [{ id: 'acme.a.count', description: 'Counts.', result: { type: 'number' as const }, errors: {} }];
+      await page.send(packages([pkg('acme.a', "cadflow.functions.handle('acme.a.count', () => 'three');", 1, { functions })]));
+      await page.send({ type: 'call', call: 1, function: 'acme.a.count', args: {} });
+      expect(page.of('error')).toMatchObject([{ call: 1, code: 'failed' }]);
+      expect((await traced(page))[0]).toMatchObject({ kind: 'function', error: { code: 'failed', message: expect.stringContaining('does not allow') } });
+    });
+
+    it('times a handler that fails, and a call from when it is made', async () => {
+      // The toolkit's own work takes 50 ms before it answers.
+      const page = tab({ call: () => { const until = Date.now() + 50; while (Date.now() < until); return { value: 1 }; } });
+      await page.send(packages([pkg('globex.b', "cadflow.events.on('setting.changed', () => { const until = Date.now() + 30; while (Date.now() < until); throw new Error('Too slow.'); });\ncadflow.commands.handle('globex.b.go', () => cadflow.document.info());")]));
+      await page.send({ type: 'settings', package: 'globex.b', values: { 'globex.b.view': 'front' } });
+      await page.send({ type: 'run', call: 1, package: 'globex.b', command: 'globex.b.go', args: {} });
+      expect(page.of('handlerFailed')[0]?.ms).toBeGreaterThanOrEqual(29);
+      const call = (await traced(page)).find((e) => e.kind === 'call');
+      expect(call?.ms).toBeGreaterThanOrEqual(49);
+    });
+
+    it('records a handler that ran out of time as skipped only, even when it answers later', async () => {
+      vi.useFakeTimers();
+      try {
+        const page = tab();
+        const step = async (sending: Promise<void>, ms = 0) => {
+          await vi.advanceTimersByTimeAsync(ms);
+          await sending;
+        };
+        await step(page.send(packages([pkg('globex.b', "cadflow.events.on('command.running', () => new Promise((resolve) => setTimeout(resolve, 6000)));")])));
+        await step(page.send({ type: 'chain', chain: 1, name: 'command.running', event: { command: 'acme.go', args: {}, source: 'outside' } }), 7000);
+        expect(page.of('handlerFailed')).toMatchObject([{ package: 'globex.b', name: 'command.running', ms: 5000 }]);
+        expect(page.of('trace').flatMap((m) => m.entries)).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("counts only a before-event handler's own time, not the rest of the chain", async () => {
+      const page = tab();
+      await page.send(packages([pkg('globex.b', "cadflow.events.on('command.running', async (event, next) => next());")]));
+      await page.send({ type: 'chain', chain: 1, name: 'command.running', event: { command: 'acme.go', args: {}, source: 'outside' } });
+      // The command takes 300 ms in the main process.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await page.send({ type: 'proceeded', chain: 1, value: 'done' });
+      const [entry] = await traced(page);
+      expect(entry).toMatchObject({ kind: 'event', name: 'command.running' });
+      expect(entry!.ms).toBeLessThan(100);
+    });
+
+    it("runs code in a package's world and answers what it returns, or where it failed", async () => {
+      const page = tab();
+      await page.send(packages([pkg('acme.a', 'globalThis.made = 41;')]));
+      await page.send({ type: 'eval', call: 1, package: 'acme.a', code: 'return { made: made + 1, view: cadflow.settings.get("acme.a.view"), info: await cadflow.document.info() };' });
+      await page.send({ type: 'eval', call: 2, package: 'acme.a', code: 'const a = 1;\nthrow new Error("Not here.");' });
+      await page.send({ type: 'eval', call: 3, package: 'acme.a', code: 'return () => 1;' });
+      await page.send({ type: 'eval', call: 4, package: 'acme.b', code: 'return 1;' });
+      await page.settle();
+      expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: { made: 42, view: 'top', info: 'toolkit answer' } }, { type: 'result', call: 3 }]);
+      expect(page.of('error')).toEqual([
+        { type: 'error', call: 2, code: 'failed', message: 'Not here. (line 2 of the code)' },
+        { type: 'error', call: 4, code: 'not-available', message: 'acme.b is not running in this tab.' },
+      ]);
+    });
   });
 });

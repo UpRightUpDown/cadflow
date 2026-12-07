@@ -115,6 +115,8 @@ Any other build tool works if it writes one plain script. To skip the build, wri
 
 Make the folder `~/.cadflow/packages/acme`, and copy `manifest.json`, `page.js` and `page.js.map` into it. cadflow sees the new folder within a second and lists the package, off.
 
+To run it from your working folder instead, with no copying, use dev mode, which [the loop](05_the-loop.md) explains.
+
 ## Turn it on and run it
 
 1. Turn the package on:

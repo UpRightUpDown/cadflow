@@ -164,7 +164,8 @@ const keys = new KeyInput({
   run: (id) =>
     void commands.run(id, { source: 'key' }).catch((error: unknown) => {
       log.write('warn', 'cadflow', `${id}: ${String(error)}`);
-      if (error instanceof OperationError && error.code === 'failed') packages.pages.say(error.message, 'warning');
+      // A package's failing command has said so already; this is for failures that did not.
+      if (error instanceof OperationError && error.code === 'failed' && packages.notice?.text !== error.message) packages.pages.say(error.message, 'warning');
     }),
   // A key whose command cannot run here, such as a package's outside its place, reaches the page.
   available: (id) => commands.available(id),

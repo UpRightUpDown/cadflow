@@ -28,6 +28,10 @@ export interface PagePackage {
   needs: Manifest['needs'];
 }
 
+/** A place in a package's page file that an error's stack names, counted from 1. */
+export const frame = z.object({ line: z.number().int().positive(), column: z.number().int().positive() });
+export type Frame = z.infer<typeof frame>;
+
 export type EventName = keyof typeof eventKinds;
 export type BeforeEvent = { [N in EventName]: (typeof eventKinds)[N] extends 'before' ? N : never }[EventName];
 
@@ -56,22 +60,38 @@ export type MainToPage =
   /** What the end of a chain gave: the command's result or its failure. */
   | { type: 'proceeded'; chain: number; value?: unknown; error?: { code: string; message: string } }
   /** An after-event that happened outside this page. */
-  | { type: 'event'; name: EventName; event: object };
+  | { type: 'event'; name: EventName; event: object }
+  /** Runs code in a package's world, for an outside program. The page answers `result` or `error`, as for `run`. */
+  | { type: 'eval'; call: number; package: string; code: string };
 
 const packageId = z.string().max(60);
 const text = (max: number) => z.string().transform((s) => s.slice(0, max));
+const frames = z.array(frame).max(20);
+
+// One thing a package did in a page, for its log: a handler that ran, a call it made, and what failed.
+const traceEntry = z.object({
+  package: packageId,
+  revision: z.number().int(),
+  kind: z.enum(['event', 'command', 'function', 'call', 'sent']),
+  name: text(200),
+  ms: z.number().nonnegative(),
+  error: z.object({ code: text(40).optional(), message: text(2000), frames: frames.optional() }).optional(),
+  // The event or arguments a failing handler was given.
+  values: z.json().optional(),
+});
 
 export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello') }),
   z.object({ type: z.literal('place'), place: pagePlace }),
   z.object({ type: z.literal('checks'), checks: z.array(toolkitCheck).max(50) }),
-  z.object({ type: z.literal('started'), package: packageId, revision: z.number().int() }),
+  z.object({ type: z.literal('started'), package: packageId, revision: z.number().int(), ms: z.number().nonnegative().optional() }),
   z.object({
     type: z.literal('failed'),
     package: packageId,
     revision: z.number().int(),
     message: text(2000),
     line: z.number().int().positive().optional(),
+    frames: frames.optional(),
   }),
   z.object({ type: z.literal('result'), call: z.number().int(), value: z.json().optional() }),
   z.object({ type: z.literal('error'), call: z.number().int(), code: text(40), message: text(2000) }),
@@ -95,6 +115,19 @@ export const pageMessage = z.discriminatedUnion('type', [
     stoppedBy: packageId.optional(),
     error: z.object({ code: text(40), message: text(2000) }).optional(),
   }),
-  z.object({ type: z.literal('handlerFailed'), package: packageId, name: text(100), message: text(2000) }),
+  z.object({
+    type: z.literal('handlerFailed'),
+    package: packageId,
+    // The code the handler belonged to: a failure of code since replaced is not mapped through the new code's source map.
+    revision: z.number().int().optional(),
+    name: text(100),
+    message: text(2000),
+    ms: z.number().nonnegative().optional(),
+    frames: frames.optional(),
+    event: z.json().optional(),
+  }),
+  // Entries of the package log (PRD V6), a few at a time.
+  z.object({ type: z.literal('trace'), entries: z.array(traceEntry).max(200) }),
 ]);
+export type TraceEntry = z.input<typeof traceEntry>;
 export type PageMessage = z.infer<typeof pageMessage>;
