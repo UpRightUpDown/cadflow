@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parse as parseJsonc, printParseErrorCode, type ParseError } from 'jsonc-parser';
+import { getNodeValue, parseTree, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import { acmeManifest, manifest } from '@cadflow/contracts/package';
 import { docsProblems, examplesOf, manifestSchema, readSources, renderAll, type Example } from './api-docs.ts';
 import { root } from './run.ts';
@@ -57,7 +57,8 @@ function exampleProblems(examples: Example[]): string[] {
   const isJson = (example: Example) => example.lang === 'json' || example.lang === 'jsonc';
   for (const example of examples) {
     if (!languages.includes(example.lang)) {
-      problems.push(`${example.where}: "${example.lang}" is not a language the check knows. Name the block ts, json, jsonc or sh.`);
+      const named = example.lang === '' ? 'This block names no language' : `"${example.lang}" is not a language the check knows`;
+      problems.push(`${example.where}: ${named}. Name the block ts, json, jsonc or sh.`);
     } else if (example.schema !== undefined && (!isJson(example) || !marks.includes(example.schema))) {
       problems.push(`${example.where}: "${example.schema}" is not a mark the check knows. Mark a json block manifest, command or setting, or leave the mark out.`);
     }
@@ -75,7 +76,8 @@ function exampleProblems(examples: Example[]): string[] {
     if (example.lang === 'jsonc') {
       // The same rules cadflow reads its own files and a package's manifest with.
       const errors: ParseError[] = [];
-      value = parseJsonc(example.code, errors, { allowTrailingComma: true, disallowComments: false });
+      const tree = parseTree(example.code, errors, { allowTrailingComma: true, disallowComments: false });
+      value = tree ? getNodeValue(tree) : undefined;
       if (errors.length > 0) {
         problems.push(`${example.where}: not JSON with comments: ${printParseErrorCode(errors[0]!.error)} at character ${errors[0]!.offset}.`);
         continue;

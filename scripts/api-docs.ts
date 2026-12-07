@@ -313,11 +313,11 @@ export function examplesOf(sources: Sources): Example[] {
       // A block inside a list step is indented; its lines lose that indent.
       // The language and any mark after it are kept as written, so scripts/docs.ts can refuse a
       // mistyped one rather than skip the block.
-      const open = /^( *)```(\S*)(?:\s+(\S.*?))?\s*$/.exec(lines[i]!);
+      const open = /^( *)```([\w-]*)(?:\s+(\S.*?))?\s*$/.exec(lines[i]!);
       if (!open) continue;
       const [indent, lang, schema] = [open[1]!, open[2]!, open[3]];
       const start = i;
-      while (++i < lines.length && lines[i] !== `${indent}\`\`\``);
+      while (++i < lines.length && lines[i]!.trimEnd() !== `${indent}\`\`\``);
       const code = lines.slice(start + 1, i).map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line));
       found.push({ where: `docs/api/guides/${file}, line ${start + 1}`, lang, ...(schema ? { schema } : {}), code: code.join('\n') });
     }

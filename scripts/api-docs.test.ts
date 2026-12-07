@@ -64,7 +64,7 @@ const sources: Sources = {
   guides: [
     {
       file: '01_first.md',
-      text: '# First\n\nSee [the reference](../reference.md) and [Onshape](https://onshape.com).\n\n## Build it\n\n```ts\ncadflow.log(1);\n```\n\n```json command\n{ "id": "acme" }\n```\n\n```sh\ncadflow docs\n```\n\n1. Step:\n\n   ```ts\n   cadflow.log(2);\n     cadflow.log(3);\n   ```\n\n```jsonc comand\n{}\n```\n',
+      text: '# First\n\nSee [the reference](../reference.md) and [Onshape](https://onshape.com).\n\n## Build it\n\n```ts\ncadflow.log(1);\n```\n\n```json command\n{ "id": "acme" }\n```\n\n```sh\ncadflow docs\n```   \n\n1. Step:\n\n   ```ts\n   cadflow.log(2);\n     cadflow.log(3);\n   ```\n\n```jsonc comand\n{}\n```\n',
     },
   ],
 };
