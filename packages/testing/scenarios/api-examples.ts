@@ -1,7 +1,7 @@
 // Every example in the api docs runs on the scratch document (PRD V12). Each ts example becomes the
 // body of one command of the made-up package acme; the scenario runs it, then runs each command the
 // example handed to cadflow.commands.handle, and fails on the first that throws. Then it changes a
-// setting, which calls the listeners the settings.onChange examples registered. npm run check:docs
+// setting, which calls the setting.changed listeners the examples registered. npm run check:docs
 // type-checks the same examples without Onshape.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -51,10 +51,9 @@ try {
     for (const id of handled) answers.push(`${id} answered ${JSON.stringify(await run(id))}`);
     console.log(`  ran ${example.where}${answers.length > 0 ? `; ${answers.join('; ')}` : ''}`);
   }
-  // The settings.onChange examples only registered listeners: a change to a setting calls them.
+  // The setting.changed examples only registered listeners: a change to a setting calls them.
   const changed = await logMark(client);
   await client.call(settingsSet, { id: 'acme.view', value: 'top' });
-  console.log(`  logged: ${await logLine(client, 'The view to turn to is now top', changed)}`);
   console.log(`  logged: ${await logLine(client, 'acme.view is now top', changed)}`);
   console.log(`  all ${examples.length} examples ran on the scratch document`);
   console.log(`  picture: ${await app.screenshot('after-examples')}`);

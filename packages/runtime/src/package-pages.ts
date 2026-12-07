@@ -364,8 +364,9 @@ export class PackagePages {
       case 'handlerFailed':
         // One plain message naming the package (PRD P13); the log has the event too.
         if (current(message.package) === undefined) return;
-        this.#log('warn', message.package, `Its handler for ${message.name} was skipped: ${message.message}.`);
-        this.say(`${this.#names(message.package)} was skipped because ${message.message}.`, 'warning');
+        const why = message.message.replace(/\.+$/, '');
+        this.#log('warn', message.package, `Its handler for ${message.name} was skipped: ${why}.`);
+        this.say(`${this.#names(message.package)} was skipped because ${why}.`, 'warning');
         return;
     }
     this.#onChange();
