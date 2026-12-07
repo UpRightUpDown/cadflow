@@ -210,8 +210,8 @@ const programName = z
 const manifestAsks = z
   .object({
     data: z.boolean().default(false).describe('A folder of your own in the user folder, data/<your id>, where your host code reads and writes files. It stays when your package updates'),
-    network: z.array(hostName).max(20).default([]).describe('The hosts your host code may send requests to, such as api.acme.example. Each is exactly that host, by http or https'),
-    programs: z.array(programName).max(20).default([]).describe('The programs on the person\'s computer your host code may run, by name, such as git'),
+    network: z.array(hostName.describe('A host name, such as api.acme.example')).max(20).default([]).describe('The hosts your host code may send requests to, such as api.acme.example. Each is exactly that host, by http or https'),
+    programs: z.array(programName.describe('A program, such as git')).max(20).default([]).describe('The programs on the person\'s computer your host code may run, by name, such as git'),
   })
   .strict()
   .meta({
@@ -238,11 +238,14 @@ export const acmeManifest = {
   name: 'Acme',
   version: '1.0.0',
   developer: 'Acme',
-  description: 'Counts the features in a Part Studio and turns the model to a chosen view.',
+  description: 'Counts the features in a Part Studio, turns the model to a chosen view, and reads a parts list.',
   page: 'page.js',
+  host: 'host.js',
+  asks: { data: true, network: ['example.com'], programs: ['git'] },
   commands: [
     { id: 'acme.count', title: 'Count the features', places: ['partStudio'], keys: ['Alt+Shift+C'] },
     { id: 'acme.turn', title: 'Turn to the chosen view', places: ['partStudio', 'assembly'], keys: ['Alt+Shift+V'] },
+    { id: 'acme.tally', title: 'Tally the parts list', places: ['app'] },
   ],
   settings: [
     {
@@ -260,6 +263,7 @@ export const acmeManifest = {
     },
     { id: 'acme.announce', title: 'Say what was counted', type: 'boolean', default: true },
     { id: 'acme.prefix', title: 'Notice prefix', description: 'Put before each notice.', type: 'text', default: 'Acme' },
+    { id: 'acme.folder', title: 'Parts folder', description: 'The folder that holds parts.csv.', type: 'folder' },
   ],
   functions: [
     {
@@ -268,6 +272,13 @@ export const acmeManifest = {
       args: { type: 'object', properties: { failing: { type: 'boolean', description: 'Count only the features that failed' } } },
       result: { type: 'object', properties: { features: { type: 'integer' } }, required: ['features'] },
       errors: { 'wrong-place': 'The tab on screen is not a Part Studio.' },
+    },
+    {
+      id: 'acme.parts',
+      description: 'Answers the lines of parts.csv, in the parts folder.',
+      host: true,
+      result: { type: 'array', items: { type: 'string' } },
+      errors: { 'no-folder': 'No parts folder is chosen.' },
     },
   ],
   events: [

@@ -101,7 +101,7 @@ const bootstrap = `'use strict';
         },
       }),
       files: freeze({
-        data: start.grants.data,
+        dataFolder: () => start.grants.data,
         read: (path) => ask('files.read', { path }),
         write: (path, text) => ask('files.write', { path, text: S(text) }),
         list: (path) => ask('files.list', { path: path === undefined ? '' : path }),

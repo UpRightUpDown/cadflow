@@ -450,6 +450,26 @@ describe('startPage', () => {
       return { page, out: await (world?.context.out as Promise<unknown>) };
     }
 
+    it('has no files, network or programs in page code, which only host code reaches (PRD X5)', async () => {
+      const { out } = await from(`
+        const codes = [];
+        for (const reach of [() => cadflow.files.read('parts.csv'), () => cadflow.net.fetch('https://example.com/'), () => cadflow.programs.run('git'), async () => cadflow.files.dataFolder()]) {
+          try { await reach(); codes.push('reached'); } catch (e) { codes.push(e.code); }
+        }
+        return codes;`);
+      expect(out).toEqual(['not-available', 'not-available', 'not-available', 'not-available']);
+    });
+
+    it("calls a host function through the main process, which checks and answers it (PRD H3)", async () => {
+      const page = tab();
+      const hostFunction = { id: 'acme.a.parts', description: 'Answers the parts.', errors: {}, host: true };
+      await page.send({ ...packages([pkg('globex.b', "globalThis.out = cadflow.functions.call('acme.a.parts', { n: 1 });", 1, needsA)]), hosts: [{ id: 'acme.a', name: 'Acme A', functions: [hostFunction] }] } as never);
+      const asked = page.of('hostCall')[0]!;
+      expect(asked).toEqual({ type: 'hostCall', call: expect.any(Number), package: 'globex.b', function: 'acme.a.parts', args: { n: 1 } });
+      await page.send({ type: 'hostAnswer', call: asked.call, value: ['bolt'] });
+      expect(await (page.worlds.find((w) => w.name === 'globex.b')?.context.out as Promise<unknown>)).toEqual(['bolt']);
+    });
+
     it("calls another package's function and gets its typed answer, with the caller named to it", async () => {
       const { page, out } = await from("return await cadflow.functions.call('acme.a.count', { view: 'top' });");
       expect(out).toEqual({ count: 3 });

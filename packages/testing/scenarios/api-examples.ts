@@ -1,6 +1,7 @@
 // Every example in the api docs runs on the scratch document (PRD V12). Each ts example becomes the
-// body of one command of the made-up package acme; the scenario runs it, then runs each command the
-// example handed to cadflow.commands.handle, and fails on the first that throws. Then it changes a
+// body of one command of the made-up package acme, in its page code, or in its host code for an
+// example of host code; the scenario runs it, then runs each command the example handed to
+// cadflow.commands.handle, and fails on the first that throws. Then it changes a
 // setting, which calls the setting.changed listeners the examples registered. npm run check:docs
 // type-checks the same examples without Onshape.
 import assert from 'node:assert/strict';
@@ -21,11 +22,11 @@ const manifest = {
   ...acmeManifest,
   commands: [
     ...acmeManifest.commands,
-    ...more.map((id) => ({ id, title: id, places: ['partStudio'] })),
+    ...more.map((id) => ({ id, title: id, places: examples.some((example) => example.host && handledBy(example.code).includes(id)) ? ['app'] : ['partStudio'] })),
     { id: 'acme.settle', title: 'Settle the view', places: ['partStudio'] },
     { id: 'acme.features', title: 'List the features', places: ['partStudio'] },
     { id: 'acme.tidy', title: 'Delete every feature', places: ['partStudio'] },
-    ...examples.map((example, index) => ({ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: ['partStudio'] })),
+    ...examples.map((example, index) => ({ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: example.host ? ['app'] : ['partStudio'] })),
   ],
 };
 // Onshape opens a document at the view it was left at, and view.turnTo cannot tell when it is asked
@@ -38,7 +39,10 @@ cadflow.commands.handle('acme.tidy', async () => {
   if (ids.length > 0) await cadflow.partStudio.change(ids.toReversed().map((id) => ({ delete: id })));
   return ids;
 });`;
-const page = [settle, tidy, ...examples.map((example, index) => `cadflow.commands.handle('acme.example${index}', async () => {\n${example.code}\n});`)].join('\n\n');
+const handler = (example: (typeof examples)[number], index: number) => `cadflow.commands.handle('acme.example${index}', async () => {\n${example.code}\n});`;
+const page = [settle, tidy, ...examples.flatMap((example, index) => (example.host ? [] : [handler(example, index)]))].join('\n\n');
+// The examples of host code run in acme's host, as commands in the app place.
+const host = examples.flatMap((example, index) => (example.host ? [handler(example, index)] : [])).join('\n\n');
 
 const app = await launchApp({
   profileFrom: profile,
@@ -48,6 +52,7 @@ const app = await launchApp({
     'packages.json': '{ "on": ["acme"] }\n',
     'packages/acme/manifest.json': JSON.stringify(manifest, null, 2),
     'packages/acme/page.js': page,
+    'packages/acme/host.js': host,
   },
 });
 const { client } = app;

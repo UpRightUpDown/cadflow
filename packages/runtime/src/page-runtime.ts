@@ -195,7 +195,7 @@ const bootstrap = `(() => {
     document: Object.freeze({ info: () => toolkit('document.info') }),
     partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), change: (changes) => toolkit('partStudio.change', { changes }) }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
-    files: Object.freeze({ data: null, read: hostOnly('files.read'), write: hostOnly('files.write'), list: hostOnly('files.list'), remove: hostOnly('files.remove') }),
+    files: Object.freeze({ dataFolder: () => { throw Object.assign(new Error("cadflow.files.dataFolder works in host code, in your package's host, not in page code."), { code: 'not-available' }); }, read: hostOnly('files.read'), write: hostOnly('files.write'), list: hostOnly('files.list'), remove: hostOnly('files.remove') }),
     net: Object.freeze({ fetch: hostOnly('net.fetch') }),
     programs: Object.freeze({ run: hostOnly('programs.run') }),
     notify: (text) => { unwrap(raw.notify(String(text))); },

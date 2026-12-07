@@ -171,7 +171,7 @@ describe('what host code can reach', () => {
 describe('files', () => {
   it('reads and writes in its own data folder, by a path inside it', async () => {
     const data = folder();
-    const h = host(go("await cadflow.files.write('lists/parts.csv', 'bolt,2'); return [await cadflow.files.read('lists/parts.csv'), await cadflow.files.list('lists'), cadflow.files.data];"), {
+    const h = host(go("await cadflow.files.write('lists/parts.csv', 'bolt,2'); return [await cadflow.files.read('lists/parts.csv'), await cadflow.files.list('lists'), cadflow.files.dataFolder()];"), {
       grants: { data, folders: [], network: [], programs: [] },
     });
     expect(await h.call()).toEqual({ value: ['bolt,2', [{ name: 'parts.csv', folder: false }], data] });

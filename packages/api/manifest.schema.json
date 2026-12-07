@@ -43,6 +43,58 @@
       "type": "string",
       "pattern": "^(?!.*\\.\\.)[\\w./-]+\\.js$"
     },
+    "host": {
+      "description": "The host code: a JavaScript file in the package folder that runs in your package's host, a process of its own, from when something first needs it until it has been idle a while",
+      "type": "string",
+      "pattern": "^(?!.*\\.\\.)[\\w./-]+\\.js$"
+    },
+    "asks": {
+      "description": "What your host code may reach: its own data folder, hosts on the network, and programs",
+      "type": "object",
+      "properties": {
+        "data": {
+          "default": false,
+          "description": "A folder of your own in the user folder, data/<your id>, where your host code reads and writes files. It stays when your package updates",
+          "type": "boolean"
+        },
+        "network": {
+          "default": [],
+          "description": "The hosts your host code may send requests to, such as api.acme.example. Each is exactly that host, by http or https",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
+            "description": "A host name, such as api.acme.example"
+          }
+        },
+        "programs": {
+          "default": [],
+          "description": "The programs on the person's computer your host code may run, by name, such as git",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 60,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+            "description": "A program, such as git"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "data": true,
+          "network": [
+            "api.acme.example"
+          ],
+          "programs": [
+            "git"
+          ]
+        }
+      ]
+    },
     "commands": {
       "default": [],
       "description": "The commands it adds",
@@ -66,17 +118,18 @@
             "default": [
               "onshape"
             ],
-            "description": "Where it works. cadflow offers it and runs its keys only there",
+            "description": "Where it works. cadflow offers it and runs its keys only there. app stands alone",
             "minItems": 1,
             "type": "array",
             "items": {
               "type": "string",
               "enum": [
+                "app",
                 "onshape",
                 "partStudio",
                 "assembly"
               ],
-              "description": "onshape is any Onshape document; partStudio and assembly are the kind of tab on screen"
+              "description": "onshape is any Onshape document; partStudio and assembly are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code"
             }
           },
           "keys": {
@@ -96,7 +149,7 @@
           "title"
         ],
         "additionalProperties": false,
-        "description": "A command your page code handles with cadflow.commands.handle"
+        "description": "A command your code handles with cadflow.commands.handle: your page code, or your host code for a command in the app place"
       }
     },
     "settings": {
@@ -302,6 +355,63 @@
                 "default": "Acme"
               }
             ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                "description": "The setting's id: your package's id, a dot, then a name of its own, such as acme.view"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "What the Settings screen shows, such as View to turn to"
+              },
+              "description": {
+                "default": "",
+                "description": "One or two sentences under the title on the Settings screen",
+                "type": "string",
+                "maxLength": 300
+              },
+              "was": {
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
+              },
+              "type": {
+                "type": "string",
+                "const": "folder",
+                "description": "A folder the person chooses"
+              },
+              "default": {
+                "default": "",
+                "description": "Always empty: no folder is chosen until the person chooses one",
+                "type": "string",
+                "const": ""
+              },
+              "write": {
+                "default": false,
+                "description": "Whether your host code may also change files in the folder. Without it, it may only read them",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "type"
+            ],
+            "additionalProperties": false,
+            "description": "A folder the person chooses on the Settings screen. Your code reads its full path, or an empty text while none is chosen. Your host code may read the files in it, and change them with write",
+            "examples": [
+              {
+                "id": "acme.parts",
+                "title": "Parts folder",
+                "type": "folder"
+              }
+            ]
           }
         ],
         "description": "A setting the person can change on the Settings screen. Its type decides the rest of its fields"
@@ -356,6 +466,11 @@
               "minLength": 1,
               "maxLength": 300
             }
+          },
+          "host": {
+            "default": false,
+            "description": "Whether its code is in your host code, which runs in your host. Without it, it is in your page code and runs in the tab",
+            "type": "boolean"
           }
         },
         "required": [
@@ -363,7 +478,7 @@
           "description"
         ],
         "additionalProperties": false,
-        "description": "A function other packages can call with cadflow.functions.call. Your page code hands cadflow its code with cadflow.functions.handle",
+        "description": "A function other packages can call with cadflow.functions.call. Your page code, or your host code for a host function, hands cadflow its code with cadflow.functions.handle",
         "examples": [
           {
             "id": "acme.features",
@@ -510,8 +625,18 @@
       "name": "Acme",
       "version": "1.0.0",
       "developer": "Acme",
-      "description": "Counts the features in a Part Studio and turns the model to a chosen view.",
+      "description": "Counts the features in a Part Studio, turns the model to a chosen view, and reads a parts list.",
       "page": "page.js",
+      "host": "host.js",
+      "asks": {
+        "data": true,
+        "network": [
+          "example.com"
+        ],
+        "programs": [
+          "git"
+        ]
+      },
       "commands": [
         {
           "id": "acme.count",
@@ -532,6 +657,13 @@
           ],
           "keys": [
             "Alt+Shift+V"
+          ]
+        },
+        {
+          "id": "acme.tally",
+          "title": "Tally the parts list",
+          "places": [
+            "app"
           ]
         }
       ],
@@ -573,6 +705,12 @@
           "description": "Put before each notice.",
           "type": "text",
           "default": "Acme"
+        },
+        {
+          "id": "acme.folder",
+          "title": "Parts folder",
+          "description": "The folder that holds parts.csv.",
+          "type": "folder"
         }
       ],
       "functions": [
@@ -601,6 +739,20 @@
           },
           "errors": {
             "wrong-place": "The tab on screen is not a Part Studio."
+          }
+        },
+        {
+          "id": "acme.parts",
+          "description": "Answers the lines of parts.csv, in the parts folder.",
+          "host": true,
+          "result": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "errors": {
+            "no-folder": "No parts folder is chosen."
           }
         }
       ],

@@ -6,7 +6,7 @@ Everything a package and an outside program can use, for this version of cadflow
 
 ## Page code
 
-What a package's page code gets as the global `cadflow`. Page code runs in every Onshape document tab while its package is on, each package apart from Onshape's code and every other package's, and reaches cadflow only through this object.
+What a package's code gets as the global `cadflow`. Page code runs in every Onshape document tab while its package is on, each package apart from Onshape's code and every other package's. Host code runs in the package's host, a process of its own, with files, the network and programs as far as its manifest asks. Each reaches cadflow only through this object, and a function that does not work where it is called throws `not-available`.
 
 An example that is a whole `cadflow.commands.handle(...)` call goes straight into page code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code is a script and `await` cannot stand at its top level.
 
@@ -18,7 +18,7 @@ handle(id: string, run: (args: { [key: string]: Json }) => unknown): void;
 
 Gives cadflow the code to run for one of your package's commands. cadflow runs it in the tab on screen when the person presses the command's key or picks it in the palette, or when an outside program runs it. The code gets the command's arguments: those an outside program gave, as changed by any package on the way, or an empty object. What the code returns, as JSON, is the command's answer to outside control. If it throws, the command fails with the error's message. Handing over the same id again replaces the code. A command that is not in the manifest never runs.
 
-**Works in:** any Onshape document.
+**Works in:** any Onshape document, host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -49,7 +49,7 @@ get(id: string): SettingValue;
 
 Answers a setting's value now: the person's value, or the manifest's default. A package sees only its own settings.
 
-**Works in:** any Onshape document.
+**Works in:** any Onshape document, host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -137,7 +137,7 @@ handle(id: string, run: (args: JsonObject, info: CallInfo) => unknown): void;
 
 Gives cadflow the code for one of the functions your manifest declares. The code gets the arguments, already checked against the manifest, and who called. What it returns, as JSON, is the answer, and must fit the manifest. To fail on purpose, throw an error whose `code` is one of the function's errors in the manifest: the caller gets that code. Any other error reaches the caller as `failed`. Handing over the same id again replaces the code.
 
-**Works in:** any Onshape document.
+**Works in:** any Onshape document, host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -165,7 +165,7 @@ call<F extends string>(id: F, ...args: {} extends ArgsOf<F> ? [args?: ArgsOf<F>]
 
 Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's, such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in `needs`. cadflow checks the arguments against that package's manifest before its code runs. The function runs in this tab, in that package's code.
 
-**Works in:** any Onshape document.
+**Works in:** any Onshape document, host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -319,6 +319,170 @@ Zooms the view so the whole model fits, as Onshape's own zoom to fit does.
 await cadflow.view.fit();
 ```
 
+### cadflow.files.dataFolder
+
+```ts
+dataFolder(): string | null;
+```
+
+Answers the full path of your data folder, `data/<your id>` in the user folder, or null when your manifest does not ask for `data`. The folder stays when your package updates.
+
+**Works in:** host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-available`: Page code called it: files exist only in host code.
+
+**Example:**
+
+```ts
+cadflow.log(`Acme keeps its files in ${cadflow.files.dataFolder()}.`);
+```
+
+### cadflow.files.read
+
+```ts
+read(path: string): Promise<string>;
+```
+
+Reads a text file and answers its text.
+
+**Works in:** host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-allowed`: The file is outside your data folder and the folders the person chose.
+- `not-found`: There is no such file.
+- `too-large`: The file is larger than 50 MB.
+- `not-available`: Page code called it: files exist only in host code.
+
+**Example:**
+
+```ts
+const folder = cadflow.settings.get('acme.folder');
+if (folder) {
+  const text = await cadflow.files.read(`${folder}/parts.csv`);
+  cadflow.log(`parts.csv has ${text.split('\n').length} lines.`);
+}
+```
+
+### cadflow.files.write
+
+```ts
+write(path: string, text: string): Promise<void>;
+```
+
+Writes a text file, replacing one that is there and making the folders it needs.
+
+**Works in:** host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-allowed`: The file is outside your data folder and the folders the person chose, or in a folder you may only read.
+- `not-available`: Page code called it: files exist only in host code.
+
+**Example:**
+
+```ts
+await cadflow.files.write('counts/today.json', JSON.stringify({ parts: 12 }));
+```
+
+### cadflow.files.list
+
+```ts
+list(path?: string): Promise<FileEntry[]>;
+```
+
+Lists the files and folders in a folder: your data folder, without a path.
+
+**Works in:** host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-allowed`: The folder is outside your data folder and the folders the person chose.
+- `not-found`: There is no such folder.
+- `not-available`: Page code called it: files exist only in host code.
+
+**Example:**
+
+```ts
+const entries = await cadflow.files.list();
+cadflow.log(`The data folder holds ${entries.filter((entry) => !entry.folder).length} files.`);
+```
+
+### cadflow.files.remove
+
+```ts
+remove(path: string): Promise<void>;
+```
+
+Removes a file, or a folder and everything in it. The folders you were given cannot themselves be removed.
+
+**Works in:** host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-allowed`: The file is outside your data folder and the folders the person chose, or in a folder you may only read.
+- `not-found`: There is no such file.
+- `not-available`: Page code called it: files exist only in host code.
+
+**Example:**
+
+```ts
+await cadflow.files.write('old.txt', 'Made to be removed.');
+await cadflow.files.remove('old.txt');
+```
+
+### cadflow.net.fetch
+
+```ts
+fetch(url: string, options?: FetchOptions): Promise<FetchAnswer>;
+```
+
+Sends a request over http or https to a host your manifest names, and answers what came back. A redirect is followed only to a host your manifest names. It carries no cookies: the person's Onshape session never leaves their tabs.
+
+**Works in:** host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-allowed`: Your manifest does not name the address's host, or the address is not http or https.
+- `invalid-args`: The address cannot be read.
+- `too-large`: The answer is larger than 50 MB.
+- `failed`: The request could not be sent, or got no answer within a minute.
+- `not-available`: Page code called it: the network exists only in host code.
+
+**Example:**
+
+```ts
+const answer = await cadflow.net.fetch('https://example.com/');
+cadflow.log(`example.com answered ${answer.status} with ${answer.text.length} characters.`);
+```
+
+### cadflow.programs.run
+
+```ts
+run(name: string, args?: string[], options?: { input?: string }): Promise<ProgramAnswer>;
+```
+
+Runs a program on the person's computer by its name, as their command line finds it, with the arguments as given and no shell, and answers once it ends. It runs in your data folder, or the person's home folder. A program that runs for ten minutes is stopped.
+
+**Works in:** host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-allowed`: Your manifest does not name the program.
+- `not-found`: The program is not installed, or not in a folder the PATH names.
+- `invalid-args`: The arguments are not a list of texts.
+- `failed`: The program could not start.
+- `not-available`: Page code called it: programs exist only in host code.
+
+**Example:**
+
+```ts
+const git = await cadflow.programs.run('git', ['--version']);
+cadflow.log(git.code === 0 ? git.stdout.trim() : `git failed: ${git.stderr}`);
+```
+
 ### cadflow.notify
 
 ```ts
@@ -327,7 +491,7 @@ notify(text: string): void;
 
 Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut.
 
-**Works in:** any Onshape document.
+**Works in:** any Onshape document, host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -347,7 +511,7 @@ log(...parts: unknown[]): void;
 
 Writes a line to cadflow's log under your package's id, with the parts joined by spaces. The person never sees it. A developer reads it through outside control, with `cadflow logs`.
 
-**Works in:** any Onshape document.
+**Works in:** any Onshape document, host code.
 
 **Errors:** none.
 
@@ -363,10 +527,10 @@ The types the functions take and answer. Page code seldom names them: TypeScript
 
 ### Place
 
-A place a function or command works in. `onshape` is any Onshape document. `partStudio` and `assembly` are the kind of tab the document shows.
+A place a function or command works in. `onshape` is any Onshape document. `partStudio` and `assembly` are the kind of tab the document shows. `app` is your host code, which runs in your package's host with or without a document open: a command in the app place runs there.
 
 ```ts
-export type Place = 'onshape' | 'partStudio' | 'assembly';
+export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly';
 ```
 
 ### SettingValue
@@ -416,6 +580,46 @@ The error every `cadflow` function throws. `code` says what went wrong, as liste
 | Field | Type | Meaning |
 |---|---|---|
 | `code` | `string` | Such as `wrong-place` or `not-available`. |
+
+### FileEntry
+
+A file or folder inside a folder, as `files.list` answers it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | `string` | Its name, such as `parts.csv`. |
+| `folder` | `boolean` | Whether it is a folder. |
+
+### FetchAnswer
+
+What a request answered, as `net.fetch` gives it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `status` | `number` | The status, such as 200. |
+| `ok` | `boolean` | Whether the status is from 200 to 299. |
+| `headers` | `{ [name: string]: string }` | The headers, by lowercase name. |
+| `text` | `string` | The body, read as UTF-8 text. |
+
+### FetchOptions
+
+What a request sends, beside its address.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `method` | `string` | Such as `POST`. Without it, `GET`. |
+| `headers` | `{ [name: string]: string }` | The headers to send, by name. |
+| `body` | `string` | The body, as text. Send JSON with `JSON.stringify`. |
+
+### ProgramAnswer
+
+What a program did, as `programs.run` answers it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `code` | `number \| null` | Its exit code, or null when it was stopped. |
+| `stdout` | `string` | What it wrote to its output, read as UTF-8 text. |
+| `stderr` | `string` | What it wrote to its error output. |
 
 ### DocumentInfo
 
@@ -672,6 +876,8 @@ A package's `manifest.json` says everything the package adds, so cadflow can lis
 | `developer` | `string` | yes | Who made it, as the Packages screen shows. |
 | `description` | `string` | no | What it does, in a sentence or two, for the Packages screen. Without it: `""`. |
 | `page` | `string` | no | The page code: a JavaScript file in the package folder that runs in each Onshape document tab while the package is on. |
+| `host` | `string` | no | The host code: a JavaScript file in the package folder that runs in your package's host, a process of its own, from when something first needs it until it has been idle a while. |
+| `asks` | `{ data?: boolean; network?: string[]; programs?: string[] }` | no | What your host code may reach: its own data folder, hosts on the network, and programs. |
 | `commands` | `object[]` | no | The commands it adds. Each entry is described below. Without it: `[]`. |
 | `settings` | `object[]` | no | The settings it adds, in the order the Settings screen shows them. Each entry is described below. Without it: `[]`. |
 | `functions` | `object[]` | no | The functions it offers other packages. Each entry is described below. Without it: `[]`. |
@@ -680,13 +886,13 @@ A package's `manifest.json` says everything the package adds, so cadflow can lis
 
 ### Commands
 
-A command your page code handles with cadflow.commands.handle.
+A command your code handles with cadflow.commands.handle: your page code, or your host code for a command in the app place.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `commands[].id` | `string` | yes | The command's id: your package's id, a dot, then a name of its own, such as acme.count. |
 | `commands[].title` | `string` | yes | What the palette and the Keys screen show, such as Count the features. |
-| `commands[].places` | `("onshape" \| "partStudio" \| "assembly")[]` | no | Where it works. cadflow offers it and runs its keys only there. Without it: `["onshape"]`. |
+| `commands[].places` | `("app" \| "onshape" \| "partStudio" \| "assembly")[]` | no | Where it works. cadflow offers it and runs its keys only there. app stands alone. Without it: `["onshape"]`. |
 | `commands[].keys` | `string[]` | no | Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them. |
 
 ### Settings
@@ -765,9 +971,27 @@ A line of text. Your code reads the text.
 }
 ```
 
+#### folder
+
+A folder the person chooses on the Settings screen. Your code reads its full path, or an empty text while none is chosen. Your host code may read the files in it, and change them with write.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `settings[].type` | `"folder"` | yes | A folder the person chooses. |
+| `settings[].default` | `""` | no | Always empty: no folder is chosen until the person chooses one. Without it: `""`. |
+| `settings[].write` | `boolean` | no | Whether your host code may also change files in the folder. Without it, it may only read them. Without it: `false`. |
+
+```json
+{
+  "id": "acme.parts",
+  "title": "Parts folder",
+  "type": "folder"
+}
+```
+
 ### Functions
 
-A function other packages can call with cadflow.functions.call. Your page code hands cadflow its code with cadflow.functions.handle.
+A function other packages can call with cadflow.functions.call. Your page code, or your host code for a host function, hands cadflow its code with cadflow.functions.handle.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
@@ -776,6 +1000,7 @@ A function other packages can call with cadflow.functions.call. Your page code h
 | `functions[].args` | `value type` | no | The arguments it takes, as an object type. cadflow refuses a call whose arguments do not fit. Without it, it takes no arguments. |
 | `functions[].result` | `value type` | no | What it answers. cadflow refuses an answer that does not fit. Without it, the answer can be any JSON. |
 | `functions[].errors` | `{ [key: string]: string }` | no | The errors your code can throw on purpose, as code and meaning. A caller gets an error with that code; an error whose code is not listed reaches the caller as failed. Without it: `{}`. |
+| `functions[].host` | `boolean` | no | Whether its code is in your host code, which runs in your host. Without it, it is in your page code and runs in the tab. Without it: `false`. |
 
 ```json
 {
@@ -874,8 +1099,18 @@ The manifest of acme, the made-up package every example uses:
   "name": "Acme",
   "version": "1.0.0",
   "developer": "Acme",
-  "description": "Counts the features in a Part Studio and turns the model to a chosen view.",
+  "description": "Counts the features in a Part Studio, turns the model to a chosen view, and reads a parts list.",
   "page": "page.js",
+  "host": "host.js",
+  "asks": {
+    "data": true,
+    "network": [
+      "example.com"
+    ],
+    "programs": [
+      "git"
+    ]
+  },
   "commands": [
     {
       "id": "acme.count",
@@ -896,6 +1131,13 @@ The manifest of acme, the made-up package every example uses:
       ],
       "keys": [
         "Alt+Shift+V"
+      ]
+    },
+    {
+      "id": "acme.tally",
+      "title": "Tally the parts list",
+      "places": [
+        "app"
       ]
     }
   ],
@@ -937,6 +1179,12 @@ The manifest of acme, the made-up package every example uses:
       "description": "Put before each notice.",
       "type": "text",
       "default": "Acme"
+    },
+    {
+      "id": "acme.folder",
+      "title": "Parts folder",
+      "description": "The folder that holds parts.csv.",
+      "type": "folder"
     }
   ],
   "functions": [
@@ -965,6 +1213,20 @@ The manifest of acme, the made-up package every example uses:
       },
       "errors": {
         "wrong-place": "The tab on screen is not a Part Studio."
+      }
+    },
+    {
+      "id": "acme.parts",
+      "description": "Answers the lines of parts.csv, in the parts folder.",
+      "host": true,
+      "result": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "errors": {
+        "no-folder": "No parts folder is chosen."
       }
     }
   ],
@@ -1234,13 +1496,30 @@ Errors:
 - `not-saved`: keys.json could not be written.
 - `binding-not-found`: No binding has those keys and that command.
 
+### settings.chooseFolder
+
+Ask the person to choose a folder for a folder setting in a dialog, and set it. A package's host code may then read the files in it, and change them when the setting allows. Answers no setting when the person cancels. Access: full.
+
+Arguments:
+
+- `id`: `string`.
+
+Answers: `{ setting?: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "folder"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string } }`
+
+Errors:
+
+- `setting-not-found`: There is no setting with that id.
+- `not-saved`: settings.json could not be written.
+- `not-a-folder`: The setting is not a folder setting.
+- `invalid-value`: cadflow cannot give that folder to a package. The message says why.
+
 ### settings.list
 
 List cadflow's settings with their values and defaults, and any mistakes in settings.json. Access: read.
 
 Arguments: none.
 
-Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "folder"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string }[] }`
 
 ### settings.reset
 
@@ -1250,7 +1529,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "folder"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string } }`
 
 Errors:
 
@@ -1266,13 +1545,14 @@ Arguments:
 - `id`: `string`.
 - `value`: `boolean | string`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "folder"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string } }`
 
 Errors:
 
 - `setting-not-found`: There is no setting with that id.
 - `not-saved`: settings.json could not be written.
 - `invalid-value`: The value does not fit the setting.
+- `not-allowed`: A folder setting gives a package's host its files, so an outside program needs full access to set one.
 
 ### shell.show
 
@@ -1299,7 +1579,7 @@ Errors:
 
 ### functions.call
 
-Call a package's function in the tab on screen, as another package would, and answer what it gave back. The person must first allow outside programs to call that package's functions, on the Packages screen. Access: act.
+Call a package's function, as another package would, and answer what it gave back: a page function in the tab on screen, a host function in the package's host, with no tab needed. The person must first allow outside programs to call that package's functions, on the Packages screen. Access: act.
 
 Arguments:
 
@@ -1318,6 +1598,8 @@ Errors:
 - `invalid-args`: The arguments do not fit the function's manifest. The message names the field.
 - `not-available`: No tab is open, or the tab on screen is not an Onshape document.
 - `failed`: The function failed, its answer did not fit its manifest, or it did not finish in time.
+- `host-stopped`: The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
+- `host-off`: The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
 
 ### packages.allowOutside
 
@@ -1328,7 +1610,7 @@ Arguments:
 - `id`: `string`.
 - `allowed`: `boolean`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -1357,7 +1639,7 @@ List the packages in the user folder's packages folder, with what each adds and 
 
 Arguments: none.
 
-Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; installs: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; installs: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; problems: { file: string; line?: number; message: string }[] }`
 
 ### packages.move
 
@@ -1368,7 +1650,7 @@ Arguments:
 - `id`: `string`.
 - `index`: `number`. Its new place. Past the end means last.
 
-Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[] }`
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[] }`
 
 Errors:
 
@@ -1384,7 +1666,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -1398,7 +1680,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -1413,7 +1695,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -1446,7 +1728,7 @@ Arguments:
 - `id`: `string`. The waiting package's id.
 - `review` (optional): `string`. The review value of what the person saw: the package's review, or its update's. If something else waits now, nothing is installed.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -1474,7 +1756,7 @@ Ask the person to pick a package folder in a dialog, then get it ready to instal
 
 Arguments: none.
 
-Answers: `{ package?: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package?: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -1510,7 +1792,7 @@ Arguments:
 
 - `from`: `string`. A GitHub repository, as owner/repo or its address such as https://github.com/acme/notes, or a folder's full path.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 

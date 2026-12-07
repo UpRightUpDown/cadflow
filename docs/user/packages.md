@@ -74,7 +74,18 @@ Editing this file by hand has the same effect as the switches. cadflow applies a
 
 ## What a package asks for
 
-A package's code runs only in Onshape document tabs, never on the sign-in page or another site. Each package runs apart from Onshape's code and from every other package's, and sees only its own settings. It cannot make network requests of its own.
+A package's page code runs only in Onshape document tabs, never on the sign-in page or another site. Each package runs apart from Onshape's code and from every other package's, and sees only its own settings. Page code cannot read your files or make network requests of its own.
+
+A package can also have a host: a process of its own on your computer, where it does work outside the page. A host gets only what the package asks for, and the **Packages** screen lists each before you turn it on:
+
+- **Its own folder.** `data/<package id>` in your user folder, where it keeps files. It stays when the package updates or is removed.
+- **A folder you choose.** A package's setting may ask you for a folder. Choose it with **Choose…** on the **Settings** screen. The host can read the files in it, and change them only when the package says so. cadflow does not give a host your user folder, or a folder that holds it, or cadflow's own data, where your sign-in is kept.
+- **Addresses on the internet.** Each one by name. The host sends no Onshape cookies with them.
+- **Programs.** Each one by name. A program can do anything it does when you run it yourself, so a package that asks for one deserves the same trust as the program.
+
+A host starts when its package needs it and stops when it has nothing to do. If a host stops by itself, cadflow says so once and starts it again when it is next needed; if it stops a second time, cadflow leaves it off until you turn the package off and on. Your tabs and Onshape carry on either way.
+
+An update that asks for anything more waits for you, as above.
 
 > [!CAUTION]
 > A package's code can see and change the Onshape page it runs in, the same as anything else on that page. Through the page it can also send what it sees elsewhere. Turn on only packages from people you trust.
