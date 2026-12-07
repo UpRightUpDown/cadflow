@@ -7,6 +7,9 @@
   "developer": "Globex",
   "description": "Can hold Acme's view turns and page reloads, keep document tabs open, and notes what happens.",
   "page": "page.js",
+  // It asks Acme views for its view when Acme is there, and says so when it is not.
+  "needs": [{ "id": "acme.views", "optional": true }],
+  "commands": [{ "id": "globex.watch.ask", "title": "Ask Acme which view it turns to", "places": ["onshape"] }],
   "settings": [
     {
       "id": "globex.watch.hold",

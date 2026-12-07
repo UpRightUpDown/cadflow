@@ -9,7 +9,7 @@ import { call, CallError } from '../bridge.ts';
 import { matches, Screen } from './Screen.tsx';
 
 // A package that is on has a place in the order packages run in (PRD P12): `index` of `count`.
-function PackageRow({ item, place }: { item: PackageInfo; place?: { index: number; count: number } }) {
+function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: number; count: number }; all: PackageInfo[] }) {
   const [error, setError] = useState<string | null>(null);
   const done = () => setError(null);
   const failed = (failure: unknown) => setError(failure instanceof CallError ? failure.message : String(failure));
@@ -17,7 +17,10 @@ function PackageRow({ item, place }: { item: PackageInfo; place?: { index: numbe
   const move = (index: number) => void call(packagesMove, { id: item.id, index }).then(done, failed);
   const allow = (allowed: boolean) => void call(packagesAllowOutside, { id: item.id, allowed }).then(done, failed);
   const why = { failed: 'Turned off after an error.', waiting: 'Not running.' }[item.state as string] ?? 'Cannot be used.';
-  const needs = item.needs.filter((need) => !need.optional).map((need) => need.id);
+  // The packages it requires, by name, and whether each is here to turn on (PRD P18).
+  const required = item.needs.filter((need) => !need.optional);
+  const present = required.flatMap((need) => all.filter((p) => p.id === need.id).map((p) => p.name));
+  const missing = required.filter((need) => !all.some((p) => p.id === need.id)).map((need) => need.id);
   const offers = item.functions.length === 1 ? '1 function' : `${item.functions.length} functions`;
   const label = `${item.on ? 'Turn off' : 'Turn on'} ${item.name}`;
   const shown = item.commands.slice(0, 6);
@@ -44,7 +47,8 @@ function PackageRow({ item, place }: { item: PackageInfo; place?: { index: numbe
             {item.settings.length > 0 && <li className="text-muted-foreground">{item.settings.length === 1 ? '1 setting' : `${item.settings.length} settings`}</li>}
           </ul>
         )}
-        {needs.length > 0 && <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">Needs {needs.join(', ')}, which it turns on first.</p>}
+        {present.length > 0 && <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">Needs {present.join(', ')}. Turning it on turns {present.length === 1 ? 'that' : 'those'} on first.</p>}
+        {missing.length > 0 && <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">Needs {missing.join(', ')}, which is not in your packages folder.</p>}
         {item.functions.length > 0 && (
           <div className="mt-1.5 flex items-center gap-2">
             <Switch id={`outside-${item.id}`} checked={item.outside} onCheckedChange={allow} />
@@ -121,7 +125,7 @@ export function PackagesScreen({ state }: { state: ShellState }) {
           {section.note && <p className="mt-0.5 text-xs text-muted-foreground">{section.note}</p>}
           <div className="divide-y divide-border">
             {section.items.map((item) => (
-              <PackageRow key={item.id} item={item} {...(item.on ? { place: { index: on.indexOf(item), count: on.length } } : {})} />
+              <PackageRow key={item.id} item={item} all={state.packages} {...(item.on ? { place: { index: on.indexOf(item), count: on.length } } : {})} />
             ))}
           </div>
         </section>

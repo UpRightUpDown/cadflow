@@ -1728,6 +1728,7 @@ Errors:
 - `function-not-found`: The package offers no function with that id.
 - `package-off`: The package is off, or not running in the tab on screen.
 - `no-handler`: The package runs, but its code did not hand cadflow the function.
+- `invalid-args`: The arguments do not fit the function's manifest. The message names the field.
 - `not-available`: No tab is open, or the tab on screen is not an Onshape document.
 - `failed`: The function failed, its answer did not fit its manifest, or it did not finish in time.
 

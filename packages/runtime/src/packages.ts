@@ -486,10 +486,7 @@ export class Packages {
     const on = this.#on.includes(p.id);
     const failed = m ? this.pages.failure(p.id) : undefined;
     const waiting = m && on && !p.problem && !this.#active.has(p.id) ? this.#waitingFor(m.needs) : null;
-    const problem =
-      p.problem ??
-      (waiting ? { file: `packages/${p.entry.folder}/manifest.json`, message: waiting } : null) ??
-      (failed ? { file: `packages/${p.entry.folder}/${m?.page}`, ...(failed.line ? { line: failed.line } : {}), message: failed.message } : null);
+    const problem = p.problem ?? (failed ? { file: `packages/${p.entry.folder}/${m?.page}`, ...(failed.line ? { line: failed.line } : {}), message: failed.message } : null);
     const keysOf = (command: string) => this.#keymap.bindings.filter((b) => b.command === command && b.runs).map((b) => b.keys);
     return {
       id: p.id,
@@ -500,7 +497,8 @@ export class Packages {
       folder: `packages/${p.entry.folder}`,
       on,
       state: !m || p.problem ? 'invalid' : !on ? 'off' : waiting ? 'waiting' : failed ? 'failed' : 'on',
-      ...(problem ? { problem: `${problem.file}${problem.line ? `, line ${problem.line}` : ''}: ${problem.message}` } : {}),
+      // Waiting is about other packages, not a file of this one.
+      ...(waiting && !p.problem ? { problem: waiting } : problem ? { problem: `${problem.file}${problem.line ? `, line ${problem.line}` : ''}: ${problem.message}` } : {}),
       commands: (m?.commands ?? []).map((c) => ({ id: c.id, title: c.title, places: c.places, keys: on ? keysOf(c.id) : (c.keys ?? []) })),
       settings: (m?.settings ?? []).map((s) => ({ id: s.id, title: s.title })),
       functions: (m?.functions ?? []).map((f) => ({ id: f.id, description: f.description })),

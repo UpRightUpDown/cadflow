@@ -634,7 +634,7 @@ describe('Packages calling each other', () => {
     const before = sent()[1]!.revision;
 
     packages.turnOff('acme.views');
-    expect(packages.list().find((p) => p.id === 'initech.report')).toMatchObject({ on: true, state: 'waiting', problem: expect.stringContaining('Acme views, which is off') });
+    expect(packages.list().find((p) => p.id === 'initech.report')).toMatchObject({ on: true, state: 'waiting', problem: 'It needs Acme views, which is off. It runs once Acme views does.' });
     packages.pages.receive(1, { type: 'hello' });
     expect(sent()).toEqual([]);
 
