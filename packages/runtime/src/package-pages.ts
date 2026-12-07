@@ -457,6 +457,8 @@ export class PackagePages {
           // The package's own code failed: a command or function that threw. A call that got an
           // error back is the package's to handle, and stays in its log.
           if (error && (each.kind === 'command' || each.kind === 'function') && error.code === 'failed') this.#log('error', each.package, failureLine(entry));
+          // The person ran the command, from a key, the palette or a program: one quiet notice names the package (PRD V5).
+          if (error && each.kind === 'command') this.say(`${this.#names(each.package)}: ${error.message}`, 'warning');
         }
         return;
     }

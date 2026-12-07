@@ -1553,3 +1553,40 @@ Answers: `{ results: { repo: string; description: string; stars: number; install
 Errors:
 
 - `github-failed`: GitHub could not be reached or refused the search. The message says why, such as its limit on requests.
+
+### packages.eval
+
+Run code in a package's world in a tab, as its page code runs, and answer what it returns. The code is the body of an async function: it reaches the package's `cadflow`, can await, and answers with `return`, such as `return await cadflow.partStudio.features()`. The answer must turn into JSON. Without a tab, the tab on screen. Access: full.
+
+Arguments:
+
+- `id`: `string`. The package whose world runs the code.
+- `code`: `string`.
+- `tab` (optional): `number`. The tab's id, from tabs.list.
+
+Answers: `{ result?: JSON }`
+
+Errors:
+
+- `package-not-found`: No package in the user folder has that id.
+- `tab-not-found`: No open tab has that id.
+- `not-available`: No tab is open, the tab is not an Onshape document, or the package does not run in it.
+- `invalid-args`: The code does not parse. The message says where.
+- `failed`: The code threw, its answer could not be turned into JSON, or it did not finish within 60 seconds.
+
+### packages.log
+
+Read a package's log since cadflow started: each event it handled, command it ran and function it answered, how long each took, what it called, and what failed, with the place in your source. Kept in memory, the latest few hundred entries per package. Failures also go to cadflow's log. Access: read.
+
+Arguments:
+
+- `id`: `string`.
+- `after` (optional): `number`. Only entries after this seq. Without it, the latest entries.
+- `limit` (optional): `number`. Without it: `200`.
+- `wait` (optional): `boolean`. If no entry is there yet, wait for one, for up to 25 seconds. Without it: `false`.
+
+Answers: `{ entries: ({ seq: number; time: string; package: string; kind: "started" | "event" | "command" | "function" | "call" | "sent"; name: string; ms?: number; error?: { code?: string; message: string; at?: string; stack?: string[] }; values?: JSON })[]; next: number }`
+
+Errors:
+
+- `package-not-found`: No package in the user folder has that id.

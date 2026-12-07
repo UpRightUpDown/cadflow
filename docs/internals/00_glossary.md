@@ -28,3 +28,5 @@ cadflow uses one word for one thing, in its screens, its api and its docs. Use t
 | Self-test | The check, on each document open, that Onshape's page is as the toolkit expects |
 | Release | A package as people get it: a zip of its built folder and the `cadflow-package.json` naming the archive's SHA-512, attached to a GitHub release |
 | Review | What the person sees before a package is installed: its name, developer, what it adds and what it asks for |
+| Dev mode | A package run from the developer's working folder, loaded in place and read again each time it is built |
+| Package log | What one package handled and called, how long each took, and what failed, kept in memory for outside control |

@@ -123,6 +123,8 @@ describe('dev mode', () => {
     expect(entries[2]).toMatchObject({ package: 'acme', kind: 'command', name: 'acme.count', error: { code: 'failed', message: 'Cannot count 3 parts.', at: 'src/helper.ts:3:11' }, values: { parts: 3 } });
     expect(entries[2]!.error!.stack).toEqual(['src/helper.ts:3:11', 'src/page.ts:4:49']);
     expect(logged).toContain('acme: Cannot count 3 parts at src/helper.ts:3:11, in acme.count. It was given: {"parts":3}');
+    // Wherever it was run from, the person sees one quiet notice naming the package.
+    expect(packages.notice).toEqual({ text: 'Acme: Cannot count 3 parts.', tone: 'warning' });
   });
 
   it("names the developer's own file and line for code that fails as it starts, in the package's problem", async () => {
