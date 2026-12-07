@@ -130,6 +130,8 @@ export function GetPackages({ installs }: { installs: PackageInfo[] }) {
     call(packagesInstall, { from }).then(
       () => {
         setBusy(null);
+        // The review below takes the results' place, so none is left saying it can be installed.
+        setFound(null);
         if (from === text) setText('');
       },
       (failure: unknown) => {
