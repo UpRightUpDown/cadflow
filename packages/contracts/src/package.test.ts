@@ -11,12 +11,22 @@ describe('manifest', () => {
 
 describe('a manifest with host code', () => {
   const hosted = {
-    ...acmeManifest,
+    id: 'acme',
+    name: 'Acme',
+    version: '1.0.0',
+    developer: 'Acme',
+    page: 'page.js',
     host: 'host.js',
     asks: { data: true, network: ['api.acme.example'], programs: ['git'] },
-    commands: [...acmeManifest.commands, { id: 'acme.tally', title: 'Tally the parts', places: ['app'] }],
-    functions: [...acmeManifest.functions, { id: 'acme.parts', description: 'Answers the parts list.', host: true }],
-    settings: [...acmeManifest.settings, { id: 'acme.folder', title: 'Parts folder', type: 'folder', default: '' }],
+    commands: [
+      { id: 'acme.count', title: 'Count the features', places: ['partStudio'] },
+      { id: 'acme.tally', title: 'Tally the parts', places: ['app'] },
+    ],
+    functions: [
+      { id: 'acme.features', description: 'Answers how many features there are.' },
+      { id: 'acme.parts', description: 'Answers the parts list.', host: true },
+    ],
+    settings: [{ id: 'acme.folder', title: 'Parts folder', type: 'folder', default: '' }],
   };
   const problems = (value: unknown) => manifest.safeParse(value).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
 
@@ -29,7 +39,7 @@ describe('a manifest with host code', () => {
     const { host: _host, ...pageOnly } = hosted;
     expect(problems(pageOnly)).toEqual([
       'asks: Only host code can use what asks names. Add host',
-      'commands.2.places: A command in the app place runs in host code. Add host',
+      'commands.1.places: A command in the app place runs in host code. Add host',
       'functions.1.host: A host function runs in host code. Add host',
     ]);
   });

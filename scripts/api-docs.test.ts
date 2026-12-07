@@ -52,7 +52,7 @@ describe('renderReference', () => {
   });
 
   it('has every manifest field and every operation', () => {
-    expect(reference).toContain('| `commands[].places` | `("onshape" \\| "partStudio" \\| "assembly")[]` | no |');
+    expect(reference).toContain('| `commands[].places` | `("app" \\| "onshape" \\| "partStudio" \\| "assembly")[]` | no |');
     expect(reference).toContain('#### choice');
     expect(reference).toContain('### packages.reload');
     expect(reference).toContain('### docs.read');

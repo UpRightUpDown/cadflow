@@ -320,7 +320,7 @@ describe('updating packages', () => {
       ['4.0.0', { network: ['api.acme.example'] }, [folder], 'Notes folder, to read.'],
       ['5.0.0', { network: ['api.acme.example'] }, [{ ...folder, write: true }], 'Notes folder, to read and change.'],
     ] as const) {
-      repos.set('acme/notes', hosted(version, asks, settings as object[]));
+      repos.set('acme/notes', hosted(version, asks, [...settings] as object[]));
       expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: ['acme.notes'], failed: [] });
       expect(packages.info('acme.notes')).toMatchObject({ version: '1.1.0', update: { version, reaches: [expect.stringContaining(more)] } });
     }
