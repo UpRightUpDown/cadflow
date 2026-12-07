@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { commandsRun, shellShow, type ShellState } from '@cadflow/contracts/shell';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@cadflow/ui/components/command';
 import { Kbd } from '@cadflow/ui/components/kbd';
@@ -17,10 +17,8 @@ const tourCommands: Record<string, string> = { 'keys.open': 'keys', 'packages.op
 export function Palette({ state }: { state: ShellState }) {
   const available = state.commands.filter((command) => command.available && command.id !== 'palette.open');
   const [query, setQuery] = useState(state.search);
-  // The command the tour rings may sit below the list's fold.
-  useEffect(() => {
-    if (state.tour) document.querySelector(`[cmdk-item][data-tour="${state.tour}"]`)?.scrollIntoView({ block: 'nearest' });
-  }, [state.tour]);
+  // The command the tour rings starts selected, so the list scrolls to it and Enter runs it.
+  const ringed = Object.keys(tourCommands).find((id) => tourCommands[id] === state.tour);
 
   return (
     <div
@@ -31,6 +29,7 @@ export function Palette({ state }: { state: ShellState }) {
       <div className="mx-auto w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-lg bg-surface shadow-overlay">
         <Command
           label="Commands"
+          defaultValue={ringed}
           loop
           onKeyDown={(event) => {
             if (event.key === 'Escape') close();

@@ -34,4 +34,4 @@ cadflow quit --user-folder ~/cadflow-try
 
 `cadflow quit` closes cadflow by its window, as you would.
 
-On Windows, `cadflow` is a `.cmd` file, so Windows PowerShell 5.1 hands it an argument without spaces unquoted, and `cmd` takes `&`, `|`, `<`, `>` or `^` in it as its own. Put such an argument, such as an address with `&` in it, in both kinds of quotes: `cadflow tabs open '"https://example.com/?a=1&b=2"'`. PowerShell 7.3 and later, and `cmd` with double quotes, need nothing extra.
+On Windows, `cadflow` is a `.cmd` file, so PowerShell hands it an argument without spaces unquoted, and `cmd` takes `&`, `|`, `<`, `>` or `^` in it as its own. In PowerShell, put such an argument, such as an address with `&` in it, in both kinds of quotes: `cadflow tabs open '"https://example.com/?a=1&b=2"'`. In `cmd`, double quotes are enough.
