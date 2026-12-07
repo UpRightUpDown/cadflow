@@ -95,7 +95,7 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number } = {}) {
+function studio(options: { canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
@@ -173,6 +173,8 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
             const i = f.parameters.findIndex((p) => p.nodeId === (edit.oldNode as Fields).nodeId);
             if (i >= 0) {
               f.parameters[i] = edit.newNode as Fields;
+              const rewritten = f.parameters[i]!;
+              if (options.rewrite && typeof rewritten.expression === 'string') rewritten.expression = options.rewrite(rewritten.expression);
               changed = true;
             }
           }
@@ -206,6 +208,11 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
     }
   };
   const listeners = new Map<string, ((message: unknown) => void)[]>();
+  // Every message the tab sends, as Onshape's connection wraps a call.
+  const outgoing = new Set<(message: unknown) => void>();
+  const tell = (message: unknown) => {
+    for (const fn of outgoing) fn({ callId: 1, call: message });
+  };
   const documentModel = {
     get: (key: string) => ({ canEdit: options.canEdit ?? true })[key],
     getActiveElement: () => element,
@@ -228,7 +235,15 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   const controller = {
     documentModel,
     commandToolbarController: { commandToolbarModel: lists },
-    getActiveElementController: () => ({ elementConnection: { callAndPromise: (message: Fields & { getMessageName(): string }) => Promise.resolve().then(() => server(message)) } }),
+    getActiveElementController: () => ({
+      elementConnection: {
+        callAndPromise: (message: Fields & { getMessageName(): string }) => {
+          tell(message);
+          return Promise.resolve().then(() => server(message));
+        },
+        connection: { getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
+      },
+    }),
     getActiveFeatureListController: () => featureList,
     // As Onshape's own undo and redo: its document model hears of the message before it goes.
     sendUndoRedo: (message: Fields & { getMessageName(): string }) => {
@@ -259,7 +274,10 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   const undo = () => controller.sendUndoRedo(make('ui.GBTUiUndo', { undoSteps: 1 }));
   const redo = () => controller.sendUndoRedo(make('ui.GBTUiRedo', { redoSteps: 1 }));
   // An edit the person makes in Onshape, as cadflow's step runs.
-  const personEdits = (description: string) => record(description, copy(now()));
+  const personEdits = (description: string, fromThisTab = false) => {
+    if (fromThisTab) tell({ editDescription: description });
+    record(description, copy(now()));
+  };
   return { root, sent, features, lists, undo, redo, now, personEdits };
 }
 
@@ -423,6 +441,26 @@ describe('onshapeChanges', () => {
     expect(await run({ move: extrude!.featureId, after: null })).toMatchObject({ error: { code: 'rejected' } });
     await settle();
     expect(page.features()).toEqual(['Sketch 1', 'Block']);
+  });
+
+  it('takes back nothing when the person sends an edit from the tab during the step, though the undo list does not show it yet', async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({ lag: 250, beforeSend: (name) => name === 'ui.GBTUiReorderFeatures' && page.personEdits('Rename : Mine', true) });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    const [, extrude] = page.now();
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('"Rename : Mine" was sent to Onshape during the step') } });
+    await settle();
+    await settle();
+    expect(page.lists.undoStrings.slice(0, 3)).toEqual(['Move : Block (Acme)', 'Rename : Mine', 'Rename : Block (Acme)']);
+  });
+
+  it('counts a change as made when its entry tops the undo list, though Onshape wrote its value its own way', async () => {
+    const page = studio({ rewrite: (expression) => (expression === '50mm' ? '0.05 m' : expression) });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const { value } = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } };
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ edit: value.refs.block!, parameters: { depth: '50mm' } }]) })).toHaveProperty('value');
   });
 
   it('sends nothing when the Part Studio on screen is not the one the step was asked for in', async () => {
