@@ -94,8 +94,12 @@ try {
   // Everything else carries on.
   assert.equal(typeof ((await client.call(commandsRun, { id: 'acme.views.count' })).result as { features?: unknown }).features, 'number');
 
-  // Off: its commands and keys go at once, with no restart, and its tab keeps working.
+  // Off: its commands and keys go at once, with no restart. The tab its code ran in loads again,
+  // the only way to stop that code, and Onshape comes back in it.
+  mark = await logMark(client);
   await client.call(packagesTurnOff, { id: 'acme.views' });
+  console.log(`  logged: ${await logLine(client, 'A tab reloads to stop the code of acme.views', mark)}`);
+  await logLine(client, 'toolkit: The self-test found everything', mark);
   assert.equal(await command('acme.views.turn'), undefined);
   assert.ok(!(await client.call(keysList, {})).bindings.some((b) => b.package === 'acme.views'));
   await assert.rejects(client.call(commandsRun, { id: 'acme.views.turn' }), /command-not-found|no command/i);

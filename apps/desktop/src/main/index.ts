@@ -155,8 +155,10 @@ function openWindow(): ShellWindow {
         send: (message) => {
           if (!contents.isDestroyed()) contents.send(channels.page, message);
         },
+        reload: () => {
+          if (!contents.isDestroyed()) contents.reload();
+        },
       });
-      contents.on('did-navigate', () => packages.pages.navigated(id));
       contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
         if (isMainFrame) packages.pages.navigated(id);
       });

@@ -13,6 +13,8 @@ export interface PageLink {
   id: number;
   url(): string;
   send(message: MainToPage): void;
+  /** Loads the page again: the only way to stop code a package started in it. */
+  reload(): void;
 }
 
 interface PageState {
@@ -21,6 +23,8 @@ interface PageState {
   ready: boolean;
   place: PagePlace;
   checks: Check[] | null;
+  /** The packages whose code this page was given, which may still be running there. */
+  given: Set<string>;
   started: Map<string, number>;
   failed: Map<string, { revision: number; message: string; line?: number }>;
 }
@@ -72,7 +76,7 @@ export class PackagePages {
   }
 
   attach(link: PageLink): void {
-    this.#pages.set(link.id, { link, ready: false, place: 'none', checks: null, started: new Map(), failed: new Map() });
+    this.#pages.set(link.id, { link, ready: false, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map() });
   }
 
   detach(id: number): void {
@@ -86,12 +90,14 @@ export class PackagePages {
     this.#onChange();
   }
 
-  /** The page went to another address, in the page or by loading another one. */
+  /**
+   * The page went to another address within the same document. A page that loads a new document
+   * needs nothing: the old document's code went with it, and the new one says hello.
+   */
   navigated(id: number): void {
     const page = this.#pages.get(id);
     if (!page?.ready) return;
-    this.#send(page);
-    page.link.send({ type: 'navigated' });
+    if (this.#send(page)) page.link.send({ type: 'navigated' });
   }
 
   /** Sends every page the packages that are on now. */
@@ -116,6 +122,7 @@ export class PackagePages {
     switch (message.type) {
       case 'hello':
         page.ready = true;
+        page.given.clear();
         page.started.clear();
         page.failed.clear();
         page.checks = null;
@@ -216,9 +223,26 @@ export class PackagePages {
     return id === null ? undefined : this.#pages.get(id);
   }
 
-  #send(page: PageState): void {
+  // Sends a page the packages it should run, and answers whether it did. A package taken away,
+  // turned off, broken or left behind by the address, may have code still running there (timers,
+  // listeners) that no one can stop, so that page is loaded again instead (PRD P3). A package
+  // whose code changed is restarted in place, so a rebuild keeps the document open (V4).
+  #send(page: PageState): boolean {
     const onshape = isOnshapeDocument(page.link.url());
-    page.link.send({ type: 'packages', packages: onshape ? this.#source() : [], onshape, toolkit: { fail: this.#toolkitFail } });
+    const packages = onshape ? this.#source() : [];
+    const kept = new Set(packages.map((p) => p.id));
+    const dropped = [...page.given].filter((id) => !kept.has(id));
+    if (dropped.length > 0) {
+      this.#log('info', 'cadflow', `A tab reloads to stop the code of ${dropped.join(', ')}.`);
+      page.ready = false;
+      page.given.clear();
+      page.started.clear();
+      page.link.reload();
+      return false;
+    }
+    for (const id of kept) page.given.add(id);
+    page.link.send({ type: 'packages', packages, onshape, toolkit: { fail: this.#toolkitFail } });
+    return true;
   }
 
   // The same failure in many tabs is said once (PRD S4).

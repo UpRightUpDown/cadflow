@@ -46,6 +46,8 @@ The main process reads every package's manifest and code from the user folder, s
 
 In each tab, the preload's page runtime starts each package in an isolated world of its own, with a content security policy that refuses the package's own network requests. A package's world gets one object, `cadflow`, whose calls go through the runtime: commands, its own settings, notices, the log and the toolkit. The runtime tags every message to the main process with the package it came from, so one package cannot speak as another. The main process checks each message against its schema where it arrives, because a tab runs Onshape's code and every package's.
 
+Nothing can stop code that is already running in an isolated world: its timers and listeners outlive the world's link to cadflow. So a tab that loses a package whose code it was given, because the package was turned off or broke or the tab left the Onshape documents in place, loads again. A package whose code changed, as after a rebuild, restarts in a new world in place, so the document stays open; the old world's timers keep running until the tab loads again.
+
 A package's command runs in the tab on screen. The main process sends it there and waits for the answer, so a key, the palette and outside control get the same result.
 
 Isolated worlds share the page's DOM, which is what lets a package put its interface on Onshape's screen. So a package can read and change the page, and can make the page load an address, as any script on it can. Being off by default, and the packages screen saying so before a person turns one on, is the guard.

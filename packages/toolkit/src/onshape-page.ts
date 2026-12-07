@@ -208,7 +208,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     },
     place,
     call(name, args) {
-      const fn = functions[name];
+      const fn = Object.hasOwn(functions, name) ? functions[name] : undefined;
       if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
       const missing = fn.needs.find((piece) => off.has(piece) || options.fail.includes(piece));
       if (missing) {

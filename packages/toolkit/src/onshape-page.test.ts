@@ -121,5 +121,6 @@ describe('onshapePage', () => {
 
   it('answers an unknown function with an error, not a throw', () => {
     expect(onshapePage({ fail: [] }, page().root).call('model.explode', {})).toMatchObject({ error: { code: 'unknown-function' } });
+    expect(onshapePage({ fail: [] }, page().root).call('constructor', {})).toMatchObject({ error: { code: 'unknown-function' } });
   });
 });

@@ -57,13 +57,19 @@ function setUp(files: { packagesJson?: string } = {}) {
 function page(packages: Packages, id: number, url = doc) {
   const sent: MainToPage[] = [];
   let at = url;
-  packages.pages.attach({ id, url: () => at, send: (message) => sent.push(message) });
+  let reloads = 0;
+  packages.pages.attach({ id, url: () => at, send: (message) => sent.push(message), reload: () => reloads++ });
   return {
     sent,
+    reloads: () => reloads,
     last: <T extends MainToPage['type']>(type: T) => sent.filter((m): m is Extract<MainToPage, { type: T }> => m.type === type).at(-1),
     go: (next: string) => {
       at = next;
       packages.pages.navigated(id);
+    },
+    load: (next: string) => {
+      at = next;
+      packages.pages.receive(id, { type: 'hello' });
     },
   };
 }
@@ -125,7 +131,7 @@ describe('Packages', () => {
     expect(tab.last('settings')).toEqual({ type: 'settings', package: 'acme.views', values: { 'acme.views.view': 'front' } });
   });
 
-  it('runs no package code on a page outside Onshape documents, nor after one leaves for the sign-in page', () => {
+  it('runs no package code on a page outside Onshape documents, and reloads a document page that leaves for the sign-in page in place', () => {
     const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const plain = page(packages, 1, 'https://example.com/documents/x');
     packages.pages.receive(1, { type: 'hello' });
@@ -133,19 +139,41 @@ describe('Packages', () => {
     const tab = page(packages, 2);
     packages.pages.receive(2, { type: 'hello' });
     expect(tab.last('packages')?.packages).toHaveLength(1);
+    // A package's code cannot be stopped in a page, only by loading the page again.
     tab.go('https://cad.onshape.com/signin');
+    expect(tab.reloads()).toBe(1);
+    packages.pages.receive(2, { type: 'hello' });
     expect(tab.last('packages')?.packages).toEqual([]);
   });
 
-  it('turning a package off reaches every open page at once', () => {
+  it('reloads no page that loaded a new document of its own', () => {
     const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    tab.load('https://example.com/');
+    expect(tab.reloads()).toBe(0);
+  });
+
+  it('turning a package off reloads every page its code ran in, and no other', () => {
+    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
     const a = page(packages, 1);
     const b = page(packages, 2);
-    packages.pages.receive(1, { type: 'hello' });
-    packages.pages.receive(2, { type: 'hello' });
+    const plain = page(packages, 3, 'https://example.com/');
+    for (const id of [1, 2, 3]) packages.pages.receive(id, { type: 'hello' });
     packages.turnOff('acme.views');
-    expect(a.last('packages')?.packages).toEqual([]);
-    expect(b.last('packages')?.packages).toEqual([]);
+    expect([a.reloads(), b.reloads(), plain.reloads()]).toEqual([1, 1, 0]);
+    packages.pages.receive(1, { type: 'hello' });
+    expect(a.last('packages')?.packages.map((p) => p.id)).toEqual(['acme.other']);
+  });
+
+  it('restarts a rebuilt package in place, without reloading the page', () => {
+    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const before = tab.last('packages')!.packages[0]!.revision;
+    packages.reload('acme.views');
+    expect(tab.reloads()).toBe(0);
+    expect(tab.last('packages')!.packages[0]!.revision).toBeGreaterThan(before);
   });
 
   it("offers a command only where its place matches the tab on screen, and runs it there with the page's answer", async () => {

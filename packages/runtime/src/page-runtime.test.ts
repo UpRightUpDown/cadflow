@@ -74,12 +74,14 @@ describe('startPage', () => {
         pkg(
           'acme.a',
           `try { cadflow.commands.handle('acme.b.go', () => 1); } catch (e) { globalThis.handled = e.code; }
-           try { cadflow.settings.get('acme.b.view'); } catch (e) { globalThis.read = e.code; }`,
+           try { cadflow.settings.get('acme.b.view'); } catch (e) { globalThis.read = e.code; }
+           try { cadflow.settings.get('toString'); } catch (e) { globalThis.inherited = e.code; }`,
         ),
       ]),
     );
     expect(page.worlds[0]?.context.handled).toBe('not-yours');
     expect(page.worlds[0]?.context.read).toBe('setting-not-found');
+    expect(page.worlds[0]?.context.inherited).toBe('setting-not-found');
   });
 
   it('reports page code that throws as it starts, with its line, and does not start it', async () => {

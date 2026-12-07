@@ -132,7 +132,7 @@ export function startPage(host: PageHost): void {
       },
       setting(id) {
         if (!run.alive) return off(pkg.name);
-        if (!(id in run.settings)) return { error: { code: 'setting-not-found', message: `${pkg.id} has no setting named ${id}.` } };
+        if (!Object.hasOwn(run.settings, id)) return { error: { code: 'setting-not-found', message: `${pkg.id} has no setting named ${id}.` } };
         return { value: run.settings[id] };
       },
       onSettings(fn) {
