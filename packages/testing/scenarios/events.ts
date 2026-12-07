@@ -116,10 +116,17 @@ try {
   await logLine(client, 'initech.flaky: Started in a tab', mark);
   const started = Date.now();
   assert.deepEqual((await turn()).result, { view: 'front' });
-  console.log(`  acme.views.turn still ran, in ${Date.now() - started} ms`);
+  const took = Date.now() - started;
+  // The hung handler held the turn for its five seconds, then was skipped.
+  assert.ok(took >= 5000, `took ${took} ms`);
+  console.log(`  acme.views.turn still ran, in ${took} ms`);
   console.log(`  logged: ${await logLine(client, 'initech.flaky: Its handler for command.running was skipped: it failed: Initech flaky broke', mark)}`);
-  console.log(`  logged: ${await logLine(client, 'initech.flaky: Its handler for command.running was skipped: it took longer than 5 seconds', mark)}`);
   await shot('skipped-handler');
+  // The person is told once about a package whose handlers for an event keep failing.
+  await turn();
+  const told = (await client.call(logsRead, { after: mark, grep: 'initech.flaky: Its handler' })).lines;
+  assert.equal(told.length, 1);
+  console.log('  told once, though its handlers failed four times');
 } finally {
   await app.quit();
 }
