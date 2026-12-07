@@ -654,6 +654,10 @@ describe('Packages calling each other', () => {
     expect(packages.turnOn('bbb.two').state).toBe('on');
     expect(() => packages.turnOn('aaa.one')).toThrow(expect.objectContaining({ code: 'needs', message: 'One needs Two, which needs it back, so neither can start first. Packages cannot need each other, even optionally.' }));
     expect(packages.list().find((p) => p.id === 'bbb.two')?.state).toBe('on');
+    // A change to packages.json that cadflow has not read yet is checked too: the file already holds One.
+    const raced = setUp({ more: { one, two } });
+    writeFileSync(join(raced.folder, 'packages.json'), '{ "on": ["aaa.one"] }');
+    expect(() => raced.packages.turnOn('bbb.two')).toThrow(expect.objectContaining({ code: 'needs', message: expect.stringContaining('needs it back') }));
     const edited = setUp({ more: { one, two }, packagesJson: '{ "on": ["aaa.one", "bbb.two"] }' });
     const tab = page(edited.packages, 1);
     edited.packages.pages.receive(1, { type: 'hello' });

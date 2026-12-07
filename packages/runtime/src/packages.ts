@@ -208,12 +208,15 @@ export class Packages {
       }
     };
     visit(p);
-    for (const each of [id, ...adding]) {
-      const back = this.#loopBack(each, new Set([...this.#usableOn(), id, ...adding]));
-      if (back) throw new OperationError('needs', this.#loopMessage(each, back));
-    }
-    const missing = [...adding, id].filter((each) => !this.#on.includes(each));
-    if (missing.length > 0) this.#save((on) => missing.map((each, index) => ({ path: ['on', on.length + index], value: each, insertAt: on.length + index })));
+    // Checked against packages.json as it is when saving, which a hand edit may have changed.
+    this.#save((on) => {
+      for (const each of [id, ...adding]) {
+        const back = this.#loopBack(each, new Set([...this.#usableOn(), id, ...adding]));
+        if (back) throw new OperationError('needs', this.#loopMessage(each, back));
+      }
+      const missing = [...adding, id].filter((each) => !on.includes(each));
+      return missing.map((each, index) => ({ path: ['on', on.length + index], value: each, insertAt: on.length + index }));
+    });
     return this.#info(this.#need(id));
   }
 
@@ -466,6 +469,7 @@ export class Packages {
         return edit(this.#on);
       });
     } catch (error) {
+      if (error instanceof OperationError) throw error;
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }
     const was = [...this.#on];
