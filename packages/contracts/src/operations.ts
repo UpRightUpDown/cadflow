@@ -136,3 +136,20 @@ export const appQuit = defineOperation({
   result: z.object({}),
   errors: {},
 });
+
+/** The files of the developer docs that ship inside each build (PRD V11). */
+export const docsFiles = ['llms.txt', 'cadflow.d.ts', 'manifest.schema.json'] as const;
+
+export const docsRead = defineOperation({
+  name: 'docs.read',
+  description:
+    "Read the developer docs of the cadflow that answers, so they match it exactly. llms.txt holds every guide and the whole api reference; cadflow.d.ts holds the api's types for a package's code; manifest.schema.json is the JSON Schema of a package's manifest.json.",
+  access: 'read',
+  args: z.object({ file: z.enum(docsFiles).default('llms.txt').describe('Which file to read') }),
+  result: z.object({
+    version: z.string().describe("The running cadflow's version"),
+    file: z.enum(docsFiles),
+    text: z.string(),
+  }),
+  errors: {},
+});
