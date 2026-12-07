@@ -1,0 +1,28 @@
+{
+  // An example package. Its code names nothing inside Onshape: it uses only `cadflow`.
+  "id": "acme.views",
+  "name": "Acme views",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "description": "Turns the model to the view you choose, and counts the features in a Part Studio.",
+  "page": "page.js",
+  "commands": [
+    { "id": "acme.views.turn", "title": "Turn to the chosen view", "places": ["partStudio", "assembly"], "keys": ["Alt+V"] },
+    { "id": "acme.views.count", "title": "Count the features", "places": ["partStudio"], "keys": ["Alt+Shift+C"] }
+  ],
+  "settings": [
+    {
+      "id": "acme.views.view",
+      "title": "View to turn to",
+      "description": "The standard view that Turn to the chosen view shows.",
+      "type": "choice",
+      "options": [
+        { "value": "isometric", "label": "Isometric" },
+        { "value": "top", "label": "Top" },
+        { "value": "front", "label": "Front" },
+        { "value": "right", "label": "Right" }
+      ],
+      "default": "isometric"
+    }
+  ]
+}

@@ -94,6 +94,13 @@ export const tabsNavigate = defineOperation({
   errors: { ...tabNotFound, 'no-tab': 'No tab is open.' },
 });
 
+export const problem = z.object({
+  file: z.string().describe('The file in the user folder, such as settings.json or packages/acme.views/manifest.json'),
+  line: z.number().int().positive().optional(),
+  message: z.string(),
+});
+export type Problem = z.infer<typeof problem>;
+
 export const logLine = z.object({
   seq: z.number().int().nonnegative().describe('Counts up from 0 each time cadflow starts'),
   time: z.string(),

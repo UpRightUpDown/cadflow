@@ -1,0 +1,157 @@
+import { describe, expect, it } from 'vitest';
+import { onshapePage } from './onshape-page.ts';
+
+// Plain objects with the shapes the toolkit looks for. These test the toolkit's own rules: what it
+// does when a piece is there, missing or the wrong shape. Whether Onshape's page has these shapes
+// is checked against the real page by the scenarios.
+function backbone(attributes: Record<string, unknown>) {
+  return { attributes, get: (key: string) => attributes[key] };
+}
+
+function page(elementType = 0) {
+  const turned: string[] = [];
+  const nodes = [
+    backbone({ featureId: 'Origin', name: 'Origin', featureType: 'origin', isDefaultFeature: true, hasRegenError: 0, suppressed: false }),
+    backbone({ featureId: 'F1', name: 'Sketch 1', featureType: 'newSketch', hasRegenError: 0, suppressed: false }),
+    backbone({ featureId: 'F2', name: 'Extrude 1', featureType: 'extrude', hasRegenError: 3, suppressed: false }),
+    backbone({ featureId: 'F3', name: 'Fillet 1', featureType: 'fillet', hasRegenError: 0, suppressed: true }),
+    backbone({ featureId: '', name: '', featureType: null, isRollbackBar: true, hasRegenError: 0, suppressed: false }),
+  ];
+  const element = { ...backbone({ elementId: 'e1', name: 'Part Studio 1', elementType }), nodes };
+  const model = { ...backbone({ documentId: 'd1', workspaceId: 'w1', canEdit: true }), getActiveElement: () => element };
+  let shown = 'Trimetric';
+  const canvas = { getAttribute: (name: string) => (name === 'data-view-shown' ? shown : null) };
+  const viewer = {
+    animateToStandardView: (name: string) => {
+      turned.push(name);
+      if (name !== 'Dimetric') setTimeout(() => (shown = name), 20);
+    },
+    zoomFit: () => turned.push('fit'),
+  };
+  const root = {
+    btTs: {
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } } },
+      graphics: { viewer: { getActiveViewer: () => viewer } },
+    },
+    document: { querySelector: (selector: string) => (selector === 'canvas#canvas' ? canvas : null) },
+  };
+  return { root, turned };
+}
+
+describe('onshapePage', () => {
+  it('is not ready until a document is open with its tab on screen', () => {
+    expect(onshapePage({ fail: [] }, {}).ready()).toBe(false);
+    const { root } = page();
+    const model = root.btTs.ui.model.document.Model.getOpenDocumentModel();
+    const loading = { ...root, btTs: { ...root.btTs, ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ ...model, getActiveElement: () => null }) } } } } } };
+    expect(onshapePage({ fail: [] }, loading).ready()).toBe(false);
+    expect(onshapePage({ fail: [] }, page().root).ready()).toBe(true);
+  });
+
+  it('knows the place from the tab of the document on screen', () => {
+    expect(onshapePage({ fail: [] }, page(0).root).place()).toBe('partStudio');
+    expect(onshapePage({ fail: [] }, page(1).root).place()).toBe('assembly');
+    expect(onshapePage({ fail: [] }, page(5).root).place()).toBe('onshape');
+    expect(onshapePage({ fail: [] }, {}).place()).toBe('none');
+  });
+
+  it('reads the document and the features, leaving out the default ones and the rollback bar', () => {
+    const toolkit = onshapePage({ fail: [] }, page().root);
+    expect(toolkit.call('document.info', {})).toEqual({
+      value: { documentId: 'd1', workspaceId: 'w1', elementId: 'e1', elementName: 'Part Studio 1', place: 'partStudio', canEdit: true },
+    });
+    expect(toolkit.call('partStudio.features', {})).toEqual({
+      value: [
+        { id: 'F1', name: 'Sketch 1', type: 'newSketch', state: 'ok' },
+        { id: 'F2', name: 'Extrude 1', type: 'extrude', state: 'error' },
+        { id: 'F3', name: 'Fillet 1', type: 'fillet', state: 'suppressed' },
+      ],
+    });
+  });
+
+  it('turns the view to a standard view by its plain name, answering once Onshape shows it, and refuses one it does not know', async () => {
+    const { root, turned } = page();
+    const toolkit = onshapePage({ fail: [] }, root);
+    await expect(toolkit.call('view.turnTo', { view: 'top' })).resolves.toEqual({ value: { view: 'top' } });
+    expect(toolkit.call('view.fit', {})).toEqual({ value: {} });
+    expect(turned).toEqual(['XY', 'fit']);
+    expect(toolkit.call('view.turnTo', { view: 'sideways' })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it('says so when Onshape never shows the view it was asked for, rather than claim it did', async () => {
+    const toolkit = onshapePage({ fail: [] }, page().root);
+    await expect(toolkit.call('view.turnTo', { view: 'dimetric' })).resolves.toEqual({
+      error: { code: 'failed', message: 'Onshape did not turn the view to dimetric. It may still be loading the model: try again.' },
+    });
+  });
+
+  it('ends a turn with an error when Onshape takes the canvas away while it waits', async () => {
+    const { root } = page();
+    const toolkit = onshapePage({ fail: [] }, root);
+    const turning = toolkit.call('view.turnTo', { view: 'dimetric' });
+    (root as unknown as { document: { querySelector: () => unknown } }).document.querySelector = () => null;
+    await expect(turning).resolves.toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  it('says plainly when a function is called in a place it does not work in', () => {
+    const toolkit = onshapePage({ fail: [] }, page(1).root);
+    expect(toolkit.call('partStudio.features', {})).toEqual({
+      error: { code: 'wrong-place', message: 'partStudio.features works only in a Part Studio, and the tab on screen is an Assembly.' },
+    });
+  });
+
+  it('turns off only the functions that need a piece the self-test could not find', () => {
+    const toolkit = onshapePage({ fail: ['viewer'] }, page().root);
+    expect(toolkit.selfTest()).toEqual([
+      { piece: 'documentModel', ok: true },
+      { piece: 'activeElement', ok: true },
+      { piece: 'featureList', ok: true },
+      { piece: 'shownView', ok: true },
+      { piece: 'viewer', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
+      { piece: 'standardViews', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
+      { piece: 'zoomFit', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
+    ]);
+    expect(toolkit.call('view.fit', {})).toEqual({
+      error: { code: 'not-available', message: "view.fit is off: Onshape's page has changed and cadflow could not find the viewer. Onshape itself is fine." },
+    });
+    expect(toolkit.call('partStudio.features', {})).toHaveProperty('value');
+  });
+
+  it('turns a piece off when what it finds has the wrong shape, rather than guess, and leaves the rest', async () => {
+    const { root } = page();
+    const viewer = root.btTs.graphics.viewer.getActiveViewer() as Record<string, unknown>;
+    viewer.zoomFit = 'not a function';
+    const toolkit = onshapePage({ fail: [] }, root);
+    expect(toolkit.selfTest().find((check) => check.piece === 'zoomFit')).toEqual({ piece: 'zoomFit', ok: false, message: 'Not found on the viewer.' });
+    expect(toolkit.call('view.fit', {})).toMatchObject({ error: { code: 'not-available' } });
+    await expect(toolkit.call('view.turnTo', { view: 'front' })).resolves.toEqual({ value: { view: 'front' } });
+  });
+
+  it('only looks, without turning anything off, while the self-test is not committed', () => {
+    const { root } = page();
+    const viewers = root.btTs.graphics.viewer as { getActiveViewer: () => unknown };
+    const mounted = viewers.getActiveViewer;
+    viewers.getActiveViewer = () => null;
+    const toolkit = onshapePage({ fail: [] }, root);
+    expect(toolkit.selfTest(false).find((check) => check.piece === 'viewer')?.ok).toBe(false);
+    viewers.getActiveViewer = mounted;
+    expect(toolkit.selfTest(false).every((check) => check.ok)).toBe(true);
+    expect(toolkit.call('view.fit', {})).toEqual({ value: {} });
+  });
+
+  it('refuses to report a document without its ids', () => {
+    const { root } = page();
+    const model = root.btTs.ui.model.document.Model.getOpenDocumentModel() as { attributes: Record<string, unknown> };
+    delete model.attributes.documentId;
+    expect(onshapePage({ fail: [] }, root).call('document.info', {})).toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  it('checks only the pieces that the place on screen uses', () => {
+    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'standardViews', 'zoomFit']);
+  });
+
+  it('answers an unknown function with an error, not a throw', () => {
+    expect(onshapePage({ fail: [] }, page().root).call('model.explode', {})).toMatchObject({ error: { code: 'unknown-function' } });
+    expect(onshapePage({ fail: [] }, page().root).call('constructor', {})).toMatchObject({ error: { code: 'unknown-function' } });
+  });
+});

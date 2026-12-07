@@ -9,6 +9,7 @@ import { watchFiles, writeWhole } from '@cadflow/runtime/jsonc-file';
 import { Keymap } from '@cadflow/runtime/keymap';
 import { Log } from '@cadflow/runtime/log';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
+import { Packages } from '@cadflow/runtime/packages';
 import { Settings } from '@cadflow/runtime/settings';
 import { userFolder } from '@cadflow/runtime/user-folder';
 import { registerBrowserCommands } from './browser-commands.ts';
@@ -56,6 +57,17 @@ const commands = new Commands();
 const settings = new Settings(browserSettings, join(folder, 'settings.json'));
 const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
 const operations = new Operations();
+const packages = new Packages({
+  userFolder: folder,
+  commands,
+  settings,
+  keymap,
+  log: (level, source, message) => log.write(level, source, message),
+  onChange: () => push(),
+  // A test run can make the toolkit miss a piece of Onshape's page, as an Onshape release might.
+  toolkitFail: (process.env.CADFLOW_TOOLKIT_FAIL ?? '').split(',').filter(Boolean),
+});
+packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
 const sessionFile = join(app.getPath('userData'), 'session.json');
 let shell: ShellWindow | null = null;
 
@@ -76,11 +88,14 @@ function state(window: ShellWindow): ShellState {
     tabs: window.tabs.list(),
     hidden: window.hidden,
     screen: window.screen,
+    search: window.search,
     update: updates.state,
-    problems: [...settings.problems, ...keymap.problems],
+    problems: [...settings.problems, ...keymap.problems, ...packages.problems],
     commands: commands.list(keymap.bindings),
     settings: settings.list(),
     bindings: keymap.bindings,
+    packages: packages.list(),
+    notice: packages.notice,
   };
 }
 
@@ -112,7 +127,13 @@ function saveSession(window: ShellWindow): void {
 
 const keys = new KeyInput({
   dispatcher: () => keymap.dispatcher,
-  run: (id) => commands.run(id).catch((error: unknown) => log.write('warn', 'cadflow', `${id}: ${String(error)}`)),
+  run: (id) =>
+    void commands.run(id).catch((error: unknown) => {
+      log.write('warn', 'cadflow', `${id}: ${String(error)}`);
+      if (error instanceof OperationError && error.code === 'failed') packages.pages.say(error.message, 'warning');
+    }),
+  // A key whose command cannot run here, such as a package's outside its place, reaches the page.
+  available: (id) => commands.available(id),
   isShell: (contents) => shell?.isShell(contents) ?? false,
 });
 
@@ -125,6 +146,34 @@ function openWindow(): ShellWindow {
     onContents: (contents) => {
       keys.attach(contents);
       contents.on('did-finish-load', push);
+    },
+    onPage: (contents) => {
+      const id = contents.id;
+      // A reload that stops a package's code must happen: a page asking to stay is not asked.
+      let reloading = false;
+      packages.pages.attach({
+        id,
+        url: () => (contents.isDestroyed() ? '' : contents.getURL()),
+        send: (message) => {
+          if (!contents.isDestroyed()) contents.send(channels.page, message);
+        },
+        reload: () => {
+          if (contents.isDestroyed()) return;
+          reloading = true;
+          contents.reload();
+        },
+      });
+      contents.on('will-prevent-unload', (event) => {
+        if (reloading) event.preventDefault();
+      });
+      contents.on('did-navigate', () => (reloading = false));
+      contents.on('did-fail-load', (_event, _code, _description, _url, isMainFrame) => {
+        if (isMainFrame) reloading = false;
+      });
+      contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
+        if (isMainFrame) packages.pages.navigated(id);
+      });
+      contents.once('destroyed', () => packages.pages.detach(id));
     },
     onChange: () => {
       push();
@@ -143,14 +192,14 @@ function openWindow(): ShellWindow {
   return opened;
 }
 
-const browser = { shell: () => shell ?? openWindow(), log, quit: () => app.quit(), commands, settings, keymap, updates };
+const browser = { shell: () => shell ?? openWindow(), log, quit: () => app.quit(), commands, settings, keymap, updates, packages };
 registerBrowserCommands(commands, browser);
 registerBrowserOperations(operations, browser);
 
 // A mistake in a file the person edits is logged once each time it appears (PRD B23).
 let lastProblems = '';
 function fileChanged(): void {
-  const problems = [...settings.problems, ...keymap.problems];
+  const problems = [...settings.problems, ...keymap.problems, ...packages.problems];
   const text = problems.map((p) => `${p.file}${p.line ? ` line ${p.line}` : ''}: ${p.message}`).join('\n');
   if (text && text !== lastProblems) log.write('warn', 'settings', text);
   lastProblems = text;
@@ -164,11 +213,21 @@ settings.onChange((ids) => {
 keymap.onChange(fileChanged);
 settings.load();
 keymap.load();
+packages.load();
 fileChanged();
-const watcher = watchFiles(folder, ['settings.json', 'keys.json'], (name) => {
+const watcher = watchFiles(folder, ['settings.json', 'keys.json', 'packages.json'], (name) => {
   if (name === 'settings.json') settings.load();
-  else keymap.load();
+  else if (name === 'keys.json') keymap.load();
+  else packages.load();
   fileChanged();
+});
+// A package dropped in, changed or rebuilt is read again and restarted in every tab (PRD V4).
+const packageWatcher = packages.watch(fileChanged);
+
+// Only a tab's own page, never a frame in it, speaks for that tab. The shell never does.
+ipcMain.on(channels.page, (event, message: unknown) => {
+  if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender)) return;
+  packages.pages.receive(event.sender.id, message);
 });
 
 const callRequest = z.object({ name: z.string(), args: z.unknown() });
@@ -228,6 +287,7 @@ app.on('will-quit', (event) => {
   log.write('info', 'cadflow', 'cadflow is closing.');
   schedule.stop();
   watcher?.close();
+  packageWatcher?.close();
   void Promise.allSettled([control?.close(), session.defaultSession.cookies.flushStore()]).then(async () => {
     await log.close();
     closed = true;

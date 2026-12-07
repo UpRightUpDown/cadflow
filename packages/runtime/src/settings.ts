@@ -1,5 +1,6 @@
 import { getNodeValue } from 'jsonc-parser';
-import type { Problem, SettingInfo, SettingValue } from '@cadflow/contracts/shell';
+import type { Problem } from '@cadflow/contracts/operations';
+import type { SettingInfo, SettingValue } from '@cadflow/contracts/shell';
 import { JsoncFile } from './jsonc-file.ts';
 import { OperationError } from './operations.ts';
 
@@ -8,6 +9,8 @@ interface Common {
   title: string;
   description: string;
   group: string;
+  /** The package it belongs to; none for cadflow's own. */
+  package?: string;
 }
 
 /** A setting someone can change (PRD P20). Only the types cadflow's own settings need so far. */
@@ -40,12 +43,14 @@ function fits(definition: SettingDefinition, value: unknown): value is SettingVa
 export class Settings {
   readonly #definitions: Map<string, SettingDefinition>;
   readonly #file: JsoncFile;
+  #text: string | null = null;
   #values = new Map<string, SettingValue>();
   #listeners = new Set<(ids: string[]) => void>();
   problems: Problem[] = [];
 
   constructor(definitions: readonly SettingDefinition[], path: string) {
     this.#definitions = new Map(definitions.map((d) => [d.id, d]));
+    this.#known = new Set(this.#definitions.keys());
     this.#file = new JsoncFile(path, header);
   }
 
@@ -55,6 +60,7 @@ export class Settings {
 
   /** Reads settings.json again, as after a hand edit, and tells listeners what changed. */
   load(text = this.#file.readText()): void {
+    this.#text = text;
     const { root, problems, lineOf } = this.#file.parse(text);
     const values = new Map<string, SettingValue>();
     if (root !== undefined && root.type !== 'object') {
@@ -86,9 +92,27 @@ export class Settings {
       }
     }
     this.problems = problems.toSorted((a, b) => (a.line ?? 0) - (b.line ?? 0));
-    const changed = [...this.#definitions.keys()].filter((id) => this.#value(id, values) !== this.#value(id, this.#values));
+    const changed = [...this.#definitions.keys()].filter((id) => !this.#known.has(id) || this.#value(id, values) !== this.#value(id, this.#values));
+    this.#known = new Set(this.#definitions.keys());
     this.#values = values;
     if (changed.length > 0) for (const listener of this.#listeners) listener(changed);
+  }
+
+  // The settings whose values listeners have heard, so one that a package adds counts as changed.
+  #known = new Set<string>();
+
+  /**
+   * Adds settings, as a package does while it is installed, and answers a function that takes them
+   * away again. The file's values for them apply at once, as if just read.
+   */
+  define(definitions: readonly SettingDefinition[]): () => void {
+    for (const d of definitions) if (this.#definitions.has(d.id)) throw new Error(`There is already a setting named ${d.id}.`);
+    for (const d of definitions) this.#definitions.set(d.id, d);
+    this.load(this.#text);
+    return () => {
+      for (const d of definitions) if (this.#definitions.get(d.id) === d) this.#definitions.delete(d.id);
+      this.load(this.#text);
+    };
   }
 
   get(id: string): SettingValue {

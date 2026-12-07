@@ -5,6 +5,7 @@ import { formatKeys, parseKeys, sameChord, typesText, type Chord } from './keys.
 export interface SuggestedBinding {
   command: string;
   keys: string;
+  package?: string;
 }
 
 /** One entry of keys.json. A command written as `-id` takes away a suggested binding of those keys. */
@@ -45,9 +46,9 @@ export function resolveBindings(
 ): { bindings: Binding[]; problems: BindingProblem[] } {
   const problems: BindingProblem[] = [];
   const entries: Entry[] = [];
-  for (const { command, keys } of suggested) {
+  for (const { command, keys, package: from } of suggested) {
     const chords = parseKeys(keys, platform);
-    if (chords) entries.push({ keys: formatKeys(chords, platform), chords, command, place: 'app', source: 'cadflow', inText: false });
+    if (chords) entries.push({ keys: formatKeys(chords, platform), chords, command, place: 'app', source: 'cadflow', inText: false, ...(from ? { package: from } : {}) });
   }
   for (const { keys, command, inText, line, index } of user) {
     const chords = parseKeys(keys, platform);
@@ -97,6 +98,7 @@ interface Dispatchable {
   chords: Chord[];
   command: string;
   inText: boolean;
+  source: Binding['source'];
 }
 
 /**
@@ -105,10 +107,14 @@ interface Dispatchable {
  * left out unless it applies there, so the text is typed, even partway through a sequence.
  */
 function decide(bindings: readonly Dispatchable[], sequence: Chord[], inText: boolean): { kind: 'run'; index: number } | { kind: 'wait' } | { kind: 'none' } {
-  const candidates = bindings
+  let candidates = bindings
     .map((binding, index) => ({ binding, index }))
     .filter(({ binding }) => startsWith(binding.chords, sequence) && !(inText && !binding.inText && sequence.some(typesText)));
   if (candidates.length === 0) return { kind: 'none' };
+  // The person's own bindings always win over suggestions (PRD P5), even where a suggested
+  // sequence starts with the person's key.
+  const own = candidates.filter(({ binding }) => binding.source === 'you');
+  if (own.length > 0) candidates = own;
   if (candidates.some(({ binding }) => binding.chords.length > sequence.length)) return { kind: 'wait' };
   return { kind: 'run', index: candidates.at(-1)!.index };
 }
@@ -130,21 +136,26 @@ export class KeyDispatcher {
     // kept, in the order resolveBindings gives, where a later one wins: the winner is picked at each
     // press among those that may run there, so one that applies in text boxes runs in one even
     // when another of the same keys wins elsewhere.
-    this.#bindings = bindings.map((b) => ({ chords: parseKeys(b.keys, '') ?? [], command: b.command, inText: b.inText }));
+    this.#bindings = bindings.map((b) => ({ chords: parseKeys(b.keys, '') ?? [], command: b.command, inText: b.inText, source: b.source }));
     this.#pending = [];
   }
 
   /** `inText`: the focus is in a text box, where a key that types text types it (PRD B16). */
-  press(chord: Chord, inText: boolean, now = Date.now()): Dispatch {
+  /**
+   * `usable` leaves out bindings whose command cannot run now, such as a package's outside its
+   * place, so their keys fall back to the next binding or reach the page.
+   */
+  press(chord: Chord, inText: boolean, now = Date.now(), usable: (command: string) => boolean = () => true): Dispatch {
     // The start of a sequence left this long is forgotten, so a key much later starts afresh.
     if (now - this.#pendingSince > sequencePause) this.#pending = [];
     const sequence = [...this.#pending, chord];
-    const decision = decide(this.#bindings, sequence, inText);
+    const bindings = this.#bindings.filter((b) => usable(b.command));
+    const decision = decide(bindings, sequence, inText);
     if (decision.kind === 'none') {
       if (this.#pending.length === 0) return { kind: 'pass' };
       // A key that does not continue the sequence gives it up and counts on its own.
       this.#pending = [];
-      return this.press(chord, inText, now);
+      return this.press(chord, inText, now, usable);
     }
     if (decision.kind === 'wait') {
       this.#pending = sequence;
@@ -152,6 +163,6 @@ export class KeyDispatcher {
       return { kind: 'wait' };
     }
     this.#pending = [];
-    return { kind: 'run', command: this.#bindings[decision.index]!.command };
+    return { kind: 'run', command: bindings[decision.index]!.command };
   }
 }

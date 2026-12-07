@@ -1,6 +1,7 @@
 import { getNodeValue } from 'jsonc-parser';
 import { z } from 'zod';
-import type { Binding, Problem } from '@cadflow/contracts/shell';
+import type { Problem } from '@cadflow/contracts/operations';
+import type { Binding } from '@cadflow/contracts/shell';
 import { KeyDispatcher, resolveBindings, type UserBinding } from './bindings.ts';
 import type { Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';

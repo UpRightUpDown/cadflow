@@ -1,0 +1,262 @@
+// The toolkit inside an Onshape tab: the only code that names anything in Onshape's page (PRD S1).
+// docs/internals/02_onshape.md says what it relies on and why.
+//
+// `onshapePage` runs in the page's own world, where Onshape's objects are. Electron copies the
+// function there as text, so it must use nothing from outside its own body: no imports, no helpers
+// from this file. Everything it gives back is plain data.
+
+export type ToolkitPlace = 'none' | 'onshape' | 'partStudio' | 'assembly';
+export interface ToolkitCheck {
+  piece: string;
+  ok: boolean;
+  message?: string;
+}
+export type ToolkitAnswer = { value: unknown } | { error: { code: string; message: string } };
+
+export interface OnshapePage {
+  /** Whether a document is open with its tab on screen, so the self-test can run. */
+  ready(): boolean;
+  /**
+   * Looks for every piece the place on screen uses (PRD S2). With `commit`, a piece not found stays
+   * off until the page loads again; without it, the test only looks, as while Onshape still loads.
+   */
+  selfTest(commit?: boolean): ToolkitCheck[];
+  place(): ToolkitPlace;
+  /** Runs a toolkit function by name. Never throws. */
+  call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
+}
+
+export function onshapePage(options: { fail: string[] }, root: unknown = globalThis): OnshapePage {
+  type Any = Record<string, unknown> & ((...args: unknown[]) => unknown);
+  const any = root as Any;
+  class Missing extends Error {}
+  const isFunction = (value: unknown, ...names: string[]) =>
+    typeof value === 'object' && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
+  const get = (model: unknown, key: string) => (model as { get: (key: string) => unknown }).get(key);
+
+  // Each piece is one thing found in Onshape's page, with the shape it must have. A piece that is
+  // not there, or not in that shape, is never guessed at (PRD S5).
+  const pieces: Record<string, { places: ToolkitPlace[]; find: () => unknown }> = {
+    documentModel: {
+      places: ['onshape', 'partStudio', 'assembly'],
+      find: () => {
+        const model = (any.btTs as Any | undefined)?.ui as Any | undefined;
+        const found = ((model?.model as Any)?.document as Any)?.Model as Any | undefined;
+        const document = typeof found?.getOpenDocumentModel === 'function' ? (found.getOpenDocumentModel as () => unknown)() : undefined;
+        if (document == null) throw new Missing('Not found.');
+        if (!isFunction(document, 'get', 'getActiveElement')) throw new Missing('Found, but not in the shape cadflow expects.');
+        return document;
+      },
+    },
+    activeElement: {
+      places: ['onshape', 'partStudio', 'assembly'],
+      find: () => {
+        const element = (use('documentModel') as { getActiveElement: () => unknown }).getActiveElement();
+        if (element == null) throw new Missing('Not found.');
+        if (!isFunction(element, 'get') || typeof get(element, 'elementId') !== 'string' || typeof get(element, 'elementType') !== 'number') {
+          throw new Missing('Found, but not in the shape cadflow expects.');
+        }
+        return element;
+      },
+    },
+    featureList: {
+      places: ['partStudio'],
+      find: () => {
+        const nodes = (use('activeElement') as { nodes?: unknown }).nodes;
+        const fits = (node: unknown) =>
+          isFunction(node, 'get') && typeof get(node, 'featureId') === 'string' && typeof get(node, 'name') === 'string' && typeof get(node, 'hasRegenError') === 'number';
+        if (!Array.isArray(nodes)) throw new Missing('Not found.');
+        if (!nodes.every(fits)) throw new Missing('Found, but not in the shape cadflow expects.');
+        return nodes;
+      },
+    },
+    // The canvas says which standard view it shows, once a turn has finished.
+    shownView: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const canvas = (any.document as { querySelector?: (selector: string) => unknown } | undefined)?.querySelector?.('canvas#canvas');
+        if (canvas == null) throw new Missing('Not found.');
+        if (!isFunction(canvas, 'getAttribute')) throw new Missing('Found, but not in the shape cadflow expects.');
+        return canvas;
+      },
+    },
+    viewer: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const viewers = ((any.btTs as Any | undefined)?.graphics as Any | undefined)?.viewer as Any | undefined;
+        const viewer = typeof viewers?.getActiveViewer === 'function' ? (viewers.getActiveViewer as () => unknown)() : undefined;
+        if (viewer == null || typeof viewer !== 'object') throw new Missing('Not found.');
+        return viewer;
+      },
+    },
+    // The viewer's own ways to turn and fit the view, each found apart, so losing one leaves the other.
+    standardViews: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const viewer = use('viewer');
+        if (!isFunction(viewer, 'animateToStandardView')) throw new Missing('Not found on the viewer.');
+        return viewer;
+      },
+    },
+    zoomFit: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const viewer = use('viewer');
+        if (!isFunction(viewer, 'zoomFit')) throw new Missing('Not found on the viewer.');
+        return viewer;
+      },
+    },
+  };
+
+  // Pieces the self-test could not find stay off until the page loads again (PRD S3).
+  const off = new Map<string, string>();
+
+  function use(piece: string): unknown {
+    if (off.has(piece)) throw new Missing(off.get(piece));
+    if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
+    return pieces[piece]!.find();
+  }
+
+  function place(): ToolkitPlace {
+    try {
+      const type = get(use('activeElement'), 'elementType');
+      return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : 'onshape';
+    } catch {
+      try {
+        use('documentModel');
+        return 'onshape';
+      } catch {
+        return 'none';
+      }
+    }
+  }
+
+  const placeNames: Record<ToolkitPlace, string> = { none: 'not an Onshape document', onshape: 'an Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly' };
+  // Onshape's own names for the standard views, by the names a person uses.
+  const views: Record<string, string> = { isometric: 'Isometric', dimetric: 'Dimetric', trimetric: 'Trimetric', top: 'XY', front: 'XZ', right: 'YZ' };
+  const states = ['ok', 'info', 'warning', 'error'];
+  class Refused extends Error {}
+
+  // Answers once `done` holds, looking every so often; a change Onshape never makes is an error,
+  // because a write that might not have happened must not look like it did (PRD S5).
+  function settle<T>(done: () => boolean, value: T, refused: string): Promise<T> {
+    const until = Date.now() + 3000;
+    return new Promise((resolve, reject) => {
+      const look = () => {
+        try {
+          if (done()) return resolve(value);
+        } catch (error) {
+          // Onshape took away what was being watched, such as the canvas.
+          return reject(error);
+        }
+        if (Date.now() >= until) return reject(new Refused(refused));
+        setTimeout(look, 50);
+      };
+      look();
+    });
+  }
+
+  const functions: Record<string, { places: ToolkitPlace[]; needs: string[]; run: (args: Record<string, unknown>) => unknown }> = {
+    'document.info': {
+      places: ['onshape', 'partStudio', 'assembly'],
+      needs: ['documentModel', 'activeElement'],
+      run: () => {
+        const document = use('documentModel');
+        const element = use('activeElement');
+        const [documentId, workspaceId] = [get(document, 'documentId'), get(document, 'workspaceId')];
+        if (typeof documentId !== 'string' || typeof workspaceId !== 'string') throw new Missing("The document's ids were not found.");
+        return {
+          documentId,
+          workspaceId,
+          elementId: String(get(element, 'elementId')),
+          elementName: String(get(element, 'name') ?? ''),
+          place: place(),
+          canEdit: get(document, 'canEdit') === true,
+        };
+      },
+    },
+    'partStudio.features': {
+      places: ['partStudio'],
+      needs: ['activeElement', 'featureList'],
+      run: () =>
+        (use('featureList') as unknown[])
+          .filter((node) => !get(node, 'isDefaultFeature') && !get(node, 'isRollbackBar') && !get(node, 'isFolder'))
+          .map((node) => ({
+            id: get(node, 'featureId') as string,
+            name: get(node, 'name') as string,
+            type: String(get(node, 'featureType') ?? ''),
+            state: get(node, 'suppressed') === true ? 'suppressed' : (states[get(node, 'hasRegenError') as number] ?? 'error'),
+          })),
+    },
+    'view.turnTo': {
+      places: ['partStudio', 'assembly'],
+      needs: ['viewer', 'standardViews', 'shownView'],
+      run: (args) => {
+        const view = args.view;
+        if (typeof view !== 'string' || !(view in views)) throw new RangeError(`view must be one of ${Object.keys(views).join(', ')}.`);
+        (use('standardViews') as { animateToStandardView: (name: string) => void }).animateToStandardView(views[view]!);
+        const shown = () => (use('shownView') as { getAttribute: (name: string) => unknown }).getAttribute('data-view-shown') === views[view];
+        return settle(shown, { view }, `Onshape did not turn the view to ${view}. It may still be loading the model: try again.`);
+      },
+    },
+    'view.fit': {
+      places: ['partStudio', 'assembly'],
+      needs: ['viewer', 'zoomFit'],
+      run: () => {
+        (use('zoomFit') as { zoomFit: () => void }).zoomFit();
+        return {};
+      },
+    },
+  };
+
+  return {
+    ready() {
+      try {
+        return pieces.activeElement!.find() !== undefined;
+      } catch {
+        return false;
+      }
+    },
+    selfTest(commit = true) {
+      const here = place();
+      return Object.entries(pieces)
+        .filter(([, piece]) => piece.places.includes(here) || here === 'none')
+        .map(([name]) => {
+          try {
+            use(name);
+            return { piece: name, ok: true };
+          } catch (error) {
+            const message = error instanceof Missing ? error.message : 'Looking for it failed.';
+            if (commit) off.set(name, message);
+            return { piece: name, ok: false, message };
+          }
+        });
+    },
+    place,
+    call(name, args) {
+      const fn = Object.hasOwn(functions, name) ? functions[name] : undefined;
+      if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+      const missing = fn.needs.find((piece) => off.has(piece) || options.fail.includes(piece));
+      if (missing) {
+        return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
+      }
+      const here = place();
+      if (!fn.places.includes(here) && !(fn.places.includes('onshape') && here !== 'none')) {
+        const where = fn.places.map((p) => placeNames[p]).join(' or ');
+        return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and the tab on screen is ${placeNames[here]}.` } };
+      }
+      const failure = (error: unknown): ToolkitAnswer => {
+        if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
+        if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: ${error.message} Onshape itself is fine.` } };
+        if (error instanceof Refused) return { error: { code: 'failed', message: error.message } };
+        return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
+      };
+      try {
+        const value = fn.run(typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {});
+        return value instanceof Promise ? value.then((settled: unknown) => ({ value: settled }), failure) : { value };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  };
+}

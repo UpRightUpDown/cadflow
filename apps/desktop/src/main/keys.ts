@@ -11,14 +11,21 @@ import { chordFromInput } from '@cadflow/runtime/keys';
 export class KeyInput {
   readonly #dispatcher: () => KeyDispatcher;
   readonly #run: (command: string) => void;
+  readonly #available: (command: string) => boolean;
   readonly #isShell: (contents: WebContents) => boolean;
   // Whether each page's focus is in a text box, as its preload last said.
   readonly #inText = new Map<number, boolean>();
   #recording = false;
 
-  constructor(options: { dispatcher: () => KeyDispatcher; run: (command: string) => void; isShell: (contents: WebContents) => boolean }) {
+  constructor(options: {
+    dispatcher: () => KeyDispatcher;
+    run: (command: string) => void;
+    available: (command: string) => boolean;
+    isShell: (contents: WebContents) => boolean;
+  }) {
     this.#dispatcher = options.dispatcher;
     this.#run = options.run;
+    this.#available = options.available;
     this.#isShell = options.isShell;
     ipcMain.on(channels.editable, (event, inText: unknown) => this.#inText.set(event.sender.id, inText === true));
     ipcMain.on(channels.recording, (event, recording: unknown) => {
@@ -39,7 +46,7 @@ export class KeyInput {
       if (this.#recording && this.#isShell(contents)) return;
       const chord = chordFromInput({ code: input.code, key: input.key, ctrl: input.control, alt: input.alt, shift: input.shift, meta: input.meta });
       if (!chord) return;
-      const result = this.#dispatcher().press(chord, this.#inText.get(id) ?? false);
+      const result = this.#dispatcher().press(chord, this.#inText.get(id) ?? false, Date.now(), this.#available);
       if (result.kind === 'pass') return;
       event.preventDefault();
       if (result.kind === 'run') this.#run(result.command);

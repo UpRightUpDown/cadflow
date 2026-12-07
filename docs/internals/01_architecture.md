@@ -39,3 +39,15 @@ The `layer-imports` lint rule fails any import that reaches up a layer or past i
 ## The profile and the user folder
 
 Chromium's profile (cookies, so the Onshape sign-in, and caches) lives in the operating system's app data folder, under `cadflow`. It is apart from the user folder because it is not something the person chose, and two computers sharing a user folder must not share a sign-in. The tabs and the window's place to restore next run are kept in the profile too, for the same reason: they belong to one computer.
+
+## Packages in a tab
+
+The main process reads every package's manifest and code from the user folder, so it can list and check a package without running it. While a package is on, its commands join the one command registry and its code goes to every tab showing an Onshape document, and to no other page.
+
+In each tab, the preload's page runtime starts each package in an isolated world of its own, with a content security policy that refuses the package's own network requests. A package's world gets one object, `cadflow`, whose calls go through the runtime: commands, its own settings, notices, the log and the toolkit. The runtime tags every message to the main process with the package it came from, so one package cannot speak as another. The main process checks each message against its schema where it arrives, because a tab runs Onshape's code and every package's.
+
+Nothing can stop code that is already running in an isolated world: its timers and listeners outlive the world's link to cadflow. So a tab that loses a package whose code it was given, because the person turned the package off, its folder went, or the tab left the Onshape documents in place, loads again. A package that is still on but changed or broke, as while a developer rebuilds it, stops or restarts in a new world in place, so the document stays open. Its world keeps track of the timers, animation frames, event listeners and mutation observers its code starts and ends them when it stops; this trusts the package, which is still on, and is why turning one off reloads instead. Code that failed as it started is not run again in that tab until it changes.
+
+A package's command runs in the tab on screen. The main process sends it there and waits for the answer, so a key, the palette and outside control get the same result.
+
+Isolated worlds share the page's DOM, which is what lets a package put its interface on Onshape's screen. So a package can read and change the page, and can make the page load an address, as any script on it can. Being off by default, and the packages screen saying so before a person turns one on, is the guard.

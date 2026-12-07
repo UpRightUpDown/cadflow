@@ -9,6 +9,14 @@ import { matches, Screen } from './Screen.tsx';
 
 const longest = 3;
 
+const placeNames = { onshape: 'Onshape documents', partStudio: 'Part Studios', assembly: 'Assemblies' } as const;
+
+// Where a binding's command runs: anywhere for cadflow's own, the places a package's command names.
+function placesOf(state: ShellState, command: string): string {
+  const places = state.packages.flatMap((p) => p.commands).find((c) => c.id === command)?.places;
+  return places ? places.map((place) => placeNames[place]).join(', ') : 'Anywhere';
+}
+
 // A binding by what it is, not by the object holding it: every new state brings new objects.
 const idOf = (binding: Binding) => `${binding.command} ${binding.keys} ${binding.source} ${binding.entry ?? ''}`;
 
@@ -113,7 +121,7 @@ const rowOf = (binding: Binding) => (binding.entry === undefined ? undefined : {
  * be changed, added or removed.
  */
 export function KeysScreen({ state }: { state: ShellState }) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(state.search);
   const [editing, setEditing] = useState<Editing>(null);
   // A removal that could not be saved, shown beside its binding, or under its command if that row has gone.
   const [refused, setRefused] = useState<{ id: string; command: string; message: string } | null>(null);
@@ -183,8 +191,8 @@ export function KeysScreen({ state }: { state: ShellState }) {
                         )}
                       </div>
                     )}
-                    <span className="pt-1 text-sm text-muted-foreground">Anywhere</span>
-                    <span className="pt-1 text-sm text-muted-foreground">{binding.source === 'you' ? 'You' : 'cadflow'}</span>
+                    <span className="pt-1 text-sm text-muted-foreground">{placesOf(state, binding.command)}</span>
+                    <span className="pt-1 text-sm text-muted-foreground">{binding.source === 'you' ? 'You' : (state.packages.find((p) => p.id === binding.package)?.name ?? 'cadflow')}</span>
                   </div>
                 ))}
                 {refused?.command === command.id && !bindings.some((b) => idOf(b) === refused.id) && (

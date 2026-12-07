@@ -1,0 +1,261 @@
+import { createContext, runInContext } from 'node:vm';
+import { describe, expect, it, vi } from 'vitest';
+import type { MainToPage, PageMessage, PagePackage } from '@cadflow/contracts/page';
+import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
+import { startPage, type PageHost } from './page-runtime.ts';
+
+// Each package's world is a vm context of its own: separate globals, as an isolated world has.
+function tab(toolkit: Partial<OnshapePage> = {}) {
+  const sent: PageMessage[] = [];
+  let listener: (message: MainToPage) => void = () => {};
+  const worlds: { id: number; name: string; context: Record<string, unknown> }[] = [];
+  const host: PageHost = {
+    send: (message) => sent.push(message),
+    onMessage: (fn) => (listener = fn),
+    toolkit: () => ({ ready: () => true, selfTest: () => [], place: () => 'partStudio', call: () => ({ value: 'toolkit answer' }), ...toolkit }),
+    world: async (id, name, api, scripts) => {
+      const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval, EventTarget, Event, WeakRef });
+      worlds.push({ id, name, context });
+      for (const { code, url } of scripts) runInContext(code, context, { filename: url });
+    },
+  };
+  startPage(host);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  return {
+    sent,
+    worlds,
+    settle,
+    send: async (message: MainToPage) => {
+      listener(message);
+      await settle();
+    },
+    of: <T extends PageMessage['type']>(type: T) => sent.filter((m): m is Extract<PageMessage, { type: T }> => m.type === type),
+  };
+}
+
+const pkg = (id: string, code: string, revision = 1): PagePackage => ({ id, name: id, revision, code, file: `packages/${id}/page.js`, settings: { [`${id}.view`]: 'top' } });
+const packages = (list: PagePackage[]): MainToPage => ({ type: 'packages', packages: list, onshape: true, toolkit: { fail: [] } });
+
+describe('startPage', () => {
+  it('says hello, then starts each package in a world of its own', async () => {
+    const page = tab();
+    expect(page.sent[0]).toEqual({ type: 'hello' });
+    await page.send(packages([pkg('acme.a', 'globalThis.mine = 1;'), pkg('acme.b', 'globalThis.seen = typeof mine;')]));
+    expect(page.of('started').map((m) => m.package)).toEqual(['acme.a', 'acme.b']);
+    expect(new Set(page.worlds.map((w) => w.id)).size).toBe(2);
+    expect(page.worlds[1]?.context.seen).toBe('undefined');
+  });
+
+  it('runs a command the package handed over, with what it gives back, and names what failed', async () => {
+    const page = tab();
+    await page.send(
+      packages([
+        pkg(
+          'acme.a',
+          `cadflow.commands.handle('acme.a.go', async () => ({ view: cadflow.settings.get('acme.a.view') }));
+           cadflow.commands.handle('acme.a.fail', () => { throw new Error('No parts to turn.'); });`,
+        ),
+      ]),
+    );
+    await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go' });
+    await page.send({ type: 'run', call: 2, package: 'acme.a', command: 'acme.a.fail' });
+    await page.send({ type: 'run', call: 3, package: 'acme.a', command: 'acme.a.none' });
+    expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: { view: 'top' } }]);
+    expect(page.of('error')).toEqual([
+      { type: 'error', call: 2, code: 'failed', message: 'No parts to turn.' },
+      { type: 'error', call: 3, code: 'no-handler', message: expect.stringContaining('acme.a.none') },
+    ]);
+  });
+
+  it("refuses a command that is not the package's own, and a setting that is not its own", async () => {
+    const page = tab();
+    await page.send(
+      packages([
+        pkg(
+          'acme.a',
+          `try { cadflow.commands.handle('acme.b.go', () => 1); } catch (e) { globalThis.handled = e.code; }
+           try { cadflow.settings.get('acme.b.view'); } catch (e) { globalThis.read = e.code; }
+           try { cadflow.settings.get('toString'); } catch (e) { globalThis.inherited = e.code; }`,
+        ),
+      ]),
+    );
+    expect(page.worlds[0]?.context.handled).toBe('not-yours');
+    expect(page.worlds[0]?.context.read).toBe('setting-not-found');
+    expect(page.worlds[0]?.context.inherited).toBe('setting-not-found');
+  });
+
+  it('reports page code that throws as it starts, with its line, and does not start it', async () => {
+    const page = tab();
+    const broken = pkg('acme.a', 'const a = 1;\nundefinedThing.go();\n');
+    await page.send(packages([broken]));
+    expect(page.of('started')).toEqual([]);
+    expect(page.of('failed')).toEqual([{ type: 'failed', package: 'acme.a', revision: 1, message: 'undefinedThing is not defined', line: 2 }]);
+    // Sent again, as on a move inside the document, it is not run again; a new revision is.
+    await page.send(packages([broken]));
+    expect(page.worlds).toHaveLength(1);
+    await page.send(packages([{ ...broken, revision: 2, code: '' }]));
+    expect(page.of('started').map((m) => m.revision)).toEqual([2]);
+  });
+
+  it('ends the timers a package started when its code fails or it stops', async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', 'setTimeout(() => { globalThis.late = true; }, 20);\nmissing();')]));
+    await page.send(packages([pkg('acme.b', 'globalThis.ticks = 0; setInterval(() => { globalThis.ticks++; }, 5);')]));
+    await page.send(packages([]));
+    const ticks = page.worlds[1]?.context.ticks;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(page.worlds[0]?.context.late).toBeUndefined();
+    expect(page.worlds[1]?.context.ticks).toBe(ticks);
+  });
+
+  it('removes the listeners a package added when it stops, even if it changed their options since', async () => {
+    // Matches a removal by type, listener and capture, as a browser's EventTarget does.
+    class Target {
+      listeners: [string, unknown, boolean][] = [];
+      addEventListener(type: string, fn: unknown, options?: { capture?: boolean }) {
+        this.listeners.push([type, fn, Boolean(options?.capture)]);
+      }
+      removeEventListener(type: string, fn: unknown, options?: boolean | { capture?: boolean }) {
+        const capture = Boolean(typeof options === 'object' ? options.capture : options);
+        this.listeners = this.listeners.filter(([t, f, c]) => !(t === type && f === fn && c === capture));
+      }
+    }
+    let listener: (message: MainToPage) => void = () => {};
+    let context: { target?: Target } = {};
+    startPage({
+      send: () => {},
+      onMessage: (fn) => (listener = fn),
+      toolkit: () => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }) }),
+      world: async (_id, _name, api, scripts) => {
+        context = createContext({ __cadflowRaw: api, EventTarget: Target, WeakRef });
+        for (const { code, url } of scripts) runInContext(code, context, { filename: url });
+      },
+    });
+    listener(packages([pkg('acme.a', "globalThis.target = new EventTarget(); const options = { capture: false }; target.addEventListener('ping', () => {}, options); options.capture = true;")]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(context.target?.listeners).toHaveLength(1);
+    listener(packages([]));
+    expect(context.target?.listeners).toEqual([]);
+  });
+
+  it('starts nothing new for a package once it has stopped, even from a promise already queued', async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', 'Promise.resolve().then(() => setTimeout(() => { globalThis.late = true; }, 10));\nmissing();')]));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(page.of('failed')).toHaveLength(1);
+    expect(page.worlds[0]?.context.late).toBeUndefined();
+  });
+
+  it("runs page code as it was written, with its own \"use strict\"", async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', "'use strict';\nglobalThis.strict = (function () { return this === undefined; })();")]));
+    expect(page.worlds[0]?.context.strict).toBe(true);
+  });
+
+  it('lets a late failure of a replaced revision leave its replacement alone', async () => {
+    const sent: PageMessage[] = [];
+    let listener: (message: MainToPage) => void = () => {};
+    let failFirst: (error: Error) => void = () => {};
+    startPage({
+      send: (message) => sent.push(message),
+      onMessage: (fn) => (listener = fn),
+      toolkit: () => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }) }),
+      world: (id, _name, api, scripts) => {
+        if (id === 1000) return new Promise((_resolve, reject) => (failFirst = reject));
+        const context = createContext({ __cadflowRaw: api });
+        for (const { code, url } of scripts) runInContext(code, context, { filename: url });
+        return Promise.resolve();
+      },
+    });
+    listener(packages([pkg('acme.a', '', 1)]));
+    listener(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => 'two');", 2)]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    failFirst(new Error('too late'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    listener({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent.filter((m) => m.type === 'failed')).toEqual([]);
+    expect(sent.filter((m) => m.type === 'result')).toEqual([{ type: 'result', call: 1, value: 'two' }]);
+  });
+
+  it('keeps looking for a piece that comes late before the self-test turns it off', async () => {
+    let mounted = false;
+    let committed: boolean | undefined;
+    const page = tab({
+      selfTest: (commit) => {
+        committed = commit;
+        return [{ piece: 'viewer', ok: mounted }];
+      },
+    });
+    await page.send(packages([]));
+    expect(page.of('checks')).toEqual([]);
+    mounted = true;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]);
+    expect(committed).toBe(true);
+  });
+
+  it("stops a package left out of the list: its commands go and its calls answer that it is off", async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => 1); globalThis.later = () => { try { cadflow.notify('hi'); } catch (e) { return e.code; } };")]));
+    await page.send(packages([]));
+    await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go' });
+    expect(page.of('error')[0]?.code).toBe('no-handler');
+    const later = page.worlds[0]!.context.later as () => string;
+    expect(later()).toBe('off');
+  });
+
+  it('restarts a package in a new world when its revision changes', async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', '', 1)]));
+    await page.send(packages([pkg('acme.a', '', 2)]));
+    expect(page.of('started').map((m) => m.revision)).toEqual([1, 2]);
+    expect(page.worlds.map((w) => w.id)).toEqual([1000, 1001]);
+  });
+
+  it("tells a package when its settings change", async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', "cadflow.settings.onChange((values) => cadflow.log('view is now', values['acme.a.view']));")]));
+    await page.send({ type: 'settings', package: 'acme.a', values: { 'acme.a.view': 'front' } });
+    expect(page.of('log')).toEqual([{ type: 'log', package: 'acme.a', level: 'info', message: 'view is now front' }]);
+  });
+
+  it("gives a package the toolkit, with the toolkit's errors as errors that carry a code", async () => {
+    const page = tab({ call: (name) => (name === 'view.fit' ? Promise.resolve({ error: { code: 'not-available', message: 'view.fit is off.' } }) : { value: [{ id: 'F1' }] }) });
+    await page.send(
+      packages([
+        pkg(
+          'acme.a',
+          `cadflow.commands.handle('acme.a.go', async () => {
+             const features = await cadflow.partStudio.features();
+             try { await cadflow.view.fit(); } catch (e) { return { features, code: e.code }; }
+           });`,
+        ),
+      ]),
+    );
+    await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go' });
+    expect(page.of('result')[0]?.value).toEqual({ features: [{ id: 'F1' }], code: 'not-available' });
+  });
+
+  it('reports the place, and a piece still missing once the self-test stops looking', async () => {
+    vi.useFakeTimers();
+    try {
+      const page = tab({ selfTest: () => [{ piece: 'viewer', ok: false, message: 'Not found.' }] });
+      const sent = page.send(packages([]));
+      await vi.advanceTimersByTimeAsync(9000);
+      expect(page.of('place')).toEqual([{ type: 'place', place: 'partStudio' }]);
+      expect(page.of('checks')).toEqual([]);
+      await vi.advanceTimersByTimeAsync(2000);
+      await sent;
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: false, message: 'Not found.' }] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does nothing with the toolkit on a page that is not an Onshape document', async () => {
+    const page = tab();
+    await page.send({ type: 'packages', packages: [], onshape: false, toolkit: { fail: [] } });
+    expect(page.of('place')).toEqual([]);
+  });
+});

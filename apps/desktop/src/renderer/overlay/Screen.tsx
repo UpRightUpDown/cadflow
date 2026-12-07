@@ -1,6 +1,7 @@
 import { CircleAlert, Search, X } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { shellShow, type Problem } from '@cadflow/contracts/shell';
+import type { Problem } from '@cadflow/contracts/operations';
+import { shellShow } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Input } from '@cadflow/ui/components/input';
 import { call } from '../bridge.ts';

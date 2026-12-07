@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appQuit, tabsScreenshot } from '@cadflow/contracts/operations';
@@ -20,15 +20,41 @@ export interface LaunchedApp {
   quit(): Promise<void>;
 }
 
+/** The example packages in this folder, by name, to put in a user folder: `{ packages: ['acme.views'] }`. */
+export const examplePackages = join(import.meta.dirname, '../packages');
+
+/**
+ * What a scenario against real Onshape needs: a copy of a signed-in profile and the scratch
+ * document to work in, named by CADFLOW_SCENARIO_PROFILE and CADFLOW_SCENARIO_DOCUMENT. The profile
+ * is copied for each run, so a run never changes it.
+ */
+export function onshapeScratch(): { profile: string; document: string } {
+  const profile = process.env.CADFLOW_SCENARIO_PROFILE;
+  const document = process.env.CADFLOW_SCENARIO_DOCUMENT;
+  if (!profile || !document) {
+    throw new Error('This scenario needs Onshape: set CADFLOW_SCENARIO_PROFILE to a signed-in profile to copy and CADFLOW_SCENARIO_DOCUMENT to the scratch document.');
+  }
+  return { profile, document };
+}
+
 /**
  * Starts the built app on a fresh user folder and profile in the system's temp folder, never the
  * person's, and answers once outside control does. Given the `run` folder of an earlier launch, it
- * starts again on the same folders, as a restart would.
+ * starts again on the same folders, as a restart would. `profileFrom` copies a signed-in profile
+ * first; `packages` copies example packages into the user folder and `files` writes files there.
  */
-export async function launchApp(options: { run?: string; env?: NodeJS.ProcessEnv } = {}): Promise<LaunchedApp & { run: string }> {
+export async function launchApp(
+  options: { run?: string; env?: NodeJS.ProcessEnv; profileFrom?: string; packages?: string[]; files?: Record<string, string> } = {},
+): Promise<LaunchedApp & { run: string }> {
   const run = options.run ?? mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
   const userFolder = join(run, 'user');
   const pictures = join(run, 'pictures');
+  if (options.profileFrom) cpSync(options.profileFrom, join(run, 'profile'), { recursive: true });
+  for (const name of options.packages ?? []) cpSync(join(examplePackages, name), join(userFolder, 'packages', name), { recursive: true });
+  for (const [name, text] of Object.entries(options.files ?? {})) {
+    mkdirSync(join(userFolder, name, '..'), { recursive: true });
+    writeFileSync(join(userFolder, name), text);
+  }
   const { client, child } = await launch({ userFolder, profile: join(run, 'profile'), detached: false, env: options.env });
   if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));

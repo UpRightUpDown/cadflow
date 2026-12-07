@@ -19,13 +19,13 @@ function page() {
   return { contents: contents as unknown as WebContents & EventEmitter, press };
 }
 
-function keys(shell?: WebContents) {
+function keys(shell?: WebContents, available: (id: string) => boolean = () => true) {
   const dispatcher = new KeyDispatcher();
   dispatcher.set(
     resolveBindings([{ command: 'tabs.new', keys: 'Mod+T' }], [{ keys: 'N', command: 'tabs.new' }], 'win32', () => true).bindings,
   );
   const ran: string[] = [];
-  const input = new KeyInput({ dispatcher: () => dispatcher, run: (id) => ran.push(id), isShell: (c) => c === shell });
+  const input = new KeyInput({ dispatcher: () => dispatcher, run: (id) => ran.push(id), available, isShell: (c) => c === shell });
   return { input, ran };
 }
 
@@ -36,6 +36,14 @@ describe('KeyInput', () => {
     input.attach(tab.contents);
     expect(tab.press('t', 'KeyT', { control: true })).toBe(true);
     expect(ran).toEqual(['tabs.new']);
+  });
+
+  it("lets a bound key reach the page where its command cannot run, as a package's outside its place", () => {
+    const { input, ran } = keys(undefined, () => false);
+    const tab = page();
+    input.attach(tab.contents);
+    expect(tab.press('t', 'KeyT', { control: true })).toBe(false);
+    expect(ran).toEqual([]);
   });
 
   it('lets an unbound key reach the page', () => {

@@ -51,6 +51,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({ id: 'palette.open', title: 'Show all commands', keys: ['Mod+Shift+P'], run: () => shell().setScreen('palette') });
   add({ id: 'keys.open', title: 'Open keys', run: () => shell().setScreen('keys') });
   add({ id: 'settings.open', title: 'Open settings', keys: ['Mod+,'], run: () => shell().setScreen('settings') });
+  add({ id: 'packages.open', title: 'Open packages', run: () => shell().setScreen('packages') });
   add({ id: 'shell.hide', title: 'Hide the tabs and address bar', available: () => !shell().hidden, run: () => settings.set('shell.hidden', true) });
   add({ id: 'shell.show', title: 'Show the tabs and address bar', available: () => shell().hidden, run: () => settings.set('shell.hidden', false) });
   add({

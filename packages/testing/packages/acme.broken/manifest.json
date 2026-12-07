@@ -1,0 +1,9 @@
+{
+  // A package whose code fails as it starts, for the scenarios.
+  "id": "acme.broken",
+  "name": "Acme broken",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "page": "page.js",
+  "commands": [{ "id": "acme.broken.go", "title": "Do the broken thing" }]
+}

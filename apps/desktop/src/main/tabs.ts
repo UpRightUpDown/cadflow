@@ -27,6 +27,8 @@ export interface TabsOptions {
   onPageClosed: () => void;
   /** Each new page, so keys and the text-box tracking can be attached to it. */
   onContents: (contents: WebContents) => void;
+  /** Each new tab's page, which packages may run in. */
+  onPage: (contents: WebContents) => void;
 }
 
 /**
@@ -63,6 +65,12 @@ export class Tabs {
 
   get activeId(): number | null {
     return this.#active;
+  }
+
+  /** A tab's page, or the one on screen without an id. */
+  contentsOf(id?: number): WebContents | null {
+    const entry = this.#target(id);
+    return this.#live(entry);
   }
 
   /** The page on screen, if it has one. */
@@ -283,6 +291,7 @@ export class Tabs {
       this.#options.onPageClosed();
     });
     this.#options.onContents(contents);
+    this.#options.onPage(contents);
     view.setVisible(false);
     // At the bottom, so the shell's overlay stays above every page.
     this.#window.contentView.addChildView(view, 0);
