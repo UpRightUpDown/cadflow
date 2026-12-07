@@ -126,6 +126,8 @@ export class PackageInstalls {
           this.#onChange();
           throw refusal;
         }
+        // Declining does not wait its turn, so it may have dropped this update during the read.
+        if (this.#waiting.get(id) !== waiting) throw new OperationError('nothing-waiting', `No update of ${name} waits for you any more.`);
         this.#swap(waiting);
         this.#waiting.delete(id);
         this.#packages.load();

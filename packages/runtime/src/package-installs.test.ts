@@ -8,7 +8,9 @@ import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Commands } from './commands.ts';
 import { GitHub } from './github.ts';
+import { packagesAgree } from '@cadflow/contracts/package-install';
 import { Keymap } from './keymap.ts';
+import { Operations } from './operations.ts';
 import { PackageInstalls } from './package-installs.ts';
 import { Packages } from './packages.ts';
 import { Settings } from './settings.ts';
@@ -1059,5 +1061,34 @@ describe('updates come only from the repository installed from', () => {
     expect(packages.info('acme.notes')).toMatchObject({ version: '1.0.0', refused: expect.stringContaining('no longer the one it was installed from') });
     expect(packages.info('acme.notes').update).toBeUndefined();
     expect(leftovers(folder)).toEqual([]);
+  });
+
+  it('tells outside control why a waiting update was refused, by its own code', async () => {
+    const { installs, repos } = await installed();
+    repos.set('acme/notes', { ...v2, repositoryId: 7 });
+    await installs.checkUpdates();
+    repos.set('acme/notes', { ...v2, repositoryId: 8 });
+    const operations = new Operations();
+    operations.handle(packagesAgree, async ({ id, review }) => ({ package: await installs.agree(id, review) }));
+    await expect(operations.call('packages.agree', { id: 'acme.notes' }, { access: 'full', via: 'outside' })).rejects.toMatchObject({ code: 'other-repository' });
+  });
+
+  it('applies nothing when the person declines a waiting update while its address is read', async () => {
+    const { folder, packages, installs, repos } = await installed();
+    repos.set('acme/notes', { ...v2, repositoryId: 7 });
+    await installs.checkUpdates();
+    const before = snapshot(join(folder, 'packages'));
+    const read = GitHub.prototype.repositoryId;
+    GitHub.prototype.repositoryId = async function (this: GitHub, repo: string) {
+      installs.decline('acme.notes');
+      return read.call(this, repo);
+    };
+    try {
+      await expect(installs.agree('acme.notes')).rejects.toMatchObject({ code: 'nothing-waiting' });
+    } finally {
+      GitHub.prototype.repositoryId = read;
+    }
+    expect(snapshot(join(folder, 'packages'))).toEqual(before);
+    expect(packages.info('acme.notes')).toMatchObject({ version: '1.0.0', on: true });
   });
 });
