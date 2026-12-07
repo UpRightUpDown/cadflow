@@ -136,16 +136,21 @@ export class KeyDispatcher {
   }
 
   /** `inText`: the focus is in a text box, where a key that types text types it (PRD B16). */
-  press(chord: Chord, inText: boolean, now = Date.now()): Dispatch {
+  /**
+   * `usable` leaves out bindings whose command cannot run now, such as a package's outside its
+   * place, so their keys fall back to the next binding or reach the page.
+   */
+  press(chord: Chord, inText: boolean, now = Date.now(), usable: (command: string) => boolean = () => true): Dispatch {
     // The start of a sequence left this long is forgotten, so a key much later starts afresh.
     if (now - this.#pendingSince > sequencePause) this.#pending = [];
     const sequence = [...this.#pending, chord];
-    const decision = decide(this.#bindings, sequence, inText);
+    const bindings = this.#bindings.filter((b) => usable(b.command));
+    const decision = decide(bindings, sequence, inText);
     if (decision.kind === 'none') {
       if (this.#pending.length === 0) return { kind: 'pass' };
       // A key that does not continue the sequence gives it up and counts on its own.
       this.#pending = [];
-      return this.press(chord, inText, now);
+      return this.press(chord, inText, now, usable);
     }
     if (decision.kind === 'wait') {
       this.#pending = sequence;
@@ -153,6 +158,6 @@ export class KeyDispatcher {
       return { kind: 'wait' };
     }
     this.#pending = [];
-    return { kind: 'run', command: this.#bindings[decision.index]!.command };
+    return { kind: 'run', command: bindings[decision.index]!.command };
   }
 }

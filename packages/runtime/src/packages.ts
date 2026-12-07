@@ -67,6 +67,7 @@ export class Packages {
     this.#log = options.log;
     this.pages = new PackagePages({
       source: () => this.#running(),
+      on: () => this.#on,
       toolkitFail: options.toolkitFail,
       log: options.log,
       onChange: options.onChange,
@@ -189,15 +190,23 @@ export class Packages {
 
   #apply(entries: PackageEntry[]): void {
     const next: Installed[] = [];
+    // Every id a package declares starts with its own (PRD P4), so two packages whose ids start the
+    // same way, such as acme and acme.views, could declare the same names. Neither is used.
+    const declared = entries.flatMap((e) => (e.manifest ? [{ id: e.manifest.id, folder: e.folder }] : []));
     for (const read of entries) {
       let entry = read;
-      let id = entry.manifest?.id ?? entry.folder;
+      let id = entry.manifest?.id ?? entry.id ?? entry.folder;
+      const nested = declared.find((o) => o.folder !== entry.folder && (o.id.startsWith(`${id}.`) || id.startsWith(`${o.id}.`)));
+      if (entry.manifest && nested) {
+        const message = `Its id and ${nested.id}'s, in packages/${nested.folder}, start the same way, so their names could clash. Neither is used.`;
+        entry = { ...entry, manifest: null, code: null, problems: [{ file: `packages/${entry.folder}/manifest.json`, message }] };
+      }
       const twin = next.find((p) => p.id === id);
       if (twin) {
         entry = { ...entry, manifest: null, code: null, problems: [{ file: `packages/${entry.folder}/manifest.json`, message: `packages/${twin.entry.folder} has the same id, ${id}. Only that one is used.` }] };
         id = `packages/${entry.folder}`;
       }
-      const signature = `${JSON.stringify(entry.manifest)}\0${entry.code}\0${entry.folder}`;
+      const signature = `${JSON.stringify(entry.manifest)}\0${entry.code}\0${entry.folder}\0${JSON.stringify(entry.problems)}`;
       const old = this.#find(id);
       if (old && old.signature === signature && old.signature !== '') {
         next.push(old);

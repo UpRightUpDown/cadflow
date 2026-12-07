@@ -16,8 +16,11 @@ export type ToolkitAnswer = { value: unknown } | { error: { code: string; messag
 export interface OnshapePage {
   /** Whether a document is open with its tab on screen, so the self-test can run. */
   ready(): boolean;
-  /** Looks for every piece the place on screen uses (PRD S2). A piece not found stays off. */
-  selfTest(): ToolkitCheck[];
+  /**
+   * Looks for every piece the place on screen uses (PRD S2). With `commit`, a piece not found stays
+   * off until the page loads again; without it, the test only looks, as while Onshape still loads.
+   */
+  selfTest(commit?: boolean): ToolkitCheck[];
   place(): ToolkitPlace;
   /** Runs a toolkit function by name. Never throws. */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
@@ -82,8 +85,24 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       find: () => {
         const viewers = ((any.btTs as Any | undefined)?.graphics as Any | undefined)?.viewer as Any | undefined;
         const viewer = typeof viewers?.getActiveViewer === 'function' ? (viewers.getActiveViewer as () => unknown)() : undefined;
-        if (viewer == null) throw new Missing('Not found.');
-        if (!isFunction(viewer, 'animateToStandardView', 'zoomFit')) throw new Missing('Found, but not in the shape cadflow expects.');
+        if (viewer == null || typeof viewer !== 'object') throw new Missing('Not found.');
+        return viewer;
+      },
+    },
+    // The viewer's own ways to turn and fit the view, each found apart, so losing one leaves the other.
+    standardViews: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const viewer = use('viewer');
+        if (!isFunction(viewer, 'animateToStandardView')) throw new Missing('Not found on the viewer.');
+        return viewer;
+      },
+    },
+    zoomFit: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const viewer = use('viewer');
+        if (!isFunction(viewer, 'zoomFit')) throw new Missing('Not found on the viewer.');
         return viewer;
       },
     },
@@ -139,9 +158,11 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       run: () => {
         const document = use('documentModel');
         const element = use('activeElement');
+        const [documentId, workspaceId] = [get(document, 'documentId'), get(document, 'workspaceId')];
+        if (typeof documentId !== 'string' || typeof workspaceId !== 'string') throw new Missing("The document's ids were not found.");
         return {
-          documentId: String(get(document, 'documentId')),
-          workspaceId: String(get(document, 'workspaceId')),
+          documentId,
+          workspaceId,
           elementId: String(get(element, 'elementId')),
           elementName: String(get(element, 'name') ?? ''),
           place: place(),
@@ -164,20 +185,20 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     },
     'view.turnTo': {
       places: ['partStudio', 'assembly'],
-      needs: ['viewer', 'shownView'],
+      needs: ['viewer', 'standardViews', 'shownView'],
       run: (args) => {
         const view = args.view;
         if (typeof view !== 'string' || !(view in views)) throw new RangeError(`view must be one of ${Object.keys(views).join(', ')}.`);
-        (use('viewer') as { animateToStandardView: (name: string) => void }).animateToStandardView(views[view]!);
+        (use('standardViews') as { animateToStandardView: (name: string) => void }).animateToStandardView(views[view]!);
         const shown = () => (use('shownView') as { getAttribute: (name: string) => unknown }).getAttribute('data-view-shown') === views[view];
         return settle(shown, { view }, `Onshape did not turn the view to ${view}. It may still be loading the model: try again.`);
       },
     },
     'view.fit': {
       places: ['partStudio', 'assembly'],
-      needs: ['viewer'],
+      needs: ['viewer', 'zoomFit'],
       run: () => {
-        (use('viewer') as { zoomFit: () => void }).zoomFit();
+        (use('zoomFit') as { zoomFit: () => void }).zoomFit();
         return {};
       },
     },
@@ -191,7 +212,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return false;
       }
     },
-    selfTest() {
+    selfTest(commit = true) {
       const here = place();
       return Object.entries(pieces)
         .filter(([, piece]) => piece.places.includes(here) || here === 'none')
@@ -201,7 +222,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             return { piece: name, ok: true };
           } catch (error) {
             const message = error instanceof Missing ? error.message : 'Looking for it failed.';
-            off.set(name, message);
+            if (commit) off.set(name, message);
             return { piece: name, ok: false, message };
           }
         });

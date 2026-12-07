@@ -45,6 +45,7 @@ const noticeShown = 8000;
 export class PackagePages {
   readonly #pages = new Map<number, PageState>();
   readonly #source: () => PagePackage[];
+  readonly #on: () => string[];
   readonly #toolkitFail: string[];
   readonly #log: (level: Level, source: string, message: string) => void;
   readonly #onChange: () => void;
@@ -58,12 +59,15 @@ export class PackagePages {
 
   constructor(options: {
     source: () => PagePackage[];
+    /** The packages the person turned on, whether or not they can run now. */
+    on: () => string[];
     toolkitFail: string[];
     log: (level: Level, source: string, message: string) => void;
     onChange: () => void;
     names: (id: string) => string;
   }) {
     this.#source = options.source;
+    this.#on = options.on;
     this.#toolkitFail = options.toolkitFail;
     this.#log = options.log;
     this.#onChange = options.onChange;
@@ -81,13 +85,17 @@ export class PackagePages {
 
   detach(id: number): void {
     this.#pages.delete(id);
+    this.#endCalls(id, 'the tab closed before the command finished.');
+    this.#onChange();
+  }
+
+  #endCalls(page: number, why: string): void {
     for (const [call, pending] of this.#calls) {
-      if (pending.page !== id) continue;
+      if (pending.page !== page) continue;
       this.#calls.delete(call);
       clearTimeout(pending.timer);
-      pending.reject(new OperationError('failed', `${pending.name}: the tab closed before the command finished.`));
+      pending.reject(new OperationError('failed', `${pending.name}: ${why}`));
     }
-    this.#onChange();
   }
 
   /**
@@ -121,6 +129,7 @@ export class PackagePages {
     const current = (pkg: string) => this.#source().find((p) => p.id === pkg)?.revision;
     switch (message.type) {
       case 'hello':
+        this.#endCalls(id, 'the tab loaded again before the command finished.');
         page.ready = true;
         page.given.clear();
         page.started.clear();
@@ -139,6 +148,7 @@ export class PackagePages {
       case 'started':
         if (message.revision !== current(message.package)) return;
         page.started.set(message.package, message.revision);
+        page.failed.delete(message.package);
         this.#log('info', message.package, 'Started in a tab.');
         break;
       case 'failed': {
@@ -223,24 +233,26 @@ export class PackagePages {
     return id === null ? undefined : this.#pages.get(id);
   }
 
-  // Sends a page the packages it should run, and answers whether it did. A package taken away,
-  // turned off, broken or left behind by the address, may have code still running there (timers,
-  // listeners) that no one can stop, so that page is loaded again instead (PRD P3). A package
-  // whose code changed is restarted in place, so a rebuild keeps the document open (V4).
+  // Sends a page the packages it should run, and answers whether it did. A package the person
+  // turned off, or one left behind as the page leaves the documents, may have code still running
+  // there (timers, listeners) that nothing can stop, so that page loads again instead (PRD P3).
+  // A package that is still on but changed or broke, as while a developer rebuilds it, is stopped
+  // or restarted in place, so the document stays open (V4).
   #send(page: PageState): boolean {
     const onshape = isOnshapeDocument(page.link.url());
     const packages = onshape ? this.#source() : [];
-    const kept = new Set(packages.map((p) => p.id));
-    const dropped = [...page.given].filter((id) => !kept.has(id));
+    const allowed = new Set(onshape ? this.#on() : []);
+    const dropped = [...page.given].filter((id) => !allowed.has(id));
     if (dropped.length > 0) {
       this.#log('info', 'cadflow', `A tab reloads to stop the code of ${dropped.join(', ')}.`);
+      this.#endCalls(page.link.id, 'the tab loaded again to stop a package that was turned off.');
       page.ready = false;
       page.given.clear();
       page.started.clear();
       page.link.reload();
       return false;
     }
-    for (const id of kept) page.given.add(id);
+    for (const p of packages) page.given.add(p.id);
     page.link.send({ type: 'packages', packages, onshape, toolkit: { fail: this.#toolkitFail } });
     return true;
   }

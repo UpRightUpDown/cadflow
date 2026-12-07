@@ -10,6 +10,8 @@ import { JsoncFile } from './jsonc-file.ts';
 export interface PackageEntry {
   /** The folder's name, inside `packages/`. */
   folder: string;
+  /** The id its manifest declares, when the manifest can be read even if the package cannot be used. */
+  id?: string;
   /** Null when the package cannot be used; `problems` says why. */
   manifest: Manifest | null;
   code: string | null;
@@ -63,13 +65,13 @@ export function readPackage(path: string, folder: string): PackageEntry {
   try {
     code = readFileSync(join(path, manifest.page), 'utf8');
   } catch {
-    return { folder, manifest: null, code: null, problems: [{ file: `${shown}/manifest.json`, message: `${manifest.page} is not in the package folder.` }] };
+    return { folder, id: manifest.id, manifest: null, code: null, problems: [{ file: `${shown}/manifest.json`, message: `${manifest.page} is not in the package folder.` }] };
   }
   if (code.length > largestCode) {
-    return { folder, manifest: null, code: null, problems: [{ file: `${shown}/${manifest.page}`, message: 'The page code is larger than 5 MB.' }] };
+    return { folder, id: manifest.id, manifest: null, code: null, problems: [{ file: `${shown}/${manifest.page}`, message: 'The page code is larger than 5 MB.' }] };
   }
   const syntax = syntaxError(code, `${shown}/${manifest.page}`);
-  if (syntax) return { folder, manifest: null, code: null, problems: [syntax] };
+  if (syntax) return { folder, id: manifest.id, manifest: null, code: null, problems: [syntax] };
   return { folder, manifest, code, problems: [] };
 }
 

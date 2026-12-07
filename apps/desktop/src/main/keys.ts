@@ -46,9 +46,8 @@ export class KeyInput {
       if (this.#recording && this.#isShell(contents)) return;
       const chord = chordFromInput({ code: input.code, key: input.key, ctrl: input.control, alt: input.alt, shift: input.shift, meta: input.meta });
       if (!chord) return;
-      const result = this.#dispatcher().press(chord, this.#inText.get(id) ?? false);
+      const result = this.#dispatcher().press(chord, this.#inText.get(id) ?? false, Date.now(), this.#available);
       if (result.kind === 'pass') return;
-      if (result.kind === 'run' && !this.#available(result.command)) return;
       event.preventDefault();
       if (result.kind === 'run') this.#run(result.command);
     });

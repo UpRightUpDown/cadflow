@@ -112,6 +112,17 @@ describe('KeyDispatcher', () => {
     expect(keys.press(chord('Ctrl+B'), false)).toEqual({ kind: 'pass' });
   });
 
+  it('leaves out a binding whose command cannot run now: its first key passes, and the same keys fall back', () => {
+    const keys = dispatcher([
+      { keys: 'Ctrl+K Ctrl+S', command: 'keys.open' },
+      { keys: 'Ctrl+T', command: 'keys.open' },
+    ]);
+    const usable = (command: string) => command !== 'keys.open';
+    expect(keys.press(chord('Ctrl+K'), false, Date.now(), usable)).toEqual({ kind: 'pass' });
+    expect(keys.press(chord('Ctrl+T'), false, Date.now(), usable)).toEqual({ kind: 'run', command: 'tabs.new' });
+    expect(keys.press(chord('Ctrl+T'), false)).toEqual({ kind: 'run', command: 'keys.open' });
+  });
+
   it('waits for the rest of a sequence', () => {
     const keys = dispatcher([{ keys: 'Ctrl+K Ctrl+S', command: 'keys.open' }]);
     expect(keys.press(chord('Ctrl+K'), false)).toEqual({ kind: 'wait' });

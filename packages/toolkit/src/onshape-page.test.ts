@@ -100,6 +100,8 @@ describe('onshapePage', () => {
       { piece: 'featureList', ok: true },
       { piece: 'shownView', ok: true },
       { piece: 'viewer', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
+      { piece: 'standardViews', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
+      { piece: 'zoomFit', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
     ]);
     expect(toolkit.call('view.fit', {})).toEqual({
       error: { code: 'not-available', message: "view.fit is off: Onshape's page has changed and cadflow could not find the viewer. Onshape itself is fine." },
@@ -107,16 +109,37 @@ describe('onshapePage', () => {
     expect(toolkit.call('partStudio.features', {})).toHaveProperty('value');
   });
 
-  it('turns a piece off when what it finds has the wrong shape, rather than guess', () => {
+  it('turns a piece off when what it finds has the wrong shape, rather than guess, and leaves the rest', async () => {
     const { root } = page();
-    (root.btTs.graphics.viewer as { getActiveViewer: () => unknown }).getActiveViewer = () => ({ zoomFit: 'not a function' });
+    const viewer = root.btTs.graphics.viewer.getActiveViewer() as Record<string, unknown>;
+    viewer.zoomFit = 'not a function';
     const toolkit = onshapePage({ fail: [] }, root);
-    expect(toolkit.selfTest().find((check) => check.piece === 'viewer')).toEqual({ piece: 'viewer', ok: false, message: 'Found, but not in the shape cadflow expects.' });
-    expect(toolkit.call('view.turnTo', { view: 'front' })).toMatchObject({ error: { code: 'not-available' } });
+    expect(toolkit.selfTest().find((check) => check.piece === 'zoomFit')).toEqual({ piece: 'zoomFit', ok: false, message: 'Not found on the viewer.' });
+    expect(toolkit.call('view.fit', {})).toMatchObject({ error: { code: 'not-available' } });
+    await expect(toolkit.call('view.turnTo', { view: 'front' })).resolves.toEqual({ value: { view: 'front' } });
+  });
+
+  it('only looks, without turning anything off, while the self-test is not committed', () => {
+    const { root } = page();
+    const viewers = root.btTs.graphics.viewer as { getActiveViewer: () => unknown };
+    const mounted = viewers.getActiveViewer;
+    viewers.getActiveViewer = () => null;
+    const toolkit = onshapePage({ fail: [] }, root);
+    expect(toolkit.selfTest(false).find((check) => check.piece === 'viewer')?.ok).toBe(false);
+    viewers.getActiveViewer = mounted;
+    expect(toolkit.selfTest(false).every((check) => check.ok)).toBe(true);
+    expect(toolkit.call('view.fit', {})).toEqual({ value: {} });
+  });
+
+  it('refuses to report a document without its ids', () => {
+    const { root } = page();
+    const model = root.btTs.ui.model.document.Model.getOpenDocumentModel() as { attributes: Record<string, unknown> };
+    delete model.attributes.documentId;
+    expect(onshapePage({ fail: [] }, root).call('document.info', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer']);
+    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'standardViews', 'zoomFit']);
   });
 
   it('answers an unknown function with an error, not a throw', () => {

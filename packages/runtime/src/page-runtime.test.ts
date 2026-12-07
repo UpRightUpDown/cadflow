@@ -1,5 +1,5 @@
 import { createContext, runInContext } from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { MainToPage, PageMessage, PagePackage } from '@cadflow/contracts/page';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
 import { startPage, type PageHost } from './page-runtime.ts';
@@ -86,9 +86,32 @@ describe('startPage', () => {
 
   it('reports page code that throws as it starts, with its line, and does not start it', async () => {
     const page = tab();
-    await page.send(packages([pkg('acme.a', 'const a = 1;\nundefinedThing.go();\n')]));
+    const broken = pkg('acme.a', 'const a = 1;\nundefinedThing.go();\n');
+    await page.send(packages([broken]));
     expect(page.of('started')).toEqual([]);
     expect(page.of('failed')).toEqual([{ type: 'failed', package: 'acme.a', revision: 1, message: 'undefinedThing is not defined', line: 2 }]);
+    // Sent again, as on a move inside the document, it is not run again; a new revision is.
+    await page.send(packages([broken]));
+    expect(page.worlds).toHaveLength(1);
+    await page.send(packages([{ ...broken, revision: 2, code: '' }]));
+    expect(page.of('started').map((m) => m.revision)).toEqual([2]);
+  });
+
+  it('keeps looking for a piece that comes late before the self-test turns it off', async () => {
+    let mounted = false;
+    let committed: boolean | undefined;
+    const page = tab({
+      selfTest: (commit) => {
+        committed = commit;
+        return [{ piece: 'viewer', ok: mounted }];
+      },
+    });
+    await page.send(packages([]));
+    expect(page.of('checks')).toEqual([]);
+    mounted = true;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]);
+    expect(committed).toBe(true);
   });
 
   it("stops a package left out of the list: its commands go and its calls answer that it is off", async () => {
@@ -133,11 +156,20 @@ describe('startPage', () => {
     expect(page.of('result')[0]?.value).toEqual({ features: [{ id: 'F1' }], code: 'not-available' });
   });
 
-  it('runs the self-test once the document is open, and reports the place', async () => {
-    const page = tab({ selfTest: () => [{ piece: 'viewer', ok: false, message: 'Not found.' }] });
-    await page.send(packages([]));
-    expect(page.of('place')).toEqual([{ type: 'place', place: 'partStudio' }]);
-    expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: false, message: 'Not found.' }] }]);
+  it('reports the place, and a piece still missing once the self-test stops looking', async () => {
+    vi.useFakeTimers();
+    try {
+      const page = tab({ selfTest: () => [{ piece: 'viewer', ok: false, message: 'Not found.' }] });
+      const sent = page.send(packages([]));
+      await vi.advanceTimersByTimeAsync(9000);
+      expect(page.of('place')).toEqual([{ type: 'place', place: 'partStudio' }]);
+      expect(page.of('checks')).toEqual([]);
+      await vi.advanceTimersByTimeAsync(2000);
+      await sent;
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: false, message: 'Not found.' }] }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does nothing with the toolkit on a page that is not an Onshape document', async () => {

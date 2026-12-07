@@ -166,6 +166,48 @@ describe('Packages', () => {
     expect(a.last('packages')?.packages.map((p) => p.id)).toEqual(['acme.other']);
   });
 
+  it('stops a package that broke while on in place, without reloading, and reloads once it is turned off', () => {
+    const { folder, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    writeFileSync(join(folder, 'packages', 'views', 'page.js'), 'function (');
+    packages.load();
+    expect(tab.reloads()).toBe(0);
+    expect(tab.last('packages')?.packages).toEqual([]);
+    expect(packages.list().find((p) => p.id === 'acme.views')).toMatchObject({ state: 'invalid', problem: expect.stringContaining('packages/views/page.js') });
+    packages.turnOff('acme.views');
+    expect(tab.reloads()).toBe(1);
+  });
+
+  it('ends a command running in a page that loads again, rather than wait out its time', async () => {
+    const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const ran = commands.run('acme.views.turn');
+    packages.pages.receive(1, { type: 'hello' });
+    await expect(ran).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('loaded again') });
+  });
+
+  it("refuses two packages whose ids start the same way, since their names could clash", () => {
+    const { folder, packages } = setUp();
+    mkdirSync(join(folder, 'packages', 'acme'));
+    writeFileSync(join(folder, 'packages', 'acme', 'manifest.json'), JSON.stringify({ id: 'acme', name: 'Acme', version: '1', developer: 'Acme', commands: [{ id: 'acme.views.turn', title: 'Turn' }] }));
+    packages.load();
+    const states = Object.fromEntries(packages.list().map((p) => [p.id, p.state]));
+    expect(states).toMatchObject({ acme: 'invalid', 'acme.views': 'invalid', 'acme.other': 'invalid' });
+    expect(packages.list().find((p) => p.id === 'acme')?.problem).toContain('start the same way');
+  });
+
+  it('names the newest mistake after a broken manifest is edited and is still broken', () => {
+    const { folder, packages } = setUp();
+    writeFileSync(join(folder, 'packages', 'broken', 'manifest.json'), '{\n  "id": "acme.broken",\n  "name": \n}');
+    packages.load();
+    expect(packages.list().find((p) => p.folder === 'packages/broken')?.problem).toContain('line 4');
+  });
+
   it('restarts a rebuilt package in place, without reloading the page', () => {
     const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
@@ -209,6 +251,7 @@ describe('Packages', () => {
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     const revision = tab.last('packages')!.packages[0]!.revision;
     packages.pages.receive(1, { type: 'failed', package: 'acme.views', revision, message: 'x is not defined', line: 3 });
+    expect(tab.reloads()).toBe(0);
     const info = packages.list().find((p) => p.id === 'acme.views');
     expect(info).toMatchObject({ state: 'failed', problem: 'packages/views/page.js, line 3: x is not defined' });
     expect(packages.problems).toContainEqual({ file: 'packages/views/page.js', line: 3, message: 'Acme views was turned off: x is not defined' });

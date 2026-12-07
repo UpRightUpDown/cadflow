@@ -36,6 +36,8 @@ try {
       ['featureList', true],
       ['shownView', true],
       ['viewer', false],
+      ['standardViews', false],
+      ['zoomFit', false],
     ],
   );
   console.log(`  toolkit.checks: ${JSON.stringify(checks)}`);

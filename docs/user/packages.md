@@ -33,7 +33,7 @@ Editing this file by hand has the same effect as the switches. cadflow applies a
 A package's code runs only in Onshape document tabs, never on the sign-in page or another site. Each package runs apart from Onshape's code and from every other package's, and sees only its own settings. It cannot make network requests of its own.
 
 > [!CAUTION]
-> A package's code can see and change the Onshape page it runs in, the same as anything else on that page. Turn on only packages from people you trust.
+> A package's code can see and change the Onshape page it runs in, the same as anything else on that page. Through the page it can also send what it sees elsewhere. Turn on only packages from people you trust.
 
 ## When Onshape changes
 

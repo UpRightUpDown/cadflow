@@ -58,6 +58,9 @@ const readyFor = 60_000;
 // After the address changes inside Onshape, how long the tab on screen may take to change.
 const placeEvery = 250;
 const placeFor = 5000;
+// How long the self-test keeps looking for a piece that Onshape mounts after the tab, such as the
+// 3D view, before it turns that piece off.
+const settleFor = 10_000;
 
 /**
  * The part of cadflow in each tab. In an Onshape document it starts each package that is on in
@@ -66,15 +69,20 @@ const placeFor = 5000;
  */
 export function startPage(host: PageHost): void {
   const running = new Map<string, Running>();
+  // Code that failed as it started is not run again in this page, so what it left behind does not
+  // pile up; a new revision gets a new try.
+  const failedHere = new Set<string>();
   let nextWorld = 1000;
   let toolkit: OnshapePage | null = null;
   let document = false;
   let place: PagePlace = 'none';
   let watching: ReturnType<typeof setTimeout> | undefined;
 
-  // Each kind of place is tested once, when Onshape has its tab on screen: a test while the tab is
-  // still loading would find pieces missing that are only late.
+  // Each kind of place is tested once, when Onshape has its tab on screen. A piece still missing
+  // then is looked for again for a while, since some come late, and only then turned off.
   const tested = new Set<PagePlace>();
+  const testUntil = new Map<PagePlace, number>();
+  let retest: ReturnType<typeof setTimeout> | undefined;
   function check(): void {
     if (!toolkit) return;
     const now = toolkit.place();
@@ -82,10 +90,16 @@ export function startPage(host: PageHost): void {
       place = now;
       host.send({ type: 'place', place });
     }
-    if (place !== 'none' && !tested.has(place) && toolkit.ready()) {
+    if (place === 'none' || tested.has(place) || !toolkit.ready()) return;
+    const until = testUntil.get(place) ?? Date.now() + settleFor;
+    testUntil.set(place, until);
+    if (toolkit.selfTest(false).every((found) => found.ok) || Date.now() >= until) {
       tested.add(place);
-      host.send({ type: 'checks', checks: toolkit.selfTest() });
+      host.send({ type: 'checks', checks: toolkit.selfTest(true) });
+      return;
     }
+    clearTimeout(retest);
+    retest = setTimeout(check, readyEvery);
   }
 
   // Looks for the document every so often until it opens or the time is up, then tests once.
@@ -153,6 +167,7 @@ export function startPage(host: PageHost): void {
       },
       failed(message, stack) {
         failed = true;
+        failedHere.add(`${pkg.id}@${pkg.revision}`);
         const line = Number(new RegExp(`${url.replaceAll(/[.*+?^${}()|[\]\\/]/g, '\\$&')}:(\\d+)`).exec(stack)?.[1]);
         stop(run);
         host.send({ type: 'failed', package: pkg.id, revision: pkg.revision, message, ...(line > 0 ? { line } : {}) });
@@ -195,6 +210,7 @@ export function startPage(host: PageHost): void {
           toolkit = host.toolkit(onshapePage, message.toolkit.fail);
           waitForDocument(readyEvery, Date.now() + readyFor, () => {
             check();
+            if (toolkit?.ready()) return;
             // Onshape never got ready: what is missing is reported all the same (PRD S4).
             if (tested.size === 0 && document && toolkit) {
               tested.add(place);
@@ -204,7 +220,7 @@ export function startPage(host: PageHost): void {
         }
         const wanted = new Map(message.packages.map((p) => [p.id, p]));
         for (const run of running.values()) if (wanted.get(run.pkg.id)?.revision !== run.pkg.revision) stop(run);
-        for (const pkg of message.packages) if (!running.has(pkg.id)) start(pkg);
+        for (const pkg of message.packages) if (!running.has(pkg.id) && !failedHere.has(`${pkg.id}@${pkg.revision}`)) start(pkg);
         break;
       }
       case 'settings': {

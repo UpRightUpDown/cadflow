@@ -156,9 +156,17 @@ function openWindow(): ShellWindow {
           if (!contents.isDestroyed()) contents.send(channels.page, message);
         },
         reload: () => {
-          if (!contents.isDestroyed()) contents.reload();
+          if (contents.isDestroyed()) return;
+          reloading = true;
+          contents.reload();
         },
       });
+      // A reload that stops a package's code must happen: a page asking to stay is not asked.
+      let reloading = false;
+      contents.on('will-prevent-unload', (event) => {
+        if (reloading) event.preventDefault();
+      });
+      contents.on('did-navigate', () => (reloading = false));
       contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
         if (isMainFrame) packages.pages.navigated(id);
       });
