@@ -39,6 +39,7 @@ async function github(repos: Map<string, Served>) {
   let origin = '';
   const downloads: string[] = [];
   const moved = new Map<string, number>();
+  const assetIds: string[] = [];
   const ids = new Map<string, number>();
   const idOf = (repo: string, served: Served) => served.repositoryId ?? ids.get(repo) ?? (ids.set(repo, 1000 + ids.size), ids.get(repo)!);
   const byId = (id: string) => [...repos].find(([repo, served]) => String(idOf(repo, served)) === id)?.[0];
@@ -60,24 +61,27 @@ async function github(repos: Map<string, Served>) {
       return void response.writeHead(200).end(JSON.stringify({ items }));
     }
     const latest = /^\/repos\/([^/]+\/[^/]+)\/releases\/latest$/.exec(url.pathname);
-    const asset = /^\/download\/([^/]+\/[^/]+)\/([^/]+)\/(.+)$/.exec(url.pathname);
+    // A release's files, by their own ids, in the repository named; their bytes only for octet-stream, as GitHub's API.
+    const asset = /^\/repos\/([^/]+\/[^/]+)\/releases\/assets\/(\d+)$/.exec(url.pathname);
     if (latest) {
       const served = repos.get(latest[1]!);
       if (!served) return void response.writeHead(404).end('{}');
       const etag = `"${served.tag}${served.fault ?? ''}"`;
       if (request.headers['if-none-match'] === etag) return void response.writeHead(304).end();
       const names = served.fault === 'no-archive' ? ['cadflow-package.json'] : ['cadflow-package.json', 'package.zip'];
-      const assets = names.map((name) => ({ name, browser_download_url: `${origin}/download/${latest[1]}/${served.tag}/${name}` }));
+      const assets = names.map((name) => ({ id: assetIds.push(`${latest[1]}\0${served.tag}\0${name}`), name }));
       return void response.writeHead(200, { etag }).end(JSON.stringify({ tag_name: served.tag, assets }));
     }
-    const served = asset && repos.get(asset[1]!);
-    if (!asset || !served || served.tag !== asset[2]) return void response.writeHead(404).end();
+    const [repo, tag, name] = asset ? (assetIds[Number(asset[2]) - 1] ?? '').split('\0') : [];
+    const served = asset && repo === asset[1] ? repos.get(repo) : undefined;
+    if (!served || served.tag !== tag) return void response.writeHead(404).end();
+    if (request.headers.accept !== 'application/octet-stream') return void response.writeHead(200).end('{"name":"an asset"}');
     const archive = archiveOf(served);
-    if (asset[3] === 'cadflow-package.json') {
+    if (name === 'cadflow-package.json') {
       const sha512 = createHash('sha512').update(served.fault === 'hash' ? Buffer.from('other') : archive).digest('hex');
       return void response.writeHead(200).end(JSON.stringify({ archive: 'package.zip', sha512 }));
     }
-    downloads.push(`${asset[1]} ${asset[2]}`);
+    downloads.push(`${repo} ${tag}`);
     response.writeHead(200).end(served.fault === 'truncated' ? archive.subarray(0, archive.length - 40) : archive);
   });
   servers.push(server);
@@ -1028,5 +1032,17 @@ describe('updates come only from the repository installed from', () => {
     expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: [], failed: [] });
     expect(packages.info('acme.notes').refused).toBeUndefined();
     expect(changes()).toBe(before + 1);
+  });
+
+  it('refuses an update while another repository answers at the address, even when the one installed from still has releases under a new name', async () => {
+    const { folder, packages, installs, repos, server } = await installed();
+    const before = snapshot(join(folder, 'packages'));
+    repos.delete('acme/notes');
+    repos.set('acme/jotter', { ...v11, repositoryId: 7 });
+    repos.set('acme/notes', { ...v2, repositoryId: 8 });
+    expect((await installs.checkUpdates()).failed).toEqual([{ id: 'acme.notes', message: expect.stringContaining('no longer the one it was installed from') }]);
+    expect(packages.info('acme.notes')).toMatchObject({ version: '1.0.0', refused: expect.stringContaining('acme/notes') });
+    expect(snapshot(join(folder, 'packages'))).toEqual(before);
+    expect(server.downloads).toEqual(['acme/notes v1.0.0']);
   });
 });

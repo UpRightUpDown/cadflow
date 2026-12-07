@@ -31,6 +31,7 @@ interface Served {
 export async function serveReleases(): Promise<TestSite & { set(repo: string, release: Fixture): void; rename(from: string, to: string): void }> {
   const repos = new Map<string, Served>();
   const moved = new Map<string, number>();
+  const assetIds: string[] = [];
   let nextId = 101;
   const work = mkdtempSync(join(tmpdir(), 'cadflow-releases-'));
   let origin = '';
@@ -57,13 +58,17 @@ export async function serveReleases(): Promise<TestSite & { set(repo: string, re
       const etag = `"${release.tag}-${release.fault ?? 'whole'}"`;
       if (request.headers['if-none-match'] === etag) return void response.writeHead(304).end();
       const names = release.fault === 'no-archive' ? ['cadflow-package.json'] : ['cadflow-package.json', 'package.zip'];
-      const assets = names.map((name) => ({ name, browser_download_url: `${origin}/download/${latest[1]}/${release.tag}/${name}` }));
+      const assets = names.map((name) => ({ id: assetIds.push(`${latest[1]}\0${release.tag}\0${name}`), name }));
       return json(200, { tag_name: release.tag, assets }, { etag });
     }
-    const asset = /^\/download\/([^/]+\/[^/]+)\/([^/]+)\/(.+)$/.exec(path);
-    const release = asset ? repos.get(asset[1]!) : undefined;
-    if (!asset || !release || release.tag !== asset[2]) return json(404, { message: 'Not Found' });
-    if (asset[3] === 'cadflow-package.json') return json(200, { archive: 'package.zip', sha512: release.fault === 'hash' ? '0'.repeat(128) : release.sha512 });
+    // A release's files by their own ids, in the repository named, and their bytes only for
+    // octet-stream, as GitHub's API answers.
+    const asset = /^\/repos\/([^/]+\/[^/]+)\/releases\/assets\/(\d+)$/.exec(path);
+    const [repo, tag, name] = asset ? (assetIds[Number(asset[2]) - 1] ?? '').split('\0') : [];
+    const release = asset && repo === asset[1] ? repos.get(repo) : undefined;
+    if (!release || release.tag !== tag) return json(404, { message: 'Not Found' });
+    if (request.headers.accept !== 'application/octet-stream') return json(200, { name });
+    if (name === 'cadflow-package.json') return json(200, { archive: 'package.zip', sha512: release.fault === 'hash' ? '0'.repeat(128) : release.sha512 });
     response.writeHead(200, { 'content-type': 'application/octet-stream' }).end(release.fault === 'truncated' ? release.archive.subarray(0, release.archive.length - 40) : release.archive);
   });
   origin = site.origin;

@@ -272,19 +272,34 @@ export class PackageInstalls {
           // A package installed before cadflow recorded repository ids takes this check on trust,
           // once: the id read now is recorded, and every later update must come from it.
           let known = installed.repositoryId;
+          const trusted = known === undefined;
           if (known === undefined) {
             known = await this.#github.repositoryId(installed.repo);
             writeRecord(entry.path, { ...installed, repositoryId: known });
             this.#packages.load();
             this.#log('info', 'packages', `Recorded GitHub's id for ${installed.repo}, where ${entry.manifest.name} updates from.`);
           }
-          const release = await this.#latest(entry.manifest.name, installed.repo, known, id);
+          // The release is read by the repository's id, never by its address.
+          let release: Release | null;
+          try {
+            release = await this.#github.latest(installed.repo, known, this.#etags.get(installed.repo));
+          } catch (error) {
+            // The id answers nothing, as when the repository was deleted: the address says whether
+            // another repository took its place.
+            const now = error instanceof OperationError && error.code === 'no-release' ? await this.#github.repositoryId(installed.repo).catch(() => known) : known;
+            throw now === known ? error : this.#refuse(id, entry.manifest.name, installed.repo);
+          }
           const held = this.#waiting.get(id);
           if (!release || release.sha512 === installed.sha512 || (held?.kind === 'update' && held.release?.sha512 === release.sha512)) {
+            this.#refused.delete(id);
             if (release?.etag) this.#etags.set(installed.repo, release.etag);
             if (held?.kind === 'update') result.waiting.push(id);
             continue;
           }
+          // Before every update, the address must still hold the repository the package came from.
+          // A rename or a transfer keeps the id, and GitHub redirects the old address to it.
+          if (!trusted && (await this.#github.repositoryId(installed.repo)) !== known) throw this.#refuse(id, entry.manifest.name, installed.repo);
+          this.#refused.delete(id);
           const next = await this.#stage(release);
           try {
             if (next.manifest!.id !== id) throw new OperationError('invalid', `${release.repo} ${release.tag} holds the package ${next.manifest!.id}, not ${id}.`);
@@ -320,22 +335,12 @@ export class PackageInstalls {
     });
   }
 
-  // The latest release of the repository with GitHub's id `known`, read by that id, so it comes
-  // from that repository whatever now answers at its address. When the id answers nothing, as when
-  // the repository was deleted, the address says whether another repository took its place; if one
-  // did, the update is refused, and the notice stays until a check reads the release by id again.
-  async #latest(name: string, repo: string, known: number, id: string): Promise<Release | null> {
-    try {
-      const release = await this.#github.latest(repo, this.#etags.get(repo), known);
-      this.#refused.delete(id);
-      return release;
-    } catch (error) {
-      if (!(error instanceof OperationError) || error.code !== 'no-release') throw error;
-      if ((await this.#github.repositoryId(repo).catch(() => known)) === known) throw error;
-      const message = `${name} was not updated: the repository at ${repo} is no longer the one it was installed from. The installed version keeps working.`;
-      this.#refused.set(id, message);
-      throw new OperationError('other-repository', message);
-    }
+  // Refuses an update from another repository at a package's address, with a notice that stays
+  // until a check finds the repository it was installed from again.
+  #refuse(id: string, name: string, repo: string): OperationError {
+    const message = `${name} was not updated: the repository at ${repo} is no longer the one it was installed from. The installed version keeps working.`;
+    this.#refused.set(id, message);
+    return new OperationError('other-repository', message);
   }
 
   #serial<T>(work: () => Promise<T>): Promise<T> {
@@ -353,7 +358,7 @@ export class PackageInstalls {
     const repo = repoOf(text);
     if (!repo) throw new OperationError('bad-address', `${text} names no GitHub repository. Paste an address such as https://github.com/acme/notes, or owner/repo.`);
     const repositoryId = await this.#github.repositoryId(repo);
-    const release = (await this.#github.latest(repo, undefined, repositoryId))!;
+    const release = (await this.#github.latest(repo, repositoryId))!;
     const entry = await this.#stage(release);
     const waiting: Waiting = { id: entry.manifest!.id, kind: 'install', entry, staged: entry.path, release, repositoryId, source: { type: 'github', repo, tag: release.tag }, more: [], review: reviewOf(entry, release, { type: 'github', repo, tag: release.tag }) };
     try {
