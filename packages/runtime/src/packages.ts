@@ -1,10 +1,11 @@
 import { mkdirSync, watch, type FSWatcher } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { Script } from 'node:vm';
 import type { Problem } from '@cadflow/contracts/operations';
 import { getNodeValue } from 'jsonc-parser';
 import { z } from 'zod';
 import type { Manifest, PackageInfo, PackageSource } from '@cadflow/contracts/package';
-import type { PagePackage } from '@cadflow/contracts/page';
+import type { Frame, PagePackage } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import type { Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';
@@ -13,7 +14,9 @@ import { OperationError } from './operations.ts';
 import { ownerOf, startOrder } from './functions.ts';
 import { packageReference, packageTypes } from './package-docs.ts';
 import { reachesOf, readPackage, readPackages, type PackageEntry } from './package-folder.ts';
-import { PackagePages } from './package-pages.ts';
+import { PackageLog } from './package-log.ts';
+import { PackagePages, type Located } from './package-pages.ts';
+import { SourceMaps } from './source-map.ts';
 import type { Settings } from './settings.ts';
 
 type Level = 'info' | 'warn' | 'error';
@@ -83,6 +86,7 @@ export class Packages {
   #folders: string[] = [];
   #folderWatchers = new Map<string, FSWatcher>();
   #afterWatch: (() => void) | null = null;
+  readonly #sourceMaps = new SourceMaps();
 
   /**
    * The package an install is placing and turning on, which may yet be taken back: its renamed
@@ -135,6 +139,8 @@ export class Packages {
       log: options.log,
       onChange: options.onChange,
       names: (id) => this.#find(id)?.entry.manifest?.name ?? id,
+      locate: (id, frames) => this.#locate(id, frames),
+      packageLog: new PackageLog(),
     });
     // Every command runs through its chain in the tab on screen (PRD P11).
     options.commands.setChain((event, final) => this.pages.command(event, final));
@@ -162,7 +168,9 @@ export class Packages {
     return this.#watchOne(this.#dir, after);
   }
 
-  // A folder loaded in place is watched as the packages folder is, so a rebuild there applies too.
+  // A folder loaded in place, such as a developer's working folder in dev mode (PRD V4), is read
+  // again when its built output changes: its manifest, page code or source map. Changes to its
+  // source, node_modules and the rest are not what cadflow runs, so they read nothing.
   #watchFolders(): void {
     const after = this.#afterWatch;
     if (!after) return;
@@ -173,7 +181,7 @@ export class Packages {
     }
     for (const path of this.#folders) {
       if (this.#folderWatchers.has(path)) continue;
-      const watcher = this.#watchOne(path, after);
+      const watcher = this.#watchOne(path, after, (file) => this.#builtOutput(path, file));
       if (watcher) this.#folderWatchers.set(path, watcher);
     }
   }
@@ -185,10 +193,22 @@ export class Packages {
     this.#folderWatchers.clear();
   }
 
-  #watchOne(dir: string, after: () => void): FSWatcher | null {
+  // Whether a file changed in a folder loaded in place is one cadflow reads. Until the folder's
+  // manifest names its page code, any change might be the one that makes it whole.
+  #builtOutput(folder: string, file: string | null): boolean {
+    if (file === null) return true;
+    const changed = file.replaceAll('\\', '/');
+    const page = this.#installed.find((p) => p.entry.inPlace && p.entry.path === folder)?.entry.manifest?.page;
+    if (page === undefined) return true;
+    const code = page.replaceAll('\\', '/').replace(/^\.\//, '');
+    return changed === 'manifest.json' || changed === code || changed.endsWith('.map');
+  }
+
+  #watchOne(dir: string, after: () => void, reads: (file: string | null) => boolean = () => true): FSWatcher | null {
     let timer: NodeJS.Timeout | undefined;
     try {
-      const watcher = watch(dir, { recursive: true }, () => {
+      const watcher = watch(dir, { recursive: true }, (_event, file) => {
+        if (!reads(file === null ? null : String(file))) return;
         clearTimeout(timer);
         timer = setTimeout(() => {
           this.load();
@@ -480,11 +500,49 @@ export class Packages {
     return { markdown: packageReference(m), types: packageTypes(m) };
   }
 
+  /** A package's log (PRD V6): what it handled and called, how long each took, and what failed. */
+  log(id: string, args: Parameters<PackageLog['read']>[1]): ReturnType<PackageLog['read']> {
+    this.#need(id);
+    return this.pages.packageLog.read(id, args);
+  }
+
+  /**
+   * Runs code in a package's world in a tab, for an outside program (PRD V7), and answers what it
+   * returned. The code is the body of an async function.
+   */
+  async evaluate(id: string, code: string, page: number | null): Promise<unknown> {
+    const p = this.#need(id);
+    const name = p.entry.manifest?.name ?? id;
+    try {
+      // Checked here, where an error can say where: a script that does not parse in a tab says nothing.
+      void new Script(`(async function () {
+${code}
+})`, { filename: 'code' });
+    } catch (error) {
+      const line = Number(/^code:(\d+)/.exec(String((error as Error).stack))?.[1]);
+      throw new OperationError('invalid-args', `${(error as Error).message}${line > 1 ? ` (line ${line - 1} of the code)` : ''}`);
+    }
+    if (!this.#active.has(id)) throw new OperationError('not-available', `${name} is not running: ${this.#on.includes(id) ? 'it is waiting or cannot be used' : 'it is off'}.`);
+    return this.pages.evaluate(page, id, code);
+  }
+
   /** Reads one package again and restarts its code in every tab, even if nothing changed. */
   reload(id: string): PackageInfo {
     this.#need(id).signature = '';
     this.load();
     return this.#info(this.#need(id));
+  }
+
+  // Places in a package's page file, in the developer's own source where its source map says (PRD V5).
+  #locate(id: string, frames: Frame[]): Located[] {
+    const p = this.#find(id);
+    const m = p?.entry.manifest;
+    if (!p || !m?.page || p.entry.code === null) return [];
+    return this.#sourceMaps.places(p.entry.path, m.page, p.entry.code, frames).map((place) => ({
+      at: `${place.file}:${place.line}:${place.column}`,
+      file: isAbsolute(place.file) ? place.file : `${p.entry.where}/${place.file}`,
+      line: place.line,
+    }));
   }
 
   #need(id: string): Installed {
@@ -637,7 +695,10 @@ export class Packages {
         next.push(old);
         continue;
       }
-      if (old) this.#teardown(old);
+      if (old) {
+        this.#teardown(old);
+        this.#log('info', id, `Read again from ${entry.where}: its code restarts in every tab where it runs.`);
+      }
       const first = entry.problems[0];
       next.push({ id, entry, revision: ++this.#revision, signature, removeSettings: null, removeCommands: null, problem: first ?? null });
     }
@@ -780,7 +841,7 @@ export class Packages {
     const on = this.#on.includes(p.id);
     const failed = m ? this.pages.failure(p.id) : undefined;
     const waiting = m && on && !p.problem && !this.#active.has(p.id) ? this.#waitingFor(p.id, m.needs) : null;
-    const problem = p.problem ?? (failed ? { file: `${p.entry.where}/${m?.page}`, ...(failed.line ? { line: failed.line } : {}), message: failed.message } : null);
+    const problem = p.problem ?? (failed ? { file: failed.file ?? `${p.entry.where}/${m?.page}`, ...(failed.line ? { line: failed.line } : {}), message: failed.message } : null);
     const keysOf = (command: string) => this.#keymap.bindings.filter((b) => b.command === command && b.runs).map((b) => b.keys);
     return {
       id: p.id,

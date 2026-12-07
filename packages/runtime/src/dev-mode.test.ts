@@ -1,0 +1,155 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createContext, runInContext } from 'node:vm';
+import { build } from 'rolldown';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { MainToPage, PagePackage } from '@cadflow/contracts/page';
+import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
+import { Commands } from './commands.ts';
+import { Keymap } from './keymap.ts';
+import { startPage, type PageHost } from './page-runtime.ts';
+import { Packages } from './packages.ts';
+import { Settings } from './settings.ts';
+
+// Dev mode end to end, without Electron: a developer's working folder built by a real bundler,
+// loaded in place, and the real page runtime in vm worlds wired to the main process's side as a tab is.
+
+const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
+const manifest = { id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', page: 'dist/page.js', commands: [{ id: 'acme.count', title: 'Count', places: ['partStudio'] }] };
+const helper = ['export function count(parts: number): number {', '  if (parts > 1) {', '    throw new Error(`Cannot count ${parts} parts.`);', '  }', '  return parts;', '}', ''].join('\n');
+const working = ['import { count } from "./helper.ts";', '', 'declare const cadflow: { commands: { handle(id: string, fn: (args: { parts: number }) => unknown): void } };', 'cadflow.commands.handle("acme.count", (args) => count(args.parts));', ''].join('\n');
+const failing = ['import { count } from "./helper.ts";', '', 'count(5);', ''].join('\n');
+
+async function rebuild(folder: string, page: string): Promise<void> {
+  writeFileSync(join(folder, 'src', 'page.ts'), page);
+  await build({ cwd: folder, input: join(folder, 'src', 'page.ts'), output: { file: join(folder, 'dist', 'page.js'), format: 'iife', sourcemap: true }, logLevel: 'silent' });
+}
+
+const opened: Packages[] = [];
+afterEach(() => {
+  for (const packages of opened.splice(0)) packages.closeWatchers();
+});
+
+async function setUp() {
+  const user = mkdtempSync(join(tmpdir(), 'cadflow-user-'));
+  const folder = mkdtempSync(join(tmpdir(), 'cadflow-acme-'));
+  mkdirSync(join(folder, 'src'));
+  mkdirSync(join(folder, 'node_modules', 'left-pad'), { recursive: true });
+  writeFileSync(join(folder, 'manifest.json'), JSON.stringify(manifest));
+  writeFileSync(join(folder, 'src', 'helper.ts'), helper);
+  await rebuild(folder, working);
+  writeFileSync(join(user, 'packages.json'), JSON.stringify({ on: ['acme'], folders: [folder] }));
+  const commands = new Commands();
+  const settings = new Settings([], join(user, 'settings.json'));
+  settings.load();
+  const keymap = new Keymap(commands, join(user, 'keys.json'), 'win32');
+  keymap.load();
+  const logged: string[] = [];
+  const packages = new Packages({ userFolder: user, commands, settings, keymap, log: (_level, source, message) => logged.push(`${source}: ${message}`), onChange: () => {}, toolkitFail: [] });
+  opened.push(packages);
+  packages.load();
+
+  // One tab: what the main process sends reaches the page runtime, and back, as JSON, as over IPC.
+  const sent: MainToPage[] = [];
+  let toPage: ((message: MainToPage) => void) | null = null;
+  const worlds = new Map<number, Record<string, unknown>>();
+  const toolkit: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: () => ({ value: { name: 'Part Studio 1' } }), element: () => null, watch: () => null };
+  const host: PageHost = {
+    send: (message) => packages.pages.receive(1, JSON.parse(JSON.stringify(message))),
+    onMessage: (fn) => (toPage = fn),
+    toolkit: (() => toolkit) as never,
+    world: async (id, _name, api, scripts) => {
+      const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval });
+      worlds.set(id, context);
+      for (const { code, url } of scripts) runInContext(code, context, { filename: url });
+    },
+    run: async (id, { code, url }) => {
+      runInContext(code, worlds.get(id)!, { filename: url });
+    },
+  };
+  packages.pages.attach({
+    id: 1,
+    url: () => doc,
+    send: (message) => {
+      sent.push(message);
+      queueMicrotask(() => toPage?.(JSON.parse(JSON.stringify(message)) as MainToPage));
+    },
+    reload: () => {},
+  });
+  packages.pages.setActive(() => 1);
+  startPage(host);
+  const started = (revision?: number) => new Promise<void>((resolve) => {
+    const wait = () => (packages.list()[0]?.state === 'on' && packages.pages.canRun('acme', ['partStudio']) && (revision === undefined || code()?.revision === revision) ? resolve() : setTimeout(wait, 5));
+    wait();
+  });
+  const code = (): PagePackage | undefined => sent.filter((m) => m.type === 'packages').at(-1)?.packages.find((p) => p.id === 'acme');
+  await started();
+  return { user, folder, packages, logged, sent, code, started };
+}
+
+describe('dev mode', () => {
+  it('sends a rebuild to every tab within a second, and reads nothing for a change to the source or node_modules', async () => {
+    const { folder, packages, logged, code, started } = await setUp();
+    packages.watch(() => {});
+    const first = code()!.revision;
+    writeFileSync(join(folder, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;');
+    writeFileSync(join(folder, 'src', 'helper.ts'), `${helper}// changed\n`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(code()!.revision).toBe(first);
+
+    const saved = Date.now();
+    await rebuild(folder, working.replace('count(args.parts)', 'count(args.parts) + 0'));
+    await new Promise<void>((resolve) => {
+      const wait = () => (code()!.revision !== first ? resolve() : setTimeout(wait, 5));
+      wait();
+    });
+    expect(Date.now() - saved).toBeLessThan(1000);
+    expect(code()!.code).toContain('+ 0');
+    expect(logged).toContain(`acme: Read again from ${folder}: its code restarts in every tab where it runs.`);
+    // It started again in place: the tab did not load again.
+    await started(code()!.revision);
+  });
+
+  it("names the developer's own file and line, and the arguments, when a command fails", async () => {
+    const { packages, logged } = await setUp();
+    await packages.pages.run('acme', 'acme.count', { parts: 1 }).then((value) => expect(value).toBe(1));
+    await expect(packages.pages.run('acme', 'acme.count', { parts: 3 })).rejects.toThrow('Acme: Cannot count 3 parts.');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const { entries } = await packages.log('acme', { limit: 10, wait: false });
+    expect(entries.map((e) => e.kind)).toEqual(['started', 'command', 'command']);
+    expect(entries[2]).toMatchObject({ package: 'acme', kind: 'command', name: 'acme.count', error: { code: 'failed', message: 'Cannot count 3 parts.', at: 'src/helper.ts:3:11' }, values: { parts: 3 } });
+    expect(entries[2]!.error!.stack).toEqual(['src/helper.ts:3:11', 'src/page.ts:4:49']);
+    expect(logged).toContain('acme: Cannot count 3 parts at src/helper.ts:3:11, in acme.count. It was given: {"parts":3}');
+  });
+
+  it("names the developer's own file and line for code that fails as it starts, in the package's problem", async () => {
+    const { folder, packages, logged } = await setUp();
+    await rebuild(folder, failing);
+    packages.reload('acme');
+    await new Promise<void>((resolve) => {
+      const wait = () => (packages.list()[0]?.state === 'failed' ? resolve() : setTimeout(wait, 5));
+      wait();
+    });
+    expect(packages.list()[0]?.problem).toBe(`${folder}/src/helper.ts, line 3: Cannot count 5 parts.`);
+    expect(logged).toContain('acme: Cannot count 5 parts at src/helper.ts:3:11, as it started.');
+  });
+
+  it('waits for the next entry of a package log, and refuses a package that is not there', async () => {
+    const { packages } = await setUp();
+    const { next } = await packages.log('acme', { limit: 10, wait: false });
+    const waiting = packages.log('acme', { after: next, limit: 10, wait: true });
+    void packages.pages.run('acme', 'acme.count', { parts: 1 });
+    expect((await waiting).entries).toMatchObject([{ kind: 'command', name: 'acme.count' }]);
+    expect(() => packages.log('acme.nothing', { limit: 10, wait: false })).toThrow(expect.objectContaining({ code: 'package-not-found' }));
+  });
+
+  it("runs code in the package's world for an outside program, and refuses code that does not parse", async () => {
+    const { packages } = await setUp();
+    await expect(packages.evaluate('acme', 'return [typeof cadflow.commands.handle, 6 * 7];', 1)).resolves.toEqual(['function', 42]);
+    await expect(packages.evaluate('acme', 'const a = 1;\nreturn a +;', 1)).rejects.toMatchObject({ code: 'invalid-args', message: expect.stringContaining('line 2 of the code') });
+    await expect(packages.evaluate('acme', 'throw new Error("No.");', 1)).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('No.') });
+    packages.turnOff('acme');
+    await expect(packages.evaluate('acme', 'return 1;', 1)).rejects.toMatchObject({ code: 'not-available' });
+  });
+});

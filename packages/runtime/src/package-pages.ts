@@ -1,10 +1,19 @@
 import { z } from 'zod';
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
-import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type JsonObject, type MainToPage, type PagePackage, type PagePlace } from '@cadflow/contracts/page';
+import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
+import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PagePackage, type PagePlace } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { fits, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import { OperationError } from './operations.ts';
+import { failureLine, type PackageLog } from './package-log.ts';
+
+/** A place in a package's source, as an error names it: `at` for its log, `file` and `line` for its problem. */
+export interface Located {
+  at: string;
+  file: string;
+  line: number;
+}
 
 type Check = z.infer<typeof toolkitCheck>;
 type Level = 'info' | 'warn' | 'error';
@@ -27,7 +36,7 @@ interface PageState {
   /** The packages whose code this page was given, which may still be running there. */
   given: Set<string>;
   started: Map<string, number>;
-  failed: Map<string, { revision: number; message: string; line?: number }>;
+  failed: Map<string, Failure>;
   /** The events some package in the page listens for, with their filters, as it last said. */
   listening: Listening[];
   /** The document open in the page, once Onshape has it open. */
@@ -39,6 +48,14 @@ interface PageState {
    * the packages that start in it afresh; null when it is not loading for that.
    */
   waiting: { name: EventName; event: object }[] | null;
+}
+
+/** Why a package's code stopped in a tab: the place is in the developer's source when its source map says. */
+interface Failure {
+  revision: number;
+  message: string;
+  file?: string;
+  line?: number;
 }
 
 // A chain sent to a page: what it is about, and what the end of the chain gave once it ran.
@@ -88,6 +105,9 @@ export class PackagePages {
   readonly #log: (level: Level, source: string, message: string) => void;
   readonly #onChange: () => void;
   readonly #names: (id: string) => string;
+  readonly #locate: (pkg: string, frames: Frame[]) => Located[];
+  /** Each package's log (PRD V6). */
+  readonly packageLog: PackageLog;
   #active: () => number | null = () => null;
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
   #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; name: string; keepCode: boolean }>();
@@ -106,7 +126,12 @@ export class PackagePages {
     log: (level: Level, source: string, message: string) => void;
     onChange: () => void;
     names: (id: string) => string;
+    /** Places in a package's page file, in the developer's source (PRD V5). */
+    locate: (pkg: string, frames: Frame[]) => Located[];
+    packageLog: PackageLog;
   }) {
+    this.#locate = options.locate;
+    this.packageLog = options.packageLog;
     this.#source = options.source;
     this.#on = options.on;
     this.#toolkitFail = options.toolkitFail;
@@ -355,14 +380,17 @@ export class PackagePages {
         page.started.set(message.package, message.revision);
         page.failed.delete(message.package);
         this.#log('info', message.package, 'Started in a tab.');
+        this.packageLog.add({ package: message.package, kind: 'started', name: message.package, ...(message.ms === undefined ? {} : { ms: message.ms }) });
         this.#deliverWaiting(page);
         break;
       case 'failed': {
         if (message.revision !== current(message.package)) return;
-        page.failed.set(message.package, { revision: message.revision, message: message.message, ...(message.line ? { line: message.line } : {}) });
+        const places = this.#locate(message.package, message.frames ?? []);
+        const top = places[0];
+        page.failed.set(message.package, { revision: message.revision, message: message.message, ...(top ? { file: top.file, line: top.line } : message.line ? { line: message.line } : {}) });
         page.started.delete(message.package);
-        const file = this.#source().find((p) => p.id === message.package)?.file;
-        this.#log('error', message.package, `${message.message} (${file}${message.line ? ` line ${message.line}` : ''})`);
+        const entry = this.packageLog.add({ package: message.package, kind: 'started', name: message.package, error: this.#error({ message: message.message }, places) });
+        this.#log('error', message.package, failureLine(entry));
         this.say(`${this.#names(message.package)} was turned off in this tab: ${message.message}`, 'warning');
         this.#deliverWaiting(page);
         break;
@@ -401,16 +429,35 @@ export class PackagePages {
       case 'chained':
         this.#chained(page, message);
         return;
-      case 'handlerFailed':
+      case 'handlerFailed': {
         // One plain message naming the package (PRD P13); the log has the event too.
         if (current(message.package) === undefined) return;
+        // Each failure goes in the package's log, with where it was thrown and the event it was given.
+        const entry = this.packageLog.add({
+          package: message.package,
+          kind: 'event',
+          name: message.name,
+          error: this.#error({ message: message.message }, this.#locate(message.package, message.frames ?? [])),
+          ...(message.event === undefined ? {} : { values: message.event }),
+        });
         // A handler that fails each time, as one for the pointer can, is told about once.
         const key = `${message.package} ${message.name}`;
         if (page.told.has(key)) return;
         page.told.add(key);
         const why = message.message.replace(/\.+$/, '');
-        this.#log('warn', message.package, `Its handler for ${message.name} was skipped: ${why}.`);
+        this.#log('warn', message.package, `Its handler for ${message.name} was skipped: ${failureLine(entry)}`);
         this.say(`${this.#names(message.package)} was skipped because ${why}.`, 'warning');
+        return;
+      }
+      case 'trace':
+        for (const each of message.entries) {
+          if (each.revision !== current(each.package)) continue;
+          const { revision: _revision, error, ...rest } = each;
+          const entry = this.packageLog.add({ ...rest, ...(error ? { error: this.#error(error, this.#locate(each.package, error.frames ?? [])) } : {}) });
+          // The package's own code failed: a command or function that threw. A call that got an
+          // error back is the package's to handle, and stays in its log.
+          if (error && (each.kind === 'command' || each.kind === 'function') && error.code === 'failed') this.#log('error', each.package, failureLine(entry));
+        }
         return;
     }
     this.#onChange();
@@ -449,6 +496,13 @@ export class PackagePages {
     return this.#ask(this.activeId(), id, id, true, (call) => ({ type: 'call', call, function: id, args }));
   }
 
+  /** Runs code in a package's world in a page, or the tab on screen, for an outside program (PRD V7). */
+  evaluate(pageId: number | null, pkg: string, code: string): Promise<unknown> {
+    const page = pageId === null ? undefined : this.#pages.get(pageId);
+    if (!page || !isOnshapeDocument(page.link.url())) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab is not an Onshape document, where packages run.'));
+    return this.#ask(pageId, this.#names(pkg), 'the code', true, (call) => ({ type: 'eval', call, package: pkg, code }));
+  }
+
   #ask(pageId: number | null, name: string, what: string, keepCode: boolean, message: (call: number) => MainToPage): Promise<unknown> {
     const page = pageId === null ? undefined : this.#pages.get(pageId);
     if (!page) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab it was asked for in closed.'));
@@ -464,7 +518,7 @@ export class PackagePages {
   }
 
   /** Why a package is off in some tab, for its current code. */
-  failure(pkg: string): { message: string; line?: number } | undefined {
+  failure(pkg: string): Failure | undefined {
     const revision = this.#source().find((p) => p.id === pkg)?.revision;
     for (const page of this.#pages.values()) {
       const failed = page.failed.get(pkg);
@@ -476,8 +530,13 @@ export class PackagePages {
   failureProblems(): Problem[] {
     return this.#source().flatMap((p) => {
       const failed = this.failure(p.id);
-      return failed ? [{ file: p.file, ...(failed.line ? { line: failed.line } : {}), message: `${p.name} was turned off: ${failed.message}` }] : [];
+      return failed ? [{ file: failed.file ?? p.file, ...(failed.line ? { line: failed.line } : {}), message: `${p.name} was turned off: ${failed.message}` }] : [];
     });
+  }
+
+  // An error as the package log keeps it, with its places in the developer's source.
+  #error(error: { code?: string; message: string }, places: Located[]): NonNullable<PackageLogEntry['error']> {
+    return { ...(error.code ? { code: error.code } : {}), message: error.message, ...(places[0] ? { at: places[0].at, stack: places.map((place) => place.at) } : {}) };
   }
 
   checks(id: number): { place: PagePlace; tested: boolean; checks: Check[] } | null {

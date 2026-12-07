@@ -43,6 +43,7 @@ import {
   packagesRemove,
   packagesSearch,
 } from '@cadflow/contracts/package-install';
+import { packagesEval, packagesLog } from '@cadflow/contracts/package-dev';
 import type { Commands } from '@cadflow/runtime/commands';
 import type { Keymap } from '@cadflow/runtime/keymap';
 import type { Log } from '@cadflow/runtime/log';
@@ -127,6 +128,18 @@ export function registerBrowserOperations(
   });
   operations.handle(packagesDocs, ({ id }) => packages.docs(id));
   operations.handle(functionsCall, async ({ id, args }) => (await packages.callFunction(id, args ?? {})) as never);
+  operations.handle(packagesLog, ({ id, ...args }) => packages.log(id, args));
+  operations.handle(packagesEval, async ({ id, code, tab }) => {
+    let page: number | null;
+    try {
+      page = tabs().contentsOf(tab)?.id ?? null;
+    } catch (error) {
+      if (error instanceof OperationError && error.code === 'no-tab') throw new OperationError('not-available', error.message);
+      throw error;
+    }
+    const result = await packages.evaluate(id, code, page);
+    return result === undefined ? {} : { result: result as never };
+  });
   operations.handle(toolkitChecks, ({ id }) => {
     const contents = tabs().contentsOf(id);
     const found = contents ? packages.pages.checks(contents.id) : null;

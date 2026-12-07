@@ -13,6 +13,12 @@ interface Listener {
   seq: number;
 }
 
+/** What a skipped handler threw, if it threw, and the event it was handling. */
+export interface Failure {
+  error?: unknown;
+  event: object;
+}
+
 /** What a before-event's chain ended with, and the package that stopped it, if one did. */
 export interface Outcome {
   value: unknown;
@@ -49,7 +55,7 @@ const message = (error: unknown) => (typeof (error as { message?: unknown })?.me
 export class Listeners {
   readonly #order: () => readonly string[];
   readonly #limit: number;
-  readonly #onFailure: (pkg: string, name: string, why: string) => void;
+  readonly #onFailure: (pkg: string, name: string, why: string, detail: Failure) => void;
   readonly #onListening: (listening: Listening[]) => void;
   #list: Listener[] = [];
   #seq = 0;
@@ -60,7 +66,8 @@ export class Listeners {
     order: () => readonly string[];
     /** How long a handler may take of its own time, in milliseconds. */
     limit: number;
-    onFailure: (pkg: string, name: string, why: string) => void;
+    /** A handler that was skipped, with the error it threw, if it threw, and the event it was given. */
+    onFailure: (pkg: string, name: string, why: string, detail: Failure) => void;
     /** The events listened for, with their filters, each time that changes. */
     onListening: (listening: Listening[]) => void;
   }) {
@@ -96,9 +103,9 @@ export class Listeners {
       if (only !== undefined && listener.package !== only) continue;
       try {
         const returned = (listener.handler as (event: unknown) => unknown)(structuredClone(event));
-        if (returned instanceof Promise) returned.catch((error: unknown) => this.#onFailure(listener.package, name, `it failed: ${message(error)}`));
+        if (returned instanceof Promise) returned.catch((error: unknown) => this.#onFailure(listener.package, name, `it failed: ${message(error)}`, { error, event }));
       } catch (error) {
-        this.#onFailure(listener.package, name, `it failed: ${message(error)}`);
+        this.#onFailure(listener.package, name, `it failed: ${message(error)}`, { error, event });
       }
     }
   }
@@ -141,9 +148,9 @@ export class Listeners {
         then();
       };
       // Skipped: the event carries on as if the handler had passed it on unchanged.
-      const skip = (why: string) =>
+      const skip = (why: string, error?: unknown) =>
         finish(() => {
-          this.#onFailure(listener.package, name, why);
+          this.#onFailure(listener.package, name, why, error === undefined ? { event } : { error, event });
           (passed ??= rest(undefined)).then(resolve, reject);
         });
       const next = (changed?: unknown): Promise<unknown> => {
@@ -167,7 +174,7 @@ export class Listeners {
       try {
         returned = (listener.handler as (event: unknown, next: (changed?: unknown) => Promise<unknown>) => unknown)(structuredClone(event), next);
       } catch (error) {
-        return skip(`it failed: ${message(error)}`);
+        return skip(`it failed: ${message(error)}`, error);
       }
       Promise.resolve(returned).then(
         (value) =>
@@ -181,11 +188,11 @@ export class Listeners {
             );
           }),
         (error: unknown) => {
-          if (!passed) return skip(`it failed: ${message(error)}`);
+          if (!passed) return skip(`it failed: ${message(error)}`, error);
           // A handler that lets the rest of the chain's failure through is not itself failing.
           passed.then(
-            () => skip(`it failed: ${message(error)}`),
-            (failure: unknown) => (failure === error ? finish(() => reject(error)) : skip(`it failed: ${message(error)}`)),
+            () => skip(`it failed: ${message(error)}`, error),
+            (failure: unknown) => (failure === error ? finish(() => reject(error)) : skip(`it failed: ${message(error)}`, error)),
           );
         },
       );

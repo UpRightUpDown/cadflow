@@ -1,5 +1,5 @@
 import { eventKinds } from '@cadflow/contracts/package';
-import { type CommandEvent, type EventName, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace } from '@cadflow/contracts/page';
+import { type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace, type TraceEntry } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
@@ -17,11 +17,14 @@ export interface PageHost {
   toolkit(make: typeof onshapeChanges, fail: string[]): OnshapeChanges;
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
   world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[]): Promise<void>;
+  /** Runs one more script in a world `world` made. */
+  run(id: number, script: { code: string; url: string }): Promise<void>;
 }
 
 /** The object a package's world gets. The bootstrap below wraps it into `cadflow`. */
 export interface RawApi {
-  handle(command: string, fn: (...args: unknown[]) => unknown): ToolkitAnswer;
+  /** Takes the code for one of the package's commands, wrapped so it answers instead of throwing. */
+  handle(command: string, fn: (args: unknown) => Promise<FunctionAnswer>): ToolkitAnswer;
   setting(id: string): ToolkitAnswer;
   /** Adds a handler, answering its id for `off`. The bootstrap wraps the handler: see HandlerAnswer. */
   on(name: string, filter: unknown, handler: RawHandler): ToolkitAnswer;
@@ -38,6 +41,8 @@ export interface RawApi {
   failed(message: string, stack: string): void;
   /** The bootstrap hands over how to clear what the package's code set going, for when it stops. */
   onStop(fn: () => void): void;
+  /** What code run in the world for an outside program gave: its value as JSON text, or its error. */
+  evaluated(call: number, answer: { json?: string } | { error: { message: string; stack: string } }): void;
 }
 
 /**
@@ -45,7 +50,7 @@ export interface RawApi {
  * between worlds keeps only its message, so the wrapper says whether the handler let the failure
  * it got from `next` through (`passed`) or failed itself (`threw`).
  */
-export type HandlerAnswer = { value: unknown } | { passed: true } | { threw: string };
+export type HandlerAnswer = { value: unknown } | { passed: true } | { threw: string; stack: string };
 type RawNext = (changed?: unknown) => Promise<ToolkitAnswer>;
 type RawHandler = (event: unknown, next?: RawNext) => Promise<HandlerAnswer>;
 
@@ -54,7 +59,25 @@ type RawHandler = (event: unknown, next?: RawNext) => Promise<HandlerAnswer>;
  * apply, guarded, with its first line still its first line.
  */
 export function guardCode(code: string): string {
-  return `try{(function(){${code}\n}).call(globalThis)}catch(error){__cadflowRaw.failed(String(error && error.message || error), String(error && error.stack || ''))}`;
+  return `${guardStart}${code}\n}).call(globalThis)}catch(error){__cadflowRaw.failed(String(error && error.message || error), String(error && error.stack || ''))}`;
+}
+const guardStart = 'try{(function(){';
+
+/** The address a tab runs a package's page code under, which its errors' stacks name. */
+export const codeUrl = (pkg: { id: string; file: string }) => `cadflow-package://${pkg.id}/${encodeURIComponent(pkg.file.split(/[\\/]/).at(-1) ?? 'page.js')}`;
+
+/**
+ * The places in a package's page file that a stack names, top first, as the file counts them: the
+ * guard put before its first line is taken off again, and so are its own lines after the code's.
+ */
+export function framesOf(stack: string, url: string, code?: string): Frame[] {
+  const escaped = url.replaceAll(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  const last = code === undefined ? Infinity : code.split('\n').length;
+  return [...stack.matchAll(new RegExp(`${escaped}:(\\d+):(\\d+)`, 'g'))]
+    .map((found) => ({ line: Number(found[1]), column: Number(found[2]) }))
+    .filter((frame) => frame.line <= last)
+    .slice(0, 20)
+    .map(({ line, column }) => ({ line, column: line === 1 ? Math.max(1, column - guardStart.length) : column }));
 }
 
 // Runs first in each package's world: the `cadflow` a package uses, with errors that carry a
@@ -135,7 +158,7 @@ const bootstrap = `(() => {
   // A function a package hands cadflow answers instead of throwing, so its error keeps its code.
   const answering = (fn) => (...args) => Promise.resolve().then(() => fn(...args)).then(
     (value) => ({ value }),
-    (error) => ({ error: { code: error && typeof error.code === 'string' ? error.code : 'failed', message: String(error && error.message || error) } }),
+    (error) => ({ error: { code: error && typeof error.code === 'string' ? error.code : 'failed', message: String(error && error.message || error), stack: String(error && error.stack || '') } }),
   );
   const fnOnly = (fn, what) => { if (typeof fn !== 'function') { const error = new TypeError('Give ' + what + ' a function.'); error.code = 'invalid-args'; throw error; } return fn; };
   const functions = Object.freeze({
@@ -155,7 +178,7 @@ const bootstrap = `(() => {
       }));
       return Promise.resolve().then(() => handler(event, next)).then(
         (value) => ({ value }),
-        (error) => error !== undefined && error === failure ? { passed: true } : { threw: String(error && error.message || error) },
+        (error) => error !== undefined && error === failure ? { passed: true } : { threw: String(error && error.message || error), stack: String(error && error.stack || '') },
       );
     };
     const id = unwrap(raw.on(String(name), filter === undefined ? null : filter, wrapped));
@@ -163,7 +186,7 @@ const bootstrap = `(() => {
     return () => { if (on) { on = false; raw.off(id); } };
   };
   globalThis.cadflow = Object.freeze({
-    commands: Object.freeze({ handle: (id, fn) => { unwrap(raw.handle(String(id), fn)); } }),
+    commands: Object.freeze({ handle: (id, fn) => { unwrap(raw.handle(String(id), answering(fn))); } }),
     settings: Object.freeze({ get: (id) => unwrap(raw.setting(String(id))) }),
     functions,
     events: Object.freeze({ on, emit }),
@@ -177,8 +200,10 @@ const bootstrap = `(() => {
 
 interface Running {
   pkg: PagePackage;
+  /** The isolated world its code runs in. */
+  world: number;
   alive: boolean;
-  handlers: Map<string, (...args: unknown[]) => unknown>;
+  handlers: Map<string, (args: unknown) => Promise<FunctionAnswer>>;
   functions: Offering['functions'];
   /** Whether its code started in this tab, once it is known. */
   ready: Promise<boolean>;
@@ -191,6 +216,12 @@ interface Running {
 const handlerLimit = 5000;
 // How often a running chain tells the main process it is still at work.
 const chainAliveEvery = 5000;
+// How long the package log's entries wait to go to the main process, and how many go at once.
+const traceEvery = 100;
+const traceBatch = 200;
+// Milliseconds, to a tenth: most handlers take less than one.
+const now = () => performance.now();
+const since = (start: number) => Math.round((performance.now() - start) * 10) / 10;
 
 // The events that come from watching Onshape's page, and what each watches.
 const watched: Partial<Record<EventName, Watch>> = { 'selection.changed': 'selection', 'pointer.moved': 'pointer', 'model.changed': 'model' };
@@ -256,10 +287,45 @@ export function startPage(host: PageHost): void {
   let watching: ReturnType<typeof setTimeout> | undefined;
   // The person's order of the packages that are on, which every chain follows.
   let order: string[] = [];
+
+  // The package log's entries go to the main process a few at a time, as a pointer handler can run
+  // every frame; anything about a failure goes after the entries before it.
+  const traced: TraceEntry[] = [];
+  let traceTimer: ReturnType<typeof setTimeout> | undefined;
+  function flush(): void {
+    clearTimeout(traceTimer);
+    traceTimer = undefined;
+    while (traced.length > 0) host.send({ type: 'trace', entries: traced.splice(0, traceBatch) });
+  }
+  function trace(entry: TraceEntry): void {
+    traced.push(entry);
+    if (traced.length >= traceBatch) flush();
+    else traceTimer ??= setTimeout(flush, traceEvery);
+  }
+  // A failure as the package log keeps it: its places in the page file, from its stack.
+  const failureIn = (pkg: PagePackage, error: { code?: string; message: string; stack?: string }) => {
+    const frames = framesOf(error.stack ?? '', codeUrl(pkg), pkg.code);
+    return { ...(error.code ? { code: error.code } : {}), message: error.message, ...(frames.length > 0 ? { frames } : {}) };
+  };
+  // A handler's error crossed from the package's world with its places already read; another kind of
+  // error, such as one from cadflow's own side of the chain, carries its stack.
+  const framesOfError = (pkg: PagePackage, error: unknown): Frame[] => {
+    const carried = (error as { frames?: unknown } | null)?.frames;
+    if (Array.isArray(carried)) return carried as Frame[];
+    const stack = (error as { stack?: unknown } | null)?.stack;
+    return typeof stack === 'string' ? framesOf(stack, codeUrl(pkg), pkg.code) : [];
+  };
+
   const listeners = new Listeners({
     order: () => order,
     limit: handlerLimit,
-    onFailure: (pkg, name, why) => host.send({ type: 'handlerFailed', package: pkg, name, message: why }),
+    onFailure: (pkg, name, why, detail) => {
+      const run = running.get(pkg);
+      const frames = run && detail.error !== undefined ? framesOfError(run.pkg, detail.error) : [];
+      const event = json(detail.event);
+      flush();
+      host.send({ type: 'handlerFailed', package: pkg, name, message: why, ...(frames.length > 0 ? { frames } : {}), ...(event === undefined ? {} : { event: event as never }) });
+    },
     onListening: (listening) => {
       const sent = listening.length <= mostListeners ? listening : [...new Set(listening.map((l) => l.name))].map((name) => ({ name, filter: null }));
       host.send({ type: 'listening', listeners: sent as never });
@@ -391,6 +457,11 @@ export function startPage(host: PageHost): void {
         // Clearing up is best effort; the bridge is already cut.
       }
     }
+    for (const [call, asked] of evaluating) {
+      if (asked.pkg !== run.pkg.id) continue;
+      evaluating.delete(call);
+      asked.done({ error: { message: `${run.pkg.name} stopped before the code finished.`, stack: '' } });
+    }
     // A late answer from a run already replaced must not take its replacement away.
     if (running.get(run.pkg.id) === run) running.delete(run.pkg.id);
     if (starting.get(run.pkg.id) === run.ready) starting.delete(run.pkg.id);
@@ -488,11 +559,20 @@ export function startPage(host: PageHost): void {
   function start(pkg: PagePackage, given: ReadonlyMap<string, PagePackage>): void {
     let settle!: (ok: boolean) => void;
     const ready = new Promise<boolean>((resolve) => (settle = resolve));
-    const run: Running = { pkg, alive: true, handlers: new Map(), functions: new Map(), ready, settings: { ...pkg.settings }, stops: [] };
+    const run: Running = { pkg, world: nextWorld++, alive: true, handlers: new Map(), functions: new Map(), ready, settings: { ...pkg.settings }, stops: [] };
     running.set(pkg.id, run);
     starting.set(pkg.id, ready);
-    const url = `cadflow-package:///${pkg.file}`;
+    const url = codeUrl(pkg);
     let failed = false;
+    // Each call the package makes goes into its log, with how long it took and the error it got.
+    const called = (kind: 'call' | 'sent', name: string, answer: ToolkitAnswer | Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> => {
+      const begun = now();
+      const note = (got: ToolkitAnswer) => {
+        trace({ package: pkg.id, revision: pkg.revision, kind, name, ms: since(begun), ...('error' in got ? { error: { code: got.error.code, message: got.error.message } } : {}) });
+        return got;
+      };
+      return answer instanceof Promise ? answer.then(note) : note(answer);
+    };
     const api: RawApi = {
       handle(command, fn) {
         if (!run.alive) return off(pkg.name);
@@ -514,21 +594,33 @@ export function startPage(host: PageHost): void {
         const before = kind.kind === 'before';
         // The handler the chain runs: the package's own answer, turned back into a value, the
         // failure it let through, or a failure of its own.
+        // Its time in the package log is its own: waiting on the rest of the chain does not count.
         const adapter = (event: never, next: never) => {
           let failure: unknown;
+          const begun = now();
+          let waited = 0;
           const rawNext: RawNext | undefined = before
-            ? (changed) =>
-                (next as unknown as (changed?: unknown) => Promise<unknown>)(changed).then(
-                  (value) => ({ value: json(value) }),
+            ? (changed) => {
+                const asked = now();
+                return (next as unknown as (changed?: unknown) => Promise<unknown>)(changed).then(
+                  (value) => {
+                    waited += now() - asked;
+                    return { value: json(value) };
+                  },
                   (error: unknown) => {
+                    waited += now() - asked;
                     failure = error;
                     return { error: failureOf(error) };
                   },
-                )
+                );
+              }
             : undefined;
+          const handled = () => trace({ package: pkg.id, revision: pkg.revision, kind: 'event', name, ms: Math.max(0, Math.round((now() - begun - waited) * 10) / 10) });
           return Promise.resolve(handler(event, rawNext)).then((answer) => {
+            // A failure is said by the chain, with the error's places in the page file.
+            if (answer && 'threw' in answer) throw Object.assign(new Error(answer.threw), { frames: framesOf(answer.stack, url, pkg.code) });
+            handled();
             if (answer && 'passed' in answer) throw failure;
-            if (answer && 'threw' in answer) throw new Error(answer.threw);
             return answer?.value;
           });
         };
@@ -542,22 +634,28 @@ export function startPage(host: PageHost): void {
       },
       toolkit(name, args) {
         if (!run.alive) return off(pkg.name);
-        return toolkitCall(pkg, name, args);
+        return called('call', `cadflow.${name}`, toolkitCall(pkg, name, args));
       },
       offer(id, fn) {
         if (!run.alive) return off(pkg.name);
         if (!id.startsWith(`${pkg.id}.`)) return { error: { code: 'not-yours', message: `${id} is not one of ${pkg.id}'s functions.` } };
         if (!pkg.functions.some((f) => f.id === id)) return { error: { code: 'function-not-found', message: `${pkg.id}'s manifest declares no function named ${id}.` } };
-        run.functions.set(id, fn);
+        run.functions.set(id, async (args, info) => {
+          const begun = now();
+          const answer = await fn(args, info);
+          const error = 'error' in answer ? { error: failureIn(pkg, answer.error), values: json(args) as never } : {};
+          trace({ package: pkg.id, revision: pkg.revision, kind: 'function', name: id, ms: since(begun), ...error });
+          return answer;
+        });
         return { value: undefined };
       },
       call(id, args) {
         if (!run.alive) return off(pkg.name);
-        return callFunction({ id, args, caller: { pkg }, running: offerings, toolkit: (name, a) => toolkitCall(pkg, name, a) });
+        return called('call', id, callFunction({ id, args, caller: { pkg }, running: offerings, toolkit: (name, a) => toolkitCall(pkg, name, a) }));
       },
       emit(name, data, final) {
         if (!run.alive) return off(pkg.name);
-        return emit(pkg, name, data, final);
+        return called('sent', name, emit(pkg, name, data, final));
       },
       notify(text) {
         if (!run.alive) return off(pkg.name);
@@ -574,16 +672,24 @@ export function startPage(host: PageHost): void {
         if (!run.alive) return;
         failed = true;
         failedHere.add(`${pkg.id}@${pkg.revision}`);
-        const line = Number(new RegExp(`${url.replaceAll(/[.*+?^${}()|[\]\\/]/g, '\\$&')}:(\\d+)`).exec(stack)?.[1]);
+        const frames = framesOf(stack, url, pkg.code);
         stop(run);
-        host.send({ type: 'failed', package: pkg.id, revision: pkg.revision, message, ...(line > 0 ? { line } : {}) });
+        flush();
+        host.send({ type: 'failed', package: pkg.id, revision: pkg.revision, message, ...(frames[0] ? { line: frames[0].line, frames } : {}) });
+      },
+      evaluated(call, answer) {
+        const asked = evaluating.get(call);
+        if (asked?.pkg !== pkg.id) return;
+        evaluating.delete(call);
+        asked.done(answer);
       },
     };
-    const begin = () =>
-      host.world(nextWorld++, pkg.id, api, [{ code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }]).then(
+    const begin = () => {
+      const begun = now();
+      return host.world(run.world, pkg.id, api, [{ code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }]).then(
         () => {
           const ok = !failed && run.alive;
-          if (ok) host.send({ type: 'started', package: pkg.id, revision: pkg.revision });
+          if (ok) host.send({ type: 'started', package: pkg.id, revision: pkg.revision, ms: since(begun) });
           settle(ok);
         },
         (error: unknown) => {
@@ -591,6 +697,7 @@ export function startPage(host: PageHost): void {
           settle(false);
         },
       );
+    };
     // A needed package this tab was given that is not starting failed here earlier.
     const waits = pkg.needs.flatMap((need) => {
       if (!given.has(need.id)) return [];
@@ -615,13 +722,51 @@ export function startPage(host: PageHost): void {
       host.send({ type: 'error', call, code: 'no-handler', message: `${command} has no code in this tab: the package did not hand it to cadflow.commands.handle.` });
       return;
     }
-    try {
-      const value = json(await fn(args));
-      host.send({ type: 'result', call, ...(value === undefined ? {} : { value: value as never }) });
-    } catch (error) {
-      // An error from a package's world is not an Error of this one.
-      host.send({ type: 'error', call, ...failureOf(error) });
+    const begun = now();
+    // The bootstrap's wrapper answers instead of throwing; anything else that fails is said the same way.
+    const answer = await Promise.resolve()
+      .then(() => fn(args))
+      .then(
+        (got): FunctionAnswer => (got && typeof got === 'object' && ('value' in got || 'error' in got) ? got : { value: got }),
+        (error: unknown): FunctionAnswer => ({ error: failureOf(error) }),
+      );
+    if ('error' in answer) {
+      trace({ package: pkg, revision: run.pkg.revision, kind: 'command', name: command, ms: since(begun), error: failureIn(run.pkg, answer.error), values: args });
+      flush();
+      host.send({ type: 'error', call, code: answer.error.code, message: answer.error.message });
+      return;
     }
+    trace({ package: pkg, revision: run.pkg.revision, kind: 'command', name: command, ms: since(begun) });
+    const value = json(answer.value);
+    host.send({ type: 'result', call, ...(value === undefined ? {} : { value: value as never }) });
+  }
+
+  // Code an outside program runs in a package's world (PRD V7). It is the body of an async function,
+  // and says what it gave through the world's own link to cadflow, so nothing waits on how the
+  // browser hands back a script's value.
+  const evaluating = new Map<number, { pkg: string; done: (answer: { json?: string } | { error: { message: string; stack: string } }) => void }>();
+  async function evaluate(call: number, pkg: string, code: string): Promise<void> {
+    const run = running.get(pkg);
+    if (!run || !(await run.ready) || !run.alive) {
+      host.send({ type: 'error', call, code: 'not-available', message: `${pkg} is not running in this tab.` });
+      return;
+    }
+    const url = `cadflow-eval://${pkg}/${call}`;
+    const answer = await new Promise<{ json?: string } | { error: { message: string; stack: string } }>((done) => {
+      evaluating.set(call, { pkg, done });
+      const script = `(() => { const raw = globalThis.__cadflowRaw; (async function () {\n${code}\n}).call(globalThis).then((value) => { let json; try { json = JSON.stringify(value); } catch (error) { return raw.evaluated(${call}, { error: { message: 'What the code returned cannot be turned into JSON: ' + String(error && error.message || error), stack: '' } }); } raw.evaluated(${call}, json === undefined ? {} : { json }); }, (error) => raw.evaluated(${call}, { error: { message: String(error && error.message || error), stack: String(error && error.stack || '') } })); })()`;
+      host.run(run.world, { code: script, url }).catch((error: unknown) => {
+        evaluating.delete(call);
+        done({ error: { message: `The code could not run: ${String(error)}`, stack: '' } });
+      });
+    });
+    if ('error' in answer) {
+      // The code's first line is the script's second.
+      const line = framesOf(answer.error.stack, url)[0]?.line;
+      host.send({ type: 'error', call, code: 'failed', message: `${answer.error.message}${line && line > 1 ? ` (line ${line - 1} of the code)` : ''}` });
+      return;
+    }
+    host.send({ type: 'result', call, ...(answer.json === undefined ? {} : { value: JSON.parse(answer.json) as never }) });
   }
 
   // Runs a before-event's chain for the main process. The end of the chain is the main process's
@@ -691,6 +836,9 @@ export function startPage(host: PageHost): void {
         break;
       case 'run':
         void runCommand(message.call, message.package, message.command, message.args);
+        break;
+      case 'eval':
+        void evaluate(message.call, message.package, message.code);
         break;
       case 'chain':
         void runChain(message.chain, message.name, message.event);
