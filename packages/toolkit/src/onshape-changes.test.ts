@@ -252,6 +252,7 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
     sendUndoRedo: (message: Fields & { getMessageName(): string }) => {
       message.elementId = 'e1';
       for (const fn of listeners.get('beforeSendUndoRedoMessage') ?? []) fn(message);
+      tell(message);
       void Promise.resolve().then(() => server(message));
     },
   };
@@ -530,6 +531,51 @@ describe('onshapeChanges', () => {
     const { value } = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([block[0]]) })) as { value: { refs: Record<string, string> } };
     const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: value.refs.sketch!, name: 'Outline' }, { delete: 'F404_0'.replace('F404_0', value.refs.sketch!) }, { rename: value.refs.sketch!, name: 'Gone' }]) });
     expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not show an earlier step') } });
+  });
+
+  it('widens Ctrl+Z over a step after a later step was refused and taken back', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    const [, extrude] = page.now();
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }]) })).toMatchObject({ error: { code: 'rejected' } });
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual([]);
+  });
+
+  it('widens Ctrl+Z over a step again once the person took back an edit of their own made after it', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    page.personEdits('Rename : Mine', true);
+    page.undo();
+    await settle();
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual([]);
+  });
+
+  it("still takes back a refused step after the person edited during an earlier step", async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({ beforeSend: (name) => name === 'ui.GBTUiAddFeatureCall' && page.now().length === 1 && page.personEdits('Rename : Mine', true) });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    const before = [...page.lists.undoStrings];
+    const extrude = page.now()[1]!;
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude.featureId, name: 'Block' }, { move: extrude.featureId, after: null }]) })).toMatchObject({ error: { code: 'rejected' } });
+    expect(page.lists.undoStrings).toEqual(before);
+  });
+
+  it('does not widen a Ctrl+Z pressed while a step is being sent', async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({ beforeSend: (name) => name === 'ui.GBTUiAddFeatureCall' && page.now().length === 2 && page.undo() });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'front' }, entities: [{ circle: 'c', center: [0, 0], radius: 1 }] } }]) });
+    await settle();
+    // Onshape's one-entry undo took back the extrude alone, not the sketch under it.
+    expect(page.features()).toHaveLength(2);
   });
 
   it('sends nothing when the Part Studio on screen is not the one the step was asked for in', async () => {
