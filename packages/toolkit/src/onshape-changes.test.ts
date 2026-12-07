@@ -95,7 +95,7 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean } = {}) {
+function studio(options: { canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
@@ -146,6 +146,7 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   const server = (message: Fields & { getMessageName(): string }) => {
     const name = message.getMessageName();
     sent.push(name);
+    options.beforeSend?.(name);
     if (options.drop?.includes(name)) return;
     const list = copy(now());
     const byNode = (id: unknown) => list.find((f) => f.nodeId === id);
@@ -254,7 +255,9 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   // Ctrl+Z and Ctrl+Y, as Onshape sends them.
   const undo = () => controller.sendUndoRedo(make('ui.GBTUiUndo', { undoSteps: 1 }));
   const redo = () => controller.sendUndoRedo(make('ui.GBTUiRedo', { redoSteps: 1 }));
-  return { root, sent, features, lists, undo, redo, now };
+  // An edit the person makes in Onshape, as cadflow's step runs.
+  const personEdits = (description: string) => record(description, copy(now()));
+  return { root, sent, features, lists, undo, redo, now, personEdits };
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -364,6 +367,32 @@ describe('onshapeChanges', () => {
     expect(answer).toEqual({ error: { code: 'rejected', message: 'Change 2: Onshape answered, but did not make the change.' } });
     expect(page.features()).toEqual([]);
     expect(page.lists.undoStrings).toEqual([]);
+  });
+
+  it("takes back nothing when the person's own edit is on top of the step's, so it never undoes their work", async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({ drop: ['ui.GBTUiFeatureSuppressionStatus'], beforeSend: (name) => name === 'ui.GBTUiFeatureSuppressionStatus' && page.personEdits('Edit : something of theirs') });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { plan: plan([block[0], { suppress: 'sketch' }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('The undo list changed during the step') } });
+    expect(page.lists.undoStrings).toEqual(['Edit : something of theirs', 'Insert feature : Sketch']);
+  });
+
+  it('sends nothing when the Part Studio on screen is not the one the step was asked for in', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    expect(await changes.call('partStudio.change', { plan: plan(block), elementId: 'e2' })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('changed before the step was sent') } });
+    expect(page.sent).toEqual([]);
+    expect(await changes.call('partStudio.change', { plan: plan(block), elementId: 'e1' })).toHaveProperty('value');
+  });
+
+  it('refuses to move a feature after one an earlier change in the step deleted', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const { value } = (await changes.call('partStudio.change', { plan: plan(block) })) as { value: { refs: Record<string, string> } };
+    const answer = await changes.call('partStudio.change', { plan: plan([{ delete: value.refs.block! }, { move: value.refs.sketch!, after: value.refs.block! }]) });
+    expect(answer).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('is no longer in the feature list') } });
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
   });
 
   it('checks every change against the feature specs before sending any', async () => {

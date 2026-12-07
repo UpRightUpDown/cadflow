@@ -108,7 +108,7 @@ A sketch on something that is not a flat face fails with `rejected`, as describe
 
 ## When Onshape refuses a step
 
-If Onshape refuses a change, or the step leaves a feature failing that did not fail before, cadflow takes back everything the step made and `change` throws `rejected` with Onshape's own message, such as "Select face or sketch region to extrude." No dialog is left open and the feature list is as it was. Onshape keeps the taken-back changes in its redo list until the next change.
+If Onshape refuses a change, or the step leaves a feature failing that did not fail before, cadflow takes back everything the step made and `change` throws `rejected` with Onshape's own message, such as "Select face or sketch region to extrude." No dialog is left open and the feature list is as it was. Onshape keeps the taken-back changes in its redo list until the next change. If the person edited the model while the step ran, cadflow takes back nothing, so it never undoes their work, and `change` throws `failed` saying what to undo.
 
 ```ts
 cadflow.commands.handle('acme.tryExtrude', async () => {
@@ -134,7 +134,7 @@ cadflow.events.on('model.changing', { package: 'initech.parts' }, (event, next) 
 });
 ```
 
-The changes you pass on are checked as the package's own were. If they cannot be sent, your handler is skipped and the step goes ahead unchanged.
+The changes you pass on are checked as the package's own were. If they cannot be sent, your handler is skipped and the step goes ahead unchanged. Once your handler has passed the step on, `change` answers what Onshape did, whatever your handler returns.
 
 ## Check it
 

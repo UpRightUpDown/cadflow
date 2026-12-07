@@ -585,7 +585,7 @@ describe('startPage', () => {
           return next({ ...event, changes: event.changes.map((c) => ({ add: { ...c.add, parameters: { depth: '10 mm' } } })) });
         });`);
       expect(out).toEqual({ added: ['F1'], refs: {} });
-      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' } } } }] } }]);
+      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' } } } }], elementId: null } }]);
     });
 
     it('lets a handler stop a step, so nothing is sent, and names the package that stopped it', async () => {
@@ -602,6 +602,11 @@ describe('startPage', () => {
       const passed = await changing("cadflow.events.on('model.changing', (event, next) => next({ ...event, changes: [] }));");
       expect(passed.out).toEqual({ added: ['F1'], refs: {} });
       expect(passed.page.of('handlerFailed')).toEqual([{ type: 'handlerFailed', package: 'globex.b', name: 'model.changing', message: expect.stringContaining('at least one change') }]);
+    });
+
+    it("answers what the toolkit did, even when a handler answers something else after passing the step on", async () => {
+      const { out } = await changing("cadflow.events.on('model.changing', async (event, next) => { await next(); return false; });");
+      expect(out).toEqual({ added: ['F1'], refs: {} });
     });
 
     it('runs the chain for a change made through cadflow.functions.call too', async () => {

@@ -412,14 +412,20 @@ export function startPage(host: PageHost): void {
       if ('error' in planned) throw Object.assign(new TypeError(`Pass on model.changing with changes partStudio.change takes. ${planned.error.message}`), { code: 'invalid-args' });
       return { changes: passed, package: pkg.id };
     };
+    // The step goes to the Part Studio on screen now, even if a handler takes its time.
+    const elementId = toolkit.element();
+    // What the toolkit did is the answer, whatever a handler returns after passing the step on.
+    let done: ToolkitAnswer | undefined;
     const send = (event: { changes?: unknown }) =>
-      Promise.resolve(toolkit!.call(name, { plan: (planChanges(event.changes) as { plan: unknown }).plan })).then((answer) => {
+      Promise.resolve(toolkit!.call(name, { plan: (planChanges(event.changes) as { plan: unknown }).plan, elementId })).then((answer) => {
+        done = answer;
         if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
         return answer.value;
       });
+    const sent = () => (done && 'value' in done ? { value: json(done.value) } : done!);
     return listeners.chain('model.changing', { changes, package: pkg.id }, send, accept).then(
-      (outcome) => (outcome.stoppedBy ? { error: { code: 'cancelled', message: `${outcome.stoppedBy} stopped this change.` } } : { value: json(outcome.value) }),
-      (error: unknown) => ({ error: failureOf(error) }),
+      (outcome) => (done ? sent() : { error: { code: 'cancelled', message: `${outcome.stoppedBy ?? 'A package'} stopped this change.` } }),
+      (error: unknown) => (done ? sent() : { error: failureOf(error) }),
     );
   }
 
@@ -676,8 +682,8 @@ export function startPage(host: PageHost): void {
         break;
       }
       case 'call':
-        // Outside programs never reach cadflow's own functions, so this toolkit answers nothing.
-        void Promise.resolve(callFunction({ id: message.function, args: message.args, caller: 'outside', running: offerings, toolkit: () => ({ error: { code: 'unknown-function', message: '' } }) })).then((answer) => {
+        // callFunction never gives an outside program cadflow's own functions, so this is never called.
+        void Promise.resolve(callFunction({ id: message.function, args: message.args, caller: 'outside', running: offerings, toolkit: () => ({ error: { code: 'not-allowed', message: "Outside programs cannot call cadflow's own functions." } }) })).then((answer) => {
           if ('error' in answer) return host.send({ type: 'error', call: message.call, ...answer.error });
           const value = json(answer.value);
           host.send({ type: 'result', call: message.call, ...(value === undefined ? {} : { value: value as never }) });

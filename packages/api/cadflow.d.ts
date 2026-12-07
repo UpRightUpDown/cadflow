@@ -481,8 +481,10 @@ export interface PartStudioTools {
    * feature, so a misspelt parameter fails with nothing sent.
    *
    * If Onshape refuses a change, or the step leaves a feature failing that did not fail before,
-   * cadflow takes back what the step made, and the call fails with Onshape's own message. A change
-   * the model already shows, such as a rename to the same name, sends nothing.
+   * cadflow takes back what the step made, and the call fails with Onshape's own message. It takes
+   * back only the step's own entries in Onshape's undo list: if you edited the model meanwhile, it
+   * takes back nothing and says so. A change the model already shows, such as a rename to the same
+   * name, sends nothing. The step goes to the Part Studio on screen when you call, and to no other.
    * @places partStudio
    * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, or a name points at no feature. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
@@ -491,7 +493,7 @@ export interface PartStudioTools {
    * @throws rejected Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-   * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step. The message says what to undo.
+   * @throws failed Onshape did not answer in time, the Part Studio on screen changed, or cadflow could not take back a failed step without undoing something else. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { refs } = await cadflow.partStudio.change([

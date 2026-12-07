@@ -161,7 +161,8 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
         throw about(`constraint ${index + 1} names ${ref}, which is not in the sketch. Name a line, a circle, or a point such as line.start, line.end or circle.center.`);
       }
     }
-    const planned: PlannedConstraint = { id: `c${index + 1}`, type: constraintTypes[key], first: first! };
+    // An id no entity a package names is likely to have.
+    const planned: PlannedConstraint = { id: `cadflow.c${index + 1}`, type: constraintTypes[key], first: first! };
     if (second !== undefined) planned.second = second;
     if ('value' in c) planned.value = c.value;
     if (key === 'length') planned.direction = 'MINIMUM';
