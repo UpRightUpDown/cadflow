@@ -213,8 +213,12 @@ export class PackagePages {
 
   // Once every package given to a page that loaded again has started or failed, it hears what
   // happened meanwhile, such as the package turned off that made it load.
+  // A package that changed or went meanwhile does not hold the rest up: only the code the page
+  // runs now must have started or failed.
   #deliverWaiting(page: PageState): void {
-    if (!page.waiting || ![...page.given].every((id) => page.started.has(id) || page.failed.has(id))) return;
+    const running = this.#source().filter((p) => page.given.has(p.id));
+    const settled = (p: PagePackage) => page.started.get(p.id) === p.revision || page.failed.get(p.id)?.revision === p.revision;
+    if (!page.waiting || !page.ready || !running.every(settled)) return;
     const waiting = page.waiting;
     page.waiting = null;
     for (const { name, event } of waiting) this.#tell(page, name, event);
@@ -296,7 +300,9 @@ export class PackagePages {
 
   /** Sends every page the packages that are on now. */
   sync(): void {
-    for (const page of this.#pages.values()) if (page.ready) this.#send(page);
+    for (const page of this.#pages.values()) {
+      if (page.ready && this.#send(page)) this.#deliverWaiting(page);
+    }
     this.#onChange();
   }
 
@@ -379,7 +385,8 @@ export class PackagePages {
         break;
       case 'chainAlive': {
         const state = this.#chains.get(message.chain);
-        if (!state || state.page !== id || state.ran) return;
+        // Also after the command ran: the handlers that act on its answer are still at work.
+        if (!state || state.page !== id) return;
         clearTimeout(state.timer);
         state.timer = setTimeout(() => this.#giveUp(message.chain, slow), chainWait);
         return;
@@ -481,7 +488,8 @@ export class PackagePages {
       page.ready = false;
       page.given.clear();
       page.started.clear();
-      page.waiting = [];
+      // A page that loads again twice keeps what it was already waiting to hear.
+      page.waiting ??= [];
       page.link.reload();
       return false;
     }

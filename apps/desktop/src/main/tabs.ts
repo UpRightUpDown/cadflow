@@ -187,18 +187,19 @@ export class Tabs {
     return this.#describe(entry.id);
   }
 
-  back(): void {
-    const history = this.activeContents()?.navigationHistory;
+  // Each acts on the tab given, or the one on screen.
+  back(id?: number): void {
+    const history = this.contentsOf(id)?.navigationHistory;
     if (history?.canGoBack()) history.goBack();
   }
 
-  forward(): void {
-    const history = this.activeContents()?.navigationHistory;
+  forward(id?: number): void {
+    const history = this.contentsOf(id)?.navigationHistory;
     if (history?.canGoForward()) history.goForward();
   }
 
-  reload(): void {
-    this.activeContents()?.reload();
+  reload(id?: number): void {
+    this.contentsOf(id)?.reload();
   }
 
   stop(): void {

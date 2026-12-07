@@ -24,6 +24,13 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   const page = () => tabs().list().find((tab) => tab.active);
   const index = () => tabs().list().findIndex((tab) => tab.active);
   const add = commands.register.bind(commands);
+  // Closing, reloading and going back or forward act on the tab on screen when they were asked
+  // for, even if a package's chain ran long and the person switched tabs meanwhile.
+  const asked = () => tabs().activeId;
+  const still = (id: unknown): number => {
+    if (typeof id !== 'number' || !tabs().list().some((tab) => tab.id === id)) throw new OperationError('not-available', 'That tab has already closed.');
+    return id;
+  };
 
   add({ id: 'tabs.new', title: 'New tab', keys: ['Mod+T'], run: () => tabs().open(String(settings.get('tabs.home'))).then(() => shell().focusAddress()) });
   add({
@@ -31,12 +38,8 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     title: 'Close tab',
     keys: ['Mod+W'],
     available: hasTab,
-    // The tab on screen when the person asked, even if another is on screen once its chain is done.
-    capture: () => tabs().activeId,
-    run: (_args, id) => {
-      if (typeof id !== 'number' || !tabs().list().some((tab) => tab.id === id)) throw new OperationError('not-available', 'That tab has already closed.');
-      return tabs().close(id);
-    },
+    capture: asked,
+    run: (_args, id) => tabs().close(still(id)),
   });
   add({ id: 'tabs.reopen', title: 'Reopen closed tab', keys: ['Mod+Shift+T'], available: () => tabs().canReopen, run: () => tabs().reopen() });
   add({ id: 'tabs.next', title: 'Next tab', keys: ['Ctrl+Tab'], available: () => tabs().count > 1, run: () => tabs().step(1) });
@@ -55,9 +58,9 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     available: () => index() >= 0 && index() < tabs().count - 1,
     run: () => tabs().move(tabs().activeId!, index() + 1),
   });
-  add({ id: 'page.back', title: 'Back', keys: [mac ? 'Cmd+[' : 'Alt+Left'], available: () => page()?.canGoBack ?? false, run: () => tabs().back() });
-  add({ id: 'page.forward', title: 'Forward', keys: [mac ? 'Cmd+]' : 'Alt+Right'], available: () => page()?.canGoForward ?? false, run: () => tabs().forward() });
-  add({ id: 'page.reload', title: 'Reload page', keys: ['Mod+R', 'F5'], available: hasTab, run: () => tabs().reload() });
+  add({ id: 'page.back', title: 'Back', keys: [mac ? 'Cmd+[' : 'Alt+Left'], available: () => page()?.canGoBack ?? false, capture: asked, run: (_args, id) => tabs().back(still(id)) });
+  add({ id: 'page.forward', title: 'Forward', keys: [mac ? 'Cmd+]' : 'Alt+Right'], available: () => page()?.canGoForward ?? false, capture: asked, run: (_args, id) => tabs().forward(still(id)) });
+  add({ id: 'page.reload', title: 'Reload page', keys: ['Mod+R', 'F5'], available: hasTab, capture: asked, run: (_args, id) => tabs().reload(still(id)) });
   add({ id: 'page.stop', title: 'Stop loading', available: () => page()?.loading ?? false, run: () => tabs().stop() });
   add({ id: 'address.focus', title: 'Go to an address or search', keys: ['Mod+L'], available: () => !shell().hidden, run: () => shell().focusAddress() });
   add({ id: 'palette.open', title: 'Show all commands', keys: ['Mod+Shift+P'], run: () => shell().setScreen('palette') });

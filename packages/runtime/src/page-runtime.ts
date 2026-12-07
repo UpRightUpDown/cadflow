@@ -173,8 +173,14 @@ const isJsonObject = (value: unknown): value is JsonObject => {
   const proto = Object.getPrototypeOf(value) as object | null;
   return proto === null || Object.getPrototypeOf(proto) === null;
 };
+// The same rule the main process checks a tab's listeners against (contracts/page.ts).
 const isFilter = (value: unknown) =>
-  value === null || (isJsonObject(value) && Object.values(value).every((v) => v === null || ['string', 'number', 'boolean'].includes(typeof v)));
+  value === null ||
+  (isJsonObject(value) &&
+    Object.entries(value).every(([key, v]) => key.length <= 100 && (v === null || typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)))));
+// Past this many, the main process hears only the events' names and sends every one of them; the
+// page still runs only the handlers whose filters fit.
+const mostListeners = 500;
 
 // What a handler passes on for a command can change its arguments and nothing else.
 function acceptCommand(event: CommandEvent, changed: unknown): CommandEvent {
@@ -227,7 +233,8 @@ export function startPage(host: PageHost): void {
     limit: handlerLimit,
     onFailure: (pkg, name, why) => host.send({ type: 'handlerFailed', package: pkg, name, message: why }),
     onListening: (listening) => {
-      host.send({ type: 'listening', listeners: listening as never });
+      const sent = listening.length <= mostListeners ? listening : [...new Set(listening.map((l) => l.name))].map((name) => ({ name, filter: null }));
+      host.send({ type: 'listening', listeners: sent as never });
       watch();
     },
   });

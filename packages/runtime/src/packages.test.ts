@@ -533,5 +533,37 @@ describe('Packages', () => {
       expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' });
       expect(other.last('run')).toBeUndefined();
     });
+    it('tells a reloaded tab what it waited for once the code it runs now has started, even if a package changed meanwhile', () => {
+      const { packages, tab } = listening(['package.changed'], 1, { packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
+      packages.pages.receive(1, { type: 'started', package: 'acme.other', revision: tab.last('packages')!.packages[1]!.revision });
+      packages.turnOff('acme.other');
+      packages.pages.receive(1, { type: 'hello' });
+      const old = tab.last('packages')!.packages[0]!.revision;
+      packages.reload('acme.views');
+      packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'package.changed', filter: null }] });
+      packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: old });
+      expect(tab.last('event')).toBeUndefined();
+      packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+      expect(tab.last('event')).toEqual({ type: 'event', name: 'package.changed', event: { package: 'acme.other', on: false } });
+    });
+
+    it('keeps waiting on handlers that act on the answer after the command ran, while the tab says they are at work', async () => {
+      vi.useFakeTimers();
+      try {
+        const { commands, packages, tab } = listening(['command.running']);
+        commands.register({ id: 'test.go', title: 'Go', run: () => 'went' });
+        const ran = commands.run('test.go', { source: 'key' });
+        const chain = tab.last('chain')!.chain;
+        packages.pages.receive(1, { type: 'proceed', chain, event: { command: 'test.go', args: {}, source: 'key' } });
+        for (let i = 0; i < 4; i++) {
+          await vi.advanceTimersByTimeAsync(10_000);
+          packages.pages.receive(1, { type: 'chainAlive', chain });
+        }
+        packages.pages.receive(1, { type: 'chained', chain, value: 'went, and noted' });
+        await expect(ran).resolves.toEqual({ value: 'went, and noted' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

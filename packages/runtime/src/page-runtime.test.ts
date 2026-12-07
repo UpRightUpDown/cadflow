@@ -353,6 +353,21 @@ describe('startPage', () => {
       expect(watching.at(-1)).toBe('stop selection');
     });
 
+    it("refuses a filter the main process could not take, and past 500 filters tells it the events' names alone", async () => {
+      const page = tab();
+      await page.send(
+        packages([
+          pkg(
+            'acme.a',
+            `try { cadflow.events.on('place.changed', { x: NaN }, () => {}); } catch (e) { globalThis.nan = e.code; }
+             for (let i = 0; i < 501; i++) cadflow.events.on('command.running', { command: 'acme.a.c' + i }, (e, next) => next());`,
+          ),
+        ]),
+      );
+      expect(page.worlds[0]?.context.nan).toBe('invalid-args');
+      expect(page.of('listening').at(-1)?.listeners).toEqual([{ name: 'command.running', filter: null }]);
+    });
+
     it('watches the model of the new tab when the person moves to another tab of the same kind', async () => {
       let element = 'e1';
       const watching: string[] = [];
