@@ -2,7 +2,7 @@ import { readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher 
 import { hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { applyEdits, findNodeAtLocation, modify, parseTree, type JSONPath, type Node, type ParseError, type ParseErrorCode } from 'jsonc-parser';
-import type { Problem } from '@cadflow/contracts/shell';
+import type { Problem } from '@cadflow/contracts/operations';
 
 // What each JSON mistake means, in words a person can act on.
 const mistakes: Partial<Record<ParseErrorCode, string>> = {

@@ -12,6 +12,7 @@ export interface ShellWindowOptions {
   maximized?: boolean;
   hidden: boolean;
   onContents: (contents: WebContents) => void;
+  onPage: (contents: WebContents) => void;
   onChange: () => void;
   onPageClosed: () => void;
 }
@@ -30,6 +31,7 @@ export class ShellWindow {
   readonly #overlay: WebContentsView;
   readonly #onChange: () => void;
   #screen: Screen | null = null;
+  #search = '';
   #hidden: boolean;
   #normal: Rectangle;
 
@@ -83,6 +85,7 @@ export class ShellWindow {
       top: () => this.pageTop(),
       onChange: () => this.#changed(),
       onContents: options.onContents,
+      onPage: options.onPage,
       onPageClosed: options.onPageClosed,
     });
     this.window.on('resize', () => this.#layoutOverlay());
@@ -126,8 +129,13 @@ export class ShellWindow {
     return !this.window.isDestroyed() && contents === this.#overlay.webContents;
   }
 
-  setScreen(screen: Screen | null): void {
-    if (screen === this.#screen) return;
+  get search(): string {
+    return this.#search;
+  }
+
+  setScreen(screen: Screen | null, search = ''): void {
+    if (screen === this.#screen && search === this.#search) return;
+    this.#search = screen === null ? '' : search;
     this.#screen = screen;
     this.#overlay.setVisible(screen !== null);
     if (screen !== null) {

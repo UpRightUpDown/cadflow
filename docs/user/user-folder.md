@@ -1,6 +1,6 @@
 # The user folder
 
-The user folder holds everything you choose in cadflow: your settings, your keys and the logs. It is `cadflow` in your home folder. Copy it to another computer to take your setup with you.
+The user folder holds everything you choose in cadflow: your settings, your keys, your packages and the logs. It is `cadflow` in your home folder. Copy it to another computer to take your setup with you.
 
 Your sign-in, your open tabs and the window's size and place are not in it. They belong to one computer, so cadflow keeps them in its own app data folder.
 
