@@ -3,6 +3,7 @@ import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { OperationError } from '@cadflow/runtime/operations';
 import type { Settings } from '@cadflow/runtime/settings';
 import type { ShellWindow } from './shell-window.ts';
+import type { Tour } from './tour.ts';
 import type { Updates } from './updates.ts';
 
 export interface Browser {
@@ -14,6 +15,7 @@ export interface Browser {
   checkAll: () => Promise<void>;
   chooseFolder: () => Promise<string | null>;
   installs: PackageInstalls;
+  tour: Tour;
 }
 
 const mac = process.platform === 'darwin';
@@ -93,5 +95,8 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   const ready = (install: 'restart' | 'download') => updates.state.state === 'ready' && updates.state.install === install;
   add({ id: 'updates.restart', title: 'Restart to update', available: () => ready('restart'), run: () => updates.apply() });
   add({ id: 'updates.download', title: 'Download the update', available: () => ready('download'), run: () => updates.apply() });
+  // The tour's row is part of the shell's rows, so it cannot start while they are hidden.
+  add({ id: 'tour.start', title: 'Take the tour', available: () => !shell().hidden, run: () => browser.tour.start(tabs().list().map((tab) => tab.id)) });
+  add({ id: 'tour.end', title: 'End the tour', available: () => browser.tour.step !== null, run: () => browser.tour.end() });
   add({ id: 'app.quit', title: 'Quit cadflow', keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
 }

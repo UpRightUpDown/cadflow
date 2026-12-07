@@ -13,7 +13,7 @@ import { OperationError, Operations } from '@cadflow/runtime/operations';
 import { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { Packages } from '@cadflow/runtime/packages';
 import { Settings } from '@cadflow/runtime/settings';
-import { userFolder } from '@cadflow/runtime/user-folder';
+import { isNew, userFolder } from '@cadflow/runtime/user-folder';
 import { registerBrowserCommands } from './browser-commands.ts';
 import { browserSettings } from './browser-settings.ts';
 import { keepSessionCookies } from './cookies.ts';
@@ -25,6 +25,7 @@ import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
 import { readSessionFile } from './session-state.ts';
 import { ShellWindow } from './shell-window.ts';
+import { Tour } from './tour.ts';
 import { UpdateSchedule, type UpdateMode } from './update-schedule.ts';
 import { Updates } from './updates.ts';
 
@@ -49,6 +50,8 @@ if (process.env.CADFLOW_DRAW_WHEN_COVERED === '1') {
 if (process.env.CADFLOW_THEME === 'light' || process.env.CADFLOW_THEME === 'dark') nativeTheme.themeSource = process.env.CADFLOW_THEME;
 
 const folder = userFolder(process.env, app.getPath('home'));
+// Asked before the log is written there: a user folder with nothing in it has not seen the tour.
+const firstRun = isNew(folder);
 const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
 log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user folder ${folder}.`);
 process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.stack ?? String(error)));
@@ -97,6 +100,7 @@ function github(): GitHub {
     return new GitHub({});
   }
 }
+const tour = new Tour(() => push());
 const sessionFile = join(app.getPath('userData'), 'session.json');
 let shell: ShellWindow | null = null;
 
@@ -130,6 +134,7 @@ function state(window: ShellWindow): ShellState {
     packages: packages.list(),
     installs: installs.waiting,
     notice: packages.notice,
+    tour: tour.step,
   };
 }
 
@@ -140,7 +145,10 @@ function push(): void {
   pushQueued = true;
   setImmediate(() => {
     pushQueued = false;
-    if (shell && !shell.window.isDestroyed()) shell.push(state(shell));
+    if (!shell || shell.window.isDestroyed()) return;
+    // Every change the shell shows comes through here, so the tour sees each step done.
+    tour.see({ tabs: shell.tabs.list().map((tab) => tab.id), screen: shell.screen });
+    shell.push(state(shell));
   });
 }
 
@@ -238,6 +246,7 @@ const browser = {
   packages,
   installs,
   checkAll,
+  tour,
   chooseFolder: async () => {
     const window = (shell ?? openWindow()).window;
     const picked = await dialog.showOpenDialog(window, { title: 'Choose a package folder', properties: ['openDirectory'] });
@@ -301,7 +310,8 @@ let control: ControlServer | null = null;
 void app.whenReady().then(async () => {
   limitPermissions(session.defaultSession);
   keepSessionCookies(session.defaultSession, (message) => log.write('warn', 'cadflow', message));
-  openWindow();
+  const window = openWindow();
+  if (firstRun) tour.start(window.tabs.list().map((tab) => tab.id));
   schedule.setMode(settings.get('updates.mode') as UpdateMode);
   try {
     control = await startControlServer({

@@ -172,6 +172,7 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
         variant="ghost"
         size="icon"
         aria-label="New tab"
+        data-tour="tabs"
         title={newTabKeys ? `New tab (${newTabKeys})` : 'New tab'}
         className="app-no-drag shrink-0 text-muted-foreground hover:text-foreground"
         onClick={() => {

@@ -8,3 +8,6 @@ export const windowForeground = { light: '#1b1f24', dark: '#e8eaed' } as const;
 export const tabRowHeight = 36;
 export const toolbarHeight = 40;
 export const shellHeight = tabRowHeight + toolbarHeight;
+
+// The first-run tour's row, under the toolbar while the tour runs. The page moves down to make room.
+export const tourRowHeight = 36;

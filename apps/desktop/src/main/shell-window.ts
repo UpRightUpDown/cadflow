@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { BrowserWindow, nativeTheme, WebContentsView, type IpcMainEvent, type IpcMainInvokeEvent, type Rectangle, type WebContents } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import type { Screen, ShellEvent, ShellState } from '@cadflow/contracts/shell';
-import { shellHeight, tabRowHeight, windowBackground, windowForeground } from '@cadflow/ui/window';
+import { shellHeight, tabRowHeight, tourRowHeight, windowBackground, windowForeground } from '@cadflow/ui/window';
 import icon from '../../../../build/icon.png?asset';
 import { isShellPage, shellPageUrl } from './own-page.ts';
 import { Tabs } from './tabs.ts';
@@ -34,6 +34,7 @@ export class ShellWindow {
   #screen: Screen | null = null;
   #search = '';
   #hidden: boolean;
+  #tour = false;
   #normal: Rectangle;
 
   constructor(options: ShellWindowOptions) {
@@ -160,6 +161,13 @@ export class ShellWindow {
     this.#changed();
   }
 
+  #setTour(showing: boolean): void {
+    if (showing === this.#tour) return;
+    this.#tour = showing;
+    this.tabs.layout();
+    this.#layoutOverlay();
+  }
+
   focusAddress(): void {
     this.setScreen(null);
     this.window.webContents.focus();
@@ -167,6 +175,8 @@ export class ShellWindow {
   }
 
   push(state: ShellState): void {
+    // The page makes room for the tour's row as the shell draws it.
+    this.#setTour(state.tour !== null);
     for (const contents of [this.window.webContents, this.#overlay.webContents]) {
       if (!contents.isDestroyed()) contents.send(channels.state, state);
     }
@@ -202,7 +212,7 @@ export class ShellWindow {
    * which would otherwise sit over the page's own top corner.
    */
   pageTop(): number {
-    if (!this.#hidden) return shellHeight;
+    if (!this.#hidden) return shellHeight + (this.#tour ? tourRowHeight : 0);
     return process.platform === 'darwin' ? 0 : tabRowHeight;
   }
 
