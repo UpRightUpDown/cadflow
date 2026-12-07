@@ -349,9 +349,7 @@ export class Packages {
   #readOn(text: string | null): void {
     const read = this.#parse(text);
     this.#on = read.on;
-    this.#outsideAt = read.outsideAt;
     this.#outside = read.outsideAt.map((entry) => entry.id);
-    this.#outsideLength = read.outsideLength;
     this.#fileProblems = read.problems;
     this.#unknownLines = read.unknownLines;
   }
@@ -383,8 +381,6 @@ export class Packages {
   }
 
   #unknownLines = new Map<string, number>();
-  #outsideAt: { id: string; at: number }[] = [];
-  #outsideLength: number | null = null;
 
   #apply(entries: PackageEntry[]): void {
     const next: Installed[] = [];
