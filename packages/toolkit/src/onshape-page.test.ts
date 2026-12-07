@@ -89,7 +89,7 @@ describe('onshapePage', () => {
     const { root } = page();
     const toolkit = onshapePage({ fail: [] }, root);
     const turning = toolkit.call('view.turnTo', { view: 'dimetric' });
-    (root as { document: { querySelector: () => unknown } }).document.querySelector = () => null;
+    (root as unknown as { document: { querySelector: () => unknown } }).document.querySelector = () => null;
     await expect(turning).resolves.toMatchObject({ error: { code: 'not-available' } });
   });
 
