@@ -18,8 +18,8 @@ export type CommandInfo = z.infer<typeof commandInfo>;
 export const binding = z.object({
   keys: z.string().describe('Such as Ctrl+Shift+T, or a sequence such as Ctrl+K Ctrl+S'),
   command: z.string(),
-  place: z.enum(['app']).describe('Where it applies. Only the app itself until the toolkit reads Onshape'),
-  source: z.enum(['cadflow', 'you']).describe("cadflow's suggestion, or the person's own"),
+  place: z.enum(['app']).describe('Where its keys are listened for: the whole app. A package command names the places it runs in on the command itself'),
+  source: z.enum(['cadflow', 'you']).describe("'cadflow' for a suggested binding, from cadflow or from the package named in `package`; 'you' for the person's own"),
   inText: z.boolean().describe('Whether it runs while typing in a text box'),
   runs: z.boolean().describe('Whether pressing its keys runs it, outside text boxes'),
   runsInText: z.boolean().describe('Whether pressing its keys runs it while typing in a text box'),
