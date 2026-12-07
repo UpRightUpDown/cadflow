@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { logsRead, tabsList, tabsOpen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
+import { docsRead, logsRead, tabsList, tabsOpen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
 import { main } from './cli.ts';
 import { startControlServer, type ControlServer } from './server.ts';
@@ -34,6 +34,7 @@ async function running() {
     lines: [{ seq: 0, time: '2026-12-06T10:00:00.000Z', level: 'info' as const, source: 'cadflow', message: 'started' }],
     next: 0,
   }));
+  operations.handle(docsRead, ({ file }) => ({ version: '0.1.0', file, text: `the text of ${file}\n` }));
   servers.push(await startControlServer({ operations, userFolder, log: () => {} }));
   return userFolder;
 }
@@ -63,6 +64,14 @@ describe('the cadflow command line', () => {
     const folder = await running();
     const { out } = await cli('call', 'tabs.open', '{"url":"https://example.net"}', '--user-folder', folder, '--json');
     expect(JSON.parse(out).tab.url).toBe('https://example.net');
+  });
+
+  it("prints the running cadflow's docs as they are, and names a file it has not", async () => {
+    const folder = await running();
+    expect((await cli('docs', '--user-folder', folder)).out).toBe('the text of llms.txt\n');
+    expect((await cli('docs', 'cadflow.d.ts', '--user-folder', folder)).out).toBe('the text of cadflow.d.ts\n');
+    const wrong = await cli('docs', 'guide.md', '--user-folder', folder);
+    expect([wrong.code, wrong.err]).toEqual([2, expect.stringContaining('llms.txt, cadflow.d.ts or manifest.schema.json')]);
   });
 
   it('writes a screenshot to the file asked for', async () => {

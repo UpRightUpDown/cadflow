@@ -1,0 +1,376 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "description": "Where your editor finds this file's schema, such as ./manifest.schema.json. cadflow ignores it",
+      "type": "string"
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 60,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
+      "description": "The package's id: lowercase words joined by dots, such as acme. Every command and setting id starts with it"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "description": "The name the person sees, such as Acme"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "Such as 1.0.0"
+    },
+    "developer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "description": "Who made it, as the Packages screen shows"
+    },
+    "description": {
+      "default": "",
+      "description": "What it does, in a sentence or two, for the Packages screen",
+      "type": "string",
+      "maxLength": 300
+    },
+    "page": {
+      "description": "The page code: a JavaScript file in the package folder that runs in each Onshape document tab while the package is on",
+      "type": "string",
+      "pattern": "^(?!.*\\.\\.)[\\w./-]+\\.js$"
+    },
+    "commands": {
+      "default": [],
+      "description": "The commands it adds",
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+            "description": "The command's id: your package's id, a dot, then a name of its own, such as acme.count"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "What the palette and the Keys screen show, such as Count the features"
+          },
+          "places": {
+            "default": [
+              "onshape"
+            ],
+            "description": "Where it works. cadflow offers it and runs its keys only there",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "onshape",
+                "partStudio",
+                "assembly"
+              ],
+              "description": "onshape is any Onshape document; partStudio and assembly are the kind of tab on screen"
+            }
+          },
+          "keys": {
+            "description": "Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them",
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "description": "Such as Alt+Shift+C, written as the Keys screen shows keys"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "additionalProperties": false,
+        "description": "A command your page code handles with cadflow.commands.handle"
+      }
+    },
+    "settings": {
+      "default": [],
+      "description": "The settings it adds, in the order the Settings screen shows them",
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                "description": "The setting's id: your package's id, a dot, then a name of its own, such as acme.view"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "What the Settings screen shows, such as View to turn to"
+              },
+              "description": {
+                "default": "",
+                "description": "One or two sentences under the title on the Settings screen",
+                "type": "string",
+                "maxLength": 300
+              },
+              "type": {
+                "type": "string",
+                "const": "boolean",
+                "description": "An on/off switch"
+              },
+              "default": {
+                "type": "boolean",
+                "description": "On or off until the person changes it"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "type",
+              "default"
+            ],
+            "additionalProperties": false,
+            "description": "An on/off setting. Your code reads true or false",
+            "examples": [
+              {
+                "id": "acme.announce",
+                "title": "Say what was counted",
+                "type": "boolean",
+                "default": true
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                "description": "The setting's id: your package's id, a dot, then a name of its own, such as acme.view"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "What the Settings screen shows, such as View to turn to"
+              },
+              "description": {
+                "default": "",
+                "description": "One or two sentences under the title on the Settings screen",
+                "type": "string",
+                "maxLength": 300
+              },
+              "type": {
+                "type": "string",
+                "const": "choice",
+                "description": "One of a list"
+              },
+              "options": {
+                "minItems": 1,
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60,
+                      "description": "What your code reads"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "description": "What the person sees"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ],
+                  "additionalProperties": false,
+                  "description": "One choice"
+                },
+                "description": "The choices, in the order shown"
+              },
+              "default": {
+                "type": "string",
+                "description": "The value chosen until the person changes it. It must be one of the options"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "type",
+              "options",
+              "default"
+            ],
+            "additionalProperties": false,
+            "description": "A choice from a list. Your code reads the chosen option's value",
+            "examples": [
+              {
+                "id": "acme.view",
+                "title": "View to turn to",
+                "type": "choice",
+                "options": [
+                  {
+                    "value": "isometric",
+                    "label": "Isometric"
+                  },
+                  {
+                    "value": "top",
+                    "label": "Top"
+                  }
+                ],
+                "default": "isometric"
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                "description": "The setting's id: your package's id, a dot, then a name of its own, such as acme.view"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "What the Settings screen shows, such as View to turn to"
+              },
+              "description": {
+                "default": "",
+                "description": "One or two sentences under the title on the Settings screen",
+                "type": "string",
+                "maxLength": 300
+              },
+              "type": {
+                "type": "string",
+                "const": "text",
+                "description": "A line of text"
+              },
+              "default": {
+                "type": "string",
+                "maxLength": 2000,
+                "description": "The text until the person changes it"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "type",
+              "default"
+            ],
+            "additionalProperties": false,
+            "description": "A line of text. Your code reads the text",
+            "examples": [
+              {
+                "id": "acme.prefix",
+                "title": "Notice prefix",
+                "type": "text",
+                "default": "Acme"
+              }
+            ]
+          }
+        ],
+        "description": "A setting the person can change on the Settings screen. Its type decides the rest of its fields"
+      }
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "version",
+    "developer"
+  ],
+  "additionalProperties": false,
+  "description": "A package's manifest.json: everything the package adds, which cadflow reads without running its code",
+  "examples": [
+    {
+      "$schema": "./manifest.schema.json",
+      "id": "acme",
+      "name": "Acme",
+      "version": "1.0.0",
+      "developer": "Acme",
+      "description": "Counts the features in a Part Studio and turns the model to a chosen view.",
+      "page": "page.js",
+      "commands": [
+        {
+          "id": "acme.count",
+          "title": "Count the features",
+          "places": [
+            "partStudio"
+          ],
+          "keys": [
+            "Alt+Shift+C"
+          ]
+        },
+        {
+          "id": "acme.turn",
+          "title": "Turn to the chosen view",
+          "places": [
+            "partStudio",
+            "assembly"
+          ],
+          "keys": [
+            "Alt+Shift+V"
+          ]
+        }
+      ],
+      "settings": [
+        {
+          "id": "acme.view",
+          "title": "View to turn to",
+          "description": "The standard view that Turn to the chosen view shows.",
+          "type": "choice",
+          "options": [
+            {
+              "value": "isometric",
+              "label": "Isometric"
+            },
+            {
+              "value": "top",
+              "label": "Top"
+            },
+            {
+              "value": "front",
+              "label": "Front"
+            },
+            {
+              "value": "right",
+              "label": "Right"
+            }
+          ],
+          "default": "isometric"
+        },
+        {
+          "id": "acme.announce",
+          "title": "Say what was counted",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "id": "acme.prefix",
+          "title": "Notice prefix",
+          "description": "Put before each notice.",
+          "type": "text",
+          "default": "Acme"
+        }
+      ]
+    }
+  ]
+}

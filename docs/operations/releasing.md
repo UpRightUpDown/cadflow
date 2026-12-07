@@ -2,16 +2,17 @@
 
 To publish a new version, do the following:
 
-1. In `apps/desktop/package.json`, set `version` to the new version, for example `0.2.0`, and merge that change.
-2. Tag the merge commit and push the tag:
+1. In `apps/desktop/package.json`, set `version` to the new version, for example `0.2.0`. In `docs/api/changes.md`, rename **Unreleased** to the same version, and write "No api changes." under it if it is empty. Merge both changes.
+2. On the merge commit, run the scenarios with a signed-in profile and the scratch document, as [docs/internals/06_testing.md](../internals/06_testing.md) says. They include `api-examples`, which runs every example in the api docs. CI cannot run them, because they need a signed-in Onshape account. Release only if they pass.
+3. Tag the merge commit and push the tag:
 
    ```sh
    git tag v0.2.0
    git push origin v0.2.0
    ```
 
-3. When the `release` workflow finishes, open the draft release named after the tag on GitHub, check it, and click **Publish release**.
+4. When the `release` workflow finishes, open the draft release named after the tag on GitHub, check it, and click **Publish release**.
 
-The workflow builds the installers on Windows, macOS and Linux and uploads them, with the `latest*.yml` files the updater reads, to the draft. Installed apps see the version only once the draft is published. The workflow fails if the tag and the version differ.
+The workflow builds the installers on Windows, macOS and Linux and uploads them, with the version's api changes as the release notes, with the `latest*.yml` files the updater reads, to the draft. Installed apps see the version only once the draft is published. The workflow fails if the tag and the version differ, or if `docs/api/changes.md` has no section for the version.
 
 To try packaging on your own computer without publishing, run `npm run build` and then `npx electron-builder --dir` in `apps/desktop`. The unpacked app is in `apps/desktop/dist`.

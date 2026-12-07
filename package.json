@@ -18,13 +18,16 @@
     "lint": "oxlint",
     "typecheck": "node scripts/typecheck.ts",
     "test": "vitest run",
-    "check": "npm run lint && npm run typecheck && npm run test && npm run check:budget",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run check:docs && npm run check:budget",
     "check:changed": "node scripts/check-changed.ts",
-    "check:budget": "node scripts/check-context-budget.ts"
+    "check:budget": "node scripts/check-context-budget.ts",
+    "docs": "node scripts/docs.ts",
+    "check:docs": "node scripts/docs.ts --check"
   },
   "devDependencies": {
     "@cadflow/control": "*",
     "@types/node": "^24.19.2",
+    "jsonc-parser": "^3.3.1",
     "oxlint": "^1.96.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

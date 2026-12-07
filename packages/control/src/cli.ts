@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { appQuit, logsRead, tabsClose, tabsList, tabsOpen, tabsScreenshot, tabsSwitch, type LogLine, type Tab } from '@cadflow/contracts/operations';
+import { appQuit, docsFiles, docsRead, logsRead, tabsClose, tabsList, tabsOpen, tabsScreenshot, tabsSwitch, type LogLine, type Tab } from '@cadflow/contracts/operations';
 import { windowScreenshot } from '@cadflow/contracts/shell';
 import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
 import { ControlClient, ControlError } from './client.ts';
@@ -24,6 +24,8 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
   screenshot --out <file> --window        or of the whole window
   logs [--follow] [--grep <text>]         Read cadflow's log
   quit                                    Close cadflow by its windows
+  docs [llms.txt|cadflow.d.ts|manifest.schema.json]
+                                          Print the running cadflow's developer docs
   call <operation> [<json arguments>]     Run any operation by name
 
 --user-folder picks which cadflow to talk to (default ~/cadflow). --json prints answers as JSON.
@@ -133,6 +135,11 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       await connected.call(appQuit, {});
       await connected.closed;
       print({}, 'cadflow closed.\n');
+    } else if (command === 'docs') {
+      const file = sub ?? 'llms.txt';
+      if (!docsFiles.includes(file as never)) throw new UsageError(`cadflow docs prints llms.txt, cadflow.d.ts or manifest.schema.json, not ${file}.`);
+      const answer = await (await connect()).call(docsRead, { file: file as (typeof docsFiles)[number] });
+      print(answer, answer.text);
     } else if (command === 'call' && sub) {
       let args: unknown = {};
       try {

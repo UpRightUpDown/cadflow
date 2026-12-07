@@ -3,15 +3,17 @@ import { dirname, relative, resolve } from 'node:path';
 
 // The layers (PRD Q8). Each workspace may import only the ones listed: the layer below it and the
 // shared packages. apps/desktop calls the runtime directly; outside control calls the runtime,
-// never the toolkit. docs/internals/01_architecture.md explains why.
+// never the toolkit. docs/internals/01_architecture.md explains why. api is the types developers
+// use, which the desktop app ships as docs.
 const allowed: Record<string, readonly string[]> = {
-  desktop: ['control', 'runtime', 'contracts', 'ui'],
+  desktop: ['control', 'runtime', 'contracts', 'ui', 'api'],
   control: ['runtime', 'contracts', 'ui'],
   runtime: ['toolkit', 'contracts', 'ui'],
   toolkit: ['contracts', 'ui'],
   testing: ['control', 'contracts'],
   ui: ['contracts'],
   contracts: [],
+  api: [],
 };
 
 // The workspace a file belongs to, from its path relative to the repo root, so a folder named

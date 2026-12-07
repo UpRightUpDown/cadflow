@@ -1,0 +1,327 @@
+// Makes the package api's docs (PRD V8 to V10) from their sources: docs/api/reference.md from the
+// doc comments in packages/api/cadflow.d.ts, the manifest's schema and the operations, and
+// docs/api/llms.txt from every guide and that reference. scripts/docs.ts writes or checks them.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { OperationDefinition } from '@cadflow/contracts/operation';
+import * as operationsModule from '@cadflow/contracts/operations';
+import * as packageModule from '@cadflow/contracts/package';
+import * as shellModule from '@cadflow/contracts/shell';
+import { apiFunctions, apiProblems, placesOf, readDeclarations, tag, type ApiItem } from './api-declarations.ts';
+import { root } from './run.ts';
+
+export interface Schema {
+  type?: string | string[];
+  description?: string;
+  properties?: Record<string, Schema>;
+  required?: string[];
+  items?: Schema;
+  enum?: unknown[];
+  const?: unknown;
+  anyOf?: Schema[];
+  oneOf?: Schema[];
+  allOf?: Schema[];
+  $ref?: string;
+  default?: unknown;
+  examples?: unknown[];
+}
+
+/** The source files, read from the repo. */
+export interface Sources {
+  declarations: string;
+  /** Each guide's file name and text, in order. */
+  guides: { file: string; text: string }[];
+}
+
+export function readSources(): Sources {
+  const folder = join(root, 'docs/api/guides');
+  return {
+    declarations: readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8'),
+    guides: readdirSync(folder)
+      .filter((file) => file.endsWith('.md'))
+      .toSorted()
+      .map((file) => ({ file, text: readFileSync(join(folder, file), 'utf8').replaceAll('\r\n', '\n') })),
+  };
+}
+
+export const manifestSchema = (): Schema => packageModule.manifest.toJSONSchema({ io: 'input', target: 'draft-7' }) as Schema;
+
+const isOperation = (value: unknown): value is OperationDefinition =>
+  typeof value === 'object' && value !== null && 'name' in value && 'access' in value && 'args' in value && 'errors' in value;
+
+/** Every operation outside control serves. */
+export function operationList(): OperationDefinition[] {
+  return [operationsModule, shellModule, packageModule].flatMap((module) => Object.values(module).filter(isOperation));
+}
+
+/** A JSON Schema as a short TypeScript-like type, such as `{ id: string; on?: boolean }`. */
+export function typeOf(schema: Schema): string {
+  if (schema.$ref) return 'JSON';
+  if (schema.allOf?.length === 1) return typeOf(schema.allOf[0]!);
+  if (schema.const !== undefined) return JSON.stringify(schema.const);
+  if (schema.enum) return schema.enum.map((value) => JSON.stringify(value)).join(' | ');
+  const union = schema.anyOf ?? schema.oneOf;
+  if (union) return union.some((s) => s.$ref) ? 'JSON' : [...new Set(union.map(typeOf))].join(' | ');
+  if (schema.type === 'integer') return 'number';
+  if (schema.type === 'array') {
+    const item = typeOf(schema.items ?? {});
+    return item.includes(' | ') ? `(${item})[]` : `${item}[]`;
+  }
+  if (schema.type === 'object') {
+    const required = new Set(schema.required ?? []);
+    const fields = Object.entries(schema.properties ?? {}).map(([name, field]) => `${name}${required.has(name) ? '' : '?'}: ${typeOf(field)}`);
+    return fields.length === 0 ? '{}' : `{ ${fields.join('; ')} }`;
+  }
+  if (Array.isArray(schema.type)) return schema.type.map((type) => (type === 'integer' ? 'number' : type)).join(' | ');
+  return schema.type ?? 'JSON';
+}
+
+/** Fields of the manifest's schema with no description, by their path. */
+export function manifestProblems(schema: Schema): string[] {
+  const problems: string[] = [];
+  const walk = (node: Schema, path: string) => {
+    if (!node.description) problems.push(`${path} has no description.`);
+    if (node.items) walk(node.items, `${path}[]`);
+    for (const variant of node.oneOf ?? node.anyOf ?? []) {
+      const type = variant.properties?.type?.const;
+      walk(variant, `${path} (${String(type)})`);
+      if (!variant.examples?.length) problems.push(`${path} (${String(type)}) has no example.`);
+    }
+    for (const [name, field] of Object.entries(node.properties ?? {})) walk(field, `${path}.${name}`);
+  };
+  walk(schema, 'manifest');
+  if (!schema.examples?.length) problems.push('manifest has no example.');
+  return problems;
+}
+
+const placeNames: Record<string, string> = { onshape: 'any Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly' };
+const fence = (lang: string, code: string) => `\`\`\`${lang}\n${code}\n\`\`\``;
+const cell = (text: string) => text.replaceAll('|', '\\|');
+
+function renderFunctions(items: ApiItem[]): string {
+  const cadflow = items.find((item) => item.name === 'Cadflow');
+  const out = [
+    '## Page code',
+    '',
+    cadflow?.doc?.text ?? '',
+    '',
+    "An example that is a whole `cadflow.commands.handle(...)` call goes straight into page code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code is a script and `await` cannot stand at its top level.",
+    '',
+  ];
+  for (const { path, member } of apiFunctions(items)) {
+    const errors = tag(member.doc, 'throws').map((text) => {
+      const [code, ...why] = text.split(' ');
+      return `- \`${code}\`: ${why.join(' ')}`;
+    });
+    out.push(
+      `### ${path}`,
+      '',
+      fence('ts', member.signature),
+      '',
+      member.doc?.text ?? '',
+      '',
+      `**Works in:** ${placesOf(member)
+        .map((place) => placeNames[place] ?? place)
+        .join(', ')}.`,
+      '',
+      ...(errors.length > 0 ? ['**Errors:** each is a `CadflowError` with this `code`.', '', ...errors, ''] : ['**Errors:** none.', '']),
+      '**Example:**',
+      '',
+      fence('ts', tag(member.doc, 'example').join('\n\n')),
+      '',
+    );
+  }
+  return out.join('\n');
+}
+
+function renderTypes(items: ApiItem[]): string {
+  // The interfaces that only group functions, such as ViewTools, are in the functions above.
+  const namespaces = new Set(items.find((item) => item.name === 'Cadflow')?.members.filter((m) => !m.method).map((m) => m.type));
+  const out = ['## Types', '', 'The types the functions take and answer. Page code seldom names them: TypeScript works them out from the functions of `cadflow`.', ''];
+  for (const item of items) {
+    if (item.name === 'Cadflow' || namespaces.has(item.name)) continue;
+    out.push(`### ${item.name}`, '', item.doc?.text ?? '', '');
+    if (item.kind === 'type') out.push(fence('ts', item.signature), '');
+    else {
+      out.push('| Field | Type | Meaning |', '|---|---|---|');
+      for (const member of item.members) out.push(`| \`${member.name}\` | \`${cell(member.type ?? member.signature)}\` | ${cell(member.doc?.text ?? '')} |`);
+      out.push('');
+    }
+  }
+  return out.join('\n');
+}
+
+function fieldTable(schema: Schema, prefix: string, skip: Set<string> = new Set()): string[] {
+  const required = new Set(schema.required ?? []);
+  const rows = Object.entries(schema.properties ?? {})
+    .filter(([name]) => !skip.has(name))
+    .map(([name, field]) => {
+      const fallback = field.default === undefined ? '' : ` Without it: \`${JSON.stringify(field.default)}\`.`;
+      // A list of entries with fields of their own gets its own table below.
+      const entries = field.type === 'array' && (field.items?.type === 'object' || field.items?.oneOf !== undefined);
+      const more = entries ? ' Each entry is described below.' : '';
+      return `| \`${prefix}${name}\` | \`${entries ? 'object[]' : cell(typeOf(field))}\` | ${required.has(name) ? 'yes' : 'no'} | ${cell(`${field.description ?? ''}.${more}${fallback}`)} |`;
+    });
+  return ['| Field | Type | Required | Meaning |', '|---|---|---|---|', ...rows, ''];
+}
+
+function renderManifest(schema: Schema): string {
+  const props = schema.properties ?? {};
+  const command = props.commands?.items ?? {};
+  const variants = props.settings?.items?.oneOf ?? props.settings?.items?.anyOf ?? [];
+  const common = new Set(Object.keys(variants[0]?.properties ?? {}).filter((name) => variants.every((v) => v.properties?.[name]?.description === variants[0]?.properties?.[name]?.description)));
+  const out = [
+    '## The manifest',
+    '',
+    "A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. cadflow checks it when it reads the folder. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. `manifest.schema.json` holds the rules for each field, so an editor flags a mistake in one as you type. cadflow also checks what the schema cannot: that the package's id does not start with a word cadflow keeps for itself, such as `settings` or `tabs`; that every command and setting id starts with the package's id; that no command id appears twice among the commands, and no setting id twice among the settings; and that a choice's default is one of its options.",
+    '',
+    ...fieldTable(schema, ''),
+    '### Commands',
+    '',
+    `${command.description}.`,
+    '',
+    ...fieldTable(command, 'commands[].'),
+    '### Settings',
+    '',
+    'Each setting has these fields, and the fields of its type below.',
+    '',
+    ...fieldTable(variants[0] ?? {}, 'settings[].', new Set(Object.keys(variants[0]?.properties ?? {}).filter((name) => !common.has(name)))),
+  ];
+  for (const variant of variants) {
+    const type = String(variant.properties?.type?.const);
+    out.push(`#### ${type}`, '', `${variant.description}.`, '', ...fieldTable(variant, 'settings[].', new Set([...common].filter((name) => name !== 'type'))));
+    for (const example of variant.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
+  }
+  out.push('### A whole manifest', '', 'The manifest of acme, the made-up package every example uses:', '');
+  for (const example of schema.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
+  return out.join('\n');
+}
+
+function renderOperations(operations: OperationDefinition[]): string {
+  const out = [
+    '## Outside control operations',
+    '',
+    'Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`.',
+    '',
+  ];
+  for (const operation of operations) {
+    const args = operation.args.toJSONSchema({ io: 'input', target: 'draft-7' }) as Schema;
+    const required = new Set(args.required ?? []);
+    const argLines = Object.entries(args.properties ?? {}).map(
+      ([name, field]) => `- \`${name}\`${required.has(name) ? '' : ' (optional)'}: \`${typeOf(field)}\`${field.description ? `. ${field.description}` : ''}${field.default === undefined ? '' : `. Without it: \`${JSON.stringify(field.default)}\``}.`,
+    );
+    const errors = Object.entries(operation.errors).map(([code, meaning]) => `- \`${code}\`: ${meaning}`);
+    out.push(
+      `### ${operation.name}`,
+      '',
+      `${operation.description} Access: ${operation.access}.`,
+      '',
+      ...(argLines.length > 0 ? ['Arguments:', '', ...argLines, ''] : ['Arguments: none.', '']),
+      `Answers: \`${typeOf(operation.result.toJSONSchema({ target: 'draft-7' }) as Schema)}\``,
+      '',
+      ...(errors.length > 0 ? ['Errors:', '', ...errors, ''] : []),
+    );
+  }
+  return out.join('\n');
+}
+
+const generated =
+  '<!-- Made by `npm run docs` from the doc comments in packages/api/cadflow.d.ts, the manifest schema in packages/contracts/src/package.ts and the operations in packages/contracts. Edit those, never this file. -->';
+
+/** The reference: the page code's functions and types, the manifest, and the operations. */
+export function renderReference(declarations: string): string {
+  const items = readDeclarations(declarations);
+  return [
+    '# cadflow api reference',
+    '',
+    'Everything a package and an outside program can use, for this version of cadflow. The guides beside this file show how the pieces fit.',
+    '',
+    renderFunctions(items),
+    renderTypes(items),
+    renderManifest(manifestSchema()),
+    renderOperations(operationList()),
+  ]
+    .join('\n')
+    .replaceAll(/\n{3,}/g, '\n\n')
+    .trimEnd()
+    .concat('\n');
+}
+
+/** Moves every Markdown heading down a level, outside code. */
+function demote(markdown: string): string {
+  let code = false;
+  return markdown
+    .split('\n')
+    .map((line) => {
+      if (line.startsWith('```')) code = !code;
+      return !code && /^#{1,5} /.test(line) ? `#${line}` : line;
+    })
+    .join('\n');
+}
+
+/** Links between guides and to the reference, which mean nothing inside one file, become plain text. */
+const unlink = (markdown: string) => markdown.replaceAll(/\[([^\]]+)\]\((?!https?:)[^)]*\)/g, '$1');
+
+/** llms.txt (PRD V10): every guide, then the reference, as one Markdown file for an agent's context. */
+export function renderLlms(sources: Sources, reference: string): string {
+  return [
+    '# cadflow',
+    '',
+    '> cadflow is a desktop browser for Onshape that people build their own CAD workflow on. A package adds commands, keys and settings, and its page code uses the toolkit to read the model and control the 3D view. Outside programs drive cadflow through a command line, JSON-RPC and MCP. This file holds every guide and the whole api reference for one version of cadflow.',
+    '',
+    ...sources.guides.map((guide) => unlink(demote(guide.text.trimEnd())) + '\n'),
+    unlink(demote(reference.trimEnd())),
+    '',
+  ].join('\n');
+}
+
+export function renderAll(sources: Sources): Record<string, string> {
+  const reference = renderReference(sources.declarations);
+  return {
+    'docs/api/reference.md': `${generated}\n\n${reference}`,
+    'docs/api/llms.txt': renderLlms(sources, reference),
+    'packages/api/manifest.schema.json': `${JSON.stringify(manifestSchema(), null, 2)}\n`,
+  };
+}
+
+/** Everything the reference would be missing: doc comments, places, examples and manifest descriptions. */
+export function docsProblems(sources: Sources): string[] {
+  return [
+    ...apiProblems(readDeclarations(sources.declarations)).map((p) => `packages/api/cadflow.d.ts, ${p}`),
+    ...manifestProblems(manifestSchema()).map((p) => `packages/contracts/src/package.ts: ${p}`),
+  ];
+}
+
+export interface Example {
+  /** Where it is written, such as `cadflow.view.fit` or `01_first-package.md, line 40`. */
+  where: string;
+  /** The language as its fence names it, such as ts, json, jsonc or sh. */
+  lang: string;
+  /** The mark after the language in its fence, such as `manifest` in ```json manifest. */
+  schema?: string;
+  code: string;
+}
+
+/** Every example in the docs: the api's @example tags, and every code block in the guides. */
+export function examplesOf(sources: Sources): Example[] {
+  const items = readDeclarations(sources.declarations);
+  const fromApi = apiFunctions(items).flatMap(({ path, member }) => tag(member.doc, 'example').map((code) => ({ where: path, lang: 'ts' as const, code })));
+  const fromGuides = sources.guides.flatMap(({ file, text }) => {
+    const found: Example[] = [];
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      // A block inside a list step is indented; its lines lose that indent.
+      // The language and any mark after it are kept as written, so scripts/docs.ts can refuse a
+      // mistyped one rather than skip the block.
+      const open = /^( *)```([\w-]*)(?:\s+(\S.*?))?\s*$/.exec(lines[i]!);
+      if (!open) continue;
+      const [indent, lang, schema] = [open[1]!, open[2]!, open[3]];
+      const start = i;
+      while (++i < lines.length && lines[i]!.trimEnd() !== `${indent}\`\`\``);
+      const code = lines.slice(start + 1, i).map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line));
+      found.push({ where: `docs/api/guides/${file}, line ${start + 1}`, lang, ...(schema ? { schema } : {}), code: code.join('\n') });
+    }
+    return found;
+  });
+  return [...fromApi, ...fromGuides];
+}

@@ -1,0 +1,82 @@
+# Add commands and settings
+
+A command is a named action the person can run from the palette, with a key, or from outside. A setting is a value the person changes on the **Settings** screen or in `settings.json`. A package declares both in its manifest, so cadflow can list them without running its code, and its page code does the work.
+
+## Add a command
+
+To add a command, do the following:
+
+1. Declare it in the manifest's `commands`, with an id that starts with your package's id, a title, the places it works in and the keys you suggest:
+
+   ```json command
+   { "id": "acme.count", "title": "Count the features", "places": ["partStudio"], "keys": ["Alt+Shift+C"] }
+   ```
+
+2. Hand cadflow its code in the page code:
+
+   ```ts
+   cadflow.commands.handle('acme.count', async () => {
+     const features = await cadflow.partStudio.features();
+     return { features: features.length };
+   });
+   ```
+
+The command shows in the palette with its title and key while the package is on. cadflow offers it, and runs its key, only in the places it names: `onshape` is any Onshape document, `partStudio` a Part Studio on screen and `assembly` an Assembly on screen. Without `places`, it works in any Onshape document.
+
+## Keys
+
+The keys in the manifest are suggestions. They apply only where the person has not bound the same keys, and the person can change or remove them on the **Keys** screen or in `keys.json`. Write keys as the **Keys** screen shows them, such as `Alt+Shift+C`.
+
+## What a command answers
+
+What the handler returns is the command's answer, as JSON: `cadflow call commands.run '{"id":"acme.count"}'` prints it. A handler may return nothing. If the handler throws, the command fails with the error's message, and outside control gets the error `failed`:
+
+```ts
+cadflow.commands.handle('acme.count', async () => {
+  const info = await cadflow.document.info();
+  if (!info.canEdit) throw new Error(`${info.elementName} is read only.`);
+  return { features: (await cadflow.partStudio.features()).length };
+});
+```
+
+A command runs in the tab on screen. If no tab is on screen, or the tab is not one of the command's places, the command does not run and outside control gets `not-available`.
+
+## Add a setting
+
+Declare each setting in the manifest's `settings`, with an id that starts with your package's id. A setting is one of three types:
+
+- `boolean`, an on/off switch. Your code reads `true` or `false`.
+- `choice`, one of a list of `options`. Your code reads the chosen option's `value`.
+- `text`, a line of text. Your code reads the text.
+
+```json setting
+{ "id": "acme.prefix", "title": "Notice prefix", "description": "Put before each notice.", "type": "text", "default": "Acme" }
+```
+
+The setting shows on the **Settings** screen under your package's name while the package is on. The person's value is kept in `settings.json` in the user folder, and stays there when the package is off.
+
+## Read a setting
+
+Read a setting with `cadflow.settings.get`. It answers the person's value, or the manifest's default. Your package sees only its own settings, and never reads or writes the settings files itself.
+
+```ts
+cadflow.commands.handle('acme.count', async () => {
+  const features = await cadflow.partStudio.features();
+  cadflow.notify(`${cadflow.settings.get('acme.prefix')} counted ${features.length} features.`);
+  return { features: features.length };
+});
+```
+
+Read the setting when the command runs, as here, and the person's latest value is always used. To act as soon as the person changes a setting, listen for changes:
+
+```ts
+cadflow.settings.onChange((values) => {
+  cadflow.log(`acme.view is now ${values['acme.view']}.`);
+});
+```
+
+A change on the **Settings** screen or a saved edit to `settings.json` reaches the page code within a second.
+
+## When the package stops
+
+When the person turns the package off, its commands, keys and settings go at once, and every tab its code ran in loads again to stop that code. When the package's files change, as after a rebuild, its code stops and starts again in each tab, and the document stays open. cadflow ends the timers, animation frames, event listeners and mutation observers your page code started when it stops, so you need not clean them up.

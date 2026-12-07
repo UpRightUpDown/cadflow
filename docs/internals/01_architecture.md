@@ -14,6 +14,7 @@ packages/toolkit    the only code that names anything inside Onshape
 Onshape's page and its WebSocket (not in the repo)
 
 packages/contracts and packages/ui are shared by every layer.
+packages/api holds the types developers write packages against.
 ```
 
 ## Why the layers are drawn this way
@@ -24,6 +25,7 @@ packages/contracts and packages/ui are shared by every layer.
 - **The toolkit hides Onshape's page** behind plain, typed functions. Only this layer may name Onshape's internals, which the `onshape-only-in-toolkit` lint rule enforces.
 - **contracts** holds every message that crosses a process boundary, as a Zod schema. A message defined anywhere else cannot be checked at the edge.
 - **ui** holds the design tokens and the shared components, so a fix to a component reaches the shell and every package at once.
+- **api** holds the types of `cadflow` in page code, with the doc comments the reference is made from. It imports nothing. The desktop app builds it in as docs, so outside control serves the docs of the version that runs.
 
 The `layer-imports` lint rule fails any import that reaches up a layer or past its neighbour, and any relative import into another package.
 

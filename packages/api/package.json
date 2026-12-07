@@ -1,0 +1,14 @@
+{
+  "name": "@cadflow/api",
+  "version": "0.1.0",
+  "description": "The types of cadflow's package api, and the JSON Schema of a package's manifest.",
+  "private": true,
+  "license": "UNLICENSED",
+  "types": "./cadflow.d.ts",
+  "exports": {
+    ".": { "types": "./cadflow.d.ts" },
+    "./cadflow.d.ts": "./cadflow.d.ts",
+    "./manifest.schema.json": "./manifest.schema.json"
+  },
+  "files": ["cadflow.d.ts", "manifest.schema.json"]
+}

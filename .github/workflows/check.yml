@@ -1,4 +1,4 @@
-# Lint, types, tests, the context budget and a build, for every PR and every push to main.
+# Lint, types, tests, the api docs, the context budget and a build, for every PR and every push to main.
 # Linux and Windows only: macOS minutes cost ten times as much on a private repo, and the release
 # workflow builds on macOS.
 name: check
@@ -29,6 +29,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - run: npm run check:docs
       - run: npm run build
       - run: npm run check:budget
         env:

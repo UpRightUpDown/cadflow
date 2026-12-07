@@ -15,6 +15,7 @@ import { userFolder } from '@cadflow/runtime/user-folder';
 import { registerBrowserCommands } from './browser-commands.ts';
 import { browserSettings } from './browser-settings.ts';
 import { keepSessionCookies } from './cookies.ts';
+import { registerDocs } from './docs.ts';
 import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
 import { limitPermissions } from './permissions.ts';
@@ -195,6 +196,7 @@ function openWindow(): ShellWindow {
 const browser = { shell: () => shell ?? openWindow(), log, quit: () => app.quit(), commands, settings, keymap, updates, packages };
 registerBrowserCommands(commands, browser);
 registerBrowserOperations(operations, browser);
+registerDocs(operations, app.getVersion());
 
 // A mistake in a file the person edits is logged once each time it appears (PRD B23).
 let lastProblems = '';

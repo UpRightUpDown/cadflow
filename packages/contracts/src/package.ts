@@ -23,34 +23,116 @@ export type Place = z.infer<typeof place>;
 
 const ownId = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+$/, 'Use dotted words, such as acme.views.turn');
 
+// The descriptions and examples below are the manifest's reference: npm run docs makes
+// docs/api/reference.md and packages/api/manifest.schema.json from them, and every field needs one.
 const manifestCommand = z
   .object({
-    id: ownId,
-    title: z.string().min(1).max(80),
-    places: z.array(place).min(1).default(['onshape']),
-    keys: z.array(z.string().min(1).max(60)).max(4).optional().describe('Suggested keys. The person can change them'),
+    id: ownId.describe("The command's id: your package's id, a dot, then a name of its own, such as acme.count"),
+    title: z.string().min(1).max(80).describe('What the palette and the Keys screen show, such as Count the features'),
+    places: z
+      .array(place.describe('onshape is any Onshape document; partStudio and assembly are the kind of tab on screen'))
+      .min(1)
+      .default(['onshape'])
+      .describe('Where it works. cadflow offers it and runs its keys only there'),
+    keys: z
+      .array(z.string().min(1).max(60).describe('Such as Alt+Shift+C, written as the Keys screen shows keys'))
+      .max(4)
+      .optional()
+      .describe('Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them'),
   })
-  .strict();
+  .strict()
+  .describe('A command your page code handles with cadflow.commands.handle');
 
 const settingCommon = {
-  id: ownId,
-  title: z.string().min(1).max(80),
-  description: z.string().max(300).default(''),
+  id: ownId.describe("The setting's id: your package's id, a dot, then a name of its own, such as acme.view"),
+  title: z.string().min(1).max(80).describe('What the Settings screen shows, such as View to turn to'),
+  description: z.string().max(300).default('').describe('One or two sentences under the title on the Settings screen'),
 };
 
 const manifestSetting = z.discriminatedUnion('type', [
-  z.object({ ...settingCommon, type: z.literal('boolean'), default: z.boolean() }).strict(),
+  z
+    .object({ ...settingCommon, type: z.literal('boolean').describe('An on/off switch'), default: z.boolean().describe('On or off until the person changes it') })
+    .strict()
+    .meta({
+      description: 'An on/off setting. Your code reads true or false',
+      examples: [{ id: 'acme.announce', title: 'Say what was counted', type: 'boolean', default: true }],
+    }),
   z
     .object({
       ...settingCommon,
-      type: z.literal('choice'),
-      options: z.array(z.object({ value: z.string().min(1).max(60), label: z.string().min(1).max(80) }).strict()).min(1).max(50),
-      default: z.string(),
+      type: z.literal('choice').describe('One of a list'),
+      options: z
+        .array(
+          z
+            .object({
+              value: z.string().min(1).max(60).describe('What your code reads'),
+              label: z.string().min(1).max(80).describe('What the person sees'),
+            })
+            .strict()
+            .describe('One choice'),
+        )
+        .min(1)
+        .max(50)
+        .describe('The choices, in the order shown'),
+      default: z.string().describe('The value chosen until the person changes it. It must be one of the options'),
     })
     .strict()
-    .refine((s) => s.options.some((o) => o.value === s.default), { message: 'The default must be one of the options', path: ['default'] }),
-  z.object({ ...settingCommon, type: z.literal('text'), default: z.string().max(2000) }).strict(),
-]);
+    .refine((s) => s.options.some((o) => o.value === s.default), { message: 'The default must be one of the options', path: ['default'] })
+    .meta({
+      description: "A choice from a list. Your code reads the chosen option's value",
+      examples: [
+        {
+          id: 'acme.view',
+          title: 'View to turn to',
+          type: 'choice',
+          options: [
+            { value: 'isometric', label: 'Isometric' },
+            { value: 'top', label: 'Top' },
+          ],
+          default: 'isometric',
+        },
+      ],
+    }),
+  z
+    .object({ ...settingCommon, type: z.literal('text').describe('A line of text'), default: z.string().max(2000).describe('The text until the person changes it') })
+    .strict()
+    .meta({
+      description: 'A line of text. Your code reads the text',
+      examples: [{ id: 'acme.prefix', title: 'Notice prefix', type: 'text', default: 'Acme' }],
+    }),
+]).describe('A setting the person can change on the Settings screen. Its type decides the rest of its fields');
+
+/** The made-up package acme (PRD V14), as every example in the docs uses it. */
+export const acmeManifest = {
+  $schema: './manifest.schema.json',
+  id: 'acme',
+  name: 'Acme',
+  version: '1.0.0',
+  developer: 'Acme',
+  description: 'Counts the features in a Part Studio and turns the model to a chosen view.',
+  page: 'page.js',
+  commands: [
+    { id: 'acme.count', title: 'Count the features', places: ['partStudio'], keys: ['Alt+Shift+C'] },
+    { id: 'acme.turn', title: 'Turn to the chosen view', places: ['partStudio', 'assembly'], keys: ['Alt+Shift+V'] },
+  ],
+  settings: [
+    {
+      id: 'acme.view',
+      title: 'View to turn to',
+      description: 'The standard view that Turn to the chosen view shows.',
+      type: 'choice',
+      options: [
+        { value: 'isometric', label: 'Isometric' },
+        { value: 'top', label: 'Top' },
+        { value: 'front', label: 'Front' },
+        { value: 'right', label: 'Right' },
+      ],
+      default: 'isometric',
+    },
+    { id: 'acme.announce', title: 'Say what was counted', type: 'boolean', default: true },
+    { id: 'acme.prefix', title: 'Notice prefix', description: 'Put before each notice.', type: 'text', default: 'Acme' },
+  ],
+};
 
 /**
  * A package's `manifest.json`: everything it adds, readable without running its code (PRD P2).
@@ -58,18 +140,19 @@ const manifestSetting = z.discriminatedUnion('type', [
  */
 export const manifest = z
   .object({
-    id: packageId,
-    name: z.string().min(1).max(60),
-    version: z.string().min(1).max(40),
-    developer: z.string().min(1).max(60),
-    description: z.string().max(300).default(''),
+    $schema: z.string().optional().describe("Where your editor finds this file's schema, such as ./manifest.schema.json. cadflow ignores it"),
+    id: packageId.describe("The package's id: lowercase words joined by dots, such as acme. Every command and setting id starts with it"),
+    name: z.string().min(1).max(60).describe('The name the person sees, such as Acme'),
+    version: z.string().min(1).max(40).describe('Such as 1.0.0'),
+    developer: z.string().min(1).max(60).describe('Who made it, as the Packages screen shows'),
+    description: z.string().max(300).default('').describe('What it does, in a sentence or two, for the Packages screen'),
     page: z
       .string()
       .regex(/^(?!.*\.\.)[\w./-]+\.js$/, 'Name a .js file inside the package folder, such as page.js')
       .optional()
-      .describe('The page code: a script that runs in each Onshape tab while the package is on'),
-    commands: z.array(manifestCommand).max(200).default([]),
-    settings: z.array(manifestSetting).max(200).default([]),
+      .describe('The page code: a JavaScript file in the package folder that runs in each Onshape document tab while the package is on'),
+    commands: z.array(manifestCommand).max(200).default([]).describe('The commands it adds'),
+    settings: z.array(manifestSetting).max(200).default([]).describe('The settings it adds, in the order the Settings screen shows them'),
   })
   .strict()
   .superRefine((m, context) => {
@@ -83,7 +166,8 @@ export const manifest = z
     };
     check(m.commands, 'commands');
     check(m.settings, 'settings');
-  });
+  })
+  .meta({ description: "A package's manifest.json: everything the package adds, which cadflow reads without running its code", examples: [acmeManifest] });
 export type Manifest = z.infer<typeof manifest>;
 
 export const packageState = z.enum(['off', 'on', 'failed', 'invalid']);
