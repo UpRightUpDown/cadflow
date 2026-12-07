@@ -63,7 +63,7 @@ Use the template in `.github/pull_request_template.md`. One problem per PR, with
 - When a decision changes, rewrite the text that states it. A doc never tells the story of how it got here.
 - A local reason goes in a comment next to the code, one to four lines. A doc is for reasons that cross modules.
 - No plans, research notes or scratch files in the repo. A merged PR is the record.
-- `docs/api/` is generated from the doc comments on the types. Edit the comments, never the output.
+- `npm run docs` makes `docs/api/` from doc comments and `guides/`. Edit those, never the output.
 
 ## Where code lives
 

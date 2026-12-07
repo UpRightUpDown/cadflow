@@ -14,6 +14,7 @@ describe('importProblem', () => {
     expect(importProblem(file('apps/desktop'), '@cadflow/control/server')).toBeNull();
     expect(importProblem(file('packages/control'), '@cadflow/runtime/commands')).toBeNull();
     expect(importProblem(file('packages/testing'), '@cadflow/control/client')).toBeNull();
+    expect(importProblem(file('apps/desktop'), '@cadflow/api/cadflow.d.ts?raw')).toBeNull();
   });
 
   it('stops a layer reaching up', () => {
@@ -31,6 +32,7 @@ describe('importProblem', () => {
   it('keeps the shared packages free of the layers', () => {
     expect(importProblem(file('packages/contracts'), '@cadflow/ui/window')).toMatch(/contracts may not/);
     expect(importProblem(file('packages/ui'), '@cadflow/runtime/commands')).toMatch(/ui may not/);
+    expect(importProblem(file('packages/api'), '@cadflow/contracts/package')).toMatch(/api may not/);
   });
 
   it('stops a relative path into another package', () => {
