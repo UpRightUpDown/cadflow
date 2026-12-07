@@ -48,6 +48,9 @@ export const packagesAgree = defineOperation({
     invalid: 'It cannot be turned on: its manifest has a mistake. Nothing was installed.',
     installed: 'A package with that id was installed meanwhile. Remove it first.',
     'not-saved': 'The packages folder or packages.json could not be written. Nothing changed.',
+    'other-repository': "An update's address now holds another repository than the one the package was installed from. The update is dropped, and the package's refused says so.",
+    'no-release': "GitHub has no repository at an update's address. Nothing changed, and the update still waits.",
+    'github-failed': fetchErrors['github-failed'],
   },
 });
 

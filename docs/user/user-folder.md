@@ -43,7 +43,7 @@ A key that types a character, such as `G` or `Shift+1`, types it while you are i
 
 ## packages
 
-One folder for each package. A package cadflow installed from GitHub holds `cadflow-release.json`, which names the repository its updates come from. Delete that file and cadflow stops updating the package.
+One folder for each package. A package cadflow installed from GitHub holds `cadflow-release.json`, which names the repository its updates come from, by address and by GitHub's id for it. Delete that file and cadflow stops updating the package.
 
 `.staging` holds packages while cadflow checks them, before they are installed or after they are removed. cadflow empties it when it starts.
 

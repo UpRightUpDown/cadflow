@@ -17,7 +17,8 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
   const toggle = (on: boolean) => (on ? call(packagesTurnOn, { id: item.id }) : call(packagesTurnOff, { id: item.id })).then(done, failed);
   const move = (index: number) => void call(packagesMove, { id: item.id, index }).then(done, failed);
   const allow = (allowed: boolean) => void call(packagesAllowOutside, { id: item.id, allowed }).then(done, failed);
-  const update = () => void (item.update && call(packagesAgree, { id: item.id, review: item.update.review }).then(done, failed));
+  // A refused update says so in the row's own notice, so its error is not shown twice.
+  const update = () => void (item.update && call(packagesAgree, { id: item.id, review: item.update.review }).then(done, (failure: unknown) => (failure instanceof CallError && failure.code === 'other-repository' ? done() : failed(failure))));
   // Removing asks once, with the second choice of removing the settings too (PRD D9).
   const [removing, setRemoving] = useState(false);
   const remove = (settings: boolean) => void call(packagesRemove, { id: item.id, settings }).then(done, failed);
@@ -66,6 +67,12 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
               Update to {item.update.version}
             </Button>
           </div>
+        )}
+        {item.refused && (
+          <p role="status" className="mt-1 flex max-w-[60ch] items-start gap-1.5 text-xs text-warning">
+            <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" strokeWidth={1.75} />
+            <span>{item.refused}</span>
+          </p>
         )}
         {removing && (
           <div role="group" aria-label={`Remove ${item.name}?`} className="mt-2 flex flex-wrap items-center gap-2">

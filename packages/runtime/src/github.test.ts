@@ -30,23 +30,24 @@ async function serve(route: Route): Promise<string> {
 const archive = Buffer.from('the archive');
 const sha512 = createHash('sha512').update(archive).digest('hex');
 
-// A release as GitHub's API answers it, with its assets served by the same server.
+// A release of the repository with id 1 as GitHub's API answers it, with its files served by
+// their ids: 1 is cadflow-package.json, 2 the archive, and their bytes only for octet-stream.
 function releaseServer(options: { manifest?: unknown; archive?: Buffer; assets?: string[] } = {}): Promise<string> {
-  let origin = '';
-  const ready = serve((url, headers) => {
-    if (url.pathname === '/repos/acme/notes/releases/latest') {
+  const ids = ['cadflow-package.json', 'acme.notes-1.0.0.zip'];
+  return serve((url, headers) => {
+    if (url.pathname === '/repositories/1/releases/latest') {
       if (headers['if-none-match'] === '"v1"') return { status: 304 };
-      const names = options.assets ?? ['cadflow-package.json', 'acme.notes-1.0.0.zip'];
+      const names = options.assets ?? ids;
       return {
         headers: { etag: '"v1"', 'content-type': 'application/json' },
-        body: JSON.stringify({ tag_name: 'v1.0.0', assets: names.map((name) => ({ name, size: 1, browser_download_url: `${origin}/download/${name}` })) }),
+        body: JSON.stringify({ tag_name: 'v1.0.0', assets: names.map((name) => ({ id: ids.indexOf(name) + 1, name, size: 1, browser_download_url: `https://elsewhere.example/${name}` })) }),
       };
     }
-    if (url.pathname === '/download/cadflow-package.json') return { body: JSON.stringify(options.manifest ?? { archive: 'acme.notes-1.0.0.zip', sha512 }) };
-    if (url.pathname === '/download/acme.notes-1.0.0.zip') return { body: options.archive ?? archive };
+    if (headers.accept !== 'application/octet-stream') return undefined;
+    if (url.pathname === '/repositories/1/releases/assets/1') return { body: JSON.stringify(options.manifest ?? { archive: 'acme.notes-1.0.0.zip', sha512 }) };
+    if (url.pathname === '/repositories/1/releases/assets/2') return { body: options.archive ?? archive };
     return undefined;
   });
-  return ready.then((at) => (origin = at));
 }
 
 describe('repository addresses', () => {
@@ -68,34 +69,48 @@ describe('repository addresses', () => {
 describe('GitHub releases', () => {
   it('reads the latest release and downloads its archive, checked against its SHA-512', async () => {
     const github = new GitHub({ testServer: await releaseServer() });
-    const release = await github.latest('acme/notes');
+    const release = await github.latest('acme/notes', 1);
     expect(release).toMatchObject({ repo: 'acme/notes', tag: 'v1.0.0', archive: 'acme.notes-1.0.0.zip', sha512, etag: '"v1"' });
     expect((await github.download(release!)).toString()).toBe('the archive');
   });
 
   it('answers null when the release has not changed since the tag it was given', async () => {
     const github = new GitHub({ testServer: await releaseServer() });
-    expect(await github.latest('acme/notes', '"v1"')).toBeNull();
+    expect(await github.latest('acme/notes', 1, '"v1"')).toBeNull();
   });
 
   it('refuses an archive that does not match its hash, as a truncated one would not', async () => {
     const github = new GitHub({ testServer: await releaseServer({ archive: archive.subarray(0, 5) }) });
-    const release = await github.latest('acme/notes');
+    const release = await github.latest('acme/notes', 1);
     await expect(github.download(release!)).rejects.toMatchObject({ code: 'hash-mismatch' });
   });
 
   it('refuses a release with no cadflow-package.json, or none naming an attached archive', async () => {
     const none = new GitHub({ testServer: await releaseServer({ assets: ['acme.notes-1.0.0.zip'] }) });
-    await expect(none.latest('acme/notes')).rejects.toMatchObject({ code: 'no-archive' });
+    await expect(none.latest('acme/notes', 1)).rejects.toMatchObject({ code: 'no-archive' });
     const missing = new GitHub({ testServer: await releaseServer({ assets: ['cadflow-package.json'] }) });
-    await expect(missing.latest('acme/notes')).rejects.toMatchObject({ code: 'no-archive', message: expect.stringContaining('acme.notes-1.0.0.zip') });
+    await expect(missing.latest('acme/notes', 1)).rejects.toMatchObject({ code: 'no-archive', message: expect.stringContaining('acme.notes-1.0.0.zip') });
     const bad = new GitHub({ testServer: await releaseServer({ manifest: { archive: 'acme.notes-1.0.0.zip', sha512: 'abc' } }) });
-    await expect(bad.latest('acme/notes')).rejects.toMatchObject({ code: 'no-archive' });
+    await expect(bad.latest('acme/notes', 1)).rejects.toMatchObject({ code: 'no-archive' });
   });
 
   it('says when a repository has no release', async () => {
     const github = new GitHub({ testServer: await serve(() => undefined) });
-    await expect(github.latest('acme/none')).rejects.toMatchObject({ code: 'no-release', message: expect.stringContaining('acme/none') });
+    await expect(github.latest('acme/none', 2)).rejects.toMatchObject({ code: 'no-release', message: expect.stringContaining('acme/none') });
+  });
+
+  it("reads a repository's id, following GitHub's redirect for a renamed one", async () => {
+    // As GitHub's API answers for a renamed or transferred repository: a 301 to /repositories/<id>.
+    const origin = await serve((url) => {
+      if (url.pathname === '/repos/acme/notes') return { status: 301, headers: { location: '/repositories/7' } };
+      if (url.pathname === '/repositories/7') return { body: JSON.stringify({ id: 7, full_name: 'acme/jotter' }) };
+      return undefined;
+    });
+    const github = new GitHub({ testServer: origin });
+    expect(await github.repositoryId('acme/notes')).toBe(7);
+    // Given the id, the release is read by it, whatever answers at the address.
+    await expect(github.latest('acme/notes', 8)).rejects.toMatchObject({ code: 'no-release' });
+    await expect(github.repositoryId('acme/none')).rejects.toMatchObject({ code: 'no-release', message: expect.stringContaining('acme/none') });
   });
 
   it('follows a download only to GitHub over HTTPS, or to the test server', async () => {

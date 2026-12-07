@@ -49,12 +49,13 @@ export function repoOf(text: string): string | null {
 
 const latestAnswer = z.object({
   tag_name: z.string(),
-  assets: z.array(z.object({ name: z.string(), browser_download_url: z.string() })),
+  assets: z.array(z.object({ id: z.number().int().positive(), name: z.string() })),
 });
 const releaseManifest = z.object({
   archive: z.string().min(1),
   sha512: z.string().regex(/^[0-9a-f]{128}$/i, 'Give the SHA-512 as 128 hex characters'),
 });
+const repositoryAnswer = z.object({ id: z.number().int().positive() });
 const searchAnswer = z.object({
   items: z.array(z.object({ full_name: z.string(), description: z.string().nullable(), stargazers_count: z.number() })),
 });
@@ -86,11 +87,14 @@ export class GitHub {
   }
 
   /**
-   * The latest release of a repository and the archive it names, or null when GitHub says the
-   * release is the one `etag` came with.
+   * The latest release of the repository with GitHub's id `repositoryId`, and the archive it names,
+   * or null when GitHub says the release is the one `etag` came with. The release and both of its
+   * files are read by the repository's id and their own, so they come from that repository whatever
+   * now answers at its address `repo`, which only names it in messages.
    */
-  async latest(repo: string, etag?: string): Promise<Release | null> {
-    const response = await this.#get(`${this.#api}/repos/${repo}/releases/latest`, { api: true, etag });
+  async latest(repo: string, repositoryId: number, etag?: string): Promise<Release | null> {
+    const base = `${this.#api}/repositories/${repositoryId}/releases`;
+    const response = await this.#get(`${base}/latest`, { api: true, etag });
     if (response.status === 304) return null;
     if (response.status === 404) throw new OperationError('no-release', `GitHub has no release of ${repo}. The repository may have none yet, or be private.`);
     await this.#ok(response);
@@ -100,7 +104,7 @@ export class GitHub {
     const asset = (wanted: string) => assets.find((a) => a.name === wanted);
     const manifestAsset = asset(releaseFile);
     if (!manifestAsset) throw new OperationError('no-archive', `${repo}'s latest release, ${tag}, has no ${releaseFile}, so cadflow cannot check its archive.`);
-    const text = (await this.#body(await this.#get(manifestAsset.browser_download_url, {}), largestManifest)).toString('utf8');
+    const text = (await this.#body(await this.#get(`${base}/assets/${manifestAsset.id}`, { file: true }), largestManifest)).toString('utf8');
     let value: unknown = null;
     try {
       value = JSON.parse(text);
@@ -112,12 +116,26 @@ export class GitHub {
     const archive = asset(manifest.data.archive);
     if (!archive) throw new OperationError('no-archive', `${repo}'s ${releaseFile} in ${tag} names ${manifest.data.archive}, which is not attached to the release.`);
     const tagOf = response.headers.get('etag');
-    return { repo, tag, archive: archive.name, url: archive.browser_download_url, sha512: manifest.data.sha512.toLowerCase(), ...(tagOf ? { etag: tagOf } : {}) };
+    return { repo, tag, archive: archive.name, url: `${base}/assets/${archive.id}`, sha512: manifest.data.sha512.toLowerCase(), ...(tagOf ? { etag: tagOf } : {}) };
+  }
+
+  /**
+   * GitHub's numeric id for the repository at `owner/repo`. A renamed or transferred repository
+   * keeps its id, and GitHub redirects its old address to it; a new repository that takes over the
+   * address gets another id.
+   */
+  async repositoryId(repo: string): Promise<number> {
+    const response = await this.#get(`${this.#api}/repos/${repo}`, { api: true });
+    if (response.status === 404) throw new OperationError('no-release', `GitHub has no repository ${repo}. It may have been deleted, or be private.`);
+    await this.#ok(response);
+    const parsed = repositoryAnswer.safeParse(await response.json().catch(() => null));
+    if (!parsed.success) throw new OperationError('github-failed', `GitHub's answer about ${repo} could not be read.`);
+    return parsed.data.id;
   }
 
   /** The release's archive, refused unless it matches the SHA-512 its release names (PRD X3). */
   async download(release: Release): Promise<Buffer> {
-    const data = await this.#body(await this.#get(release.url, { long: true }), largestArchive);
+    const data = await this.#body(await this.#get(release.url, { long: true, file: true }), largestArchive);
     if (createHash('sha512').update(data).digest('hex') !== release.sha512) {
       throw new OperationError('hash-mismatch', `${release.archive} from ${release.repo} ${release.tag} does not match the SHA-512 in its ${releaseFile}, so cadflow refused it.`);
     }
@@ -140,12 +158,14 @@ export class GitHub {
   }
 
   // Follows redirects by hand, so every hop is checked before anything is sent to it.
-  async #get(address: string, options: { api?: boolean; etag?: string | undefined; long?: boolean }): Promise<Response> {
+  async #get(address: string, options: { api?: boolean; file?: boolean; etag?: string | undefined; long?: boolean }): Promise<Response> {
     let url = URL.parse(address);
     for (let hop = 0; hop < 6; hop++) {
       if (!url || !this.#allowed(url)) throw new OperationError('github-failed', `cadflow downloads packages only from GitHub over HTTPS, and was sent to ${url?.origin ?? address}.`);
       const headers: Record<string, string> = { 'user-agent': 'cadflow' };
       if (options.api) Object.assign(headers, { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' });
+      // A release's file, asked of GitHub's API by its id, comes as a redirect to its bytes.
+      if (options.file) Object.assign(headers, { accept: 'application/octet-stream', 'x-github-api-version': '2022-11-28' });
       if (options.etag) headers['if-none-match'] = options.etag;
       let response: Response;
       try {

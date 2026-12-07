@@ -50,6 +50,8 @@ cadflow looks for a newer release of every package installed from GitHub when it
 
 An update that asks for nothing more than the installed version installs by itself. One that asks for more waits on the **Packages** screen until the person agrees. What a package asks for is what the **Packages** screen lists under **Asks for**, and `reaches` in `packages.list`. Today that is one thing: a package with page code asks to run in Onshape document tabs. So a release that adds page code to a package that had none waits. An install or update finishes whole or changes nothing: if the archive fails its hash, holds a package with another id, or has a mistake in its manifest, the installed version stays exactly as it was.
 
+cadflow follows your repository by GitHub's id for it, so renaming or transferring it is safe: GitHub redirects the old address, and updates carry on. A new repository made at the old address is someone else's, and cadflow takes no update from it.
+
 ## Keep people's settings
 
 The person's values live in their `settings.json` under each setting's id. A setting that keeps its id keeps its value through every update. A value that no longer fits the setting, such as a choice you removed, gives way to the default.

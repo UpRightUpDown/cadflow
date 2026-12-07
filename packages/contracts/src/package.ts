@@ -337,6 +337,10 @@ export const packageInfo = z.object({
     })
     .optional()
     .describe('A newer release that waits for the person to agree, because it asks for more than the installed version'),
+  refused: z
+    .string()
+    .optional()
+    .describe("Why the last update check refused its update: the repository at its address is no longer the one it was installed from, by GitHub's repository id. The installed version keeps working"),
 });
 export type PackageInfo = z.infer<typeof packageInfo>;
 
