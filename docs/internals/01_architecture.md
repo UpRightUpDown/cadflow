@@ -71,3 +71,14 @@ A call between packages never leaves the tab: both packages' code runs there, so
 A package's needs decide when it runs. Packages that need each other, even optionally, do not run: cadflow refuses to turn on the package that would close such a loop, and the packages in a loop made by hand in `packages.json` wait. So the packages that run always have an order to start in and a dependent to restart. The main process runs a package only while every package it requires runs, and gives it a new revision when a package it needs starts, stops or changes, so its code starts again and sees the packages it needs as they are. In a tab, a package's code starts after the code of the packages it needs.
 
 An outside program reaches a function through the main process, which checks that the person allowed that package, then asks the tab on screen as it does for a command. The person's choice is in `packages.json`, and no operation lets an outside program make it.
+
+## Getting and updating packages
+
+The main process fetches releases with Node's own `fetch`, never through a tab's session, so no request to GitHub carries the person's cookies. Every hop of a download, redirects included, must be HTTPS to GitHub's hosts, and the archive must match the SHA-512 in the release's `cadflow-package.json`. Nothing about a release is trusted before that check: the archive is unpacked only after it, and a path that would leave the package folder is refused.
+
+An install or update finishes whole or changes nothing. A release is unpacked into the user folder's `.staging` and read there as a package, then moved into `packages` by one rename. An update first renames the installed folder aside into `.staging`; if the new one cannot move in, the old one goes back, and a start after a stop in between puts it back too. Every step before the rename only adds to `.staging`, which is emptied at start. These moves happen one at a time, so a check and an install never move the same folder.
+
+What a package asks for is made from its manifest by one function, `reachesOf`. An update applies by itself only when it asks for no kind the installed version did not; that function is the one place to grow as hosts bring files, network and programs. A folder the person picked is loaded in place and listed in `packages.json`, never copied, so cadflow neither updates nor deletes it.
+
+A setting's value is kept under its id in `settings.json`, so it survives an update without help. A value for a package that is not installed is kept quietly, because removing a package keeps its settings by default.
+

@@ -16,6 +16,13 @@ Pass the same `--user-folder` to every command below. Copy the built package int
 cadflow --user-folder /tmp/acme-run call packages.turnOn '{"id":"acme"}'
 ```
 
+Or load your build folder where it is, then install it and turn it on:
+
+```sh
+cadflow --user-folder /tmp/acme-run install ./dist
+cadflow --user-folder /tmp/acme-run call packages.agree '{"id":"acme"}'
+```
+
 ## Change the code
 
 Change `page.ts`, build it again and copy `page.js` into the run's `packages/acme` folder. cadflow sees the changed files within a second and starts the package's new code in every Onshape tab, in place: the document stays open and Onshape does not load again. To start it again yourself, as after a change cadflow could not see:
