@@ -17,7 +17,7 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
   const toggle = (on: boolean) => (on ? call(packagesTurnOn, { id: item.id }) : call(packagesTurnOff, { id: item.id })).then(done, failed);
   const move = (index: number) => void call(packagesMove, { id: item.id, index }).then(done, failed);
   const allow = (allowed: boolean) => void call(packagesAllowOutside, { id: item.id, allowed }).then(done, failed);
-  const update = () => void call(packagesAgree, { id: item.id }).then(done, failed);
+  const update = () => void (item.update && call(packagesAgree, { id: item.id, version: item.update.version }).then(done, failed));
   // Removing asks once, with the second choice of removing the settings too (PRD D9).
   const [removing, setRemoving] = useState(false);
   const remove = (settings: boolean) => void call(packagesRemove, { id: item.id, settings }).then(done, failed);
@@ -69,7 +69,9 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
         )}
         {removing && (
           <div role="group" aria-label={`Remove ${item.name}?`} className="mt-2 flex flex-wrap items-center gap-2">
-            <p className="w-full text-xs text-foreground">Remove {item.name}? Its settings stay, in case you install it again.</p>
+            <p className="w-full text-xs text-foreground">
+              Remove {item.name}? {item.source.type === 'copied' ? 'Its folder in your packages folder is deleted. ' : ''}Its settings stay, in case you install it again.
+            </p>
             <Button size="sm" variant="outline" onClick={() => remove(false)}>
               Remove
             </Button>

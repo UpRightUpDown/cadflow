@@ -12,7 +12,8 @@ const fetchErrors = {
   'too-large': 'The archive is larger than cadflow takes.',
   'github-failed': 'GitHub could not be reached, refused the request, or sent something cadflow could not read. The message says which.',
   invalid: 'The archive or folder holds no package cadflow can use. The message names the file and line.',
-  installed: 'A package with that id is already installed. Remove it first.',
+  installed: 'A package with that id, or one that starts the same way, is already installed. Remove it first.',
+  waiting: 'A package with that id already waits for review. Install it or cancel it first.',
 };
 
 export const packagesInstall = defineOperation({
@@ -33,12 +34,16 @@ export const packagesInstall = defineOperation({
 export const packagesAgree = defineOperation({
   name: 'packages.agree',
   description:
-    'Install a package that waits for review, then turn it on, or apply an update that waits because it asks for more. The install or update finishes whole or changes nothing.',
+    'Install a package that waits for review and turn it on, or apply an update that waits because it asks for more. Installing and turning on are one step: if the package cannot be turned on, nothing is installed and it still waits. The install or update finishes whole or changes nothing.',
   access: 'full',
-  args: z.object({ id: z.string().describe("The waiting package's id") }),
+  args: z.object({
+    id: z.string().describe("The waiting package's id"),
+    version: z.string().optional().describe('The version the person reviewed. If another version waits now, nothing is installed'),
+  }),
   result: z.object({ package: packageInfo }),
   errors: {
     'nothing-waiting': 'No install or update of that package waits for review.',
+    changed: 'What waits is not what was reviewed: another version, or a picked folder that changed since. Review it again.',
     installed: 'A package with that id was installed meanwhile. Remove it first.',
     'not-saved': 'The packages folder or packages.json could not be written. Nothing changed.',
   },

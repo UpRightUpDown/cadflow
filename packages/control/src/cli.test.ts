@@ -155,4 +155,12 @@ describe('the cadflow command line', () => {
     expect(code).toBe(1);
     expect(err).toContain('manifest.json');
   });
+
+  it('refuses to pack a release that would leave out its page code (G8)', async () => {
+    const source = mkdtempSync(join(tmpdir(), 'cadflow-pack-'));
+    writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: '.built.js' }));
+    writeFileSync(join(source, '.built.js'), 'cadflow.log(1);');
+    const { code, err } = await cli('pack', source, '--out', join(source, 'out'));
+    expect([code, err]).toEqual([1, expect.stringContaining('.built.js')]);
+  });
 });

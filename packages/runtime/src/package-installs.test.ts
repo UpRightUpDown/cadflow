@@ -369,3 +369,97 @@ describe('searching', () => {
     ]);
   });
 });
+
+describe('council round 1', () => {
+  it('installs only the release the person reviewed (G1)', async () => {
+    const { installs, repos } = await setUp();
+    await installs.install('acme/notes');
+    repos.set('acme/notes', v2);
+    await expect(installs.install('acme/notes')).rejects.toMatchObject({ code: 'waiting' });
+    await expect(installs.agree('acme.notes', '2.0.0')).rejects.toMatchObject({ code: 'changed' });
+    expect(await installs.agree('acme.notes', '1.0.0')).toMatchObject({ version: '1.0.0' });
+  });
+
+  it('refuses a picked folder that changed after the review (G2)', async () => {
+    const { packages, installs } = await setUp();
+    const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
+    writeFileSync(join(mine, 'manifest.json'), notes('0.1.0'));
+    await installs.install(mine);
+    writeFileSync(join(mine, 'manifest.json'), notes('0.2.0'));
+    await expect(installs.agree('acme.notes')).rejects.toMatchObject({ code: 'changed' });
+    expect(packages.list()).toEqual([]);
+    expect(installs.waiting.map((p) => p.version)).toEqual(['0.2.0']);
+  });
+
+  it('never deletes a picked folder, even when another folder has its id (G3)', async () => {
+    const { folder, packages, installs } = await setUp();
+    const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
+    writeFileSync(join(mine, 'manifest.json'), notes('0.1.0'));
+    await installs.install(mine);
+    await installs.agree('acme.notes');
+    mkdirSync(join(folder, 'packages', 'copy'), { recursive: true });
+    writeFileSync(join(folder, 'packages', 'copy', 'manifest.json'), notes('0.1.0'));
+    packages.load();
+    // While the two clash, the picked folder's row is known by its path.
+    expect(packages.info(mine)).toMatchObject({ state: 'invalid', source: { type: 'folder', path: mine } });
+    await installs.remove(mine, false);
+    expect(existsSync(join(mine, 'manifest.json'))).toBe(true);
+  });
+
+  it('refuses a package whose id nests with an installed one (G4)', async () => {
+    const { installs, packages } = await setUp(new Map([['acme/notes', v1], ['acme/base', { tag: 'v1', files: { 'manifest.json': JSON.stringify({ id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme' }) } }]]));
+    await installs.install('acme/base');
+    await installs.agree('acme');
+    await expect(installs.install('acme/notes')).rejects.toMatchObject({ code: 'installed', message: expect.stringContaining('acme') });
+    expect(packages.info('acme').state).toBe('on');
+  });
+
+  it('installs nothing when it cannot also turn the package on (G5)', async () => {
+    const { folder, installs } = await setUp();
+    writeFileSync(join(folder, 'packages.json'), '{ "on": [ }');
+    const before = userFiles(folder);
+    await installs.install('acme/notes');
+    await expect(installs.agree('acme.notes')).rejects.toMatchObject({ code: 'not-saved' });
+    expect(userFiles(folder)).toEqual(before);
+    expect(installs.waiting.map((p) => p.id)).toEqual(['acme.notes']);
+  });
+
+  it("removes only the removed package's own settings (G6)", async () => {
+    const { folder, settings, installs } = await setUp(new Map([['acme/notes', v1], ['acme/base', { tag: 'v1', files: { 'manifest.json': JSON.stringify({ id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', settings: [{ id: 'acme.size', title: 'Size', type: 'text', default: 'a' }] }) } }]]));
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    settings.set('acme.notes.side', 'right');
+    await installs.remove('acme.notes', false);
+    await installs.install('acme/base');
+    await installs.agree('acme');
+    await installs.remove('acme', true);
+    expect(readFileSync(join(folder, 'settings.json'), 'utf8')).toContain('"acme.notes.side": "right"');
+  });
+
+  it('puts the installed version back even when the folder is busy for a moment (G7)', async () => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    const before = snapshot(join(set.folder, 'packages'));
+    set.repos.set('acme/notes', v11);
+    let busy = 1;
+    set.options.failRename = (from) => {
+      if (from.includes('.staging') && !from.endsWith('.previous')) return true;
+      if (from.endsWith('.previous') && busy-- > 0) return true;
+      return false;
+    };
+    expect((await set.installs.checkUpdates()).failed.map((f) => f.id)).toEqual(['acme.notes']);
+    expect(snapshot(join(set.folder, 'packages'))).toEqual(before);
+  });
+
+  it('offers a declined update again at the next check (C1)', async () => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    set.repos.set('acme/notes', v2);
+    expect((await set.installs.checkUpdates()).waiting).toEqual(['acme.notes']);
+    set.installs.decline('acme.notes');
+    expect((await set.installs.checkUpdates()).waiting).toEqual(['acme.notes']);
+  });
+});
+

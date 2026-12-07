@@ -1439,17 +1439,19 @@ Errors:
 
 ### packages.agree
 
-Install a package that waits for review, then turn it on, or apply an update that waits because it asks for more. The install or update finishes whole or changes nothing. Access: full.
+Install a package that waits for review and turn it on, or apply an update that waits because it asks for more. Installing and turning on are one step: if the package cannot be turned on, nothing is installed and it still waits. The install or update finishes whole or changes nothing. Access: full.
 
 Arguments:
 
 - `id`: `string`. The waiting package's id.
+- `version` (optional): `string`. The version the person reviewed. If another version waits now, nothing is installed.
 
 Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
 
 Errors:
 
 - `nothing-waiting`: No install or update of that package waits for review.
+- `changed`: What waits is not what was reviewed: another version, or a picked folder that changed since. Review it again.
 - `installed`: A package with that id was installed meanwhile. Remove it first.
 - `not-saved`: The packages folder or packages.json could not be written. Nothing changed.
 
@@ -1478,7 +1480,8 @@ Errors:
 - `too-large`: The archive is larger than cadflow takes.
 - `github-failed`: GitHub could not be reached, refused the request, or sent something cadflow could not read. The message says which.
 - `invalid`: The archive or folder holds no package cadflow can use. The message names the file and line.
-- `installed`: A package with that id is already installed. Remove it first.
+- `installed`: A package with that id, or one that starts the same way, is already installed. Remove it first.
+- `waiting`: A package with that id already waits for review. Install it or cancel it first.
 
 ### packages.decline
 
@@ -1513,7 +1516,8 @@ Errors:
 - `too-large`: The archive is larger than cadflow takes.
 - `github-failed`: GitHub could not be reached, refused the request, or sent something cadflow could not read. The message says which.
 - `invalid`: The archive or folder holds no package cadflow can use. The message names the file and line.
-- `installed`: A package with that id is already installed. Remove it first.
+- `installed`: A package with that id, or one that starts the same way, is already installed. Remove it first.
+- `waiting`: A package with that id already waits for review. Install it or cancel it first.
 
 ### packages.remove
 

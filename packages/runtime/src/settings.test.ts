@@ -211,7 +211,7 @@ describe('Settings', () => {
     expect(readFileSync(both.path, 'utf8')).toContain('"acme.notes.side": "top"');
   });
 
-  it("forgets every value of a package's settings, and only those (PRD D9)", () => {
+  it("forgets every value of the settings it is given, and only those (PRD D9)", () => {
     const { settings, path } = settingsIn(`{
   // mine
   "acme.notes.view": "top",
@@ -220,7 +220,7 @@ describe('Settings', () => {
   "acme.notes.view": "front",
   "acme.notes.old": 2
 }`);
-    settings.forget('acme.notes');
+    settings.forget(['acme.notes.view', 'acme.notes.old']);
     expect(JSON.parse(readFileSync(path, 'utf8').replace('// mine', ''))).toEqual({ 'acme.notesy.view': 1, 'tabs.restore': false });
     expect(settings.get('tabs.restore')).toBe(false);
   });

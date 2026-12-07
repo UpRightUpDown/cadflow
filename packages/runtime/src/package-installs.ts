@@ -91,41 +91,75 @@ export class PackageInstalls {
     });
   }
 
-  /** Installs a waiting package and turns it on, or applies a waiting update. */
-  agree(id: string): Promise<PackageInfo> {
+  /**
+   * Installs a waiting package and turns it on, or applies a waiting update. `version` is the one
+   * the person reviewed: a different one waiting is refused, so only what they saw goes in.
+   */
+  agree(id: string, version?: string): Promise<PackageInfo> {
     return this.#serial(async () => {
       const waiting = this.#waiting.get(id);
       if (!waiting) throw new OperationError('nothing-waiting', `No install or update of ${id} waits for you.`);
+      const name = waiting.entry.manifest!.name;
+      if (version !== undefined && version !== waiting.entry.manifest!.version) {
+        throw new OperationError('changed', `${name} ${waiting.entry.manifest!.version} waits now, not ${version}. Review it again.`);
+      }
       if (waiting.kind === 'update') {
         this.#swap(waiting);
+        this.#waiting.delete(id);
+        this.#packages.load();
       } else {
-        if (this.#packages.entry(id)) {
-          this.#drop(id);
-          throw new OperationError('installed', `A package with the id ${id} is installed already. Remove it first.`);
-        }
-        if (waiting.staged) this.#place(waiting);
-        else this.#packages.addFolder(waiting.entry.path);
+        this.#mustBeNew(id);
+        if (!waiting.staged) this.#unchanged(waiting);
+        this.#installAndTurnOn(waiting);
       }
-      this.#waiting.delete(id);
-      this.#packages.load();
-      const name = waiting.entry.manifest!.name;
       this.#log('info', 'packages', `${waiting.kind === 'update' ? 'Updated' : 'Installed'} ${name} ${waiting.entry.manifest!.version} from ${this.#from(waiting.source)}.`);
-      if (waiting.kind === 'install') {
-        try {
-          this.#packages.turnOn(id);
-        } catch (error) {
-          // Installed whole; it stays off, and the Packages screen says what it needs.
-          this.#log('warn', 'packages', `${name} is installed but could not be turned on: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
       this.#onChange();
       return this.#packages.info(id);
     });
   }
 
+  // Installs and turns on as one step (PRD D6): if it cannot be turned on, as when packages.json
+  // has a mistake or a package it requires is missing, the install is taken back and the review waits.
+  #installAndTurnOn(waiting: Waiting): void {
+    const placed = waiting.staged ? this.#place(waiting) : null;
+    try {
+      if (!placed) this.#packages.addFolder(waiting.entry.path);
+      this.#packages.load();
+      this.#packages.turnOn(waiting.id);
+    } catch (error) {
+      if (placed) {
+        this.#move(placed, waiting.staged!, `${waiting.id} could not be taken back`);
+      } else {
+        try {
+          this.#packages.forget(waiting.id, waiting.entry.path);
+        } catch {
+          // addFolder itself failed, so there is nothing to forget.
+        }
+      }
+      this.#packages.load();
+      throw error;
+    }
+    this.#waiting.delete(waiting.id);
+  }
+
+  // A picked folder is read again as the person agrees: one that changed since the review is
+  // refused, and waits again as it is now.
+  #unchanged(waiting: Waiting): void {
+    const now: PackageEntry = { ...readPackage(waiting.entry.path, waiting.entry.path, waiting.entry.path), inPlace: true };
+    const same = (e: PackageEntry) => `${JSON.stringify(e.manifest)}\0${e.code}`;
+    if (same(now) === same(waiting.entry)) return;
+    if (now.manifest?.id === waiting.id) this.#waiting.set(waiting.id, { ...waiting, entry: now });
+    else this.#drop(waiting.id);
+    this.#onChange();
+    throw new OperationError('changed', `${waiting.entry.path} changed since you reviewed it. Review it again.`);
+  }
+
   /** Drops a waiting install or update. A declined update is found again by the next check. */
   decline(id: string): void {
-    if (!this.#waiting.has(id)) throw new OperationError('nothing-waiting', `No install or update of ${id} waits for you.`);
+    const waiting = this.#waiting.get(id);
+    if (!waiting) throw new OperationError('nothing-waiting', `No install or update of ${id} waits for you.`);
+    // Without the tag of the answer that found it, the next check reads the release again.
+    if (waiting.kind === 'update' && waiting.release) this.#etags.delete(waiting.release.repo);
     this.#drop(id);
     this.#onChange();
   }
@@ -140,22 +174,25 @@ export class PackageInstalls {
       if (!entry && !this.#packages.list().some((p) => p.id === id)) throw new OperationError('package-not-found', `There is no package ${id} to remove.`);
       // Set aside first, so a failure to save packages.json can put it back.
       let aside: string | null = null;
-      if (entry && !entry.inPlace) {
+      // Only a folder inside the packages folder is cadflow's to delete; any other is only forgotten.
+      const owned = entry !== undefined && !entry.inPlace && resolve(dirname(entry.path)) === resolve(this.#packages.folder);
+      if (owned) {
         aside = join(this.#staging, `${basename(entry.path)}.${hex()}.removed`);
         mkdirSync(this.#staging, { recursive: true });
         this.#move(entry.path, aside, `${id} could not be removed`);
       }
       try {
-        this.#packages.forget(id, entry?.inPlace ? entry.path : undefined);
+        this.#packages.forget(id, entry && !owned ? entry.path : undefined);
       } catch (error) {
         if (aside) this.#move(aside, entry!.path, `${id} could not be put back`);
         throw error;
       }
-      if (aside) rmSync(aside, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      if (aside) this.#clear(aside);
       if (this.#waiting.get(id)?.kind === 'update') this.#drop(id);
       this.#packages.load();
       this.#log('info', 'packages', `Removed ${entry?.manifest?.name ?? id}${settings ? ' and its settings' : ''}.`);
-      if (settings) this.#settings.forget(id);
+      // Only the settings it declares: another package's ids can start with the same words.
+      if (settings) this.#settings.forget((entry?.manifest?.settings ?? []).flatMap((s) => [s.id, ...(s.was ? [s.was] : [])]));
       this.#onChange();
     });
   }
@@ -232,6 +269,7 @@ export class PackageInstalls {
     const waiting: Waiting = { id: entry.manifest!.id, kind: 'install', entry, staged: entry.path, release, source: { type: 'github', repo, tag: release.tag }, more: [] };
     try {
       this.#mustBeNew(waiting.id);
+      this.#notWaiting(waiting.id);
     } catch (error) {
       rmSync(entry.path, { recursive: true, force: true });
       throw error;
@@ -251,13 +289,24 @@ export class PackageInstalls {
     const entry: PackageEntry = { ...readPackage(path, path, path), inPlace: true };
     if (!entry.manifest) throw new OperationError('invalid', this.#problem(entry));
     this.#mustBeNew(entry.manifest.id);
+    this.#notWaiting(entry.manifest.id);
     const waiting: Waiting = { id: entry.manifest.id, kind: 'install', entry, staged: null, release: null, source: { type: 'folder', path }, more: [] };
     this.#hold(waiting);
     return waiting;
   }
 
+  // One review per package: a second would let the person agree to one and get the other.
+  #notWaiting(id: string): void {
+    if (this.#waiting.has(id)) throw new OperationError('waiting', `${id} already waits for your review. Install it or cancel it first.`);
+  }
+
+  // Refuses an id that is installed, or that nests with one, such as acme beside acme.notes, which
+  // the packages folder would refuse along with the one installed (see Packages).
   #mustBeNew(id: string): void {
-    if (this.#packages.entry(id)) throw new OperationError('installed', `A package with the id ${id} is installed already. Remove it first, or wait for it to update itself.`);
+    const clash = this.#packages.entries().find((e) => e.id === id || e.id.startsWith(`${id}.`) || id.startsWith(`${e.id}.`));
+    if (!clash) return;
+    if (clash.id === id) throw new OperationError('installed', `A package with the id ${id} is installed already. Remove it first, or wait for it to update itself.`);
+    throw new OperationError('installed', `${id} and the installed ${clash.id} start the same way, so their names could clash. Remove ${clash.id} first.`);
   }
 
   // Downloads a release, checks it against its hash, and unpacks it into a folder of its own in
@@ -317,12 +366,14 @@ export class PackageInstalls {
 
   // A new package's folder goes into the packages folder by one rename, under its id, or its id
   // and a number when a folder of that name is there already.
-  #place(waiting: Waiting): void {
+  #place(waiting: Waiting): string {
     this.#record(waiting);
     mkdirSync(this.#packages.folder, { recursive: true });
     let name = waiting.id;
     for (let n = 2; existsSync(join(this.#packages.folder, name)); n++) name = `${waiting.id}-${n}`;
-    this.#move(waiting.staged!, join(this.#packages.folder, name), `${waiting.id} could not be installed`);
+    const target = join(this.#packages.folder, name);
+    this.#move(waiting.staged!, target, `${waiting.id} could not be installed`);
+    return target;
   }
 
   // Replaces an installed package's folder with the new version's: the old one is set aside, the new
@@ -337,14 +388,24 @@ export class PackageInstalls {
       this.#move(waiting.staged!, current.path, `${waiting.id} could not be updated`);
     } catch (error) {
       try {
-        this.#rename(aside, current.path);
+        this.#move(aside, current.path, `${waiting.id} could not be put back`);
       } catch (back) {
         // The next start puts it back (see #recover).
-        this.#log('error', 'packages', `${waiting.id} could not be put back from ${aside}: ${String(back)}`);
+        this.#log('error', 'packages', `${String((back as Error).message)} It is in ${aside} until cadflow starts again.`);
       }
       throw error;
     }
-    rmSync(aside, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    this.#clear(aside);
+  }
+
+  // Deletes a folder set aside once its replacement is in place. One that cannot be deleted yet is
+  // left for the next start, which empties the staging folder; the work it followed still counts.
+  #clear(path: string): void {
+    try {
+      rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    } catch (error) {
+      this.#log('warn', 'packages', `${path} could not be deleted yet: ${String(error)}`);
+    }
   }
 
   // Windows refuses to rename a folder while another program, such as a virus scanner, has a file

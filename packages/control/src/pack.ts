@@ -32,6 +32,10 @@ export function pack(folder: string, out: string): { archive: string; release: s
     }
   };
   walk(root);
+  const page = entry.manifest.page;
+  if (page !== undefined && !files.some((f) => f.path === page.replace(/^\.\//, ''))) {
+    throw new PackError(`${page}, the manifest's page code, would be left out: a hidden file or one in node_modules is not packed. Rename it.`);
+  }
   const archive = writeZip(files);
   const name = `${entry.manifest.id}-${entry.manifest.version.replaceAll(/[^\w.-]/g, '-')}.zip`;
   mkdirSync(target, { recursive: true });

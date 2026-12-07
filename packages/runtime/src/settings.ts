@@ -158,13 +158,17 @@ export class Settings {
     }
   }
 
-  /** Removes every value of a package's settings from the file, as removing it with its settings does (PRD D9). */
-  forget(packageId: string): void {
+  /**
+   * Removes the values of these settings from the file, every copy, as removing a package with its
+   * settings does (PRD D9). Only ids a package declares are given: another package's id can start
+   * with the same words.
+   */
+  forget(ids: readonly string[]): void {
     try {
       const text = this.#file.update((current) =>
         (this.#file.parse(current).root?.children ?? []).flatMap((property) => {
           const id = property.children?.[0]?.value;
-          return typeof id === 'string' && id.startsWith(`${packageId}.`) ? [{ path: [id], value: undefined }] : [];
+          return typeof id === 'string' && ids.includes(id) ? [{ path: [id], value: undefined }] : [];
         }),
       );
       this.load(text);

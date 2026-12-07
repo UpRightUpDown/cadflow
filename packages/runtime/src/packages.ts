@@ -528,7 +528,9 @@ export class Packages {
       if (twins.length > 1) {
         const where = twins.join(' and ');
         const message = `${where} have the same id, ${id}. Remove one; until then neither is used.`;
-        entry = { folder: entry.folder, where: entry.where, path: entry.path, manifest: null, code: null, problems: [{ file: `${entry.where}/manifest.json`, message }] };
+        // Where it came from stays, so removing it never deletes a folder the person picked.
+        const { id: _read, ...rest } = entry;
+        entry = { ...rest, manifest: null, code: null, problems: [{ file: `${entry.where}/manifest.json`, message }] };
         id = entry.where;
       }
       const signature = `${JSON.stringify(entry.manifest)}\0${entry.code}\0${entry.where}\0${JSON.stringify(entry.problems)}\0${entry.release?.sha512 ?? ''}`;

@@ -57,7 +57,7 @@ function Review({ item }: { item: PackageInfo }) {
   const [busy, setBusy] = useState(false);
   const agree = () => {
     setBusy(true);
-    call(packagesAgree, { id: item.id }).then(
+    call(packagesAgree, { id: item.id, version: item.version }).then(
       () => setError(null),
       (failure: unknown) => {
         setBusy(false);
