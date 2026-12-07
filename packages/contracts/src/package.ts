@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
 import { problem } from './operations.ts';
+import { valueType } from './value-type.ts';
 
 // Packages (PRD "Packages"): the manifest a package declares itself with, and the operations that
 // list, turn on, turn off and reload them.
@@ -8,6 +9,25 @@ import { problem } from './operations.ts';
 /** The first words of ids that belong to cadflow itself, so no package can take one of its names. */
 export const reservedIds = ['address', 'app', 'cadflow', 'commands', 'keys', 'logs', 'packages', 'page', 'palette', 'search', 'settings', 'shell', 'tabs', 'toolkit', 'updates', 'window'];
 
+/**
+ * cadflow's events (PRD "Events"), by name: a before-event runs through its listeners as a chain
+ * that can change or stop it; an after-event tells each listener.
+ */
+export const eventKinds = {
+  'command.running': 'before',
+  'command.finished': 'after',
+  'tab.closing': 'before',
+  'place.changed': 'after',
+  'document.opened': 'after',
+  'document.closed': 'after',
+  'setting.changed': 'after',
+  'package.changed': 'after',
+  'person.idle': 'after',
+  'person.active': 'after',
+  'selection.changed': 'after',
+  'pointer.moved': 'after',
+  'model.changed': 'after',
+} as const;
 export const packageId = z
   .string()
   .regex(/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$/, 'Use lowercase words joined by dots, such as acme.views')
@@ -102,6 +122,63 @@ const manifestSetting = z.discriminatedUnion('type', [
     }),
 ]).describe('A setting the person can change on the Settings screen. Its type decides the rest of its fields');
 
+const objectType = valueType.refine((type) => type.type === 'object', 'Give an object type: { "type": "object", "properties": { ... } }');
+const errorCode = z.string().regex(/^[a-z][a-z0-9-]*$/, 'Use lowercase words joined by -, such as no-part-studio').max(40);
+
+const manifestFunction = z
+  .object({
+    id: ownId.describe("The function's id: your package's id, a dot, then a name of its own, such as acme.features"),
+    description: z.string().min(1).max(300).describe('What it does and answers, for its docs and types'),
+    args: objectType
+      .optional()
+      .describe('The arguments it takes, as an object type. cadflow refuses a call whose arguments do not fit. Without it, it takes no arguments'),
+    result: valueType.optional().describe('What it answers. cadflow refuses an answer that does not fit. Without it, the answer can be any JSON'),
+    errors: z
+      .record(errorCode, z.string().min(1).max(300))
+      .default({})
+      .describe("The errors your code can throw on purpose, as code and meaning. A caller gets an error with that code; an error whose code is not listed reaches the caller as failed"),
+  })
+  .strict()
+  .meta({
+    description: 'A function other packages can call with cadflow.functions.call. Your page code hands cadflow its code with cadflow.functions.handle',
+    examples: [
+      {
+        id: 'acme.features',
+        description: 'Answers how many features the Part Studio on screen has.',
+        args: { type: 'object', properties: { failing: { type: 'boolean', description: 'Count only the features that failed' } } },
+        result: { type: 'object', properties: { features: { type: 'integer' } }, required: ['features'] },
+        errors: { 'wrong-place': 'The tab on screen is not a Part Studio.' },
+      },
+    ],
+  });
+
+const manifestEvent = z
+  .object({
+    id: ownId.describe("The event's id: your package's id, a dot, then a name of its own, such as acme.turned"),
+    kind: z
+      .enum(['before', 'after'])
+      .describe('before: sent just before something your code does, and its handlers run as a chain that can change or stop it. after: sent once it happened'),
+    description: z.string().min(1).max(300).describe('When it is sent, for its docs and types'),
+    data: objectType.optional().describe('What it carries, as an object type. cadflow refuses an event that does not fit. Without it, it carries no fields'),
+  })
+  .strict()
+  .meta({
+    description: 'An event your page code sends with cadflow.events.emit, which other packages hear with cadflow.events.on',
+    examples: [{ id: 'acme.turned', kind: 'after', description: 'Acme turned the view.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } }],
+  });
+
+const manifestNeed = z
+  .object({
+    id: packageId.describe("The package's id, such as acme"),
+    optional: z
+      .boolean()
+      .default(false)
+      .describe('Whether your package also works without it. A required package is turned on first, and your package does not run without it'),
+  })
+  .strict()
+  .meta({ description: 'A package whose functions your code calls or whose events it hears', examples: [{ id: 'acme' }, { id: 'globex', optional: true }] });
+
+
 /** The made-up package acme (PRD V14), as every example in the docs uses it. */
 export const acmeManifest = {
   $schema: './manifest.schema.json',
@@ -132,6 +209,16 @@ export const acmeManifest = {
     { id: 'acme.announce', title: 'Say what was counted', type: 'boolean', default: true },
     { id: 'acme.prefix', title: 'Notice prefix', description: 'Put before each notice.', type: 'text', default: 'Acme' },
   ],
+  functions: [
+    {
+      id: 'acme.features',
+      description: 'Answers how many features the Part Studio on screen has.',
+      args: { type: 'object', properties: { failing: { type: 'boolean', description: 'Count only the features that failed' } } },
+      result: { type: 'object', properties: { features: { type: 'integer' } }, required: ['features'] },
+      errors: { 'wrong-place': 'The tab on screen is not a Part Studio.' },
+    },
+  ],
+  events: [{ id: 'acme.turned', kind: 'after', description: 'Acme turned the view.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } }],
 };
 
 /**
@@ -153,10 +240,13 @@ export const manifest = z
       .describe('The page code: a JavaScript file in the package folder that runs in each Onshape document tab while the package is on'),
     commands: z.array(manifestCommand).max(200).default([]).describe('The commands it adds'),
     settings: z.array(manifestSetting).max(200).default([]).describe('The settings it adds, in the order the Settings screen shows them'),
+    functions: z.array(manifestFunction).max(200).default([]).describe('The functions it offers other packages'),
+    events: z.array(manifestEvent).max(200).default([]).describe('The events it sends, which other packages can hear'),
+    needs: z.array(manifestNeed).max(50).default([]).describe('The packages it calls or hears, each required or optional'),
   })
   .strict()
   .superRefine((m, context) => {
-    const check = (list: { id: string }[], field: 'commands' | 'settings') => {
+    const check = (list: { id: string }[], field: 'commands' | 'settings' | 'functions' | 'events') => {
       const seen = new Set<string>();
       for (const [index, { id }] of list.entries()) {
         if (!id.startsWith(`${m.id}.`)) context.addIssue({ code: 'custom', path: [field, index, 'id'], message: `Start it with the package's id: ${m.id}.` });
@@ -166,11 +256,22 @@ export const manifest = z
     };
     check(m.commands, 'commands');
     check(m.settings, 'settings');
+    check(m.functions, 'functions');
+    check(m.events, 'events');
+    for (const [index, { id }] of m.events.entries()) {
+      if (Object.hasOwn(eventKinds, id)) context.addIssue({ code: 'custom', path: ['events', index, 'id'], message: `${id} is one of cadflow's events` });
+    }
+    const needed = new Set<string>();
+    for (const [index, { id }] of m.needs.entries()) {
+      if (id === m.id) context.addIssue({ code: 'custom', path: ['needs', index, 'id'], message: 'A package does not need itself' });
+      if (needed.has(id)) context.addIssue({ code: 'custom', path: ['needs', index, 'id'], message: `${id} is listed twice` });
+      needed.add(id);
+    }
   })
   .meta({ description: "A package's manifest.json: everything the package adds, which cadflow reads without running its code", examples: [acmeManifest] });
 export type Manifest = z.infer<typeof manifest>;
 
-export const packageState = z.enum(['off', 'on', 'failed', 'invalid']);
+export const packageState = z.enum(['off', 'on', 'failed', 'waiting', 'invalid']);
 
 export const packageInfo = z.object({
   id: z.string().describe("The manifest's id, or packages/<folder> when no id can be read from it or another folder has the same id"),
@@ -180,10 +281,16 @@ export const packageInfo = z.object({
   description: z.string(),
   folder: z.string().describe('The folder, inside the user folder'),
   on: z.boolean().describe('Whether the person turned it on, in packages.json'),
-  state: packageState.describe('on, off, failed (on, but its code stopped with an error) or invalid (its manifest cannot be used)'),
+  state: packageState.describe(
+    'on, off, failed (on, but its code stopped with an error), waiting (on, but a package it requires is off, missing or broken) or invalid (its manifest cannot be used)',
+  ),
   problem: z.string().optional().describe('Why it failed or cannot be used, with the file and line'),
   commands: z.array(z.object({ id: z.string(), title: z.string(), places: z.array(place), keys: z.array(z.string()) })),
   settings: z.array(z.object({ id: z.string(), title: z.string() })),
+  functions: z.array(z.object({ id: z.string(), description: z.string() })).describe('The functions it offers other packages'),
+  events: z.array(z.object({ id: z.string(), kind: z.enum(['before', 'after']) })).describe('The events it sends'),
+  needs: z.array(z.object({ id: z.string(), optional: z.boolean() })).describe('The packages it calls or hears'),
+  outside: z.boolean().describe('Whether the person lets outside programs call its functions, in packages.json'),
   reaches: z.array(z.string()).describe('What its code can reach, in plain words'),
 });
 export type PackageInfo = z.infer<typeof packageInfo>;
@@ -206,7 +313,12 @@ export const packagesTurnOn = defineOperation({
   access: 'full',
   args: z.object({ id: z.string() }),
   result: z.object({ package: packageInfo }),
-  errors: { ...packageNotFound, ...notSaved, invalid: 'The package cannot be used: its manifest has a mistake.' },
+  errors: {
+    ...packageNotFound,
+    ...notSaved,
+    invalid: 'The package cannot be used: its manifest has a mistake.',
+    needs: 'A package it requires is missing or cannot be used. The message names it.',
+  },
 });
 
 export const packagesTurnOff = defineOperation({
@@ -236,6 +348,56 @@ export const packagesReload = defineOperation({
   args: z.object({ id: z.string() }),
   result: z.object({ package: packageInfo }),
   errors: packageNotFound,
+});
+
+export const packagesAllowOutside = defineOperation({
+  name: 'packages.allowOutside',
+  description:
+    "Let outside programs call a package's functions, or stop them. Only the person can allow it, from the Packages screen or by editing packages.json; an outside program can stop it but not allow it. Saved to packages.json.",
+  access: 'full',
+  args: z.object({ id: z.string(), allowed: z.boolean() }),
+  result: z.object({ package: packageInfo }),
+  errors: { ...packageNotFound, ...notSaved, 'not-allowed': 'An outside program asked to allow it. Only the person can.' },
+});
+
+export const packagesDocs = defineOperation({
+  name: 'packages.docs',
+  description:
+    "A package's reference, made from its manifest: its functions, events, commands and settings in Markdown, and the TypeScript types of its functions and events. Save the types beside your page code, next to cadflow.d.ts, and calls to its functions are checked.",
+  access: 'read',
+  args: z.object({ id: z.string() }),
+  result: z.object({
+    markdown: z.string().describe('The reference, in Markdown'),
+    types: z.string().describe("The types, as a .d.ts file named after the package, such as acme.d.ts. It adds the package's functions to FunctionMap and its events to EventMap"),
+  }),
+  errors: { ...packageNotFound, invalid: 'The package cannot be used: its manifest has a mistake.' },
+});
+
+export const functionsCall = defineOperation({
+  name: 'functions.call',
+  description:
+    "Call a package's function in the tab on screen, as another package would, and answer what it gave back. The person must first allow outside programs to call that package's functions, on the Packages screen.",
+  access: 'act',
+  args: z.object({
+    id: z.string().describe("The function's id, such as acme.features"),
+    args: z.record(z.string(), z.json()).optional().describe('Its arguments, which must fit its manifest'),
+  }),
+  result: z.object({
+    result: z.json().optional().describe('What it answered, if it answered anything'),
+    error: z
+      .object({ code: z.string(), message: z.string() })
+      .optional()
+      .describe("The function's own error, with one of the codes its manifest lists, if it threw one"),
+  }),
+  errors: {
+    ...packageNotFound,
+    'not-allowed': "The person has not let outside programs call this package's functions.",
+    'function-not-found': 'The package offers no function with that id.',
+    'package-off': 'The package is off, or not running in the tab on screen.',
+    'no-handler': 'The package runs, but its code did not hand cadflow the function.',
+    'not-available': 'No tab is open, or the tab on screen is not an Onshape document.',
+    failed: 'The function failed, its answer did not fit its manifest, or it did not finish in time.',
+  },
 });
 
 export const toolkitCheck = z.object({

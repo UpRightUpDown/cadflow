@@ -89,7 +89,8 @@ export class PackagePages {
   readonly #onChange: () => void;
   readonly #names: (id: string) => string;
   #active: () => number | null = () => null;
-  #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; name: string }>();
+  // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
+  #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; name: string; keepCode: boolean }>();
   #nextCall = 1;
   #chains = new Map<number, Chain>();
   #nextChain = 1;
@@ -373,7 +374,7 @@ export class PackagePages {
         this.#calls.delete(message.call);
         clearTimeout(pending.timer);
         if (message.type === 'result') pending.resolve(message.value);
-        else pending.reject(new OperationError('failed', `${pending.name}: ${message.message}`));
+        else pending.reject(pending.keepCode ? new OperationError(message.code, message.message) : new OperationError('failed', `${pending.name}: ${message.message}`));
         return;
       }
       case 'log':
@@ -434,17 +435,25 @@ export class PackagePages {
    * the tab on screen.
    */
   run(pkg: string, command: string, args: JsonObject, pageId: number | null = this.activeId()): Promise<unknown> {
+    return this.#ask(pageId, this.#names(pkg), command, false, (call) => ({ type: 'run', call, package: pkg, command, args }));
+  }
+
+  /** Calls a package's function in the tab on screen for an outside program (PRD P19), with the page's error codes. */
+  callFunction(id: string, args: JsonObject): Promise<unknown> {
+    return this.#ask(this.activeId(), id, id, true, (call) => ({ type: 'call', call, function: id, args }));
+  }
+
+  #ask(pageId: number | null, name: string, what: string, keepCode: boolean, message: (call: number) => MainToPage): Promise<unknown> {
     const page = pageId === null ? undefined : this.#pages.get(pageId);
-    const name = this.#names(pkg);
     if (!page) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab it was asked for in closed.'));
     const call = this.#nextCall++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#calls.delete(call);
-        reject(new OperationError('failed', `${name}: ${command} did not finish within ${longestRun / 1000} seconds.`));
+        reject(new OperationError('failed', `${name}: ${what} did not finish within ${longestRun / 1000} seconds.`));
       }, longestRun);
-      this.#calls.set(call, { page: page.link.id, resolve, reject, timer, name });
-      page.link.send({ type: 'run', call, package: pkg, command, args });
+      this.#calls.set(call, { page: page.link.id, resolve, reject, timer, name, keepCode });
+      page.link.send(message(call));
     });
   }
 

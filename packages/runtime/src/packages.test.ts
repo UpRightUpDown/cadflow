@@ -24,9 +24,9 @@ const views = {
 };
 const other = { id: 'acme.other', name: 'Acme other', version: '1.0.0', developer: 'Acme', page: 'page.js', settings: [{ id: 'acme.other.secret', title: 'Secret', type: 'text', default: 's' }] };
 
-function setUp(files: { packagesJson?: string } = {}) {
+function setUp(files: { packagesJson?: string; more?: Record<string, object> } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'cadflow-user-'));
-  for (const [name, manifest] of [['views', views], ['other', other]] as const) {
+  for (const [name, manifest] of [['views', views], ['other', other], ...Object.entries(files.more ?? {})] as const) {
     mkdirSync(join(folder, 'packages', name), { recursive: true });
     writeFileSync(join(folder, 'packages', name, 'manifest.json'), JSON.stringify(manifest));
     writeFileSync(join(folder, 'packages', name, 'page.js'), `// ${name}`);
@@ -599,5 +599,95 @@ describe('Packages', () => {
         vi.useRealTimers();
       }
     });
+  });
+});
+
+describe('Packages calling each other', () => {
+  const offering = {
+    ...views,
+    functions: [{ id: 'acme.views.count', description: 'Counts.', errors: { 'no-parts': 'None.' } }],
+    events: [{ id: 'acme.views.turned', kind: 'after', description: 'Turned.' }],
+  };
+  const report = { id: 'initech.report', name: 'Initech report', version: '1.0.0', developer: 'Initech', page: 'page.js', needs: [{ id: 'acme.views' }] };
+  const lost = { id: 'initech.lost', name: 'Initech lost', version: '1.0.0', developer: 'Initech', page: 'page.js', needs: [{ id: 'initech.missing' }, { id: 'acme.views' }] };
+  const optional = { id: 'globex.ask', name: 'Globex ask', version: '1.0.0', developer: 'Globex', page: 'page.js', needs: [{ id: 'initech.missing', optional: true }] };
+  const more = { report, lost, optional };
+
+  it('turns on the packages a package requires first, and refuses one whose required package is missing, naming it', () => {
+    const { packages, folder } = setUp({ more });
+    packages.turnOn('initech.report');
+    expect(packages.list().filter((p) => p.on).map((p) => p.id)).toEqual(['acme.views', 'initech.report']);
+    expect(() => packages.turnOn('initech.lost')).toThrow(expect.objectContaining({ code: 'needs', message: expect.stringContaining('initech.missing') }));
+    expect(readFileSync(join(folder, 'packages.json'), 'utf8')).not.toContain('initech.lost');
+    // An optional package that is missing does not stop it.
+    expect(packages.turnOn('globex.ask').state).toBe('on');
+  });
+
+  it('keeps a package from running while a package it requires is off, says which, and restarts it in place when that comes back', () => {
+    const { packages } = setUp({ more: { ...more, views: offering }, packagesJson: '{ "on": ["acme.views", "initech.report"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const sent = () => tab.last('packages')!.packages;
+    expect(sent().map((p) => p.id)).toEqual(['acme.views', 'initech.report']);
+    expect(sent()[0]).toMatchObject({ functions: offering.functions, events: offering.events, needs: [] });
+    expect(sent()[1]?.needs).toEqual([{ id: 'acme.views', optional: false }]);
+    const before = sent()[1]!.revision;
+
+    packages.turnOff('acme.views');
+    expect(packages.list().find((p) => p.id === 'initech.report')).toMatchObject({ on: true, state: 'waiting', problem: expect.stringContaining('Acme views, which is off') });
+    packages.pages.receive(1, { type: 'hello' });
+    expect(sent()).toEqual([]);
+
+    packages.turnOn('acme.views');
+    expect(sent().map((p) => p.id)).toEqual(['initech.report', 'acme.views']);
+    expect(sent()[0]!.revision).toBeGreaterThan(before);
+    expect(packages.list().find((p) => p.id === 'initech.report')?.state).toBe('on');
+  });
+
+  it('restarts a package when a package it needs, even an optional one, starts running or changes', () => {
+    const asks = { ...optional, needs: [{ id: 'acme.views', optional: true }] };
+    const { packages } = setUp({ more: { asks }, packagesJson: '{ "on": ["globex.ask"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const revisionOf = (id: string) => tab.last('packages')!.packages.find((p) => p.id === id)?.revision;
+    const first = revisionOf('globex.ask')!;
+    packages.turnOn('acme.views');
+    const second = revisionOf('globex.ask')!;
+    expect(second).toBeGreaterThan(first);
+    packages.reload('acme.views');
+    expect(revisionOf('globex.ask')).toBeGreaterThan(second);
+  });
+
+  it("lets outside programs call a package's functions only once the person allows it, in packages.json", async () => {
+    const { packages, folder } = setUp({ more: { views: offering }, packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    await expect(packages.callFunction('acme.views.count', {})).rejects.toMatchObject({ code: 'not-allowed' });
+    expect(packages.list()[0]?.outside).toBe(false);
+
+    packages.allowOutside('acme.views', true);
+    expect(readFileSync(join(folder, 'packages.json'), 'utf8')).toContain('"outside": [\n    "acme.views"\n  ]');
+    expect(packages.list()[0]).toMatchObject({ outside: true, functions: [{ id: 'acme.views.count', description: 'Counts.' }], events: [{ id: 'acme.views.turned', kind: 'after' }] });
+    const answered = packages.callFunction('acme.views.count', { view: 'top' });
+    const call = tab.last('call')!;
+    expect(call).toMatchObject({ function: 'acme.views.count', args: { view: 'top' } });
+    packages.pages.receive(1, { type: 'result', call: call.call, value: { count: 3 } });
+    await expect(answered).resolves.toEqual({ result: { count: 3 } });
+
+    // Its own listed error comes back as an answer; cadflow's come back as errors with their code.
+    const own = packages.callFunction('acme.views.count', {});
+    packages.pages.receive(1, { type: 'error', call: tab.last('call')!.call, code: 'no-parts', message: 'None.' });
+    await expect(own).resolves.toEqual({ error: { code: 'no-parts', message: 'None.' } });
+    const off = packages.callFunction('acme.views.count', {});
+    packages.pages.receive(1, { type: 'error', call: tab.last('call')!.call, code: 'invalid-args', message: 'view: wrong.' });
+    await expect(off).rejects.toMatchObject({ code: 'invalid-args', message: 'view: wrong.' });
+
+    await expect(packages.callFunction('acme.views.nothing', {})).rejects.toMatchObject({ code: 'function-not-found' });
+    await expect(packages.callFunction('initech.none.count', {})).rejects.toMatchObject({ code: 'package-not-found' });
+    packages.allowOutside('acme.views', false);
+    await expect(packages.callFunction('acme.views.count', {})).rejects.toMatchObject({ code: 'not-allowed' });
   });
 });

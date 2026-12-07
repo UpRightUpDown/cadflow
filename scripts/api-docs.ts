@@ -22,6 +22,7 @@ export interface Schema {
   oneOf?: Schema[];
   allOf?: Schema[];
   $ref?: string;
+  additionalProperties?: Schema | boolean;
   default?: unknown;
   examples?: unknown[];
 }
@@ -56,7 +57,7 @@ export function operationList(): OperationDefinition[] {
 
 /** A JSON Schema as a short TypeScript-like type, such as `{ id: string; on?: boolean }`. */
 export function typeOf(schema: Schema): string {
-  if (schema.$ref) return 'JSON';
+  if (schema.$ref) return schema.$ref.endsWith('/valueType') ? 'value type' : 'JSON';
   if (schema.allOf?.length === 1) return typeOf(schema.allOf[0]!);
   if (schema.const !== undefined) return JSON.stringify(schema.const);
   if (schema.enum) return schema.enum.map((value) => JSON.stringify(value)).join(' | ');
@@ -70,6 +71,7 @@ export function typeOf(schema: Schema): string {
   if (schema.type === 'object') {
     const required = new Set(schema.required ?? []);
     const fields = Object.entries(schema.properties ?? {}).map(([name, field]) => `${name}${required.has(name) ? '' : '?'}: ${typeOf(field)}`);
+    if (fields.length === 0 && typeof schema.additionalProperties === 'object') return `{ [key: string]: ${typeOf(schema.additionalProperties)} }`;
     return fields.length === 0 ? '{}' : `{ ${fields.join('; ')} }`;
   }
   if (Array.isArray(schema.type)) return schema.type.map((type) => (type === 'integer' ? 'number' : type)).join(' | ');
@@ -192,6 +194,18 @@ function renderManifest(schema: Schema): string {
     out.push(`#### ${type}`, '', `${variant.description}.`, '', ...fieldTable(variant, 'settings[].', new Set([...common].filter((name) => name !== 'type'))));
     for (const example of variant.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
   }
+  // Functions, events and needs: their fields, and an example of each.
+  for (const [field, title] of [['functions', 'Functions'], ['events', 'Events'], ['needs', 'Needs']] as const) {
+    const entry = props[field]?.items ?? {};
+    out.push(`### ${title}`, '', `${entry.description}.`, '', ...fieldTable(entry, `${field}[].`));
+    for (const example of entry.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
+  }
+  out.push(
+    '### Value types',
+    '',
+    "A function's `args` and `result`, and an event's `data`, are value types: a small part of JSON Schema that cadflow checks each value against where it crosses from one package to another. Each has a `type`: `string`, `number`, `integer`, `boolean`, `null`, `array` or `object`. A string or number can list the only values allowed in `enum`, and a number its `minimum` and `maximum`. An array gives its entries' type in `items`. An object gives its fields in `properties`, and those it must have in `required`; it takes no other fields. Any of them can have a `description`, which the package's docs and types show.",
+    '',
+  );
   out.push('### A whole manifest', '', 'The manifest of acme, the made-up package every example uses:', '');
   for (const example of schema.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
   return out.join('\n');

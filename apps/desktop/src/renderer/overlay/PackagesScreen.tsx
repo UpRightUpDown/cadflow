@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp, CircleAlert } from 'lucide-react';
 import { useState } from 'react';
-import { packagesMove, packagesTurnOff, packagesTurnOn, type PackageInfo } from '@cadflow/contracts/package';
+import { packagesAllowOutside, packagesMove, packagesTurnOff, packagesTurnOn, type PackageInfo } from '@cadflow/contracts/package';
 import type { ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Kbd } from '@cadflow/ui/components/kbd';
@@ -15,6 +15,10 @@ function PackageRow({ item, place }: { item: PackageInfo; place?: { index: numbe
   const failed = (failure: unknown) => setError(failure instanceof CallError ? failure.message : String(failure));
   const toggle = (on: boolean) => (on ? call(packagesTurnOn, { id: item.id }) : call(packagesTurnOff, { id: item.id })).then(done, failed);
   const move = (index: number) => void call(packagesMove, { id: item.id, index }).then(done, failed);
+  const allow = (allowed: boolean) => void call(packagesAllowOutside, { id: item.id, allowed }).then(done, failed);
+  const why = { failed: 'Turned off after an error.', waiting: 'Not running.' }[item.state as string] ?? 'Cannot be used.';
+  const needs = item.needs.filter((need) => !need.optional).map((need) => need.id);
+  const offers = item.functions.length === 1 ? '1 function' : `${item.functions.length} functions`;
   const label = `${item.on ? 'Turn off' : 'Turn on'} ${item.name}`;
   const shown = item.commands.slice(0, 6);
   return (
@@ -40,6 +44,15 @@ function PackageRow({ item, place }: { item: PackageInfo; place?: { index: numbe
             {item.settings.length > 0 && <li className="text-muted-foreground">{item.settings.length === 1 ? '1 setting' : `${item.settings.length} settings`}</li>}
           </ul>
         )}
+        {needs.length > 0 && <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">Needs {needs.join(', ')}, which it turns on first.</p>}
+        {item.functions.length > 0 && (
+          <div className="mt-1.5 flex items-center gap-2">
+            <Switch id={`outside-${item.id}`} checked={item.outside} onCheckedChange={allow} />
+            <label htmlFor={`outside-${item.id}`} className="text-xs text-foreground">
+              Outside programs can call its {offers}
+            </label>
+          </div>
+        )}
         {item.reaches.map((reach) => (
           <p key={reach} className="mt-1 max-w-[60ch] text-xs text-muted-foreground">
             Reaches: {reach}
@@ -48,7 +61,7 @@ function PackageRow({ item, place }: { item: PackageInfo; place?: { index: numbe
         {(item.problem || error) && (
           <p role="alert" className="mt-1 flex max-w-[60ch] items-start gap-1.5 text-xs text-warning">
             <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" strokeWidth={1.75} />
-            <span>{error ?? (item.state === 'failed' ? `Turned off after an error. ${item.problem}` : `Cannot be used. ${item.problem}`)}</span>
+            <span>{error ?? `${why} ${item.problem}`}</span>
           </p>
         )}
       </div>

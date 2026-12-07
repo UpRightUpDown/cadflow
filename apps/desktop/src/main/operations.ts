@@ -23,7 +23,17 @@ import {
   shellShow,
   windowScreenshot,
 } from '@cadflow/contracts/shell';
-import { packagesList, packagesMove, packagesReload, packagesTurnOff, packagesTurnOn, toolkitChecks } from '@cadflow/contracts/package';
+import {
+  functionsCall,
+  packagesAllowOutside,
+  packagesDocs,
+  packagesList,
+  packagesMove,
+  packagesReload,
+  packagesTurnOff,
+  packagesTurnOn,
+  toolkitChecks,
+} from '@cadflow/contracts/package';
 import type { Commands } from '@cadflow/runtime/commands';
 import type { Keymap } from '@cadflow/runtime/keymap';
 import type { Log } from '@cadflow/runtime/log';
@@ -69,6 +79,13 @@ export function registerBrowserOperations(
   operations.handle(packagesTurnOff, ({ id }) => ({ package: packages.turnOff(id) }));
   operations.handle(packagesReload, ({ id }) => ({ package: packages.reload(id) }));
   operations.handle(packagesMove, ({ id, index }) => ({ packages: packages.move(id, index) }));
+  operations.handle(packagesAllowOutside, ({ id, allowed }, caller) => {
+    // The person's own choice (PRD P19): a program may take it back, never give it to itself.
+    if (caller.via === 'outside' && allowed) throw new OperationError('not-allowed', 'Only you can let outside programs call a package, on the Packages screen.');
+    return { package: packages.allowOutside(id, allowed) };
+  });
+  operations.handle(packagesDocs, ({ id }) => packages.docs(id));
+  operations.handle(functionsCall, async ({ id, args }) => (await packages.callFunction(id, args ?? {})) as never);
   operations.handle(toolkitChecks, ({ id }) => {
     const contents = tabs().contentsOf(id);
     const found = contents ? packages.pages.checks(contents.id) : null;

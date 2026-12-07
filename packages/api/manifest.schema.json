@@ -289,6 +289,193 @@
         ],
         "description": "A setting the person can change on the Settings screen. Its type decides the rest of its fields"
       }
+    },
+    "functions": {
+      "default": [],
+      "description": "The functions it offers other packages",
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+            "description": "The function's id: your package's id, a dot, then a name of its own, such as acme.features"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "What it does and answers, for its docs and types"
+          },
+          "args": {
+            "description": "The arguments it takes, as an object type. cadflow refuses a call whose arguments do not fit. Without it, it takes no arguments",
+            "allOf": [
+              {
+                "$ref": "#/definitions/valueType"
+              }
+            ]
+          },
+          "result": {
+            "description": "What it answers. cadflow refuses an answer that does not fit. Without it, the answer can be any JSON",
+            "allOf": [
+              {
+                "$ref": "#/definitions/valueType"
+              }
+            ]
+          },
+          "errors": {
+            "default": {},
+            "description": "The errors your code can throw on purpose, as code and meaning. A caller gets an error with that code; an error whose code is not listed reaches the caller as failed",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "^[a-z][a-z0-9-]*$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          }
+        },
+        "required": [
+          "id",
+          "description"
+        ],
+        "additionalProperties": false,
+        "description": "A function other packages can call with cadflow.functions.call. Your page code hands cadflow its code with cadflow.functions.handle",
+        "examples": [
+          {
+            "id": "acme.features",
+            "description": "Answers how many features the Part Studio on screen has.",
+            "args": {
+              "type": "object",
+              "properties": {
+                "failing": {
+                  "type": "boolean",
+                  "description": "Count only the features that failed"
+                }
+              }
+            },
+            "result": {
+              "type": "object",
+              "properties": {
+                "features": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "features"
+              ]
+            },
+            "errors": {
+              "wrong-place": "The tab on screen is not a Part Studio."
+            }
+          }
+        ]
+      }
+    },
+    "events": {
+      "default": [],
+      "description": "The events it sends, which other packages can hear",
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+            "description": "The event's id: your package's id, a dot, then a name of its own, such as acme.turned"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "before",
+              "after"
+            ],
+            "description": "before: sent just before something your code does, and its handlers run as a chain that can change or stop it. after: sent once it happened"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "When it is sent, for its docs and types"
+          },
+          "data": {
+            "description": "What it carries, as an object type. cadflow refuses an event that does not fit. Without it, it carries no fields",
+            "allOf": [
+              {
+                "$ref": "#/definitions/valueType"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "description"
+        ],
+        "additionalProperties": false,
+        "description": "An event your page code sends with cadflow.events.emit, which other packages hear with cadflow.events.on",
+        "examples": [
+          {
+            "id": "acme.turned",
+            "kind": "after",
+            "description": "Acme turned the view.",
+            "data": {
+              "type": "object",
+              "properties": {
+                "view": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "view"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "needs": {
+      "default": [],
+      "description": "The packages it calls or hears, each required or optional",
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 60,
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
+            "description": "The package's id, such as acme"
+          },
+          "optional": {
+            "default": false,
+            "description": "Whether your package also works without it. A required package is turned on first, and your package does not run without it",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false,
+        "description": "A package whose functions your code calls or whose events it hears",
+        "examples": [
+          {
+            "id": "acme"
+          },
+          {
+            "id": "globex",
+            "optional": true
+          }
+        ]
+      }
     }
   },
   "required": [
@@ -370,7 +557,134 @@
           "type": "text",
           "default": "Acme"
         }
+      ],
+      "functions": [
+        {
+          "id": "acme.features",
+          "description": "Answers how many features the Part Studio on screen has.",
+          "args": {
+            "type": "object",
+            "properties": {
+              "failing": {
+                "type": "boolean",
+                "description": "Count only the features that failed"
+              }
+            }
+          },
+          "result": {
+            "type": "object",
+            "properties": {
+              "features": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "features"
+            ]
+          },
+          "errors": {
+            "wrong-place": "The tab on screen is not a Part Studio."
+          }
+        }
+      ],
+      "events": [
+        {
+          "id": "acme.turned",
+          "kind": "after",
+          "description": "Acme turned the view.",
+          "data": {
+            "type": "object",
+            "properties": {
+              "view": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "view"
+            ]
+          }
+        }
       ]
     }
-  ]
+  ],
+  "definitions": {
+    "valueType": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "null",
+            "array",
+            "object"
+          ],
+          "description": "What kind of value: string, number, integer, boolean, null, array or object"
+        },
+        "description": {
+          "description": "What it means, for the docs and the types made from them",
+          "type": "string",
+          "maxLength": 300
+        },
+        "enum": {
+          "description": "The only values allowed, for a string or a number",
+          "minItems": 1,
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "number"
+            ]
+          }
+        },
+        "minimum": {
+          "description": "The smallest number allowed",
+          "type": "number"
+        },
+        "maximum": {
+          "description": "The largest number allowed",
+          "type": "number"
+        },
+        "items": {
+          "description": "For an array: each entry's type",
+          "allOf": [
+            {
+              "$ref": "#/definitions/valueType"
+            }
+          ]
+        },
+        "properties": {
+          "description": "For an object: its fields, by name, and each field's type. It takes no other fields",
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "maxLength": 60,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/valueType"
+          }
+        },
+        "required": {
+          "description": "For an object: the fields it must have. The rest may be left out",
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 60,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          }
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "A small part of JSON Schema, such as { \"type\": \"object\", \"properties\": { \"view\": { \"type\": \"string\" } } }"
+    }
+  }
 }

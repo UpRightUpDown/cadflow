@@ -8,6 +8,8 @@ import type { Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';
 import type { Keymap } from './keymap.ts';
 import { OperationError } from './operations.ts';
+import { ownerOf, startOrder } from './functions.ts';
+import { packageReference, packageTypes } from './package-docs.ts';
 import { readPackages, type PackageEntry } from './package-folder.ts';
 import { PackagePages } from './package-pages.ts';
 import type { Settings } from './settings.ts';
@@ -23,7 +25,12 @@ interface Installed {
   removeSettings: (() => void) | null;
   removeCommands: (() => void)[] | null;
   problem: Problem | null;
+  /** The packages it needs and their revisions, as when it was last sent; it restarts when this changes. */
+  needsSeen?: string;
 }
+
+// The errors of a function call that are cadflow's own; any other is the function's (PRD P14).
+const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', 'invalid-args', 'not-available', 'failed', 'not-needed']);
 
 const header = `// The packages you turned on, by id, in the order they run. The packages screen writes here too.
 {
@@ -47,6 +54,10 @@ export class Packages {
   readonly #log: (level: Level, source: string, message: string) => void;
   #installed: Installed[] = [];
   #on: string[] = [];
+  // The packages whose functions the person lets outside programs call (PRD P19).
+  #outside: string[] = [];
+  // The packages that are on, can be used, and have every package they require (PRD P18).
+  #active = new Set<string>();
   #fileProblems: Problem[] = [];
   #revision = 0;
 
@@ -170,15 +181,69 @@ export class Packages {
       problem: 'It is on in packages.json, but no folder in packages can be used for it.',
       commands: [],
       settings: [],
+      functions: [],
+      events: [],
+      needs: [],
+      outside: this.#outside.includes(id),
       reaches: [],
     };
   }
 
+  /** Turns a package on, and first the packages it requires (PRD P18), or refuses, naming one that is missing or broken. */
   turnOn(id: string): PackageInfo {
     const p = this.#need(id);
     if (!p.entry.manifest) throw new OperationError('invalid', `${id} cannot be used: ${p.problem?.message ?? 'its manifest has a mistake'}.`);
-    if (!this.#on.includes(id)) this.#save((on) => ({ path: ['on', on.length], value: id, insertAt: on.length }));
+    const adding: string[] = [];
+    const seen = new Set([id]);
+    const visit = (pkg: Installed) => {
+      for (const need of pkg.entry.manifest?.needs ?? []) {
+        if (need.optional || seen.has(need.id)) continue;
+        seen.add(need.id);
+        const found = this.#find(need.id);
+        const name = pkg.entry.manifest?.name ?? pkg.id;
+        if (!found) throw new OperationError('needs', `${name} needs ${need.id}, which is not in the packages folder.`);
+        if (!found.entry.manifest || found.problem) throw new OperationError('needs', `${name} needs ${need.id}, which cannot be used: ${found.problem?.message ?? 'its manifest has a mistake'}.`);
+        visit(found);
+        adding.push(need.id);
+      }
+    };
+    visit(p);
+    const missing = [...adding, id].filter((each) => !this.#on.includes(each));
+    if (missing.length > 0) this.#save((on) => missing.map((each, index) => ({ path: ['on', on.length + index], value: each, insertAt: on.length + index })));
     return this.#info(this.#need(id));
+  }
+
+  /** Lets outside programs call a package's functions, or stops them. Only the person decides this (PRD P19). */
+  allowOutside(id: string, allowed: boolean): PackageInfo {
+    this.#need(id);
+    if (this.#outside.includes(id) !== allowed) {
+      this.#save(() => {
+        const at = this.#outside.indexOf(id);
+        if (!allowed) return { path: ['outside', at], value: undefined };
+        return this.#hasOutside ? { path: ['outside', this.#outside.length], value: id, insertAt: this.#outside.length } : { path: ['outside'], value: [id] };
+      });
+    }
+    return this.#info(this.#need(id));
+  }
+
+  /**
+   * Calls a package's function in the tab on screen for an outside program the person allowed.
+   * Answers its value, or its own error, one its manifest lists; cadflow's errors are thrown.
+   */
+  async callFunction(id: string, args: Record<string, unknown>): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+    const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
+    if (!owner) throw new OperationError('package-not-found', `No package in the packages folder offers ${id}.`);
+    const m = owner.entry.manifest!;
+    if (!this.#outside.includes(owner.id)) throw new OperationError('not-allowed', `You have not let outside programs call ${m.name}'s functions. Allow it on the Packages screen.`);
+    if (!m.functions.some((f) => f.id === id)) throw new OperationError('function-not-found', `${m.name} offers no function named ${id}.`);
+    if (!this.#active.has(owner.id)) throw new OperationError('package-off', `${m.name} is not running: ${this.#on.includes(owner.id) ? 'a package it requires is off' : 'it is off'}.`);
+    try {
+      const value = await this.pages.callFunction(id, args as never);
+      return value === undefined ? {} : { result: value };
+    } catch (error) {
+      if (!(error instanceof OperationError) || callErrors.has(error.code)) throw error;
+      return { error: { code: error.code, message: error.message } };
+    }
   }
 
   /** Works for any id in packages.json, even one whose folder is gone or broken, so a package can always be turned off. */
@@ -193,6 +258,13 @@ export class Packages {
     );
     const now = this.#find(id);
     return now ? this.#info(now) : { ...this.#missing(id), on: false };
+  }
+
+  /** A package's reference and types, made from its manifest (PRD P17). */
+  docs(id: string): { markdown: string; types: string } {
+    const m = this.#need(id).entry.manifest;
+    if (!m) throw new OperationError('invalid', `${id} cannot be used: its manifest has a mistake.`);
+    return { markdown: packageReference(m), types: packageTypes(m) };
   }
 
   /** Reads one package again and restarts its code in every tab, even if nothing changed. */
@@ -217,11 +289,41 @@ export class Packages {
     return this.#on.flatMap((id) => {
       const p = this.#find(id);
       const m = p?.entry.manifest;
-      if (!p || !m || p.entry.code === null || p.problem || !p.removeSettings) return [];
+      if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
       const settings: Record<string, SettingValue> = {};
       for (const s of m.settings) settings[s.id] = this.#settings.get(s.id);
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `packages/${p.entry.folder}/${m.page}`, settings }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `packages/${p.entry.folder}/${m.page}`, settings, functions: m.functions, events: m.events, needs: m.needs }];
     });
+  }
+
+  // Which packages run: those on and usable, less any whose required package does not run, until
+  // nothing changes. Packages that require each other run together.
+  #activeSet(): Set<string> {
+    const active = new Set(this.#on.filter((id) => {
+      const p = this.#find(id);
+      return p?.entry.manifest && !p.problem && p.removeSettings;
+    }));
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const id of active) {
+        if (this.#find(id)!.entry.manifest!.needs.some((need) => !need.optional && !active.has(need.id))) {
+          active.delete(id);
+          changed = true;
+        }
+      }
+    }
+    return active;
+  }
+
+  // A package starts again in each tab when a package it needs starts or stops running, or changes,
+  // so its code sees the packages it needs as they are now.
+  #restartDependents(): void {
+    const installed = this.#installed.flatMap((p) => (p.entry.manifest ? [{ id: p.id, needs: p.entry.manifest.needs, p }] : []));
+    for (const { p, needs } of startOrder(installed)) {
+      const seen = needs.map((need) => `${need.id}@${this.#active.has(need.id) ? this.#find(need.id)!.revision : '-'}`).join(',');
+      if (p.needsSeen !== undefined && p.needsSeen !== seen) p.revision = ++this.#revision;
+      p.needsSeen = seen;
+    }
   }
 
   #readOn(text: string | null): void {
@@ -235,12 +337,17 @@ export class Packages {
       if (node.type === 'string') on.push(node.value as string);
       else problems.push({ file: this.#file.name, line: lineOf(node.offset), message: 'Each entry is a package id in quotes, such as "acme.views".' });
     }
+    const outside = root?.type === 'object' ? root.children?.find((property) => property.children?.[0]?.value === 'outside')?.children?.[1] : undefined;
+    this.#hasOutside = outside?.type === 'array';
+    if (outside !== undefined && outside.type !== 'array') problems.push({ file: this.#file.name, line: lineOf(outside.offset), message: '"outside" is a list of package ids. No package\'s functions can be called from outside.' });
+    this.#outside = (outside?.type === 'array' ? (outside.children ?? []) : []).flatMap((node) => (node.type === 'string' ? [node.value as string] : []));
     this.#on = on;
     this.#fileProblems = problems;
     this.#unknownLines = new Map((list?.children ?? []).flatMap((node) => (node.type === 'string' ? [[node.value as string, lineOf(node.offset)] as const] : [])));
   }
 
   #unknownLines = new Map<string, number>();
+  #hasOutside = false;
 
   #apply(entries: PackageEntry[]): void {
     const next: Installed[] = [];
@@ -300,6 +407,8 @@ export class Packages {
         p.removeCommands = null;
       }
     }
+    this.#active = this.#activeSet();
+    this.#restartDependents();
     for (const id of this.#on) {
       if (!this.#find(id)) this.#fileProblems.push({ file: this.#file.name, ...(this.#unknownLines.has(id) ? { line: this.#unknownLines.get(id)! } : {}), message: `No folder in packages can be used for ${id}.` });
     }
@@ -362,11 +471,25 @@ export class Packages {
     }
   }
 
+  // Why a package that is on does not run: the first package it requires that does not.
+  #waitingFor(needs: { id: string; optional: boolean }[]): string | null {
+    const need = needs.find((n) => !n.optional && !this.#active.has(n.id));
+    if (!need) return null;
+    const found = this.#find(need.id);
+    const name = found?.entry.manifest?.name ?? need.id;
+    const why = !found ? 'which is not in the packages folder' : !found.entry.manifest || found.problem ? 'which cannot be used' : !this.#on.includes(need.id) ? 'which is off' : 'which is waiting for another package';
+    return `It needs ${name}, ${why}. It runs once ${name} does.`;
+  }
+
   #info(p: Installed): PackageInfo {
     const m = p.entry.manifest;
     const on = this.#on.includes(p.id);
     const failed = m ? this.pages.failure(p.id) : undefined;
-    const problem = p.problem ?? (failed ? { file: `packages/${p.entry.folder}/${m?.page}`, ...(failed.line ? { line: failed.line } : {}), message: failed.message } : null);
+    const waiting = m && on && !p.problem && !this.#active.has(p.id) ? this.#waitingFor(m.needs) : null;
+    const problem =
+      p.problem ??
+      (waiting ? { file: `packages/${p.entry.folder}/manifest.json`, message: waiting } : null) ??
+      (failed ? { file: `packages/${p.entry.folder}/${m?.page}`, ...(failed.line ? { line: failed.line } : {}), message: failed.message } : null);
     const keysOf = (command: string) => this.#keymap.bindings.filter((b) => b.command === command && b.runs).map((b) => b.keys);
     return {
       id: p.id,
@@ -376,10 +499,14 @@ export class Packages {
       description: m?.description ?? '',
       folder: `packages/${p.entry.folder}`,
       on,
-      state: !m || p.problem ? 'invalid' : !on ? 'off' : failed ? 'failed' : 'on',
+      state: !m || p.problem ? 'invalid' : !on ? 'off' : waiting ? 'waiting' : failed ? 'failed' : 'on',
       ...(problem ? { problem: `${problem.file}${problem.line ? `, line ${problem.line}` : ''}: ${problem.message}` } : {}),
       commands: (m?.commands ?? []).map((c) => ({ id: c.id, title: c.title, places: c.places, keys: on ? keysOf(c.id) : (c.keys ?? []) })),
       settings: (m?.settings ?? []).map((s) => ({ id: s.id, title: s.title })),
+      functions: (m?.functions ?? []).map((f) => ({ id: f.id, description: f.description })),
+      events: (m?.events ?? []).map((e) => ({ id: e.id, kind: e.kind })),
+      needs: (m?.needs ?? []).map((n) => ({ id: n.id, optional: n.optional })),
+      outside: this.#outside.includes(p.id),
       reaches: m?.page ? ['Your Onshape document tabs: its code runs inside them, where it can see and change the page.'] : [],
     };
   }

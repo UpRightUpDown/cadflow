@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { problemWith, typeScriptOf, valueType, type ValueType } from './value-type.ts';
+
+const count: ValueType = {
+  type: 'object',
+  properties: {
+    view: { type: 'string', enum: ['top', 'front'], description: 'The view to turn to' },
+    times: { type: 'integer', minimum: 1, maximum: 3 },
+    tags: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['view'],
+};
+
+describe('value types', () => {
+  it('reads a manifest value type, and refuses a field JSON Schema has but cadflow does not', () => {
+    expect(valueType.safeParse(count).success).toBe(true);
+    const wrong = valueType.safeParse({ type: 'object', properties: { view: { type: 'string', pattern: '^a' } } });
+    expect(wrong.success).toBe(false);
+    expect(JSON.stringify(wrong.error?.issues)).toContain('pattern');
+  });
+
+  it('checks a value, naming each field that is wrong', () => {
+    expect(problemWith(count, { view: 'top', times: 2, tags: ['a'] })).toBeNull();
+    expect(problemWith(count, { view: 'side' })).toMatch(/^view: /);
+    expect(problemWith(count, { view: 'top', times: 1.5 })).toMatch(/^times: /);
+    expect(problemWith(count, { view: 'top', times: 9 })).toMatch(/^times: /);
+    expect(problemWith(count, {})).toMatch(/^view: /);
+    // An object takes only the fields it lists.
+    expect(problemWith(count, { view: 'top', extra: 1 })).toContain('extra');
+    expect(problemWith({ type: 'number', enum: [1, 2] }, 3)).toContain('1, 2');
+  });
+
+  it('writes the TypeScript type, with each field described', () => {
+    expect(typeScriptOf(count)).toBe(
+      ["{", "  /** The view to turn to */", "  view: 'top' | 'front';", '  times?: number;', '  tags?: string[];', '}'].join('\n'),
+    );
+    expect(typeScriptOf({ type: 'object' })).toBe('Record<string, never>');
+    expect(typeScriptOf({ type: 'array', items: { type: 'string', enum: ['a', 'b'] } })).toBe("Array<'a' | 'b'>");
+  });
+});
