@@ -203,23 +203,30 @@ export class PackageInstalls {
       const owned = [...new Set([...declared(entry?.manifest?.settings ?? []), ...(entry?.release?.settings ?? []), ...this.#packages.kept(id)])].filter((s) => s.startsWith(`${id}.`));
       // packages.json first, in one save: off, forgotten, and the ids of its settings kept. If that
       // fails, nothing has moved. A folder that then cannot be moved stays, off, to remove again.
-      const was = this.#packages.forget(id, entry && !ours ? entry.path : undefined, owned);
-      if (this.#waiting.get(id)?.kind === 'update') this.#drop(id);
+      // Tabs hear of it only once it stands, so a removal that cannot finish reloads no tab.
+      this.#packages.held = true;
       try {
+        const was = this.#packages.forget(id, entry && !ours ? entry.path : undefined, owned);
         if (ours) {
           const aside = join(this.#staging, `${basename(entry.path)}.${hex()}${removed}`);
-          mkdirSync(this.#staging, { recursive: true });
           const still = settings ? ', and its settings stay' : '';
           try {
+            mkdirSync(this.#staging, { recursive: true });
             this.#move(entry.path, aside, `${entry.manifest?.name ?? id} could not be removed${still}`);
           } catch (error) {
             // It is back as it was: on and allowed outside as before. Removing it again retries.
-            this.#packages.restore(id, was);
+            try {
+              this.#packages.restore(id, was);
+            } catch (back) {
+              throw new OperationError('not-saved', `${(error as Error).message} It is off: ${(back as Error).message}`);
+            }
             throw error;
           }
           this.#clear(aside);
         }
+        if (this.#waiting.get(id)?.kind === 'update') this.#drop(id);
       } finally {
+        this.#packages.held = false;
         this.#packages.load();
         this.#onChange();
       }

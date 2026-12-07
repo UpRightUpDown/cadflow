@@ -761,3 +761,69 @@ describe('council round 5', () => {
   });
 });
 
+describe('council round 6', () => {
+  const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
+  type Sent = { type: string; packages?: { id: string; revision: number }[] };
+  const tab = (packages: Packages, sent: Sent[], reloads = { count: 0 }) => {
+    packages.pages.attach({ id: 1, url: () => doc, send: (message) => sent.push(message as never), reload: () => reloads.count++ });
+    packages.pages.receive(1, { type: 'hello' });
+    return reloads;
+  };
+
+  it('starts a package that needs the one being installed only once that one is there (G15, C17)', async () => {
+    const { packages, installs } = await setUp();
+    const b = mkdtempSync(join(tmpdir(), 'cadflow-b-'));
+    writeFileSync(join(b, 'manifest.json'), JSON.stringify({ id: 'acme.b', name: 'B', version: '1.0.0', developer: 'Acme', page: 'page.js', needs: [{ id: 'acme.a', optional: true }] }));
+    writeFileSync(join(b, 'page.js'), 'cadflow.log(1);');
+    await installs.install(b);
+    await installs.agree('acme.b');
+    const sent: Sent[] = [];
+    tab(packages, sent);
+    const a = mkdtempSync(join(tmpdir(), 'cadflow-a-'));
+    writeFileSync(join(a, 'manifest.json'), JSON.stringify({ id: 'acme.a', name: 'A', version: '1.0.0', developer: 'Acme', page: 'page.js' }));
+    writeFileSync(join(a, 'page.js'), 'cadflow.log(2);');
+    await installs.install(a);
+    await installs.agree('acme.a');
+    const lists = sent.filter((m) => m.type === 'packages').map((m) => m.packages!.map((p) => `${p.id}@${p.revision}`));
+    const first = lists[0]!.find((p) => p.startsWith('acme.b@'));
+    // B starts again only together with A, and does start again once A is there.
+    const restartedAlone = lists.filter((list) => list.find((p) => p.startsWith('acme.b@')) !== first && !list.some((p) => p.startsWith('acme.a@')));
+    expect(restartedAlone).toEqual([]);
+    expect(lists.at(-1)!.map((p) => p.split('@')[0])).toEqual(['acme.b', 'acme.a']);
+    expect(lists.at(-1)![0]).not.toBe(first);
+  });
+
+  it('leaves open tabs alone when a removal cannot move the folder (G16)', async () => {
+    const set = await setUp(new Map([['acme/notes', v2]]));
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    const reloads = tab(set.packages, []);
+    set.options.failRename = (_from, to) => to.endsWith('.removed');
+    await expect(set.installs.remove('acme.notes', false)).rejects.toMatchObject({ code: 'not-saved' });
+    expect(reloads.count).toBe(0);
+  });
+
+  it('keeps a waiting update when a removal cannot finish (G17)', async () => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    set.repos.set('acme/notes', v2);
+    await set.installs.checkUpdates();
+    set.options.failRename = (_from, to) => to.endsWith('.removed');
+    await expect(set.installs.remove('acme.notes', false)).rejects.toMatchObject({ code: 'not-saved' });
+    expect(set.packages.info('acme.notes').update?.version).toBe('2.0.0');
+  });
+
+  it('replaces a broken kept on any removal, as its problem says (C13)', async () => {
+    const { folder, installs } = await setUp();
+    const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
+    writeFileSync(join(mine, 'manifest.json'), JSON.stringify({ id: 'acme.bare', name: 'Bare', version: '1.0.0', developer: 'Acme' }));
+    await installs.install(mine);
+    await installs.agree('acme.bare');
+    const json = JSON.parse(readFileSync(join(folder, 'packages.json'), 'utf8').replace(/^\/\/.*$/m, ''));
+    writeFileSync(join(folder, 'packages.json'), JSON.stringify({ ...json, kept: 'broken' }));
+    await installs.remove('acme.bare', false);
+    expect(JSON.parse(readFileSync(join(folder, 'packages.json'), 'utf8')).kept).toEqual({});
+  });
+});
+

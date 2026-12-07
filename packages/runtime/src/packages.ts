@@ -90,6 +90,9 @@ export class Packages {
    */
   installing: string | null = null;
 
+  /** While true, tabs are not told of changes: a removal sets it until it knows whether it stands. */
+  held = false;
+
   /** A newer release of a package that waits for the person to agree (PRD D5), as packages.list shows it. */
   waitingUpdate: (id: string) => PackageInfo['update'] = () => undefined;
 
@@ -241,7 +244,7 @@ export class Packages {
       // settings can clear them even after a version that dropped some (PRD D9). Null clears the list.
       const union = [...new Set([...(keptNow.get(id) ?? []), ...(kept ?? [])])];
       // A "kept" a hand edit made into something else than an object is replaced, as its problem says.
-      const set: Edit[] = union.length === 0 ? [] : keptIsObject ? [{ path: ['kept', id], value: union }] : [{ path: ['kept'], value: { [id]: union } }];
+      const set: Edit[] = !keptIsObject ? [{ path: ['kept'], value: union.length > 0 ? { [id]: union } : {} }] : union.length > 0 ? [{ path: ['kept', id], value: union }] : [];
       const keep: Edit[] = kept === undefined ? [] : kept === null ? (keptNow.has(id) ? [{ path: ['kept', id], value: undefined }] : []) : set;
       return [
         ...drop('on', at(on, id)),
@@ -483,7 +486,7 @@ export class Packages {
     return this.#on.flatMap((id) => {
       const p = this.#find(id);
       const m = p?.entry.manifest;
-      if (!p || !m || p.entry.code === null || !this.#active.has(id) || id === this.installing) return [];
+      if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
       const settings: Record<string, SettingValue> = {};
       for (const s of m.settings) settings[s.id] = this.#settings.get(s.id);
       return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings, functions: m.functions, events: m.events, needs: m.needs }];
@@ -494,7 +497,9 @@ export class Packages {
   // nothing changes. A loop of packages that need each other does not run.
   #activeSet(): Set<string> {
     const usable = this.#usableOn();
-    const active = new Set([...usable].filter((id) => !this.#loopBack(id, usable)));
+    // A package being installed runs nowhere yet, so the packages that need it stay as they are
+    // until it stands, then start again with it there.
+    const active = new Set([...usable].filter((id) => id !== this.installing && !this.#loopBack(id, usable)));
     for (let changed = true; changed; ) {
       changed = false;
       for (const id of active) {
@@ -649,7 +654,7 @@ export class Packages {
       if (!this.#find(id)) this.#fileProblems.push({ file: this.#file.name, ...(this.#unknownLines.has(id) ? { line: this.#unknownLines.get(id)! } : {}), message: `No folder in packages can be used for ${id}.` });
     }
     this.#keymap.refresh();
-    this.pages.sync();
+    if (!this.held) this.pages.sync();
   }
 
   #addCommands(p: Installed): void {
