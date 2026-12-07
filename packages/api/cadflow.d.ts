@@ -286,6 +286,9 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.view.fit': { args: Record<string, never>; result: Record<string, never> };
 }
 
+/** The ids in `FunctionMap` of the functions that take no arguments, or only optional ones, so a call can leave them out. */
+export type NoArgsFunction = { [F in keyof FunctionMap]: {} extends FunctionMap[F]['args'] ? F : never }[keyof FunctionMap];
+
 /** Who called one of your functions: a package's id, or `outside` for an outside program. */
 export interface CallInfo {
   /** The calling package's id, such as `initech.report`, or `outside`. */
@@ -337,7 +340,7 @@ export interface Functions {
    * const info = await cadflow.functions.call('cadflow.document.info');
    * cadflow.notify(`${info.elementName} is open.`);
    */
-  call<F extends string>(id: F, ...args: F extends keyof FunctionMap ? ({} extends FunctionMap[F]['args'] ? [args?: FunctionMap[F]['args']] : [args: FunctionMap[F]['args']]) : [args?: JsonObject]): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
+  call<F extends string>(id: F, ...args: [F] extends [keyof FunctionMap] ? ([Exclude<F, NoArgsFunction>] extends [never] ? [args?: FunctionMap[F]['args']] : [args: FunctionMap[F]['args']]) : [args?: JsonObject]): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
 }
 
 /** The document open in the tab. Part of the toolkit. */

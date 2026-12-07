@@ -83,24 +83,19 @@ export async function callFunction(options: {
 
 /**
  * The order packages start in a tab: each after the packages it needs, otherwise in the person's
- * order. Packages that need each other start in the person's order.
+ * order. A package always starts after the packages it requires, which never loop (the main
+ * process refuses a loop). Where optional needs loop, the person's order breaks the loop.
  */
-export function startOrder<T extends { id: string; needs: readonly { id: string }[] }>(packages: readonly T[]): T[] {
-  const ordered: T[] = [];
+export function startOrder<T extends { id: string; needs: readonly { id: string; optional?: boolean }[] }>(packages: readonly T[]): T[] {
+  const ids = new Set(packages.map((p) => p.id));
   const placed = new Set<string>();
-  const visiting = new Set<string>();
-  const byId = new Map(packages.map((p) => [p.id, p]));
-  const visit = (pkg: T) => {
-    if (placed.has(pkg.id) || visiting.has(pkg.id)) return;
-    visiting.add(pkg.id);
-    for (const need of pkg.needs) {
-      const needed = byId.get(need.id);
-      if (needed) visit(needed);
-    }
-    visiting.delete(pkg.id);
-    placed.add(pkg.id);
-    ordered.push(pkg);
-  };
-  for (const pkg of packages) visit(pkg);
+  const ordered: T[] = [];
+  const ready = (pkg: T, withOptional: boolean) => pkg.needs.every((need) => placed.has(need.id) || !ids.has(need.id) || (need.optional && !withOptional));
+  while (ordered.length < packages.length) {
+    const left = packages.filter((p) => !placed.has(p.id));
+    const next = left.find((p) => ready(p, true)) ?? left.find((p) => ready(p, false)) ?? left[0]!;
+    placed.add(next.id);
+    ordered.push(next);
+  }
   return ordered;
 }

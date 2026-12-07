@@ -225,8 +225,8 @@ export class Packages {
     if (this.#outside.includes(id) !== allowed) {
       this.#save(() => {
         // A hand edit may list it twice; every entry goes.
-        if (!allowed) return this.#outside.flatMap((each, at) => (each === id ? [at] : [])).toReversed().map((at): Edit => ({ path: ['outside', at], value: undefined }));
-        return this.#hasOutside ? { path: ['outside', this.#outside.length], value: id, insertAt: this.#outside.length } : { path: ['outside'], value: [id] };
+        if (!allowed) return this.#outsideAt.filter((entry) => entry.id === id).toReversed().map((entry): Edit => ({ path: ['outside', entry.at], value: undefined }));
+        return this.#outsideLength === null ? { path: ['outside'], value: [id] } : { path: ['outside', this.#outsideLength], value: id, insertAt: this.#outsideLength };
       });
     }
     return this.#info(this.#need(id));
@@ -304,7 +304,7 @@ export class Packages {
   }
 
   // Which packages run: those on and usable, less any whose required package does not run, until
-  // nothing changes. Packages that require each other run together.
+  // nothing changes. A loop of required packages does not run.
   #activeSet(): Set<string> {
     const active = new Set(this.#on.filter((id) => {
       const p = this.#find(id);
@@ -327,8 +327,9 @@ export class Packages {
   #restartDependents(): void {
     const installed = this.#installed.flatMap((p) => (p.entry.manifest ? [{ id: p.id, needs: p.entry.manifest.needs, p }] : []));
     for (const { p, needs } of startOrder(installed)) {
-      // When each was read, not its own restarts, so packages that need each other settle.
-      const seen = needs.map((need) => `${need.id}@${this.#active.has(need.id) ? this.#find(need.id)!.read : '-'}`).join(',');
+      // A required package's every restart, so a dependent retries in a tab where it failed with
+      // it; an optional one's reads only, so packages that need each other optionally settle.
+      const seen = needs.map((need) => `${need.id}@${this.#active.has(need.id) ? (need.optional ? this.#find(need.id)!.read : this.#find(need.id)!.revision) : '-'}`).join(',');
       if (p.needsSeen !== undefined && p.needsSeen !== seen) p.revision = ++this.#revision;
       p.needsSeen = seen;
     }
@@ -346,16 +347,20 @@ export class Packages {
       else problems.push({ file: this.#file.name, line: lineOf(node.offset), message: 'Each entry is a package id in quotes, such as "acme.views".' });
     }
     const outside = root?.type === 'object' ? root.children?.find((property) => property.children?.[0]?.value === 'outside')?.children?.[1] : undefined;
-    this.#hasOutside = outside?.type === 'array';
+    this.#outsideLength = outside?.type === 'array' ? (outside.children ?? []).length : null;
     if (outside !== undefined && outside.type !== 'array') problems.push({ file: this.#file.name, line: lineOf(outside.offset), message: '"outside" is a list of package ids. No package\'s functions can be called from outside.' });
-    this.#outside = (outside?.type === 'array' ? (outside.children ?? []) : []).flatMap((node) => (node.type === 'string' ? [node.value as string] : []));
+    // Each id with its place in the file's list, which may hold other values a hand edit put there.
+    this.#outsideAt = (outside?.type === 'array' ? (outside.children ?? []) : []).flatMap((node, at) => (node.type === 'string' ? [{ id: node.value as string, at }] : []));
+    this.#outside = this.#outsideAt.map((entry) => entry.id);
     this.#on = on;
     this.#fileProblems = problems;
     this.#unknownLines = new Map((list?.children ?? []).flatMap((node) => (node.type === 'string' ? [[node.value as string, lineOf(node.offset)] as const] : [])));
   }
 
   #unknownLines = new Map<string, number>();
-  #hasOutside = false;
+  #outsideAt: { id: string; at: number }[] = [];
+  // The length of the file's "outside" list, or null when it has none.
+  #outsideLength: number | null = null;
 
   #apply(entries: PackageEntry[]): void {
     const next: Installed[] = [];
@@ -486,18 +491,16 @@ export class Packages {
    */
   #requiredBack(id: string): string | null {
     const seen = new Set<string>();
-    const walk = (at: string): string | null => {
-      for (const need of this.#find(at)?.entry.manifest?.needs ?? []) {
-        if (need.optional) continue;
-        if (need.id === id) return at;
-        if (seen.has(need.id)) continue;
+    const reaches = (at: string): boolean =>
+      (this.#find(at)?.entry.manifest?.needs ?? []).some((need) => {
+        if (need.optional) return false;
+        if (need.id === id) return true;
+        if (seen.has(need.id)) return false;
         seen.add(need.id);
-        const found = walk(need.id);
-        if (found) return found;
-      }
-      return null;
-    };
-    return walk(id);
+        return reaches(need.id);
+      });
+    // The package `id` requires that leads back to it.
+    return (this.#find(id)?.entry.manifest?.needs ?? []).find((need) => !need.optional && (need.id === id || reaches(need.id)))?.id ?? null;
   }
 
   #loopMessage(id: string, back: string): string {

@@ -124,7 +124,7 @@ const manifestSetting = z.discriminatedUnion('type', [
 
 const objectType = valueType.refine((type) => type.type === 'object', 'Give an object type: { "type": "object", "properties": { ... } }');
 // The codes cadflow gives a call itself, which a function's own errors cannot reuse.
-const callCodes = ['package-off', 'not-needed', 'function-not-found', 'invalid-args', 'no-handler', 'failed', 'not-available', 'not-allowed', 'off'];
+const callCodes = ['package-not-found', 'package-off', 'not-needed', 'function-not-found', 'invalid-args', 'no-handler', 'failed', 'not-available', 'not-allowed', 'off'];
 const errorCode = z
   .string()
   .regex(/^[a-z][a-z0-9-]*$/, 'Use lowercase words joined by -, such as no-part-studio')

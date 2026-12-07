@@ -554,6 +554,13 @@ describe('startPage', () => {
         expect.objectContaining({ package: 'acme.a' }),
         { type: 'failed', package: 'globex.b', revision: 1, message: 'It needs acme.a, which did not start in this tab.' },
       ]);
+      // A required package starts first even when it lists the other as optional and comes first in the order.
+      const mixed = tab();
+      await mixed.send(packages([pkg('acme.a', "cadflow.log('a starts');", 1, { ...offers, needs: [{ id: 'globex.b', optional: true }] }), pkg('globex.b', "cadflow.log('b starts');", 1, needsA)]));
+      expect(mixed.of('log').map((m) => m.message)).toEqual(['a starts', 'b starts']);
+      const reversed = tab();
+      await reversed.send(packages([pkg('globex.b', "cadflow.log('b starts');", 1, needsA), pkg('acme.a', 'missing();', 1, { ...offers, needs: [{ id: 'globex.b', optional: true }] })]));
+      expect(reversed.of('started')).toEqual([]);
       // An optional package that fails does not hold it back.
       const optional = tab();
       await optional.send(packages([pkg('globex.b', "cadflow.log('b starts');", 1, { needs: [{ id: 'acme.a', optional: true }] }), pkg('acme.a', 'missing();', 1, offers)]));

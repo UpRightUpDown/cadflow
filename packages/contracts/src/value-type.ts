@@ -42,7 +42,7 @@ export const valueType: z.ZodType<ValueType> = z
   })
   .strict()
   .refine(
-    (type) => !type.enum || (type.type === 'string' ? type.enum.every((v) => typeof v === 'string') : (type.type === 'number' || type.type === 'integer') && type.enum.every((v) => typeof v === 'number')),
+    (type) => !type.enum || (type.type === 'string' ? type.enum.every((v) => typeof v === 'string') : (type.type === 'number' || type.type === 'integer') && type.enum.every((v) => typeof v === 'number' && (type.type === 'number' || Number.isInteger(v)))),
     { message: 'Give enum only to a string, with strings, or to a number, with numbers', path: ['enum'] },
   )
   .meta({ id: 'valueType', description: 'A small part of JSON Schema, such as { "type": "object", "properties": { "view": { "type": "string" } } }' });

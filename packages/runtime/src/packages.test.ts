@@ -670,6 +670,18 @@ describe('Packages calling each other', () => {
     expect(revisions().filter((r) => !r.startsWith('acme.'))).toEqual(before);
   });
 
+  it('restarts every package that requires, through others, a package that was read again', () => {
+    const top = { ...report, id: 'aaa.top', needs: [{ id: 'initech.report' }] };
+    const { packages } = setUp({ more: { report, top }, packagesJson: '{ "on": ["acme.views", "initech.report", "aaa.top"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const revisionOf = (id: string) => tab.last('packages')!.packages.find((p) => p.id === id)!.revision;
+    const before = revisionOf('aaa.top');
+    packages.reload('acme.views');
+    expect(revisionOf('initech.report')).toBeGreaterThan(before);
+    expect(revisionOf('aaa.top')).toBeGreaterThan(before);
+  });
+
   it('restarts a package when a package it needs, even an optional one, starts running or changes', () => {
     const asks = { ...optional, needs: [{ id: 'acme.views', optional: true }] };
     const { packages } = setUp({ more: { asks }, packagesJson: '{ "on": ["globex.ask"] }' });
@@ -717,9 +729,10 @@ describe('Packages calling each other', () => {
     tab.go('https://example.com/');
     await expect(packages.callFunction('acme.views.count', {})).rejects.toMatchObject({ code: 'not-available' });
     // A hand edit may list it twice: turning it off takes both.
-    writeFileSync(join(folder, 'packages.json'), '{ "on": ["acme.views"], "outside": ["acme.views", "acme.views"] }');
+    writeFileSync(join(folder, 'packages.json'), '{ "on": ["acme.views"], "outside": [7, "acme.views", "acme.other", "acme.views"] }');
     packages.load();
     expect(packages.allowOutside('acme.views', false).outside).toBe(false);
+    expect(packages.list().find((p) => p.id === 'acme.other')?.outside).toBe(true);
     await expect(packages.callFunction('acme.views.count', {})).rejects.toMatchObject({ code: 'not-allowed' });
   });
 });

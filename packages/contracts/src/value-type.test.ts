@@ -21,6 +21,7 @@ describe('value types', () => {
     expect(valueType.safeParse({ type: 'boolean', enum: ['yes'] }).success).toBe(false);
     expect(valueType.safeParse({ type: 'number', enum: ['one'] }).success).toBe(false);
     expect(valueType.safeParse({ type: 'integer', enum: [1, 2] }).success).toBe(true);
+    expect(valueType.safeParse({ type: 'integer', enum: [1, 1.5] }).success).toBe(false);
   });
 
   it('checks a value, naming each field that is wrong', () => {

@@ -71,6 +71,8 @@ describe('package docs', () => {
     expect(typeCheck("cadflow.events.on('acme.views.turned', { view: 'side' }, () => {});")).toContain('"side"');
     // A function whose arguments have a required field cannot be called without them.
     expect(typeCheck("await cadflow.functions.call('acme.views.read');")).toContain('Expected 2 arguments');
+    // Nor through an id that may be it.
+    expect(typeCheck("const id = Math.random() > 0.5 ? 'acme.views.read' : 'acme.views.anything';\nawait cadflow.functions.call(id);")).toContain('Expected 2 arguments');
   });
 
   it('writes the reference: needs, functions with their arguments, answer and errors, and events', () => {
