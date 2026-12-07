@@ -7,7 +7,8 @@ import tailwindcss from '@tailwindcss/vite';
 // carries no node_modules.
 export default defineConfig({
   main: {
-    build: { rollupOptions: { input: { index: resolve('src/main/index.ts') } } },
+    // The installed app carries the `cadflow` command line too; its launchers in bin run it.
+    build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), cli: resolve('../../packages/control/bin/cadflow.ts') } } },
   },
   preload: {
     // Sandboxed pages can only run a preload that is one CommonJS file.

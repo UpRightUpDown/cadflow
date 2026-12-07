@@ -47,3 +47,4 @@ Hidden, the shell gives the page the whole window on macOS. On Windows and Linux
 | A quiet "Restart to update" when an update is ready | Hiding the tabs and address bar |
 | The first mistake in settings.json or keys.json, with its file and line | Every mistake, on the keys or settings screen |
 | A quiet mark while an outside program acts | Logs, ids and timings, which go to outside control only |
+| The tour's row under the toolbar, on a new user folder's first start | The tour, again from the palette |
