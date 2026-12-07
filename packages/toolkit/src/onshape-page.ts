@@ -20,7 +20,7 @@ export interface OnshapePage {
   selfTest(): ToolkitCheck[];
   place(): ToolkitPlace;
   /** Runs a toolkit function by name. Never throws. */
-  call(name: string, args: unknown): ToolkitAnswer;
+  call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
 }
 
 export function onshapePage(options: { fail: string[] }, root: unknown = globalThis): OnshapePage {
@@ -67,6 +67,16 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return nodes;
       },
     },
+    // The canvas says which standard view it shows, once a turn has finished.
+    shownView: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const canvas = (any.document as { querySelector?: (selector: string) => unknown } | undefined)?.querySelector?.('canvas#canvas');
+        if (canvas == null) throw new Missing('Not found.');
+        if (!isFunction(canvas, 'getAttribute')) throw new Missing('Found, but not in the shape cadflow expects.');
+        return canvas;
+      },
+    },
     viewer: {
       places: ['partStudio', 'assembly'],
       find: () => {
@@ -106,6 +116,21 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   // Onshape's own names for the standard views, by the names a person uses.
   const views: Record<string, string> = { isometric: 'Isometric', dimetric: 'Dimetric', trimetric: 'Trimetric', top: 'XY', front: 'XZ', right: 'YZ' };
   const states = ['ok', 'info', 'warning', 'error'];
+  class Refused extends Error {}
+
+  // Answers once `done` holds, looking every so often; a change Onshape never makes is an error,
+  // because a write that might not have happened must not look like it did (PRD S5).
+  function settle<T>(done: () => boolean, value: T, refused: string): Promise<T> {
+    const until = Date.now() + 3000;
+    return new Promise((resolve, reject) => {
+      const look = () => {
+        if (done()) return resolve(value);
+        if (Date.now() >= until) return reject(new Refused(refused));
+        setTimeout(look, 50);
+      };
+      look();
+    });
+  }
 
   const functions: Record<string, { places: ToolkitPlace[]; needs: string[]; run: (args: Record<string, unknown>) => unknown }> = {
     'document.info': {
@@ -139,12 +164,13 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     },
     'view.turnTo': {
       places: ['partStudio', 'assembly'],
-      needs: ['viewer'],
+      needs: ['viewer', 'shownView'],
       run: (args) => {
         const view = args.view;
         if (typeof view !== 'string' || !(view in views)) throw new RangeError(`view must be one of ${Object.keys(views).join(', ')}.`);
         (use('viewer') as { animateToStandardView: (name: string) => void }).animateToStandardView(views[view]!);
-        return { view };
+        const shown = () => (use('shownView') as { getAttribute: (name: string) => unknown }).getAttribute('data-view-shown') === views[view];
+        return settle(shown, { view }, `Onshape did not turn the view to ${view}. It may still be loading the model: try again.`);
       },
     },
     'view.fit': {
@@ -193,12 +219,17 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const where = fn.places.map((p) => placeNames[p]).join(' or ');
         return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and the tab on screen is ${placeNames[here]}.` } };
       }
-      try {
-        return { value: fn.run(typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}) };
-      } catch (error) {
+      const failure = (error: unknown): ToolkitAnswer => {
         if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
         if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: ${error.message} Onshape itself is fine.` } };
+        if (error instanceof Refused) return { error: { code: 'failed', message: error.message } };
         return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
+      };
+      try {
+        const value = fn.run(typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {});
+        return value instanceof Promise ? value.then((settled: unknown) => ({ value: settled }), failure) : { value };
+      } catch (error) {
+        return failure(error);
       }
     },
   };

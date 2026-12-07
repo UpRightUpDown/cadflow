@@ -115,7 +115,7 @@ describe('startPage', () => {
   });
 
   it("gives a package the toolkit, with the toolkit's errors as errors that carry a code", async () => {
-    const page = tab({ call: (name) => (name === 'view.fit' ? { error: { code: 'not-available', message: 'view.fit is off.' } } : { value: [{ id: 'F1' }] }) });
+    const page = tab({ call: (name) => (name === 'view.fit' ? Promise.resolve({ error: { code: 'not-available', message: 'view.fit is off.' } }) : { value: [{ id: 'F1' }] }) });
     await page.send(
       packages([
         pkg(

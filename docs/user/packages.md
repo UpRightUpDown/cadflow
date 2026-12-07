@@ -1,0 +1,40 @@
+# Packages
+
+A package adds commands, keys and settings to cadflow. Its code runs inside your Onshape document tabs while it is on. cadflow adds nothing to Onshape by itself, so everything that changes how you model comes from a package you turned on.
+
+## Add a package
+
+Put the package's folder in the `packages` folder of your user folder. The folder holds the package's `manifest.json` and its code. cadflow sees the new folder within a second, with no restart, and lists the package off on the **Packages** screen. Open the screen from the palette with **Open packages**.
+
+If a package cannot be used, the **Packages** screen says why, with the file and line, and the rest of cadflow carries on.
+
+## Turn a package on or off
+
+Before you turn a package on, read what it adds and what it reaches on the **Packages** screen. To turn it on, turn on its switch. Its commands show in the palette with their keys, its settings show on the **Settings** screen under its name, and its code starts in every Onshape document tab.
+
+To turn it off, turn off its switch. Its commands, keys and settings go at once, in every tab, with no restart. The values you set for its settings stay in `settings.json`, ready for when you turn it on again.
+
+A package whose code stops with an error is turned off in that tab, and the shell names it with its file and line. Onshape keeps working.
+
+## packages.json
+
+The packages you turned on are listed in `packages.json` in your user folder, in the order they run:
+
+```jsonc
+{
+  "on": ["acme.views"],
+}
+```
+
+Editing this file by hand has the same effect as the switches. cadflow applies a saved change within a second.
+
+## What a package can reach
+
+A package's code runs only in Onshape document tabs, never on the sign-in page or another site. Each package runs apart from Onshape's code and from every other package's, and sees only its own settings. It cannot make network requests of its own.
+
+> [!CAUTION]
+> A package's code can see and change the Onshape page it runs in, the same as anything else on that page. Turn on only packages from people you trust.
+
+## When Onshape changes
+
+cadflow checks, each time a document opens, that Onshape's page has everything cadflow's toolkit relies on. If something is missing after an Onshape release, only the parts of the toolkit that need it turn off. The shell says so once. A package that needs one of those parts says so when you run its command, and Onshape itself keeps working.

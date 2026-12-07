@@ -130,7 +130,9 @@ export class PackagePages {
         this.#announce(message.checks);
         break;
       case 'started':
-        if (message.revision === current(message.package)) page.started.set(message.package, message.revision);
+        if (message.revision !== current(message.package)) return;
+        page.started.set(message.package, message.revision);
+        this.#log('info', message.package, 'Started in a tab.');
         break;
       case 'failed': {
         if (message.revision !== current(message.package)) return;
@@ -222,7 +224,7 @@ export class PackagePages {
   // The same failure in many tabs is said once (PRD S4).
   #announce(checks: Check[]): void {
     const failed = checks.filter((check) => !check.ok);
-    if (failed.length === 0) return;
+    if (failed.length === 0) return this.#log('info', 'toolkit', `The self-test found everything: ${checks.map((c) => c.piece).join(', ')}.`);
     const key = failed.map((check) => check.piece).join(', ');
     if (this.#announced.has(key)) return;
     this.#announced.add(key);

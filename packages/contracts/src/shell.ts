@@ -69,6 +69,7 @@ export const shellState = z.object({
   tabs: z.array(tab),
   hidden: z.boolean().describe('The shell is hidden for a full-height view'),
   screen: screen.nullable(),
+  search: z.string().describe('What the screen on show opened with in its search box'),
   update: updateState,
   problems: z.array(problem),
   commands: z.array(commandInfo),
@@ -199,7 +200,10 @@ export const shellShow = defineOperation({
   name: 'shell.show',
   description: 'Show the palette, or the keys, settings or packages screen, or close the one open with null.',
   access: 'act',
-  args: z.object({ screen: screen.nullable() }),
+  args: z.object({
+    screen: screen.nullable(),
+    search: z.string().max(200).optional().describe("Text to put in the screen's search box, such as a package's name"),
+  }),
   result: z.object({}),
   errors: {},
 });

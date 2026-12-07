@@ -17,7 +17,7 @@ export interface RawApi {
   handle(command: string, fn: (...args: unknown[]) => unknown): ToolkitAnswer;
   setting(id: string): ToolkitAnswer;
   onSettings(fn: (values: Record<string, SettingValue>) => void): void;
-  toolkit(name: string, args: unknown): ToolkitAnswer;
+  toolkit(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
   notify(text: string): ToolkitAnswer;
   log(text: string): void;
   failed(message: string, stack: string): void;
@@ -31,7 +31,7 @@ const bootstrap = `(() => {
     if (answer && answer.error) { const error = new Error(answer.error.message); error.code = answer.error.code; throw error; }
     return answer ? answer.value : undefined;
   };
-  const toolkit = (name, args) => Promise.resolve().then(() => unwrap(raw.toolkit(name, args || {})));
+  const toolkit = (name, args) => Promise.resolve().then(() => raw.toolkit(name, args || {})).then(unwrap);
   globalThis.cadflow = Object.freeze({
     commands: Object.freeze({ handle: (id, fn) => { unwrap(raw.handle(String(id), fn)); } }),
     settings: Object.freeze({ get: (id) => unwrap(raw.setting(String(id))), onChange: (fn) => { raw.onSettings(fn); } }),

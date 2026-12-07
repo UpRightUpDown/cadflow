@@ -93,8 +93,8 @@ export function registerBrowserOperations(
     keymap.remove(keys, command, source, row);
     return {};
   });
-  operations.handle(shellShow, ({ screen }) => {
-    shell().setScreen(screen);
+  operations.handle(shellShow, ({ screen, search }) => {
+    shell().setScreen(screen, search);
     return {};
   });
 }

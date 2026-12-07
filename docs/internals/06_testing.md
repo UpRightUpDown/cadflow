@@ -5,7 +5,7 @@ A test checks what a user can observe, at the highest seam that reaches it, not 
 ## Kinds of test
 
 - **Logic tests** (`name.test.ts`, Vitest) sit beside their source and need no Onshape: key parsing, settings files and their mistakes, the order of the event chain, manifest checks.
-- **Scenarios** live in `packages/testing/scenarios/`. Each launches the real app on its own user folder through outside control, acts, reads back and takes pictures. They need a signed-in test account, so they run on a developer's computer and before each release, not in CI.
+- **Scenarios** live in `packages/testing/scenarios/`. Each launches the real app on its own user folder through outside control, acts, reads back and takes pictures. They need a signed-in test account, so they run on a developer's computer and before each release, not in CI. A scenario that works in Onshape copies the profile named by `CADFLOW_SCENARIO_PROFILE` for its run, so the run never changes it, and works only in the scratch document named by `CADFLOW_SCENARIO_DOCUMENT`. The example packages it puts in the user folder are in `packages/testing/packages/`.
 - **Lint rule tests** run the real oxlint with the plugin over `lint/oxlint-plugin-cadflow/fixtures`, so a rule is proven wired up, not only its logic.
 
 ## Rules

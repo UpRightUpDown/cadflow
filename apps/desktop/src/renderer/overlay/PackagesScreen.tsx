@@ -70,7 +70,7 @@ function PackageRow({ item }: { item: PackageInfo }) {
  * (PRD D4, H5), and a switch for each (P3). A change applies at once, in every tab.
  */
 export function PackagesScreen({ state }: { state: ShellState }) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(state.search);
   const found = state.packages.filter((p) => matches(search, p.name, p.description, p.developer, p.id, ...p.commands.map((c) => c.title)));
   const problems = state.problems.filter((p) => p.file === 'packages.json');
   return (

@@ -121,7 +121,7 @@ const rowOf = (binding: Binding) => (binding.entry === undefined ? undefined : {
  * be changed, added or removed.
  */
 export function KeysScreen({ state }: { state: ShellState }) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(state.search);
   const [editing, setEditing] = useState<Editing>(null);
   // A removal that could not be saved, shown beside its binding, or under its command if that row has gone.
   const [refused, setRefused] = useState<{ id: string; command: string; message: string } | null>(null);

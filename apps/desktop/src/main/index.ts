@@ -88,6 +88,7 @@ function state(window: ShellWindow): ShellState {
     tabs: window.tabs.list(),
     hidden: window.hidden,
     screen: window.screen,
+    search: window.search,
     update: updates.state,
     problems: [...settings.problems, ...keymap.problems, ...packages.problems],
     commands: commands.list(keymap.bindings),

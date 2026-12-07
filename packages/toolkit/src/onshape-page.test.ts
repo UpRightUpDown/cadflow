@@ -19,12 +19,21 @@ function page(elementType = 0) {
   ];
   const element = { ...backbone({ elementId: 'e1', name: 'Part Studio 1', elementType }), nodes };
   const model = { ...backbone({ documentId: 'd1', workspaceId: 'w1', canEdit: true }), getActiveElement: () => element };
-  const viewer = { animateToStandardView: (name: string) => turned.push(name), zoomFit: () => turned.push('fit') };
+  let shown = 'Trimetric';
+  const canvas = { getAttribute: (name: string) => (name === 'data-view-shown' ? shown : null) };
+  const viewer = {
+    animateToStandardView: (name: string) => {
+      turned.push(name);
+      if (name !== 'Dimetric') setTimeout(() => (shown = name), 20);
+    },
+    zoomFit: () => turned.push('fit'),
+  };
   const root = {
     btTs: {
       ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } } },
       graphics: { viewer: { getActiveViewer: () => viewer } },
     },
+    document: { querySelector: (selector: string) => (selector === 'canvas#canvas' ? canvas : null) },
   };
   return { root, turned };
 }
@@ -60,13 +69,20 @@ describe('onshapePage', () => {
     });
   });
 
-  it('turns the view to a standard view by its plain name, and refuses one it does not know', () => {
+  it('turns the view to a standard view by its plain name, answering once Onshape shows it, and refuses one it does not know', async () => {
     const { root, turned } = page();
     const toolkit = onshapePage({ fail: [] }, root);
-    expect(toolkit.call('view.turnTo', { view: 'top' })).toEqual({ value: { view: 'top' } });
+    await expect(toolkit.call('view.turnTo', { view: 'top' })).resolves.toEqual({ value: { view: 'top' } });
     expect(toolkit.call('view.fit', {})).toEqual({ value: {} });
     expect(turned).toEqual(['XY', 'fit']);
     expect(toolkit.call('view.turnTo', { view: 'sideways' })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it('says so when Onshape never shows the view it was asked for, rather than claim it did', async () => {
+    const toolkit = onshapePage({ fail: [] }, page().root);
+    await expect(toolkit.call('view.turnTo', { view: 'dimetric' })).resolves.toEqual({
+      error: { code: 'failed', message: 'Onshape did not turn the view to dimetric. It may still be loading the model: try again.' },
+    });
   });
 
   it('says plainly when a function is called in a place it does not work in', () => {
@@ -82,6 +98,7 @@ describe('onshapePage', () => {
       { piece: 'documentModel', ok: true },
       { piece: 'activeElement', ok: true },
       { piece: 'featureList', ok: true },
+      { piece: 'shownView', ok: true },
       { piece: 'viewer', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
     ]);
     expect(toolkit.call('view.fit', {})).toEqual({
@@ -99,7 +116,7 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'viewer']);
+    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer']);
   });
 
   it('answers an unknown function with an error, not a throw', () => {

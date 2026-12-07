@@ -92,7 +92,7 @@ function SettingRow({ setting }: { setting: SettingInfo }) {
 
 /** cadflow's settings, grouped, with search (PRD B17 to B19). A change applies at once. */
 export function SettingsScreen({ state }: { state: ShellState }) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(state.search);
   // A package's settings show while it is on; its values wait in settings.json while it is off.
   const on = new Set(state.packages.filter((p) => p.on).map((p) => p.id));
   const found = state.settings.filter((s) => (!s.package || on.has(s.package)) && matches(search, s.title, s.description, s.group, s.id));

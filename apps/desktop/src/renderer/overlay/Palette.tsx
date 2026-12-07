@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { commandsRun, shellShow, type ShellState } from '@cadflow/contracts/shell';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@cadflow/ui/components/command';
 import { Kbd } from '@cadflow/ui/components/kbd';
@@ -11,6 +12,7 @@ const close = () => void call(shellShow, { screen: null });
  */
 export function Palette({ state }: { state: ShellState }) {
   const available = state.commands.filter((command) => command.available && command.id !== 'palette.open');
+  const [query, setQuery] = useState(state.search);
 
   return (
     <div className="h-full overflow-hidden bg-scrim pt-[88px]" onPointerDown={(event) => event.target === event.currentTarget && close()}>
@@ -22,7 +24,7 @@ export function Palette({ state }: { state: ShellState }) {
             if (event.key === 'Escape') close();
           }}
         >
-          <CommandInput autoFocus placeholder="Type a command" />
+          <CommandInput autoFocus placeholder="Type a command" value={query} onValueChange={setQuery} />
           <CommandList>
             <CommandEmpty>No command matches. Try fewer letters.</CommandEmpty>
             {available.map((command) => (
