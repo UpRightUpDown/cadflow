@@ -252,14 +252,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const name = message.getMessageName();
       if (name === 'ui.GBTUiUndo' && message.undoSteps === 1) {
         const step = done.at(-1);
-        if (!step || step.elementId !== message.elementId || running || !idle() || !sameList(lists.undoStrings, step.after) || lists.undoStrings.length !== step.after.length) return;
+        if (!step || step.elementId !== message.elementId || running || unsure || !idle() || !sameList(lists.undoStrings, step.after) || lists.undoStrings.length !== step.after.length) return;
         sending.add(message);
         message.undoSteps = step.descriptions.length;
         message.editDescription = message.constructEditMessage('Undo', `${step.descriptions.length} steps`);
         undone.push(done.pop()!);
       } else if (name === 'ui.GBTUiRedo' && message.redoSteps === 1) {
         const step = undone.at(-1);
-        if (!step || step.elementId !== message.elementId || running || !idle()) return;
+        if (!step || step.elementId !== message.elementId || running || unsure || !idle()) return;
         const under = step.after.slice(step.descriptions.length);
         if (!sameList(lists.undoStrings, under) || lists.undoStrings.length !== under.length || !sameList(lists.redoStrings, step.descriptions)) return;
         sending.add(message);
@@ -575,6 +575,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (!ours()) throw new Error(`The undo list changed during the step, so cadflow did not take back the ${what} it made, to keep from undoing anything else. ${where}`);
     const undo = make('ui.GBTUiUndo', { undoSteps: made.length });
     undo.editDescription = undo.constructEditMessage('Undo', `${made.length} steps`);
+    // Not another edit: the count stays true to what the person sent.
     sending.add(undo);
     call(use('documentController'), 'sendUndoRedo', undo, 'Undoing changes');
     if (!(await until(() => sameList(lists.undoStrings, before) && lists.undoStrings.length === before.length, 10_000))) {
@@ -599,7 +600,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const known = new Map<string, { featureId: string; type: string }>();
     // Every change is checked and built before the first is sent.
     const prepared = prepare(plan, elementId, by, known);
-    const failingBefore = failing();
     const made: string[] = [];
     const lists = use('undoList') as { undoStrings: string[] };
     // An edit in flight shows in the undo list only once Onshape answers it, so the step takes the
@@ -612,6 +612,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
     const before = [...lists.undoStrings];
     const othersAtStart = others;
+    const failingBefore = failing();
     const sure = !unsure;
     const foreign = () => others !== othersAtStart;
     try {

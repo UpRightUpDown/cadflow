@@ -283,11 +283,13 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
     record(description, copy(now()));
   };
   // An edit the person sent that Onshape answers, and shows, only after `ms`.
-  const personEditsLater = (description: string, ms: number) => {
+  const personEditsLater = (description: string, ms: number, change: (list: Feature[]) => void = () => {}) => {
     tell({ editDescription: description });
     waitingPromises['7'] = {};
     setTimeout(() => {
-      record(description, copy(now()));
+      const list = copy(now());
+      change(list);
+      record(description, list);
       delete waitingPromises['7'];
     }, ms);
   };
@@ -576,6 +578,16 @@ describe('onshapeChanges', () => {
     await settle();
     // Onshape's one-entry undo took back the extrude alone, not the sketch under it.
     expect(page.features()).toHaveLength(2);
+  });
+
+  it("does not blame a step for a feature the person's edit, answered as the step waited to start, left failing", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    const extrude = page.now()[1]!;
+    page.personEditsLater('Suppress : Sketch 1', 200, (list) => (list[0]!.suppressed = true));
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude.featureId, name: 'Block' }]) })).toHaveProperty('value');
+    expect(page.features()).toEqual(['Sketch 1 (suppressed)', 'Block (failing)']);
   });
 
   it('sends nothing when the Part Studio on screen is not the one the step was asked for in', async () => {
