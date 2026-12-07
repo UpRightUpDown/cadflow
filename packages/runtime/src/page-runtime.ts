@@ -1,7 +1,9 @@
 import { eventKinds } from '@cadflow/contracts/package';
 import { type CommandEvent, type EventName, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
+import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
+import { planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { jsonCopy, Listeners } from './chain.ts';
 import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
@@ -10,8 +12,9 @@ import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type 
 export interface PageHost {
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
-  /** Runs `onshapePage` in the page's own world and answers it. */
+  /** Runs one of the toolkit's functions, `onshapePage` or `onshapeChanges`, in the page's own world and answers it. */
   toolkit(make: typeof onshapePage, fail: string[]): OnshapePage;
+  toolkit(make: typeof onshapeChanges, fail: string[]): OnshapeChanges;
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
   world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[]): Promise<void>;
 }
@@ -165,7 +168,7 @@ const bootstrap = `(() => {
     functions,
     events: Object.freeze({ on, emit }),
     document: Object.freeze({ info: () => toolkit('document.info') }),
-    partStudio: Object.freeze({ features: () => toolkit('partStudio.features') }),
+    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), change: (changes) => toolkit('partStudio.change', { changes }) }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
     notify: (text) => { unwrap(raw.notify(String(text))); },
     log: (...parts) => { raw.log(parts.map(String).join(' ')); },
@@ -395,8 +398,30 @@ export function startPage(host: PageHost): void {
 
   // The packages running in this tab, as calls and events between packages reach them.
   const offerings = (): Offering[] => [...running.values()].filter((r) => r.alive).map((r) => ({ pkg: r.pkg, functions: r.functions }));
-  const toolkitCall = (name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> =>
-    toolkit ? toolkit.call(name, args) : { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
+  // The toolkit as a package reaches it, directly or as cadflow's functions. A step of changes to the
+  // model goes first through the model.changing chain, which can change or stop it.
+  function toolkitCall(pkg: PagePackage, name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
+    if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
+    if (name !== 'partStudio.change') return toolkit.call(name, args);
+    const changes = json((args as { changes?: unknown } | null)?.changes);
+    const first = planChanges(changes);
+    if ('error' in first) return first;
+    const accept = (_event: object, changed: unknown) => {
+      const passed = (json(changed) as { changes?: unknown } | undefined)?.changes;
+      const planned = planChanges(passed);
+      if ('error' in planned) throw Object.assign(new TypeError(`Pass on model.changing with changes partStudio.change takes. ${planned.error.message}`), { code: 'invalid-args' });
+      return { changes: passed, package: pkg.id };
+    };
+    const send = (event: { changes?: unknown }) =>
+      Promise.resolve(toolkit!.call(name, { plan: (planChanges(event.changes) as { plan: unknown }).plan })).then((answer) => {
+        if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
+        return answer.value;
+      });
+    return listeners.chain('model.changing', { changes, package: pkg.id }, send, accept).then(
+      (outcome) => (outcome.stoppedBy ? { error: { code: 'cancelled', message: `${outcome.stoppedBy} stopped this change.` } } : { value: json(outcome.value) }),
+      (error: unknown) => ({ error: failureOf(error) }),
+    );
+  }
 
   // Whether an event is a before- or an after-event, for a package that listens for it: cadflow's,
   // or one a package it needs sends (PRD P16). Listening for a needed package that is off does
@@ -511,8 +536,7 @@ export function startPage(host: PageHost): void {
       },
       toolkit(name, args) {
         if (!run.alive) return off(pkg.name);
-        if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
-        return toolkit.call(name, args);
+        return toolkitCall(pkg, name, args);
       },
       offer(id, fn) {
         if (!run.alive) return off(pkg.name);
@@ -523,7 +547,7 @@ export function startPage(host: PageHost): void {
       },
       call(id, args) {
         if (!run.alive) return off(pkg.name);
-        return callFunction({ id, args, caller: { pkg }, running: offerings, toolkit: toolkitCall });
+        return callFunction({ id, args, caller: { pkg }, running: offerings, toolkit: (name, a) => toolkitCall(pkg, name, a) });
       },
       emit(name, data, final) {
         if (!run.alive) return off(pkg.name);
@@ -628,7 +652,7 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          toolkit = host.toolkit(onshapePage, message.toolkit.fail);
+          toolkit = withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail));
           waitForDocument(readyEvery, Date.now() + readyFor, () => {
             check();
             if (toolkit?.ready()) return;
@@ -652,7 +676,8 @@ export function startPage(host: PageHost): void {
         break;
       }
       case 'call':
-        void Promise.resolve(callFunction({ id: message.function, args: message.args, caller: 'outside', running: offerings, toolkit: toolkitCall })).then((answer) => {
+        // Outside programs never reach cadflow's own functions, so this toolkit answers nothing.
+        void Promise.resolve(callFunction({ id: message.function, args: message.args, caller: 'outside', running: offerings, toolkit: () => ({ error: { code: 'unknown-function', message: '' } }) })).then((answer) => {
           if ('error' in answer) return host.send({ type: 'error', call: message.call, ...answer.error });
           const value = json(answer.value);
           host.send({ type: 'result', call: message.call, ...(value === undefined ? {} : { value: value as never }) });

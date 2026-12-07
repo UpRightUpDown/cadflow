@@ -67,6 +67,96 @@ export interface Feature {
 }
 
 /**
+ * Geometry a change points at: one of the default planes, an item by Onshape's id for it (the ids
+ * `selection.changed` gives, such as `JHK` for a face), or every region of a sketch, by its feature
+ * id or by the `ref` an earlier change in the same step gave it.
+ */
+export type Geometry = { plane: 'top' | 'front' | 'right' } | { id: string } | { sketchRegions: string };
+
+/**
+ * A feature parameter's value. `true` or `false` for a check box. Text for a choice, such as
+ * `'THROUGH_ALL'`, for a name, or for a number as an expression with its unit, such as `'25 mm'`,
+ * `'30 deg'` or `'#depth * 2'`. A list of geometry for a parameter that takes a selection.
+ */
+export type ParameterValue = boolean | string | Geometry[];
+
+/** A feature's parameters, by the ids Onshape's FeatureScript gives them, such as `depth` for an extrude. */
+export type Parameters = { [id: string]: ParameterValue };
+
+/**
+ * A feature to add at the end of the feature list, before the rollback bar. `type` is Onshape's
+ * name for the kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`. Parameters left
+ * out keep the defaults Onshape's own dialog starts with. Give a `ref` to point at the feature from
+ * a later change in the same step.
+ */
+export interface NewFeature {
+  /** Onshape's name for the kind of feature, such as `extrude`. */
+  type: string;
+  /** The name in the feature list. Left out, Onshape numbers it, such as `Extrude 2`. */
+  name?: string;
+  /** A name later changes in the same step use for this feature, and the answer's `refs` key. */
+  ref?: string;
+  /** The parameters to set. */
+  parameters?: Parameters;
+}
+
+/**
+ * A line, circle or rectangle in a sketch. Positions are millimetres in the sketch's own plane. Each
+ * entity has an `id` that constraints use, and its points are named after it: `<id>.start` and
+ * `<id>.end` for a line, `<id>.center` for a circle. A rectangle is four lines, `<id>.bottom`,
+ * `<id>.right`, `<id>.top` and `<id>.left`, joined at the corners, two level and two upright.
+ */
+export type SketchEntity = { line: string; from: [number, number]; to: [number, number]; construction?: boolean } | { circle: string; center: [number, number]; radius: number; construction?: boolean } | { rectangle: string; from: [number, number]; to: [number, number] };
+
+/**
+ * A constraint or dimension in a sketch, naming the entities or points it holds. A dimension's
+ * `value` is an expression with its unit, such as `'40 mm'`. `distance` measures between two points
+ * or entities, at the shortest, or only across (`horizontal`) or up (`vertical`).
+ */
+export type SketchConstraint = { coincident: [string, string] } | { parallel: [string, string] } | { perpendicular: [string, string] } | { equal: [string, string] } | { concentric: [string, string] } | { tangent: [string, string] } | { horizontal: string } | { vertical: string } | { fix: string } | { length: string; value: string } | { radius: string; value: string } | { diameter: string; value: string } | { distance: [string, string]; value: string; direction?: 'minimum' | 'horizontal' | 'vertical' };
+
+/**
+ * A sketch to add at the end of the feature list. It goes `on` a default plane or a planar face.
+ * On a face, the sketch's origin is where the model's origin falls on the face's plane, and its
+ * axes are Onshape's choice for that plane.
+ */
+export interface NewSketch {
+  /** The plane or planar face it is drawn on. */
+  on: Geometry;
+  /** The name in the feature list. Left out, Onshape numbers it, such as `Sketch 2`. */
+  name?: string;
+  /** A name later changes in the same step use for this sketch, and the answer's `refs` key. */
+  ref?: string;
+  /** Its lines, circles and rectangles. */
+  entities: SketchEntity[];
+  /** Its constraints and dimensions. */
+  constraints?: SketchConstraint[];
+}
+
+/**
+ * One change to the Part Studio. A feature is named by its id, as `partStudio.features` gives it, or
+ * by the `ref` an earlier change in the same step gave it. `move` puts a feature after another, or
+ * first with `after: null`.
+ */
+export type Change = { add: NewFeature } | { sketch: NewSketch } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; after: string | null } | { suppress: string } | { unsuppress: string } | { delete: string };
+
+/** What `partStudio.change` answers: the features the step added. */
+export interface ChangeResult {
+  /** The ids of the features and sketches the step added, in order. */
+  added: string[];
+  /** The id of each feature the step gave a `ref`, by its ref. */
+  refs: { [ref: string]: string };
+}
+
+/** A step about to be sent to Onshape, as `model.changing` carries it. */
+export interface ModelChangingEvent {
+  /** The changes, as the package wrote them. A handler can pass on changed ones. */
+  changes: Change[];
+  /** The id of the package that asked for them. */
+  package: string;
+}
+
+/**
  * Commands. A command is declared in the manifest, which gives its id, title, places and keys.
  * The page code hands cadflow the code that runs it.
  */
@@ -170,6 +260,8 @@ export interface EventMap extends PackageEvents {
   'selection.changed': { ids: string[] };
   /** After: what is under the pointer in the 3D view changed, at most once a frame. `over` is Onshape's id of it, or null. */
   'pointer.moved': { over: string | null };
+  /** Before: a package is about to change the Part Studio on screen with `partStudio.change`. Pass on changed `changes`, or stop the step, which then fails with `cancelled`. */
+  'model.changing': ModelChangingEvent;
   /** After: the model changed, by an edit or an undo, by anyone. */
   'model.changed': { elementId: string };
 }
@@ -178,7 +270,7 @@ export interface EventMap extends PackageEvents {
 export type EventName = keyof EventMap;
 
 /** The events whose handlers run as a chain, just before something happens. */
-export type BeforeEventName = 'command.running' | 'tab.closing' | keyof PackageBeforeEvents;
+export type BeforeEventName = 'command.running' | 'tab.closing' | 'model.changing' | keyof PackageBeforeEvents;
 
 /** What a before-event's chain ended with, as `cadflow.events.emit` answers it. */
 export interface Emitted {
@@ -280,6 +372,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.document.info': { args: Record<string, never>; result: DocumentInfo };
   /** The same as `cadflow.partStudio.features()`. */
   'cadflow.partStudio.features': { args: Record<string, never>; result: Feature[] };
+  /** The same as `cadflow.partStudio.change(changes)`. */
+  'cadflow.partStudio.change': { args: { changes: Change[] }; result: ChangeResult };
   /** The same as `cadflow.view.turnTo(view)`. */
   'cadflow.view.turnTo': { args: { view: StandardView }; result: { view: StandardView } };
   /** The same as `cadflow.view.fit()`. */
@@ -378,6 +472,37 @@ export interface PartStudioTools {
    * cadflow.log(`${failing.length} of ${features.length} features failed.`);
    */
   features(): Promise<Feature[]>;
+  /**
+   * Changes the Part Studio on screen with one step: the changes, in order. One Ctrl+Z takes the
+   * whole step back and one Ctrl+Y puts it back, while nothing else was changed since. Each change
+   * goes through Onshape's page, as its own dialogs send it, so others in the document see it and
+   * it is in the document's history. Before anything is sent, the step goes through the
+   * `model.changing` chain, and every change is checked against Onshape's own description of the
+   * feature, so a misspelt parameter fails with nothing sent.
+   *
+   * If Onshape refuses a change, or the step leaves a feature failing that did not fail before,
+   * cadflow takes back what the step made, and the call fails with Onshape's own message. A change
+   * the model already shows, such as a rename to the same name, sends nothing.
+   * @places partStudio
+   * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, or a name points at no feature. The message names it.
+   * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
+   * @throws busy A feature or sketch is open for editing in Onshape. Close it and try again.
+   * @throws cannot-edit The person can only view this document.
+   * @throws rejected Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
+   * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step. The message says what to undo.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { refs } = await cadflow.partStudio.change([
+   *   { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [0, 0], to: [40, 20] }], constraints: [{ length: 'r.bottom', value: '40 mm' }, { length: 'r.left', value: '20 mm' }] } },
+   *   { add: { type: 'extrude', ref: 'block', name: 'Block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '25 mm' } } },
+   * ]);
+   * await cadflow.partStudio.change([{ edit: refs.block, parameters: { depth: '50 mm' } }, { rename: refs.block, name: 'Tall block' }]);
+   * cadflow.log(`Added ${refs.sketch} and ${refs.block}.`);
+   * await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }]);
+   */
+  change(changes: Change[]): Promise<ChangeResult>;
 }
 
 /** The 3D view. Part of the toolkit. Turning the view never changes the model. */
@@ -425,7 +550,7 @@ export interface Cadflow {
   readonly functions: Functions;
   /** Read the document open in the tab. */
   readonly document: DocumentTools;
-  /** Read the Part Studio on screen. */
+  /** Read and change the Part Studio on screen. */
   readonly partStudio: PartStudioTools;
   /** Turn and fit the 3D view. */
   readonly view: ViewTools;

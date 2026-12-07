@@ -1,6 +1,7 @@
 import { createContext, runInContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import type { MainToPage, PageMessage, PagePackage } from '@cadflow/contracts/page';
+import { onshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
 import { startPage, type PageHost } from './page-runtime.ts';
 
@@ -12,7 +13,11 @@ function tab(toolkit: Partial<OnshapePage> = {}) {
   const host: PageHost = {
     send: (message) => sent.push(message),
     onMessage: (fn) => (listener = fn),
-    toolkit: () => ({ ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, watch: () => null, ...toolkit }),
+    toolkit: ((make: unknown) => {
+      const page: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, watch: () => null, ...toolkit };
+      // Changing the model answers as the rest of this toolkit does.
+      return make === onshapeChanges ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
+    }) as never,
     world: async (id, name, api, scripts) => {
       const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval, EventTarget, Event, WeakRef });
       worlds.push({ id, name, context });
@@ -558,6 +563,51 @@ describe('startPage', () => {
       const optional = tab();
       await optional.send(packages([pkg('globex.b', "cadflow.log('b starts');", 1, { needs: [{ id: 'acme.a', optional: true }] }), pkg('acme.a', 'missing();', 1, offers)]));
       expect(optional.of('log').map((m) => m.message)).toEqual(['b starts']);
+    });
+  });
+
+  describe('changing the model', () => {
+    const extrude = [{ add: { type: 'extrude', parameters: { depth: '25 mm' } } }];
+    // A tab whose toolkit records the plans it was asked to send. Each package's code runs in order,
+    // and acme.a's sets globalThis.out to what its change answered.
+    async function changing(handlers: string, change = `cadflow.partStudio.change(${JSON.stringify(extrude)})`) {
+      const plans: unknown[] = [];
+      const page = tab({ call: (name: string, args: unknown) => (plans.push({ name, args }), { value: { added: ['F1'], refs: {} } }) });
+      await page.send(packages([pkg('globex.b', handlers), pkg('acme.a', `globalThis.out = (async () => { ${codeOf(change)} })();`)]));
+      const out = await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
+      return { plans, out, page };
+    }
+
+    it('sends a step through the model.changing chain, which can change it before it goes', async () => {
+      const { plans, out } = await changing(`
+        cadflow.events.on('model.changing', { package: 'acme.a' }, (event, next) => {
+          cadflow.log('changing', event.changes.length);
+          return next({ ...event, changes: event.changes.map((c) => ({ add: { ...c.add, parameters: { depth: '10 mm' } } })) });
+        });`);
+      expect(out).toEqual({ added: ['F1'], refs: {} });
+      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' } } } }] } }]);
+    });
+
+    it('lets a handler stop a step, so nothing is sent, and names the package that stopped it', async () => {
+      const { plans, out } = await changing("cadflow.events.on('model.changing', () => ({ stopped: true }));");
+      expect(out).toEqual({ code: 'cancelled', message: 'globex.b stopped this change.' });
+      expect(plans).toEqual([]);
+    });
+
+    it('refuses changes it cannot plan before any handler sees them, and skips a handler that passes on such changes', async () => {
+      const refused = await changing("cadflow.events.on('model.changing', () => { cadflow.log('heard'); });", "cadflow.partStudio.change([{ make: 'extrude' }])");
+      expect(refused.out).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('Change 1 must have one of add') });
+      expect(refused.page.of('log')).toEqual([]);
+      // A handler that passes on changes that cannot be planned is skipped, as a handler that fails is.
+      const passed = await changing("cadflow.events.on('model.changing', (event, next) => next({ ...event, changes: [] }));");
+      expect(passed.out).toEqual({ added: ['F1'], refs: {} });
+      expect(passed.page.of('handlerFailed')).toEqual([{ type: 'handlerFailed', package: 'globex.b', name: 'model.changing', message: expect.stringContaining('at least one change') }]);
+    });
+
+    it('runs the chain for a change made through cadflow.functions.call too', async () => {
+      const { plans, out } = await changing("cadflow.events.on('model.changing', () => ({ stopped: true }));", `cadflow.functions.call('cadflow.partStudio.change', { changes: ${JSON.stringify(extrude)} })`);
+      expect(out).toMatchObject({ code: 'cancelled' });
+      expect(plans).toEqual([]);
     });
   });
 

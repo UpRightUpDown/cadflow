@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import { planChanges } from './part-studio-changes.ts';
+
+const failure = (changes: unknown) => {
+  const planned = planChanges(changes);
+  if (!('error' in planned)) throw new Error('It was planned.');
+  return planned.error;
+};
+
+describe('planChanges', () => {
+  it('names the default planes and a picked face by the ids Onshape gives them', () => {
+    const planned = planChanges([
+      { add: { type: 'cPlane', ref: 'offset', parameters: { entities: [{ plane: 'top' }], offset: '10 mm', flip: true } } },
+      { add: { type: 'extrude', parameters: { entities: [{ id: 'JHK' }, { sketchRegions: 'offset' }] } } },
+    ]);
+    expect(planned).toEqual({
+      plan: [
+        { add: { type: 'cPlane', ref: 'offset', parameters: { entities: { geometry: [{ ids: ['JDC'] }] }, offset: { text: '10 mm' }, flip: { boolean: true } } } },
+        { add: { type: 'extrude', parameters: { entities: { geometry: [{ ids: ['JHK'] }, { sketchRegions: 'offset' }] } } } },
+      ],
+    });
+  });
+
+  it('turns a rectangle into four lines joined at the corners, level and upright, in metres', () => {
+    const planned = planChanges([{ sketch: { on: { plane: 'top' }, entities: [{ rectangle: 'r', from: [40, 20], to: [0, 0] }] } }]);
+    if (!('plan' in planned)) throw new Error(planned.error.message);
+    const sketch = (planned.plan[0] as { sketch: { plane: unknown; entities: unknown[]; constraints: unknown[] } }).sketch;
+    expect(sketch.plane).toEqual({ ids: ['JDC'] });
+    expect(sketch.entities).toEqual([
+      { line: 'r.bottom', x: 0, y: 0, dx: 1, dy: 0, length: 0.04, construction: false },
+      { line: 'r.right', x: 0.04, y: 0, dx: 0, dy: 1, length: 0.02, construction: false },
+      { line: 'r.top', x: 0.04, y: 0.02, dx: -1, dy: 0, length: 0.04, construction: false },
+      { line: 'r.left', x: 0, y: 0.02, dx: 0, dy: -1, length: 0.02, construction: false },
+    ]);
+    expect(sketch.constraints).toEqual([
+      { id: 'r.corner1', type: 'COINCIDENT', first: 'r.bottom.end', second: 'r.right.start' },
+      { id: 'r.corner2', type: 'COINCIDENT', first: 'r.right.end', second: 'r.top.start' },
+      { id: 'r.corner3', type: 'COINCIDENT', first: 'r.top.end', second: 'r.left.start' },
+      { id: 'r.corner4', type: 'COINCIDENT', first: 'r.left.end', second: 'r.bottom.start' },
+      { id: 'r.level1', type: 'HORIZONTAL', first: 'r.bottom' },
+      { id: 'r.level2', type: 'HORIZONTAL', first: 'r.top' },
+      { id: 'r.upright1', type: 'VERTICAL', first: 'r.right' },
+      { id: 'r.upright2', type: 'VERTICAL', first: 'r.left' },
+    ]);
+  });
+
+  it('plans circles, constraints and dimensions with the names Onshape gives their parts', () => {
+    const planned = planChanges([
+      {
+        sketch: {
+          on: { id: 'JHK' },
+          ref: 's',
+          name: 'Holes',
+          entities: [
+            { line: 'l', from: [0, 0], to: [0, 30], construction: true },
+            { circle: 'c', center: [5, 5], radius: 2.5 },
+          ],
+          constraints: [{ coincident: ['l.start', 'c.center'] }, { vertical: 'l' }, { length: 'l', value: '30 mm' }, { diameter: 'c', value: '5 mm' }, { distance: ['l.end', 'c.center'], value: '1 in', direction: 'horizontal' }],
+        },
+      },
+    ]);
+    expect(planned).toEqual({
+      plan: [
+        {
+          sketch: {
+            plane: { ids: ['JHK'] },
+            ref: 's',
+            name: 'Holes',
+            entities: [
+              { line: 'l', x: 0, y: 0, dx: 0, dy: 1, length: 0.03, construction: true },
+              { circle: 'c', x: 0.005, y: 0.005, radius: 0.0025, construction: false },
+            ],
+            constraints: [
+              { id: 'c1', type: 'COINCIDENT', first: 'l.start', second: 'c.center' },
+              { id: 'c2', type: 'VERTICAL', first: 'l' },
+              { id: 'c3', type: 'LENGTH', first: 'l', value: '30 mm', direction: 'MINIMUM' },
+              { id: 'c4', type: 'DIAMETER', first: 'c', value: '5 mm' },
+              { id: 'c5', type: 'DISTANCE', first: 'l.end', second: 'c.center', value: '1 in', direction: 'HORIZONTAL' },
+            ],
+          },
+        },
+      ],
+    });
+  });
+
+  it('keeps edits, renames, moves, suppression and deletes as they are', () => {
+    expect(
+      planChanges([
+        { edit: 'block', parameters: { depth: '50 mm' } },
+        { rename: 'block', name: 'Block' },
+        { move: 'block', after: null },
+        { suppress: 'block' },
+        { unsuppress: 'Fx_1' },
+        { delete: 'Fx_1' },
+      ]),
+    ).toEqual({
+      plan: [
+        { edit: 'block', parameters: { depth: { text: '50 mm' } } },
+        { rename: 'block', name: 'Block' },
+        { move: 'block', after: null },
+        { suppress: 'block', suppressed: true },
+        { suppress: 'Fx_1', suppressed: false },
+        { delete: 'Fx_1' },
+      ],
+    });
+  });
+
+  it('refuses what it cannot plan, naming the change and the field', () => {
+    expect(failure('extrude')).toEqual({ code: 'invalid-args', message: 'Give partStudio.change a list of changes, such as [{ add: { type: "extrude" } }].' });
+    expect(failure([])).toMatchObject({ message: 'Give partStudio.change at least one change.' });
+    expect(failure([{ make: 'extrude' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress or delete.');
+    expect(failure([{ add: { type: 'extrude' }, delete: 'F1' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress or delete.');
+    expect(failure([{ add: { type: 'extrude', parameters: { depth: 25 } } }]).message).toMatch(/^Change 1, add\.parameters\.depth: /);
+    expect(failure([{ add: { type: 'extrude', ref: 'a' } }, { add: { type: 'extrude', ref: 'a' } }]).message).toBe('Change 2 gives the ref a, which change 1 gave already.');
+    expect(failure([{ sketch: { on: { sketchRegions: 's' }, entities: [] } }]).message).toBe('Change 1: a sketch goes on a plane or a face, such as { plane: "top" } or { id: "JHK" }.');
+    expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ line: 'a', from: [0, 0], to: [0, 0] }] } }]).message).toBe('Change 1: line a starts and ends at the same point.');
+    expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ rectangle: 'r', from: [0, 0], to: [0, 10] }] } }]).message).toBe('Change 1: rectangle r has no width or no height.');
+    expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'a', center: [0, 0], radius: 1 }, { line: 'a', from: [0, 0], to: [1, 0] }] } }]).message).toBe(
+      'Change 1: two sketch entities are named a.',
+    );
+    expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'a', center: [0, 0], radius: 1 }], constraints: [{ horizontal: 'a.start' }] } }]).message).toBe(
+      'Change 1: constraint 1 names a.start, which is not in the sketch. Name a line, a circle, or a point such as line.start, line.end or circle.center.',
+    );
+  });
+});
