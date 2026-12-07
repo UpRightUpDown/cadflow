@@ -105,7 +105,7 @@ function renderFunctions(items: ApiItem[]): string {
     '',
     cadflow?.doc?.text ?? '',
     '',
-    "An example that uses `await` is the body of a command's handler, such as `cadflow.commands.handle('acme.count', async () => { ... })`. Page code itself is a script, so `await` cannot stand at its top level.",
+    "An example that is a whole `cadflow.commands.handle(...)` call goes straight into page code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code is a script and `await` cannot stand at its top level.",
     '',
   ];
   for (const { path, member } of apiFunctions(items)) {
@@ -173,7 +173,7 @@ function renderManifest(schema: Schema): string {
   const out = [
     '## The manifest',
     '',
-    "A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. cadflow checks it when it reads the folder. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. `manifest.schema.json` holds the rules for each field, so an editor flags a mistake in one as you type. cadflow also checks what the schema cannot: that every command and setting id starts with the package's id, that no id is declared twice, and that a choice's default is one of its options.",
+    "A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. cadflow checks it when it reads the folder. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. `manifest.schema.json` holds the rules for each field, so an editor flags a mistake in one as you type. cadflow also checks what the schema cannot: that the package's id does not start with a word cadflow keeps for itself, such as `settings` or `tabs`; that every command and setting id starts with the package's id; that no command id appears twice among the commands, and no setting id twice among the settings; and that a choice's default is one of its options.",
     '',
     ...fieldTable(schema, ''),
     '### Commands',
@@ -296,6 +296,8 @@ export interface Example {
   /** Where it is written, such as `cadflow.view.fit` or `01_first-package.md, line 40`. */
   where: string;
   lang: 'ts' | 'json';
+  /** For a json block, what it is, from its fence: ```json manifest, command or setting. */
+  schema?: 'manifest' | 'command' | 'setting';
   code: string;
 }
 
@@ -308,13 +310,13 @@ export function examplesOf(sources: Sources): Example[] {
     const lines = text.split('\n');
     for (let i = 0; i < lines.length; i++) {
       // A block inside a list step is indented; its lines lose that indent.
-      const open = /^( *)```(ts|json)\s*$/.exec(lines[i]!);
+      const open = /^( *)```(ts|json)(?: (manifest|command|setting))?\s*$/.exec(lines[i]!);
       if (!open) continue;
-      const [indent, lang] = [open[1]!, open[2] as 'ts' | 'json'];
+      const [indent, lang, schema] = [open[1]!, open[2] as 'ts' | 'json', open[3] as Example['schema']];
       const start = i;
       while (++i < lines.length && lines[i] !== `${indent}\`\`\``);
       const code = lines.slice(start + 1, i).map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line));
-      found.push({ where: `docs/api/guides/${file}, line ${start + 1}`, lang, code: code.join('\n') });
+      found.push({ where: `docs/api/guides/${file}, line ${start + 1}`, lang, ...(schema ? { schema } : {}), code: code.join('\n') });
     }
     return found;
   });

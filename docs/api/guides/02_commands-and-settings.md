@@ -8,7 +8,7 @@ To add a command, do the following:
 
 1. Declare it in the manifest's `commands`, with an id that starts with your package's id, a title, the places it works in and the keys you suggest:
 
-   ```json
+   ```json command
    { "id": "acme.count", "title": "Count the features", "places": ["partStudio"], "keys": ["Alt+Shift+C"] }
    ```
 
@@ -49,7 +49,7 @@ Declare each setting in the manifest's `settings`, with an id that starts with y
 - `choice`, one of a list of `options`. Your code reads the chosen option's `value`.
 - `text`, a line of text. Your code reads the text.
 
-```json
+```json setting
 { "id": "acme.prefix", "title": "Notice prefix", "description": "Put before each notice.", "type": "text", "default": "Acme" }
 ```
 

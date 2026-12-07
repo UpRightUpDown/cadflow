@@ -8,7 +8,7 @@ Everything a package and an outside program can use, for this version of cadflow
 
 What a package's page code gets as the global `cadflow`. Page code runs in every Onshape document tab while its package is on, each package apart from Onshape's code and every other package's, and reaches cadflow only through this object.
 
-An example that uses `await` is the body of a command's handler, such as `cadflow.commands.handle('acme.count', async () => { ... })`. Page code itself is a script, so `await` cannot stand at its top level.
+An example that is a whole `cadflow.commands.handle(...)` call goes straight into page code. An example with `await` outside a handler goes inside one, such as `cadflow.commands.handle('acme.count', async () => { ... })`, because page code is a script and `await` cannot stand at its top level.
 
 ### cadflow.commands.handle
 
@@ -281,7 +281,7 @@ One feature in a Part Studio's feature list.
 
 ## The manifest
 
-A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. cadflow checks it when it reads the folder. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. `manifest.schema.json` holds the rules for each field, so an editor flags a mistake in one as you type. cadflow also checks what the schema cannot: that every command and setting id starts with the package's id, that no id is declared twice, and that a choice's default is one of its options.
+A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. cadflow checks it when it reads the folder. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. `manifest.schema.json` holds the rules for each field, so an editor flags a mistake in one as you type. cadflow also checks what the schema cannot: that the package's id does not start with a word cadflow keeps for itself, such as `settings` or `tabs`; that every command and setting id starts with the package's id; that no command id appears twice among the commands, and no setting id twice among the settings; and that a choice's default is one of its options.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|

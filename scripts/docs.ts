@@ -30,8 +30,9 @@ function typeProblems(examples: Example[]): string[] {
     const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
     const result = spawnSync(process.execPath, [tsc, '-p', join(dir, 'tsconfig.json'), '--pretty', 'false'], { encoding: 'utf8' });
     if (result.status === 0) return [];
-    if (!`${result.stdout}${result.stderr}`.trim()) return [`tsc stopped without checking the examples: ${result.status ?? result.signal ?? result.error}`];
-    return `${result.stdout}${result.stderr}`
+    const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+    if (!output.trim()) return [`tsc stopped without checking the examples: ${result.error?.message ?? result.signal ?? result.status}`];
+    return output
       .split('\n')
       .filter((line) => line.trim())
       .map((line) => {
@@ -64,10 +65,12 @@ function exampleProblems(examples: Example[]): string[] {
       problems.push(`${example.where}: not JSON: ${(error as Error).message}`);
       continue;
     }
-    // A block that names a package and its version is a manifest, and must be one cadflow accepts.
-    // One with an id and a title is a command or, with a type, a setting, checked inside acme's manifest.
-    if (typeof value === 'object' && value !== null && 'id' in value && ('version' in value || 'title' in value)) {
-      const whole = 'version' in value ? value : 'type' in value ? { ...acmeManifest, settings: [value] } : { ...acmeManifest, commands: [value] };
+    // A block marked ```json manifest must be a manifest cadflow accepts; one marked command or
+    // setting is checked inside acme's manifest. A manifest, command or setting with no mark fails.
+    const looksLike = typeof value === 'object' && value !== null && 'id' in value && ('version' in value || 'title' in value);
+    if (looksLike && !example.schema) problems.push(`${example.where}: mark this block \`\`\`json manifest, command or setting, so the check knows what it must be.`);
+    if (example.schema) {
+      const whole = example.schema === 'manifest' ? value : example.schema === 'setting' ? { ...acmeManifest, settings: [value] } : { ...acmeManifest, commands: [value] };
       const checked = manifest.safeParse(whole);
       if (!checked.success) problems.push(`${example.where}: cadflow would refuse this manifest: ${checked.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
     }

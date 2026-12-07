@@ -22,7 +22,7 @@ Keep your source in a working folder of your own, and copy only these files, wit
 
 Make a working folder `acme`, and save this as `manifest.json` in it:
 
-```json
+```json manifest
 {
   "$schema": "./manifest.schema.json",
   "id": "acme",
