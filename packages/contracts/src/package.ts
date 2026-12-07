@@ -33,7 +33,7 @@ const manifestCommand = z
       .array(place.describe('onshape is any Onshape document; partStudio and assembly are the kind of tab on screen'))
       .min(1)
       .default(['onshape'])
-      .describe('Where it works. cadflow offers it and runs its keys only there. Without it, any Onshape document'),
+      .describe('Where it works. cadflow offers it and runs its keys only there'),
     keys: z
       .array(z.string().min(1).max(60).describe('Such as Alt+Shift+C, written as the Keys screen shows keys'))
       .max(4)

@@ -1,24 +1,26 @@
 # Build your first package
 
-This tutorial builds acme, a package with one command, **Count the features**. You press Alt+Shift+C in a Part Studio, and cadflow shows how many features it has. Every guide and the reference use the same made-up package, acme.
+This tutorial builds acme, the made-up package every guide and the reference use. Its main command is **Count the features**: you press Alt+Shift+C in a Part Studio, and cadflow shows how many features it has. acme also has a second command, **Turn to the chosen view**, and three settings, which [Add commands and settings](02_commands-and-settings.md) explains.
 
 ## Before you begin
 
 - cadflow is running, and you are signed in to Onshape in it.
 - You have a Part Studio you may read, open in a cadflow tab.
 - You have the `cadflow` command line. It comes with cadflow's source: in a clone of the cadflow repository, run it as `npx cadflow`. These guides write it as `cadflow`. Each command talks to the cadflow that uses your user folder, `~/.cadflow`. To talk to one on another folder, add `--user-folder <folder>`.
-- Optional: Node.js and TypeScript, to write the code in TypeScript. Plain JavaScript works too.
+- Optional: Node.js, to write the code in TypeScript. Plain JavaScript works too.
 
 ## What a package is
 
-A package is a folder in the `packages` folder of the user folder. It holds two files:
+An installed package is a folder in the `packages` folder of the user folder. cadflow uses two files in it:
 
 - `manifest.json` says what the package adds: its commands, their keys and its settings. cadflow reads it without running any code.
 - The page code, here `page.js`, runs in every Onshape document tab while the package is on. It gets one object, `cadflow`, and hands cadflow the code for each command.
 
-## Make the folder and the manifest
+Keep your source in a working folder of your own, and copy only these files, with the source map if you like, into the user folder. cadflow watches the user folder, so files it does not need there, such as `node_modules`, only slow it down.
 
-Make the folder `~/.cadflow/packages/acme`, and save this as `manifest.json` in it:
+## Write the manifest
+
+Make a working folder `acme`, and save this as `manifest.json` in it:
 
 ```json
 {
@@ -93,18 +95,25 @@ The page code is a script, not a module: it has no `import` or `export`, and `ca
 
 ## Build it
 
-To build `page.js` with TypeScript, save this as `tsconfig.json` and run `npx tsc` in the folder:
+To build `page.js` with TypeScript, do the following in the working folder:
 
-```json
-{
-  "compilerOptions": { "target": "es2024", "lib": ["es2024", "dom"], "strict": true, "types": [], "sourceMap": true },
-  "files": ["cadflow.d.ts", "page.ts"]
-}
-```
+1. Install TypeScript with `npm install --save-dev typescript`.
+2. Save this as `tsconfig.json`:
 
-`tsc` writes `page.js` and `page.js.map` next to `page.ts`. Any other build tool works if it writes one plain script. To skip the build, write the same code in `page.js` directly.
+   ```json
+   {
+     "compilerOptions": { "target": "es2024", "lib": ["es2024", "dom"], "strict": true, "types": [], "sourceMap": true },
+     "files": ["cadflow.d.ts", "page.ts"]
+   }
+   ```
 
-cadflow sees the new folder within a second and lists the package, off.
+3. Run `npx tsc`. It writes `page.js` and `page.js.map` next to `page.ts`.
+
+Any other build tool works if it writes one plain script. To skip the build, write the same code in `page.js` directly.
+
+## Install it
+
+Make the folder `~/.cadflow/packages/acme`, and copy `manifest.json`, `page.js` and `page.js.map` into it. cadflow sees the new folder within a second and lists the package, off.
 
 ## Turn it on and run it
 
@@ -116,7 +125,7 @@ cadflow sees the new folder within a second and lists the package, off.
 
    You can also open **Open packages** in the palette and turn on its switch. Its page code starts in every Onshape document tab.
 
-2. Show the Part Studio's tab and press Alt+Shift+C. cadflow shows a notice such as "Acme: This Part Studio has 3 features.", with your package's name first.
+2. Show the Part Studio's tab and press Alt+Shift+C. cadflow shows a notice such as "Acme: This Part Studio has 3 features." for a few seconds, with your package's name first.
 
 3. Run the command from outside, as an agent checking its work would:
 

@@ -4,25 +4,27 @@
 
 ## Build your first package
 
-This tutorial builds acme, a package with one command, **Count the features**. You press Alt+Shift+C in a Part Studio, and cadflow shows how many features it has. Every guide and the reference use the same made-up package, acme.
+This tutorial builds acme, the made-up package every guide and the reference use. Its main command is **Count the features**: you press Alt+Shift+C in a Part Studio, and cadflow shows how many features it has. acme also has a second command, **Turn to the chosen view**, and three settings, which Add commands and settings explains.
 
 ### Before you begin
 
 - cadflow is running, and you are signed in to Onshape in it.
 - You have a Part Studio you may read, open in a cadflow tab.
 - You have the `cadflow` command line. It comes with cadflow's source: in a clone of the cadflow repository, run it as `npx cadflow`. These guides write it as `cadflow`. Each command talks to the cadflow that uses your user folder, `~/.cadflow`. To talk to one on another folder, add `--user-folder <folder>`.
-- Optional: Node.js and TypeScript, to write the code in TypeScript. Plain JavaScript works too.
+- Optional: Node.js, to write the code in TypeScript. Plain JavaScript works too.
 
 ### What a package is
 
-A package is a folder in the `packages` folder of the user folder. It holds two files:
+An installed package is a folder in the `packages` folder of the user folder. cadflow uses two files in it:
 
 - `manifest.json` says what the package adds: its commands, their keys and its settings. cadflow reads it without running any code.
 - The page code, here `page.js`, runs in every Onshape document tab while the package is on. It gets one object, `cadflow`, and hands cadflow the code for each command.
 
-### Make the folder and the manifest
+Keep your source in a working folder of your own, and copy only these files, with the source map if you like, into the user folder. cadflow watches the user folder, so files it does not need there, such as `node_modules`, only slow it down.
 
-Make the folder `~/.cadflow/packages/acme`, and save this as `manifest.json` in it:
+### Write the manifest
+
+Make a working folder `acme`, and save this as `manifest.json` in it:
 
 ```json
 {
@@ -97,18 +99,25 @@ The page code is a script, not a module: it has no `import` or `export`, and `ca
 
 ### Build it
 
-To build `page.js` with TypeScript, save this as `tsconfig.json` and run `npx tsc` in the folder:
+To build `page.js` with TypeScript, do the following in the working folder:
 
-```json
-{
-  "compilerOptions": { "target": "es2024", "lib": ["es2024", "dom"], "strict": true, "types": [], "sourceMap": true },
-  "files": ["cadflow.d.ts", "page.ts"]
-}
-```
+1. Install TypeScript with `npm install --save-dev typescript`.
+2. Save this as `tsconfig.json`:
 
-`tsc` writes `page.js` and `page.js.map` next to `page.ts`. Any other build tool works if it writes one plain script. To skip the build, write the same code in `page.js` directly.
+   ```json
+   {
+     "compilerOptions": { "target": "es2024", "lib": ["es2024", "dom"], "strict": true, "types": [], "sourceMap": true },
+     "files": ["cadflow.d.ts", "page.ts"]
+   }
+   ```
 
-cadflow sees the new folder within a second and lists the package, off.
+3. Run `npx tsc`. It writes `page.js` and `page.js.map` next to `page.ts`.
+
+Any other build tool works if it writes one plain script. To skip the build, write the same code in `page.js` directly.
+
+### Install it
+
+Make the folder `~/.cadflow/packages/acme`, and copy `manifest.json`, `page.js` and `page.js.map` into it. cadflow sees the new folder within a second and lists the package, off.
 
 ### Turn it on and run it
 
@@ -120,7 +129,7 @@ cadflow sees the new folder within a second and lists the package, off.
 
    You can also open **Open packages** in the palette and turn on its switch. Its page code starts in every Onshape document tab.
 
-2. Show the Part Studio's tab and press Alt+Shift+C. cadflow shows a notice such as "Acme: This Part Studio has 3 features.", with your package's name first.
+2. Show the Part Studio's tab and press Alt+Shift+C. cadflow shows a notice such as "Acme: This Part Studio has 3 features." for a few seconds, with your package's name first.
 
 3. Run the command from outside, as an agent checking its work would:
 
@@ -260,7 +269,7 @@ The standard views are `isometric`, `dimetric`, `trimetric`, `top`, `front` and 
 
 ### Places and errors
 
-Each function works only in its places. Called anywhere else, it throws a `CadflowError` with the code `wrong-place` and a message that names the place, so it never does nothing quietly. Each function's errors are listed in the reference. Every error has a `code` your code can test:
+Each function works only in its places. Called anywhere else, it throws a `CadflowError` with the code `wrong-place` and a message that names the place, so it never does nothing quietly. Each function's errors are listed in the reference. `CadflowError` is a type, not a class, so test an error's `code` rather than using `instanceof CadflowError`:
 
 ```ts
 try {
@@ -315,7 +324,7 @@ cadflow docs
 cadflow quit
 ```
 
-`cadflow launch` starts cadflow on a user folder of its own and waits until it answers, so a test never touches your own setup. A user folder named without `--profile` gets a fresh browser profile, which is signed out of Onshape. Pass `--user-folder` to every later command to talk to that cadflow. `cadflow call <operation> <json>` runs any operation. Add `--json` to any command to print its answer as JSON. A failed command exits with code 1 and prints why.
+`cadflow launch` starts cadflow on a user folder of its own and waits until it answers, so a test never touches your own setup. A user folder named without `--profile` gets a fresh browser profile, which is signed out of Onshape. Pass `--user-folder` to every later command to talk to that cadflow. `cadflow call <operation> <json>` runs any operation. Add `--json` to any command to print its answer as JSON. A failed command exits with code 1 and prints why; with `--json`, it also prints the error's code.
 
 `cadflow quit` closes cadflow by its windows, the way a person would. Close it that way rather than ending its process, or it loses its session.
 
@@ -359,7 +368,7 @@ Start a cadflow of its own for the work, so the loop never touches your own setu
 cadflow launch --user-folder /tmp/acme-run --profile /tmp/acme-profile --url https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>
 ```
 
-Pass the same `--user-folder` to every command below. Build the package into `/tmp/acme-run/packages/acme`, the run's user folder, and turn it on once:
+Pass the same `--user-folder` to every command below. Copy the built package into `/tmp/acme-run/packages/acme`, in the run's user folder, and turn it on once:
 
 ```sh
 cadflow --user-folder /tmp/acme-run call packages.turnOn '{"id":"acme"}'
@@ -367,7 +376,7 @@ cadflow --user-folder /tmp/acme-run call packages.turnOn '{"id":"acme"}'
 
 ### Change the code
 
-Change `page.ts` and build it again. cadflow sees the changed files within a second and starts the package's new code in every Onshape tab, in place: the document stays open and Onshape does not load again. To start it again yourself, as after a change cadflow could not see:
+Change `page.ts`, build it again and copy `page.js` into the run's `packages/acme` folder. cadflow sees the changed files within a second and starts the package's new code in every Onshape tab, in place: the document stays open and Onshape does not load again. To start it again yourself, as after a change cadflow could not see:
 
 ```sh
 cadflow --user-folder /tmp/acme-run call packages.reload '{"id":"acme"}'
@@ -405,7 +414,7 @@ A manifest mistake also names the field, such as `packages/acme/manifest.json, l
 
 ### Look at it
 
-Take a picture of the tab on screen, or of the whole window with cadflow's shell:
+Take a picture of the tab on screen, or of another with `--tab <id>`. To see cadflow's shell, such as a notice your package showed, picture the window with `--window`. A notice shows for a few seconds, so take the picture straight after the command, or check the command's answer instead.
 
 ```sh
 cadflow --user-folder /tmp/acme-run screenshot --out acme.png
@@ -635,7 +644,7 @@ cadflow.log('acme counted', 12, 'features');
 
 ### Types
 
-The types the functions take and answer. A package names them only in TypeScript, from `cadflow.d.ts`.
+The types the functions take and answer. Page code seldom names them: TypeScript works them out from the functions of `cadflow`.
 
 #### Place
 
@@ -725,12 +734,12 @@ A command your page code handles with cadflow.commands.handle.
 |---|---|---|---|
 | `commands[].id` | `string` | yes | The command's id: your package's id, a dot, then a name of its own, such as acme.count. |
 | `commands[].title` | `string` | yes | What the palette and the Keys screen show, such as Count the features. |
-| `commands[].places` | `("onshape" \| "partStudio" \| "assembly")[]` | no | Where it works. cadflow offers it and runs its keys only there. Without it, any Onshape document. Without it: `["onshape"]`. |
+| `commands[].places` | `("onshape" \| "partStudio" \| "assembly")[]` | no | Where it works. cadflow offers it and runs its keys only there. Without it: `["onshape"]`. |
 | `commands[].keys` | `string[]` | no | Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them. |
 
 #### Settings
 
-Each setting has these fields, and the fields of its type below. The settings it adds, in the order the Settings screen shows them.
+Each setting has these fields, and the fields of its type below.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
@@ -1116,7 +1125,7 @@ List cadflow's settings with their values and defaults, and any mistakes in sett
 
 Arguments: none.
 
-Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean,string; value: boolean,string; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string }[] }`
 
 #### settings.reset
 
@@ -1126,7 +1135,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean,string; value: boolean,string; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string } }`
 
 Errors:
 
@@ -1140,9 +1149,9 @@ Change a setting. It applies at once and is saved to settings.json. Access: act.
 Arguments:
 
 - `id`: `string`.
-- `value`: `boolean,string`.
+- `value`: `boolean | string`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean,string; value: boolean,string; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string } }`
 
 Errors:
 

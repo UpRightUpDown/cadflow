@@ -1,8 +1,9 @@
-// The api a package's page code uses, as the global `cadflow`. docs/api/reference.md and
-// docs/api/llms.txt are generated from the doc comments here by `npm run docs`: edit these, never
-// the output. scripts/api-reference.ts reads this file, so keep its shape: each item is a doc
-// comment and then one line, and every function has @places and an @example that runs in the
-// made-up package acme, in a Part Studio of the scratch document.
+// The types of cadflow's package api: the global `cadflow` that a package's page code uses. Save
+// this file beside your page code, and your editor and TypeScript check every call.
+//
+// In cadflow's repository, `npm run docs` makes the reference from these doc comments, and
+// scripts/api-declarations.ts reads them: keep each item a doc comment and then one line, and give
+// every function @places and an @example that runs in the made-up package acme.
 
 /**
  * A place a function or command works in. `onshape` is any Onshape document. `partStudio` and

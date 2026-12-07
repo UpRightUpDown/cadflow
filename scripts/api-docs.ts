@@ -11,7 +11,7 @@ import { apiFunctions, apiProblems, placesOf, readDeclarations, tag, type ApiIte
 import { root } from './run.ts';
 
 export interface Schema {
-  type?: string;
+  type?: string | string[];
   description?: string;
   properties?: Record<string, Schema>;
   required?: string[];
@@ -72,6 +72,7 @@ export function typeOf(schema: Schema): string {
     const fields = Object.entries(schema.properties ?? {}).map(([name, field]) => `${name}${required.has(name) ? '' : '?'}: ${typeOf(field)}`);
     return fields.length === 0 ? '{}' : `{ ${fields.join('; ')} }`;
   }
+  if (Array.isArray(schema.type)) return schema.type.map((type) => (type === 'integer' ? 'number' : type)).join(' | ');
   return schema.type ?? 'JSON';
 }
 
@@ -129,7 +130,7 @@ function renderFunctions(items: ApiItem[]): string {
 function renderTypes(items: ApiItem[]): string {
   // The interfaces that only group functions, such as ViewTools, are in the functions above.
   const namespaces = new Set(items.find((item) => item.name === 'Cadflow')?.members.filter((m) => !m.method).map((m) => m.type));
-  const out = ['## Types', '', 'The types the functions take and answer. A package names them only in TypeScript, from `cadflow.d.ts`.', ''];
+  const out = ['## Types', '', 'The types the functions take and answer. Page code seldom names them: TypeScript works them out from the functions of `cadflow`.', ''];
   for (const item of items) {
     if (item.name === 'Cadflow' || namespaces.has(item.name)) continue;
     out.push(`### ${item.name}`, '', item.doc?.text ?? '', '');
@@ -175,7 +176,7 @@ function renderManifest(schema: Schema): string {
     ...fieldTable(command, 'commands[].'),
     '### Settings',
     '',
-    `Each setting has these fields, and the fields of its type below. ${props.settings?.description}.`,
+    'Each setting has these fields, and the fields of its type below.',
     '',
     ...fieldTable(variants[0] ?? {}, 'settings[].', new Set(Object.keys(variants[0]?.properties ?? {}).filter((name) => !common.has(name)))),
   ];
@@ -299,11 +300,14 @@ export function examplesOf(sources: Sources): Example[] {
     const found: Example[] = [];
     const lines = text.split('\n');
     for (let i = 0; i < lines.length; i++) {
-      const open = /^```(ts|json)\s*$/.exec(lines[i]!);
+      // A block inside a list step is indented; its lines lose that indent.
+      const open = /^( *)```(ts|json)\s*$/.exec(lines[i]!);
       if (!open) continue;
+      const [indent, lang] = [open[1]!, open[2] as 'ts' | 'json'];
       const start = i;
-      while (++i < lines.length && lines[i] !== '```');
-      found.push({ where: `docs/api/guides/${file}, line ${start + 1}`, lang: open[1] as 'ts' | 'json', code: lines.slice(start + 1, i).join('\n') });
+      while (++i < lines.length && lines[i] !== `${indent}\`\`\``);
+      const code = lines.slice(start + 1, i).map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line));
+      found.push({ where: `docs/api/guides/${file}, line ${start + 1}`, lang, code: code.join('\n') });
     }
     return found;
   });

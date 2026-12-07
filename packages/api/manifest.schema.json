@@ -64,7 +64,7 @@
             "default": [
               "onshape"
             ],
-            "description": "Where it works. cadflow offers it and runs its keys only there. Without it, any Onshape document",
+            "description": "Where it works. cadflow offers it and runs its keys only there",
             "minItems": 1,
             "type": "array",
             "items": {

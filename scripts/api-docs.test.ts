@@ -21,6 +21,10 @@ describe('typeOf', () => {
       }),
     ).toBe('{ id: number; names?: (string | null)[]; mode?: "a" | "b"; value?: JSON }');
   });
+
+  it('writes a value of several types as a union', () => {
+    expect(typeOf({ type: ['boolean', 'string'] })).toBe('boolean | string');
+  });
 });
 
 describe('manifestProblems', () => {
@@ -60,7 +64,7 @@ const sources: Sources = {
   guides: [
     {
       file: '01_first.md',
-      text: '# First\n\nSee [the reference](../reference.md) and [Onshape](https://onshape.com).\n\n## Build it\n\n```ts\ncadflow.log(1);\n```\n\n```json\n{ "id": "acme" }\n```\n\n```sh\ncadflow docs\n```\n',
+      text: '# First\n\nSee [the reference](../reference.md) and [Onshape](https://onshape.com).\n\n## Build it\n\n```ts\ncadflow.log(1);\n```\n\n```json\n{ "id": "acme" }\n```\n\n```sh\ncadflow docs\n```\n\n1. Step:\n\n   ```ts\n   cadflow.log(2);\n     cadflow.log(3);\n   ```\n',
     },
   ],
 };
@@ -82,6 +86,7 @@ describe('examplesOf', () => {
     expect(examples.filter((e) => e.where.startsWith('docs/'))).toEqual([
       { where: 'docs/api/guides/01_first.md, line 7', lang: 'ts', code: 'cadflow.log(1);' },
       { where: 'docs/api/guides/01_first.md, line 11', lang: 'json', code: '{ "id": "acme" }' },
+      { where: 'docs/api/guides/01_first.md, line 21', lang: 'ts', code: 'cadflow.log(2);\n  cadflow.log(3);' },
     ]);
   });
 });

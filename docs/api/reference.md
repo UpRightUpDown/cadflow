@@ -208,7 +208,7 @@ cadflow.log('acme counted', 12, 'features');
 
 ## Types
 
-The types the functions take and answer. A package names them only in TypeScript, from `cadflow.d.ts`.
+The types the functions take and answer. Page code seldom names them: TypeScript works them out from the functions of `cadflow`.
 
 ### Place
 
@@ -298,12 +298,12 @@ A command your page code handles with cadflow.commands.handle.
 |---|---|---|---|
 | `commands[].id` | `string` | yes | The command's id: your package's id, a dot, then a name of its own, such as acme.count. |
 | `commands[].title` | `string` | yes | What the palette and the Keys screen show, such as Count the features. |
-| `commands[].places` | `("onshape" \| "partStudio" \| "assembly")[]` | no | Where it works. cadflow offers it and runs its keys only there. Without it, any Onshape document. Without it: `["onshape"]`. |
+| `commands[].places` | `("onshape" \| "partStudio" \| "assembly")[]` | no | Where it works. cadflow offers it and runs its keys only there. Without it: `["onshape"]`. |
 | `commands[].keys` | `string[]` | no | Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them. |
 
 ### Settings
 
-Each setting has these fields, and the fields of its type below. The settings it adds, in the order the Settings screen shows them.
+Each setting has these fields, and the fields of its type below.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
@@ -689,7 +689,7 @@ List cadflow's settings with their values and defaults, and any mistakes in sett
 
 Arguments: none.
 
-Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean,string; value: boolean,string; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string }[] }`
 
 ### settings.reset
 
@@ -699,7 +699,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean,string; value: boolean,string; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string } }`
 
 Errors:
 
@@ -713,9 +713,9 @@ Change a setting. It applies at once and is saved to settings.json. Access: act.
 Arguments:
 
 - `id`: `string`.
-- `value`: `boolean,string`.
+- `value`: `boolean | string`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean,string; value: boolean,string; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string } }`
 
 Errors:
 

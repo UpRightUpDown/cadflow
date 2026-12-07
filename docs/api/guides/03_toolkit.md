@@ -43,7 +43,7 @@ The standard views are `isometric`, `dimetric`, `trimetric`, `top`, `front` and 
 
 ## Places and errors
 
-Each function works only in its places. Called anywhere else, it throws a `CadflowError` with the code `wrong-place` and a message that names the place, so it never does nothing quietly. Each function's errors are listed in the reference. Every error has a `code` your code can test:
+Each function works only in its places. Called anywhere else, it throws a `CadflowError` with the code `wrong-place` and a message that names the place, so it never does nothing quietly. Each function's errors are listed in the reference. `CadflowError` is a type, not a class, so test an error's `code` rather than using `instanceof CadflowError`:
 
 ```ts
 try {

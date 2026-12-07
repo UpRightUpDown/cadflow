@@ -10,7 +10,7 @@ Start a cadflow of its own for the work, so the loop never touches your own setu
 cadflow launch --user-folder /tmp/acme-run --profile /tmp/acme-profile --url https://cad.onshape.com/documents/<document>/w/<workspace>/e/<tab>
 ```
 
-Pass the same `--user-folder` to every command below. Build the package into `/tmp/acme-run/packages/acme`, the run's user folder, and turn it on once:
+Pass the same `--user-folder` to every command below. Copy the built package into `/tmp/acme-run/packages/acme`, in the run's user folder, and turn it on once:
 
 ```sh
 cadflow --user-folder /tmp/acme-run call packages.turnOn '{"id":"acme"}'
@@ -18,7 +18,7 @@ cadflow --user-folder /tmp/acme-run call packages.turnOn '{"id":"acme"}'
 
 ## Change the code
 
-Change `page.ts` and build it again. cadflow sees the changed files within a second and starts the package's new code in every Onshape tab, in place: the document stays open and Onshape does not load again. To start it again yourself, as after a change cadflow could not see:
+Change `page.ts`, build it again and copy `page.js` into the run's `packages/acme` folder. cadflow sees the changed files within a second and starts the package's new code in every Onshape tab, in place: the document stays open and Onshape does not load again. To start it again yourself, as after a change cadflow could not see:
 
 ```sh
 cadflow --user-folder /tmp/acme-run call packages.reload '{"id":"acme"}'
@@ -56,7 +56,7 @@ A manifest mistake also names the field, such as `packages/acme/manifest.json, l
 
 ## Look at it
 
-Take a picture of the tab on screen, or of the whole window with cadflow's shell:
+Take a picture of the tab on screen, or of another with `--tab <id>`. To see cadflow's shell, such as a notice your package showed, picture the window with `--window`. A notice shows for a few seconds, so take the picture straight after the command, or check the command's answer instead.
 
 ```sh
 cadflow --user-folder /tmp/acme-run screenshot --out acme.png

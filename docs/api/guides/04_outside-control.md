@@ -28,7 +28,7 @@ cadflow docs
 cadflow quit
 ```
 
-`cadflow launch` starts cadflow on a user folder of its own and waits until it answers, so a test never touches your own setup. A user folder named without `--profile` gets a fresh browser profile, which is signed out of Onshape. Pass `--user-folder` to every later command to talk to that cadflow. `cadflow call <operation> <json>` runs any operation. Add `--json` to any command to print its answer as JSON. A failed command exits with code 1 and prints why.
+`cadflow launch` starts cadflow on a user folder of its own and waits until it answers, so a test never touches your own setup. A user folder named without `--profile` gets a fresh browser profile, which is signed out of Onshape. Pass `--user-folder` to every later command to talk to that cadflow. `cadflow call <operation> <json>` runs any operation. Add `--json` to any command to print its answer as JSON. A failed command exits with code 1 and prints why; with `--json`, it also prints the error's code.
 
 `cadflow quit` closes cadflow by its windows, the way a person would. Close it that way rather than ending its process, or it loses its session.
 
