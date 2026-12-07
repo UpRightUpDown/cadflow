@@ -5,7 +5,7 @@ description: Use to see a change working in the real cadflow app, or when asked 
 
 # Test cadflow
 
-Drive the real app the way an outside program does. Never use the person's own user folder (`~/cadflow`) or profile.
+Drive the real app the way an outside program does. Never use the person's own user folder (`~/.cadflow`) or profile.
 
 ## Start it
 

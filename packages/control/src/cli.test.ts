@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -77,18 +77,6 @@ describe('the cadflow command line', () => {
     const { code, err } = await cli('tabs', 'list', '--user-folder', folder);
     expect(code).toBe(1);
     expect(err).toContain('cadflow launch');
-  });
-
-  it("refuses the earlier app's folder before touching it", async () => {
-    const home = mkdtempSync(join(tmpdir(), 'cadflow-home-'));
-    const old = join(home, '.cadflow');
-    mkdirSync(old);
-    writeFileSync(join(old, 'control.json'), 'the earlier app');
-    const err: string[] = [];
-    const code = await main(['launch', '--user-folder', old], { out: () => {}, err: (t) => err.push(t) }, home);
-    expect(code).toBe(1);
-    expect(err.join('')).toContain('earlier');
-    expect(readFileSync(join(old, 'control.json'), 'utf8')).toBe('the earlier app');
   });
 
   it('explains how to use it when the command is wrong', async () => {
