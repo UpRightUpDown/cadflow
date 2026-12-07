@@ -124,6 +124,25 @@ describe('dev mode', () => {
     renameSync(join(folder, 'next'), join(folder, 'dist'));
     await vi.waitFor(() => expect(code()!.code).toContain('+ 1'), { timeout: 1000 });
     expect(code()!.revision).not.toBe(first);
+    // Later builds into the swapped-in folder are seen too.
+    await rebuild(folder, working.replace('count(args.parts)', 'count(args.parts) + 2'));
+    await vi.waitFor(() => expect(code()!.code).toContain('+ 2'), { timeout: 1000 });
+    await rebuild(folder, working.replace('count(args.parts)', 'count(args.parts) + 3'));
+    await vi.waitFor(() => expect(code()!.code).toContain('+ 3'), { timeout: 1000 });
+  });
+
+  it('reads a rebuild within a second while something keeps writing to node_modules', async () => {
+    const { folder, packages, code } = await setUp();
+    packages.watch(() => {});
+    let writes = 0;
+    const busy = setInterval(() => writeFileSync(join(folder, 'node_modules', 'left-pad', 'log.txt'), String(writes++)), 20);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await rebuild(folder, working.replace('count(args.parts)', 'count(args.parts) + 4'));
+      await vi.waitFor(() => expect(code()!.code).toContain('+ 4'), { timeout: 1000 });
+    } finally {
+      clearInterval(busy);
+    }
   });
 
   it("names the developer's own file and line, and the arguments, when a command fails", async () => {

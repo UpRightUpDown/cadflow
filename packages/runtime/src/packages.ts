@@ -1,8 +1,8 @@
-import { mkdirSync, statSync, watch, type FSWatcher } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, unwatchFile, watch, watchFile, type FSWatcher } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { Script } from 'node:vm';
 import type { Problem } from '@cadflow/contracts/operations';
-import { getNodeValue } from 'jsonc-parser';
+import { getNodeValue, parse } from 'jsonc-parser';
 import { z } from 'zod';
 import type { Manifest, PackageInfo, PackageSource } from '@cadflow/contracts/package';
 import type { Frame, PagePackage } from '@cadflow/contracts/page';
@@ -52,6 +52,34 @@ interface PackagesFile {
 
 const keptIds = z.array(z.string());
 
+// How often, in milliseconds, the built output of a folder loaded in place is looked at.
+const builtOutputEvery = 250;
+
+// The page code a folder's manifest names, read even when the package cannot be used yet, as when
+// its page code is not built: building it is the change to see.
+function pageNamed(folder: string): string | null {
+  try {
+    const page = (parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as { page?: unknown } | undefined)?.page;
+    return typeof page === 'string' && !page.includes('..') ? page : null;
+  } catch {
+    return null;
+  }
+}
+
+// The files as they are on disk; ctime too, as a copy can keep the time and size it had.
+function stampOf(files: readonly string[]): string {
+  return files
+    .map((file) => {
+      try {
+        const { mtimeMs, ctimeMs, size, ino } = statSync(file);
+        return `${mtimeMs} ${ctimeMs} ${size} ${ino}`;
+      } catch {
+        return 'missing';
+      }
+    })
+    .join('|');
+}
+
 // The errors of a function call that are cadflow's own; any other is the function's (PRD P14).
 const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', 'invalid-args', 'not-available', 'failed', 'not-needed']);
 
@@ -84,7 +112,7 @@ export class Packages {
   #fileProblems: Problem[] = [];
   #revision = 0;
   #folders: string[] = [];
-  #folderWatchers = new Map<string, FSWatcher>();
+  #folderWatchers = new Map<string, { page: string | null; stop: () => void }>();
   #afterWatch: (() => void) | null = null;
   readonly #sourceMaps = new SourceMaps();
 
@@ -169,63 +197,58 @@ export class Packages {
   }
 
   // A folder loaded in place, such as a developer's working folder in dev mode (PRD V4), is read
-  // again when its built output changed: its manifest or its page code. Its source, node_modules and
-  // the rest are not what cadflow runs, so a change there reads nothing. What changed is told by the
-  // files themselves, once the changes stop: each system names the changes of a build differently,
-  // as when one swaps in a whole new dist folder.
+  // again when its built output changes: its manifest or its page code. Those two files are watched
+  // by path, a few times a second, so a build that swaps in a new dist folder is seen however the
+  // system names it, and changes to the source or node_modules, however many, are never looked at.
   #watchFolders(): void {
     const after = this.#afterWatch;
     if (!after) return;
-    for (const [path, watcher] of this.#folderWatchers) {
-      if (this.#folders.includes(path)) continue;
-      watcher.close();
+    for (const [path, watching] of this.#folderWatchers) {
+      // A manifest that names other page code is watched afresh.
+      if (this.#folders.includes(path) && watching.page === pageNamed(path)) continue;
+      watching.stop();
       this.#folderWatchers.delete(path);
     }
     for (const path of this.#folders) {
       if (this.#folderWatchers.has(path)) continue;
-      let seen = this.#builtStamp(path);
-      const watcher = this.#watchOne(path, after, () => {
-        const now = this.#builtStamp(path);
-        // Until the manifest names page code, any change might be the one that makes it whole.
-        const changed = now === null || now !== seen;
-        seen = now;
-        return changed;
+      const page = pageNamed(path);
+      const files = [join(path, 'manifest.json'), ...(page === null ? [] : [join(path, page)])];
+      let seen = stampOf(files);
+      let timer: NodeJS.Timeout | undefined;
+      const changed = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          const now = stampOf(files);
+          if (now === seen) return;
+          seen = now;
+          this.load();
+          after();
+        }, 100);
+      };
+      for (const file of files) watchFile(file, { interval: builtOutputEvery, persistent: false }, changed);
+      this.#folderWatchers.set(path, {
+        page,
+        stop: () => {
+          clearTimeout(timer);
+          for (const file of files) unwatchFile(file, changed);
+        },
       });
-      if (watcher) this.#folderWatchers.set(path, watcher);
     }
   }
 
   /** Stops watching the packages folder's companions, the folders loaded in place. */
   closeWatchers(): void {
     this.#afterWatch = null;
-    for (const watcher of this.#folderWatchers.values()) watcher.close();
+    for (const watching of this.#folderWatchers.values()) watching.stop();
     this.#folderWatchers.clear();
   }
 
-  // The manifest and page code of a folder loaded in place as they are on disk, or null when its
-  // manifest names no page code cadflow could read.
-  #builtStamp(folder: string): string | null {
-    const page = this.#installed.find((p) => p.entry.inPlace && p.entry.path === folder)?.entry.manifest?.page;
-    if (page === undefined) return null;
-    return [join(folder, 'manifest.json'), join(folder, page)]
-      .map((file) => {
-        try {
-          const { mtimeMs, size, ino } = statSync(file);
-          return `${mtimeMs} ${size} ${ino}`;
-        } catch {
-          return 'missing';
-        }
-      })
-      .join('|');
-  }
-
-  #watchOne(dir: string, after: () => void, changed: () => boolean = () => true): FSWatcher | null {
+  #watchOne(dir: string, after: () => void): FSWatcher | null {
     let timer: NodeJS.Timeout | undefined;
     try {
       const watcher = watch(dir, { recursive: true }, () => {
         clearTimeout(timer);
         timer = setTimeout(() => {
-          if (!changed()) return;
           this.load();
           after();
         }, 100);
