@@ -11,6 +11,8 @@ interface Listener {
   filter: Filter | null;
   handler: Handler;
   seq: number;
+  /** Its package's code stopped, as after a rebuild. A handler that only took itself off has not. */
+  stopped?: boolean;
 }
 
 /** What a skipped handler threw, if it threw, and the event it was handling. */
@@ -91,6 +93,7 @@ export class Listeners {
 
   /** Drops every handler of a package, as when its code stops. */
   forget(pkg: string): void {
+    for (const listener of this.#list) if (listener.package === pkg) listener.stopped = true;
     this.#list = this.#list.filter((l) => l.package !== pkg);
     this.#changed();
   }
@@ -204,7 +207,7 @@ export class Listeners {
   // A handler of code since stopped, as after a rebuild, fails or runs out of time unheard: its
   // package's new code is not to blame, and its places are not in the new code's source map.
   #fail(listener: Listener, name: string, why: string, detail: Failure): void {
-    if (this.#list.includes(listener)) this.#onFailure(listener.package, name, why, detail);
+    if (!listener.stopped) this.#onFailure(listener.package, name, why, detail);
   }
 
   #matching(name: string, event: object): Listener[] {

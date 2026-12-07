@@ -99,17 +99,20 @@ describe('Listeners', () => {
     expect(failures).toEqual(['globex command.running: it took longer than 1 second (1000 ms)']);
   });
 
-  it('says nothing of a handler that was removed, as when its code stopped, when it runs out of time or fails', async () => {
+  it("says nothing of a handler whose package's code stopped when it runs out of time or fails, but names one that only took itself off", async () => {
     const { listeners, failures } = setUp();
-    const stop = listeners.add('globex', 'command.running', null, () => new Promise(() => {}));
-    const late = listeners.add('acme', 'setting.changed', null, () => new Promise((_resolve, reject) => setTimeout(() => reject(new Error('old code')), 100)));
+    listeners.add('globex', 'command.running', null, () => new Promise(() => {}));
+    listeners.add('globex', 'setting.changed', null, () => new Promise((_resolve, reject) => setTimeout(() => reject(new Error('old code')), 100)));
+    const once = listeners.add('acme', 'setting.changed', null, () => {
+      once();
+      throw new Error('ran once');
+    });
     const ran = listeners.chain('command.running', { command: 'acme.turn', args: {} }, run);
     listeners.emit('setting.changed', {});
-    stop();
-    late();
+    listeners.forget('globex');
     await vi.advanceTimersByTimeAsync(1500);
     await expect(ran).resolves.toMatchObject({ value: { ran: 'acme.turn' } });
-    expect(failures).toEqual([]);
+    expect(failures).toEqual(['acme setting.changed: it failed: ran once']);
   });
 
   it('skips a handler whose change it cannot accept', async () => {

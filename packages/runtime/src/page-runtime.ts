@@ -666,7 +666,8 @@ export function startPage(host: PageHost): void {
               : null;
           const error = failure ? { error: failure, values: json(args) as never } : {};
           trace({ package: pkg.id, revision: pkg.revision, kind: 'function', name: id, ms: since(begun), ...error });
-          return answer;
+          // The caller gets the value checked here, so the log and the caller cannot disagree.
+          return 'value' in answer ? { value } : answer;
         });
         return { value: undefined };
       },
