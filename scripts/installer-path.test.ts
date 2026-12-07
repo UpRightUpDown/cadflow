@@ -44,6 +44,13 @@ describe.runIf(process.platform === 'win32')('the installer PATH edit', () => {
     expect(stored()).toEqual({ type: 'REG_EXPAND_SZ', value: before });
   });
 
+  it('keeps a PATH that ends in a separator as it was', () => {
+    set('REG_SZ', 'C:\\Tools;');
+    edit('add');
+    edit('remove');
+    expect(stored()).toEqual({ type: 'REG_SZ', value: 'C:\\Tools;' });
+  });
+
   it('makes a PATH when there is none, and removes it again', () => {
     set('REG_SZ', '');
     execFileSync('reg', ['delete', `HKCU\\${key}`, '/v', 'Path', '/f'], { stdio: 'ignore' });

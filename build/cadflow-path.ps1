@@ -19,7 +19,8 @@ try {
 
   if ($Action -eq 'add') {
     if (@($path.Split(';') | Where-Object { & $ours $_ }).Count -gt 0) { exit 0 }
-    $new = if ($path.TrimEnd(';')) { $path.TrimEnd(';') + ';' + $Folder } else { $Folder }
+    # After a separator the PATH ends with, the entry keeps one after it, so removing it gives the value back.
+    $new = if (-not $path) { $Folder } elseif ($path.EndsWith(';')) { $path + $Folder + ';' } else { $path + ';' + $Folder }
   } else {
     $new = (@($path.Split(';') | Where-Object { -not (& $ours $_) }) -join ';')
     if ($new -eq $path) { exit 0 }
