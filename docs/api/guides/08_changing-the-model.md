@@ -1,0 +1,146 @@
+# Change the model
+
+Your package changes the Part Studio on screen with `cadflow.partStudio.change`. You give it a list of changes, and cadflow sends them to Onshape as one step: one Ctrl+Z takes the whole step back, and one Ctrl+Y puts it back. Each change goes through Onshape's own page, as its dialogs send it, so others in the document see it live and it is in the document's history as the person's own work.
+
+## Add a sketch and a feature
+
+This command draws a 40 by 20 mm rectangle on the Top plane, dimensions two of its sides, and extrudes it 25 mm:
+
+```ts
+cadflow.commands.handle('acme.block', async () => {
+  const { refs } = await cadflow.partStudio.change([
+    {
+      sketch: {
+        on: { plane: 'top' },
+        ref: 'outline',
+        entities: [{ rectangle: 'r', from: [0, 0], to: [40, 20] }],
+        constraints: [
+          { length: 'r.bottom', value: '40 mm' },
+          { length: 'r.left', value: '20 mm' },
+        ],
+      },
+    },
+    { add: { type: 'extrude', ref: 'block', name: 'Block', parameters: { entities: [{ sketchRegions: 'outline' }], depth: '25 mm' } } },
+  ]);
+  return refs;
+});
+```
+
+A `ref` names a feature the step adds, so a later change in the same step can point at it. The answer gives the id Onshape gave each feature, by its ref, and `added` lists every feature the step added.
+
+## Sketches
+
+A sketch goes `on` a default plane, `{ plane: 'top' }`, `'front'` or `'right'`, or on a planar face, `{ id: '<face id>' }`. Its `entities` are lines, circles and rectangles. Positions are millimetres in the sketch's plane. On a face, the sketch's origin is where the model's origin falls on the face's plane.
+
+Each entity has an id, and its points are named after it:
+
+| Entity | Written as | Names you can constrain |
+|---|---|---|
+| Line | `{ line: 'a', from: [0, 0], to: [30, 0] }` | `a`, `a.start`, `a.end` |
+| Circle | `{ circle: 'c', center: [5, 5], radius: 2.5 }` | `c`, `c.center` |
+| Rectangle | `{ rectangle: 'r', from: [0, 0], to: [40, 20] }` | `r.bottom`, `r.right`, `r.top`, `r.left`, and each line's `.start` and `.end` |
+
+A rectangle's four lines are joined at the corners, with two level and two upright. Add `construction: true` to a line or circle to make it construction geometry.
+
+Constraints hold entities and points: `coincident`, `parallel`, `perpendicular`, `equal`, `concentric` and `tangent` take two names, and `horizontal`, `vertical` and `fix` take one. Dimensions take a `value` with its unit: `length` of a line, `radius` and `diameter` of a circle, and `distance` between two names, at the shortest or only across (`direction: 'horizontal'`) or up (`'vertical'`).
+
+## Features and their parameters
+
+`add` takes Onshape's name for a kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, and the parameters to set, by the ids Onshape's FeatureScript gives them. The [FeatureScript standard library](https://cad.onshape.com/FsDoc/library.html) lists each feature's parameters. Parameters you leave out keep the defaults Onshape's own dialog starts with.
+
+A parameter's value depends on its kind:
+
+| Kind | Value | Example |
+|---|---|---|
+| A number with a unit | an expression, as text | `depth: '25 mm'`, `angle: '30 deg'`, `depth: '#height * 2'` |
+| A choice | the choice's name | `endBound: 'THROUGH_ALL'` |
+| A check box | `true` or `false` | `oppositeDirection: true` |
+| A selection | a list of geometry | `entities: [{ sketchRegions: 'outline' }]` |
+
+Geometry is `{ plane: 'top' }`, an item by Onshape's id, `{ id: 'JHK' }`, or every region of a sketch, `{ sketchRegions: '<feature id or ref>' }`. The ids are the ones `selection.changed` gives.
+
+cadflow checks every change against Onshape's description of the feature before it sends anything. A parameter that does not exist, or a value of the wrong kind, fails with `invalid-args`, and the message lists the parameters the feature has or the choices it takes.
+
+## Change features
+
+`edit` sets parameters of a feature, `rename` gives it a name, `move` puts it after another feature (or first, with `after: null`), `suppress` and `unsuppress` turn it off and on, and `delete` takes it out. Name a feature by its id, as `partStudio.features` answers it, or by a ref from earlier in the same step. This command adds a block, then makes it taller and renames it, then deletes it, in three steps:
+
+```ts
+cadflow.commands.handle('acme.blockTwice', async () => {
+  const { refs } = await cadflow.partStudio.change([
+    { sketch: { on: { plane: 'front' }, ref: 'outline', entities: [{ rectangle: 'r', from: [0, 0], to: [10, 10] }] } },
+    { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'outline' }], depth: '5 mm' } } },
+  ]);
+  await cadflow.partStudio.change([
+    { edit: refs.block, parameters: { depth: '15 mm' } },
+    { rename: refs.block, name: 'Tall block' },
+  ]);
+  await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.outline }]);
+});
+```
+
+A change the model already shows, such as a rename to the name a feature has, sends nothing.
+
+## Build on the face the person picked
+
+`selection.changed` tells your code what the person selects. Keep the face they picked, and sketch on it when the command runs:
+
+```ts
+let face = '';
+cadflow.events.on('selection.changed', (event) => {
+  face = event.ids.length === 1 ? (event.ids[0] ?? '') : '';
+});
+
+cadflow.commands.handle('acme.boss', async () => {
+  if (!face) {
+    cadflow.notify('Select one flat face, then run Add a boss.');
+    return null;
+  }
+  const { refs } = await cadflow.partStudio.change([
+    { sketch: { on: { id: face }, ref: 'circle', entities: [{ circle: 'c', center: [0, 0], radius: 5 }], constraints: [{ diameter: 'c', value: '10 mm' }] } },
+    { add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'circle' }], depth: '10 mm', operationType: 'ADD' } } },
+  ]);
+  return refs;
+});
+```
+
+A sketch on something that is not a flat face fails with `rejected`, as described next.
+
+## When Onshape refuses a step
+
+If Onshape refuses a change, or the step leaves a feature failing that did not fail before, cadflow takes back everything the step made and `change` throws `rejected` with Onshape's own message, such as "Select face or sketch region to extrude." No dialog is left open and the feature list is as it was. Onshape keeps the taken-back changes in its redo list until the next change.
+
+```ts
+cadflow.commands.handle('acme.tryExtrude', async () => {
+  try {
+    await cadflow.partStudio.change([{ add: { type: 'extrude', parameters: { entities: [{ id: 'JZZZZ' }] } } }]);
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'rejected') cadflow.notify(error.message);
+    else throw error;
+  }
+});
+```
+
+`change` also throws `busy` while the person has a feature or sketch open for editing in Onshape, and `cannot-edit` in a document they can only view. Steps never overlap: a second step waits for the first. The reference lists every error.
+
+## Change or stop another package's step
+
+Every step goes through the `model.changing` before-event before anything is sent. Its handlers run as a chain, as `command.running`'s do, and get the step's `changes` and the `package` that asked. A handler can pass on changed `changes`, or stop the step, which then throws `cancelled` naming your package. This handler makes every extrude Initech parts adds 10 mm deep:
+
+```ts
+cadflow.events.on('model.changing', { package: 'initech.parts' }, (event, next) => {
+  const changes = event.changes.map((change) => ('add' in change && change.add.type === 'extrude' ? { add: { ...change.add, parameters: { ...change.add.parameters, depth: '10 mm' } } } : change));
+  return next({ ...event, changes });
+});
+```
+
+The changes you pass on are checked as the package's own were. If they cannot be sent, your handler is skipped and the step goes ahead unchanged.
+
+## Check it
+
+To see what a step left, read the feature list. From outside, run your command and look at the tab:
+
+```sh
+cadflow call commands.run '{"id":"acme.block"}'
+cadflow screenshot --out block.png
+```

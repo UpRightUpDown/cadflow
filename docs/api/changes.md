@@ -15,4 +15,6 @@ Each release lists every change to the package api, and what a package must do a
 - New: required packages are turned on first. `packages.turnOn` ends with `needs` when one is missing or broken, and `packages.list` gives the state `waiting` while one is off.
 - New: the `functions.call` operation calls a package's function from outside, once the person allows it with `packages.allowOutside` or on the **Packages** screen. `packages.list` gives each package's `functions`, `events`, `needs` and `outside`.
 - New: the `packages.docs` operation makes a package's reference and TypeScript types from its manifest. `FunctionMap` and `EventMap` take the types it makes.
+- New: `cadflow.partStudio.change` changes the Part Studio on screen with one step: add features and sketches, edit, rename, move, suppress, unsuppress and delete. One Ctrl+Z takes the step back. A refused step is taken back whole and throws `rejected` with Onshape's message. `cadflow.functions.call` offers it as `cadflow.partStudio.change`.
+- New: the `model.changing` before-event runs before a step is sent. A handler can change the step's changes or stop it, which throws `cancelled`.
 - Removed: `cadflow.settings.onChange`. Listen for `setting.changed` instead, which comes once for each setting that changed.

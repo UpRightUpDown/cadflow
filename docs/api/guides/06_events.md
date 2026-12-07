@@ -1,6 +1,6 @@
 # Hear and change what happens
 
-An event is something that happened, or is about to happen, that your package can react to. Your page code listens with `cadflow.events.on`. Most events report what already happened, such as the place changing. Two happen just before something: a command is about to run, and a tab is about to close. A handler for one of those can let it go ahead, change it, or stop it, which is how one package changes what another package, or cadflow itself, does without either knowing about the other.
+An event is something that happened, or is about to happen, that your package can react to. Your page code listens with `cadflow.events.on`. Most events report what already happened, such as the place changing. Three happen just before something: a command is about to run, a tab is about to close, and a package is about to change the model. A handler for one of those can let it go ahead, change it, or stop it, which is how one package changes what another package, or cadflow itself, does without either knowing about the other.
 
 ## Listen for an event
 
@@ -39,6 +39,7 @@ Your page code runs in every Onshape document tab, so the same handler is added 
 | `person.active` | After | Input again after that | nothing |
 | `selection.changed` | After | What is selected in the Part Studio or Assembly changed | `ids` |
 | `pointer.moved` | After | What is under the pointer in the 3D view changed, at most once a frame | `over` |
+| `model.changing` | Before | A package is about to change the Part Studio with `partStudio.change` | `changes`, `package` |
 | `model.changed` | After | The model changed, by an edit or an undo, by anyone | `elementId` |
 
 The reference gives each event's fields in `EventMap`.
@@ -47,7 +48,7 @@ A few things to know:
 
 - Your code starts as the tab loads, usually before Onshape has the document open, so it hears the first `place.changed`, from `none`. Code that starts later, as when the person turns your package on, hears only the changes after it starts. Call `cadflow.document.info()` to know where it is now.
 - When a package is turned off, every tab its code ran in loads again. The packages in those tabs start afresh, then hear `package.changed`.
-- `selection.changed` and `pointer.moved` give Onshape's ids of what is selected or under the pointer. No toolkit function takes those ids yet.
+- `selection.changed` and `pointer.moved` give Onshape's ids of what is selected or under the pointer. `partStudio.change` takes a face's id to sketch on, or an item's id for a parameter that takes a selection.
 - If Onshape's page has changed so that cadflow cannot watch the selection, the pointer or the model, those events stop coming in that tab, and the shell says that part of the toolkit is off.
 
 ## Wrap another package's command
@@ -89,7 +90,7 @@ cadflow.events.on('command.running', { command: 'acme.turn' }, (event, next) => 
 
 If the command fails, `await next()` throws its error, with its `code`. Catch it to answer something else, or let it through.
 
-`tab.closing` works the same way: stop it, and the tab stays open.
+`tab.closing` works the same way: stop it, and the tab stays open. So does `model.changing`, which [Change the model](08_changing-the-model.md) describes.
 
 ## The order handlers run in
 

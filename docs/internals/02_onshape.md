@@ -15,12 +15,25 @@ Each thing the toolkit finds in the page is a piece, with the shape it must have
 - A page where Onshape never gets ready still reports what it found once the wait runs out.
 - `CADFLOW_TOOLKIT_FAIL=<piece,...>` makes the named pieces miss, as an Onshape release might. The `toolkit-off` scenario uses it.
 
-The pieces today come from `btTs`, Onshape's namespace of readable names, filled once a document loads, and from the canvas's `data-view-shown` attribute. The events come from three of them: `btTs.selectionMgr`'s selection and preselection lists, each with an `eventObservable` that tells of every change, and the active element's `change:microversionId`, which fires on every edit and every undo, by anyone. None of them sends anything to Onshape. The research notes give the needle searches to fall back on if `btTs` goes.
+The pieces today come from `btTs`, Onshape's namespace of readable names, filled once a document loads, from the canvas's `data-view-shown` attribute, and, for changing the model, from Onshape's message classes. The events come from three of them: `btTs.selectionMgr`'s selection and preselection lists, each with an `eventObservable` that tells of every change, and the active element's `change:microversionId`, which fires on every edit and every undo, by anyone. None of them sends anything to Onshape. The research notes give the needle searches to fall back on if `btTs` goes.
+
+## Changing a Part Studio
+
+`onshape-changes.ts` is a second self-contained function, run in the page's world beside `onshapePage`, so that reading keeps working when a piece only changing needs is missing. It sends a plan that `part-studio-changes.ts` checked and built in Onshape's terms first.
+
+- **Message classes.** Onshape's message classes all sit in one webpack module. The toolkit finds it through webpack's own `require`, by the text `getMessageName(){return"ui.GBTUiAddFeatureCall"}`, and keeps each class by its message name, such as `ui.GBTUiCommit`. Names last across builds; export names and module numbers do not.
+- **Onshape builds the feature.** A new feature is Onshape's own default for its type, from the feature list's `createBelScriptFeature` and the Part Studio's feature specs, with its new id. The package's values go into the parameters by the kind of parameter the spec gives, so a misspelt parameter fails before anything is sent. The specs load a while after the Part Studio shows, so a step waits for them.
+- **The messages.** Each change is the message Onshape's own feature list or dialog sends, over the active element's connection: an add is `ui.GBTUiAddFeatureCall` then `ui.GBTUiCommit`, an edit `ui.GBTUiQuickEditFeature`, a rename the feature list's own `createRenameMessage`, then reorder, suppression and delete. Each makes one entry in Onshape's undo list, named by its edit description.
+- **Read back.** Every change is read back from the feature list. An edit of a parameter that is not there answers cleanly, changes nothing and makes no undo entry.
+- **Refused looks like accepted.** A bad reference, or a reorder above what a feature uses, is accepted and leaves the feature failing, with Onshape's message in `regenErrorMsg`. So a step that leaves a feature failing that did not fail before counts as refused, and the toolkit takes it back with Onshape's own undo, of as many entries as the step made. Those entries stay in Onshape's redo list until the next change.
+- **New names are numbered.** Onshape adds a number to the name a new feature brings, even with `useInitialName`. A name the package chose is sent as a rename in the same step.
+- **One undo for a step.** Onshape's document model fires `beforeSendUndoRedoMessage` with the undo or redo it is about to send. While a step's entries are on top of the undo list, the toolkit makes a one-entry undo take the whole step, and a one-entry redo put it back. It compares the whole undo list as Onshape shows it with the list right after the step, so any other edit on top leaves undo as Onshape has it.
+- **A sketch on a face** has its origin where the model's origin falls on the face's plane.
 
 ## Traps
 
 - **Messages that wedge an element.** Message `859`, and `544` sent after a `551` with `measureDuringDragCall: null`, were never answered. Every later call to that element then queued for about two minutes, and a reload did not help. Never send them, and put a timeout on every call.
-- **Dropped edits look like success.** An edit for an unregistered element, or with no open session, answers cleanly and changes nothing. Read the state back.
+- **Dropped edits look like success.** An edit for an unregistered element, with no open session, or of a node that is not there, answers cleanly and changes nothing. Read the state back. Only the Part Studio on screen is registered, so a step stops if the tab changes under it.
 - **Views animate.** `animateToStandardView` returns at once and turns the camera over the next half second, and it ignores a name it does not know. `view.turnTo` answers only once the canvas reports the view, and fails if it never does.
 - **Signed out, a document still loads.** The whole app starts, then the address changes to `/signin` about a second later. "A document is open" means the address starts with `/documents/` and the document controller exists.
 - **Module numbers and export names change every build.** Find code by its text, never by number or export name.
