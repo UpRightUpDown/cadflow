@@ -1,0 +1,128 @@
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it } from 'vitest';
+import { GitHub, repoOf } from './github.ts';
+
+type Route = (url: URL, headers: Record<string, string | string[] | undefined>) => { status?: number; headers?: Record<string, string>; body?: string | Buffer } | undefined;
+
+const servers: Server[] = [];
+afterEach(async () => {
+  for (const server of servers.splice(0)) {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+async function serve(route: Route): Promise<string> {
+  const server = createServer((request, response) => {
+    const answer = route(new URL(request.url ?? '/', 'http://127.0.0.1'), request.headers);
+    if (!answer) return void response.writeHead(404).end('{"message":"Not Found"}');
+    response.writeHead(answer.status ?? 200, answer.headers ?? {}).end(answer.body ?? '');
+  });
+  servers.push(server);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+const archive = Buffer.from('the archive');
+const sha512 = createHash('sha512').update(archive).digest('hex');
+
+// A release as GitHub's API answers it, with its assets served by the same server.
+function releaseServer(options: { manifest?: unknown; archive?: Buffer; assets?: string[] } = {}): Promise<string> {
+  let origin = '';
+  const ready = serve((url, headers) => {
+    if (url.pathname === '/repos/acme/notes/releases/latest') {
+      if (headers['if-none-match'] === '"v1"') return { status: 304 };
+      const names = options.assets ?? ['cadflow-package.json', 'acme.notes-1.0.0.zip'];
+      return {
+        headers: { etag: '"v1"', 'content-type': 'application/json' },
+        body: JSON.stringify({ tag_name: 'v1.0.0', assets: names.map((name) => ({ name, size: 1, browser_download_url: `${origin}/download/${name}` })) }),
+      };
+    }
+    if (url.pathname === '/download/cadflow-package.json') return { body: JSON.stringify(options.manifest ?? { archive: 'acme.notes-1.0.0.zip', sha512 }) };
+    if (url.pathname === '/download/acme.notes-1.0.0.zip') return { body: options.archive ?? archive };
+    return undefined;
+  });
+  return ready.then((at) => (origin = at));
+}
+
+describe('repository addresses', () => {
+  it.each([
+    ['acme/notes', 'acme/notes'],
+    ['https://github.com/acme/notes', 'acme/notes'],
+    ['github.com/acme/notes.git', 'acme/notes'],
+    ['https://github.com/Acme-Co/notes.js/releases/tag/v1', 'Acme-Co/notes.js'],
+    ['  acme/notes/  ', 'acme/notes'],
+  ])('reads %s as %s', (text, repo) => {
+    expect(repoOf(text)).toBe(repo);
+  });
+
+  it.each(['acme', 'https://gitlab.com/acme/notes', 'C:\\packages\\acme', 'acme/../x', 'acme/notes?x=1'])('finds no repository in %s', (text) => {
+    expect(repoOf(text)).toBeNull();
+  });
+});
+
+describe('GitHub releases', () => {
+  it('reads the latest release and downloads its archive, checked against its SHA-512', async () => {
+    const github = new GitHub({ testServer: await releaseServer() });
+    const release = await github.latest('acme/notes');
+    expect(release).toMatchObject({ repo: 'acme/notes', tag: 'v1.0.0', archive: 'acme.notes-1.0.0.zip', sha512, etag: '"v1"' });
+    expect((await github.download(release!)).toString()).toBe('the archive');
+  });
+
+  it('answers null when the release has not changed since the tag it was given', async () => {
+    const github = new GitHub({ testServer: await releaseServer() });
+    expect(await github.latest('acme/notes', '"v1"')).toBeNull();
+  });
+
+  it('refuses an archive that does not match its hash, as a truncated one would not', async () => {
+    const github = new GitHub({ testServer: await releaseServer({ archive: archive.subarray(0, 5) }) });
+    const release = await github.latest('acme/notes');
+    await expect(github.download(release!)).rejects.toMatchObject({ code: 'hash-mismatch' });
+  });
+
+  it('refuses a release with no cadflow-package.json, or none naming an attached archive', async () => {
+    const none = new GitHub({ testServer: await releaseServer({ assets: ['acme.notes-1.0.0.zip'] }) });
+    await expect(none.latest('acme/notes')).rejects.toMatchObject({ code: 'no-archive' });
+    const missing = new GitHub({ testServer: await releaseServer({ assets: ['cadflow-package.json'] }) });
+    await expect(missing.latest('acme/notes')).rejects.toMatchObject({ code: 'no-archive', message: expect.stringContaining('acme.notes-1.0.0.zip') });
+    const bad = new GitHub({ testServer: await releaseServer({ manifest: { archive: 'acme.notes-1.0.0.zip', sha512: 'abc' } }) });
+    await expect(bad.latest('acme/notes')).rejects.toMatchObject({ code: 'no-archive' });
+  });
+
+  it('says when a repository has no release', async () => {
+    const github = new GitHub({ testServer: await serve(() => undefined) });
+    await expect(github.latest('acme/none')).rejects.toMatchObject({ code: 'no-release', message: expect.stringContaining('acme/none') });
+  });
+
+  it('follows a download only to GitHub over HTTPS, or to the test server', async () => {
+    const origin = await serve((url) => (url.pathname === '/away' ? { status: 302, headers: { location: 'http://example.com/archive.zip' } } : undefined));
+    const github = new GitHub({ testServer: origin });
+    await expect(github.download({ repo: 'acme/notes', tag: 'v1', archive: 'a.zip', url: `${origin}/away`, sha512 })).rejects.toMatchObject({ code: 'github-failed', message: expect.stringContaining('example.com') });
+    await expect(new GitHub({}).download({ repo: 'acme/notes', tag: 'v1', archive: 'a.zip', url: 'http://github.com/a.zip', sha512 })).rejects.toMatchObject({ code: 'github-failed' });
+  });
+
+  it('takes a test server only on this computer', () => {
+    expect(() => new GitHub({ testServer: 'http://example.com' })).toThrow('not on this computer');
+  });
+
+  it('searches for repositories with the cadflow-package topic', async () => {
+    let asked = '';
+    const github = new GitHub({
+      testServer: await serve((url) => {
+        asked = url.searchParams.get('q') ?? '';
+        return { body: JSON.stringify({ items: [{ full_name: 'acme/notes', description: 'Notes', stargazers_count: 3, owner: { login: 'acme' } }] }) };
+      }),
+    });
+    expect(await github.search('notes')).toEqual([{ repo: 'acme/notes', description: 'Notes', stars: 3 }]);
+    expect(asked).toBe('notes topic:cadflow-package');
+  });
+
+  it('says when GitHub refuses for its rate limit', async () => {
+    const github = new GitHub({ testServer: await serve(() => ({ status: 403, headers: { 'x-ratelimit-remaining': '0' }, body: '{}' })) });
+    await expect(github.search('')).rejects.toMatchObject({ code: 'github-failed', message: expect.stringContaining('limit') });
+  });
+});
