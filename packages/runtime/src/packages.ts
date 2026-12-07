@@ -89,9 +89,22 @@ export class Packages {
    * settings do not carry their values and no tab starts it until the install clears this.
    */
   installing: string | null = null;
+  #holding = false;
 
-  /** While true, tabs are not told of changes: a removal sets it until it knows whether it stands. */
-  held = false;
+  /**
+   * Runs work whose saves to packages.json may yet be undone, such as a removal that puts the
+   * package back when its folder cannot move. Until it ends, a save only writes the file; then one
+   * read applies the outcome, restarts what it changed and tells packages, as one save would.
+   */
+  hold<T>(work: () => T): T {
+    this.#holding = true;
+    try {
+      return work();
+    } finally {
+      this.#holding = false;
+      this.load();
+    }
+  }
 
   /** A newer release of a package that waits for the person to agree (PRD D5), as packages.list shows it. */
   waitingUpdate: (id: string) => PackageInfo['update'] = () => undefined;
@@ -496,10 +509,10 @@ export class Packages {
   // Which packages run: those on and usable, less any whose required package does not run, until
   // nothing changes. A loop of packages that need each other does not run.
   #activeSet(): Set<string> {
-    const usable = this.#usableOn();
-    // A package being installed runs nowhere yet, so the packages that need it stay as they are
-    // until it stands, then start again with it there.
-    const active = new Set([...usable].filter((id) => id !== this.installing && !this.#loopBack(id, usable)));
+    // A package being installed runs nowhere yet, and closes no loop, so the packages that need it
+    // stay as they are until it stands, then start again with it there.
+    const usable = new Set([...this.#usableOn()].filter((id) => id !== this.installing));
+    const active = new Set([...usable].filter((id) => !this.#loopBack(id, usable)));
     for (let changed = true; changed; ) {
       changed = false;
       for (const id of active) {
@@ -654,7 +667,7 @@ export class Packages {
       if (!this.#find(id)) this.#fileProblems.push({ file: this.#file.name, ...(this.#unknownLines.has(id) ? { line: this.#unknownLines.get(id)! } : {}), message: `No folder in packages can be used for ${id}.` });
     }
     this.#keymap.refresh();
-    if (!this.held) this.pages.sync();
+    this.pages.sync();
   }
 
   #addCommands(p: Installed): void {
@@ -697,6 +710,7 @@ export class Packages {
       if (error instanceof OperationError) throw error;
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }
+    if (this.#holding) return;
     const was = [...this.#on];
     const folders = [...this.#folders];
     this.#readOn(text);

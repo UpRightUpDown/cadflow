@@ -202,34 +202,33 @@ export class PackageInstalls {
       // earlier removal, each starting with its own id, as every id it declares must (PRD P4).
       const owned = [...new Set([...declared(entry?.manifest?.settings ?? []), ...(entry?.release?.settings ?? []), ...this.#packages.kept(id)])].filter((s) => s.startsWith(`${id}.`));
       // packages.json first, in one save: off, forgotten, and the ids of its settings kept. If that
-      // fails, nothing has moved. A folder that then cannot be moved stays, off, to remove again.
-      // Tabs hear of it only once it stands, so a removal that cannot finish reloads no tab.
-      this.#packages.held = true;
+      // fails, nothing has moved; if the folder then cannot move, the package goes back on. Tabs and
+      // packages hear of it only once it stands, so a removal that is undone changes nothing.
       try {
-        const was = this.#packages.forget(id, entry && !ours ? entry.path : undefined, owned);
-        if (ours) {
+        this.#packages.hold(() => {
+          const was = this.#packages.forget(id, entry && !ours ? entry.path : undefined, owned);
+          if (!ours) return;
           const aside = join(this.#staging, `${basename(entry.path)}.${hex()}${removed}`);
-          const still = settings ? ', and its settings stay' : '';
+          const name = entry.manifest?.name ?? id;
           try {
             mkdirSync(this.#staging, { recursive: true });
-            this.#move(entry.path, aside, `${entry.manifest?.name ?? id} could not be removed${still}`);
+            this.#move(entry.path, aside, `${name} could not be removed`);
           } catch (error) {
-            // It is back as it was: on and allowed outside as before. Removing it again retries.
+            const why = error instanceof OperationError ? error.message.replace(/ Nothing changed\.$/, '') : `${name} could not be removed: ${(error as Error).message}.`;
+            // It goes back as it was: on and allowed outside as before. Removing it again retries.
             try {
               this.#packages.restore(id, was);
             } catch (back) {
-              throw new OperationError('not-saved', `${(error as Error).message} It is off: ${(back as Error).message}`);
+              throw new OperationError('not-saved', `${why} It is off, and could not be turned back on: ${(back as Error).message}`);
             }
-            throw error;
+            throw new OperationError('not-saved', `${why} Nothing changed${settings ? ', and its settings stay' : ''}.`);
           }
           this.#clear(aside);
-        }
-        if (this.#waiting.get(id)?.kind === 'update') this.#drop(id);
+        });
       } finally {
-        this.#packages.held = false;
-        this.#packages.load();
         this.#onChange();
       }
+      if (this.#waiting.get(id)?.kind === 'update') this.#drop(id);
       if (settings) {
         try {
           this.#settings.forget(owned);

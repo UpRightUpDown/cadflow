@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -824,6 +824,86 @@ describe('council round 6', () => {
     writeFileSync(join(folder, 'packages.json'), JSON.stringify({ ...json, kept: 'broken' }));
     await installs.remove('acme.bare', false);
     expect(JSON.parse(readFileSync(join(folder, 'packages.json'), 'utf8')).kept).toEqual({});
+  });
+});
+
+describe('council round 7', () => {
+  const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
+  type Sent = { type: string; name?: string; packages?: { id: string; revision: number }[] };
+  const tab = (packages: Packages, record: string[]) => {
+    packages.pages.attach({
+      id: 1,
+      url: () => doc,
+      send: (message) => {
+        const m = message as Sent & { event?: { package: string; on: boolean } };
+        if (m.type === 'event') record.push(`event ${m.event?.package} ${m.event?.on}`);
+        if (m.type === 'packages') record.push(`packages ${m.packages!.map((p) => `${p.id}@${p.revision}`).join(',')}`);
+      },
+      reload: () => record.push('reload'),
+    });
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'package.changed', filter: null }] });
+  };
+  const folderPackage = (id: string, extra: object = {}) => {
+    const dir = mkdtempSync(join(tmpdir(), 'cadflow-p-'));
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ id, name: id, version: '1.0.0', developer: 'Acme', page: 'page.js', ...extra }));
+    writeFileSync(join(dir, 'page.js'), 'cadflow.log(1);');
+    return dir;
+  };
+
+  it('tells a page that reloads to stop a removed package once it starts again (C19, G18)', async () => {
+    const set = await setUp(new Map([['acme/notes', v2]]));
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    await set.installs.install(folderPackage('acme.keep'));
+    await set.installs.agree('acme.keep');
+    const record: string[] = [];
+    tab(set.packages, record);
+    record.length = 0;
+    await set.installs.remove('acme.notes', false);
+    expect(record.indexOf('reload')).toBeGreaterThanOrEqual(0);
+    expect(record.slice(0, record.indexOf('reload'))).not.toContain('event acme.notes false');
+  });
+
+  it('changes nothing in a tab when a removal ends restored (G16, C20)', async () => {
+    const set = await setUp(new Map([['acme/notes', v2]]));
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    await set.installs.install(folderPackage('acme.b', { needs: [{ id: 'acme.notes', optional: true }] }));
+    await set.installs.agree('acme.b');
+    const record: string[] = [];
+    tab(set.packages, record);
+    record.length = 0;
+    set.options.failRename = (_from, to) => to.endsWith('.removed');
+    await expect(set.installs.remove('acme.notes', false)).rejects.toMatchObject({ code: 'not-saved' });
+    expect(record.filter((r) => r !== 'packages acme.notes@' && !r.startsWith('packages'))).toEqual([]);
+    const lists = new Set(record.filter((r) => r.startsWith('packages')));
+    expect(lists.size).toBeLessThanOrEqual(1);
+  });
+
+  it('leaves a package that needs one being installed running when that install is refused (G15)', async () => {
+    const { folder, packages, installs } = await setUp();
+    await installs.install(folderPackage('acme.b', { needs: [{ id: 'acme.a', optional: true }] }));
+    await installs.agree('acme.b');
+    const json = JSON.parse(readFileSync(join(folder, 'packages.json'), 'utf8').replace(/^\/\/.*$/m, ''));
+    writeFileSync(join(folder, 'packages.json'), JSON.stringify({ ...json, on: [...json.on, 'acme.a'] }));
+    packages.load();
+    const record: string[] = [];
+    tab(packages, record);
+    record.length = 0;
+    await installs.install(folderPackage('acme.a', { needs: [{ id: 'acme.b', optional: true }] }));
+    await expect(installs.agree('acme.a')).rejects.toMatchObject({ code: 'needs' });
+    expect(record.filter((r) => r.startsWith('packages') && !r.includes('acme.b@'))).toEqual([]);
+  });
+
+  it('says once what state a removal left when it cannot even make the staging folder (C18)', async () => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    rmSync(join(set.folder, '.staging'), { recursive: true, force: true });
+    writeFileSync(join(set.folder, '.staging'), 'a file where the folder goes');
+    await expect(set.installs.remove('acme.notes', false)).rejects.toMatchObject({ code: 'not-saved' });
+    expect(set.packages.info('acme.notes').on).toBe(true);
   });
 });
 
