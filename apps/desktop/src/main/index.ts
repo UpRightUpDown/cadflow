@@ -1,17 +1,37 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, Menu, nativeTheme, session } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, screen, session, shell as desktop } from 'electron';
+import { z } from 'zod';
+import { channels } from '@cadflow/contracts/channels';
+import type { ShellState } from '@cadflow/contracts/shell';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
+import { Commands } from '@cadflow/runtime/commands';
+import { watchFiles, writeWhole } from '@cadflow/runtime/jsonc-file';
+import { Keymap } from '@cadflow/runtime/keymap';
 import { Log } from '@cadflow/runtime/log';
-import { Operations } from '@cadflow/runtime/operations';
+import { OperationError, Operations } from '@cadflow/runtime/operations';
+import { Settings } from '@cadflow/runtime/settings';
 import { userFolder } from '@cadflow/runtime/user-folder';
-import { windowBackground } from '@cadflow/ui/window';
-import icon from '../../../../build/icon.png?asset';
+import { registerBrowserCommands } from './browser-commands.ts';
+import { browserSettings } from './browser-settings.ts';
+import { keepSessionCookies } from './cookies.ts';
+import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
 import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
-import { Tabs } from './tabs.ts';
+import { readSessionFile } from './session-state.ts';
+import { ShellWindow } from './shell-window.ts';
+import { UpdateSchedule, type UpdateMode } from './update-schedule.ts';
+import { Updates } from './updates.ts';
 
 app.setPath('userData', profileDir(process.env, app.getPath('appData')));
+
+// One cadflow per profile: a second start would share its cookies and session file. It hands
+// over to the first, which comes to the front.
+if (!app.requestSingleInstanceLock()) {
+  // Nothing has started yet, so this run ends here, before it opens the log or the user folder.
+  app.exit(0);
+  process.exit(0);
+}
 
 // Windows stops drawing a window it thinks is covered, such as on a locked screen, and a covered
 // tab then cannot be pictured. A run started from outside control asks to keep drawing, so its
@@ -20,51 +40,158 @@ if (process.env.CADFLOW_DRAW_WHEN_COVERED === '1') {
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 }
 
+// A test run can picture the shell in light or dark whatever the system's theme is.
+if (process.env.CADFLOW_THEME === 'light' || process.env.CADFLOW_THEME === 'dark') nativeTheme.themeSource = process.env.CADFLOW_THEME;
+
 const folder = userFolder(process.env, app.getPath('home'));
 const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
 log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user folder ${folder}.`);
 process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.stack ?? String(error)));
 
-// Windows and Linux get no menu row: the shell's own top row holds the controls (PRD B6).
+// Windows and Linux get no menu row: the shell's own rows hold the controls.
 // macOS keeps its menu bar, where every command belongs (U5).
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
 
-let tabs: Tabs | null = null;
+const commands = new Commands();
+const settings = new Settings(browserSettings, join(folder, 'settings.json'));
+const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
+const operations = new Operations();
+const sessionFile = join(app.getPath('userData'), 'session.json');
+let shell: ShellWindow | null = null;
 
-function openWindow(): Tabs {
-  const window = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 640,
-    minHeight: 400,
-    title: 'cadflow',
-    icon,
-    show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? windowBackground.dark : windowBackground.light,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+const updates = new Updates({
+  log,
+  onChange: () => push(),
+  packaged: app.isPackaged,
+  env: process.env,
+  configDir: app.getPath('userData'),
+  platform: process.platform,
+  openPage: (url) => void desktop.openExternal(url),
+});
+const schedule = new UpdateSchedule(() => updates.check());
+
+function state(window: ShellWindow): ShellState {
+  return {
+    platform: process.platform,
+    tabs: window.tabs.list(),
+    hidden: window.hidden,
+    screen: window.screen,
+    update: updates.state,
+    problems: [...settings.problems, ...keymap.problems],
+    commands: commands.list(keymap.bindings),
+    settings: settings.list(),
+    bindings: keymap.bindings,
+  };
+}
+
+// Many changes come at once, such as a page loading; the shell gets one state for them.
+let pushQueued = false;
+function push(): void {
+  if (pushQueued) return;
+  pushQueued = true;
+  setImmediate(() => {
+    pushQueued = false;
+    if (shell && !shell.window.isDestroyed()) shell.push(state(shell));
   });
-  window.once('ready-to-show', () => window.show());
+}
 
-  const devServer = process.env.ELECTRON_RENDERER_URL;
-  if (devServer) void window.loadURL(devServer);
-  else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'));
+// What to reopen next run, written whenever it changes, so a crash loses nothing (PRD B4).
+let lastSaved = '';
+function saveSession(window: ShellWindow): void {
+  const { tabs, active } = window.tabs.saved();
+  const bounds = window.normalBounds;
+  const text = JSON.stringify({ window: { bounds, maximized: window.window.isMaximized() }, tabs, active });
+  if (text === lastSaved) return;
+  lastSaved = text;
+  try {
+    writeWhole(sessionFile, text);
+  } catch (error) {
+    log.write('warn', 'cadflow', `The open tabs could not be saved: ${String(error)}`);
+  }
+}
 
-  const opened = new Tabs(window);
-  tabs = opened;
-  window.on('closed', () => {
-    if (tabs === opened) tabs = null;
+const keys = new KeyInput({
+  dispatcher: () => keymap.dispatcher,
+  run: (id) => commands.run(id).catch((error: unknown) => log.write('warn', 'cadflow', `${id}: ${String(error)}`)),
+  isShell: (contents) => shell?.isShell(contents) ?? false,
+});
+
+function openWindow(): ShellWindow {
+  const saved = readSessionFile(sessionFile, screen.getAllDisplays().map((display) => display.workArea));
+  const opened = new ShellWindow({
+    bounds: saved?.window?.bounds,
+    maximized: saved?.window?.maximized,
+    hidden: settings.get('shell.hidden') === true,
+    onContents: (contents) => {
+      keys.attach(contents);
+      contents.on('did-finish-load', push);
+    },
+    onChange: () => {
+      push();
+      if (shell === opened) saveSession(opened);
+    },
+    // No address: one can carry private details, and the log is kept for days.
+    onPageClosed: () => log.write('info', 'cadflow', 'A page closed its own tab.'),
+  });
+  shell = opened;
+  if (settings.get('tabs.restore') === true && saved && saved.tabs.length > 0) opened.tabs.restore(saved.tabs, saved.active);
+  else void opened.tabs.open(String(settings.get('tabs.home')));
+  opened.window.on('close', () => saveSession(opened));
+  opened.window.on('closed', () => {
+    if (shell === opened) shell = null;
   });
   return opened;
 }
 
-const operations = new Operations();
-registerBrowserOperations(operations, { tabs: () => tabs ?? openWindow(), log, quit: () => app.quit() });
+const browser = { shell: () => shell ?? openWindow(), log, quit: () => app.quit(), commands, settings, keymap, updates };
+registerBrowserCommands(commands, browser);
+registerBrowserOperations(operations, browser);
+
+// A mistake in a file the person edits is logged once each time it appears (PRD B23).
+let lastProblems = '';
+function fileChanged(): void {
+  const problems = [...settings.problems, ...keymap.problems];
+  const text = problems.map((p) => `${p.file}${p.line ? ` line ${p.line}` : ''}: ${p.message}`).join('\n');
+  if (text && text !== lastProblems) log.write('warn', 'settings', text);
+  lastProblems = text;
+  push();
+}
+settings.onChange((ids) => {
+  log.write('info', 'settings', `Changed: ${ids.join(', ')}.`);
+  if (ids.includes('shell.hidden')) shell?.setHidden(settings.get('shell.hidden') === true);
+  if (ids.includes('updates.mode')) schedule.setMode(settings.get('updates.mode') as UpdateMode);
+});
+keymap.onChange(fileChanged);
+settings.load();
+keymap.load();
+fileChanged();
+const watcher = watchFiles(folder, ['settings.json', 'keys.json'], (name) => {
+  if (name === 'settings.json') settings.load();
+  else keymap.load();
+  fileChanged();
+});
+
+const callRequest = z.object({ name: z.string(), args: z.unknown() });
+ipcMain.handle(channels.call, async (event, request: unknown) => {
+  // Only cadflow's own pages call operations; a tab's page cannot reach this, and is refused if it tries.
+  const parsed = callRequest.safeParse(request);
+  if (!shell?.isShellFrame(event) || !parsed.success) return { error: { code: 'not-allowed', message: 'Refused.' } };
+  try {
+    return { result: await operations.call(parsed.data.name, parsed.data.args, { access: 'full' }) };
+  } catch (error) {
+    const failure = error instanceof OperationError ? error : new OperationError('internal', 'Failed inside cadflow.');
+    if (failure.code === 'internal') log.write('error', 'cadflow', `${parsed.data.name} failed: ${String(failure.cause ?? error)}`);
+    return { error: { code: failure.code, message: failure.message } };
+  }
+});
 
 let control: ControlServer | null = null;
 
 void app.whenReady().then(async () => {
   limitPermissions(session.defaultSession);
+  keepSessionCookies(session.defaultSession, (message) => log.write('warn', 'cadflow', message));
   openWindow();
+  schedule.setMode(settings.get('updates.mode') as UpdateMode);
   try {
     control = await startControlServer({
       operations,
@@ -77,6 +204,13 @@ void app.whenReady().then(async () => {
   }
 });
 
+app.on('second-instance', () => {
+  const window = shell?.window;
+  if (!window) return void openWindow();
+  if (window.isMinimized()) window.restore();
+  window.focus();
+});
+
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) openWindow();
 });
@@ -85,14 +219,16 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-// Closes outside control and the log before the process ends, so the control file is gone and the
-// last lines are on disk.
+// Closes outside control and the log before the process ends, so the control file is gone, the
+// cookies are on disk and the last lines are written.
 let closed = false;
 app.on('will-quit', (event) => {
   if (closed) return;
   event.preventDefault();
   log.write('info', 'cadflow', 'cadflow is closing.');
-  void Promise.allSettled([control?.close()]).then(async () => {
+  schedule.stop();
+  watcher?.close();
+  void Promise.allSettled([control?.close(), session.defaultSession.cookies.flushStore()]).then(async () => {
     await log.close();
     closed = true;
     app.quit();

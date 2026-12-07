@@ -1,0 +1,217 @@
+import { join } from 'node:path';
+import { BrowserWindow, nativeTheme, WebContentsView, type IpcMainEvent, type IpcMainInvokeEvent, type Rectangle, type WebContents } from 'electron';
+import { channels } from '@cadflow/contracts/channels';
+import type { Screen, ShellEvent, ShellState } from '@cadflow/contracts/shell';
+import { shellHeight, tabRowHeight, windowBackground, windowForeground } from '@cadflow/ui/window';
+import icon from '../../../../build/icon.png?asset';
+import { isShellPage, shellPageUrl } from './own-page.ts';
+import { Tabs } from './tabs.ts';
+
+export interface ShellWindowOptions {
+  bounds?: Rectangle;
+  maximized?: boolean;
+  hidden: boolean;
+  onContents: (contents: WebContents) => void;
+  onChange: () => void;
+  onPageClosed: () => void;
+}
+
+const preloads = join(import.meta.dirname, '../preload');
+
+/**
+ * The window: the shell's two rows drawn by the window's own page, the tabs below them, and an
+ * overlay page above everything for the palette and the keys and settings screens. The overlay
+ * is a second page because a tab's page is drawn over the window's own page, and it is kept
+ * loaded so the palette opens at once.
+ */
+export class ShellWindow {
+  readonly window: BrowserWindow;
+  readonly tabs: Tabs;
+  readonly #overlay: WebContentsView;
+  readonly #onChange: () => void;
+  #screen: Screen | null = null;
+  #hidden: boolean;
+  #normal: Rectangle;
+
+  constructor(options: ShellWindowOptions) {
+    this.#hidden = options.hidden;
+    this.#onChange = options.onChange;
+    const dark = nativeTheme.shouldUseDarkColors;
+    const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: join(preloads, 'shell.cjs') };
+    this.window = new BrowserWindow({
+      width: 1280,
+      height: 800,
+      minWidth: 640,
+      minHeight: 400,
+      title: 'cadflow',
+      icon,
+      show: false,
+      backgroundColor: dark ? windowBackground.dark : windowBackground.light,
+      // The tab strip is the title bar (PRD B6). The system still draws the window's buttons.
+      titleBarStyle: 'hidden',
+      ...(process.platform === 'darwin'
+        ? { trafficLightPosition: { x: 12, y: 11 } }
+        : { titleBarOverlay: this.#titleBar() }),
+      webPreferences,
+    });
+    // Content bounds, not window bounds: on a scaled Windows screen a window without a title bar
+    // comes back a pixel or more larger each run when given its own outer size.
+    if (options.bounds) this.window.setContentBounds(options.bounds);
+    this.#normal = this.window.getContentBounds();
+    const track = () => {
+      if (!this.window.isMaximized() && !this.window.isMinimized() && !this.window.isFullScreen()) this.#normal = this.window.getContentBounds();
+    };
+    this.window.on('resize', track);
+    this.window.on('move', track);
+    if (options.maximized) this.window.maximize();
+    // Shown at once, in its own background colour, once its size and place are set. Waiting for
+    // ready-to-show left the window hidden on some starts: with pages added as views, Electron
+    // does not always send it.
+    this.window.show();
+
+    this.#overlay = new WebContentsView({ webPreferences });
+    this.#overlay.setBackgroundColor('#00000000');
+    this.#overlay.setVisible(false);
+    this.window.contentView.addChildView(this.#overlay);
+    this.#load(this.window.webContents, '');
+    this.#load(this.#overlay.webContents, 'overlay');
+    options.onContents(this.window.webContents);
+    options.onContents(this.#overlay.webContents);
+
+    this.tabs = new Tabs(this.window, {
+      preload: join(preloads, 'page.cjs'),
+      top: () => this.pageTop(),
+      onChange: () => this.#changed(),
+      onContents: options.onContents,
+      onPageClosed: options.onPageClosed,
+    });
+    this.window.on('resize', () => this.#layoutOverlay());
+    const retheme = () => {
+      if (process.platform !== 'darwin' && !this.window.isDestroyed()) this.window.setTitleBarOverlay(this.#titleBar());
+    };
+    nativeTheme.on('updated', retheme);
+    this.window.on('closed', () => nativeTheme.off('updated', retheme));
+  }
+
+  /** The window's size and place when it is neither maximised nor minimised, to restore next run. */
+  get normalBounds(): Rectangle {
+    return this.#normal;
+  }
+
+  get screen(): Screen | null {
+    return this.#screen;
+  }
+
+  get hidden(): boolean {
+    return this.#hidden;
+  }
+
+  /** Whether a page is one of cadflow's own, which may call operations. */
+  isShell(contents: WebContents): boolean {
+    return !this.window.isDestroyed() && (contents === this.window.webContents || contents === this.#overlay.webContents);
+  }
+
+  /** Whether a message came from the shell's own page in one of the shell's views, not from a frame or page in it. */
+  isShellFrame(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+    const frame = event.senderFrame;
+    return (
+      this.isShell(event.sender) &&
+      frame !== null &&
+      frame === event.sender.mainFrame &&
+      isShellPage(frame.url, shellPageUrl(process.env.ELECTRON_RENDERER_URL, import.meta.dirname))
+    );
+  }
+
+  isOverlay(contents: WebContents): boolean {
+    return !this.window.isDestroyed() && contents === this.#overlay.webContents;
+  }
+
+  setScreen(screen: Screen | null): void {
+    if (screen === this.#screen) return;
+    this.#screen = screen;
+    this.#overlay.setVisible(screen !== null);
+    if (screen !== null) {
+      // On top of the tabs, which are added after it.
+      this.window.contentView.addChildView(this.#overlay);
+      this.#layoutOverlay();
+      this.#overlay.webContents.focus();
+    } else {
+      (this.tabs.activeContents() ?? this.window.webContents).focus();
+    }
+    this.#changed();
+  }
+
+  setHidden(hidden: boolean): void {
+    if (hidden === this.#hidden) return;
+    this.#hidden = hidden;
+    if (process.platform === 'darwin') this.window.setWindowButtonVisibility(!hidden);
+    this.tabs.layout();
+    this.#layoutOverlay();
+    this.#changed();
+  }
+
+  focusAddress(): void {
+    this.setScreen(null);
+    this.window.webContents.focus();
+    this.send({ type: 'focus-address' });
+  }
+
+  push(state: ShellState): void {
+    for (const contents of [this.window.webContents, this.#overlay.webContents]) {
+      if (!contents.isDestroyed()) contents.send(channels.state, state);
+    }
+  }
+
+  send(event: ShellEvent): void {
+    if (!this.window.isDestroyed()) this.window.webContents.send(channels.event, event);
+  }
+
+  /** The pictures that make up the window, top to bottom, for window.screenshot. */
+  async capture(): Promise<{ shell: Electron.NativeImage; tab: Electron.NativeImage | null; overlay: Electron.NativeImage | null; top: number }> {
+    const shell = await this.window.webContents.capturePage();
+    const tab = this.tabs.count > 0 ? await this.tabs.captureImage().catch(() => null) : null;
+    const overlay = this.#screen !== null ? await this.#overlay.webContents.capturePage() : null;
+    return { shell, tab, overlay, top: this.pageTop() };
+  }
+
+  /**
+   * Where pages start. Hidden, the shell gives the page the whole window on macOS. Windows and
+   * Linux keep a bare strip for the window's buttons, which the system will not take away and
+   * which would otherwise sit over the page's own top corner.
+   */
+  pageTop(): number {
+    if (!this.#hidden) return shellHeight;
+    return process.platform === 'darwin' ? 0 : tabRowHeight;
+  }
+
+  overlayTop(): number {
+    return this.#screen === 'palette' ? 0 : this.pageTop();
+  }
+
+  #changed(): void {
+    this.#onChange();
+  }
+
+  #titleBar() {
+    const dark = nativeTheme.shouldUseDarkColors;
+    return {
+      color: dark ? windowBackground.dark : windowBackground.light,
+      symbolColor: dark ? windowForeground.dark : windowForeground.light,
+      height: tabRowHeight,
+    };
+  }
+
+  #layoutOverlay(): void {
+    const { width, height } = this.window.getContentBounds();
+    const top = this.overlayTop();
+    this.#overlay.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) });
+  }
+
+  #load(contents: WebContents, role: string): void {
+    // The shell's pages carry a bridge with full access, so they never go anywhere else: not by a
+    // link dropped on them, nor by a window they open.
+    contents.on('will-navigate', (event) => event.preventDefault());
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    void contents.loadURL(`${shellPageUrl(process.env.ELECTRON_RENDERER_URL, import.meta.dirname)}#${role}`);
+  }
+}

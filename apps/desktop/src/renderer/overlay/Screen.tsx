@@ -1,0 +1,64 @@
+import { CircleAlert, Search, X } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { shellShow, type Problem } from '@cadflow/contracts/shell';
+import { Button } from '@cadflow/ui/components/button';
+import { Input } from '@cadflow/ui/components/input';
+import { call } from '../bridge.ts';
+
+const close = () => void call(shellShow, { screen: null });
+
+/**
+ * A full screen over the tabs, below the shell's rows: a title, a search box and a way out
+ * (PRD U4). Esc closes it too.
+ */
+export function Screen({
+  title,
+  search,
+  onSearch,
+  problems,
+  children,
+}: {
+  title: string;
+  search: string;
+  onSearch: (text: string) => void;
+  problems: Problem[];
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className="h-full overflow-y-auto bg-background"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !event.defaultPrevented) close();
+      }}
+    >
+      <div className="mx-auto flex max-w-[760px] flex-col gap-4 px-6 pt-6 pb-12">
+        <div className="flex items-center gap-3">
+          <h1 className="flex-1 text-lg font-semibold tracking-[-0.01em]">{title}</h1>
+          <div className="relative w-64">
+            <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" strokeWidth={1.75} />
+            <Input autoFocus aria-label={`Search ${title.toLowerCase()}`} placeholder="Search" value={search} onChange={(event) => onSearch(event.target.value)} className="pl-7" />
+          </div>
+          <Button variant="ghost" size="icon" aria-label={`Close ${title.toLowerCase()}`} title="Close (Esc)" onClick={close}>
+            <X className="size-4" strokeWidth={1.75} />
+          </Button>
+        </div>
+        {problems.map((problem) => (
+          <p key={`${problem.file}:${problem.line ?? 0}:${problem.message}`} className="flex items-start gap-2 rounded-md bg-muted px-3 py-2 text-sm text-foreground">
+            <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" strokeWidth={1.75} />
+            <span>
+              {problem.file}
+              {problem.line ? `, line ${problem.line}` : ''}: {problem.message}
+            </span>
+          </p>
+        ))}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function matches(search: string, ...texts: string[]): boolean {
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const haystack = texts.join(' ').toLowerCase();
+  return words.every((word) => haystack.includes(word));
+}

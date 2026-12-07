@@ -9,7 +9,10 @@ try {
   assert.equal(tab.title, 'Example Domain');
 
   const { tabs } = await app.client.call(tabsList, {});
-  assert.deepEqual(tabs, [{ id: tab.id, url: 'https://example.com/', title: 'Example Domain', active: true }]);
+  assert.partialDeepStrictEqual(
+    tabs.find((each) => each.id === tab.id),
+    { id: tab.id, url: 'https://example.com/', title: 'Example Domain', active: true, loading: false, canGoBack: false, canGoForward: false },
+  );
 
   console.log(`  picture: ${await app.screenshot('example')}`);
 } finally {

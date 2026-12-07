@@ -8,6 +8,10 @@ export const tab = z.object({
   url: z.string(),
   title: z.string(),
   active: z.boolean().describe('Whether this is the tab on screen'),
+  loading: z.boolean(),
+  canGoBack: z.boolean(),
+  canGoForward: z.boolean(),
+  favicon: z.string().optional().describe("The address of the page's icon"),
 });
 export type Tab = z.infer<typeof tab>;
 
@@ -60,6 +64,34 @@ export const tabsScreenshot = defineOperation({
     height: z.number().int(),
   }),
   errors: { ...tabNotFound, 'no-tab': 'No tab is open.', 'not-on-screen': 'The tab is not on screen: switch to it, or show the window.' },
+});
+
+export const tabsMove = defineOperation({
+  name: 'tabs.move',
+  description: 'Move a tab to a place in the tab strip, counted from 0.',
+  access: 'act',
+  args: z.object({ id: tabId, index: z.number().int().min(0).describe('Past the end means last') }),
+  result: z.object({ tabs: z.array(tab) }),
+  errors: tabNotFound,
+});
+
+export const tabsReopen = defineOperation({
+  name: 'tabs.reopen',
+  description: 'Open the tab closed last again, at its address.',
+  access: 'act',
+  args: z.object({}),
+  result: z.object({ tab }),
+  errors: { 'nothing-closed': 'No tab has been closed since cadflow started.' },
+});
+
+export const tabsNavigate = defineOperation({
+  name: 'tabs.navigate',
+  description:
+    'Go to what was typed in the address bar: an address, or words to search for. Without an id, the tab on screen.',
+  access: 'act',
+  args: z.object({ id: tabId.optional(), to: z.string().min(1).max(4000) }),
+  result: z.object({ tab }),
+  errors: { ...tabNotFound, 'no-tab': 'No tab is open.' },
 });
 
 export const logLine = z.object({

@@ -1,0 +1,164 @@
+import { describe, expect, it } from 'vitest';
+import { KeyDispatcher, resolveBindings } from './bindings.ts';
+import { parseKeys } from './keys.ts';
+
+const known = (id: string) => ['tabs.new', 'tabs.close', 'page.reload', 'palette.open', 'keys.open'].includes(id);
+const suggested = [
+  { command: 'tabs.new', keys: 'Mod+T' },
+  { command: 'page.reload', keys: 'Mod+R' },
+  { command: 'page.reload', keys: 'F5' },
+];
+
+const runs = (user: { keys: string; command: string; inText?: boolean }[]) =>
+  resolveBindings([], user, 'win32', () => true).bindings.map((b) => [b.command, b.runs, b.runsInText]);
+
+describe('resolveBindings', () => {
+  it("lists cadflow's suggested bindings with their source and place", () => {
+    const { bindings } = resolveBindings(suggested, [], 'win32', known);
+    expect(bindings.map((b) => [b.keys, b.command, b.source, b.place, b.runs])).toEqual([
+      ['Ctrl+T', 'tabs.new', 'cadflow', 'app', true],
+      ['Ctrl+R', 'page.reload', 'cadflow', 'app', true],
+      ['F5', 'page.reload', 'cadflow', 'app', true],
+    ]);
+  });
+
+  it('adds the person’s bindings and removes a suggested one they took away', () => {
+    const { bindings } = resolveBindings(
+      suggested,
+      [
+        { keys: 'ctrl+r', command: '-page.reload' },
+        { keys: 'Ctrl+K Ctrl+S', command: 'keys.open' },
+      ],
+      'win32',
+      known,
+    );
+    expect(bindings.map((b) => `${b.keys} ${b.command} ${b.source}`)).toEqual([
+      'Ctrl+T tabs.new cadflow',
+      'F5 page.reload cadflow',
+      'Ctrl+K Ctrl+S keys.open you',
+    ]);
+  });
+
+  it('shows a clash, and the person’s binding is the one that runs', () => {
+    const { bindings } = resolveBindings(suggested, [{ keys: 'Ctrl+T', command: 'tabs.close' }], 'win32', known);
+    const theirs = bindings.find((b) => b.command === 'tabs.close')!;
+    const ours = bindings.find((b) => b.command === 'tabs.new')!;
+    expect(theirs).toMatchObject({ runs: true, clashesWith: ['tabs.new'] });
+    expect(ours).toMatchObject({ runs: false, clashesWith: ['tabs.close'] });
+  });
+
+  it('counts a key that starts a longer sequence as a clash: the sequence runs', () => {
+    const { bindings } = resolveBindings([], [
+      { keys: 'Ctrl+K', command: 'palette.open' },
+      { keys: 'Ctrl+K Ctrl+S', command: 'keys.open' },
+    ], 'win32', known);
+    expect(bindings.map((b) => [b.command, b.runs, b.clashesWith])).toEqual([
+      ['palette.open', false, ['keys.open']],
+      ['keys.open', true, ['palette.open']],
+    ]);
+  });
+
+  it('says which binding runs outside and inside text boxes, the way keys are dispatched', () => {
+    // Three bindings of G: the second of the two that apply in text boxes runs there.
+    expect(
+      runs([
+        { keys: 'G', command: 'a', inText: true },
+        { keys: 'G', command: 'b', inText: true },
+        { keys: 'G', command: 'c' },
+      ]),
+    ).toEqual([
+      ['a', false, false],
+      ['b', false, true],
+      ['c', true, false],
+    ]);
+    // G for a in text boxes, and the sequence G H: outside, G waits for H; in a text box, G runs a.
+    expect(
+      runs([
+        { keys: 'G', command: 'a', inText: true },
+        { keys: 'G H', command: 'b' },
+      ]),
+    ).toEqual([
+      ['a', false, true],
+      ['b', true, false],
+    ]);
+    // A sequence ending in a key that types text does not run in a text box.
+    expect(runs([{ keys: 'Ctrl+K G', command: 'a' }])).toEqual([['a', true, false]]);
+  });
+
+  it('skips an entry with keys or a command it cannot read, and says which line', () => {
+    const { bindings, problems } = resolveBindings([], [
+      { keys: 'Ctrl+Nope', command: 'tabs.new', line: 3 },
+      { keys: 'Ctrl+J', command: 'no.such', line: 4 },
+    ], 'win32', known);
+    expect(bindings).toEqual([]);
+    expect(problems).toEqual([
+      { line: 3, message: '"Ctrl+Nope" is not a key cadflow knows.' },
+      { line: 4, message: 'There is no command named no.such.' },
+    ]);
+  });
+});
+
+const chord = (text: string) => parseKeys(text, 'win32')![0]!;
+const dispatcher = (user: { keys: string; command: string; inText?: boolean }[]) => {
+  const keys = new KeyDispatcher();
+  keys.set(resolveBindings(suggested, user, 'win32', () => true).bindings);
+  return keys;
+};
+
+describe('KeyDispatcher', () => {
+  it('runs the command bound to a key and lets every other key through', () => {
+    const keys = dispatcher([]);
+    expect(keys.press(chord('Ctrl+T'), false)).toEqual({ kind: 'run', command: 'tabs.new' });
+    expect(keys.press(chord('Ctrl+B'), false)).toEqual({ kind: 'pass' });
+  });
+
+  it('waits for the rest of a sequence', () => {
+    const keys = dispatcher([{ keys: 'Ctrl+K Ctrl+S', command: 'keys.open' }]);
+    expect(keys.press(chord('Ctrl+K'), false)).toEqual({ kind: 'wait' });
+    expect(keys.press(chord('Ctrl+S'), false)).toEqual({ kind: 'run', command: 'keys.open' });
+  });
+
+  it('gives up a sequence that a key does not continue, and takes that key on its own', () => {
+    const keys = dispatcher([{ keys: 'G H', command: 'keys.open' }]);
+    expect(keys.press(chord('G'), false)).toEqual({ kind: 'wait' });
+    expect(keys.press(chord('Ctrl+T'), false)).toEqual({ kind: 'run', command: 'tabs.new' });
+    expect(keys.press(chord('G'), false)).toEqual({ kind: 'wait' });
+    expect(keys.press(chord('X'), false)).toEqual({ kind: 'pass' });
+    expect(keys.press(chord('H'), false)).toEqual({ kind: 'pass' });
+  });
+
+  it('forgets the start of a sequence after a pause', () => {
+    const keys = dispatcher([{ keys: 'G H', command: 'keys.open' }]);
+    expect(keys.press(chord('G'), false, 1000)).toEqual({ kind: 'wait' });
+    expect(keys.press(chord('H'), false, 1000 + 5000)).toEqual({ kind: 'pass' });
+    expect(keys.press(chord('G'), false, 7000)).toEqual({ kind: 'wait' });
+    expect(keys.press(chord('H'), false, 7500)).toEqual({ kind: 'run', command: 'keys.open' });
+  });
+
+  it('in a text box, runs the binding that applies there, even when another of the same keys wins elsewhere', () => {
+    const keys = dispatcher([
+      { keys: 'G', command: 'page.reload', inText: true },
+      { keys: 'G', command: 'keys.open' },
+    ]);
+    expect(keys.press(chord('G'), false)).toEqual({ kind: 'run', command: 'keys.open' });
+    expect(keys.press(chord('G'), true)).toEqual({ kind: 'run', command: 'page.reload' });
+  });
+
+  it('lets a key that types text type it in a text box, unless the binding says it applies there', () => {
+    const keys = dispatcher([{ keys: 'G', command: 'palette.open' }, { keys: 'H', command: 'keys.open', inText: true }]);
+    expect(keys.press(chord('G'), true)).toEqual({ kind: 'pass' });
+    expect(keys.press(chord('G'), false)).toEqual({ kind: 'run', command: 'palette.open' });
+    expect(keys.press(chord('H'), true)).toEqual({ kind: 'run', command: 'keys.open' });
+    expect(keys.press(chord('Ctrl+T'), true)).toEqual({ kind: 'run', command: 'tabs.new' });
+  });
+
+  it('lets a key that types text type it in a text box, even after the start of a sequence', () => {
+    const keys = dispatcher([{ keys: 'Ctrl+K G', command: 'keys.open' }]);
+    expect(keys.press(chord('Ctrl+K'), true)).toEqual({ kind: 'wait' });
+    expect(keys.press(chord('G'), true)).toEqual({ kind: 'pass' });
+    expect(keys.press(chord('Ctrl+K'), true)).toEqual({ kind: 'wait' });
+    expect(keys.press(chord('X'), true)).toEqual({ kind: 'pass' });
+    expect(keys.press(chord('Ctrl+K'), false)).toEqual({ kind: 'wait' });
+    expect(keys.press(chord('G'), false)).toEqual({ kind: 'run', command: 'keys.open' });
+  });
+});

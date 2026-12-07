@@ -1,0 +1,14 @@
+// The names of the messages between the main process and cadflow's own pages. Kept apart from
+// the schemas so the preload that runs in every tab stays small.
+export const channels = {
+  /** Shell to main, invoked: run an operation. Answers `{ result }` or `{ error: { code, message } }`. */
+  call: 'cadflow:call',
+  /** Main to shell: a new ShellState. */
+  state: 'cadflow:state',
+  /** Main to shell: a ShellEvent. */
+  event: 'cadflow:event',
+  /** Any page to main: whether the focus is in a text box now. */
+  editable: 'cadflow:editable',
+  /** Shell to main: the keys screen is recording keys, so they must not run commands. */
+  recording: 'cadflow:recording',
+} as const;

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { appQuit, logsRead, tabsClose, tabsList, tabsOpen, tabsScreenshot, tabsSwitch, type LogLine, type Tab } from '@cadflow/contracts/operations';
+import { windowScreenshot } from '@cadflow/contracts/shell';
 import { userFolder as defaultUserFolder } from '@cadflow/runtime/user-folder';
 import { ControlClient, ControlError } from './client.ts';
 import { launch, profileFor } from './launch.ts';
@@ -19,7 +20,8 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
   tabs open <url>                         Open a page in a new tab
   tabs switch <id>                        Show a tab
   tabs close <id>                         Close a tab
-  screenshot --out <file> [--tab <id>]    Take a picture of a tab
+  screenshot --out <file> [--tab <id>]    Take a picture of a tab,
+  screenshot --out <file> --window        or of the whole window
   logs [--follow] [--grep <text>]         Read cadflow's log
   quit                                    Close cadflow by its windows
   call <operation> [<json arguments>]     Run any operation by name
@@ -36,6 +38,7 @@ const options = {
   profile: { type: 'string' },
   out: { type: 'string' },
   tab: { type: 'string' },
+  window: { type: 'boolean', default: false },
   follow: { type: 'boolean', default: false },
   grep: { type: 'string' },
   help: { type: 'boolean', short: 'h', default: false },
@@ -109,7 +112,10 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       print(answer, 'Closed.\n');
     } else if (command === 'screenshot') {
       if (!values.out) throw new UsageError('Say where to save the picture with --out <file.png>.');
-      const answer = await (await connect()).call(tabsScreenshot, values.tab ? { id: id(values.tab) } : {});
+      const connected = await connect();
+      const answer = values.window
+        ? await connected.call(windowScreenshot, {})
+        : await connected.call(tabsScreenshot, values.tab ? { id: id(values.tab) } : {});
       const out = resolve(values.out);
       mkdirSync(dirname(out), { recursive: true });
       writeFileSync(out, Buffer.from(answer.png, 'base64'));

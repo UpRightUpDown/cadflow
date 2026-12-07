@@ -1,0 +1,46 @@
+# The user folder
+
+The user folder holds everything you choose in cadflow: your settings, your keys and the logs. It is `cadflow` in your home folder. Copy it to another computer to take your setup with you.
+
+Your sign-in, your open tabs and the window's size and place are not in it. They belong to one computer, so cadflow keeps them in its own app data folder.
+
+## Edit the files by hand
+
+Each file is JSON with comments: `//` starts a comment, and a comma after the last entry is fine. When you save a file, cadflow applies it within a second, with no restart. The **Settings** and **Keys** screens write to the same files and keep your comments.
+
+cadflow never overwrites a save it has not read, but if you save a file by hand at the very moment cadflow saves the same file, one of the two saves can be lost. Two cadflows sharing the folder take turns. If cadflow stops in the instant it is saving, it can leave a file named `.settings.json.lock` or `.keys.json.lock` behind; the next save says so and which file to delete.
+
+If a file has a mistake, cadflow still starts. It skips what it cannot read, uses the rest, and shows the file and line at the right of the address bar and on the **Settings** or **Keys** screen. The line is also written to the log.
+
+## settings.json
+
+One object. Each entry is a setting's id and its value. A setting you leave out keeps its default. To find a setting's id, change it once on the **Settings** screen, and it appears in this file.
+
+```jsonc
+{
+  // Search with DuckDuckGo instead of Google.
+  "search.engine": "duckduckgo",
+  "tabs.restore": false,
+}
+```
+
+## keys.json
+
+A list of bindings, each with its keys and the command they run. Write keys as the **Keys** screen shows them, such as `Ctrl+Shift+T`, or a sequence of up to three, such as `Ctrl+K Ctrl+S`. On macOS, `Cmd` is the Command key and `Option` the Option key.
+
+```jsonc
+[
+  // Reopen a closed tab with Ctrl+Shift+R.
+  { "keys": "Ctrl+Shift+R", "command": "tabs.reopen" },
+  // Take away the Ctrl+R that cadflow suggests for reloading.
+  { "keys": "Ctrl+R", "command": "-page.reload" },
+]
+```
+
+A command written with `-` in front takes away a binding cadflow suggested. Your bindings always win over cadflow's.
+
+A key that types a character, such as `G` or `Shift+1`, types it while you are in a text box. To make a binding run there too, add `"inText": true`.
+
+## logs
+
+One file a day, deleted after some days. cadflow has no log screen; outside control reads the logs.

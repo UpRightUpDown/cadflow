@@ -1,0 +1,61 @@
+import { useEffect, useState } from 'react';
+import type { ArgsOf, OperationDefinition, ResultOf } from '@cadflow/contracts/operation';
+import { callAnswer, shellEvent, shellState, type ShellEvent, type ShellState } from '@cadflow/contracts/shell';
+
+interface Bridge {
+  call(name: string, args: unknown): Promise<unknown>;
+  onState(listener: (state: unknown) => void): () => void;
+  onEvent(listener: (event: unknown) => void): () => void;
+  setRecording(recording: boolean): void;
+}
+
+declare global {
+  interface Window {
+    cadflow: Bridge;
+  }
+}
+
+export class CallError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** Runs an operation, the same one outside control runs, and answers its checked result. */
+export async function call<D extends OperationDefinition>(definition: D, args: ArgsOf<D>): Promise<ResultOf<D>> {
+  const answer = callAnswer.parse(await window.cadflow.call(definition.name, args));
+  if ('error' in answer) throw new CallError(answer.error.code, answer.error.message);
+  return definition.result.parse(answer.result) as ResultOf<D>;
+}
+
+/** Runs a command by id, as its key would. A failure is shown where it matters, not here. */
+export function run(id: string): void {
+  void window.cadflow.call('commands.run', { id });
+}
+
+/** The latest state from the main process, checked where it enters. */
+export function useShellState(): ShellState | null {
+  const [state, setState] = useState<ShellState | null>(null);
+  useEffect(
+    () =>
+      window.cadflow.onState((next) => {
+        const parsed = shellState.safeParse(next);
+        if (parsed.success) setState(parsed.data);
+      }),
+    [],
+  );
+  return state;
+}
+
+export function useShellEvent(listener: (event: ShellEvent) => void): void {
+  useEffect(
+    () =>
+      window.cadflow.onEvent((next) => {
+        const parsed = shellEvent.safeParse(next);
+        if (parsed.success) listener(parsed.data);
+      }),
+    [listener],
+  );
+}

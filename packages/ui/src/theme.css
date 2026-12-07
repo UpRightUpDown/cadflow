@@ -18,7 +18,16 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-ring: var(--ring);
+  --color-warning: var(--warning);
+  --color-chrome: var(--chrome);
+  --color-toolbar: var(--toolbar);
+  --color-field: var(--field);
+  --color-hover: var(--hover);
+  --color-pressed: var(--pressed);
+  --color-scrim: var(--scrim);
+  --shadow-overlay: var(--shadow-overlay);
   --radius-md: var(--radius);
+  --radius-lg: var(--radius-lg);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
   --text-2xs: var(--text-2xs);
@@ -47,6 +56,10 @@
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+  * {
+    scrollbar-color: var(--input) transparent;
+    scrollbar-width: thin;
   }
   ::selection {
     background: var(--accent);

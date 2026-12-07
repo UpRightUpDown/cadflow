@@ -1,0 +1,154 @@
+import { getNodeValue } from 'jsonc-parser';
+import type { Problem, SettingInfo, SettingValue } from '@cadflow/contracts/shell';
+import { JsoncFile } from './jsonc-file.ts';
+import { OperationError } from './operations.ts';
+
+interface Common {
+  id: string;
+  title: string;
+  description: string;
+  group: string;
+}
+
+/** A setting someone can change (PRD P20). Only the types cadflow's own settings need so far. */
+export type SettingDefinition =
+  | (Common & { type: 'boolean'; default: boolean })
+  | (Common & { type: 'choice'; options: { value: string; label: string }[]; default: string })
+  | (Common & { type: 'text'; default: string; check?: (value: string) => boolean });
+
+const header = `// cadflow's settings. Each entry is "setting id": value; a setting left out keeps its default.
+// The settings screen writes to this file too, and keeps your comments.
+{
+}
+`;
+
+function fits(definition: SettingDefinition, value: unknown): value is SettingValue {
+  switch (definition.type) {
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'choice':
+      return typeof value === 'string' && definition.options.some((option) => option.value === value);
+    case 'text':
+      return typeof value === 'string' && value.length <= 2000 && (definition.check?.(value) ?? true);
+  }
+}
+
+/**
+ * cadflow's settings, kept in `settings.json` in the user folder. The screen, outside control and a
+ * hand edit all change the same file, and each change reaches the listeners at once (PRD B17 to B21).
+ */
+export class Settings {
+  readonly #definitions: Map<string, SettingDefinition>;
+  readonly #file: JsoncFile;
+  #values = new Map<string, SettingValue>();
+  #listeners = new Set<(ids: string[]) => void>();
+  problems: Problem[] = [];
+
+  constructor(definitions: readonly SettingDefinition[], path: string) {
+    this.#definitions = new Map(definitions.map((d) => [d.id, d]));
+    this.#file = new JsoncFile(path, header);
+  }
+
+  get fileName(): string {
+    return this.#file.name;
+  }
+
+  /** Reads settings.json again, as after a hand edit, and tells listeners what changed. */
+  load(text = this.#file.readText()): void {
+    const { root, problems, lineOf } = this.#file.parse(text);
+    const values = new Map<string, SettingValue>();
+    if (root !== undefined && root.type !== 'object') {
+      problems.push({ file: this.#file.name, line: 1, message: 'The file must hold one object, in { }. The defaults are in use.' });
+    } else {
+      const entries = (root?.children ?? []).flatMap((property) => {
+        const [key, valueNode] = property.children ?? [];
+        if (key?.type !== 'string' || valueNode === undefined) return [];
+        const id = key.value as string;
+        const definition = this.#definitions.get(id);
+        const value: unknown = getNodeValue(valueNode);
+        return [{ id, line: lineOf(key.offset), definition, value, fits: definition !== undefined && fits(definition, value) }];
+      });
+      // Of a name written more than once, the last copy that fits is in use.
+      for (const [i, { id, line, definition, value, fits: good }] of entries.entries()) {
+        const others = entries.filter((other, j) => j !== i && other.id === id);
+        if (entries.slice(0, i).some((other) => other.id === id)) {
+          const inUse = good || others.some((other) => other.fits) ? ' The last one that fits is in use.' : '';
+          problems.push({ file: this.#file.name, line, message: `${id} is set more than once.${inUse}` });
+        }
+        if (!definition) {
+          problems.push({ file: this.#file.name, line, message: `cadflow has no setting named ${id}.` });
+        } else if (!good) {
+          const fallback = others.some((other) => other.fits) ? 'It is ignored.' : 'Its default is in use.';
+          problems.push({ file: this.#file.name, line, message: `${JSON.stringify(value)} is not a value ${id} takes. ${fallback}` });
+        } else {
+          values.set(id, value as SettingValue);
+        }
+      }
+    }
+    this.problems = problems.toSorted((a, b) => (a.line ?? 0) - (b.line ?? 0));
+    const changed = [...this.#definitions.keys()].filter((id) => this.#value(id, values) !== this.#value(id, this.#values));
+    this.#values = values;
+    if (changed.length > 0) for (const listener of this.#listeners) listener(changed);
+  }
+
+  get(id: string): SettingValue {
+    return this.#value(id, this.#values);
+  }
+
+  list(): SettingInfo[] {
+    return [...this.#definitions.values()].map((d) => this.#info(d));
+  }
+
+  set(id: string, value: SettingValue): SettingInfo {
+    const definition = this.#definition(id);
+    if (!fits(definition, value)) throw new OperationError('invalid-value', `${JSON.stringify(value)} is not a value ${id} takes.`);
+    this.#save([id], value);
+    return this.#info(definition);
+  }
+
+  reset(id: string): SettingInfo {
+    const definition = this.#definition(id);
+    this.#save([id], undefined);
+    return this.#info(definition);
+  }
+
+  onChange(listener: (ids: string[]) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #save(path: string[], value: unknown): void {
+    let text: string;
+    try {
+      text = this.#file.update((current) => {
+        // An edit would change only the first of a name written twice, while the last one is in use.
+        const { root, lineOf } = this.#file.parse(current);
+        const copies = (root?.children ?? []).filter((property) => property.children?.[0]?.value === path[0]);
+        if (copies.length > 1) {
+          const lines = copies.map((property) => lineOf(property.offset)).join(' and ');
+          throw new Error(`${this.#file.name} sets ${path[0]} more than once, on lines ${lines}. Remove one first.`);
+        }
+        return { path, value };
+      });
+    } catch (error) {
+      throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
+    }
+    this.load(text);
+  }
+
+  #value(id: string, values: Map<string, SettingValue>): SettingValue {
+    return values.get(id) ?? this.#definition(id).default;
+  }
+
+  #definition(id: string): SettingDefinition {
+    const definition = this.#definitions.get(id);
+    if (!definition) throw new OperationError('setting-not-found', `There is no setting named ${id}.`);
+    return definition;
+  }
+
+  #info(definition: SettingDefinition): SettingInfo {
+    const value = this.get(definition.id);
+    const { check: _check, ...shown } = definition as SettingDefinition & { check?: unknown };
+    return { ...shown, value, changed: value !== definition.default };
+  }
+}

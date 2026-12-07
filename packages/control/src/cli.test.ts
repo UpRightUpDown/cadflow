@@ -12,7 +12,7 @@ afterEach(async () => {
   await Promise.all(servers.splice(0).map((s) => s.close()));
 });
 
-const page = { id: 1, url: 'https://example.com/', title: 'Example Domain', active: true };
+const page = { id: 1, url: 'https://example.com/', title: 'Example Domain', active: true, loading: false, canGoBack: false, canGoForward: false };
 
 async function cli(...argv: string[]) {
   const out: string[] = [];
