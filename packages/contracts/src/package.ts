@@ -193,7 +193,7 @@ const notSaved = { 'not-saved': 'packages.json could not be written.' };
 
 export const packagesList = defineOperation({
   name: 'packages.list',
-  description: "List the packages in the user folder's packages folder, with what each adds and whether it is on.",
+  description: "List the packages in the user folder's packages folder, with what each adds and whether it is on. The ones that are on come first, in the order they run.",
   access: 'read',
   args: z.object({}),
   result: z.object({ packages: z.array(packageInfo), problems: z.array(problem) }),
@@ -217,6 +217,16 @@ export const packagesTurnOff = defineOperation({
   args: z.object({ id: z.string() }),
   result: z.object({ package: packageInfo }),
   errors: { ...packageNotFound, ...notSaved },
+});
+
+export const packagesMove = defineOperation({
+  name: 'packages.move',
+  description:
+    'Move a package that is on to another place in the order packages run in, counted from 0. When packages handle the same event, the one earlier in the order runs first. Saved to packages.json, and it applies at once, with no restart.',
+  access: 'act',
+  args: z.object({ id: z.string(), index: z.number().int().min(0).describe('Its new place. Past the end means last') }),
+  result: z.object({ packages: z.array(packageInfo) }),
+  errors: { ...packageNotFound, ...notSaved, 'not-on': 'The package is off: only packages that are on have a place in the order.' },
 });
 
 export const packagesReload = defineOperation({

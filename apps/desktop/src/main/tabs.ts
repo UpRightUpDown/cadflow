@@ -29,6 +29,11 @@ export interface TabsOptions {
   onContents: (contents: WebContents) => void;
   /** Each new tab's page, which packages may run in. */
   onPage: (contents: WebContents) => void;
+  /**
+   * A tab is about to close because the person or a program asked: its packages' chain for
+   * tab.closing runs first, and can stop it (PRD "Events").
+   */
+  closing: (contents: WebContents, id: number) => Promise<{ stoppedBy?: string }>;
 }
 
 /**
@@ -120,8 +125,16 @@ export class Tabs {
     this.#show(this.#order[(index + by + this.#order.length) % this.#order.length]!);
   }
 
-  close(id: number): void {
-    this.#remove(id, true);
+  /** Closes a tab, unless a package in it stops that; then answers which package did. */
+  async close(id: number): Promise<{ stoppedBy?: string }> {
+    const live = this.#live(this.#entry(id));
+    if (live) {
+      const { stoppedBy } = await this.#options.closing(live, id);
+      if (stoppedBy) return { stoppedBy };
+    }
+    // Asked twice, or closed by its own page meanwhile.
+    if (this.#entries.has(id)) this.#remove(id, true);
+    return {};
   }
 
   // `remember`: whether reopen can bring it back. A page that closed itself is not remembered.
@@ -174,18 +187,19 @@ export class Tabs {
     return this.#describe(entry.id);
   }
 
-  back(): void {
-    const history = this.activeContents()?.navigationHistory;
+  // Each acts on the tab given, or the one on screen.
+  back(id?: number): void {
+    const history = this.contentsOf(id)?.navigationHistory;
     if (history?.canGoBack()) history.goBack();
   }
 
-  forward(): void {
-    const history = this.activeContents()?.navigationHistory;
+  forward(id?: number): void {
+    const history = this.contentsOf(id)?.navigationHistory;
     if (history?.canGoForward()) history.goForward();
   }
 
-  reload(): void {
-    this.activeContents()?.reload();
+  reload(id?: number): void {
+    this.contentsOf(id)?.reload();
   }
 
   stop(): void {
@@ -204,9 +218,13 @@ export class Tabs {
     const entry = this.#entry(target);
     const live = this.#live(entry);
     if (target !== this.#active || !live) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
-    return live.capturePage().catch(() => {
+    if (this.#window.isMinimized()) throw new OperationError('not-on-screen', 'The window is minimised: restore it first.');
+    const image = await live.capturePage().catch(() => {
       throw new OperationError('not-on-screen', notDrawn);
     });
+    // A page that is not drawn, as in a window Windows thinks is hidden, pictures as nothing.
+    if (image.isEmpty()) throw new OperationError('not-on-screen', notDrawn);
+    return image;
   }
 
   /** What to put back next run. */

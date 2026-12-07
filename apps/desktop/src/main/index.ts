@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, screen, session, shell as desktop } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop } from 'electron';
 import { z } from 'zod';
 import { channels } from '@cadflow/contracts/channels';
 import type { ShellState } from '@cadflow/contracts/shell';
@@ -16,6 +16,7 @@ import { registerBrowserCommands } from './browser-commands.ts';
 import { browserSettings } from './browser-settings.ts';
 import { keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
+import { IdleWatch } from './idle.ts';
 import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
 import { limitPermissions } from './permissions.ts';
@@ -55,6 +56,8 @@ process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.s
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
 
 const commands = new Commands();
+// The person counts as idle after five minutes with no input anywhere on the computer.
+const idle = new IdleWatch({ idleSeconds: () => powerMonitor.getSystemIdleTime(), after: 300, every: 5000, emit: (name) => packages.pages.emit(name, {}) });
 const settings = new Settings(browserSettings, join(folder, 'settings.json'));
 const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
 const operations = new Operations();
@@ -64,7 +67,10 @@ const packages = new Packages({
   settings,
   keymap,
   log: (level, source, message) => log.write(level, source, message),
-  onChange: () => push(),
+  onChange: () => {
+    idle.update(packages.pages.listens('person.idle') || packages.pages.listens('person.active'));
+    push();
+  },
   // A test run can make the toolkit miss a piece of Onshape's page, as an Onshape release might.
   toolkitFail: (process.env.CADFLOW_TOOLKIT_FAIL ?? '').split(',').filter(Boolean),
 });
@@ -129,7 +135,7 @@ function saveSession(window: ShellWindow): void {
 const keys = new KeyInput({
   dispatcher: () => keymap.dispatcher,
   run: (id) =>
-    void commands.run(id).catch((error: unknown) => {
+    void commands.run(id, { source: 'key' }).catch((error: unknown) => {
       log.write('warn', 'cadflow', `${id}: ${String(error)}`);
       if (error instanceof OperationError && error.code === 'failed') packages.pages.say(error.message, 'warning');
     }),
@@ -182,6 +188,7 @@ function openWindow(): ShellWindow {
     },
     // No address: one can carry private details, and the log is kept for days.
     onPageClosed: () => log.write('info', 'cadflow', 'A page closed its own tab.'),
+    closing: (contents, id) => packages.pages.before(contents.id, 'tab.closing', { tab: id }, async () => undefined),
   });
   shell = opened;
   if (settings.get('tabs.restore') === true && saved && saved.tabs.length > 0) opened.tabs.restore(saved.tabs, saved.active);
@@ -238,7 +245,7 @@ ipcMain.handle(channels.call, async (event, request: unknown) => {
   const parsed = callRequest.safeParse(request);
   if (!shell?.isShellFrame(event) || !parsed.success) return { error: { code: 'not-allowed', message: 'Refused.' } };
   try {
-    return { result: await operations.call(parsed.data.name, parsed.data.args, { access: 'full' }) };
+    return { result: await operations.call(parsed.data.name, parsed.data.args, { access: 'full', via: 'shell' }) };
   } catch (error) {
     const failure = error instanceof OperationError ? error : new OperationError('internal', 'Failed inside cadflow.');
     if (failure.code === 'internal') log.write('error', 'cadflow', `${parsed.data.name} failed: ${String(failure.cause ?? error)}`);

@@ -1,0 +1,39 @@
+{
+  // An example package that changes what another package and cadflow do, through events. Its code
+  // names nothing inside Onshape and nothing inside Acme views: it uses only `cadflow`.
+  "id": "globex.watch",
+  "name": "Globex watch",
+  "version": "1.0.0",
+  "developer": "Globex",
+  "description": "Can hold Acme's view turns and page reloads, keep document tabs open, and notes what happens.",
+  "page": "page.js",
+  "settings": [
+    {
+      "id": "globex.watch.hold",
+      "title": "Hold view turns and reloads",
+      "description": "Stops Acme's Turn to the chosen view and cadflow's Reload page before they run.",
+      "type": "boolean",
+      "default": false
+    },
+    {
+      "id": "globex.watch.view",
+      "title": "Turn to instead",
+      "description": "Makes Acme's Turn to the chosen view turn to this view.",
+      "type": "choice",
+      "options": [
+        { "value": "chosen", "label": "The view Acme would choose" },
+        { "value": "top", "label": "Top" },
+        { "value": "front", "label": "Front" },
+        { "value": "right", "label": "Right" }
+      ],
+      "default": "chosen"
+    },
+    {
+      "id": "globex.watch.keepTabs",
+      "title": "Keep document tabs open",
+      "description": "Stops a tab with a document in it from closing.",
+      "type": "boolean",
+      "default": false
+    }
+  ]
+}

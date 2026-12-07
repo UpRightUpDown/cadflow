@@ -1,7 +1,9 @@
 // Acme views, an example package. It runs in each Onshape document tab while it is on.
 
-cadflow.commands.handle('acme.views.turn', async () => {
-  const view = cadflow.settings.get('acme.views.view');
+// The view comes from the command's arguments when it has them, as from an outside program or a
+// package that wraps the command, and from the setting otherwise.
+cadflow.commands.handle('acme.views.turn', async (args) => {
+  const view = typeof args.view === 'string' ? args.view : cadflow.settings.get('acme.views.view');
   await cadflow.view.turnTo(view);
   return { view };
 });
@@ -15,4 +17,4 @@ cadflow.commands.handle('acme.views.count', async () => {
   return { part: elementName, features: features.length, failing };
 });
 
-cadflow.settings.onChange((values) => cadflow.log(`The view to turn to is now ${values['acme.views.view']}.`));
+cadflow.events.on('setting.changed', { id: 'acme.views.view' }, (event) => cadflow.log(`The view to turn to is now ${event.value}.`));

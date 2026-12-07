@@ -172,6 +172,8 @@ The keys in the manifest are suggestions. They apply only where the person has n
 
 ### What a command answers
 
+The handler gets the command's arguments as an object. An outside program can give some, as in `cadflow call commands.run '{"id":"acme.turn","args":{"view":"top"}}'`, and a package wrapping the command can change them on the way. A key or the palette gives none, so the object is empty.
+
 What the handler returns is the command's answer, as JSON: `cadflow call commands.run '{"id":"acme.count"}'` prints it. A handler may return nothing. If the handler throws, the command fails with the error's message, and outside control gets the error `failed`:
 
 ```ts
@@ -210,15 +212,15 @@ cadflow.commands.handle('acme.count', async () => {
 });
 ```
 
-Read the setting when the command runs, as here, and the person's latest value is always used. To act as soon as the person changes a setting, listen for changes:
+Read the setting when the command runs, as here, and the person's latest value is always used. To act as soon as the person changes a setting, listen for the `setting.changed` event, which comes once for each setting that changed:
 
 ```ts
-cadflow.settings.onChange((values) => {
-  cadflow.log(`acme.view is now ${values['acme.view']}.`);
+cadflow.events.on('setting.changed', { id: 'acme.view' }, (event) => {
+  cadflow.log(`acme.view is now ${event.value}.`);
 });
 ```
 
-A change on the **Settings** screen or a saved edit to `settings.json` reaches the page code within a second.
+A change on the **Settings** screen or a saved edit to `settings.json` reaches the page code within a second. Hear and change what happens has the other events.
 
 ### When the package stops
 
@@ -437,6 +439,131 @@ cadflow --user-folder /tmp/acme-run quit
 - Errors that name your source file, such as `page.ts`, through the source map. Errors name `page.js`.
 - A log of each call a package made and how long it took.
 - Running code in a package's world from outside, selecting geometry, and calling toolkit functions from outside without a command.
+- Hearing events from outside: an outside program cannot subscribe to them yet. Have your package log what it hears, and read the log.
+
+## Hear and change what happens
+
+An event is something that happened, or is about to happen, that your package can react to. Your page code listens with `cadflow.events.on`. Most events report what already happened, such as the place changing. Two happen just before something: a command is about to run, and a tab is about to close. A handler for one of those can let it go ahead, change it, or stop it, which is how one package changes what another package, or cadflow itself, does without either knowing about the other.
+
+### Listen for an event
+
+Give `cadflow.events.on` the event's name and a handler. It answers a function that stops listening:
+
+```ts
+const stop = cadflow.events.on('place.changed', (event) => {
+  cadflow.log(`Moved from ${event.previous} to ${event.place}.`);
+});
+stop();
+```
+
+Give a filter before the handler to run it only for some events. A filter is an object of plain values, and each must equal the event's field of the same name:
+
+```ts
+cadflow.events.on('setting.changed', { id: 'acme.view' }, (event) => {
+  cadflow.log(`The view to turn to is now ${event.value}.`);
+});
+```
+
+Your page code runs in every Onshape document tab, so the same handler is added in each tab. A tab's code hears what happens in that tab, such as the selection changing there. Every tab's code hears what happens to cadflow, such as a setting changing or a package being turned on. A command runs in the tab on screen, so only the code in that tab hears it.
+
+### The events
+
+| Event | Kind | When | Carries |
+|---|---|---|---|
+| `command.running` | Before | A key, the shell or an outside program asked for a command | `command`, `args`, `source` |
+| `command.finished` | After | That command finished | the same, with `result`, `error` or `stoppedBy` |
+| `tab.closing` | Before | The person or a program asked to close the tab | `tab` |
+| `place.changed` | After | The person moved to another kind of tab, such as from a Part Studio to an Assembly | `place`, `previous` |
+| `document.opened` | After | A tab finished opening a document | `documentId`, `inThisTab` |
+| `document.closed` | After | Another tab left a document | `documentId`, `inThisTab` |
+| `setting.changed` | After | The person changed one of your package's settings | `id`, `value` |
+| `package.changed` | After | A package was turned on or off | `package`, `on` |
+| `person.idle` | After | No input anywhere on the computer for five minutes | nothing |
+| `person.active` | After | Input again after that | nothing |
+| `selection.changed` | After | What is selected in the Part Studio or Assembly changed | `ids` |
+| `pointer.moved` | After | What is under the pointer in the 3D view changed, at most once a frame | `over` |
+| `model.changed` | After | The model changed, by an edit or an undo, by anyone | `elementId` |
+
+The reference gives each event's fields in `EventMap`.
+
+A few things to know:
+
+- Your code starts as the tab loads, usually before Onshape has the document open, so it hears the first `place.changed`, from `none`. Code that starts later, as when the person turns your package on, hears only the changes after it starts. Call `cadflow.document.info()` to know where it is now.
+- When a package is turned off, every tab its code ran in loads again. The packages in those tabs start afresh, then hear `package.changed`.
+- `selection.changed` and `pointer.moved` give Onshape's ids of what is selected or under the pointer. No toolkit function takes those ids yet.
+- If Onshape's page has changed so that cadflow cannot watch the selection, the pointer or the model, those events stop coming in that tab, and the shell says that part of the toolkit is off.
+
+### Wrap another package's command
+
+Running a command is a before-event, `command.running`, so your package can run code before or after any command: its own, another package's, or one of cadflow's, such as `page.reload`. You need only the command's id. The palette and the **Keys** screen show it, as does `cadflow call commands.list`.
+
+A before-event's handler gets the event and `next`. Call `next` to let the event go on, and return what it answers. This package notes each time Acme's `acme.turn` runs, and what it answered:
+
+```ts
+cadflow.events.on('command.running', { command: 'acme.turn' }, async (event, next) => {
+  cadflow.log(`acme.turn is about to run, asked for by ${event.source}.`);
+  const answer = await next();
+  cadflow.log(`acme.turn answered ${JSON.stringify(answer)}.`);
+  return answer;
+});
+```
+
+To change the command, pass `next` a changed event. Only `args` can change: the command and who asked for it stay the same. The command's code gets the new arguments:
+
+```ts
+cadflow.events.on('command.running', { command: 'acme.turn' }, (event, next) => {
+  return next({ ...event, args: { ...event.args, view: 'top' } });
+});
+```
+
+The command decides what its arguments mean. Read its package's docs, or its code, to learn which it takes.
+
+To stop the command, return without calling `next`. The command never runs, and what you return is its answer. Outside control gets it with `stoppedBy` naming your package. This handler lets the person turn the view, and stops an outside program from doing it:
+
+```ts
+cadflow.events.on('command.running', { command: 'acme.turn' }, (event, next) => {
+  if (event.source === 'outside') {
+    cadflow.notify('Held a turn an outside program asked for.');
+    return { held: true };
+  }
+  return next();
+});
+```
+
+If the command fails, `await next()` throws its error, with its `code`. Catch it to answer something else, or let it through.
+
+`tab.closing` works the same way: stop it, and the tab stays open.
+
+### The order handlers run in
+
+When several handlers listen for the same before-event, they run one after another, as a chain. Packages run in the order on the **Packages** screen, where the person can move them, and a package's own handlers run in the order its code added them. A handler that calls `next` hands the event to the next handler, and the last `next` runs the command. So the first handler in the chain is the first to act before the command, and the last to act on its answer.
+
+An outside program changes the order with `packages.move`:
+
+```sh
+cadflow call packages.move '{"id":"acme","index":0}'
+```
+
+### When a handler fails
+
+A handler that throws, or takes more than five seconds of its own time, is skipped: the event carries on as if the handler had called `next` with the event unchanged. The person sees one message naming your package, and the log says which event:
+
+```sh
+cadflow logs --grep "was skipped"
+```
+
+Time spent waiting on `next`, such as for the command to run, does not count toward the five seconds. A handler for an event that already happened is never waited on; if it throws, the person is told the same way.
+
+### Check it
+
+Run the command from outside and read the log. The answer says whether a package stopped it:
+
+```sh
+cadflow call commands.run '{"id":"acme.turn"}'
+cadflow logs --grep acme
+```
+
+To try a key or the palette, press it in the cadflow you launched; `source` in the event then says `key` or `shell`.
 
 ## cadflow api reference
 
@@ -451,10 +578,10 @@ An example that is a whole `cadflow.commands.handle(...)` call goes straight int
 #### cadflow.commands.handle
 
 ```ts
-handle(id: string, run: () => unknown): void;
+handle(id: string, run: (args: { [key: string]: Json }) => unknown): void;
 ```
 
-Gives cadflow the code to run for one of your package's commands. cadflow runs it in the tab on screen when the person presses the command's key or picks it in the palette, or when an outside program runs it. What the code returns, as JSON, is the command's answer to outside control. If it throws, the command fails with the error's message. Handing over the same id again replaces the code. A command that is not in the manifest never runs.
+Gives cadflow the code to run for one of your package's commands. cadflow runs it in the tab on screen when the person presses the command's key or picks it in the palette, or when an outside program runs it. The code gets the command's arguments: those an outside program gave, as changed by any package on the way, or an empty object. What the code returns, as JSON, is the command's answer to outside control. If it throws, the command fails with the error's message. Handing over the same id again replaces the code. A command that is not in the manifest never runs.
 
 **Works in:** any Onshape document.
 
@@ -470,6 +597,12 @@ cadflow.commands.handle('acme.count', async () => {
   const features = await cadflow.partStudio.features();
   cadflow.notify(`This Part Studio has ${features.length} features.`);
   return { features: features.length };
+});
+
+cadflow.commands.handle('acme.turn', async (args) => {
+  const view = typeof args.view === 'string' ? args.view : cadflow.settings.get('acme.view');
+  await cadflow.view.turnTo(view === 'top' ? 'top' : 'isometric');
+  return { view };
 });
 ```
 
@@ -495,24 +628,42 @@ const view = cadflow.settings.get('acme.view');
 cadflow.log(`The view to turn to is ${view}.`);
 ```
 
-#### cadflow.settings.onChange
+#### cadflow.events.on
 
 ```ts
-onChange(listener: (values: Record<string, SettingValue>) => void): void;
+on<N extends EventName>(name: N, ...filterAndHandler: [handler: Handler<N>] | [filter: Filter<N>, handler: Handler<N>]): () => void;
 ```
 
-Calls `listener` with all your package's settings each time the person changes one of them, on the **Settings** screen or in `settings.json`. A change reaches the page within a second.
+Calls `handler` each time the event happens, while your package is on, and answers a function that stops it. Give a `filter` before the handler to run it only for the events that match. Your page code runs in every Onshape document tab, so each tab's code hears what happens in that tab, and every tab hears what happens to cadflow, such as a setting changing.
+
+Handlers of a before-event run one after another, in the order of the packages on the **Packages** screen and then the order your code added them. A handler can act and then call `next`, call it and act on what it answers, pass on a changed event, or not call it, which stops the event. A handler that throws, or takes more than five seconds of its own time, is skipped as if it had passed the event on unchanged, and the person sees one message naming your package. Waiting on `next` does not count toward the five seconds.
 
 **Works in:** any Onshape document.
 
-**Errors:** none.
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `unknown-event`: cadflow has no event with that name.
+- `invalid-args`: The filter is not an object of plain values, or the handler is not a function.
+- `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
 
 ```ts
-cadflow.settings.onChange((values) => {
-  cadflow.log(`The view to turn to is now ${values['acme.view']}.`);
+cadflow.events.on('place.changed', (event) => {
+  cadflow.log(`Moved from ${event.previous} to ${event.place}.`);
 });
+
+cadflow.events.on('command.running', { command: 'acme.turn' }, async (event, next) => {
+  cadflow.log(`${event.command} is about to run, asked for by ${event.source}.`);
+  const answer = await next({ ...event, args: { ...event.args, view: 'top' } });
+  cadflow.log(`It answered ${JSON.stringify(answer)}.`);
+  return answer;
+});
+
+const stop = cadflow.events.on('setting.changed', (event) => {
+  cadflow.log(`${event.id} is now ${event.value}.`);
+});
+stop();
 ```
 
 #### cadflow.document.info
@@ -669,6 +820,22 @@ A setting's value: `true` or `false` for an on/off setting, and text for the res
 export type SettingValue = boolean | string;
 ```
 
+#### Json
+
+A value that travels as JSON, as a command's arguments and answer do.
+
+```ts
+export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+```
+
+#### CommandSource
+
+Who asked for a command: a key, cadflow's shell (the palette, or one of its buttons), or an outside program.
+
+```ts
+export type CommandSource = 'key' | 'shell' | 'outside';
+```
+
 #### FeatureState
 
 A feature's state in the feature list. `info`, `warning` and `error` match Onshape's marks.
@@ -716,6 +883,89 @@ One feature in a Part Studio's feature list.
 | `name` | `string` | The name shown in the feature list, such as `Extrude 1`. |
 | `type` | `string` | The kind of feature, such as `extrude` or `newSketch`. |
 | `state` | `FeatureState` | Whether it built, built with a warning, failed or is suppressed. |
+
+#### CommandEvent
+
+A command about to run, as `command.running` carries it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `command` | `string` | The command's id, such as `acme.count` or `tabs.new`. |
+| `args` | `{ [key: string]: Json }` | The arguments it runs with. A handler can pass on changed ones. cadflow's own commands take none. |
+| `source` | `CommandSource` | Who asked for it. |
+
+#### CommandFinishedEvent
+
+A command that finished, as `command.finished` carries it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `command` | `string` | The command's id. |
+| `args` | `{ [key: string]: Json }` | The arguments it was asked to run with, before any handler changed them. |
+| `source` | `CommandSource` | Who asked for it. |
+| `result` | `Json` | What it answered, if it answered anything. |
+| `error` | `{ code: string; message: string }` | Why it failed, if it failed. |
+| `stoppedBy` | `string` | The package that stopped it before it ran, if one did. Then `result` is that package's answer. |
+
+#### EventMap
+
+cadflow's events, by name, with what each carries. `command.running` and `tab.closing` happen just before something, and their handlers run as a chain that can change or stop it. The rest happened already, and each handler is told.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `command.running` | `CommandEvent` | Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen. |
+| `command.finished` | `CommandFinishedEvent` | After: a command finished, with its result or its error. Told in the tab on screen. |
+| `tab.closing` | `{ tab: number }` | Before: the tab is about to close, because the person or a program asked. Stop it to keep the tab open. `tab` is its id in `tabs.list`. |
+| `place.changed` | `{ place: Place \| 'none'; previous: Place \| 'none' }` | After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. |
+| `document.opened` | `{ documentId: string; inThisTab: boolean }` | After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. |
+| `document.closed` | `{ documentId: string; inThisTab: boolean }` | After: another tab left a document, by going elsewhere or closing. |
+| `setting.changed` | `{ id: string; value: SettingValue }` | After: the person changed one of your package's settings, on the **Settings** screen or in `settings.json`. |
+| `package.changed` | `{ package: string; on: boolean }` | After: a package was turned on or off. A tab where a turned-off package's code ran loads again first, and its packages hear this once they have started. |
+| `person.idle` | `Record<string, never>` | After: no input anywhere on the computer for five minutes. |
+| `person.active` | `Record<string, never>` | After: input came again after the person was idle. |
+| `selection.changed` | `{ ids: string[] }` | After: what is selected in the Part Studio or Assembly on screen changed. `ids` are Onshape's ids of what is selected. |
+| `pointer.moved` | `{ over: string \| null }` | After: what is under the pointer in the 3D view changed, at most once a frame. `over` is Onshape's id of it, or null. |
+| `model.changed` | `{ elementId: string }` | After: the model changed, by an edit or an undo, by anyone. |
+
+#### EventName
+
+The name of one of cadflow's events.
+
+```ts
+export type EventName = keyof EventMap;
+```
+
+#### BeforeEventName
+
+The events whose handlers run as a chain, just before something happens.
+
+```ts
+export type BeforeEventName = 'command.running' | 'tab.closing';
+```
+
+#### Next
+
+Passes a before-event on to the rest of its chain, and in the end to what it is about, such as running the command. Give it a changed event to pass that on instead. It answers what the rest answered, or throws its error.
+
+```ts
+export type Next<E> = (event?: E) => Promise<Json | undefined>;
+```
+
+#### Filter
+
+Plain values an event must have for a handler to run, such as `{ command: 'acme.count' }`. A field left out matches anything.
+
+```ts
+export type Filter<N extends EventName> = { [K in keyof EventMap[N]]?: EventMap[N][K] extends string | number | boolean | null ? EventMap[N][K] : never };
+```
+
+#### Handler
+
+What runs for an event. A before-event's handler also gets `next`: call it to let the event go ahead, and return what it answers, or something else in its place. Not calling it stops the event.
+
+```ts
+export type Handler<N extends EventName> = N extends BeforeEventName ? (event: EventMap[N], next: Next<EventMap[N]>) => unknown : (event: EventMap[N]) => unknown;
+```
 
 ### The manifest
 
@@ -935,13 +1185,13 @@ Answers: `{ lines: ({ seq: number; time: string; level: "info" | "warn" | "error
 
 #### tabs.close
 
-Close a tab. Access: act.
+Close a tab. A package in the tab listening for tab.closing can stop it, as to ask the person first. Access: act.
 
 Arguments:
 
 - `id`: `number`. The tab's id, from tabs.list.
 
-Answers: `{}`
+Answers: `{ stoppedBy?: string }`
 
 Errors:
 
@@ -1048,13 +1298,14 @@ Answers: `{ commands: { id: string; title: string; keys: string[]; available: bo
 
 #### commands.run
 
-Run a command, as its key or the palette would, and answer what it gave back. A package's command runs in the tab on screen. Access: act.
+Run a command, as its key or the palette would, and answer what it gave back. It runs through its chain first, so a package listening for command.running in the tab on screen can act before it, change its arguments or stop it. A package's command runs in the tab on screen. Access: act.
 
 Arguments:
 
 - `id`: `string`.
+- `args` (optional): `{}`. Arguments for the command, which a package's command gets as an object. cadflow's own commands take none.
 
-Answers: `{ result?: JSON }`
+Answers: `{ result?: JSON; stoppedBy?: string }`
 
 Errors:
 
@@ -1191,11 +1442,28 @@ Errors:
 
 #### packages.list
 
-List the packages in the user folder's packages folder, with what each adds and whether it is on. Access: read.
+List the packages in the user folder's packages folder, with what each adds and whether it is on. The ones that are on come first, in the order they run. Access: read.
 
 Arguments: none.
 
 Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; reaches: string[] })[]; problems: { file: string; line?: number; message: string }[] }`
+
+#### packages.move
+
+Move a package that is on to another place in the order packages run in, counted from 0. When packages handle the same event, the one earlier in the order runs first. Saved to packages.json, and it applies at once, with no restart. Access: act.
+
+Arguments:
+
+- `id`: `string`.
+- `index`: `number`. Its new place. Past the end means last.
+
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; reaches: string[] })[] }`
+
+Errors:
+
+- `package-not-found`: No package in the user folder has that id.
+- `not-saved`: packages.json could not be written.
+- `not-on`: The package is off: only packages that are on have a place in the order.
 
 #### packages.reload
 

@@ -23,7 +23,7 @@ type Log = (level: 'info' | 'warn' | 'error', message: string) => void;
 
 // The token from the control file grants full access. Pairing clients at lower levels, with the
 // person's approval, comes with the shell's screens (docs/internals/04_control.md).
-const caller = { access: 'full' } as const;
+const caller = { access: 'full', via: 'outside' } as const;
 
 /**
  * Serves the operations to outside programs: JSON-RPC 2.0 over a WebSocket at `/rpc` and MCP over

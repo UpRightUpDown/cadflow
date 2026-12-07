@@ -125,11 +125,12 @@ export function readDeclarations(source: string): ApiItem[] {
           continue;
         }
         if (!inner.endsWith(';')) refuse('put each member on one line ending with ;.');
-        const member = /^(?:readonly\s+)?([A-Za-z_$][\w$]*)\??\s*([(:])/.exec(inner);
+        // A name, or a quoted one such as an event's, then a method's type parameters, if any.
+        const member = /^(?:readonly\s+)?(?:'([^']+)'|([A-Za-z_$][\w$]*))\??\s*(?:<[^(]*>)?\s*([(:])/.exec(inner);
         if (!member) refuse(`this is not a member cadflow's docs can read: ${inner}`);
-        const method = member![2] === '(';
+        const method = member![3] === '(';
         item.members.push({
-          name: member![1]!,
+          name: member![1] ?? member![2]!,
           signature: inner,
           method,
           ...(method ? {} : { type: inner.slice(inner.indexOf(':') + 1, -1).trim() }),

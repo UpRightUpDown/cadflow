@@ -74,6 +74,8 @@ export class Packages {
       onChange: options.onChange,
       names: (id) => this.#find(id)?.entry.manifest?.name ?? id,
     });
+    // Every command runs through its chain in the tab on screen (PRD P11).
+    options.commands.setChain((event, final) => this.pages.command(event, final));
     options.settings.onChange((ids) => {
       for (const p of this.#running()) if (ids.some((id) => id in p.settings)) this.pages.pushSettings(p.id, p.settings);
     });
@@ -108,8 +110,10 @@ export class Packages {
 
   /** Reads packages.json and every package folder again, as after a hand edit or a rebuild. */
   load(text = this.#file.readText()): void {
+    const was = [...this.#on];
     this.#readOn(text);
     this.#apply(readPackages(this.#dir));
+    this.#announce(was);
   }
 
   get problems(): Problem[] {
@@ -120,9 +124,37 @@ export class Packages {
     return this.pages.notice;
   }
 
-  /** Every installed package, and every id turned on in packages.json whose folder is gone, so it can be turned off. */
+  /**
+   * The packages that are on, in the order they run (PRD P12), then the rest. One turned on in
+   * packages.json whose folder is gone is listed too, so it can be turned off.
+   */
   list(): PackageInfo[] {
-    return [...this.#installed.map((p) => this.#info(p)), ...this.#on.filter((id) => !this.#find(id)).map((id) => this.#missing(id))];
+    const on = this.#on.map((id) => {
+      const p = this.#find(id);
+      return p ? this.#info(p) : this.#missing(id);
+    });
+    return [...on, ...this.#installed.filter((p) => !this.#on.includes(p.id)).map((p) => this.#info(p))];
+  }
+
+  /**
+   * Moves a package that is on to another place in the order packages run in, counted from 0. Its
+   * handlers then run before or after the others' at once, in every tab.
+   */
+  move(id: string, index: number): PackageInfo[] {
+    if (!this.#on.includes(id)) {
+      if (!this.#find(id)) throw new OperationError('package-not-found', `There is no package ${id} in the packages folder or packages.json.`);
+      throw new OperationError('not-on', `${id} is off. Only packages that are on have a place in the order.`);
+    }
+    this.#save((on) => {
+      const from = on.indexOf(id);
+      const to = Math.min(Math.max(index, 0), on.length - 1);
+      if (from === to) return [];
+      return [
+        { path: ['on', from], value: undefined },
+        { path: ['on', to], value: id, insertAt: to },
+      ];
+    });
+    return this.list();
   }
 
   #missing(id: string): PackageInfo {
@@ -287,7 +319,8 @@ export class Packages {
             package: p.id,
             ...(c.keys ? { keys: c.keys } : {}),
             available: () => this.pages.canRun(p.id, c.places),
-            run: () => this.pages.run(p.id, c.id),
+            capture: () => this.pages.activeId(),
+            run: (args, page) => this.pages.run(p.id, c.id, args, page as number | null),
           }),
         );
       }
@@ -316,8 +349,17 @@ export class Packages {
     } catch (error) {
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }
+    const was = [...this.#on];
     this.#readOn(text);
     this.#apply(this.#installed.map((p) => p.entry));
+    this.#announce(was);
+  }
+
+  // Tells packages which were turned on or off, by the packages screen, a program or a hand edit.
+  #announce(was: readonly string[]): void {
+    for (const id of new Set([...was, ...this.#on])) {
+      if (was.includes(id) !== this.#on.includes(id)) this.pages.emit('package.changed', { package: id, on: this.#on.includes(id) });
+    }
   }
 
   #info(p: Installed): PackageInfo {

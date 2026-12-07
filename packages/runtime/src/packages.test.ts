@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { MainToPage } from '@cadflow/contracts/page';
 import { Commands } from './commands.ts';
 import { Keymap } from './keymap.ts';
@@ -87,6 +87,27 @@ describe('Packages', () => {
     expect(list[2]?.reaches.join(' ')).toContain('Onshape');
     expect(list[0]?.problem).toContain('packages/broken/manifest.json, line 1');
     expect(packages.problems[0]).toMatchObject({ file: 'packages/broken/manifest.json', line: 1 });
+  });
+
+  it("lists the packages that are on first, in the person's order, and moves one to another place in it", () => {
+    const { folder, packages } = setUp({ packagesJson: '// Mine.\n{ "on": ["acme.views", "acme.other"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    expect(packages.list().map((p) => [p.id, p.on])).toEqual([
+      ['acme.views', true],
+      ['acme.other', true],
+      ['acme.broken', false],
+    ]);
+    packages.move('acme.other', 0);
+    expect(readFileSync(join(folder, 'packages.json'), 'utf8')).toContain('// Mine.');
+    expect(packages.list().map((p) => p.id)).toEqual(['acme.other', 'acme.views', 'acme.broken']);
+    // Every tab gets the new order at once; nothing restarts.
+    expect(tab.last('packages')?.packages.map((p) => p.id)).toEqual(['acme.other', 'acme.views']);
+    expect(tab.reloads()).toBe(0);
+    packages.move('acme.other', 99);
+    expect(packages.list().map((p) => p.id).slice(0, 2)).toEqual(['acme.views', 'acme.other']);
+    expect(() => packages.move('acme.broken', 0)).toThrow(expect.objectContaining({ code: 'not-on' }));
+    expect(() => packages.move('acme.none', 0)).toThrow(expect.objectContaining({ code: 'package-not-found' }));
   });
 
   it('turns a package on: saved to packages.json, with its commands, keys and settings; off takes them all away', () => {
@@ -186,7 +207,7 @@ describe('Packages', () => {
     packages.pages.receive(1, { type: 'hello' });
     packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
-    const ran = commands.run('acme.views.turn');
+    const ran = commands.run('acme.views.turn', { source: 'key' });
     packages.pages.receive(1, { type: 'hello' });
     await expect(ran).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('loaded again') });
   });
@@ -299,16 +320,16 @@ describe('Packages', () => {
     expect(available('acme.views.count')).toBe(false);
     expect(commands.list([]).find((c) => c.id === 'acme.views.turn')?.package).toBe('acme.views');
 
-    const ran = commands.run('acme.views.turn');
+    const ran = commands.run('acme.views.turn', { args: { view: 'top' }, source: 'outside' });
     const call = tab.last('run');
-    expect(call).toMatchObject({ package: 'acme.views', command: 'acme.views.turn' });
+    expect(call).toMatchObject({ package: 'acme.views', command: 'acme.views.turn', args: { view: 'top' } });
     packages.pages.receive(1, { type: 'result', call: call!.call, value: { view: 'top' } });
-    await expect(ran).resolves.toEqual({ view: 'top' });
+    await expect(ran).resolves.toEqual({ value: { view: 'top' } });
 
-    const failing = commands.run('acme.views.turn');
+    const failing = commands.run('acme.views.turn', { source: 'key' });
     packages.pages.receive(1, { type: 'error', call: tab.last('run')!.call, code: 'not-available', message: 'The view cannot be controlled.' });
     await expect(failing).rejects.toMatchObject({ code: 'failed', message: 'Acme views: The view cannot be controlled.' });
-    await expect(commands.run('acme.views.count')).rejects.toMatchObject({ code: 'not-available' });
+    await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'not-available' });
   });
 
   it('turns a package off in a page where its code failed, names the file and line, and lets a reload try again', () => {
@@ -346,5 +367,237 @@ describe('Packages', () => {
     expect(packages.notice?.text).toContain('viewer');
     expect(packages.notice?.text).toContain('Onshape itself is fine');
     expect(logged.filter((line) => line.includes('viewer'))).toHaveLength(1);
+  });
+
+  describe('events', () => {
+    // A page on the scratch document, with acme.views started, in a Part Studio, listening for `names`.
+    function listening(names: string[], id = 1, files: { packagesJson?: string } = { packagesJson: '{ "on": ["acme.views"] }' }) {
+      const set = setUp(files);
+      const tab = page(set.packages, id);
+      set.packages.pages.setActive(() => id);
+      set.packages.pages.receive(id, { type: 'hello' });
+      const started = tab.last('packages')!.packages[0];
+      if (started) set.packages.pages.receive(id, { type: 'started', package: started.id, revision: started.revision });
+      set.packages.pages.receive(id, { type: 'place', place: 'partStudio' });
+      set.packages.pages.receive(id, { type: 'listening', listeners: names.map((name) => ({ name, filter: null })) });
+      return { ...set, tab };
+    }
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it("runs a command through the chain in the tab on screen, with the arguments the chain passed on, and tells the tab it finished", async () => {
+      const { commands, packages, tab } = listening(['command.running', 'command.finished']);
+      const ran = commands.run('acme.views.turn', { source: 'key' });
+      const chain = tab.last('chain')!;
+      expect(chain).toMatchObject({ name: 'command.running', event: { command: 'acme.views.turn', args: {}, source: 'key' } });
+      // Only the arguments can change: the command and who asked stay.
+      packages.pages.receive(1, { type: 'proceed', chain: chain.chain, event: { command: 'tabs.close', args: { view: 'front' }, source: 'outside' } });
+      expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn', args: { view: 'front' } });
+      packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call, value: { view: 'front' } });
+      await settle();
+      expect(tab.last('proceeded')).toEqual({ type: 'proceeded', chain: chain.chain, value: { view: 'front' } });
+      packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: { view: 'front', by: 'globex' } });
+      await expect(ran).resolves.toEqual({ value: { view: 'front', by: 'globex' } });
+      expect(tab.last('event')).toEqual({ type: 'event', name: 'command.finished', event: { command: 'acme.views.turn', args: {}, source: 'key', result: { view: 'front', by: 'globex' } } });
+    });
+
+    it('runs a command straight away when no package in the tab on screen listens', async () => {
+      const { commands, tab } = listening(['place.changed']);
+      commands.register({ id: 'test.go', title: 'Go', run: () => 'went' });
+      await expect(commands.run('test.go', { source: 'shell' })).resolves.toEqual({ value: 'went' });
+      expect(tab.last('chain')).toBeUndefined();
+    });
+
+    it('answers which package stopped a command, which never ran', async () => {
+      const { commands, packages, tab } = listening(['command.running']);
+      const ran = commands.run('acme.views.turn', { source: 'outside' });
+      packages.pages.receive(1, { type: 'chained', chain: tab.last('chain')!.chain, value: { held: true }, stoppedBy: 'globex.watch' });
+      await expect(ran).resolves.toEqual({ value: { held: true }, stoppedBy: 'globex.watch' });
+      expect(tab.last('run')).toBeUndefined();
+    });
+
+    it('runs the command anyway, once, when the tab loads again in the middle of its chain', async () => {
+      const { commands, packages, tab } = listening(['command.running']);
+      let runs = 0;
+      commands.register({ id: 'test.go', title: 'Go', run: () => ++runs });
+      const ran = commands.run('test.go', { source: 'key' });
+      const chain = tab.last('chain')!.chain;
+      packages.pages.receive(1, { type: 'hello' });
+      packages.pages.receive(1, { type: 'proceed', chain, event: { command: 'test.go', args: {}, source: 'key' } });
+      await expect(ran).resolves.toEqual({ value: 1 });
+      expect(runs).toBe(1);
+    });
+
+    it('runs the command anyway, and says so, when the tab does not answer in time', async () => {
+      vi.useFakeTimers();
+      try {
+        const { commands, packages } = listening(['command.running']);
+        commands.register({ id: 'test.go', title: 'Go', run: () => 'went' });
+        const ran = commands.run('test.go', { source: 'key' });
+        await vi.advanceTimersByTimeAsync(15_000);
+        await expect(ran).resolves.toEqual({ value: 'went' });
+        expect(packages.notice?.text).toBe('A package in this tab did not answer in time, so cadflow carried on without it.');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('names, in one notice, a package whose handler was skipped, and logs which event', () => {
+      const { packages, logged } = listening(['command.running']);
+      packages.pages.receive(1, { type: 'handlerFailed', package: 'acme.views', name: 'command.running', message: 'it failed: globex broke' });
+      expect(packages.notice).toEqual({ text: 'Acme views was skipped because it failed: globex broke.', tone: 'warning' });
+      expect(logged).toContain('acme.views: Its handler for command.running was skipped: it failed: globex broke.');
+    });
+
+    it('tells every listening tab when a document opens in a tab and when it leaves', () => {
+      const { packages, tab } = listening(['document.opened', 'document.closed']);
+      const other = page(packages, 2, doc.replace('/documents/0123456789abcdef01234567', '/documents/fedcba9876543210fedcba98'));
+      packages.pages.receive(2, { type: 'hello' });
+      packages.pages.receive(2, { type: 'listening', listeners: [{ name: 'document.opened', filter: null }] });
+      packages.pages.receive(2, { type: 'place', place: 'assembly' });
+      expect(other.last('event')).toEqual({ type: 'event', name: 'document.opened', event: { documentId: 'fedcba9876543210fedcba98', inThisTab: true } });
+      expect(tab.last('event')).toEqual({ type: 'event', name: 'document.opened', event: { documentId: 'fedcba9876543210fedcba98', inThisTab: false } });
+      packages.pages.detach(2);
+      expect(tab.last('event')).toEqual({ type: 'event', name: 'document.closed', event: { documentId: 'fedcba9876543210fedcba98', inThisTab: false } });
+    });
+
+    it('tells listening tabs when a package is turned on, whoever did it; a tab that ran one turned off loads again instead', () => {
+      const { packages, tab, folder } = listening(['package.changed'], 1, { packagesJson: '{ "on": [] }' });
+      writeFileSync(join(folder, 'packages.json'), '{ "on": ["acme.views"] }');
+      packages.load();
+      expect(tab.last('event')).toEqual({ type: 'event', name: 'package.changed', event: { package: 'acme.views', on: true } });
+      packages.turnOff('acme.views');
+      expect(tab.reloads()).toBe(1);
+      expect(tab.sent.filter((m) => m.type === 'event')).toHaveLength(1);
+    });
+    it("sends a command to the tab's chain only when some handler's filter fits it", async () => {
+      const { commands, packages, tab } = listening([]);
+      packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'command.running', filter: { command: 'acme.views.turn' } }] });
+      commands.register({ id: 'test.go', title: 'Go', run: () => 'went' });
+      await expect(commands.run('test.go', { source: 'key' })).resolves.toEqual({ value: 'went' });
+      expect(tab.last('chain')).toBeUndefined();
+      void commands.run('acme.views.turn', { source: 'key' });
+      expect(tab.last('chain')?.event).toMatchObject({ command: 'acme.views.turn' });
+    });
+
+    it('waits on a chain that says it is still at work, and ends a late one in the tab', async () => {
+      vi.useFakeTimers();
+      try {
+        const { commands, packages, tab } = listening(['command.running']);
+        let runs = 0;
+        commands.register({ id: 'test.go', title: 'Go', run: () => ++runs });
+        const ran = commands.run('test.go', { source: 'key' });
+        const chain = tab.last('chain')!.chain;
+        for (let i = 0; i < 6; i++) {
+          await vi.advanceTimersByTimeAsync(10_000);
+          packages.pages.receive(1, { type: 'chainAlive', chain });
+        }
+        expect(runs).toBe(0);
+        packages.pages.receive(1, { type: 'chained', chain, value: 'held', stoppedBy: 'acme.views' });
+        await expect(ran).resolves.toEqual({ value: 'held', stoppedBy: 'acme.views' });
+        expect(runs).toBe(0);
+        packages.pages.receive(1, { type: 'proceed', chain: 999, event: {} });
+        expect(tab.last('proceeded')).toMatchObject({ chain: 999, error: { code: 'failed' } });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('tells the person once about a handler that fails each time', () => {
+      const { packages, logged } = listening(['pointer.moved']);
+      for (let i = 0; i < 60; i++) packages.pages.receive(1, { type: 'handlerFailed', package: 'acme.views', name: 'pointer.moved', message: 'it failed: no' });
+      expect(logged.filter((line) => line.includes('was skipped'))).toHaveLength(1);
+    });
+
+    it('tells the packages in a tab that loaded again to stop one turned off, once they start afresh', () => {
+      const { packages, tab } = listening(['package.changed'], 1, { packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
+      packages.pages.receive(1, { type: 'started', package: 'acme.other', revision: tab.last('packages')!.packages[1]!.revision });
+      packages.turnOff('acme.other');
+      expect(tab.reloads()).toBe(1);
+      packages.pages.receive(1, { type: 'hello' });
+      packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'package.changed', filter: null }] });
+      expect(tab.last('event')).toBeUndefined();
+      packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+      expect(tab.last('event')).toEqual({ type: 'event', name: 'package.changed', event: { package: 'acme.other', on: false } });
+    });
+
+    it("runs a package's command in the tab it was asked for in, even if another is on screen once its chain is done", async () => {
+      const { commands, packages, tab } = listening(['command.running']);
+      let active = 1;
+      packages.pages.setActive(() => active);
+      const other = page(packages, 2);
+      packages.pages.receive(2, { type: 'hello' });
+      void commands.run('acme.views.turn', { source: 'key' });
+      const chain = tab.last('chain')!.chain;
+      active = 2;
+      packages.pages.receive(1, { type: 'proceed', chain, event: { command: 'acme.views.turn', args: {}, source: 'key' } });
+      expect(tab.last('run')).toMatchObject({ command: 'acme.views.turn' });
+      expect(other.last('run')).toBeUndefined();
+    });
+    it('tells a reloaded tab what it waited for, even if a package it was given has no code to run any more', () => {
+      const { packages, tab, folder } = listening(['package.changed'], 1, { packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
+      packages.pages.receive(1, { type: 'started', package: 'acme.other', revision: tab.last('packages')!.packages[1]!.revision });
+      packages.turnOff('acme.other');
+      packages.pages.receive(1, { type: 'hello' });
+      packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'package.changed', filter: null }] });
+      expect(tab.last('event')).toBeUndefined();
+      // acme.views stays on, but its code is gone, so it will never say it started.
+      rmSync(join(folder, 'packages', 'views', 'page.js'));
+      packages.reload('acme.views');
+      expect(tab.last('event')).toEqual({ type: 'event', name: 'package.changed', event: { package: 'acme.other', on: false } });
+    });
+
+    it('keeps waiting on handlers that act on the answer after the command ran, while the tab says they are at work', async () => {
+      vi.useFakeTimers();
+      try {
+        const { commands, packages, tab } = listening(['command.running']);
+        commands.register({ id: 'test.go', title: 'Go', run: () => 'went' });
+        const ran = commands.run('test.go', { source: 'key' });
+        const chain = tab.last('chain')!.chain;
+        packages.pages.receive(1, { type: 'proceed', chain, event: { command: 'test.go', args: {}, source: 'key' } });
+        for (let i = 0; i < 4; i++) {
+          await vi.advanceTimersByTimeAsync(10_000);
+          packages.pages.receive(1, { type: 'chainAlive', chain });
+        }
+        packages.pages.receive(1, { type: 'chained', chain, value: 'went, and noted' });
+        await expect(ran).resolves.toEqual({ value: 'went, and noted' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+    it("answers the tab's next when the command finishes, even after cadflow went ahead without a silent chain", async () => {
+      vi.useFakeTimers();
+      try {
+        const { commands, packages, tab } = listening(['command.running']);
+        commands.register({ id: 'test.go', title: 'Go', run: () => new Promise((resolve) => setTimeout(() => resolve('done'), 20_000)) });
+        const ran = commands.run('test.go', { source: 'key' });
+        const chain = tab.last('chain')!.chain;
+        packages.pages.receive(1, { type: 'proceed', chain, event: { command: 'test.go', args: {}, source: 'key' } });
+        packages.pages.receive(1, { type: 'chainAlive', chain });
+        await vi.advanceTimersByTimeAsync(20_000);
+        await expect(ran).resolves.toEqual({ value: 'done' });
+        expect(tab.last('proceeded')).toEqual({ type: 'proceeded', chain, value: 'done' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('leaves no earlier timer armed once the command answers', async () => {
+      vi.useFakeTimers();
+      try {
+        const { commands, packages, tab } = listening(['command.running']);
+        commands.register({ id: 'test.go', title: 'Go', run: () => new Promise((resolve) => setTimeout(() => resolve('went'), 12_000)) });
+        const ran = commands.run('test.go', { source: 'key' });
+        const chain = tab.last('chain')!.chain;
+        packages.pages.receive(1, { type: 'proceed', chain, event: { command: 'test.go', args: {}, source: 'key' } });
+        await vi.advanceTimersByTimeAsync(10_000);
+        packages.pages.receive(1, { type: 'chainAlive', chain });
+        // The command answers at 12 s; the heartbeat's timer would have ended the chain at 25 s.
+        await vi.advanceTimersByTimeAsync(16_000);
+        packages.pages.receive(1, { type: 'chained', chain, value: 'went, and noted' });
+        await expect(ran).resolves.toEqual({ value: 'went, and noted' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

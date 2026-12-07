@@ -15,7 +15,7 @@ Each thing the toolkit finds in the page is a piece, with the shape it must have
 - A page where Onshape never gets ready still reports what it found once the wait runs out.
 - `CADFLOW_TOOLKIT_FAIL=<piece,...>` makes the named pieces miss, as an Onshape release might. The `toolkit-off` scenario uses it.
 
-The pieces today come from `btTs`, Onshape's namespace of readable names, filled once a document loads, and from the canvas's `data-view-shown` attribute. The research notes give the needle searches to fall back on if `btTs` goes.
+The pieces today come from `btTs`, Onshape's namespace of readable names, filled once a document loads, and from the canvas's `data-view-shown` attribute. The events come from three of them: `btTs.selectionMgr`'s selection and preselection lists, each with an `eventObservable` that tells of every change, and the active element's `change:microversionId`, which fires on every edit and every undo, by anyone. None of them sends anything to Onshape. The research notes give the needle searches to fall back on if `btTs` goes.
 
 ## Traps
 
@@ -24,4 +24,6 @@ The pieces today come from `btTs`, Onshape's namespace of readable names, filled
 - **Views animate.** `animateToStandardView` returns at once and turns the camera over the next half second, and it ignores a name it does not know. `view.turnTo` answers only once the canvas reports the view, and fails if it never does.
 - **Signed out, a document still loads.** The whole app starts, then the address changes to `/signin` about a second later. "A document is open" means the address starts with `/documents/` and the document controller exists.
 - **Module numbers and export names change every build.** Find code by its text, never by number or export name.
+- **Watchers run inside Onshape's code.** A selection or version listener is called while Onshape is still changing things. The toolkit hands what it saw to cadflow on a task of its own, so a slow or failing package never holds Onshape up.
+- **The selection manager replaces its lists on a reset.** Keep the accessors, never the lists: the toolkit subscribes again whenever the place changes.
 - **Client-only changes do not last.** Colours reset on the next model update, and fades reset across tab switches.

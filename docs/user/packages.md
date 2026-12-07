@@ -14,7 +14,11 @@ Before you turn a package on, read what it adds and what it reaches on the **Pac
 
 To turn it off, turn off its switch. Its commands, keys and settings go at once, with no restart. Each Onshape tab its code ran in loads again, because that is the only way to stop code already running in a page. Onshape saves each change as you make it, so the document comes back as you left it, though a dialog you had open closes. The values you set for its settings stay in `settings.json`, ready for when you turn it on again.
 
-A package whose code stops with an error is turned off in that tab, and the shell names it with its file and line. Onshape keeps working.
+A package whose code stops with an error is turned off in that tab, and the shell names it with its file and line. A package that fails, or takes too long, while acting before a command is passed over for that once: the command runs, and the shell names the package. Onshape keeps working.
+
+## The order packages run in
+
+Packages can act before a command runs, and change it or stop it, as one that asks you something before a reload might. When two packages act on the same command, the one higher on the **Packages** screen goes first. The packages that are on are listed first, in that order. Move one with its up and down buttons; the new order applies at once, with no restart.
 
 ## packages.json
 

@@ -46,10 +46,10 @@ export const tabsSwitch = defineOperation({
 
 export const tabsClose = defineOperation({
   name: 'tabs.close',
-  description: 'Close a tab.',
+  description: "Close a tab. A package in the tab listening for tab.closing can stop it, as to ask the person first.",
   access: 'act',
   args: z.object({ id: tabId }),
-  result: z.object({}),
+  result: z.object({ stoppedBy: z.string().optional().describe('The package that kept the tab open, if one did') }),
   errors: tabNotFound,
 });
 

@@ -1,5 +1,7 @@
+import type { CommandEvent, CommandSource, JsonObject } from '@cadflow/contracts/page';
 import type { Binding, CommandInfo } from '@cadflow/contracts/shell';
 import type { SuggestedBinding } from './bindings.ts';
+import type { Outcome } from './chain.ts';
 import { OperationError } from './operations.ts';
 
 /** A named action (PRD "Every action has a name"). Packages add theirs the same way. */
@@ -12,12 +14,29 @@ export interface CommandSpec {
   keys?: string[];
   /** Whether it can run now. A command that cannot is hidden from the palette (PRD B11). */
   available?: () => boolean;
-  run: () => unknown;
+  /**
+   * What it acts on, taken when it is asked for, such as the tab on screen. Its chain may take a
+   * while, and the person may switch tabs meanwhile; the command still acts on what they meant.
+   */
+  capture?: () => unknown;
+  /** Runs it with the arguments its caller gave, or a package in its chain passed on, and what `capture` took. */
+  run: (args: JsonObject, captured: unknown) => unknown;
 }
+
+/**
+ * Runs a command's event through its chain (PRD P11), ending with `final`, which runs the command.
+ * Packages set it; without one a command just runs.
+ */
+export type CommandChain = (event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>) => Promise<Outcome>;
 
 /** The one command system (PRD Q9): the palette, keys, packages and outside control run through it. */
 export class Commands {
   readonly #specs = new Map<string, CommandSpec>();
+  #chain: CommandChain = async (event, final) => ({ value: await final(event) });
+
+  setChain(chain: CommandChain): void {
+    this.#chain = chain;
+  }
 
   register(spec: CommandSpec): () => void {
     if (this.#specs.has(spec.id)) throw new Error(`There is already a command named ${spec.id}.`);
@@ -51,11 +70,22 @@ export class Commands {
     return spec !== undefined && (spec.available?.() ?? true);
   }
 
-  /** Runs a command and answers what it gave back. */
-  async run(id: string): Promise<unknown> {
+  /**
+   * Runs a command, whoever asked, through its chain, so a package can act before it, change its
+   * arguments or stop it. Answers what it gave back, and the package that stopped it if one did.
+   */
+  async run(id: string, options: { args?: JsonObject; source: CommandSource }): Promise<Outcome> {
     const spec = this.#specs.get(id);
     if (!spec) throw new OperationError('command-not-found', `There is no command named ${id}.`);
     if (!(spec.available?.() ?? true)) throw new OperationError('not-available', `${spec.title} cannot run now.`);
-    return await spec.run();
+    const event: CommandEvent = { command: id, args: options.args ?? {}, source: options.source };
+    const captured = spec.capture?.();
+    // The command may have gone while the chain ran, as when a handler turned its package off.
+    const final = async (passed: CommandEvent) => {
+      const now = this.#specs.get(id);
+      if (!now) throw new OperationError('command-not-found', `There is no command named ${id}.`);
+      return await now.run(passed.args, captured);
+    };
+    return await this.#chain(event, final);
   }
 }

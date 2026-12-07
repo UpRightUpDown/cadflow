@@ -12,6 +12,8 @@ export interface ToolkitCheck {
   message?: string;
 }
 export type ToolkitAnswer = { value: unknown } | { error: { code: string; message: string } };
+/** What can be watched in Onshape's page: the selection, what is under the pointer, and the model's version. */
+export type Watch = 'selection' | 'pointer' | 'model';
 
 export interface OnshapePage {
   /** Whether a document is open with its tab on screen, so the self-test can run. */
@@ -22,8 +24,16 @@ export interface OnshapePage {
    */
   selfTest(commit?: boolean): ToolkitCheck[];
   place(): ToolkitPlace;
+  /** The id of the tab of the document on screen, or null before one is open. */
+  element(): string | null;
   /** Runs a toolkit function by name. Never throws. */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
+  /**
+   * Calls `fn` each time the watched thing changes, until the answer is called. Answers null, and
+   * watches nothing, when the piece it needs is off. Never throws, and `fn` never runs inside
+   * Onshape's own code: it is called on a task of its own.
+   */
+  watch(kind: Watch, fn: (data: unknown) => void): (() => void) | null;
 }
 
 export function onshapePage(options: { fail: string[] }, root: unknown = globalThis): OnshapePage {
@@ -89,6 +99,25 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return viewer;
       },
     },
+    // Onshape's lists of what is selected and what is under the pointer (its preselection), each
+    // with a stream of its changes. Onshape replaces a list on a reset, so each is looked up anew.
+    selection: {
+      places: ['partStudio', 'assembly'],
+      find: () => list('getSelectionList'),
+    },
+    pointer: {
+      places: ['partStudio', 'assembly'],
+      find: () => list('getPreselectionList'),
+    },
+    // The tab of the document's version, which changes with every edit, by anyone, and every undo.
+    modelVersion: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const element = use('activeElement');
+        if (!isFunction(element, 'on', 'off') || get(element, 'microversionId') == null) throw new Missing('Found, but not in the shape cadflow expects.');
+        return element;
+      },
+    },
     // The viewer's own ways to turn and fit the view, each found apart, so losing one leaves the other.
     standardViews: {
       places: ['partStudio', 'assembly'],
@@ -110,6 +139,20 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
 
   // Pieces the self-test could not find stay off until the page loads again (PRD S3).
   const off = new Map<string, string>();
+
+  function list(getter: string): { models: unknown[]; eventObservable: { subscribe: (fn: () => void) => { unsubscribe: () => void } } } {
+    const manager = (any.btTs as Any | undefined)?.selectionMgr as Any | undefined;
+    const found = typeof manager?.[getter] === 'function' ? (manager[getter] as () => unknown)() : undefined;
+    if (found == null) throw new Missing('Not found.');
+    const shaped = found as { models?: unknown; eventObservable?: { subscribe?: unknown } };
+    if (!Array.isArray(shaped.models) || typeof shaped.eventObservable?.subscribe !== 'function') throw new Missing('Found, but not in the shape cadflow expects.');
+    return found as ReturnType<typeof list>;
+  }
+  // An entry's id, as Onshape keeps it.
+  const idOf = (entry: unknown) => {
+    const id = (entry as { selectionId?: unknown } | null)?.selectionId;
+    return typeof id === 'string' ? id : null;
+  };
 
   function use(piece: string): unknown {
     if (off.has(piece)) throw new Missing(off.get(piece));
@@ -233,6 +276,59 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         });
     },
     place,
+    element() {
+      try {
+        const id = get(use('activeElement'), 'elementId');
+        return typeof id === 'string' ? id : null;
+      } catch {
+        return null;
+      }
+    },
+    watch(kind, fn) {
+      // Onshape's own code is mid-change when it tells a watcher: what cadflow does about it waits
+      // for a task of its own, so a slow or failing package never holds Onshape up.
+      let last: string | undefined;
+      const tell = (data: unknown) => {
+        const key = JSON.stringify(data);
+        if (key === last) return;
+        last = key;
+        setTimeout(() => {
+          try {
+            fn(data);
+          } catch {
+            // The watcher's failure is its own.
+          }
+        }, 0);
+      };
+      try {
+        if (kind === 'model') {
+          const element = use('modelVersion') as { on: (name: string, fn: () => void) => void; off: (name: string, fn: () => void) => void };
+          const elementId = String(get(element, 'elementId'));
+          const changed = () => {
+            last = undefined;
+            tell({ elementId });
+          };
+          element.on('change:microversionId', changed);
+          return () => element.off('change:microversionId', changed);
+        }
+        const piece = kind === 'selection' ? 'selection' : 'pointer';
+        const read = () => {
+          const models = (use(piece) as { models: unknown[] }).models;
+          return kind === 'selection' ? { ids: models.map(idOf).filter((id) => id !== null) } : { over: idOf(models[0]) };
+        };
+        last = JSON.stringify(read());
+        const subscription = (use(piece) as ReturnType<typeof list>).eventObservable.subscribe(() => {
+          try {
+            tell(read());
+          } catch {
+            // The list went while Onshape changed it; the next change reads the new one.
+          }
+        });
+        return () => subscription.unsubscribe();
+      } catch {
+        return null;
+      }
+    },
     call(name, args) {
       const fn = Object.hasOwn(functions, name) ? functions[name] : undefined;
       if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };

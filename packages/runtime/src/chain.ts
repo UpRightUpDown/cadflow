@@ -1,0 +1,212 @@
+// The handlers packages register for events in one tab, and the chain a before-event runs through
+// (PRD P8 to P13). The page runtime owns one; it holds no Onshape or Electron of its own.
+
+type Filter = Record<string, unknown>;
+// A handler comes from a package's world, so nothing about its shape can be trusted.
+type Handler = (event: never, next: never) => unknown;
+
+interface Listener {
+  package: string;
+  name: string;
+  filter: Filter | null;
+  handler: Handler;
+  seq: number;
+}
+
+/** What a before-event's chain ended with, and the package that stopped it, if one did. */
+export interface Outcome {
+  value: unknown;
+  stoppedBy?: string;
+}
+
+/** One event a package listens for, with its filter: what a tab tells the main process. */
+export interface Listening {
+  name: string;
+  filter: Filter | null;
+}
+
+/** Whether an event has every value a filter asks for. */
+export const fits = (filter: Filter | null, event: object) => filter === null || Object.entries(filter).every(([key, value]) => (event as Filter)[key] === value);
+
+/** A value as it travels between processes, as JSON, or undefined when it cannot. */
+export function jsonCopy(value: unknown): unknown {
+  try {
+    return value === undefined ? undefined : (JSON.parse(JSON.stringify(value)) as unknown);
+  } catch {
+    return undefined;
+  }
+}
+
+const seconds = (ms: number) => (ms === 1000 ? '1 second' : `${ms / 1000} seconds`);
+const message = (error: unknown) => (typeof (error as { message?: unknown })?.message === 'string' ? (error as { message: string }).message : String(error));
+
+/**
+ * The listeners in one tab. A before-event runs through them as a chain, in the person's order of
+ * packages and then the order each package registered (P12). A handler that throws, or takes
+ * longer than the limit of its own time, is skipped as if it had passed the event on unchanged, and
+ * its package is named (P13). Time spent waiting on the rest of the chain does not count.
+ */
+export class Listeners {
+  readonly #order: () => readonly string[];
+  readonly #limit: number;
+  readonly #onFailure: (pkg: string, name: string, why: string) => void;
+  readonly #onListening: (listening: Listening[]) => void;
+  #list: Listener[] = [];
+  #seq = 0;
+  #names = '';
+
+  constructor(options: {
+    /** The packages, in the person's order. */
+    order: () => readonly string[];
+    /** How long a handler may take of its own time, in milliseconds. */
+    limit: number;
+    onFailure: (pkg: string, name: string, why: string) => void;
+    /** The events listened for, with their filters, each time that changes. */
+    onListening: (listening: Listening[]) => void;
+  }) {
+    this.#order = options.order;
+    this.#limit = options.limit;
+    this.#onFailure = options.onFailure;
+    this.#onListening = options.onListening;
+  }
+
+  add(pkg: string, name: string, filter: Filter | null, handler: Handler): () => void {
+    const listener: Listener = { package: pkg, name, filter, handler, seq: this.#seq++ };
+    this.#list.push(listener);
+    this.#changed();
+    return () => {
+      this.#list = this.#list.filter((l) => l !== listener);
+      this.#changed();
+    };
+  }
+
+  /** Drops every handler of a package, as when its code stops. */
+  forget(pkg: string): void {
+    this.#list = this.#list.filter((l) => l.package !== pkg);
+    this.#changed();
+  }
+
+  listens(name: string): boolean {
+    return this.#list.some((l) => l.name === name);
+  }
+
+  /** Tells every matching handler of an after-event, or only those of one package. */
+  emit(name: string, event: object, only?: string): void {
+    for (const listener of this.#matching(name, event)) {
+      if (only !== undefined && listener.package !== only) continue;
+      try {
+        const returned = (listener.handler as (event: unknown) => unknown)(structuredClone(event));
+        if (returned instanceof Promise) returned.catch((error: unknown) => this.#onFailure(listener.package, name, `it failed: ${message(error)}`));
+      } catch (error) {
+        this.#onFailure(listener.package, name, `it failed: ${message(error)}`);
+      }
+    }
+  }
+
+  /**
+   * Runs a before-event through its chain. The last link is `final`, the thing the event is about,
+   * such as running the command. `accept` turns what a handler passed on into the event the rest of
+   * the chain gets, and throws for a change it cannot take.
+   */
+  chain<E extends object>(name: string, event: E, final: (event: E) => Promise<unknown>, accept: (event: E, changed: unknown) => E = (_event, changed) => changed as E): Promise<Outcome> {
+    const handlers = this.#matching(name, event);
+    const step = (index: number, current: E): Promise<Outcome> => {
+      const listener = handlers[index];
+      if (!listener) return final(current).then((value) => ({ value }));
+      return this.#invoke(listener, name, current, (changed) => step(index + 1, changed === undefined ? current : accept(current, changed)));
+    };
+    return step(0, event);
+  }
+
+  #invoke<E extends object>(listener: Listener, name: string, event: E, rest: (changed: unknown) => Promise<Outcome>): Promise<Outcome> {
+    return new Promise((resolve, reject) => {
+      let passed: Promise<Outcome> | null = null;
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let left = this.#limit;
+      let since = 0;
+      const resume = () => {
+        if (settled) return;
+        since = Date.now();
+        timer = setTimeout(() => skip(`it took longer than ${seconds(this.#limit)}`), left);
+      };
+      const pause = () => {
+        clearTimeout(timer);
+        left -= Date.now() - since;
+      };
+      const finish = (then: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        then();
+      };
+      // Skipped: the event carries on as if the handler had passed it on unchanged.
+      const skip = (why: string) =>
+        finish(() => {
+          this.#onFailure(listener.package, name, why);
+          (passed ??= rest(undefined)).then(resolve, reject);
+        });
+      const next = (changed?: unknown): Promise<unknown> => {
+        // A handler that already stopped the event, or was skipped, cannot start the rest later.
+        if (!passed && settled) return Promise.reject(new Error('This event already ended: call next before your handler answers.'));
+        if (!passed) {
+          if (!settled) pause();
+          try {
+            passed = rest(changed);
+          } catch (error) {
+            passed = null;
+            if (!settled) resume();
+            return Promise.reject(error instanceof Error ? error : new Error(message(error)));
+          }
+          passed.then(resume, resume);
+        }
+        return passed.then((outcome) => outcome.value);
+      };
+      resume();
+      let returned: unknown;
+      try {
+        returned = (listener.handler as (event: unknown, next: (changed?: unknown) => Promise<unknown>) => unknown)(structuredClone(event), next);
+      } catch (error) {
+        return skip(`it failed: ${message(error)}`);
+      }
+      Promise.resolve(returned).then(
+        (value) =>
+          finish(() => {
+            if (!passed) return resolve({ value, stoppedBy: listener.package });
+            // A handler that passed the event on and answered nothing keeps the answer, or the
+            // failure, it got. One that answered something answers that, even after a failure.
+            passed.then(
+              (outcome) => resolve(value === undefined ? outcome : { ...outcome, value }),
+              (failure: unknown) => (value === undefined ? reject(failure) : resolve({ value })),
+            );
+          }),
+        (error: unknown) => {
+          if (!passed) return skip(`it failed: ${message(error)}`);
+          // A handler that lets the rest of the chain's failure through is not itself failing.
+          passed.then(
+            () => skip(`it failed: ${message(error)}`),
+            (failure: unknown) => (failure === error ? finish(() => reject(error)) : skip(`it failed: ${message(error)}`)),
+          );
+        },
+      );
+    });
+  }
+
+  #matching(name: string, event: object): Listener[] {
+    const order = this.#order();
+    const rank = (pkg: string) => {
+      const at = order.indexOf(pkg);
+      return at === -1 ? order.length : at;
+    };
+    return this.#list.filter((l) => l.name === name && fits(l.filter, event)).toSorted((a, b) => rank(a.package) - rank(b.package) || a.seq - b.seq);
+  }
+
+  #changed(): void {
+    const unique = new Map(this.#list.map((l) => [JSON.stringify([l.name, l.filter]), { name: l.name, filter: l.filter }]));
+    const keys = [...unique.keys()].toSorted();
+    const key = keys.join('\n');
+    if (key === this.#names) return;
+    this.#names = key;
+    this.#onListening(keys.map((k) => unique.get(k)!));
+  }
+}

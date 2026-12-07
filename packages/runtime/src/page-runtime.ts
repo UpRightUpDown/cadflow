@@ -1,6 +1,7 @@
-import type { MainToPage, PageMessage, PagePackage, PagePlace } from '@cadflow/contracts/page';
+import { eventKinds, type CommandEvent, type EventName, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
-import { onshapePage, type OnshapePage, type ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
+import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
+import { jsonCopy, Listeners } from './chain.ts';
 
 /** What the page runtime needs from Electron in a tab's preload; a test gives its own. */
 export interface PageHost {
@@ -16,7 +17,9 @@ export interface PageHost {
 export interface RawApi {
   handle(command: string, fn: (...args: unknown[]) => unknown): ToolkitAnswer;
   setting(id: string): ToolkitAnswer;
-  onSettings(fn: (values: Record<string, SettingValue>) => void): void;
+  /** Adds a handler, answering its id for `off`. The bootstrap wraps the handler: see HandlerAnswer. */
+  on(name: string, filter: unknown, handler: RawHandler): ToolkitAnswer;
+  off(id: number): void;
   toolkit(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
   notify(text: string): ToolkitAnswer;
   log(text: string): void;
@@ -24,6 +27,15 @@ export interface RawApi {
   /** The bootstrap hands over how to clear what the package's code set going, for when it stops. */
   onStop(fn: () => void): void;
 }
+
+/**
+ * What the bootstrap's wrapper of a package's handler answers. It never throws: an error copied
+ * between worlds keeps only its message, so the wrapper says whether the handler let the failure
+ * it got from `next` through (`passed`) or failed itself (`threw`).
+ */
+export type HandlerAnswer = { value: unknown } | { passed: true } | { threw: string };
+type RawNext = (changed?: unknown) => Promise<ToolkitAnswer>;
+type RawHandler = (event: unknown, next?: RawNext) => Promise<HandlerAnswer>;
 
 /**
  * The page code as a tab runs it: the body of a function, so its own directives such as "use strict"
@@ -108,9 +120,28 @@ const bootstrap = `(() => {
     return answer ? answer.value : undefined;
   };
   const toolkit = (name, args) => Promise.resolve().then(() => raw.toolkit(name, args || {})).then(unwrap);
+  const on = (name, filter, handler) => {
+    if (typeof filter === 'function') [filter, handler] = [null, filter];
+    if (typeof handler !== 'function') { const error = new TypeError('Give events.on a function to call.'); error.code = 'invalid-args'; throw error; }
+    const wrapped = (event, rawNext) => {
+      let failure;
+      const next = rawNext && ((changed) => Promise.resolve(rawNext(changed)).then((answer) => {
+        if (answer && answer.error) { failure = new Error(answer.error.message); failure.code = answer.error.code; throw failure; }
+        return answer ? answer.value : undefined;
+      }));
+      return Promise.resolve().then(() => handler(event, next)).then(
+        (value) => ({ value }),
+        (error) => error !== undefined && error === failure ? { passed: true } : { threw: String(error && error.message || error) },
+      );
+    };
+    const id = unwrap(raw.on(String(name), filter === undefined ? null : filter, wrapped));
+    let on = true;
+    return () => { if (on) { on = false; raw.off(id); } };
+  };
   globalThis.cadflow = Object.freeze({
     commands: Object.freeze({ handle: (id, fn) => { unwrap(raw.handle(String(id), fn)); } }),
-    settings: Object.freeze({ get: (id) => unwrap(raw.setting(String(id))), onChange: (fn) => { raw.onSettings(fn); } }),
+    settings: Object.freeze({ get: (id) => unwrap(raw.setting(String(id))) }),
+    events: Object.freeze({ on }),
     document: Object.freeze({ info: () => toolkit('document.info') }),
     partStudio: Object.freeze({ features: () => toolkit('partStudio.features') }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
@@ -123,9 +154,48 @@ interface Running {
   pkg: PagePackage;
   alive: boolean;
   handlers: Map<string, (...args: unknown[]) => unknown>;
-  listeners: ((values: Record<string, SettingValue>) => void)[];
   settings: Record<string, SettingValue>;
   stops: (() => void)[];
+}
+
+// How long a handler may take of its own time before it is skipped (PRD P13). Waiting on the rest of
+// the chain, such as the command itself, does not count.
+const handlerLimit = 5000;
+// How often a running chain tells the main process it is still at work.
+const chainAliveEvery = 5000;
+
+// The events that come from watching Onshape's page, and what each watches.
+const watched: Partial<Record<EventName, Watch>> = { 'selection.changed': 'selection', 'pointer.moved': 'pointer', 'model.changed': 'model' };
+
+// A plain object, from any world: its prototype is an Object.prototype, or it has none.
+const isJsonObject = (value: unknown): value is JsonObject => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value) as object | null;
+  return proto === null || Object.getPrototypeOf(proto) === null;
+};
+// The same rule the main process checks a tab's listeners against (contracts/page.ts).
+const isFilter = (value: unknown) =>
+  value === null ||
+  (isJsonObject(value) &&
+    Object.entries(value).every(([key, v]) => key.length <= 100 && (v === null || typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)))));
+// Past this many, the main process hears only the events' names and sends every one of them; the
+// page still runs only the handlers whose filters fit.
+const mostListeners = 500;
+
+// What a handler passes on for a command can change its arguments and nothing else.
+function acceptCommand(event: CommandEvent, changed: unknown): CommandEvent {
+  const args = (changed as { args?: unknown } | null)?.args;
+  if (!isJsonObject(args)) throw new TypeError('Pass on the command event with args set to an object, such as { ...event, args: { view: "top" } }.');
+  return { ...event, args: JSON.parse(JSON.stringify(args)) as JsonObject };
+}
+
+// Answers travel as JSON; anything else is left out.
+const json = jsonCopy;
+
+function failureOf(error: unknown): { code: string; message: string } {
+  const code = typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : 'failed';
+  const text = (error as { message?: unknown })?.message;
+  return { code, message: typeof text === 'string' ? text : String(error) };
 }
 
 const off = (name: string) => ({ error: { code: 'off', message: `${name} is turned off.` } });
@@ -153,7 +223,67 @@ export function startPage(host: PageHost): void {
   let toolkit: OnshapePage | null = null;
   let document = false;
   let place: PagePlace = 'none';
+  // The id of the tab of the document on screen, whose selection and model are watched.
+  let element: string | null = null;
   let watching: ReturnType<typeof setTimeout> | undefined;
+  // The person's order of the packages that are on, which every chain follows.
+  let order: string[] = [];
+  const listeners = new Listeners({
+    order: () => order,
+    limit: handlerLimit,
+    onFailure: (pkg, name, why) => host.send({ type: 'handlerFailed', package: pkg, name, message: why }),
+    onListening: (listening) => {
+      const sent = listening.length <= mostListeners ? listening : [...new Set(listening.map((l) => l.name))].map((name) => ({ name, filter: null }));
+      host.send({ type: 'listening', listeners: sent as never });
+      watch();
+    },
+  });
+  const stopListening = new Map<number, () => void>();
+  let nextListener = 1;
+  // The chains waiting on the main process to run what they are about.
+  const proceeding = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void }>();
+
+  // Onshape's page is watched only for the events someone listens for, and only where they happen.
+  const watches = new Map<Watch, () => void>();
+  // What is under the pointer: the latest Onshape said, and the latest packages were told.
+  let pointerOver: string | null = null;
+  let pointerTold: string | null = null;
+  let pointerFrame = false;
+  function emitWatched(kind: Watch, data: unknown): void {
+    if (kind === 'selection') return listeners.emit('selection.changed', { ids: (data as { ids: string[] }).ids });
+    if (kind === 'model') return listeners.emit('model.changed', { elementId: (data as { elementId: string }).elementId });
+    // At most once a frame, and only when what is under the pointer changed.
+    pointerOver = (data as { over: string | null }).over;
+    if (pointerFrame) return;
+    pointerFrame = true;
+    const { requestAnimationFrame: nextFrame } = globalThis as { requestAnimationFrame?: (fn: () => void) => unknown };
+    const frame = (fn: () => void) => (nextFrame ? nextFrame.call(globalThis, fn) : setTimeout(fn, 16));
+    frame(() => {
+      pointerFrame = false;
+      if (pointerOver === pointerTold) return;
+      pointerTold = pointerOver;
+      listeners.emit('pointer.moved', { over: pointerOver });
+    });
+  }
+  function watch(restart = false): void {
+    for (const [name, kind] of Object.entries(watched) as [EventName, Watch][]) {
+      const wanted = toolkit !== null && (place === 'partStudio' || place === 'assembly') && listeners.listens(name);
+      const stop = watches.get(kind);
+      if (stop && (!wanted || restart)) {
+        watches.delete(kind);
+        try {
+          stop();
+        } catch {
+          // Onshape took away what was watched.
+        }
+      }
+      if (wanted && !watches.has(kind)) {
+        const started = toolkit!.watch(kind, (data) => emitWatched(kind, data));
+        // A piece the self-test turned off is not watched; its events do not come in this tab.
+        if (started) watches.set(kind, started);
+      }
+    }
+  }
 
   // Each kind of place is tested once, when Onshape has its tab on screen. A piece still missing
   // then is looked for again for a while, since some come late, and only then turned off.
@@ -163,9 +293,18 @@ export function startPage(host: PageHost): void {
   function check(): void {
     if (!toolkit) return;
     const now = toolkit.place();
+    const shown = toolkit.element();
     if (now !== place) {
+      const previous = place;
       place = now;
+      element = shown;
       host.send({ type: 'place', place });
+      listeners.emit('place.changed', { place, previous });
+      watch(true);
+    } else if (shown !== element) {
+      // Another tab of the same kind, such as a second Part Studio: what is watched is its own.
+      element = shown;
+      watch(true);
     }
     if (place === 'none' || tested.has(place)) return;
     const pending = testUntil.get(place);
@@ -215,7 +354,7 @@ export function startPage(host: PageHost): void {
     if (!run.alive) return;
     run.alive = false;
     run.handlers.clear();
-    run.listeners = [];
+    listeners.forget(run.pkg.id);
     for (const end of run.stops) {
       try {
         end();
@@ -228,7 +367,7 @@ export function startPage(host: PageHost): void {
   }
 
   function start(pkg: PagePackage): void {
-    const run: Running = { pkg, alive: true, handlers: new Map(), listeners: [], settings: { ...pkg.settings }, stops: [] };
+    const run: Running = { pkg, alive: true, handlers: new Map(), settings: { ...pkg.settings }, stops: [] };
     running.set(pkg.id, run);
     const url = `cadflow-package:///${pkg.file}`;
     let failed = false;
@@ -244,8 +383,38 @@ export function startPage(host: PageHost): void {
         if (!Object.hasOwn(run.settings, id)) return { error: { code: 'setting-not-found', message: `${pkg.id} has no setting named ${id}.` } };
         return { value: run.settings[id] };
       },
-      onSettings(fn) {
-        if (run.alive) run.listeners.push(fn);
+      on(name, filter, handler) {
+        if (!run.alive) return off(pkg.name);
+        if (!Object.hasOwn(eventKinds, name)) return { error: { code: 'unknown-event', message: `cadflow has no event named ${name}.` } };
+        if (!isFilter(filter)) return { error: { code: 'invalid-args', message: 'A filter is an object of plain values to match, such as { command: "acme.count" }.' } };
+        const before = eventKinds[name as EventName] === 'before';
+        // The handler the chain runs: the package's own answer, turned back into a value, the
+        // failure it let through, or a failure of its own.
+        const adapter = (event: never, next: never) => {
+          let failure: unknown;
+          const rawNext: RawNext | undefined = before
+            ? (changed) =>
+                (next as unknown as (changed?: unknown) => Promise<unknown>)(changed).then(
+                  (value) => ({ value: json(value) }),
+                  (error: unknown) => {
+                    failure = error;
+                    return { error: failureOf(error) };
+                  },
+                )
+            : undefined;
+          return Promise.resolve(handler(event, rawNext)).then((answer) => {
+            if (answer && 'passed' in answer) throw failure;
+            if (answer && 'threw' in answer) throw new Error(answer.threw);
+            return answer?.value;
+          });
+        };
+        const id = nextListener++;
+        stopListening.set(id, listeners.add(pkg.id, name, filter as JsonObject | null, adapter));
+        return { value: id };
+      },
+      off(id) {
+        stopListening.get(id)?.();
+        stopListening.delete(id);
       },
       toolkit(name, args) {
         if (!run.alive) return off(pkg.name);
@@ -280,7 +449,7 @@ export function startPage(host: PageHost): void {
     );
   }
 
-  async function runCommand(call: number, pkg: string, command: string): Promise<void> {
+  async function runCommand(call: number, pkg: string, command: string, args: JsonObject): Promise<void> {
     const run = running.get(pkg);
     const fn = run?.handlers.get(command);
     if (!run || !fn) {
@@ -288,14 +457,33 @@ export function startPage(host: PageHost): void {
       return;
     }
     try {
-      const value: unknown = await fn();
-      // Answers travel as JSON.
-      host.send({ type: 'result', call, ...(value === undefined ? {} : { value: JSON.parse(JSON.stringify(value)) as never }) });
+      const value = json(await fn(args));
+      host.send({ type: 'result', call, ...(value === undefined ? {} : { value: value as never }) });
     } catch (error) {
-      const code = typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : 'failed';
       // An error from a package's world is not an Error of this one.
-      const text = (error as { message?: unknown })?.message;
-      host.send({ type: 'error', call, code, message: typeof text === 'string' ? text : String(error) });
+      host.send({ type: 'error', call, ...failureOf(error) });
+    }
+  }
+
+  // Runs a before-event's chain for the main process. The end of the chain is the main process's
+  // to run, such as the command, so the page asks for it and waits for what it gave.
+  async function runChain(chain: number, name: string, event: object): Promise<void> {
+    const final = (current: object) =>
+      new Promise<unknown>((resolve, reject) => {
+        proceeding.set(chain, { resolve, reject });
+        host.send({ type: 'proceed', chain, event: current as JsonObject });
+      });
+    // The main process gives up on a page that falls silent; a chain still at work says so.
+    const alive = setInterval(() => host.send({ type: 'chainAlive', chain }), chainAliveEvery);
+    try {
+      const outcome = name === 'command.running' ? await listeners.chain(name, event as CommandEvent, final, acceptCommand) : await listeners.chain(name, event, final, (original) => original);
+      const value = json(outcome.value);
+      host.send({ type: 'chained', chain, ...(value === undefined ? {} : { value: value as never }), ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}) });
+    } catch (error) {
+      host.send({ type: 'chained', chain, error: failureOf(error) });
+    } finally {
+      clearInterval(alive);
+      proceeding.delete(chain);
     }
   }
 
@@ -303,6 +491,11 @@ export function startPage(host: PageHost): void {
     switch (message.type) {
       case 'packages': {
         document = message.onshape;
+        // The packages start first, so code that runs at once hears the first place.
+        order = message.packages.map((p) => p.id);
+        const wanted = new Map(message.packages.map((p) => [p.id, p]));
+        for (const run of running.values()) if (wanted.get(run.pkg.id)?.revision !== run.pkg.revision) stop(run);
+        for (const pkg of message.packages) if (!running.has(pkg.id) && !failedHere.has(`${pkg.id}@${pkg.revision}`)) start(pkg);
         if (document && !toolkit) {
           toolkit = host.toolkit(onshapePage, message.toolkit.fail);
           waitForDocument(readyEvery, Date.now() + readyFor, () => {
@@ -315,26 +508,33 @@ export function startPage(host: PageHost): void {
             }
           });
         }
-        const wanted = new Map(message.packages.map((p) => [p.id, p]));
-        for (const run of running.values()) if (wanted.get(run.pkg.id)?.revision !== run.pkg.revision) stop(run);
-        for (const pkg of message.packages) if (!running.has(pkg.id) && !failedHere.has(`${pkg.id}@${pkg.revision}`)) start(pkg);
         break;
       }
       case 'settings': {
         const run = running.get(message.package);
         if (!run) break;
+        const was = run.settings;
         run.settings = { ...message.values };
-        for (const listener of run.listeners) {
-          try {
-            listener({ ...run.settings });
-          } catch (error) {
-            host.send({ type: 'log', package: run.pkg.id, level: 'error', message: `A settings listener failed: ${String(error)}` });
-          }
+        for (const [id, value] of Object.entries(run.settings)) {
+          if (was[id] !== value) listeners.emit('setting.changed', { id, value }, run.pkg.id);
         }
         break;
       }
       case 'run':
-        void runCommand(message.call, message.package, message.command);
+        void runCommand(message.call, message.package, message.command, message.args);
+        break;
+      case 'chain':
+        void runChain(message.chain, message.name, message.event);
+        break;
+      case 'proceeded': {
+        const waiting = proceeding.get(message.chain);
+        if (!waiting) break;
+        if (message.error) waiting.reject(Object.assign(new Error(message.error.message), { code: message.error.code }));
+        else waiting.resolve(message.value);
+        break;
+      }
+      case 'event':
+        listeners.emit(message.name, message.event);
         break;
       case 'navigated':
         if (toolkit) watchPlace();
