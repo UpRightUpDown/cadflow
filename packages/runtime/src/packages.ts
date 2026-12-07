@@ -135,7 +135,7 @@ export class Packages {
       folder: '',
       on: true,
       state: 'invalid',
-      problem: 'It is on in packages.json, but no folder in packages has it.',
+      problem: 'It is on in packages.json, but no folder in packages can be used for it.',
       commands: [],
       settings: [],
       reaches: [],
@@ -214,15 +214,18 @@ export class Packages {
     const next: Installed[] = [];
     // Two folders with the same id are both refused until one goes, so neither takes the other's
     // place, or its turned-on state, by how the folders sort.
-    const idOf = (e: PackageEntry) => e.manifest?.id ?? e.id ?? e.folder;
     const folders = new Map<string, string[]>();
-    for (const e of entries) folders.set(idOf(e), [...(folders.get(idOf(e)) ?? []), e.folder]);
+    for (const e of entries) {
+      const read = e.manifest?.id ?? e.id;
+      if (read !== undefined) folders.set(read, [...(folders.get(read) ?? []), e.folder]);
+    }
     // Every id a package declares starts with its own (PRD P4), so two packages whose ids start the
     // same way, such as acme and acme.views, could declare the same names. Neither is used.
     const declared = entries.flatMap((e) => (e.manifest ? [{ id: e.manifest.id, folder: e.folder }] : []));
     for (const read of entries) {
       let entry = read;
-      let id = entry.manifest?.id ?? entry.id ?? entry.folder;
+      // A folder whose manifest names no id is known by its folder, which no package id can be.
+      let id = entry.manifest?.id ?? entry.id ?? `packages/${entry.folder}`;
       const nested = declared.find((o) => o.folder !== entry.folder && (o.id.startsWith(`${id}.`) || id.startsWith(`${o.id}.`)));
       if (entry.manifest && nested) {
         const message = `Its id and ${nested.id}'s, in packages/${nested.folder}, start the same way, so their names could clash. Neither is used.`;
@@ -266,7 +269,7 @@ export class Packages {
       }
     }
     for (const id of this.#on) {
-      if (!this.#find(id)) this.#fileProblems.push({ file: this.#file.name, ...(this.#unknownLines.has(id) ? { line: this.#unknownLines.get(id)! } : {}), message: `There is no package ${id} in the packages folder.` });
+      if (!this.#find(id)) this.#fileProblems.push({ file: this.#file.name, ...(this.#unknownLines.has(id) ? { line: this.#unknownLines.get(id)! } : {}), message: `No folder in packages can be used for ${id}.` });
     }
     this.#keymap.refresh();
     this.pages.sync();

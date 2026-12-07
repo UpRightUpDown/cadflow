@@ -108,6 +108,20 @@ describe('startPage', () => {
     expect(page.worlds[1]?.context.ticks).toBe(ticks);
   });
 
+  it('starts nothing new for a package once it has stopped, even from a promise already queued', async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', 'Promise.resolve().then(() => setTimeout(() => { globalThis.late = true; }, 10));\nmissing();')]));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(page.of('failed')).toHaveLength(1);
+    expect(page.worlds[0]?.context.late).toBeUndefined();
+  });
+
+  it("runs page code as it was written, with its own \"use strict\"", async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', "'use strict';\nglobalThis.strict = (function () { return this === undefined; })();")]));
+    expect(page.worlds[0]?.context.strict).toBe(true);
+  });
+
   it('lets a late failure of a replaced revision leave its replacement alone', async () => {
     const sent: PageMessage[] = [];
     let listener: (message: MainToPage) => void = () => {};

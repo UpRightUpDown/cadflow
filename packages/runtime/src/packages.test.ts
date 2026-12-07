@@ -79,7 +79,7 @@ describe('Packages', () => {
     const { packages } = setUp();
     const list = packages.list();
     expect(list.map((p) => [p.id, p.state])).toEqual([
-      ['broken', 'invalid'],
+      ['packages/broken', 'invalid'],
       ['acme.other', 'off'],
       ['acme.views', 'off'],
     ]);
@@ -106,7 +106,7 @@ describe('Packages', () => {
 
   it('refuses to turn on a package that cannot be used, or one that is not there', () => {
     const { packages } = setUp();
-    expect(() => packages.turnOn('broken')).toThrow(expect.objectContaining({ code: 'invalid' }));
+    expect(() => packages.turnOn('packages/broken')).toThrow(expect.objectContaining({ code: 'invalid' }));
     expect(() => packages.turnOn('acme.nothing')).toThrow(expect.objectContaining({ code: 'package-not-found' }));
   });
 
@@ -115,7 +115,7 @@ describe('Packages', () => {
     writeFileSync(join(folder, 'packages.json'), '{\n  "on": ["acme.views",\n    "acme.gone"]\n}');
     packages.load();
     expect(commands.has('acme.views.turn')).toBe(true);
-    expect(packages.problems).toContainEqual({ file: 'packages.json', line: 3, message: 'There is no package acme.gone in the packages folder.' });
+    expect(packages.problems).toContainEqual({ file: 'packages.json', line: 3, message: 'No folder in packages can be used for acme.gone.' });
   });
 
   it("sends an Onshape document page the packages that are on, each with only its own settings", () => {
@@ -228,6 +228,30 @@ describe('Packages', () => {
     packages.load();
     expect(tab.reloads()).toBe(1);
     expect(() => packages.turnOff('acme.views')).not.toThrow();
+  });
+
+  it('counts a folder whose manifest gives no id by its folder, not by its name', () => {
+    const { folder, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    mkdirSync(join(folder, 'packages', 'acme.views'));
+    writeFileSync(join(folder, 'packages', 'acme.views', 'manifest.json'), '{ "id": ');
+    packages.load();
+    // The working package in packages/views is not taken for a twin of the folder named acme.views.
+    expect(packages.list().find((p) => p.id === 'acme.views')).toMatchObject({ folder: 'packages/views', state: 'on' });
+    expect(packages.list().find((p) => p.folder === 'packages/acme.views')).toMatchObject({ id: 'packages/acme.views', state: 'invalid' });
+  });
+
+  it('reloads the tabs of a package whose folder is named for it when its manifest breaks', () => {
+    const { folder, packages } = setUp();
+    mkdirSync(join(folder, 'packages', 'acme.named'));
+    writeFileSync(join(folder, 'packages', 'acme.named', 'manifest.json'), JSON.stringify({ id: 'acme.named', name: 'Named', version: '1', developer: 'Acme', page: 'page.js' }));
+    writeFileSync(join(folder, 'packages', 'acme.named', 'page.js'), '');
+    packages.load();
+    packages.turnOn('acme.named');
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    writeFileSync(join(folder, 'packages', 'acme.named', 'manifest.json'), '{ "id": ');
+    packages.load();
+    expect(tab.reloads()).toBe(1);
   });
 
   it('refuses both folders that have the same id, so neither takes the other\'s place', () => {

@@ -25,9 +25,12 @@ export interface RawApi {
   onStop(fn: () => void): void;
 }
 
-/** The page code as a tab runs it: guarded, with its first line still its first line. */
+/**
+ * The page code as a tab runs it: the body of a function, so its own directives such as "use strict"
+ * apply, guarded, with its first line still its first line.
+ */
 export function guardCode(code: string): string {
-  return `try{${code}\n}catch(error){__cadflowRaw.failed(String(error && error.message || error), String(error && error.stack || ''))}`;
+  return `try{(function(){${code}\n}).call(globalThis)}catch(error){__cadflowRaw.failed(String(error && error.message || error), String(error && error.stack || ''))}`;
 }
 
 // Runs first in each package's world: the `cadflow` a package uses, with errors that carry a
@@ -40,42 +43,63 @@ const bootstrap = `(() => {
   const raw = globalThis.__cadflowRaw;
   const ends = new Set();
   const track = (end) => { ends.add(end); return () => ends.delete(end); };
+  // Once stopped, the package's code may still run from a promise already queued; it starts nothing new.
+  let stopped = false;
   const g = globalThis;
   if (typeof g.setTimeout === 'function') {
     const [set, clear, every, stopEvery] = [g.setTimeout, g.clearTimeout, g.setInterval, g.clearInterval];
     const timers = new Map();
-    g.setTimeout = (fn, ms, ...args) => { const id = set(() => { timers.delete(id); if (typeof fn === 'function') fn(...args); }, ms); timers.set(id, clear); return id; };
+    g.setTimeout = (fn, ms, ...args) => { if (stopped) return 0; const id = set(() => { timers.delete(id); if (typeof fn === 'function') fn(...args); }, ms); timers.set(id, clear); return id; };
     g.clearTimeout = (id) => { timers.delete(id); clear(id); };
-    g.setInterval = (fn, ms, ...args) => { const id = every(fn, ms, ...args); timers.set(id, stopEvery); return id; };
+    g.setInterval = (fn, ms, ...args) => { if (stopped) return 0; const id = every(fn, ms, ...args); timers.set(id, stopEvery); return id; };
     g.clearInterval = (id) => { timers.delete(id); stopEvery(id); };
     track(() => { for (const [id, end] of timers) end(id); timers.clear(); });
   }
   if (typeof g.requestAnimationFrame === 'function') {
     const [ask, cancel] = [g.requestAnimationFrame, g.cancelAnimationFrame];
     const frames = new Set();
-    g.requestAnimationFrame = (fn) => { const id = ask((time) => { frames.delete(id); fn(time); }); frames.add(id); return id; };
+    g.requestAnimationFrame = (fn) => { if (stopped) return 0; const id = ask((time) => { frames.delete(id); fn(time); }); frames.add(id); return id; };
     g.cancelAnimationFrame = (id) => { frames.delete(id); cancel(id); };
     track(() => { for (const id of frames) cancel(id); frames.clear(); });
   }
   if (typeof g.EventTarget === 'function') {
     const proto = g.EventTarget.prototype;
     const [add, remove] = [proto.addEventListener, proto.removeEventListener];
+    // Held weakly: a listener lives as long as its target holds it, and an element Onshape takes
+    // out of the page must be free to go. Gone entries are dropped as more are added.
     const added = new Set();
+    let adds = 0;
     const capture = (options) => Boolean(typeof options === 'object' && options !== null ? options.capture : options);
-    proto.addEventListener = function (type, listener, options) { added.add([this, type, listener, options]); return add.call(this, type, listener, options); };
+    const live = (entry) => { const target = entry.target.deref(); const listener = entry.listener.deref(); return target && listener ? [target, listener] : null; };
+    const prune = () => { for (const entry of added) if (!live(entry)) added.delete(entry); };
+    proto.addEventListener = function (type, listener, options) {
+      if (stopped) return;
+      if (listener && (typeof listener === 'function' || typeof listener === 'object')) {
+        added.add({ target: new WeakRef(this), listener: new WeakRef(listener), type, options });
+        if (++adds % 200 === 0) prune();
+      }
+      return add.call(this, type, listener, options);
+    };
     proto.removeEventListener = function (type, listener, options) {
-      for (const entry of added) if (entry[0] === this && entry[1] === type && entry[2] === listener && capture(entry[3]) === capture(options)) added.delete(entry);
+      for (const entry of added) {
+        const found = live(entry);
+        if (!found) added.delete(entry);
+        else if (found[0] === this && found[1] === listener && entry.type === type && capture(entry.options) === capture(options)) added.delete(entry);
+      }
       return remove.call(this, type, listener, options);
     };
-    track(() => { for (const [target, type, listener, options] of added) remove.call(target, type, listener, options); added.clear(); });
+    track(() => { for (const entry of added) { const found = live(entry); if (found) remove.call(found[0], entry.type, found[1], entry.options); } added.clear(); });
   }
   if (typeof g.MutationObserver === 'function') {
     const Original = g.MutationObserver;
     const made = new Set();
-    g.MutationObserver = class extends Original { constructor(fn) { super(fn); made.add(this); } };
-    track(() => { for (const observer of made) observer.disconnect(); made.clear(); });
+    g.MutationObserver = class extends Original {
+      constructor(fn) { super(fn); made.add(new WeakRef(this)); }
+      observe(...args) { if (!stopped) super.observe(...args); }
+    };
+    track(() => { for (const ref of made) ref.deref()?.disconnect(); made.clear(); });
   }
-  raw.onStop(() => { for (const end of ends) { try { end(); } catch {} } });
+  raw.onStop(() => { stopped = true; for (const end of ends) { try { end(); } catch {} } });
   const unwrap = (answer) => {
     if (answer && answer.error) { const error = new Error(answer.error.message); error.code = answer.error.code; throw error; }
     return answer ? answer.value : undefined;

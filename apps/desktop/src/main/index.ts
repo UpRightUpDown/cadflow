@@ -167,7 +167,9 @@ function openWindow(): ShellWindow {
         if (reloading) event.preventDefault();
       });
       contents.on('did-navigate', () => (reloading = false));
-      contents.on('did-fail-load', () => (reloading = false));
+      contents.on('did-fail-load', (_event, _code, _description, _url, isMainFrame) => {
+        if (isMainFrame) reloading = false;
+      });
       contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
         if (isMainFrame) packages.pages.navigated(id);
       });
