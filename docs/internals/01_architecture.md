@@ -52,4 +52,12 @@ Nothing can stop code that is already running in an isolated world: its timers a
 
 A package's command runs in the tab on screen. The main process sends it there and waits for the answer, so a key, the palette and outside control get the same result.
 
+## Events and the chain
+
+There is one event system, and it lives in the page runtime, because that is where package code runs. A tab reports which events its packages listen for, and the main process sends only those, so nothing is sent or watched that nobody hears. The toolkit watches Onshape's selection, pointer and model only while a package in that tab listens.
+
+Every command goes through `Commands.run`, whoever asked, and from there through its chain in the tab on screen. The main process sends the tab the event; the tab runs the handlers in the person's order of packages and, when the last one passes it on, asks the main process to run the command, then hands the answer back up the chain. So the command itself always runs in the main process, with the arguments the chain passed on. Closing a tab runs that tab's chain the same way.
+
+A tab can fail to finish a chain: it loads again, closes, or its page freezes. The main process then runs what the event was about anyway, once, so a broken package never stops the person from working. Each handler gets five seconds of its own time; the page runtime skips one that takes longer or throws, and the main process names its package once.
+
 Isolated worlds share the page's DOM, which is what lets a package put its interface on Onshape's screen. So a package can read and change the page, and can make the page load an address, as any script on it can. Being off by default, and the packages screen saying so before a person turns one on, is the guard.

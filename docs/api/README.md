@@ -7,6 +7,7 @@ Everything a developer, or their agent, needs to build a package for cadflow.
 - [Use the toolkit](guides/03_toolkit.md): read the model and control the 3D view
 - [Drive cadflow from outside](guides/04_outside-control.md): the command line, JSON-RPC and MCP
 - [Change and check a package](guides/05_the-loop.md): the loop an agent runs
+- [Hear and change what happens](guides/06_events.md): events, and wrapping another package's command
 - [The reference](reference.md): every function, type, manifest field and operation
 - [`llms.txt`](llms.txt): every guide and the whole reference as one file, for an agent's context
 - [Api changes](changes.md): what changed in each release, and what a package must do

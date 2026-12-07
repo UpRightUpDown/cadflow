@@ -77,3 +77,4 @@ cadflow --user-folder /tmp/acme-run quit
 - Errors that name your source file, such as `page.ts`, through the source map. Errors name `page.js`.
 - A log of each call a package made and how long it took.
 - Running code in a package's world from outside, selecting geometry, and calling toolkit functions from outside without a command.
+- Hearing events from outside: an outside program cannot subscribe to them yet. Have your package log what it hears, and read the log.
