@@ -367,7 +367,8 @@ function rootsOf(grants: HostGrants): Root[] {
   return roots;
 }
 
-const within = (root: string, path: string) => {
+/** Whether `path` is `root` or inside it. */
+export const within = (root: string, path: string) => {
   const rel = relative(root, path);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 };

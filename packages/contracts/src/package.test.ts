@@ -42,12 +42,12 @@ describe('a manifest with host code', () => {
   it('takes network hosts and programs only by name, never an address or a path', () => {
     expect(problems({ ...hosted, asks: { network: ['https://api.acme.example/'] } })).toEqual([expect.stringMatching(/^asks\.network\.0: /)]);
     expect(problems({ ...hosted, asks: { network: ['api.acme.example:8080'] } })).toEqual([expect.stringMatching(/^asks\.network\.0: /)]);
-    expect(problems({ ...hosted, asks: { programs: ['C:\Windows\cmd.exe'] } })).toEqual([expect.stringMatching(/^asks\.programs\.0: /)]);
+    expect(problems({ ...hosted, asks: { programs: ['C:\\Windows\\cmd.exe'] } })).toEqual([expect.stringMatching(/^asks\.programs\.0: /)]);
     expect(problems({ ...hosted, asks: { programs: ['../git'] } })).toEqual([expect.stringMatching(/^asks\.programs\.0: /)]);
   });
 
   it('starts a folder setting with no folder chosen, as only the person chooses one', () => {
-    const chosen = { ...hosted, settings: [{ id: 'acme.folder', title: 'Parts folder', type: 'folder', default: 'C:\parts' }] };
+    const chosen = { ...hosted, settings: [{ id: 'acme.folder', title: 'Parts folder', type: 'folder', default: 'C:\\parts' }] };
     expect(problems(chosen)).toEqual([expect.stringMatching(/^settings\.0\.default: /)]);
   });
 });

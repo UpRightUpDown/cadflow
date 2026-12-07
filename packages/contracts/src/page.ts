@@ -47,13 +47,28 @@ export interface CommandEvent {
   source: CommandSource;
 }
 
+/** A package whose host runs, as a page gets it: the host functions its page code and others can call. */
+export interface RunningHost {
+  id: string;
+  name: string;
+  functions: Manifest['functions'];
+}
+
 export type MainToPage =
-  /** The packages that are on, in the person's order, which is the order of every chain (PRD P12). */
-  | { type: 'packages'; packages: PagePackage[]; onshape: boolean; toolkit: { fail: string[] } }
+  /**
+   * The packages that are on, in the person's order, which is the order of every chain (PRD P12),
+   * and the packages whose hosts can be called.
+   */
+  | { type: 'packages'; packages: PagePackage[]; hosts: RunningHost[]; onshape: boolean; toolkit: { fail: string[] } }
   | { type: 'settings'; package: string; values: Record<string, SettingValue> }
   | { type: 'run'; call: number; package: string; command: string; args: JsonObject }
-  /** Calls a package's function for an outside program. The page answers `result` or `error`, as for `run`. */
-  | { type: 'call'; call: number; function: string; args: JsonObject }
+  /**
+   * Calls a package's function for an outside program, or for a package's host code, named as
+   * `caller` once the main process checked it may. The page answers `result` or `error`, as for `run`.
+   */
+  | { type: 'call'; call: number; function: string; args: JsonObject; caller?: string }
+  /** The answer to a page's `hostCall`. */
+  | { type: 'hostAnswer'; call: number; value?: unknown; error?: { code: string; message: string } }
   | { type: 'navigated' }
   /** Runs a before-event's chain in this page. The page answers `proceed` when the chain reaches its end, and `chained` when it is done. */
   | { type: 'chain'; chain: number; name: BeforeEvent; event: object }
@@ -128,6 +143,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   }),
   // Entries of the package log (PRD V6), a few at a time.
   z.object({ type: z.literal('trace'), entries: z.array(traceEntry).max(200) }),
+  // A package's page code calls a host function. The main process checks the call and answers `hostAnswer`.
+  z.object({ type: z.literal('hostCall'), call: z.number().int(), package: packageId, function: z.string().max(200), args: z.record(z.string(), z.json()) }),
 ]);
 export type TraceEntry = z.input<typeof traceEntry>;
 export type PageMessage = z.infer<typeof pageMessage>;

@@ -53,7 +53,7 @@ const pkg = (id: string, code: string, revision = 1, more: Partial<PagePackage> 
   needs: [],
   ...more,
 });
-const packages = (list: PagePackage[]): MainToPage => ({ type: 'packages', packages: list, onshape: true, toolkit: { fail: [] } });
+const packages = (list: PagePackage[]): MainToPage => ({ type: 'packages', packages: list, hosts: [], onshape: true, toolkit: { fail: [] } });
 
 // Page code that answers what a call answered, or the code and message of its error.
 const codeOf = (call: string) => `try { return await ${call}; } catch (e) { return { code: e.code, message: e.message }; }`;
@@ -625,7 +625,7 @@ describe('startPage', () => {
 
   it('does nothing with the toolkit on a page that is not an Onshape document', async () => {
     const page = tab();
-    await page.send({ type: 'packages', packages: [], onshape: false, toolkit: { fail: [] } });
+    await page.send({ type: 'packages', packages: [], hosts: [], onshape: false, toolkit: { fail: [] } });
     expect(page.of('place')).toEqual([]);
   });
 
@@ -660,7 +660,7 @@ describe('startPage', () => {
 
     it('records each event handled, function answered and call made, with how long each took', async () => {
       const page = tab();
-      const functions = [{ id: 'acme.a.count', description: 'Counts.', args: { type: 'object' as const, properties: { none: { type: 'boolean' as const } } }, errors: { 'no-parts': 'None.' } }];
+      const functions = [{ id: 'acme.a.count', description: 'Counts.', args: { type: 'object' as const, properties: { none: { type: 'boolean' as const } } }, errors: { 'no-parts': 'None.' }, host: false }];
       await page.send(
         packages([
           pkg('acme.a', "cadflow.functions.handle('acme.a.count', (args) => { if (args.none) { const e = new Error('None here.'); e.code = 'no-parts'; throw e; } return 2; });\ncadflow.events.on('setting.changed', () => {});", 1, { functions }),
@@ -697,7 +697,7 @@ describe('startPage', () => {
 
     it('records a function error its manifest does not list as failed, as its caller gets it', async () => {
       const page = tab();
-      const functions = [{ id: 'acme.a.count', description: 'Counts.', errors: {} }];
+      const functions = [{ id: 'acme.a.count', description: 'Counts.', errors: {}, host: false }];
       await page.send(packages([pkg('acme.a', "cadflow.functions.handle('acme.a.count', () => { const e = new Error('None.'); e.code = 'no-items'; throw e; });", 1, { functions })]));
       await page.send({ type: 'call', call: 1, function: 'acme.a.count', args: {} });
       expect((await traced(page))[0]).toMatchObject({ kind: 'function', error: { code: 'failed', message: 'None.' } });
@@ -705,7 +705,7 @@ describe('startPage', () => {
 
     it('records a function that answered something its manifest does not allow as failed', async () => {
       const page = tab();
-      const functions = [{ id: 'acme.a.count', description: 'Counts.', result: { type: 'number' as const }, errors: {} }];
+      const functions = [{ id: 'acme.a.count', description: 'Counts.', result: { type: 'number' as const }, errors: {}, host: false }];
       await page.send(packages([pkg('acme.a', "cadflow.functions.handle('acme.a.count', () => 'three');", 1, { functions })]));
       await page.send({ type: 'call', call: 1, function: 'acme.a.count', args: {} });
       expect(page.of('error')).toMatchObject([{ call: 1, code: 'failed' }]);

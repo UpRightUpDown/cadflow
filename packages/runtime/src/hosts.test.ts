@@ -1,45 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { HostMessage, MainToHost } from '@cadflow/contracts/host';
 import type { JsonObject } from '@cadflow/contracts/page';
-import { startHost } from './host-runtime.ts';
-import { Hosts, type HostLimits, type HostProcess, type HostSpec } from './hosts.ts';
-
-let pids = 100;
-
-// A host's process, run in this process by the real host runtime. Killing it drops its messages,
-// as a process that ended would.
-class Fake implements HostProcess {
-  readonly pid = pids++;
-  alive = true;
-  /** A hung host answers nothing, not even a ping. */
-  hung = false;
-  #toHost!: (message: MainToHost) => void;
-  #listeners: ((message: unknown) => void)[] = [];
-  #exits: (() => void)[] = [];
-  constructor() {
-    startHost({
-      post: (message: HostMessage) => {
-        if (!this.alive || this.hung) return;
-        queueMicrotask(() => this.alive && this.#listeners.forEach((l) => l(message)));
-      },
-      onMessage: (listener) => (this.#toHost = listener),
-    });
-  }
-  post(message: MainToHost): void {
-    if (this.alive) this.#toHost(message);
-  }
-  onMessage(listener: (message: unknown) => void): void {
-    this.#listeners.push(listener);
-  }
-  onExit(listener: () => void): void {
-    this.#exits.push(listener);
-  }
-  kill(): void {
-    if (!this.alive) return;
-    this.alive = false;
-    queueMicrotask(() => this.#exits.forEach((l) => l()));
-  }
-}
+import { FakeHostProcess as Fake } from './host-fake.ts';
+import { Hosts, type HostLimits, type HostSpec } from './hosts.ts';
 
 const spec = (code: string, more: Partial<HostSpec> = {}): HostSpec => ({
   id: 'acme',

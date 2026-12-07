@@ -378,6 +378,14 @@ export const packageInfo = z.object({
   needs: z.array(z.object({ id: z.string(), optional: z.boolean() })).describe('The packages it calls or hears'),
   outside: z.boolean().describe('Whether the person lets outside programs call its functions, in packages.json'),
   reaches: z.array(z.string()).describe('What it asks for: what its code can reach, in plain words'),
+  host: z
+    .object({
+      state: z.enum(['stopped', 'starting', 'running', 'off']).describe('off: it stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on'),
+      pid: z.number().int().optional().describe("Its process's id, while it runs"),
+      problem: z.string().optional().describe('Why it is off'),
+    })
+    .optional()
+    .describe('For a package with host code that runs: what its host is doing. A host starts when something first needs it and stops when it has been idle a while'),
   source: packageSource,
   review: z.string().optional().describe('For a package waiting to be installed: names exactly what was shown. Pass it to packages.agree'),
   update: z

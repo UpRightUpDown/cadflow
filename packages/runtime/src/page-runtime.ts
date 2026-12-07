@@ -1,5 +1,5 @@
 import { eventKinds } from '@cadflow/contracts/package';
-import { type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace, type TraceEntry } from '@cadflow/contracts/page';
+import { type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
@@ -155,6 +155,8 @@ const bootstrap = `(() => {
     return answer ? answer.value : undefined;
   };
   const toolkit = (name, args) => Promise.resolve().then(() => raw.toolkit(name, args || {})).then(unwrap);
+  // Files, the network and programs exist only in host code (PRD X5).
+  const hostOnly = (name) => () => Promise.reject(Object.assign(new Error("cadflow." + name + " works in host code, in your package's host, not in page code."), { code: 'not-available' }));
   // A function a package hands cadflow answers instead of throwing, so its error keeps its code.
   const answering = (fn) => (...args) => Promise.resolve().then(() => fn(...args)).then(
     (value) => ({ value }),
@@ -193,6 +195,9 @@ const bootstrap = `(() => {
     document: Object.freeze({ info: () => toolkit('document.info') }),
     partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), change: (changes) => toolkit('partStudio.change', { changes }) }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
+    files: Object.freeze({ data: null, read: hostOnly('files.read'), write: hostOnly('files.write'), list: hostOnly('files.list'), remove: hostOnly('files.remove') }),
+    net: Object.freeze({ fetch: hostOnly('net.fetch') }),
+    programs: Object.freeze({ run: hostOnly('programs.run') }),
     notify: (text) => { unwrap(raw.notify(String(text))); },
     log: (...parts) => { raw.log(parts.map(String).join(' ')); },
   });
@@ -348,6 +353,16 @@ export function startPage(host: PageHost): void {
   });
   const stopListening = new Map<number, () => void>();
   let nextListener = 1;
+  // The packages whose hosts run, and the host functions this page's packages called that wait for an answer.
+  let hosts: RunningHost[] = [];
+  const hostCalls = new Map<number, (answer: FunctionAnswer) => void>();
+  let nextHostCall = 1;
+  const callHost = (pkg: PagePackage) => (id: string, args: JsonObject) =>
+    new Promise<FunctionAnswer>((resolve) => {
+      const call = nextHostCall++;
+      hostCalls.set(call, resolve);
+      host.send({ type: 'hostCall', call, package: pkg.id, function: id, args });
+    });
   // The chains waiting on the main process to run what they are about.
   const proceeding = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void }>();
 
@@ -666,7 +681,7 @@ export function startPage(host: PageHost): void {
       },
       call(id, args) {
         if (!run.alive) return off(pkg.name);
-        return called('call', id, () => callFunction({ id, args, caller: { pkg }, running: offerings, toolkit: (name, a) => toolkitCall(pkg, name, a) }));
+        return called('call', id, () => callFunction({ id, args, caller: { pkg }, running: offerings, toolkit: (name, a) => toolkitCall(pkg, name, a), hosts: () => hosts, callHost: callHost(pkg) }));
       },
       emit(name, data, final) {
         if (!run.alive) return off(pkg.name);
@@ -826,6 +841,7 @@ export function startPage(host: PageHost): void {
         document = message.onshape;
         // The packages start first, so code that runs at once hears the first place.
         order = message.packages.map((p) => p.id);
+        hosts = message.hosts;
         const wanted = new Map(message.packages.map((p) => [p.id, p]));
         for (const run of running.values()) if (wanted.get(run.pkg.id)?.revision !== run.pkg.revision) stop(run);
         const given = new Map(message.packages.map((p) => [p.id, p]));
@@ -855,9 +871,15 @@ export function startPage(host: PageHost): void {
         }
         break;
       }
+      case 'hostAnswer': {
+        const resolve = hostCalls.get(message.call);
+        hostCalls.delete(message.call);
+        resolve?.(message.error ? { error: message.error } : { value: message.value });
+        break;
+      }
       case 'call':
-        // callFunction never gives an outside program cadflow's own functions, so this is never called.
-        void Promise.resolve(callFunction({ id: message.function, args: message.args, caller: 'outside', running: offerings, toolkit: () => ({ error: { code: 'not-allowed', message: "Outside programs cannot call cadflow's own functions." } }) })).then((answer) => {
+        // callFunction gives only a package's page code cadflow's own functions, so this is never called.
+        void Promise.resolve(callFunction({ id: message.function, args: message.args, caller: message.caller ? { host: message.caller } : 'outside', running: offerings, toolkit: () => ({ error: { code: 'not-allowed', message: "Only page code calls cadflow's own functions." } }) })).then((answer) => {
           if ('error' in answer) return host.send({ type: 'error', call: message.call, ...answer.error });
           const value = json(answer.value);
           host.send({ type: 'result', call: message.call, ...(value === undefined ? {} : { value: value as never }) });

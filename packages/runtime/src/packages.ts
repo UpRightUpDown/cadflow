@@ -5,13 +5,16 @@ import type { Problem } from '@cadflow/contracts/operations';
 import { getNodeValue, parse } from 'jsonc-parser';
 import { z } from 'zod';
 import { manifest as manifestSchema, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
-import type { Frame, PagePackage } from '@cadflow/contracts/page';
+import type { Frame, JsonObject, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import type { Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';
 import type { Keymap } from './keymap.ts';
 import { OperationError } from './operations.ts';
-import { ownerOf, startOrder } from './functions.ts';
+import { checkedAnswer, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
+import { Hosts, type HostLimits, type HostProcess, type HostSpec } from './hosts.ts';
+import { chosenFolderProblem, grantsOf, type Guarded } from './package-hosts.ts';
+import { problemWith } from '@cadflow/contracts/value-type';
 import { packageReference, packageTypes } from './package-docs.ts';
 import { reachesOf, readPackage, readPackages, type PackageEntry } from './package-folder.ts';
 import { PackageLog } from './package-log.ts';
@@ -88,7 +91,10 @@ function stampOf(files: readonly string[]): string {
 }
 
 // The errors of a function call that are cadflow's own; any other is the function's (PRD P14).
-const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', 'invalid-args', 'not-available', 'failed', 'not-needed']);
+const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', 'invalid-args', 'not-available', 'failed', 'not-needed', 'host-stopped', 'host-off']);
+// The errors a host gives for itself, which reach a caller as they are.
+const hostErrors = ['host-stopped', 'host-off', 'package-off', 'no-handler'];
+const failure = (code: string, message: string): FunctionAnswer => ({ error: { code, message } });
 
 const header = `// The packages you turned on, by id, in the order they run. The packages screen writes here too.
 {
@@ -104,6 +110,9 @@ const header = `// The packages you turned on, by id, in the order they run. The
  */
 export class Packages {
   readonly pages: PackagePages;
+  /** The hosts of the packages that have host code (PRD "Work outside the page"). */
+  readonly hosts: Hosts;
+  readonly #guarded: Guarded;
   readonly #dir: string;
   readonly #file: JsoncFile;
   readonly #commands: Commands;
@@ -161,8 +170,11 @@ export class Packages {
     log: (level: Level, source: string, message: string) => void;
     onChange: () => void;
     toolkitFail: string[];
+    /** How a package's host process is started; without it, no host runs. */
+    hosts?: { spawn: (spec: HostSpec) => HostProcess; memory?: (pid: number) => number | undefined; limits?: Partial<HostLimits>; profileFolder?: string };
   }) {
     this.#dir = join(options.userFolder, 'packages');
+    this.#guarded = { userFolder: options.userFolder, ...(options.hosts?.profileFolder ? { profileFolder: options.hosts.profileFolder } : {}) };
     this.#file = new JsoncFile(join(options.userFolder, 'packages.json'), header);
     this.#commands = options.commands;
     this.#settings = options.settings;
@@ -178,11 +190,28 @@ export class Packages {
       names: (id) => this.#find(id)?.entry.manifest?.name ?? id,
       locate: (id, frames) => this.#locate(id, frames),
       packageLog: new PackageLog(),
+      hosts: () => this.#runningHosts(),
+      callHost: (caller, id, args) => this.#callHost(caller, id, args),
+    });
+    this.hosts = new Hosts({
+      spawn:
+        options.hosts?.spawn ??
+        (() => {
+          throw new OperationError('not-available', 'Hosts cannot start here.');
+        }),
+      ...(options.hosts?.memory ? { memory: options.hosts.memory } : {}),
+      ...(options.hosts?.limits ? { limits: options.hosts.limits } : {}),
+      log: options.log,
+      say: (text, tone) => this.pages.say(text, tone),
+      onChange: options.onChange,
+      callOut: (from, id, args) => this.#callOut(from, id, args),
     });
     // Every command runs through its chain in the tab on screen (PRD P11).
     options.commands.setChain((event, final) => this.pages.command(event, final));
     options.settings.onChange((ids) => {
       for (const p of this.#running()) if (ids.some((id) => id in p.settings)) this.pages.pushSettings(p.id, p.settings);
+      // A host hears its new settings; one whose chosen folder changed starts afresh.
+      this.hosts.sync(this.#hostSpecs());
     });
   }
 
@@ -531,6 +560,13 @@ export class Packages {
     if (!this.#outside.includes(owner.id)) throw new OperationError('not-allowed', `You have not let outside programs call ${m.name}'s functions. Allow it on the Packages screen.`);
     if (!m.functions.some((f) => f.id === id)) throw new OperationError('function-not-found', `${m.name} offers no function named ${id}.`);
     if (!this.#active.has(owner.id)) throw new OperationError('package-off', `${m.name} is not running: ${this.#on.includes(owner.id) ? 'a package it requires is off' : 'it is off'}.`);
+    // A host function needs no tab.
+    if (m.functions.some((f) => f.id === id && f.host)) {
+      const answer = await this.#callHost('outside', id, args as JsonObject);
+      if (!('error' in answer)) return answer.value === undefined ? {} : { result: answer.value };
+      if (callErrors.has(answer.error.code)) throw new OperationError(answer.error.code, answer.error.message);
+      return { error: answer.error };
+    }
     if (!this.pages.onDocument()) throw new OperationError('not-available', 'The tab on screen is not an Onshape document. Switch to one first.');
     try {
       const value = await this.pages.callFunction(id, args as never);
@@ -772,7 +808,7 @@ ${code}
         // Settings are defined one package at a time, so until then a package is not running.
         try {
           p.removeSettings = this.#settings.define(
-            m.settings.map((s) => ({ ...s, group: m.name, package: p.id })),
+            m.settings.map((s) => ({ ...s, group: m.name, package: p.id, ...(s.type === 'folder' ? { check: (path: string) => chosenFolderProblem(path, this.#guarded) === null } : {}) })),
             p.id !== this.installing,
           );
         } catch (error) {
@@ -791,8 +827,75 @@ ${code}
     for (const id of this.#on) {
       if (!this.#find(id)) this.#fileProblems.push({ file: this.#file.name, ...(this.#unknownLines.has(id) ? { line: this.#unknownLines.get(id)! } : {}), message: `No folder in packages can be used for ${id}.` });
     }
+    this.hosts.sync(this.#hostSpecs());
     this.#keymap.refresh();
     this.pages.sync();
+  }
+
+  // The packages whose hosts can run: those that run and have host code.
+  #hostSpecs(): HostSpec[] {
+    return this.#on.flatMap((id) => {
+      const p = this.#find(id);
+      const m = p?.entry.manifest;
+      if (!p || !m || !m.host || !p.entry.hostCode || !this.#active.has(id)) return [];
+      const settings: Record<string, SettingValue> = {};
+      for (const s of m.settings) settings[s.id] = this.#settings.get(s.id);
+      return [
+        {
+          id,
+          name: m.name,
+          revision: p.revision,
+          code: p.entry.hostCode,
+          file: `${p.entry.where}/${m.host}`,
+          settings,
+          functions: m.functions.filter((f) => f.host).map((f) => f.id),
+          commands: m.commands.filter((c) => c.places.includes('app')).map((c) => c.id),
+          grants: grantsOf(m, (setting) => this.#settings.get(setting), this.#guarded),
+        },
+      ];
+    });
+  }
+
+  // What pages are told of the hosts that run: their host functions.
+  #runningHosts(): RunningHost[] {
+    return this.#hostSpecs().map((spec) => ({ id: spec.id, name: spec.name, functions: this.#find(spec.id)!.entry.manifest!.functions.filter((f) => f.host) }));
+  }
+
+  /**
+   * Calls a host function for a package's code, or for an outside program the person allowed,
+   * with the checks every call between packages gets (PRD H3, P19).
+   */
+  async #callHost(caller: string, id: string, args: JsonObject): Promise<FunctionAnswer> {
+    const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
+    const m = owner?.entry.manifest;
+    const declared = m?.functions.find((f) => f.id === id);
+    if (!owner || !m || !declared?.host) return failure('function-not-found', `No package offers a host function named ${id}.`);
+    if (caller !== 'outside' && caller !== owner.id && !this.#find(caller)?.entry.manifest?.needs.some((need) => need.id === owner.id)) {
+      return failure('not-needed', `${caller} does not list ${owner.id} in its manifest's needs, so it cannot call ${id}.`);
+    }
+    if (!this.#active.has(owner.id)) return failure('package-off', `${m.name} is not running, so ${id} cannot be called.`);
+    const wrong = problemWith(declared.args ?? { type: 'object' }, args);
+    if (wrong) return failure('invalid-args', `${id} cannot take these arguments: ${wrong}.`);
+    return checkedAnswer(declared, m.name, await this.hosts.call(owner.id, id, args, caller), hostErrors);
+  }
+
+  // A function host code called: a host function, or a page function in the tab on screen, of its
+  // own package or one it needs.
+  async #callOut(from: string, id: string, args: JsonObject): Promise<FunctionAnswer> {
+    if (id.startsWith('cadflow.')) return failure('not-available', `${id} works in page code, in a document tab, not in the host.`);
+    const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
+    const needs = this.#find(from)?.entry.manifest?.needs ?? [];
+    if (!owner || (owner.id !== from && !needs.some((need) => need.id === owner.id))) return failure('not-needed', `${id} belongs to no package that ${from} lists in its manifest's needs.`);
+    const declared = owner.entry.manifest!.functions.find((f) => f.id === id);
+    if (!declared) return failure('function-not-found', `${owner.entry.manifest!.name} offers no function named ${id}.`);
+    if (declared.host) return this.#callHost(from, id, args);
+    if (!this.#active.has(owner.id)) return failure('package-off', `${owner.entry.manifest!.name} is not running, so ${id} cannot be called.`);
+    if (!this.pages.onDocument()) return failure('not-available', `${id} runs in page code, and the tab on screen is not an Onshape document.`);
+    try {
+      return { value: await this.pages.callFunction(id, args, from) };
+    } catch (error) {
+      return failure(error instanceof OperationError ? error.code : 'failed', error instanceof Error ? error.message : String(error));
+    }
   }
 
   #addCommands(p: Installed): void {
@@ -806,9 +909,14 @@ ${code}
             title: c.title,
             package: p.id,
             ...(c.keys ? { keys: c.keys } : {}),
-            available: () => this.pages.canRun(p.id, c.places),
-            capture: () => this.pages.activeId(),
-            run: (args, page) => this.pages.run(p.id, c.id, args, page as number | null),
+            // A command in the app place runs in the package's host, with or without a tab (PRD H6).
+            ...(c.places.includes('app')
+              ? { available: () => this.#active.has(p.id) && this.hosts.usable(p.id), run: (args: JsonObject) => this.hosts.run(p.id, c.id, args) }
+              : {
+                  available: () => this.pages.canRun(p.id, c.places),
+                  capture: () => this.pages.activeId(),
+                  run: (args: JsonObject, page: unknown) => this.pages.run(p.id, c.id, args, page as number | null),
+                }),
           }),
         );
       }
@@ -923,6 +1031,7 @@ ${code}
       needs: (m?.needs ?? []).map((n) => ({ id: n.id, optional: n.optional })),
       outside: this.#outside.includes(p.id),
       reaches: m ? reachesOf(m).map((reach) => reach.text) : [],
+      ...(this.hosts.state(p.id) ? { host: this.hosts.state(p.id) } : {}),
       source: p.entry.release
         ? { type: 'github', repo: p.entry.release.repo, tag: p.entry.release.tag }
         : p.entry.inPlace

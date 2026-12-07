@@ -2,9 +2,10 @@ import { z } from 'zod';
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
-import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PagePackage, type PagePlace } from '@cadflow/contracts/page';
+import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PagePackage, type PagePlace, type RunningHost } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { fits, jsonCopy, type Listening, type Outcome } from './chain.ts';
+import type { FunctionAnswer } from './functions.ts';
 import { OperationError } from './operations.ts';
 import { failureLine, type PackageLog } from './package-log.ts';
 
@@ -31,6 +32,8 @@ interface PageState {
   link: PageLink;
   /** The page runtime said hello, so it is listening. */
   ready: boolean;
+  /** Counts the page's hellos, so an answer meant for the page before it loaded again is dropped. */
+  generation: number;
   place: PagePlace;
   checks: Check[] | null;
   /** The packages whose code this page was given, which may still be running there. */
@@ -108,6 +111,8 @@ export class PackagePages {
   readonly #locate: (pkg: string, frames: Frame[]) => Located[];
   /** Each package's log (PRD V6). */
   readonly packageLog: PackageLog;
+  readonly #hosts: () => RunningHost[];
+  readonly #callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
   #active: () => number | null = () => null;
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
   #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; name: string; keepCode: boolean }>();
@@ -129,9 +134,14 @@ export class PackagePages {
     /** Places in a package's page file, in the developer's source (PRD V5). */
     locate: (pkg: string, frames: Frame[]) => Located[];
     packageLog: PackageLog;
+    /** The packages whose hosts can be called, and how a package's page code calls a host function. */
+    hosts?: () => RunningHost[];
+    callHost?: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
   }) {
     this.#locate = options.locate;
     this.packageLog = options.packageLog;
+    this.#hosts = options.hosts ?? (() => []);
+    this.#callHost = options.callHost ?? (async () => ({ error: { code: 'package-off', message: 'No host runs.' } }));
     this.#source = options.source;
     this.#on = options.on;
     this.#toolkitFail = options.toolkitFail;
@@ -146,7 +156,7 @@ export class PackagePages {
   }
 
   attach(link: PageLink): void {
-    this.#pages.set(link.id, { link, ready: false, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null });
+    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null });
   }
 
   detach(id: number): void {
@@ -350,6 +360,7 @@ export class PackagePages {
     const current = (pkg: string) => this.#source().find((p) => p.id === pkg)?.revision;
     switch (message.type) {
       case 'hello':
+        page.generation += 1;
         this.#endCalls(id, 'the tab loaded again before the command finished.');
         this.#endChains(id);
         this.#closeDocument(page);
@@ -429,6 +440,16 @@ export class PackagePages {
       case 'chained':
         this.#chained(page, message);
         return;
+      case 'hostCall': {
+        // Only a package this page runs may call, as itself; the main process checks the rest.
+        if (!page.given.has(message.package) || current(message.package) === undefined) return;
+        const generation = page.generation;
+        void this.#callHost(message.package, message.function, message.args).then((answer) => {
+          if (this.#pages.get(id) !== page || page.generation !== generation) return;
+          page.link.send({ type: 'hostAnswer', call: message.call, ...('error' in answer ? { error: answer.error } : { value: jsonOf(answer.value) }) });
+        });
+        return;
+      }
       case 'handlerFailed': {
         // One plain message naming the package (PRD P13); the log has the event too.
         if (current(message.package) === undefined) return;
@@ -497,9 +518,12 @@ export class PackagePages {
     return this.#ask(pageId, this.#names(pkg), command, false, (call) => ({ type: 'run', call, package: pkg, command, args }));
   }
 
-  /** Calls a package's function in the tab on screen for an outside program (PRD P19), with the page's error codes. */
-  callFunction(id: string, args: JsonObject): Promise<unknown> {
-    return this.#ask(this.activeId(), id, id, true, (call) => ({ type: 'call', call, function: id, args }));
+  /**
+   * Calls a package's function in the tab on screen for an outside program (PRD P19), or for a
+   * package's host code, named as `caller`, with the page's error codes.
+   */
+  callFunction(id: string, args: JsonObject, caller?: string): Promise<unknown> {
+    return this.#ask(this.activeId(), id, id, true, (call) => ({ type: 'call', call, function: id, args, ...(caller ? { caller } : {}) }));
   }
 
   /** Runs code in a package's world in a page, or the tab on screen, for an outside program (PRD V7). */
@@ -578,7 +602,7 @@ export class PackagePages {
     }
     for (const p of packages) page.given.add(p.id);
     if (page.given.size === 0) page.waiting = null;
-    page.link.send({ type: 'packages', packages, onshape, toolkit: { fail: this.#toolkitFail } });
+    page.link.send({ type: 'packages', packages, hosts: onshape ? this.#hosts() : [], onshape, toolkit: { fail: this.#toolkitFail } });
     return true;
   }
 

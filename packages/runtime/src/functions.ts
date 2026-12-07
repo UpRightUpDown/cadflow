@@ -1,4 +1,5 @@
-import type { PagePackage } from '@cadflow/contracts/page';
+import type { Manifest } from '@cadflow/contracts/package';
+import type { JsonObject, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import { problemWith, type ValueType } from '@cadflow/contracts/value-type';
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
 import { jsonCopy } from './chain.ts';
@@ -17,8 +18,11 @@ export interface Offering {
   functions: Map<string, (args: unknown, info: { caller: string }) => Promise<FunctionAnswer>>;
 }
 
-/** Who is calling: a package running in this tab, or an outside program the person allowed. */
-export type Caller = { pkg: PagePackage } | 'outside';
+/**
+ * Who is calling: a package running in this tab, an outside program the person allowed, or a
+ * package's host code, which the main process checked.
+ */
+export type Caller = { pkg: PagePackage } | 'outside' | { host: string };
 
 const failure = (code: string, message: string) => ({ error: { code, message } });
 const noArgs: ValueType = { type: 'object' };
@@ -30,7 +34,9 @@ export const ownerOf = <T extends { id: string }>(id: string, packages: Iterable
  * Whether `caller` may reach what belongs to `owner`: its own, or a package its manifest needs.
  * Outside programs are checked by the main process, against the person's choice.
  */
-export const mayReach = (caller: Caller, owner: string) => caller === 'outside' || owner === caller.pkg.id || caller.pkg.needs.some((need) => need.id === owner);
+export const mayReach = (caller: Caller, owner: string) => caller === 'outside' || 'host' in caller || owner === caller.pkg.id || caller.pkg.needs.some((need) => need.id === owner);
+
+const nameOf = (caller: Caller) => (caller === 'outside' ? 'outside' : 'host' in caller ? caller.host : caller.pkg.id);
 
 /**
  * Calls a function by id and answers its value or a typed error. `cadflow.` functions are the
@@ -42,34 +48,50 @@ export async function callFunction(options: {
   caller: Caller;
   running: () => Iterable<Offering>;
   toolkit: (name: string, args: unknown) => ToolkitAnswer | Promise<ToolkitAnswer>;
+  /** The packages whose hosts run, and how to call one of their host functions, which the main process checks. */
+  hosts?: () => Iterable<RunningHost>;
+  callHost?: (id: string, args: JsonObject) => Promise<FunctionAnswer>;
 }): Promise<FunctionAnswer> {
   const { id, caller } = options;
   const args = options.args === undefined ? {} : jsonCopy(options.args);
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return failure('invalid-args', 'Give a function its arguments as an object, such as { view: "top" }.');
-  if (id.startsWith('cadflow.') && caller !== 'outside') {
+  if (id.startsWith('cadflow.') && caller !== 'outside' && 'pkg' in caller) {
     const answer = await options.toolkit(id.slice('cadflow.'.length), args);
     if ('error' in answer && answer.error.code === 'unknown-function') return failure('function-not-found', `cadflow has no function named ${id}.`);
     return answer;
   }
+  // A host function runs in its package's host, wherever its page code runs or does not.
+  const host = ownerOf(id, options.hosts?.() ?? []);
+  if (host && options.callHost && host.functions.some((f) => f.id === id && f.host)) {
+    if (!mayReach(caller, host.id)) return failure('not-needed', `${nameOf(caller)} does not list ${host.id} in its manifest's needs, so it cannot call ${id}.`);
+    return options.callHost(id, args as JsonObject);
+  }
   const running = [...options.running()];
   const owner = ownerOf(id, running.map((r) => r.pkg));
   if (!owner) {
-    const need = caller === 'outside' ? undefined : ownerOf(id, caller.pkg.needs);
+    const need = caller === 'outside' || 'host' in caller ? undefined : ownerOf(id, caller.pkg.needs);
     if (need) return failure('package-off', `${need.id} is not on, so ${id} cannot be called. It may be turned off, missing or broken.`);
-    if (caller === 'outside') return failure('package-off', `No package that offers ${id} runs in the tab on screen.`);
+    if (caller === 'outside' || 'host' in caller) return failure('package-off', `No package that offers ${id} runs in the tab on screen.`);
     return failure('not-needed', `${id} belongs to no package that ${caller.pkg.id} lists in its manifest's needs.`);
   }
-  if (!mayReach(caller, owner.id)) return failure('not-needed', `${caller === 'outside' ? 'outside' : caller.pkg.id} does not list ${owner.id} in its manifest's needs, so it cannot call ${id}.`);
+  if (!mayReach(caller, owner.id)) return failure('not-needed', `${nameOf(caller)} does not list ${owner.id} in its manifest's needs, so it cannot call ${id}.`);
   const declared = owner.functions.find((f) => f.id === id);
   if (!declared) return failure('function-not-found', `${owner.name} offers no function named ${id}.`);
   const wrong = problemWith(declared.args ?? noArgs, args);
   if (wrong) return failure('invalid-args', `${id} cannot take these arguments: ${wrong}.`);
   const run = running.find((r) => r.pkg.id === owner.id)?.functions.get(id);
   if (!run) return failure('no-handler', `${owner.name} runs, but its code did not hand cadflow ${id} with cadflow.functions.handle.`);
-  const answer = await run(args, { caller: caller === 'outside' ? 'outside' : caller.pkg.id });
+  return checkedAnswer(declared, owner.name, await run(args, { caller: nameOf(caller) }));
+}
+
+/**
+ * What a caller gets from a function's own answer: an error keeps its code only when the manifest
+ * lists it, or when it is one of `kept`, cadflow's own; an answer must fit the manifest.
+ */
+export function checkedAnswer(declared: Manifest['functions'][number], ownerName: string, answer: FunctionAnswer, kept: readonly string[] = []): FunctionAnswer {
   if ('error' in answer) {
     // Only the errors the manifest lists keep their code, so a caller can rely on each.
-    const code = Object.hasOwn(declared.errors, answer.error.code) ? answer.error.code : 'failed';
+    const code = Object.hasOwn(declared.errors, answer.error.code) || kept.includes(answer.error.code) ? answer.error.code : 'failed';
     return failure(code, answer.error.message);
   }
   const value = jsonCopy(answer.value);
@@ -77,7 +99,7 @@ export async function callFunction(options: {
   // An answer of nothing travels as null, so the caller gets the value that was checked.
   const checked = value === undefined ? null : value;
   const bad = problemWith(declared.result, checked);
-  if (bad) return failure('failed', `${owner.name} answered ${id} with something its manifest does not allow: ${bad}.`);
+  if (bad) return failure('failed', `${ownerName} answered ${declared.id} with something its manifest does not allow: ${bad}.`);
   return { value: checked };
 }
 
