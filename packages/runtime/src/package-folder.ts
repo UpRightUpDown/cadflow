@@ -46,9 +46,15 @@ export function readPackage(path: string, folder: string): PackageEntry {
   if (text === null) return { folder, manifest: null, code: null, problems: [{ file: shown, message: 'The folder has no manifest.json.' }] };
 
   const { root, problems, lineOf } = file.parse(text);
-  const named = problems.map((p) => ({ ...p, file: `${shown}/manifest.json` }));
-  if (named.length > 0) return { folder, manifest: null, code: null, problems: named };
-  const parsed = manifestSchema.safeParse(root ? getNodeValue(root) : undefined);
+  const value: unknown = root ? getNodeValue(root) : undefined;
+  // A mistake elsewhere in the manifest leaves the package its id, read from the same value the
+  // schema checks, so it stops in place and can still be turned off.
+  const readId = packageId.safeParse((value as { id?: unknown } | undefined)?.id);
+  const kept = readId.success ? { id: readId.data } : {};
+  // Unlike a settings file, none of a manifest with a mistake is used.
+  const named = problems.map((p) => ({ ...p, file: `${shown}/manifest.json`, message: p.message.replace('The rest of the file is in use.', 'The package is not used until it is fixed.') }));
+  if (named.length > 0) return { folder, ...kept, manifest: null, code: null, problems: named };
+  const parsed = manifestSchema.safeParse(value);
   if (!parsed.success) {
     const mistakes = parsed.error.issues.map((issue) => {
       const node = root && findNodeAtLocation(root, issue.path as (string | number)[]);
@@ -57,9 +63,7 @@ export function readPackage(path: string, folder: string): PackageEntry {
       const field = issue.path.join('.') || 'The manifest';
       return { file: `${shown}/manifest.json`, line: lineOf(nearest?.parent?.offset ?? nearest?.offset ?? 0), message: `${field}: ${issue.message}` };
     });
-    // A mistake elsewhere in the manifest leaves the package its id, so it can still be turned off.
-    const id = packageId.safeParse(root && findNodeAtLocation(root, ['id'])?.value);
-    return { folder, ...(id.success ? { id: id.data } : {}), manifest: null, code: null, problems: mistakes };
+    return { folder, ...kept, manifest: null, code: null, problems: mistakes };
   }
 
   const manifest = parsed.data;

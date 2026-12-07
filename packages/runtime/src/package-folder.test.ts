@@ -41,6 +41,12 @@ describe('readPackages', () => {
     expect(entry?.id).toBe('acme.views');
   });
 
+  it('keeps the id of a manifest with a syntax mistake after it, and says the package is not used', () => {
+    const [entry] = readPackages(folderWith({ views: { 'manifest.json': good.replace('"version": "1.0.0",', '"version": "1.0.0"'), 'page.js': '' } }));
+    expect(entry).toMatchObject({ id: 'acme.views', manifest: null });
+    expect(entry?.problems[0]).toMatchObject({ line: 6, message: expect.stringContaining('The package is not used until it is fixed.') });
+  });
+
   it("refuses ids that do not start with the package's own", () => {
     const stray = good.replace('"acme.views.turn"', '"other.turn"');
     const [entry] = readPackages(folderWith({ views: { 'manifest.json': stray, 'page.js': '' } }));

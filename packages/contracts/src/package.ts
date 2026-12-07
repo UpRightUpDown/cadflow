@@ -89,7 +89,7 @@ export type Manifest = z.infer<typeof manifest>;
 export const packageState = z.enum(['off', 'on', 'failed', 'invalid']);
 
 export const packageInfo = z.object({
-  id: z.string().describe("The manifest's id, or the folder's name when the manifest cannot be read"),
+  id: z.string().describe("The manifest's id, or packages/<folder> when no id can be read from it or another folder has the same id"),
   name: z.string(),
   version: z.string(),
   developer: z.string(),

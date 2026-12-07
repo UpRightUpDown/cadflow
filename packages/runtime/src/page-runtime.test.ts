@@ -14,7 +14,7 @@ function tab(toolkit: Partial<OnshapePage> = {}) {
     onMessage: (fn) => (listener = fn),
     toolkit: () => ({ ready: () => true, selfTest: () => [], place: () => 'partStudio', call: () => ({ value: 'toolkit answer' }), ...toolkit }),
     world: async (id, name, api, scripts) => {
-      const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval });
+      const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval, EventTarget, Event, WeakRef });
       worlds.push({ id, name, context });
       for (const { code, url } of scripts) runInContext(code, context, { filename: url });
     },
@@ -106,6 +106,36 @@ describe('startPage', () => {
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(page.worlds[0]?.context.late).toBeUndefined();
     expect(page.worlds[1]?.context.ticks).toBe(ticks);
+  });
+
+  it('removes the listeners a package added when it stops, even if it changed their options since', async () => {
+    // Matches a removal by type, listener and capture, as a browser's EventTarget does.
+    class Target {
+      listeners: [string, unknown, boolean][] = [];
+      addEventListener(type: string, fn: unknown, options?: { capture?: boolean }) {
+        this.listeners.push([type, fn, Boolean(options?.capture)]);
+      }
+      removeEventListener(type: string, fn: unknown, options?: boolean | { capture?: boolean }) {
+        const capture = Boolean(typeof options === 'object' ? options.capture : options);
+        this.listeners = this.listeners.filter(([t, f, c]) => !(t === type && f === fn && c === capture));
+      }
+    }
+    let listener: (message: MainToPage) => void = () => {};
+    let context: { target?: Target } = {};
+    startPage({
+      send: () => {},
+      onMessage: (fn) => (listener = fn),
+      toolkit: () => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }) }),
+      world: async (_id, _name, api, scripts) => {
+        context = createContext({ __cadflowRaw: api, EventTarget: Target, WeakRef });
+        for (const { code, url } of scripts) runInContext(code, context, { filename: url });
+      },
+    });
+    listener(packages([pkg('acme.a', "globalThis.target = new EventTarget(); const options = { capture: false }; target.addEventListener('ping', () => {}, options); options.capture = true;")]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(context.target?.listeners).toHaveLength(1);
+    listener(packages([]));
+    expect(context.target?.listeners).toEqual([]);
   });
 
   it('starts nothing new for a package once it has stopped, even from a promise already queued', async () => {

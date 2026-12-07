@@ -35,8 +35,7 @@ export function guardCode(code: string): string {
 
 // Runs first in each package's world: the `cadflow` a package uses, with errors that carry a
 // `code` (a copied error keeps only its message on the way between worlds). It also keeps track of
-// the timers, frames, listeners and observers the package's code starts through the usual browser
-// functions, so that stopping the package, after a failed start or a rebuild, ends them too. Each
+// the timers, animation frames, event listeners and mutation observers the package's code starts, so that stopping the package, after a failed start or a rebuild, ends them too. Each
 // world has its own copies of these functions, so this changes nothing for the page or another
 // package. Code that means harm can get round it; turning a package off reloads the tab instead.
 const bootstrap = `(() => {
@@ -75,7 +74,8 @@ const bootstrap = `(() => {
     proto.addEventListener = function (type, listener, options) {
       if (stopped) return;
       if (listener && (typeof listener === 'function' || typeof listener === 'object')) {
-        added.add({ target: new WeakRef(this), listener: new WeakRef(listener), type, options });
+        // The capture flag is read now: the package may change its options object later.
+        added.add({ target: new WeakRef(this), listener: new WeakRef(listener), type, capture: capture(options) });
         if (++adds % 200 === 0) prune();
       }
       return add.call(this, type, listener, options);
@@ -84,18 +84,20 @@ const bootstrap = `(() => {
       for (const entry of added) {
         const found = live(entry);
         if (!found) added.delete(entry);
-        else if (found[0] === this && found[1] === listener && entry.type === type && capture(entry.options) === capture(options)) added.delete(entry);
+        else if (found[0] === this && found[1] === listener && entry.type === type && entry.capture === capture(options)) added.delete(entry);
       }
       return remove.call(this, type, listener, options);
     };
-    track(() => { for (const entry of added) { const found = live(entry); if (found) remove.call(found[0], entry.type, found[1], entry.options); } added.clear(); });
+    track(() => { for (const entry of added) { const found = live(entry); if (found) remove.call(found[0], entry.type, found[1], entry.capture); } added.clear(); });
   }
   if (typeof g.MutationObserver === 'function') {
     const Original = g.MutationObserver;
     const made = new Set();
+    // Tracked only while it observes.
     g.MutationObserver = class extends Original {
-      constructor(fn) { super(fn); made.add(new WeakRef(this)); }
-      observe(...args) { if (!stopped) super.observe(...args); }
+      #ref = new WeakRef(this);
+      observe(...args) { if (stopped) return; made.add(this.#ref); super.observe(...args); }
+      disconnect() { made.delete(this.#ref); super.disconnect(); }
     };
     track(() => { for (const ref of made) ref.deref()?.disconnect(); made.clear(); });
   }
