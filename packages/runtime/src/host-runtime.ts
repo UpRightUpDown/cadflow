@@ -1,7 +1,516 @@
+import { spawn } from 'node:child_process';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { createContext, constants, Script } from 'node:vm';
+import { z } from 'zod';
+import type { HostGrants, HostMessage, HostPackage, MainToHost } from '@cadflow/contracts/host';
+import { OperationError } from './operations.ts';
+
+// The part of cadflow in a package's host (PRD "Work outside the page"). It runs the package's host
+// code in a vm context of its own, which holds JavaScript itself and `cadflow` and nothing else: no
+// require, process, fetch or import. Files, the network and programs are reached only through
+// `cadflow`, which checks each path, address and program against what the manifest asked for and
+// the person agreed to (H4, X5). Electron's utility process does not apply Node's permission model,
+// so this is where the grant is enforced.
+//
+// Every object made outside the context leads back out of it: its constructor's constructor is
+// this realm's Function, which can reach `process`. So nothing made here ever crosses in. The
+// context's code gets one function, `send`, which it keeps out of the package's reach, and both
+// sides pass only strings of JSON, parsed by each side's own JSON. A stack trace could also hand out
+// the functions of the frames below the package's code, but V8 hides every frame below one in
+// strict mode, and this module, which is strict, is always below it.
+
+/** What the host runtime needs from its process; a test gives its own. */
+export interface HostPort {
+  post(message: HostMessage): void;
+  onMessage(listener: (message: MainToHost) => void): void;
+}
+
 /**
- * Host code as its host runs it: the body of a function, so its own directives apply, guarded, with
- * its first line still its first line.
+ * Host code as its host runs it: a function that runs the code as the body of a function, so its own
+ * directives apply, guarded, with its first line still its first line.
  */
 export function guardHostCode(code: string): string {
-  return `try{(function(){${code}\n}).call(globalThis)}catch(error){__cadflowFailed(error)}`;
+  return `(() => {try{(function(){${code}\n}).call(globalThis)}catch(error){__cadflowFailed(error)}})`;
+}
+
+// Runs first in the context, in strict mode, so no function in it can be reached through a caller.
+// Its value is `install`, which takes `send` and the package and answers `deliver`, which takes a
+// message, and `begin`, which starts the host code.
+const bootstrap = `'use strict';
+(() => {
+  const { parse, stringify } = JSON;
+  const freeze = Object.freeze;
+  const P = Promise;
+  const M = Map;
+  const E = Error;
+  const S = String;
+  const describe = (error) => { try { return S(error && typeof error === 'object' && 'message' in error ? error.message : error); } catch { return 'It failed.'; } };
+  const codeOf = (error) => { try { return error && typeof error.code === 'string' ? error.code : 'failed'; } catch { return 'failed'; } };
+  const fail = (code, message) => { const error = new E(message); error.code = code; return error; };
+  return (outerSend, startText) => {
+    const start = parse(startText);
+    // Answers whether the message could be written as JSON. What send throws never reaches the package.
+    const send = (message) => {
+      let text;
+      try { text = stringify(message); } catch { return false; }
+      try { outerSend(text); } catch {}
+      return true;
+    };
+    let settings = start.settings;
+    let nextAsk = 1;
+    const asked = new M();
+    const ask = (op, fields) => new P((resolve, reject) => {
+      const id = nextAsk++;
+      asked.set(id, { resolve, reject });
+      if (!send({ ...fields, op, id })) { asked.delete(id); reject(fail('invalid-args', 'Give it values that can be written as JSON.')); }
+    });
+    const own = (id) => typeof id === 'string' && id.startsWith(start.id + '.');
+    const commands = new M();
+    const functions = new M();
+    const timers = new M();
+    let nextTimer = 1;
+    const timer = (repeat) => (fn, ms, ...args) => {
+      if (typeof fn !== 'function') return 0;
+      const id = nextTimer++;
+      timers.set(id, { fn, args, repeat });
+      send({ op: 'timer', id, ms: Number(ms) || 0, repeat });
+      return id;
+    };
+    const clear = (id) => { if (timers.delete(id)) send({ op: 'untimer', id }); };
+    const log = (level) => (...parts) => { send({ op: 'log', level, message: parts.map(describe).join(' ') }); };
+    const pageOnly = (name) => () => { throw fail('not-available', 'cadflow.' + name + ' works in page code, in a document tab, not in the host.'); };
+    const pageOnlyAsync = (name) => () => P.reject(fail('not-available', 'cadflow.' + name + ' works in page code, in a document tab, not in the host.'));
+    const handle = (map, kind, declared) => (id, fn) => {
+      if (!own(id)) throw fail('not-yours', S(id) + ' is not one of ' + start.id + "'s " + kind + 's.');
+      if (!declared.includes(id)) throw fail(kind === 'function' ? 'function-not-found' : 'command-not-found', start.id + "'s manifest declares no host " + kind + ' named ' + id + '.');
+      if (typeof fn !== 'function') throw fail('invalid-args', 'Give it a function.');
+      map.set(id, fn);
+    };
+    globalThis.cadflow = freeze({
+      commands: freeze({ handle: handle(commands, 'command', start.commands) }),
+      functions: freeze({
+        handle: handle(functions, 'function', start.functions),
+        call: (id, args) => ask('call', { function: S(id), args: args === undefined ? {} : args }),
+      }),
+      settings: freeze({
+        get: (id) => {
+          if (!Object.hasOwn(settings, id)) throw fail('setting-not-found', start.id + ' has no setting named ' + S(id) + '.');
+          return settings[id];
+        },
+      }),
+      files: freeze({
+        data: start.grants.data,
+        read: (path) => ask('files.read', { path }),
+        write: (path, text) => ask('files.write', { path, text: S(text) }),
+        list: (path) => ask('files.list', { path: path === undefined ? '' : path }),
+        remove: (path) => ask('files.remove', { path }),
+      }),
+      net: freeze({
+        fetch: (url, init) => {
+          const { method, headers, body } = init || {};
+          return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }) });
+        },
+      }),
+      programs: freeze({
+        run: (name, args, options) => ask('run', { name: S(name), args: args === undefined ? [] : args, ...(options && options.input !== undefined ? { input: S(options.input) } : {}) }),
+      }),
+      events: freeze({ on: pageOnly('events.on'), emit: pageOnlyAsync('events.emit') }),
+      document: freeze({ info: pageOnlyAsync('document.info') }),
+      partStudio: freeze({ features: pageOnlyAsync('partStudio.features'), change: pageOnlyAsync('partStudio.change') }),
+      view: freeze({ turnTo: pageOnlyAsync('view.turnTo'), fit: pageOnlyAsync('view.fit') }),
+      notify: (text) => { send({ op: 'notice', text: S(text) }); },
+      log: log('info'),
+    });
+    globalThis.console = freeze({ log: log('info'), info: log('info'), debug: log('info'), warn: log('warn'), error: log('error') });
+    globalThis.setTimeout = timer(false);
+    globalThis.setInterval = timer(true);
+    globalThis.clearTimeout = clear;
+    globalThis.clearInterval = clear;
+    let failed = false;
+    globalThis.__cadflowFailed = (error) => { failed = true; send({ op: 'failed', message: describe(error), stack: (() => { try { return S(error && error.stack || ''); } catch { return ''; } })() }); };
+    const answer = (call, run) => {
+      P.resolve().then(run).then(
+        (value) => { if (!send({ op: 'result', call, value })) send({ op: 'error', call, code: 'failed', message: 'Its answer cannot be written as JSON.' }); },
+        (error) => { send({ op: 'error', call, code: codeOf(error), message: describe(error) }); },
+      );
+    };
+    const begin = (run) => {
+      run();
+      if (!failed) send({ op: 'started' });
+    };
+    const deliver = (text) => {
+      const m = parse(text);
+      if (m.kind === 'reply') {
+        const waiting = asked.get(m.id);
+        if (!waiting) return;
+        asked.delete(m.id);
+        if (m.error) waiting.reject(fail(m.error.code, m.error.message));
+        else waiting.resolve(m.value);
+      } else if (m.kind === 'timer') {
+        const t = timers.get(m.id);
+        if (!t) return;
+        if (!t.repeat) timers.delete(m.id);
+        try { t.fn(...t.args); } catch (error) { send({ op: 'log', level: 'error', message: 'A timer failed: ' + describe(error) }); }
+      } else if (m.kind === 'settings') {
+        settings = m.values;
+      } else if (m.kind === 'call' || m.kind === 'run') {
+        const fn = (m.kind === 'call' ? functions : commands).get(m.name);
+        if (!fn) return void send({ op: 'error', call: m.call, code: 'no-handler', message: m.name + ' has no code in the host: the host code did not hand it to cadflow.' });
+        answer(m.call, () => (m.kind === 'call' ? fn(m.args, freeze({ caller: m.caller })) : fn(m.args)));
+      }
+    };
+    return [deliver, begin];
+  };
+})()`;
+
+// What the context's code sends, checked here, since the package's code could send anything.
+const id = z.number().int().positive();
+const fromContext = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('started') }),
+  z.object({ op: z.literal('failed'), message: z.string(), stack: z.string() }),
+  z.object({ op: z.literal('result'), call: z.number().int(), value: z.json().optional() }),
+  z.object({ op: z.literal('error'), call: z.number().int(), code: z.string(), message: z.string() }),
+  z.object({ op: z.literal('log'), level: z.enum(['info', 'warn', 'error']), message: z.string() }),
+  z.object({ op: z.literal('notice'), text: z.string() }),
+  z.object({ op: z.literal('timer'), id, ms: z.number(), repeat: z.boolean() }),
+  z.object({ op: z.literal('untimer'), id }),
+  z.object({ op: z.literal('call'), id, function: z.string(), args: z.unknown() }),
+  z.object({ op: z.literal('files.read'), id, path: z.unknown() }),
+  z.object({ op: z.literal('files.list'), id, path: z.unknown() }),
+  z.object({ op: z.literal('files.remove'), id, path: z.unknown() }),
+  z.object({ op: z.literal('files.write'), id, path: z.unknown(), text: z.string() }),
+  z.object({ op: z.literal('fetch'), id, url: z.string(), method: z.string(), headers: z.unknown(), body: z.string().optional() }),
+  z.object({ op: z.literal('run'), id, name: z.string(), args: z.unknown(), input: z.string().optional() }),
+]);
+type FromContext = z.infer<typeof fromContext>;
+
+// A message from the context larger than this is dropped: a file or request body of up to 50 MB fits.
+const largestMessage = 64 * 1024 * 1024;
+const largestFile = 50 * 1024 * 1024;
+const largestOutput = 10 * 1024 * 1024;
+const requestLimit = 60_000;
+const programLimit = 10 * 60_000;
+const mostRedirects = 5;
+
+const refuse = (message: string) => new OperationError('not-allowed', message);
+
+/**
+ * Starts the host runtime in a host's process: it waits for its package, runs the package's host
+ * code, and passes calls and answers between cadflow and that code.
+ */
+export function startHost(port: HostPort): void {
+  let deliver: ((text: string) => void) | null = null;
+  let pkg: HostPackage | null = null;
+  let roots: Root[] = [];
+  const timers = new Map<number, NodeJS.Timeout>();
+  // Calls the host's code made, by cadflow's number, with the context's own number.
+  const calls = new Map<number, number>();
+  let nextCall = 1;
+
+  const toContext = (message: object) => {
+    try {
+      deliver?.(JSON.stringify(message));
+    } catch {
+      // The package's code failed while it took the message; it answers for itself.
+    }
+  };
+  const reply = (asked: number, work: () => unknown) => {
+    void Promise.resolve()
+      .then(work)
+      .then(
+        (value) => toContext({ kind: 'reply', id: asked, value }),
+        (error: unknown) => {
+          const known = error instanceof OperationError ? error : null;
+          toContext({ kind: 'reply', id: asked, error: { code: known?.code ?? 'failed', message: known?.message ?? (error instanceof Error ? error.message : String(error)) } });
+        },
+      );
+  };
+
+  function handle(m: FromContext): void {
+    const grants = pkg!.grants;
+    switch (m.op) {
+      case 'started':
+        return port.post({ type: 'started' });
+      case 'failed': {
+        const line = Number(new RegExp(`${pkg!.file.replaceAll(/[.*+?^${}()|[\]\\/]/g, '\\$&')}:(\\d+)`).exec(m.stack)?.[1]);
+        return port.post({ type: 'failed', message: m.message, ...(line > 0 ? { line } : {}) });
+      }
+      case 'result':
+        return port.post({ type: 'result', call: m.call, ...(m.value === undefined ? {} : { value: m.value }) });
+      case 'error':
+        return port.post({ type: 'error', call: m.call, code: m.code, message: m.message });
+      case 'log':
+        return port.post({ type: 'log', level: m.level, message: m.message });
+      case 'notice':
+        return port.post({ type: 'notice', text: m.text });
+      case 'timer': {
+        const fire = () => {
+          if (!m.repeat) timers.delete(m.id);
+          toContext({ kind: 'timer', id: m.id });
+        };
+        timers.set(m.id, m.repeat ? setInterval(fire, Math.max(m.ms, 1)) : setTimeout(fire, m.ms));
+        return;
+      }
+      case 'untimer':
+        clearTimeout(timers.get(m.id));
+        timers.delete(m.id);
+        return;
+      case 'call': {
+        const call = nextCall++;
+        calls.set(call, m.id);
+        const args = m.args;
+        if (typeof args !== 'object' || args === null || Array.isArray(args)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', 'Give a function its arguments as an object.')));
+        return port.post({ type: 'call', call, function: m.function, args: args as never });
+      }
+      case 'files.read':
+        return reply(m.id, () => {
+          const path = place(roots, grants, m.path, false);
+          if (statSync(path).size > largestFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
+          return readFileSync(path, 'utf8');
+        });
+      case 'files.list':
+        return reply(m.id, () =>
+          readdirSync(place(roots, grants, m.path, false), { withFileTypes: true })
+            .map((entry) => ({ name: entry.name, folder: entry.isDirectory() }))
+            .toSorted((a, b) => (a.name < b.name ? -1 : 1)),
+        );
+      case 'files.write':
+        return reply(m.id, () => {
+          const path = place(roots, grants, m.path, true);
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, m.text);
+        });
+      case 'files.remove':
+        return reply(m.id, () => {
+          const path = place(roots, grants, m.path, true);
+          if (roots.some((root) => relative(root.real, path) === '')) throw refuse('A folder you were given cannot itself be removed.');
+          rmSync(path, { recursive: true });
+        });
+      case 'fetch':
+        return reply(m.id, () => request(pkg!, m));
+      case 'run':
+        return reply(m.id, () => run(pkg!, roots, m));
+    }
+  }
+
+  // The context's one way out. It never throws, and gives back nothing, so nothing of this realm
+  // reaches the package.
+  const fromPackage = (text: unknown): void => {
+    try {
+      if (typeof text !== 'string' || text.length > largestMessage) return;
+      const parsed = fromContext.safeParse(JSON.parse(text));
+      if (parsed.success) handle(parsed.data);
+    } catch {
+      // A message that cannot be read is dropped.
+    }
+  };
+
+  port.onMessage((message) => {
+    switch (message.type) {
+      case 'start': {
+        if (pkg) return;
+        pkg = message.package;
+        roots = rootsOf(pkg.grants);
+        const context = createContext(constants.DONT_CONTEXTIFY, { name: pkg.id, codeGeneration: { strings: true, wasm: true } });
+        try {
+          const install = new Script(bootstrap, { filename: 'cadflow-host:///bootstrap.js' }).runInContext(context) as (send: unknown, start: string) => [(text: string) => void, (run: unknown) => void];
+          const [take, begin] = install(fromPackage, JSON.stringify({ id: pkg.id, settings: pkg.settings, functions: pkg.functions, commands: pkg.commands, grants: { data: pkg.grants.data } }));
+          // Compiling runs none of the package's code; begin runs it, from the strict bootstrap.
+          const code: unknown = new Script(guardHostCode(pkg.code), { filename: pkg.file }).runInContext(context);
+          deliver = take;
+          begin(code);
+        } catch (error) {
+          port.post({ type: 'failed', message: error instanceof Error ? error.message : 'The host code could not start.' });
+        }
+        return;
+      }
+      case 'call':
+        return toContext({ kind: 'call', call: message.call, name: message.function, args: message.args, caller: message.caller });
+      case 'run':
+        return toContext({ kind: 'run', call: message.call, name: message.command, args: message.args });
+      case 'settings':
+        return toContext({ kind: 'settings', values: message.values });
+      case 'ping':
+        return port.post({ type: 'pong' });
+      case 'answer': {
+        const asked = calls.get(message.call);
+        if (asked === undefined) return;
+        calls.delete(message.call);
+        return toContext({ kind: 'reply', id: asked, ...(message.error ? { error: message.error } : { value: message.value }) });
+      }
+    }
+  });
+}
+
+/** A folder the host may reach: its real path, so a link inside it cannot lead out. */
+interface Root {
+  real: string;
+  write: boolean;
+}
+
+function rootsOf(grants: HostGrants): Root[] {
+  const roots: Root[] = [];
+  const add = (path: string, write: boolean) => {
+    try {
+      roots.push({ real: realpathSync.native(path), write });
+    } catch {
+      // A chosen folder that is gone gives nothing.
+    }
+  };
+  if (grants.data) {
+    mkdirSync(grants.data, { recursive: true });
+    add(grants.data, true);
+  }
+  for (const folder of grants.folders) add(folder.path, folder.write);
+  return roots;
+}
+
+const within = (root: string, path: string) => {
+  const rel = relative(root, path);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+};
+
+/**
+ * The real path of a file the host asked for, if one of its folders holds it and allows the access.
+ * The nearest part of the path that exists is followed through any link, so a link cannot lead out;
+ * a link that leads nowhere is refused.
+ */
+function place(roots: Root[], grants: HostGrants, path: unknown, write: boolean): string {
+  if (typeof path !== 'string') throw new OperationError('invalid-args', 'Give a path as text.');
+  if (!isAbsolute(path) && !grants.data) throw refuse(`${path} is not a full path, and there is no data folder to read it in: the manifest does not ask for data.`);
+  const full = isAbsolute(path) ? resolve(path) : resolve(grants.data!, path);
+  let existing = full;
+  for (;;) {
+    try {
+      lstatSync(existing);
+      break;
+    } catch {
+      const up = dirname(existing);
+      if (up === existing) throw refuse(`${path} is outside the folders it was given.`);
+      existing = up;
+    }
+  }
+  let real: string;
+  try {
+    real = join(realpathSync.native(existing), relative(existing, full));
+  } catch {
+    throw refuse(`${path} leads somewhere that does not exist.`);
+  }
+  const root = roots.find((r) => within(r.real, real));
+  if (!root) throw refuse(`${path} is outside the folders it was given.`);
+  if (write && !root.write) throw refuse(`${path} is in a folder it may only read.`);
+  if (!write && existing !== full) throw new OperationError('not-found', `There is no ${path}.`);
+  return real;
+}
+
+const headersOf = z.record(z.string(), z.string());
+
+/** Sends a request to a host the manifest named, and follows redirects only to hosts it named. */
+async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }>): Promise<{ status: number; ok: boolean; headers: Record<string, string>; text: string }> {
+  const headers = headersOf.safeParse(m.headers);
+  if (!headers.success) throw new OperationError('invalid-args', 'Give headers as an object of texts.');
+  let url: URL;
+  try {
+    url = new URL(m.url);
+  } catch {
+    throw new OperationError('invalid-args', `${m.url} is not an address.`);
+  }
+  let method = m.method.toUpperCase();
+  let body = m.body;
+  for (let hop = 0; hop <= mostRedirects; hop++) {
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !pkg.grants.network.includes(url.hostname)) {
+      throw refuse(`${pkg.name} did not name ${url.protocol === 'https:' || url.protocol === 'http:' ? url.hostname : url.protocol} in its manifest, so it cannot reach it.`);
+    }
+    const response = await fetch(url, { method, headers: headers.data, ...(body === undefined ? {} : { body }), redirect: 'manual', signal: AbortSignal.timeout(requestLimit) });
+    const location = response.headers.get('location');
+    if ([301, 302, 303, 307, 308].includes(response.status) && location) {
+      await response.body?.cancel();
+      url = new URL(location, url);
+      if (response.status === 303 || (response.status !== 307 && response.status !== 308 && method === 'POST')) {
+        method = 'GET';
+        body = undefined;
+      }
+      continue;
+    }
+    const text = await capped(response);
+    return { status: response.status, ok: response.ok, headers: Object.fromEntries(response.headers), text };
+  }
+  throw new OperationError('failed', `${m.url} redirected more than ${mostRedirects} times.`);
+}
+
+async function capped(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > largestFile) {
+      await reader.cancel();
+      throw new OperationError('too-large', 'The answer is larger than 50 MB.');
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/**
+ * Finds a program by name in the folders the PATH names, never the current folder, and never a
+ * folder the host can write to, so the host cannot run a program of its own under a granted name.
+ */
+function findProgram(name: string, roots: Root[]): string | null {
+  const windows = process.platform === 'win32';
+  // A batch file runs only through a shell, which would read its arguments as commands.
+  const names = windows && extname(name) === '' ? [`${name}.exe`, `${name}.com`] : [name];
+  for (const dir of (process.env.PATH ?? process.env.Path ?? '').split(delimiter)) {
+    if (!isAbsolute(dir)) continue;
+    for (const each of names) {
+      const path = join(dir, each);
+      try {
+        if (!statSync(path).isFile()) continue;
+        const real = realpathSync.native(path);
+        if (roots.some((root) => root.write && within(root.real, real))) continue;
+        return path;
+      } catch {
+        // Not here.
+      }
+    }
+  }
+  return null;
+}
+
+const programArgs = z.array(z.string().max(32_768)).max(200);
+
+/** Runs a program the manifest named, without a shell, and answers its exit code and output. */
+function run(pkg: HostPackage, roots: Root[], m: Extract<FromContext, { op: 'run' }>): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  if (!pkg.grants.programs.includes(m.name)) throw refuse(`${pkg.name} did not name the program ${m.name} in its manifest, so it cannot run it.`);
+  const args = programArgs.safeParse(m.args);
+  if (!args.success) throw new OperationError('invalid-args', "Give a program's arguments as a list of texts.");
+  const path = findProgram(m.name, roots);
+  if (!path) throw new OperationError('not-found', `${m.name} is not installed, or not in a folder the PATH names.`);
+  return new Promise((done, reject) => {
+    const child = spawn(path, args.data, { shell: false, windowsHide: true, cwd: pkg.grants.data ?? homedir(), stdio: ['pipe', 'pipe', 'pipe'] });
+    const out = { stdout: [] as Buffer[], stderr: [] as Buffer[], size: 0 };
+    const take = (into: Buffer[]) => (chunk: Buffer) => {
+      out.size += chunk.length;
+      if (out.size <= largestOutput) into.push(chunk);
+    };
+    child.stdout.on('data', take(out.stdout));
+    child.stderr.on('data', take(out.stderr));
+    const timer = setTimeout(() => child.kill(), programLimit);
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(new OperationError('failed', `${m.name} could not run: ${error.message}`));
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      done({ code, stdout: Buffer.concat(out.stdout).toString('utf8'), stderr: Buffer.concat(out.stderr).toString('utf8') });
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(m.input ?? '');
+  });
 }
