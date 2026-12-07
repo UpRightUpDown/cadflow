@@ -75,7 +75,7 @@ async function github(repos: Map<string, Served>) {
       return void response.writeHead(200, { etag }).end(JSON.stringify({ tag_name: served.tag, assets }));
     }
     const [repo, tag, name] = asset ? (assetIds[Number(asset[2]) - 1] ?? '').split('\0') : [];
-    const served = asset && repo === asset[1] ? repos.get(repo) : undefined;
+    const served = repo && repo === asset?.[1] ? repos.get(repo) : undefined;
     if (!served || served.tag !== tag) return void response.writeHead(404).end();
     if (request.headers.accept !== 'application/octet-stream') return void response.writeHead(200).end('{"name":"an asset"}');
     const archive = archiveOf(served);

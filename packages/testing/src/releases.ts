@@ -65,7 +65,7 @@ export async function serveReleases(): Promise<TestSite & { set(repo: string, re
     // octet-stream, as GitHub's API answers.
     const asset = /^\/repos\/([^/]+\/[^/]+)\/releases\/assets\/(\d+)$/.exec(path);
     const [repo, tag, name] = asset ? (assetIds[Number(asset[2]) - 1] ?? '').split('\0') : [];
-    const release = asset && repo === asset[1] ? repos.get(repo) : undefined;
+    const release = repo && repo === asset?.[1] ? repos.get(repo) : undefined;
     if (!release || release.tag !== tag) return json(404, { message: 'Not Found' });
     if (request.headers.accept !== 'application/octet-stream') return json(200, { name });
     if (name === 'cadflow-package.json') return json(200, { archive: 'package.zip', sha512: release.fault === 'hash' ? '0'.repeat(128) : release.sha512 });
