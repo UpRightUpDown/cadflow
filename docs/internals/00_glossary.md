@@ -13,6 +13,7 @@ cadflow uses one word for one thing, in its screens, its api and its docs. Use t
 | Place | Where the person is: the app, an Onshape page, a Part Studio, an Assembly, a Drawing, or a named site |
 | Event | Something that happened (after) or is about to happen (before), which packages handle |
 | Chain | The handlers for one before-event, run in a fixed order |
+| Function | A named call a package offers other packages, declared in its manifest |
 | Setting | A named value the person can change |
 | Toolkit | The functions a package uses to read the model, control the view, change the model and use the screen |
 | Outside control | The command line, socket and MCP server through which other programs drive cadflow |

@@ -101,6 +101,92 @@ const stop = cadflow.events.on('setting.changed', (event) => {
 stop();
 ```
 
+### cadflow.events.emit
+
+```ts
+emit<N extends string>(name: N, data: N extends keyof EventMap ? EventMap[N] : JsonObject, final?: (event: N extends keyof EventMap ? EventMap[N] : JsonObject) => unknown): Promise<Emitted>;
+```
+
+Sends one of your package's own events, which its manifest declares, to the packages that listen for it in this tab, with the same filters and the same chain as cadflow's events. `data` must fit the event's manifest. For an after-event, every handler is told, and it answers `{}`. For a before-event, give `final`, the code that does what the event is about: the chain runs first, and `final` runs with the event as the last handler passed it on, unless a handler stopped it. It answers what the chain answered, and which package stopped it, if one did.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-yours`: The event is one of cadflow's, which only cadflow sends.
+- `unknown-event`: Your manifest declares no event with that name.
+- `invalid-args`: `data` does not fit the event's manifest, or a before-event has no `final`.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+cadflow.commands.handle('acme.turn', async (args) => {
+  const view = args.view === 'top' ? 'top' : 'isometric';
+  await cadflow.view.turnTo(view);
+  await cadflow.events.emit('acme.turned', { view });
+  return { view };
+});
+```
+
+### cadflow.functions.handle
+
+```ts
+handle(id: string, run: (args: JsonObject, info: CallInfo) => unknown): void;
+```
+
+Gives cadflow the code for one of the functions your manifest declares. The code gets the arguments, already checked against the manifest, and who called. What it returns, as JSON, is the answer, and must fit the manifest. To fail on purpose, throw an error whose `code` is one of the function's errors in the manifest: the caller gets that code. Any other error reaches the caller as `failed`. Handing over the same id again replaces the code.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-yours`: The id does not start with your package's id.
+- `function-not-found`: Your manifest declares no function with that id.
+- `invalid-args`: `run` is not a function.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+cadflow.functions.handle('acme.features', async (args, info) => {
+  const features = await cadflow.partStudio.features();
+  const counted = args.failing ? features.filter((feature) => feature.state === 'error') : features;
+  cadflow.log(`${info.caller} asked how many features there are.`);
+  return { features: counted.length };
+});
+```
+
+### cadflow.functions.call
+
+```ts
+call<F extends string>(id: F, ...args: {} extends ArgsOf<F> ? [args?: ArgsOf<F>] : [args: ArgsOf<F>]): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
+```
+
+Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's, such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in `needs`. cadflow checks the arguments against that package's manifest before its code runs. The function runs in this tab, in that package's code.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `package-off`: The package is off, missing or broken, or has not started in this tab.
+- `not-needed`: Your manifest does not list the package in `needs`.
+- `function-not-found`: The package, or cadflow, offers no function with that id.
+- `invalid-args`: The arguments do not fit the function's manifest. The message names the field.
+- `no-handler`: The package runs, but its code has not handed cadflow the function.
+- `failed`: The function failed, or answered something its manifest does not allow.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { features } = await cadflow.functions.call('acme.features', { failing: true });
+cadflow.log(`${features} features failed.`);
+
+const info = await cadflow.functions.call('cadflow.document.info');
+cadflow.notify(`${info.elementName} is open.`);
+```
+
 ### cadflow.document.info
 
 ```ts
@@ -344,7 +430,7 @@ A command that finished, as `command.finished` carries it.
 
 ### EventMap
 
-cadflow's events, by name, with what each carries. `command.running` and `tab.closing` happen just before something, and their handlers run as a chain that can change or stop it. The rest happened already, and each handler is told.
+The events, by name, with what each carries: cadflow's, and those of the packages whose types you saved beside your code, which `packages.docs` makes. `command.running` and `tab.closing` happen just before something, and their handlers run as a chain that can change or stop it. The rest happened already, and each handler is told.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -375,7 +461,24 @@ export type EventName = keyof EventMap;
 The events whose handlers run as a chain, just before something happens.
 
 ```ts
-export type BeforeEventName = 'command.running' | 'tab.closing';
+export type BeforeEventName = 'command.running' | 'tab.closing' | keyof PackageBeforeEvents;
+```
+
+### Emitted
+
+What a before-event's chain ended with, as `cadflow.events.emit` answers it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `value` | `Json` | What the chain answered: what your `final` answered, or what a handler answered in its place. |
+| `stoppedBy` | `string` | The package that stopped the event, if one did. Then your `final` did not run. |
+
+### JsonObject
+
+Arguments, or an event's fields, as JSON.
+
+```ts
+export type JsonObject = { [key: string]: Json };
 ```
 
 ### Next
@@ -402,6 +505,33 @@ What runs for an event. A before-event's handler also gets `next`: call it to le
 export type Handler<N extends EventName> = N extends BeforeEventName ? (event: EventMap[N], next: Next<EventMap[N]>) => unknown : (event: EventMap[N]) => unknown;
 ```
 
+### FunctionMap
+
+The functions you can call with `cadflow.functions.call`, by id, with the arguments each takes and what it answers: cadflow's toolkit, under the name `cadflow`, and the functions of the packages whose types you saved beside your code, which `packages.docs` makes.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `cadflow.document.info` | `{ args: Record<string, never>; result: DocumentInfo }` | The same as `cadflow.document.info()`. |
+| `cadflow.partStudio.features` | `{ args: Record<string, never>; result: Feature[] }` | The same as `cadflow.partStudio.features()`. |
+| `cadflow.view.turnTo` | `{ args: { view: StandardView }; result: { view: StandardView } }` | The same as `cadflow.view.turnTo(view)`. |
+| `cadflow.view.fit` | `{ args: Record<string, never>; result: Record<string, never> }` | The same as `cadflow.view.fit()`. |
+
+### ArgsOf
+
+The arguments a call to `F` takes: those in `FunctionMap`, or any JSON object for a function it does not list. An id that may be one of several takes none until your code narrows it to one.
+
+```ts
+export type ArgsOf<F extends string> = string extends F ? JsonObject : (F extends unknown ? (id: F) => void : never) extends (id: infer One) => void ? ([One] extends [never] ? never : F extends keyof FunctionMap ? FunctionMap[F]['args'] : JsonObject) : never;
+```
+
+### CallInfo
+
+Who called one of your functions: a package's id, or `outside` for an outside program.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `caller` | `string` | The calling package's id, such as `initech.report`, or `outside`. |
+
 ## The manifest
 
 A package's `manifest.json` says everything the package adds, so cadflow can list the package without running its code. It is JSON with comments. cadflow checks it when it reads the folder. A manifest with a mistake makes the package unusable, and the **Packages** screen and `packages.list` name the file, the line and the field. `manifest.schema.json` holds the rules for each field, so an editor flags a mistake in one as you type. cadflow also checks what the schema cannot: that the package's id does not start with a word cadflow keeps for itself, such as `settings` or `tabs`; that every command and setting id starts with the package's id; that no command id appears twice among the commands, and no setting id twice among the settings; and that a choice's default is one of its options.
@@ -417,6 +547,9 @@ A package's `manifest.json` says everything the package adds, so cadflow can lis
 | `page` | `string` | no | The page code: a JavaScript file in the package folder that runs in each Onshape document tab while the package is on. |
 | `commands` | `object[]` | no | The commands it adds. Each entry is described below. Without it: `[]`. |
 | `settings` | `object[]` | no | The settings it adds, in the order the Settings screen shows them. Each entry is described below. Without it: `[]`. |
+| `functions` | `object[]` | no | The functions it offers other packages. Each entry is described below. Without it: `[]`. |
+| `events` | `object[]` | no | The events it sends, which other packages can hear. Each entry is described below. Without it: `[]`. |
+| `needs` | `object[]` | no | The packages it calls or hears, each required or optional. Each entry is described below. Without it: `[]`. |
 
 ### Commands
 
@@ -504,6 +637,104 @@ A line of text. Your code reads the text.
 }
 ```
 
+### Functions
+
+A function other packages can call with cadflow.functions.call. Your page code hands cadflow its code with cadflow.functions.handle.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `functions[].id` | `string` | yes | The function's id: your package's id, a dot, then a name of its own, such as acme.features. |
+| `functions[].description` | `string` | yes | What it does and answers, for its docs and types. |
+| `functions[].args` | `value type` | no | The arguments it takes, as an object type. cadflow refuses a call whose arguments do not fit. Without it, it takes no arguments. |
+| `functions[].result` | `value type` | no | What it answers. cadflow refuses an answer that does not fit. Without it, the answer can be any JSON. |
+| `functions[].errors` | `{ [key: string]: string }` | no | The errors your code can throw on purpose, as code and meaning. A caller gets an error with that code; an error whose code is not listed reaches the caller as failed. Without it: `{}`. |
+
+```json
+{
+  "id": "acme.features",
+  "description": "Answers how many features the Part Studio on screen has.",
+  "args": {
+    "type": "object",
+    "properties": {
+      "failing": {
+        "type": "boolean",
+        "description": "Count only the features that failed"
+      }
+    }
+  },
+  "result": {
+    "type": "object",
+    "properties": {
+      "features": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "features"
+    ]
+  },
+  "errors": {
+    "wrong-place": "The tab on screen is not a Part Studio."
+  }
+}
+```
+
+### Events
+
+An event your page code sends with cadflow.events.emit, which other packages hear with cadflow.events.on.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `events[].id` | `string` | yes | The event's id: your package's id, a dot, then a name of its own, such as acme.turned. |
+| `events[].kind` | `"before" \| "after"` | yes | before: sent just before something your code does, and its handlers run as a chain that can change or stop it. after: sent once it happened. |
+| `events[].description` | `string` | yes | When it is sent, for its docs and types. |
+| `events[].data` | `value type` | no | What it carries, as an object type. cadflow refuses an event that does not fit. Without it, it carries no fields. |
+
+```json
+{
+  "id": "acme.turned",
+  "kind": "after",
+  "description": "Acme turned the view.",
+  "data": {
+    "type": "object",
+    "properties": {
+      "view": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "view"
+    ]
+  }
+}
+```
+
+### Needs
+
+A package whose functions your code calls or whose events it hears.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `needs[].id` | `string` | yes | The package's id, such as acme. |
+| `needs[].optional` | `boolean` | no | Whether your package also works without it. A required package is turned on first, and your package does not run without it. Without it: `false`. |
+
+```json
+{
+  "id": "acme"
+}
+```
+
+```json
+{
+  "id": "globex",
+  "optional": true
+}
+```
+
+### Value types
+
+A function's `args` and `result`, and an event's `data`, are value types: a small part of JSON Schema that cadflow checks each value against where it crosses from one package to another. Each has a `type`: `string`, `number`, `integer`, `boolean`, `null`, `array` or `object`. A string or number can list the only values allowed in `enum`, and a number its `minimum` and `maximum`. An array gives its entries' type in `items`. An object gives its fields in `properties`, and those it must have in `required`; it takes no other fields. Any of them can have a `description`, which the package's docs and types show.
+
 ### A whole manifest
 
 The manifest of acme, the made-up package every example uses:
@@ -578,6 +809,69 @@ The manifest of acme, the made-up package every example uses:
       "description": "Put before each notice.",
       "type": "text",
       "default": "Acme"
+    }
+  ],
+  "functions": [
+    {
+      "id": "acme.features",
+      "description": "Answers how many features the Part Studio on screen has.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "failing": {
+            "type": "boolean",
+            "description": "Count only the features that failed"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "features": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "features"
+        ]
+      },
+      "errors": {
+        "wrong-place": "The tab on screen is not a Part Studio."
+      }
+    }
+  ],
+  "events": [
+    {
+      "id": "acme.turning",
+      "kind": "before",
+      "description": "Acme is about to turn the view. Pass on another view, or stop the turn.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "view"
+        ]
+      }
+    },
+    {
+      "id": "acme.turned",
+      "kind": "after",
+      "description": "Acme turned the view.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "view"
+        ]
+      }
     }
   ]
 }
@@ -738,7 +1032,7 @@ Run a command, as its key or the palette would, and answer what it gave back. It
 Arguments:
 
 - `id`: `string`.
-- `args` (optional): `{}`. Arguments for the command, which a package's command gets as an object. cadflow's own commands take none.
+- `args` (optional): `{ [key: string]: JSON }`. Arguments for the command, which a package's command gets as an object. cadflow's own commands take none.
 
 Answers: `{ result?: JSON; stoppedBy?: string }`
 
@@ -875,13 +1169,67 @@ Errors:
 
 - `not-on-screen`: The window is not drawn: it is covered, minimised or on a locked screen.
 
+### functions.call
+
+Call a package's function in the tab on screen, as another package would, and answer what it gave back. The person must first allow outside programs to call that package's functions, on the Packages screen. Access: act.
+
+Arguments:
+
+- `id`: `string`. The function's id, such as acme.features.
+- `args` (optional): `{ [key: string]: JSON }`. Its arguments, which must fit its manifest.
+
+Answers: `{ result?: JSON; error?: { code: string; message: string } }`
+
+Errors:
+
+- `package-not-found`: No package in the user folder has that id.
+- `not-allowed`: The person has not let outside programs call this package's functions.
+- `function-not-found`: The package offers no function with that id.
+- `package-off`: The package is off, or not running in the tab on screen.
+- `no-handler`: The package runs, but its code did not hand cadflow the function.
+- `invalid-args`: The arguments do not fit the function's manifest. The message names the field.
+- `not-available`: No tab is open, or the tab on screen is not an Onshape document.
+- `failed`: The function failed, its answer did not fit its manifest, or it did not finish in time.
+
+### packages.allowOutside
+
+Let outside programs call a package's functions, or stop them. Only the person can allow it, from the Packages screen or by editing packages.json; an outside program can stop it but not allow it. Saved to packages.json. Access: full.
+
+Arguments:
+
+- `id`: `string`.
+- `allowed`: `boolean`.
+
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[] } }`
+
+Errors:
+
+- `package-not-found`: No package in the user folder has that id.
+- `not-saved`: packages.json could not be written.
+- `not-allowed`: An outside program asked to allow it. Only the person can.
+
+### packages.docs
+
+A package's reference, made from its manifest: its functions, events, commands and settings in Markdown, and the TypeScript types of its functions and events. Save the types beside your page code, next to cadflow.d.ts, and calls to its functions are checked. Access: read.
+
+Arguments:
+
+- `id`: `string`.
+
+Answers: `{ markdown: string; types: string }`
+
+Errors:
+
+- `package-not-found`: No package in the user folder has that id.
+- `invalid`: The package cannot be used: its manifest has a mistake.
+
 ### packages.list
 
 List the packages in the user folder's packages folder, with what each adds and whether it is on. The ones that are on come first, in the order they run. Access: read.
 
 Arguments: none.
 
-Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; reaches: string[] })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[] })[]; problems: { file: string; line?: number; message: string }[] }`
 
 ### packages.move
 
@@ -892,7 +1240,7 @@ Arguments:
 - `id`: `string`.
 - `index`: `number`. Its new place. Past the end means last.
 
-Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; reaches: string[] })[] }`
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[] })[] }`
 
 Errors:
 
@@ -908,7 +1256,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; reaches: string[] } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[] } }`
 
 Errors:
 
@@ -922,7 +1270,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; reaches: string[] } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[] } }`
 
 Errors:
 
@@ -937,13 +1285,14 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; reaches: string[] } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[] } }`
 
 Errors:
 
 - `package-not-found`: No package in the user folder has that id.
 - `not-saved`: packages.json could not be written.
 - `invalid`: The package cannot be used: its manifest has a mistake.
+- `needs`: A package it requires is missing or cannot be used. The message names it.
 
 ### toolkit.checks
 

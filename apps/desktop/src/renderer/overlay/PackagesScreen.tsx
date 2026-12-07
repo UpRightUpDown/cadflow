@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp, CircleAlert } from 'lucide-react';
 import { useState } from 'react';
-import { packagesMove, packagesTurnOff, packagesTurnOn, type PackageInfo } from '@cadflow/contracts/package';
+import { packagesAllowOutside, packagesMove, packagesTurnOff, packagesTurnOn, type PackageInfo } from '@cadflow/contracts/package';
 import type { ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Kbd } from '@cadflow/ui/components/kbd';
@@ -9,12 +9,19 @@ import { call, CallError } from '../bridge.ts';
 import { matches, Screen } from './Screen.tsx';
 
 // A package that is on has a place in the order packages run in (PRD P12): `index` of `count`.
-function PackageRow({ item, place }: { item: PackageInfo; place?: { index: number; count: number } }) {
+function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: number; count: number }; all: PackageInfo[] }) {
   const [error, setError] = useState<string | null>(null);
   const done = () => setError(null);
   const failed = (failure: unknown) => setError(failure instanceof CallError ? failure.message : String(failure));
   const toggle = (on: boolean) => (on ? call(packagesTurnOn, { id: item.id }) : call(packagesTurnOff, { id: item.id })).then(done, failed);
   const move = (index: number) => void call(packagesMove, { id: item.id, index }).then(done, failed);
+  const allow = (allowed: boolean) => void call(packagesAllowOutside, { id: item.id, allowed }).then(done, failed);
+  const why = { failed: 'Turned off after an error.', waiting: 'Not running.' }[item.state as string] ?? 'Cannot be used.';
+  // The packages it requires, by name, and whether each is here to turn on (PRD P18).
+  const required = item.needs.filter((need) => !need.optional);
+  const present = required.flatMap((need) => all.filter((p) => p.id === need.id).map((p) => p.name));
+  const missing = required.filter((need) => !all.some((p) => p.id === need.id)).map((need) => need.id);
+  const offers = item.functions.length === 1 ? '1 function' : `${item.functions.length} functions`;
   const label = `${item.on ? 'Turn off' : 'Turn on'} ${item.name}`;
   const shown = item.commands.slice(0, 6);
   return (
@@ -40,6 +47,16 @@ function PackageRow({ item, place }: { item: PackageInfo; place?: { index: numbe
             {item.settings.length > 0 && <li className="text-muted-foreground">{item.settings.length === 1 ? '1 setting' : `${item.settings.length} settings`}</li>}
           </ul>
         )}
+        {present.length > 0 && <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">Needs {present.join(', ')}. Turning it on turns {present.length === 1 ? 'that' : 'those'} on first.</p>}
+        {missing.length > 0 && <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">Needs {missing.join(', ')}, which is not in your packages folder.</p>}
+        {item.functions.length > 0 && (
+          <div className="mt-1.5 flex items-center gap-2">
+            <Switch id={`outside-${item.id}`} checked={item.outside} onCheckedChange={allow} />
+            <label htmlFor={`outside-${item.id}`} className="text-xs text-foreground">
+              Outside programs can call its {offers}
+            </label>
+          </div>
+        )}
         {item.reaches.map((reach) => (
           <p key={reach} className="mt-1 max-w-[60ch] text-xs text-muted-foreground">
             Reaches: {reach}
@@ -48,7 +65,7 @@ function PackageRow({ item, place }: { item: PackageInfo; place?: { index: numbe
         {(item.problem || error) && (
           <p role="alert" className="mt-1 flex max-w-[60ch] items-start gap-1.5 text-xs text-warning">
             <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" strokeWidth={1.75} />
-            <span>{error ?? (item.state === 'failed' ? `Turned off after an error. ${item.problem}` : `Cannot be used. ${item.problem}`)}</span>
+            <span>{error ?? `${why} ${item.problem}`}</span>
           </p>
         )}
       </div>
@@ -108,7 +125,7 @@ export function PackagesScreen({ state }: { state: ShellState }) {
           {section.note && <p className="mt-0.5 text-xs text-muted-foreground">{section.note}</p>}
           <div className="divide-y divide-border">
             {section.items.map((item) => (
-              <PackageRow key={item.id} item={item} {...(item.on ? { place: { index: on.indexOf(item), count: on.length } } : {})} />
+              <PackageRow key={item.id} item={item} all={state.packages} {...(item.on ? { place: { index: on.indexOf(item), count: on.length } } : {})} />
             ))}
           </div>
         </section>

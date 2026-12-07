@@ -1,0 +1,125 @@
+import { z } from 'zod';
+
+// The shape of a value one package hands another: a function's arguments and answer, or what an
+// event carries (PRD P14, P16). It is a small part of JSON Schema, so an editor understands it,
+// cadflow can check a value against it where it crosses between packages, and a package's types and
+// docs can be made from it (P17). An object takes only the fields it lists.
+
+export type ValueKind = 'string' | 'number' | 'integer' | 'boolean' | 'null' | 'array' | 'object';
+
+export interface ValueType {
+  type: ValueKind;
+  description?: string | undefined;
+  enum?: (string | number)[] | undefined;
+  minimum?: number | undefined;
+  maximum?: number | undefined;
+  items?: ValueType | undefined;
+  properties?: Record<string, ValueType> | undefined;
+  required?: string[] | undefined;
+}
+
+const fieldName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Name a field with letters, digits and _, such as view or maxLength').max(60);
+
+export const valueType: z.ZodType<ValueType> = z
+  .object({
+    type: z.enum(['string', 'number', 'integer', 'boolean', 'null', 'array', 'object']).describe('What kind of value: string, number, integer, boolean, null, array or object'),
+    description: z.string().max(300).optional().describe('What it means, for the docs and the types made from them'),
+    enum: z
+      .array(z.union([z.string(), z.number()]))
+      .min(1)
+      .max(100)
+      .optional()
+      .describe('The only values allowed, for a string or a number'),
+    minimum: z.number().optional().describe('The smallest number allowed'),
+    maximum: z.number().optional().describe('The largest number allowed'),
+    get items() {
+      return valueType.optional().describe("For an array: each entry's type");
+    },
+    get properties() {
+      return z.record(fieldName, valueType).optional().describe("For an object: its fields, by name, and each field's type. It takes no other fields");
+    },
+    required: z.array(fieldName).max(100).optional().describe('For an object: the fields it must have. The rest may be left out'),
+  })
+  .strict()
+  .refine(
+    (type) => !type.enum || (type.type === 'string' ? type.enum.every((v) => typeof v === 'string') : (type.type === 'number' || type.type === 'integer') && type.enum.every((v) => typeof v === 'number' && (type.type === 'number' || Number.isInteger(v)))),
+    { message: 'Give enum only to a string, with strings, or to a number, with numbers', path: ['enum'] },
+  )
+  .refine((type) => (type.required ?? []).every((name) => type.properties?.[name] !== undefined), {
+    message: 'Each name in required must be one of the fields in properties',
+    path: ['required'],
+  })
+  .meta({ id: 'valueType', description: 'A small part of JSON Schema, such as { "type": "object", "properties": { "view": { "type": "string" } } }' });
+
+/** A Zod schema that checks a value against a value type. */
+export function validatorOf(type: ValueType): z.ZodType {
+  let schema: z.ZodType;
+  switch (type.type) {
+    case 'string':
+      schema = type.enum ? z.enum(type.enum.map(String) as [string, ...string[]]) : z.string();
+      break;
+    case 'number':
+    case 'integer': {
+      let number = type.type === 'integer' ? z.number().int() : z.number();
+      if (type.minimum !== undefined) number = number.min(type.minimum);
+      if (type.maximum !== undefined) number = number.max(type.maximum);
+      const allowed = type.enum?.filter((value) => typeof value === 'number');
+      schema = allowed ? number.refine((value) => allowed.includes(value), `Use one of ${allowed.join(', ')}`) : number;
+      break;
+    }
+    case 'boolean':
+      schema = z.boolean();
+      break;
+    case 'null':
+      schema = z.null();
+      break;
+    case 'array':
+      schema = z.array(type.items ? validatorOf(type.items) : z.json());
+      break;
+    case 'object': {
+      const required = new Set(type.required ?? []);
+      const shape = Object.fromEntries(Object.entries(type.properties ?? {}).map(([name, field]) => [name, required.has(name) ? validatorOf(field) : validatorOf(field).optional()]));
+      schema = z.object(shape).strict();
+      break;
+    }
+  }
+  return schema;
+}
+
+/** Checks a value against a value type, and answers what is wrong with it in words, or null. */
+export function problemWith(type: ValueType, value: unknown): string | null {
+  const checked = validatorOf(type).safeParse(value);
+  if (checked.success) return null;
+  return checked.error.issues.map((issue) => `${issue.path.join('.') || 'the value'}: ${issue.message}`).join('; ');
+}
+
+const quote = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
+
+/** The TypeScript type of a value type, such as `{ view: 'top' | 'front'; count?: number }`. */
+export function typeScriptOf(type: ValueType, indent = ''): string {
+  if (type.enum) return type.enum.map((value) => JSON.stringify(value)).join(' | ');
+  switch (type.type) {
+    case 'string':
+    case 'boolean':
+    case 'null':
+      return type.type;
+    case 'number':
+    case 'integer':
+      return 'number';
+    case 'array': {
+      const item = type.items ? typeScriptOf(type.items, indent) : 'unknown';
+      return item.includes(' | ') || item.includes('\n') ? `Array<${item}>` : `${item}[]`;
+    }
+    case 'object': {
+      const fields = Object.entries(type.properties ?? {});
+      if (fields.length === 0) return 'Record<string, never>';
+      const required = new Set(type.required ?? []);
+      const inner = `${indent}  `;
+      const lines = fields.flatMap(([name, field]) => [
+        ...(field.description ? [`${inner}/** ${field.description.replaceAll('*/', '* /')} */`] : []),
+        `${inner}${quote(name)}${required.has(name) ? '' : '?'}: ${typeScriptOf(field, inner)};`,
+      ]);
+      return `{\n${lines.join('\n')}\n${indent}}`;
+    }
+  }
+}

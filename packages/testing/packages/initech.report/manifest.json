@@ -1,0 +1,21 @@
+{
+  // An example package that calls another package's function and hears its events. It names
+  // nothing inside Onshape or inside Acme views: it uses only `cadflow` and Acme's manifest.
+  "id": "initech.report",
+  "name": "Initech report",
+  "version": "1.0.0",
+  "developer": "Initech",
+  "description": "Reports how many features the Part Studio has, as Acme views counts them, and keeps Acme from turning to the right.",
+  "page": "page.js",
+  "needs": [{ "id": "acme.views" }],
+  "commands": [{ "id": "initech.report.features", "title": "Report the features", "places": ["partStudio"], "keys": ["Alt+Shift+R"] }],
+  "settings": [
+    {
+      "id": "initech.report.noRight",
+      "title": "Turn to the top instead of the right",
+      "description": "When Acme views is about to turn to the right, it turns to the top.",
+      "type": "boolean",
+      "default": false
+    }
+  ]
+}

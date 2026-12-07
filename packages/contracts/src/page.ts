@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { toolkitCheck } from './package.ts';
+import { eventKinds, toolkitCheck, type Manifest } from './package.ts';
 import type { SettingValue } from './shell.ts';
 
 // The messages between the main process and the page runtime in each tab (channels.page). The page
@@ -21,27 +21,13 @@ export interface PagePackage {
   file: string;
   /** The package's own settings and nothing else's. */
   settings: Record<string, SettingValue>;
+  /** The functions it offers, as its manifest declares them. */
+  functions: Manifest['functions'];
+  /** The events it sends, as its manifest declares them. */
+  events: Manifest['events'];
+  needs: Manifest['needs'];
 }
 
-/**
- * cadflow's events (PRD "Events"), by name: a before-event runs through its listeners as a chain
- * that can change or stop it; an after-event tells each listener.
- */
-export const eventKinds = {
-  'command.running': 'before',
-  'command.finished': 'after',
-  'tab.closing': 'before',
-  'place.changed': 'after',
-  'document.opened': 'after',
-  'document.closed': 'after',
-  'setting.changed': 'after',
-  'package.changed': 'after',
-  'person.idle': 'after',
-  'person.active': 'after',
-  'selection.changed': 'after',
-  'pointer.moved': 'after',
-  'model.changed': 'after',
-} as const;
 export type EventName = keyof typeof eventKinds;
 export type BeforeEvent = { [N in EventName]: (typeof eventKinds)[N] extends 'before' ? N : never }[EventName];
 
@@ -62,6 +48,8 @@ export type MainToPage =
   | { type: 'packages'; packages: PagePackage[]; onshape: boolean; toolkit: { fail: string[] } }
   | { type: 'settings'; package: string; values: Record<string, SettingValue> }
   | { type: 'run'; call: number; package: string; command: string; args: JsonObject }
+  /** Calls a package's function for an outside program. The page answers `result` or `error`, as for `run`. */
+  | { type: 'call'; call: number; function: string; args: JsonObject }
   | { type: 'navigated' }
   /** Runs a before-event's chain in this page. The page answers `proceed` when the chain reaches its end, and `chained` when it is done. */
   | { type: 'chain'; chain: number; name: BeforeEvent; event: object }

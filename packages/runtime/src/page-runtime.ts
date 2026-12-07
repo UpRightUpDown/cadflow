@@ -1,7 +1,10 @@
-import { eventKinds, type CommandEvent, type EventName, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace } from '@cadflow/contracts/page';
+import { eventKinds } from '@cadflow/contracts/package';
+import { type CommandEvent, type EventName, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
+import { problemWith } from '@cadflow/contracts/value-type';
 import { jsonCopy, Listeners } from './chain.ts';
+import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
 
 /** What the page runtime needs from Electron in a tab's preload; a test gives its own. */
 export interface PageHost {
@@ -21,6 +24,12 @@ export interface RawApi {
   on(name: string, filter: unknown, handler: RawHandler): ToolkitAnswer;
   off(id: number): void;
   toolkit(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
+  /** Takes the code for one of the package's functions, wrapped so it answers instead of throwing. */
+  offer(id: string, fn: (args: unknown, info: { caller: string }) => Promise<FunctionAnswer>): ToolkitAnswer;
+  /** Calls a function, of another package or of cadflow, as this package. */
+  call(id: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
+  /** Sends one of the package's own events. A before-event's `final` does what it is about. */
+  emit(name: string, data: unknown, final?: (event: unknown) => Promise<FunctionAnswer>): ToolkitAnswer | Promise<ToolkitAnswer>;
   notify(text: string): ToolkitAnswer;
   log(text: string): void;
   failed(message: string, stack: string): void;
@@ -120,6 +129,18 @@ const bootstrap = `(() => {
     return answer ? answer.value : undefined;
   };
   const toolkit = (name, args) => Promise.resolve().then(() => raw.toolkit(name, args || {})).then(unwrap);
+  // A function a package hands cadflow answers instead of throwing, so its error keeps its code.
+  const answering = (fn) => (...args) => Promise.resolve().then(() => fn(...args)).then(
+    (value) => ({ value }),
+    (error) => ({ error: { code: error && typeof error.code === 'string' ? error.code : 'failed', message: String(error && error.message || error) } }),
+  );
+  const fnOnly = (fn, what) => { if (typeof fn !== 'function') { const error = new TypeError('Give ' + what + ' a function.'); error.code = 'invalid-args'; throw error; } return fn; };
+  const functions = Object.freeze({
+    handle: (id, fn) => { unwrap(raw.offer(String(id), answering(fnOnly(fn, 'functions.handle')))); },
+    call: (id, args) => Promise.resolve().then(() => raw.call(String(id), args === undefined ? {} : args)).then(unwrap),
+  });
+  const emit = (name, data, final) =>
+    Promise.resolve().then(() => raw.emit(String(name), data === undefined ? {} : data, final === undefined ? undefined : answering(fnOnly(final, 'events.emit')))).then(unwrap);
   const on = (name, filter, handler) => {
     if (typeof filter === 'function') [filter, handler] = [null, filter];
     if (typeof handler !== 'function') { const error = new TypeError('Give events.on a function to call.'); error.code = 'invalid-args'; throw error; }
@@ -141,7 +162,8 @@ const bootstrap = `(() => {
   globalThis.cadflow = Object.freeze({
     commands: Object.freeze({ handle: (id, fn) => { unwrap(raw.handle(String(id), fn)); } }),
     settings: Object.freeze({ get: (id) => unwrap(raw.setting(String(id))) }),
-    events: Object.freeze({ on }),
+    functions,
+    events: Object.freeze({ on, emit }),
     document: Object.freeze({ info: () => toolkit('document.info') }),
     partStudio: Object.freeze({ features: () => toolkit('partStudio.features') }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
@@ -154,6 +176,9 @@ interface Running {
   pkg: PagePackage;
   alive: boolean;
   handlers: Map<string, (...args: unknown[]) => unknown>;
+  functions: Offering['functions'];
+  /** Whether its code started in this tab, once it is known. */
+  ready: Promise<boolean>;
   settings: Record<string, SettingValue>;
   stops: (() => void)[];
 }
@@ -354,6 +379,7 @@ export function startPage(host: PageHost): void {
     if (!run.alive) return;
     run.alive = false;
     run.handlers.clear();
+    run.functions.clear();
     listeners.forget(run.pkg.id);
     for (const end of run.stops) {
       try {
@@ -364,11 +390,76 @@ export function startPage(host: PageHost): void {
     }
     // A late answer from a run already replaced must not take its replacement away.
     if (running.get(run.pkg.id) === run) running.delete(run.pkg.id);
+    if (starting.get(run.pkg.id) === run.ready) starting.delete(run.pkg.id);
   }
 
-  function start(pkg: PagePackage): void {
-    const run: Running = { pkg, alive: true, handlers: new Map(), settings: { ...pkg.settings }, stops: [] };
+  // The packages running in this tab, as calls and events between packages reach them.
+  const offerings = (): Offering[] => [...running.values()].filter((r) => r.alive).map((r) => ({ pkg: r.pkg, functions: r.functions }));
+  const toolkitCall = (name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> =>
+    toolkit ? toolkit.call(name, args) : { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
+
+  // Whether an event is a before- or an after-event, for a package that listens for it: cadflow's,
+  // or one a package it needs sends (PRD P16). Listening for a needed package that is off does
+  // nothing: when it comes on, the listening package starts again.
+  function kindOf(pkg: PagePackage, name: string): { kind: 'before' | 'after' } | { quiet: true } | { error: { code: string; message: string } } {
+    if (Object.hasOwn(eventKinds, name)) return { kind: eventKinds[name as EventName] };
+    const owner = ownerOf(name, offerings().map((o) => o.pkg));
+    if (owner) {
+      if (!mayReach({ pkg }, owner.id)) return { error: { code: 'not-needed', message: `${pkg.id} does not list ${owner.id} in its manifest's needs, so it cannot hear ${name}.` } };
+      const declared = owner.events.find((e) => e.id === name);
+      return declared ? { kind: declared.kind } : { error: { code: 'unknown-event', message: `${owner.name} sends no event named ${name}.` } };
+    }
+    if (ownerOf(name, pkg.needs)) return { quiet: true };
+    return { error: { code: 'unknown-event', message: `cadflow has no event named ${name}, and no package that ${pkg.id} needs sends it.` } };
+  }
+
+  // Sends a package's own event through the same listeners and chain as cadflow's (PRD P16).
+  function emit(pkg: PagePackage, name: string, data: unknown, final?: (event: unknown) => Promise<FunctionAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> {
+    if (Object.hasOwn(eventKinds, name)) return { error: { code: 'not-yours', message: `${name} is one of cadflow's events: only cadflow sends it.` } };
+    const declared = pkg.events.find((e) => e.id === name);
+    if (!declared) return { error: { code: 'unknown-event', message: `${pkg.id}'s manifest declares no event named ${name}.` } };
+    const shape = declared.data ?? { type: 'object' as const };
+    const event = json(data);
+    const wrong = problemWith(shape, event);
+    if (wrong) return { error: { code: 'invalid-args', message: `${name} cannot carry this: ${wrong}.` } };
+    if (declared.kind === 'after') {
+      listeners.emit(name, event as object);
+      return { value: {} };
+    }
+    if (!final) return { error: { code: 'invalid-args', message: `${name} is a before-event: give emit a function that does what it is about, which runs once the chain passes the event on.` } };
+    const accept = (_event: object, changed: unknown) => {
+      const copy = json(changed);
+      const bad = problemWith(shape, copy);
+      if (bad) throw new TypeError(`Pass on ${name} as its manifest allows: ${bad}.`);
+      return copy as object;
+    };
+    const last = (current: object) =>
+      final(current).then((answer) => {
+        if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
+        return answer.value;
+      });
+    return listeners.chain(name, event as object, last, accept).then(
+      (outcome) => {
+        const value = json(outcome.value);
+        return { value: { ...(value === undefined ? {} : { value }), ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}) } };
+      },
+      (error: unknown) => ({ error: failureOf(error) }),
+    );
+  }
+
+  // Whether each package started in this tab, so a package that needs it waits for it.
+  const starting = new Map<string, Promise<boolean>>();
+
+  /**
+   * Starts a package's code, once the packages it needs that this tab was given have started
+   * (PRD P18). The packages come in start order, so the packages it needs are already starting.
+   */
+  function start(pkg: PagePackage, given: ReadonlyMap<string, PagePackage>): void {
+    let settle!: (ok: boolean) => void;
+    const ready = new Promise<boolean>((resolve) => (settle = resolve));
+    const run: Running = { pkg, alive: true, handlers: new Map(), functions: new Map(), ready, settings: { ...pkg.settings }, stops: [] };
     running.set(pkg.id, run);
+    starting.set(pkg.id, ready);
     const url = `cadflow-package:///${pkg.file}`;
     let failed = false;
     const api: RawApi = {
@@ -385,9 +476,11 @@ export function startPage(host: PageHost): void {
       },
       on(name, filter, handler) {
         if (!run.alive) return off(pkg.name);
-        if (!Object.hasOwn(eventKinds, name)) return { error: { code: 'unknown-event', message: `cadflow has no event named ${name}.` } };
+        const kind = kindOf(pkg, name);
+        if ('error' in kind) return kind;
         if (!isFilter(filter)) return { error: { code: 'invalid-args', message: 'A filter is an object of plain values to match, such as { command: "acme.count" }.' } };
-        const before = eventKinds[name as EventName] === 'before';
+        if ('quiet' in kind) return { value: 0 };
+        const before = kind.kind === 'before';
         // The handler the chain runs: the package's own answer, turned back into a value, the
         // failure it let through, or a failure of its own.
         const adapter = (event: never, next: never) => {
@@ -421,6 +514,21 @@ export function startPage(host: PageHost): void {
         if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
         return toolkit.call(name, args);
       },
+      offer(id, fn) {
+        if (!run.alive) return off(pkg.name);
+        if (!id.startsWith(`${pkg.id}.`)) return { error: { code: 'not-yours', message: `${id} is not one of ${pkg.id}'s functions.` } };
+        if (!pkg.functions.some((f) => f.id === id)) return { error: { code: 'function-not-found', message: `${pkg.id}'s manifest declares no function named ${id}.` } };
+        run.functions.set(id, fn);
+        return { value: undefined };
+      },
+      call(id, args) {
+        if (!run.alive) return off(pkg.name);
+        return callFunction({ id, args, caller: { pkg }, running: offerings, toolkit: toolkitCall });
+      },
+      emit(name, data, final) {
+        if (!run.alive) return off(pkg.name);
+        return emit(pkg, name, data, final);
+      },
       notify(text) {
         if (!run.alive) return off(pkg.name);
         host.send({ type: 'notice', package: pkg.id, text });
@@ -441,12 +549,33 @@ export function startPage(host: PageHost): void {
         host.send({ type: 'failed', package: pkg.id, revision: pkg.revision, message, ...(line > 0 ? { line } : {}) });
       },
     };
-    host.world(nextWorld++, pkg.id, api, [{ code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }]).then(
-      () => {
-        if (!failed && run.alive) host.send({ type: 'started', package: pkg.id, revision: pkg.revision });
-      },
-      (error: unknown) => api.failed(String(error), ''),
-    );
+    const begin = () =>
+      host.world(nextWorld++, pkg.id, api, [{ code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }]).then(
+        () => {
+          const ok = !failed && run.alive;
+          if (ok) host.send({ type: 'started', package: pkg.id, revision: pkg.revision });
+          settle(ok);
+        },
+        (error: unknown) => {
+          api.failed(String(error), '');
+          settle(false);
+        },
+      );
+    // A needed package this tab was given that is not starting failed here earlier.
+    const waits = pkg.needs.flatMap((need) => {
+      if (!given.has(need.id)) return [];
+      return [(starting.get(need.id) ?? Promise.resolve(false)).then((ok) => ({ need, ok }))];
+    });
+    if (waits.length === 0) return void begin();
+    void Promise.all(waits).then((results) => {
+      if (!run.alive) return settle(false);
+      const missing = results.find((r) => !r.ok && !r.need.optional);
+      if (!missing) return void begin();
+      failedHere.add(`${pkg.id}@${pkg.revision}`);
+      stop(run);
+      host.send({ type: 'failed', package: pkg.id, revision: pkg.revision, message: `It needs ${given.get(missing.need.id)?.name ?? missing.need.id}, which did not start in this tab.` });
+      settle(false);
+    });
   }
 
   async function runCommand(call: number, pkg: string, command: string, args: JsonObject): Promise<void> {
@@ -495,7 +624,9 @@ export function startPage(host: PageHost): void {
         order = message.packages.map((p) => p.id);
         const wanted = new Map(message.packages.map((p) => [p.id, p]));
         for (const run of running.values()) if (wanted.get(run.pkg.id)?.revision !== run.pkg.revision) stop(run);
-        for (const pkg of message.packages) if (!running.has(pkg.id) && !failedHere.has(`${pkg.id}@${pkg.revision}`)) start(pkg);
+        const given = new Map(message.packages.map((p) => [p.id, p]));
+        const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
+        for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
           toolkit = host.toolkit(onshapePage, message.toolkit.fail);
           waitForDocument(readyEvery, Date.now() + readyFor, () => {
@@ -520,6 +651,13 @@ export function startPage(host: PageHost): void {
         }
         break;
       }
+      case 'call':
+        void Promise.resolve(callFunction({ id: message.function, args: message.args, caller: 'outside', running: offerings, toolkit: toolkitCall })).then((answer) => {
+          if ('error' in answer) return host.send({ type: 'error', call: message.call, ...answer.error });
+          const value = json(answer.value);
+          host.send({ type: 'result', call: message.call, ...(value === undefined ? {} : { value: value as never }) });
+        });
+        break;
       case 'run':
         void runCommand(message.call, message.package, message.command, message.args);
         break;

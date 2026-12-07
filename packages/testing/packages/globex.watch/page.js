@@ -28,6 +28,19 @@ cadflow.events.on('tab.closing', (event, next) => {
   return { kept: true };
 });
 
+// Acme views is optional: with it off, the call fails with package-off, and Globex says so.
+cadflow.commands.handle('globex.watch.ask', async () => {
+  try {
+    const { view } = await cadflow.functions.call('acme.views.view');
+    cadflow.notify(`Acme turns to ${view}.`);
+    return { view };
+  } catch (error) {
+    if (error.code !== 'package-off') throw error;
+    cadflow.notify('Acme views is off, so there is no view to ask about.');
+    return { code: error.code };
+  }
+});
+
 cadflow.events.on('command.finished', (event) => {
   const how = event.stoppedBy ? `, stopped by ${event.stoppedBy}` : event.error ? `, failing with ${event.error.code}` : '';
   cadflow.log(`${event.command} finished${how}.`);

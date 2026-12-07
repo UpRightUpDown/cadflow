@@ -140,11 +140,12 @@ export interface CommandFinishedEvent {
 }
 
 /**
- * cadflow's events, by name, with what each carries. `command.running` and `tab.closing` happen
+ * The events, by name, with what each carries: cadflow's, and those of the packages whose types you
+ * saved beside your code, which `packages.docs` makes. `command.running` and `tab.closing` happen
  * just before something, and their handlers run as a chain that can change or stop it. The rest
  * happened already, and each handler is told.
  */
-export interface EventMap {
+export interface EventMap extends PackageEvents {
   /** Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen. */
   'command.running': CommandEvent;
   /** After: a command finished, with its result or its error. Told in the tab on screen. */
@@ -177,7 +178,18 @@ export interface EventMap {
 export type EventName = keyof EventMap;
 
 /** The events whose handlers run as a chain, just before something happens. */
-export type BeforeEventName = 'command.running' | 'tab.closing';
+export type BeforeEventName = 'command.running' | 'tab.closing' | keyof PackageBeforeEvents;
+
+/** What a before-event's chain ended with, as `cadflow.events.emit` answers it. */
+export interface Emitted {
+  /** What the chain answered: what your `final` answered, or what a handler answered in its place. */
+  value?: Json;
+  /** The package that stopped the event, if one did. Then your `final` did not run. */
+  stoppedBy?: string;
+}
+
+/** Arguments, or an event's fields, as JSON. */
+export type JsonObject = { [key: string]: Json };
 
 /**
  * Passes a before-event on to the rest of its chain, and in the end to what it is about, such as
@@ -235,6 +247,103 @@ export interface Events {
    * stop();
    */
   on<N extends EventName>(name: N, ...filterAndHandler: [handler: Handler<N>] | [filter: Filter<N>, handler: Handler<N>]): () => void;
+  /**
+   * Sends one of your package's own events, which its manifest declares, to the packages that listen
+   * for it in this tab, with the same filters and the same chain as cadflow's events. `data` must fit
+   * the event's manifest. For an after-event, every handler is told, and it answers `{}`. For a
+   * before-event, give `final`, the code that does what the event is about: the chain runs first,
+   * and `final` runs with the event as the last handler passed it on, unless a handler stopped it.
+   * It answers what the chain answered, and which package stopped it, if one did.
+   * @places onshape
+   * @throws not-yours The event is one of cadflow's, which only cadflow sends.
+   * @throws unknown-event Your manifest declares no event with that name.
+   * @throws invalid-args `data` does not fit the event's manifest, or a before-event has no `final`.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * cadflow.commands.handle('acme.turn', async (args) => {
+   *   const view = args.view === 'top' ? 'top' : 'isometric';
+   *   await cadflow.view.turnTo(view);
+   *   await cadflow.events.emit('acme.turned', { view });
+   *   return { view };
+   * });
+   */
+  emit<N extends string>(name: N, data: N extends keyof EventMap ? EventMap[N] : JsonObject, final?: (event: N extends keyof EventMap ? EventMap[N] : JsonObject) => unknown): Promise<Emitted>;
+}
+
+/**
+ * The functions you can call with `cadflow.functions.call`, by id, with the arguments each takes and
+ * what it answers: cadflow's toolkit, under the name `cadflow`, and the functions of the packages
+ * whose types you saved beside your code, which `packages.docs` makes.
+ */
+export interface FunctionMap extends PackageFunctions {
+  /** The same as `cadflow.document.info()`. */
+  'cadflow.document.info': { args: Record<string, never>; result: DocumentInfo };
+  /** The same as `cadflow.partStudio.features()`. */
+  'cadflow.partStudio.features': { args: Record<string, never>; result: Feature[] };
+  /** The same as `cadflow.view.turnTo(view)`. */
+  'cadflow.view.turnTo': { args: { view: StandardView }; result: { view: StandardView } };
+  /** The same as `cadflow.view.fit()`. */
+  'cadflow.view.fit': { args: Record<string, never>; result: Record<string, never> };
+}
+
+/**
+ * The arguments a call to `F` takes: those in `FunctionMap`, or any JSON object for a function it
+ * does not list. An id that may be one of several takes none until your code narrows it to one.
+ */
+export type ArgsOf<F extends string> = string extends F ? JsonObject : (F extends unknown ? (id: F) => void : never) extends (id: infer One) => void ? ([One] extends [never] ? never : F extends keyof FunctionMap ? FunctionMap[F]['args'] : JsonObject) : never;
+
+/** Who called one of your functions: a package's id, or `outside` for an outside program. */
+export interface CallInfo {
+  /** The calling package's id, such as `initech.report`, or `outside`. */
+  caller: string;
+}
+
+/**
+ * Functions packages offer each other. One package calls another's function the same way it calls
+ * cadflow's toolkit, and every call goes through cadflow, which checks who calls and what crosses.
+ */
+export interface Functions {
+  /**
+   * Gives cadflow the code for one of the functions your manifest declares. The code gets the
+   * arguments, already checked against the manifest, and who called. What it returns, as JSON, is
+   * the answer, and must fit the manifest. To fail on purpose, throw an error whose `code` is one of
+   * the function's errors in the manifest: the caller gets that code. Any other error reaches the
+   * caller as `failed`. Handing over the same id again replaces the code.
+   * @places onshape
+   * @throws not-yours The id does not start with your package's id.
+   * @throws function-not-found Your manifest declares no function with that id.
+   * @throws invalid-args `run` is not a function.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * cadflow.functions.handle('acme.features', async (args, info) => {
+   *   const features = await cadflow.partStudio.features();
+   *   const counted = args.failing ? features.filter((feature) => feature.state === 'error') : features;
+   *   cadflow.log(`${info.caller} asked how many features there are.`);
+   *   return { features: counted.length };
+   * });
+   */
+  handle(id: string, run: (args: JsonObject, info: CallInfo) => unknown): void;
+  /**
+   * Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's,
+   * such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in
+   * `needs`. cadflow checks the arguments against that package's manifest before its code runs.
+   * The function runs in this tab, in that package's code.
+   * @places onshape
+   * @throws package-off The package is off, missing or broken, or has not started in this tab.
+   * @throws not-needed Your manifest does not list the package in `needs`.
+   * @throws function-not-found The package, or cadflow, offers no function with that id.
+   * @throws invalid-args The arguments do not fit the function's manifest. The message names the field.
+   * @throws no-handler The package runs, but its code has not handed cadflow the function.
+   * @throws failed The function failed, or answered something its manifest does not allow.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { features } = await cadflow.functions.call('acme.features', { failing: true });
+   * cadflow.log(`${features} features failed.`);
+   *
+   * const info = await cadflow.functions.call('cadflow.document.info');
+   * cadflow.notify(`${info.elementName} is open.`);
+   */
+  call<F extends string>(id: F, ...args: {} extends ArgsOf<F> ? [args?: ArgsOf<F>] : [args: ArgsOf<F>]): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
 }
 
 /** The document open in the tab. Part of the toolkit. */
@@ -312,6 +421,8 @@ export interface Cadflow {
   readonly settings: Settings;
   /** Hear what happens, and change or stop what is about to. */
   readonly events: Events;
+  /** Offer functions to other packages, and call theirs and cadflow's. */
+  readonly functions: Functions;
   /** Read the document open in the tab. */
   readonly document: DocumentTools;
   /** Read the Part Studio on screen. */
@@ -340,4 +451,8 @@ export interface Cadflow {
 declare global {
   /** The api, in a package's page code. */
   const cadflow: Cadflow;
+  // Filled by the types of other packages that `packages.docs` makes, saved beside your code.
+  interface PackageFunctions {}
+  interface PackageEvents {}
+  interface PackageBeforeEvents {}
 }

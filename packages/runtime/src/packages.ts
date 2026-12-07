@@ -8,6 +8,8 @@ import type { Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';
 import type { Keymap } from './keymap.ts';
 import { OperationError } from './operations.ts';
+import { ownerOf, startOrder } from './functions.ts';
+import { packageReference, packageTypes } from './package-docs.ts';
 import { readPackages, type PackageEntry } from './package-folder.ts';
 import { PackagePages } from './package-pages.ts';
 import type { Settings } from './settings.ts';
@@ -23,7 +25,21 @@ interface Installed {
   removeSettings: (() => void) | null;
   removeCommands: (() => void)[] | null;
   problem: Problem | null;
+  /** The packages it needs and when they were read, as when it was last sent; it restarts when this changes. */
+  needsSeen?: string;
 }
+
+/** packages.json as written. */
+interface PackagesFile {
+  on: string[];
+  outsideAt: { id: string; at: number }[];
+  outsideLength: number | null;
+  problems: Problem[];
+  unknownLines: Map<string, number>;
+}
+
+// The errors of a function call that are cadflow's own; any other is the function's (PRD P14).
+const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', 'invalid-args', 'not-available', 'failed', 'not-needed']);
 
 const header = `// The packages you turned on, by id, in the order they run. The packages screen writes here too.
 {
@@ -47,6 +63,10 @@ export class Packages {
   readonly #log: (level: Level, source: string, message: string) => void;
   #installed: Installed[] = [];
   #on: string[] = [];
+  // The packages whose functions the person lets outside programs call (PRD P19).
+  #outside: string[] = [];
+  // The packages that are on, can be used, and have every package they require (PRD P18).
+  #active = new Set<string>();
   #fileProblems: Problem[] = [];
   #revision = 0;
 
@@ -145,7 +165,7 @@ export class Packages {
       if (!this.#find(id)) throw new OperationError('package-not-found', `There is no package ${id} in the packages folder or packages.json.`);
       throw new OperationError('not-on', `${id} is off. Only packages that are on have a place in the order.`);
     }
-    this.#save((on) => {
+    this.#save(({ on }) => {
       const from = on.indexOf(id);
       const to = Math.min(Math.max(index, 0), on.length - 1);
       if (from === to) return [];
@@ -170,22 +190,101 @@ export class Packages {
       problem: 'It is on in packages.json, but no folder in packages can be used for it.',
       commands: [],
       settings: [],
+      functions: [],
+      events: [],
+      needs: [],
+      outside: this.#outside.includes(id),
       reaches: [],
     };
   }
 
+  /** Turns a package on, and first the packages it requires (PRD P18), or refuses, naming one that is missing or broken. */
   turnOn(id: string): PackageInfo {
     const p = this.#need(id);
     if (!p.entry.manifest) throw new OperationError('invalid', `${id} cannot be used: ${p.problem?.message ?? 'its manifest has a mistake'}.`);
-    if (!this.#on.includes(id)) this.#save((on) => ({ path: ['on', on.length], value: id, insertAt: on.length }));
+    const adding: string[] = [];
+    const seen = new Set([id]);
+    const visit = (pkg: Installed) => {
+      for (const need of pkg.entry.manifest?.needs ?? []) {
+        if (need.optional || seen.has(need.id)) continue;
+        seen.add(need.id);
+        const found = this.#find(need.id);
+        const name = pkg.entry.manifest?.name ?? pkg.id;
+        if (!found) throw new OperationError('needs', `${name} needs ${need.id}, which is not in the packages folder.`);
+        if (!found.entry.manifest || found.problem) throw new OperationError('needs', `${name} needs ${need.id}, which cannot be used: ${found.problem?.message ?? 'its manifest has a mistake'}.`);
+        visit(found);
+        adding.push(need.id);
+      }
+    };
+    visit(p);
+    // Checked against packages.json as it is when saving, which a hand edit may have changed.
+    const refuseLoops = (on: readonly string[]) => {
+      for (const each of [id, ...adding]) {
+        const back = this.#loopBack(each, new Set([...this.#usableOn(on), id, ...adding]));
+        if (back) throw new OperationError('needs', this.#loopMessage(each, back));
+      }
+    };
+    // Nothing to add to packages.json as it is now: nothing to write, as when it is on already.
+    const text = this.#file.readText();
+    const now = this.#parse(text).on;
+    refuseLoops(now);
+    if ([id, ...adding].every((each) => now.includes(each))) {
+      // A hand edit cadflow has not read yet may be what turned it on: apply it before answering.
+      if (now.length !== this.#on.length || now.some((each) => !this.#on.includes(each))) this.load(text);
+      return this.#info(this.#need(id));
+    }
+    this.#save(({ on }) => {
+      refuseLoops(on);
+      const missing = [...adding, id].filter((each) => !on.includes(each));
+      return missing.map((each, index) => ({ path: ['on', on.length + index], value: each, insertAt: on.length + index }));
+    });
     return this.#info(this.#need(id));
+  }
+
+  /** Lets outside programs call a package's functions, or stops them. Only the person decides this (PRD P19). */
+  allowOutside(id: string, allowed: boolean): PackageInfo {
+    this.#need(id);
+    // Decided from packages.json as it is now, which a hand edit cadflow has not read yet may have changed.
+    const text = this.#file.readText();
+    const listed = this.#parse(text).outsideAt.some((entry) => entry.id === id);
+    if (listed === allowed) {
+      if (this.#outside.includes(id) !== allowed) this.load(text);
+    } else {
+      this.#save(({ outsideAt, outsideLength }) => {
+        // A hand edit may list it twice; every entry goes.
+        if (!allowed) return outsideAt.filter((entry) => entry.id === id).toReversed().map((entry): Edit => ({ path: ['outside', entry.at], value: undefined }));
+        return outsideLength === null ? { path: ['outside'], value: [id] } : { path: ['outside', outsideLength], value: id, insertAt: outsideLength };
+      });
+    }
+    return this.#info(this.#need(id));
+  }
+
+  /**
+   * Calls a package's function in the tab on screen for an outside program the person allowed.
+   * Answers its value, or its own error, one its manifest lists; cadflow's errors are thrown.
+   */
+  async callFunction(id: string, args: Record<string, unknown>): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+    const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
+    if (!owner) throw new OperationError('package-not-found', `No package in the packages folder offers ${id}.`);
+    const m = owner.entry.manifest!;
+    if (!this.#outside.includes(owner.id)) throw new OperationError('not-allowed', `You have not let outside programs call ${m.name}'s functions. Allow it on the Packages screen.`);
+    if (!m.functions.some((f) => f.id === id)) throw new OperationError('function-not-found', `${m.name} offers no function named ${id}.`);
+    if (!this.#active.has(owner.id)) throw new OperationError('package-off', `${m.name} is not running: ${this.#on.includes(owner.id) ? 'a package it requires is off' : 'it is off'}.`);
+    if (!this.pages.onDocument()) throw new OperationError('not-available', 'The tab on screen is not an Onshape document. Switch to one first.');
+    try {
+      const value = await this.pages.callFunction(id, args as never);
+      return value === undefined ? {} : { result: value };
+    } catch (error) {
+      if (!(error instanceof OperationError) || callErrors.has(error.code)) throw error;
+      return { error: { code: error.code, message: error.message } };
+    }
   }
 
   /** Works for any id in packages.json, even one whose folder is gone or broken, so a package can always be turned off. */
   turnOff(id: string): PackageInfo {
     const p = this.#find(id);
     if (!p && !this.#on.includes(id)) throw new OperationError('package-not-found', `There is no package ${id} in the packages folder or packages.json.`);
-    this.#save((on) =>
+    this.#save(({ on }) =>
       on
         .flatMap((each, index) => (each === id ? [index] : []))
         .toReversed()
@@ -193,6 +292,13 @@ export class Packages {
     );
     const now = this.#find(id);
     return now ? this.#info(now) : { ...this.#missing(id), on: false };
+  }
+
+  /** A package's reference and types, made from its manifest (PRD P17). */
+  docs(id: string): { markdown: string; types: string } {
+    const m = this.#need(id).entry.manifest;
+    if (!m) throw new OperationError('invalid', `${id} cannot be used: its manifest has a mistake.`);
+    return { markdown: packageReference(m), types: packageTypes(m) };
   }
 
   /** Reads one package again and restarts its code in every tab, even if nothing changed. */
@@ -217,14 +323,55 @@ export class Packages {
     return this.#on.flatMap((id) => {
       const p = this.#find(id);
       const m = p?.entry.manifest;
-      if (!p || !m || p.entry.code === null || p.problem || !p.removeSettings) return [];
+      if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
       const settings: Record<string, SettingValue> = {};
       for (const s of m.settings) settings[s.id] = this.#settings.get(s.id);
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `packages/${p.entry.folder}/${m.page}`, settings }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `packages/${p.entry.folder}/${m.page}`, settings, functions: m.functions, events: m.events, needs: m.needs }];
     });
   }
 
+  // Which packages run: those on and usable, less any whose required package does not run, until
+  // nothing changes. A loop of packages that need each other does not run.
+  #activeSet(): Set<string> {
+    const usable = this.#usableOn();
+    const active = new Set([...usable].filter((id) => !this.#loopBack(id, usable)));
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const id of active) {
+        if (this.#find(id)!.entry.manifest!.needs.some((need) => !need.optional && !active.has(need.id))) {
+          active.delete(id);
+          changed = true;
+        }
+      }
+    }
+    return active;
+  }
+
+  // A package starts again in each tab when a package it needs starts or stops running, or changes,
+  // so its code sees the packages it needs as they are now.
+  #restartDependents(): void {
+    // Ordered by the needs that run, which never loop, so a package comes after every one it needs.
+    const installed = this.#installed.flatMap((p) => (p.entry.manifest ? [{ id: p.id, p, all: p.entry.manifest.needs, needs: p.entry.manifest.needs.filter((n) => this.#active.has(n.id)) }] : []));
+    for (const { p, all: needs } of startOrder(installed)) {
+      // Every restart of a needed package, so a dependent retries in a tab where it, or a package
+      // under it, failed. Needs never loop, and the order puts needs first, so this settles.
+      const seen = needs.map((need) => `${need.id}@${this.#active.has(need.id) ? this.#find(need.id)!.revision : '-'}`).join(',');
+      if (p.needsSeen !== undefined && p.needsSeen !== seen) p.revision = ++this.#revision;
+      p.needsSeen = seen;
+    }
+  }
+
   #readOn(text: string | null): void {
+    const read = this.#parse(text);
+    this.#on = read.on;
+    this.#outside = read.outsideAt.map((entry) => entry.id);
+    this.#fileProblems = read.problems;
+    this.#unknownLines = read.unknownLines;
+  }
+
+  // packages.json as written, without changing what cadflow runs: a save reads it this way, so a
+  // refused change leaves cadflow as it was and the next load still sees a hand edit as new.
+  #parse(text: string | null): PackagesFile {
     const { root, problems, lineOf } = this.#file.parse(text);
     const on: string[] = [];
     const list = root?.type === 'object' ? root.children?.find((property) => property.children?.[0]?.value === 'on')?.children?.[1] : undefined;
@@ -235,9 +382,17 @@ export class Packages {
       if (node.type === 'string') on.push(node.value as string);
       else problems.push({ file: this.#file.name, line: lineOf(node.offset), message: 'Each entry is a package id in quotes, such as "acme.views".' });
     }
-    this.#on = on;
-    this.#fileProblems = problems;
-    this.#unknownLines = new Map((list?.children ?? []).flatMap((node) => (node.type === 'string' ? [[node.value as string, lineOf(node.offset)] as const] : [])));
+    const outside = root?.type === 'object' ? root.children?.find((property) => property.children?.[0]?.value === 'outside')?.children?.[1] : undefined;
+    if (outside !== undefined && outside.type !== 'array') problems.push({ file: this.#file.name, line: lineOf(outside.offset), message: '"outside" is a list of package ids. No package\'s functions can be called from outside.' });
+    return {
+      on,
+      // Each id with its place in the file's list, which may hold other values a hand edit put there.
+      outsideAt: (outside?.type === 'array' ? (outside.children ?? []) : []).flatMap((node, at) => (node.type === 'string' ? [{ id: node.value as string, at }] : [])),
+      // The length of the file's "outside" list, or null when it has none.
+      outsideLength: outside?.type === 'array' ? (outside.children ?? []).length : null,
+      problems,
+      unknownLines: new Map((list?.children ?? []).flatMap((node) => (node.type === 'string' ? [[node.value as string, lineOf(node.offset)] as const] : []))),
+    };
   }
 
   #unknownLines = new Map<string, number>();
@@ -300,6 +455,8 @@ export class Packages {
         p.removeCommands = null;
       }
     }
+    this.#active = this.#activeSet();
+    this.#restartDependents();
     for (const id of this.#on) {
       if (!this.#find(id)) this.#fileProblems.push({ file: this.#file.name, ...(this.#unknownLines.has(id) ? { line: this.#unknownLines.get(id)! } : {}), message: `No folder in packages can be used for ${id}.` });
     }
@@ -339,14 +496,12 @@ export class Packages {
     p.removeSettings = null;
   }
 
-  #save(edit: (on: string[]) => Edit | Edit[]): void {
+  #save(edit: (file: PackagesFile) => Edit | Edit[]): void {
     let text: string;
     try {
-      text = this.#file.update((current) => {
-        this.#readOn(current);
-        return edit(this.#on);
-      });
+      text = this.#file.update((current) => edit(this.#parse(current)));
     } catch (error) {
+      if (error instanceof OperationError) throw error;
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }
     const was = [...this.#on];
@@ -362,10 +517,56 @@ export class Packages {
     }
   }
 
+  /**
+   * The package `id` needs that needs it back, directly or through others, optionally or not, if
+   * one does. cadflow refuses such a loop: no package in it could start first, and it could not
+   * say which of them to restart when one changes.
+   */
+  #loopBack(id: string, among: ReadonlySet<string>): string | null {
+    const seen = new Set<string>();
+    const reaches = (at: string): boolean =>
+      (this.#find(at)?.entry.manifest?.needs ?? []).some((need) => {
+        if (!among.has(need.id)) return false;
+        if (need.id === id) return true;
+        if (seen.has(need.id)) return false;
+        seen.add(need.id);
+        return reaches(need.id);
+      });
+    return (this.#find(id)?.entry.manifest?.needs ?? []).find((need) => among.has(need.id) && (need.id === id || reaches(need.id)))?.id ?? null;
+  }
+
+  // The packages that are on and can be used: those a loop of needs is looked for among, since a
+  // package that is off runs nothing and cannot stop another.
+  #usableOn(on: readonly string[] = this.#on): Set<string> {
+    return new Set(on.filter((id) => {
+      const p = this.#find(id);
+      return p?.entry.manifest && !p.problem && p.removeSettings;
+    }));
+  }
+
+  #loopMessage(id: string, back: string): string {
+    const name = (each: string) => this.#find(each)?.entry.manifest?.name ?? each;
+    return `${name(id)} needs ${name(back)}, which needs it back, so neither can start first. Packages cannot need each other, even optionally.`;
+  }
+
+  // Why a package that is on does not run: a loop of packages that need each other, or the first
+  // package it requires that does not run.
+  #waitingFor(id: string, needs: { id: string; optional: boolean }[]): string | null {
+    const back = this.#loopBack(id, this.#usableOn());
+    if (back) return this.#loopMessage(id, back);
+    const need = needs.find((n) => !n.optional && !this.#active.has(n.id));
+    if (!need) return null;
+    const found = this.#find(need.id);
+    const name = found?.entry.manifest?.name ?? need.id;
+    const why = !found ? 'which is not in the packages folder' : !found.entry.manifest || found.problem ? 'which cannot be used' : !this.#on.includes(need.id) ? 'which is off' : 'which is waiting for another package';
+    return `It needs ${name}, ${why}. It runs once ${name} does.`;
+  }
+
   #info(p: Installed): PackageInfo {
     const m = p.entry.manifest;
     const on = this.#on.includes(p.id);
     const failed = m ? this.pages.failure(p.id) : undefined;
+    const waiting = m && on && !p.problem && !this.#active.has(p.id) ? this.#waitingFor(p.id, m.needs) : null;
     const problem = p.problem ?? (failed ? { file: `packages/${p.entry.folder}/${m?.page}`, ...(failed.line ? { line: failed.line } : {}), message: failed.message } : null);
     const keysOf = (command: string) => this.#keymap.bindings.filter((b) => b.command === command && b.runs).map((b) => b.keys);
     return {
@@ -376,10 +577,15 @@ export class Packages {
       description: m?.description ?? '',
       folder: `packages/${p.entry.folder}`,
       on,
-      state: !m || p.problem ? 'invalid' : !on ? 'off' : failed ? 'failed' : 'on',
-      ...(problem ? { problem: `${problem.file}${problem.line ? `, line ${problem.line}` : ''}: ${problem.message}` } : {}),
+      state: !m || p.problem ? 'invalid' : !on ? 'off' : waiting ? 'waiting' : failed ? 'failed' : 'on',
+      // Waiting is about other packages, not a file of this one.
+      ...(waiting && !p.problem ? { problem: waiting } : problem ? { problem: `${problem.file}${problem.line ? `, line ${problem.line}` : ''}: ${problem.message}` } : {}),
       commands: (m?.commands ?? []).map((c) => ({ id: c.id, title: c.title, places: c.places, keys: on ? keysOf(c.id) : (c.keys ?? []) })),
       settings: (m?.settings ?? []).map((s) => ({ id: s.id, title: s.title })),
+      functions: (m?.functions ?? []).map((f) => ({ id: f.id, description: f.description })),
+      events: (m?.events ?? []).map((e) => ({ id: e.id, kind: e.kind })),
+      needs: (m?.needs ?? []).map((n) => ({ id: n.id, optional: n.optional })),
+      outside: this.#outside.includes(p.id),
       reaches: m?.page ? ['Your Onshape document tabs: its code runs inside them, where it can see and change the page.'] : [],
     };
   }

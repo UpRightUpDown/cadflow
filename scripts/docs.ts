@@ -8,17 +8,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getNodeValue, parseTree, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import { acmeManifest, manifest } from '@cadflow/contracts/package';
+import { packageTypes } from '@cadflow/runtime/package-docs';
 import { docsProblems, examplesOf, manifestSchema, readSources, renderAll, type Example } from './api-docs.ts';
 import { root } from './run.ts';
 
 // Making a function from the code parses it without running it.
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as (code: string) => unknown;
 
-/** Type-checks every ts example as the body of an async function, with only the api's types in scope. */
+/**
+ * Type-checks every ts example as the body of an async function, with only the api's types in
+ * scope, and acme's, as packages.docs makes them, so an example that calls acme is checked too.
+ */
 function typeProblems(examples: Example[]): string[] {
   const dir = mkdtempSync(join(tmpdir(), 'cadflow-examples-'));
   try {
     copyFileSync(join(root, 'packages/api/cadflow.d.ts'), join(dir, 'cadflow.d.ts'));
+    writeFileSync(join(dir, 'acme.d.ts'), packageTypes(manifest.parse(acmeManifest)));
     const starts: { line: number; where: string }[] = [];
     let text = 'export {};\n';
     for (const [index, example] of examples.entries()) {
@@ -26,7 +31,7 @@ function typeProblems(examples: Example[]): string[] {
       text += `async function example${index}() {\n${example.code}\n}\nvoid example${index};\n`;
     }
     writeFileSync(join(dir, 'examples.ts'), text);
-    const config = { compilerOptions: { target: 'es2024', lib: ['es2024'], module: 'esnext', strict: true, noEmit: true, types: [], skipLibCheck: false }, files: ['cadflow.d.ts', 'examples.ts'] };
+    const config = { compilerOptions: { target: 'es2024', lib: ['es2024'], module: 'esnext', strict: true, noEmit: true, types: [], skipLibCheck: false }, files: ['cadflow.d.ts', 'acme.d.ts', 'examples.ts'] };
     writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(config));
     const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
     const result = spawnSync(process.execPath, [tsc, '-p', join(dir, 'tsconfig.json'), '--pretty', 'false'], { encoding: 'utf8' });

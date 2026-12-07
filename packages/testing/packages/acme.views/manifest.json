@@ -24,5 +24,46 @@
       ],
       "default": "isometric"
     }
+  ],
+  // What other packages can call and hear. Initech report calls the count; anyone who needs Acme
+  // views can change or stop a turn through acme.views.turning.
+  "functions": [
+    {
+      "id": "acme.views.count",
+      "description": "Counts the features in the Part Studio on screen, and those with a problem.",
+      "result": {
+        "type": "object",
+        "properties": {
+          "part": { "type": "string", "description": "The name of the Part Studio" },
+          "features": { "type": "integer", "minimum": 0 },
+          "failing": { "type": "integer", "minimum": 0, "description": "Features with an error or a warning" }
+        },
+        "required": ["part", "features", "failing"]
+      },
+      "errors": { "wrong-place": "The tab on screen is not a Part Studio." }
+    },
+    {
+      "id": "acme.views.view",
+      "description": "Answers the view that Turn to the chosen view turns to.",
+      "result": {
+        "type": "object",
+        "properties": { "view": { "type": "string", "enum": ["isometric", "top", "front", "right"] } },
+        "required": ["view"]
+      }
+    }
+  ],
+  "events": [
+    {
+      "id": "acme.views.turning",
+      "kind": "before",
+      "description": "Acme is about to turn the view. Pass on another view to turn there, or stop the turn.",
+      "data": { "type": "object", "properties": { "view": { "type": "string", "enum": ["isometric", "dimetric", "trimetric", "top", "front", "right"] } }, "required": ["view"] }
+    },
+    {
+      "id": "acme.views.turned",
+      "kind": "after",
+      "description": "Acme turned the view.",
+      "data": { "type": "object", "properties": { "view": { "type": "string" } }, "required": ["view"] }
+    }
   ]
 }

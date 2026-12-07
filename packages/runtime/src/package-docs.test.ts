@@ -1,0 +1,93 @@
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { manifest } from '@cadflow/contracts/package';
+import { packageReference, packageTypes } from './package-docs.ts';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+
+const views = manifest.parse({
+  id: 'acme.views',
+  name: 'Acme views',
+  version: '1.0.0',
+  developer: 'Acme',
+  page: 'page.js',
+  functions: [
+    {
+      id: 'acme.views.count',
+      description: 'Counts the features.',
+      args: { type: 'object', properties: { failing: { type: 'boolean', description: 'Only the failing ones' } } },
+      result: { type: 'object', properties: { features: { type: 'integer' } }, required: ['features'] },
+      errors: { 'no-part-studio': 'The tab on screen is not a Part Studio.' },
+    },
+    { id: 'acme.views.anything', description: 'Answers anything.' },
+    { id: 'acme.views.read', description: 'Reads some.', args: { type: 'object', properties: { limit: { type: 'integer' } }, required: ['limit'] } },
+  ],
+  events: [
+    { id: 'acme.views.turned', kind: 'after', description: 'Acme turned the view.', data: { type: 'object', properties: { view: { type: 'string', enum: ['top', 'front'] } }, required: ['view'] } },
+    { id: 'acme.views.turning', kind: 'before', description: 'Acme is about to turn the view.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } },
+  ],
+  needs: [{ id: 'globex.parts', optional: true }],
+});
+
+// Type-checks `code` as page code, with cadflow.d.ts and the package's types beside it.
+function typeCheck(code: string): string {
+  const dir = mkdtempSync(join(tmpdir(), 'cadflow-package-types-'));
+  try {
+    copyFileSync(join(root, 'packages/api/cadflow.d.ts'), join(dir, 'cadflow.d.ts'));
+    writeFileSync(join(dir, 'acme.views.d.ts'), packageTypes(views));
+    writeFileSync(join(dir, 'page.ts'), `export {};\nasync function run() {\n${code}\n}\nvoid run;\n`);
+    const config = { compilerOptions: { target: 'es2024', lib: ['es2024'], module: 'esnext', strict: true, noEmit: true, types: [] }, files: ['cadflow.d.ts', 'acme.views.d.ts', 'page.ts'] };
+    writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(config));
+    const result = spawnSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', join(dir, 'tsconfig.json'), '--pretty', 'false'], { encoding: 'utf8' });
+    return `${result.stdout}${result.stderr}`.trim();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe('package docs', () => {
+  it("refuses a function error that reuses one of cadflow's codes, and the id outside", () => {
+    const base = { id: 'acme.views', name: 'Acme views', version: '1.0.0', developer: 'Acme' };
+    expect(manifest.safeParse({ ...base, functions: [{ id: 'acme.views.x', description: 'x', errors: { failed: 'x' } }] }).success).toBe(false);
+    expect(manifest.safeParse({ ...base, id: 'outside' }).success).toBe(false);
+  });
+
+  it("makes types that check a call to the package's functions and a handler of its events", () => {
+    const good = `
+      const { features } = await cadflow.functions.call('acme.views.count', { failing: true });
+      const n: number = features;
+      const anything: unknown = await cadflow.functions.call('acme.views.anything');
+      cadflow.events.on('acme.views.turned', { view: 'top' }, (event) => { const view: 'top' | 'front' = event.view; void view; });
+      cadflow.events.on('acme.views.turning', async (event, next) => next({ view: event.view.toUpperCase() }));
+      await cadflow.events.emit('acme.views.turning', { view: 'top' }, (event) => event.view);
+      void n; void anything;`;
+    expect(typeCheck(good)).toBe('');
+    expect(typeCheck("await cadflow.functions.call('acme.views.count', { failing: 'yes' });")).toContain("Type 'string' is not assignable to type 'boolean");
+    expect(typeCheck("const { parts } = await cadflow.functions.call('acme.views.count');")).toContain("Property 'parts' does not exist");
+    expect(typeCheck("cadflow.events.on('acme.views.turned', { view: 'side' }, () => {});")).toContain('"side"');
+    // A function whose arguments have a required field cannot be called without them.
+    expect(typeCheck("await cadflow.functions.call('acme.views.read');")).toContain('Expected 2 arguments');
+    // Nor through an id that may be one of several: the code narrows it first. A plain string is any function.
+    const either = (other: string, args: string) => typeCheck(`const id = Math.random() > 0.5 ? 'acme.views.read' : '${other}';\nawait cadflow.functions.call(id${args});`);
+    expect(either('acme.views.anything', '')).not.toBe('');
+    expect(either('acme.views.anything', ', { limit: 1 }')).not.toBe('');
+    expect(either('globex.untyped', '')).not.toBe('');
+    expect(either('globex.untyped', ', { limit: 1 }')).not.toBe('');
+    expect(typeCheck("const id: string = 'globex.any';\nawait cadflow.functions.call(id, { any: 1 });")).toBe('');
+  });
+
+  it('writes the reference: needs, functions with their arguments, answer and errors, and events', () => {
+    const text = packageReference(views);
+    expect(text).toContain('# Acme views');
+    expect(text).toContain('- `globex.parts`, optional: it works without it');
+    expect(text).toContain('### acme.views.count\n\nCounts the features.');
+    expect(text).toContain('  /** Only the failing ones */\n  failing?: boolean;');
+    expect(text).toContain('- `no-part-studio`: The tab on screen is not a Part Studio.');
+    expect(text).toContain('- `package-off`:');
+    expect(text).toContain('### acme.views.turning\n\nBefore: Acme is about to turn the view. Its handlers run as a chain');
+  });
+});

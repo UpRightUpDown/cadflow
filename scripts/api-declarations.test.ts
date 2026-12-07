@@ -136,7 +136,7 @@ describe('the cadflow object a package gets', () => {
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
       },
     });
-    listener({ type: 'packages', packages: [{ id: 'acme', name: 'Acme', revision: 1, code: '', file: 'packages/acme/page.js', settings: {} }], onshape: false, toolkit: { fail: [] } } as never);
+    listener({ type: 'packages', packages: [{ id: 'acme', name: 'Acme', revision: 1, code: '', file: 'packages/acme/page.js', settings: {}, functions: [], events: [], needs: [] }], onshape: false, toolkit: { fail: [] } } as never);
     await new Promise((resolve) => setImmediate(resolve));
     const paths = (value: unknown, path: string): string[] =>
       typeof value === 'function' ? [path] : Object.entries(value as object).flatMap(([key, inner]) => paths(inner, `${path}.${key}`));

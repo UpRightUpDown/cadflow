@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { problemWith, typeScriptOf, valueType, type ValueType } from './value-type.ts';
+
+const count: ValueType = {
+  type: 'object',
+  properties: {
+    view: { type: 'string', enum: ['top', 'front'], description: 'The view to turn to' },
+    times: { type: 'integer', minimum: 1, maximum: 3 },
+    tags: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['view'],
+};
+
+describe('value types', () => {
+  it('reads a manifest value type, and refuses a field JSON Schema has but cadflow does not', () => {
+    expect(valueType.safeParse(count).success).toBe(true);
+    const wrong = valueType.safeParse({ type: 'object', properties: { view: { type: 'string', pattern: '^a' } } });
+    expect(wrong.success).toBe(false);
+    expect(JSON.stringify(wrong.error?.issues)).toContain('pattern');
+    // An enum fits its type, or the check and the types would disagree.
+    expect(valueType.safeParse({ type: 'boolean', enum: ['yes'] }).success).toBe(false);
+    expect(valueType.safeParse({ type: 'number', enum: ['one'] }).success).toBe(false);
+    expect(valueType.safeParse({ type: 'integer', enum: [1, 2] }).success).toBe(true);
+    expect(valueType.safeParse({ type: 'integer', enum: [1, 1.5] }).success).toBe(false);
+  });
+
+  it('checks a value, naming each field that is wrong', () => {
+    expect(problemWith(count, { view: 'top', times: 2, tags: ['a'] })).toBeNull();
+    expect(problemWith(count, { view: 'side' })).toMatch(/^view: /);
+    expect(problemWith(count, { view: 'top', times: 1.5 })).toMatch(/^times: /);
+    expect(problemWith(count, { view: 'top', times: 9 })).toMatch(/^times: /);
+    expect(problemWith(count, {})).toMatch(/^view: /);
+    // An object takes only the fields it lists.
+    expect(problemWith(count, { view: 'top', extra: 1 })).toContain('extra');
+    expect(problemWith({ type: 'number', enum: [1, 2] }, 3)).toContain('1, 2');
+  });
+
+  it('writes the TypeScript type, with each field described', () => {
+    expect(typeScriptOf(count)).toBe(
+      ["{", "  /** The view to turn to */", '  view: "top" | "front";', '  times?: number;', '  tags?: string[];', '}'].join('\n'),
+    );
+    expect(typeScriptOf({ type: 'object' })).toBe('Record<string, never>');
+    expect(typeScriptOf({ type: 'array', items: { type: 'string', enum: ['a', 'b'] } })).toBe('Array<"a" | "b">');
+    // Any string is a valid literal, quotes, backslashes and line breaks too.
+    expect(typeScriptOf({ type: 'string', enum: ["it's", 'a\\b', 'two\nlines'] })).toBe(String.raw`"it's" | "a\\b" | "two\nlines"`);
+  });
+});
+
+describe('valueType', () => {
+  it('refuses a required field that is not one of the properties, so a misspelling is caught', () => {
+    expect(valueType.safeParse({ type: 'object', properties: { view: { type: 'string' } }, required: ['veiw'] }).success).toBe(false);
+    expect(valueType.safeParse({ type: 'object', properties: { view: { type: 'string' } }, required: ['view'] }).success).toBe(true);
+  });
+});
