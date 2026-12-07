@@ -74,7 +74,7 @@ function review(item: PackageInfo): string {
     ...(item.description ? [item.description] : []),
     `Adds: ${adds.join(', ') || 'nothing you can see'}`,
     `Asks for: ${item.reaches.join(' ') || 'nothing: it does not run in your tabs'}`,
-    `It waits for you on cadflow's Packages screen. To install it and turn it on from here: cadflow call packages.agree '${JSON.stringify({ id: item.id })}'`,
+    `It waits for you on cadflow's Packages screen. To install it and turn it on from here: cadflow call packages.agree '${JSON.stringify({ id: item.id, review: item.review })}'`,
     '',
   ].join('\n');
 }

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, join, relative, resolve, sep } from 'node:path';
+import { basename, join, posix, relative, resolve, sep } from 'node:path';
 import { releaseFile } from '@cadflow/runtime/github';
 import { readPackage, releaseRecord } from '@cadflow/runtime/package-folder';
 import { writeZip, type ZipFile } from '@cadflow/runtime/zip';
@@ -33,7 +33,8 @@ export function pack(folder: string, out: string): { archive: string; release: s
   };
   walk(root);
   const page = entry.manifest.page;
-  if (page !== undefined && !files.some((f) => f.path === page.replace(/^\.\//, ''))) {
+  // Compared as the loader reads it, which joins the path: ./page.js and dist//page.js are fine.
+  if (page !== undefined && !files.some((f) => f.path === posix.normalize(page))) {
     throw new PackError(`${page}, the manifest's page code, would be left out: a hidden file or one in node_modules is not packed. Rename it.`);
   }
   const archive = writeZip(files);

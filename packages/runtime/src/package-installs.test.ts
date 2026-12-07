@@ -373,11 +373,11 @@ describe('searching', () => {
 describe('council round 1', () => {
   it('installs only the release the person reviewed (G1)', async () => {
     const { installs, repos } = await setUp();
-    await installs.install('acme/notes');
+    const review = await installs.install('acme/notes');
     repos.set('acme/notes', v2);
     await expect(installs.install('acme/notes')).rejects.toMatchObject({ code: 'waiting' });
-    await expect(installs.agree('acme.notes', '2.0.0')).rejects.toMatchObject({ code: 'changed' });
-    expect(await installs.agree('acme.notes', '1.0.0')).toMatchObject({ version: '1.0.0' });
+    await expect(installs.agree('acme.notes', 'not-this-one')).rejects.toMatchObject({ code: 'changed' });
+    expect(await installs.agree('acme.notes', review.review)).toMatchObject({ version: '1.0.0' });
   });
 
   it('refuses a picked folder that changed after the review (G2)', async () => {
@@ -460,6 +460,84 @@ describe('council round 1', () => {
     expect((await set.installs.checkUpdates()).waiting).toEqual(['acme.notes']);
     set.installs.decline('acme.notes');
     expect((await set.installs.checkUpdates()).waiting).toEqual(['acme.notes']);
+  });
+});
+
+describe('council round 2', () => {
+  it('applies only the update the person reviewed, even when a release reuses its version (G1, C6)', async () => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    set.repos.set('acme/notes', v2);
+    await set.installs.checkUpdates();
+    const seen = set.packages.info('acme.notes').update!.review;
+    set.repos.set('acme/notes', { tag: 'v2.0.0-again', files: { ...v2.files, 'page.js': 'cadflow.log("other");' } });
+    await set.installs.checkUpdates();
+    expect(set.packages.info('acme.notes').update).toMatchObject({ version: '2.0.0' });
+    await expect(set.installs.agree('acme.notes', seen)).rejects.toMatchObject({ code: 'changed' });
+    expect(await set.installs.agree('acme.notes', set.packages.info('acme.notes').update!.review)).toMatchObject({ version: '2.0.0' });
+  });
+
+  it("leaves settings.json and packages.json as they were when an install is taken back (G5, C5)", async () => {
+    const { folder, installs } = await setUp();
+    writeFileSync(join(folder, 'settings.json'), '{ "acme.notes.side": "right" }\n');
+    const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
+    writeFileSync(
+      join(mine, 'manifest.json'),
+      notes('0.1.0', { needs: [{ id: 'acme.views' }], settings: [{ id: 'acme.notes.edge', was: 'acme.notes.side', title: 'Edge', type: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }], default: 'left' }] }),
+    );
+    const settingsBefore = readFileSync(join(folder, 'settings.json'), 'utf8');
+    await installs.install(mine);
+    await expect(installs.agree('acme.notes')).rejects.toMatchObject({ code: 'needs' });
+    expect(readFileSync(join(folder, 'settings.json'), 'utf8')).toBe(settingsBefore);
+    expect(existsSync(join(folder, 'packages.json'))).toBe(false);
+  });
+
+  it('removes with its settings the values of settings an earlier version dropped (G6)', async () => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    set.settings.set('acme.notes.side', 'right');
+    set.repos.set('acme/notes', { tag: 'v1.5.0', files: { 'manifest.json': notes('1.5.0', { settings: [] }) } });
+    expect((await set.installs.checkUpdates()).updated).toEqual(['acme.notes']);
+    await set.installs.remove('acme.notes', true);
+    expect(readFileSync(join(set.folder, 'settings.json'), 'utf8')).not.toContain('acme.notes.side');
+  });
+
+  it('puts the version before back in the same run when every retry failed, and says so (G7)', async () => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    const before = snapshot(join(set.folder, 'packages'));
+    set.repos.set('acme/notes', v11);
+    let refusals = 0;
+    set.options.failRename = (from) => from.includes('.staging') && (!from.endsWith('.previous') || refusals++ < 5);
+    const { failed } = await set.installs.checkUpdates();
+    expect(failed[0]?.message).toMatch(/puts it back/);
+    expect(failed[0]?.message).not.toMatch(/Nothing changed/);
+    set.options.failRename = () => false;
+    // The next piece of work puts it back first.
+    set.repos.set('acme/notes', v1);
+    await set.installs.checkUpdates();
+    expect(snapshot(join(set.folder, 'packages'))).toEqual(before);
+  });
+
+  it('never brings back a version whose replacement or removal finished (C3, C7)', async () => {
+    const set = await setUp();
+    await set.installs.install('acme/notes');
+    await set.installs.agree('acme.notes');
+    await set.installs.remove('acme.notes', false);
+    const staging = join(set.folder, '.staging');
+    mkdirSync(join(staging, 'acme.notes.0123456789ab.previous'), { recursive: true });
+    writeFileSync(join(staging, 'acme.notes.0123456789ab.previous', 'manifest.json'), notes('0.9.0'));
+    writeFileSync(join(staging, 'acme.notes.0123456789ab.previous.done'), '');
+    mkdirSync(join(staging, 'other.0123456789ab.removed'), { recursive: true });
+    writeFileSync(join(staging, 'other.0123456789ab.removed', 'manifest.json'), notes('0.9.0', { id: 'acme.other' }));
+    expect(new PackageInstalls({ userFolder: set.folder, packages: set.packages, settings: set.settings, github: new GitHub({}), log: () => {}, onChange: () => {} }).waiting).toEqual([]);
+    expect(existsSync(join(set.folder, 'packages', 'acme.notes'))).toBe(false);
+    // A removal that never finished is put back.
+    expect(existsSync(join(set.folder, 'packages', 'other', 'manifest.json'))).toBe(true);
+    expect(leftovers(set.folder)).toEqual([]);
   });
 });
 

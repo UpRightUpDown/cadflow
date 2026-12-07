@@ -1328,7 +1328,7 @@ Arguments:
 - `id`: `string`.
 - `allowed`: `boolean`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] } } }`
 
 Errors:
 
@@ -1357,7 +1357,7 @@ List the packages in the user folder's packages folder, with what each adds and 
 
 Arguments: none.
 
-Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } })[]; installs: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] } })[]; installs: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] } })[]; problems: { file: string; line?: number; message: string }[] }`
 
 ### packages.move
 
@@ -1368,7 +1368,7 @@ Arguments:
 - `id`: `string`.
 - `index`: `number`. Its new place. Past the end means last.
 
-Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } })[] }`
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] } })[] }`
 
 Errors:
 
@@ -1384,7 +1384,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] } } }`
 
 Errors:
 
@@ -1398,7 +1398,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] } } }`
 
 Errors:
 
@@ -1413,7 +1413,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] } } }`
 
 Errors:
 
@@ -1444,14 +1444,16 @@ Install a package that waits for review and turn it on, or apply an update that 
 Arguments:
 
 - `id`: `string`. The waiting package's id.
-- `version` (optional): `string`. The version the person reviewed. If another version waits now, nothing is installed.
+- `review` (optional): `string`. The review value of what the person saw: the package's review, or its update's. If something else waits now, nothing is installed.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] } } }`
 
 Errors:
 
 - `nothing-waiting`: No install or update of that package waits for review.
-- `changed`: What waits is not what was reviewed: another version, or a picked folder that changed since. Review it again.
+- `changed`: What waits is not what was reviewed: another release, or a picked folder that changed since. Review it again.
+- `needs`: It cannot be turned on: a package it requires is missing or cannot be used. The message names it. Nothing was installed.
+- `invalid`: It cannot be turned on: its manifest has a mistake. Nothing was installed.
 - `installed`: A package with that id was installed meanwhile. Remove it first.
 - `not-saved`: The packages folder or packages.json could not be written. Nothing changed.
 
@@ -1469,7 +1471,7 @@ Ask the person to pick a package folder in a dialog, then get it ready to instal
 
 Arguments: none.
 
-Answers: `{ package?: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
+Answers: `{ package?: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] } } }`
 
 Errors:
 
@@ -1505,7 +1507,7 @@ Arguments:
 
 - `from`: `string`. A GitHub repository, as owner/repo or its address such as https://github.com/acme/notes, or a folder's full path.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; update?: { version: string; tag: string; reaches: string[] } } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("onshape" | "partStudio" | "assembly")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] } } }`
 
 Errors:
 

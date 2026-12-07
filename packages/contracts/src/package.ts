@@ -327,10 +327,12 @@ export const packageInfo = z.object({
   outside: z.boolean().describe('Whether the person lets outside programs call its functions, in packages.json'),
   reaches: z.array(z.string()).describe('What it asks for: what its code can reach, in plain words'),
   source: packageSource,
+  review: z.string().optional().describe('For a package waiting to be installed: names exactly what was shown. Pass it to packages.agree'),
   update: z
     .object({
       version: z.string(),
       tag: z.string().describe("The release's tag on GitHub"),
+      review: z.string().describe('Names exactly this release. Pass it to packages.agree'),
       reaches: z.array(z.string()).describe('What it asks for that the installed version does not'),
     })
     .optional()

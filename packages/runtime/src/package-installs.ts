@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { PackageInfo, PackageSource } from '@cadflow/contracts/package';
@@ -23,7 +23,13 @@ interface Waiting {
   source: PackageSource;
   /** What an update asks for that the installed version does not. */
   more: string[];
+  /** Names exactly what waits, so the person agrees to what they saw and nothing else. */
+  review: string;
 }
+
+// The review value of a waiting package: its manifest, code and archive, as read.
+const reviewOf = (entry: PackageEntry, release: Release | null) =>
+  createHash('sha256').update(`${JSON.stringify(entry.manifest)}\0${entry.code}\0${release?.sha512 ?? ''}`).digest('hex').slice(0, 24);
 
 const hex = () => randomBytes(6).toString('hex');
 
@@ -67,14 +73,14 @@ export class PackageInstalls {
     this.#packages.waitingUpdate = (id) => {
       const waiting = this.#waiting.get(id);
       if (waiting?.kind !== 'update' || !waiting.release) return undefined;
-      return { version: waiting.entry.manifest!.version, tag: waiting.release.tag, reaches: waiting.more };
+      return { version: waiting.entry.manifest!.version, tag: waiting.release.tag, reaches: waiting.more, review: waiting.review };
     };
     this.#recover();
   }
 
   /** The installs that wait for the person to review and agree, as they will be installed. */
   get waiting(): PackageInfo[] {
-    return [...this.#waiting.values()].filter((w) => w.kind === 'install').map((w) => this.#packages.review(w.entry, w.source));
+    return [...this.#waiting.values()].filter((w) => w.kind === 'install').map((w) => this.#packages.review(w.entry, w.source, w.review));
   }
 
   /**
@@ -87,21 +93,21 @@ export class PackageInstalls {
       const text = from.trim();
       const waiting = isAbsolute(text) ? this.#fromFolder(text) : await this.#fromGitHub(text);
       this.#onChange();
-      return this.#packages.review(waiting.entry, waiting.source);
+      return this.#packages.review(waiting.entry, waiting.source, waiting.review);
     });
   }
 
   /**
-   * Installs a waiting package and turns it on, or applies a waiting update. `version` is the one
-   * the person reviewed: a different one waiting is refused, so only what they saw goes in.
+   * Installs a waiting package and turns it on, or applies a waiting update. `review` names what
+   * the person saw: if something else waits now, it is refused, so only what they saw goes in.
    */
-  agree(id: string, version?: string): Promise<PackageInfo> {
+  agree(id: string, review?: string): Promise<PackageInfo> {
     return this.#serial(async () => {
       const waiting = this.#waiting.get(id);
       if (!waiting) throw new OperationError('nothing-waiting', `No install or update of ${id} waits for you.`);
       const name = waiting.entry.manifest!.name;
-      if (version !== undefined && version !== waiting.entry.manifest!.version) {
-        throw new OperationError('changed', `${name} ${waiting.entry.manifest!.version} waits now, not ${version}. Review it again.`);
+      if (review !== undefined && review !== waiting.review) {
+        throw new OperationError('changed', `What waits for ${name} has changed since you saw it: ${waiting.source.type === 'github' ? `${waiting.source.repo} ${waiting.source.tag}` : waiting.entry.path}. Review it again.`);
       }
       if (waiting.kind === 'update') {
         this.#swap(waiting);
@@ -121,6 +127,9 @@ export class PackageInstalls {
   // Installs and turns on as one step (PRD D6): if it cannot be turned on, as when packages.json
   // has a mistake or a package it requires is missing, the install is taken back and the review waits.
   #installAndTurnOn(waiting: Waiting): void {
+    // Reading the package can carry a setting's value to its new id, and a picked folder is saved in
+    // packages.json, so a taken-back install puts both files back as they were.
+    const before = { settings: this.#settings.text(), packages: this.#packages.text() };
     const placed = waiting.staged ? this.#place(waiting) : null;
     try {
       if (!placed) this.#packages.addFolder(waiting.entry.path);
@@ -128,15 +137,16 @@ export class PackageInstalls {
       this.#packages.turnOn(waiting.id);
     } catch (error) {
       if (placed) {
-        this.#move(placed, waiting.staged!, `${waiting.id} could not be taken back`);
-      } else {
         try {
-          this.#packages.forget(waiting.id, waiting.entry.path);
-        } catch {
-          // addFolder itself failed, so there is nothing to forget.
+          this.#move(placed, waiting.staged!, `${waiting.id} could not be taken back`);
+        } catch (back) {
+          this.#log('error', 'packages', `${(back as Error).message} It stays installed and off. It could not be turned on: ${String((error as Error).message)}`);
+          this.#waiting.delete(waiting.id);
+          throw back;
         }
       }
-      this.#packages.load();
+      this.#settings.putBack(before.settings);
+      this.#packages.putBack(before.packages);
       throw error;
     }
     this.#waiting.delete(waiting.id);
@@ -148,7 +158,7 @@ export class PackageInstalls {
     const now: PackageEntry = { ...readPackage(waiting.entry.path, waiting.entry.path, waiting.entry.path), inPlace: true };
     const same = (e: PackageEntry) => `${JSON.stringify(e.manifest)}\0${e.code}`;
     if (same(now) === same(waiting.entry)) return;
-    if (now.manifest?.id === waiting.id) this.#waiting.set(waiting.id, { ...waiting, entry: now });
+    if (now.manifest?.id === waiting.id) this.#waiting.set(waiting.id, { ...waiting, entry: now, review: reviewOf(now, null) });
     else this.#drop(waiting.id);
     this.#onChange();
     throw new OperationError('changed', `${waiting.entry.path} changed since you reviewed it. Review it again.`);
@@ -177,7 +187,7 @@ export class PackageInstalls {
       // Only a folder inside the packages folder is cadflow's to delete; any other is only forgotten.
       const owned = entry !== undefined && !entry.inPlace && resolve(dirname(entry.path)) === resolve(this.#packages.folder);
       if (owned) {
-        aside = join(this.#staging, `${basename(entry.path)}.${hex()}.removed`);
+        aside = join(this.#staging, `${basename(entry.path)}.${hex()}${removed}`);
         mkdirSync(this.#staging, { recursive: true });
         this.#move(entry.path, aside, `${id} could not be removed`);
       }
@@ -192,7 +202,7 @@ export class PackageInstalls {
       this.#packages.load();
       this.#log('info', 'packages', `Removed ${entry?.manifest?.name ?? id}${settings ? ' and its settings' : ''}.`);
       // Only the settings it declares: another package's ids can start with the same words.
-      if (settings) this.#settings.forget((entry?.manifest?.settings ?? []).flatMap((s) => [s.id, ...(s.was ? [s.was] : [])]));
+      if (settings) this.#settings.forget([...declared(entry?.manifest?.settings ?? []), ...(entry?.release?.settings ?? [])]);
       this.#onChange();
     });
   }
@@ -227,7 +237,7 @@ export class PackageInstalls {
             if (next.manifest!.id !== id) throw new OperationError('invalid', `${release.repo} ${release.tag} holds the package ${next.manifest!.id}, not ${id}.`);
             const kinds = new Set(reachesOf(entry.manifest).map((reach) => reach.kind));
             const more = reachesOf(next.manifest!).filter((reach) => !kinds.has(reach.kind)).map((reach) => reach.text);
-            const waiting: Waiting = { id, kind: 'update', entry: next, staged: next.path, release, source: { type: 'github', repo: release.repo, tag: release.tag }, more };
+            const waiting: Waiting = { id, kind: 'update', entry: next, staged: next.path, release, source: { type: 'github', repo: release.repo, tag: release.tag }, more, review: reviewOf(next, release) };
             if (more.length > 0) {
               this.#hold(waiting);
               result.waiting.push(id);
@@ -256,7 +266,12 @@ export class PackageInstalls {
   }
 
   #serial<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.#queue.then(work, work);
+    // Each piece of work first puts back any version left aside by one before it that failed.
+    const run = () => {
+      this.#putBack();
+      return work();
+    };
+    const next = this.#queue.then(run, run);
     this.#queue = next.catch(() => {});
     return next;
   }
@@ -266,7 +281,7 @@ export class PackageInstalls {
     if (!repo) throw new OperationError('bad-address', `${text} names no GitHub repository. Paste an address such as https://github.com/acme/notes, or owner/repo.`);
     const release = (await this.#github.latest(repo))!;
     const entry = await this.#stage(release);
-    const waiting: Waiting = { id: entry.manifest!.id, kind: 'install', entry, staged: entry.path, release, source: { type: 'github', repo, tag: release.tag }, more: [] };
+    const waiting: Waiting = { id: entry.manifest!.id, kind: 'install', entry, staged: entry.path, release, source: { type: 'github', repo, tag: release.tag }, more: [], review: reviewOf(entry, release) };
     try {
       this.#mustBeNew(waiting.id);
       this.#notWaiting(waiting.id);
@@ -290,7 +305,7 @@ export class PackageInstalls {
     if (!entry.manifest) throw new OperationError('invalid', this.#problem(entry));
     this.#mustBeNew(entry.manifest.id);
     this.#notWaiting(entry.manifest.id);
-    const waiting: Waiting = { id: entry.manifest.id, kind: 'install', entry, staged: null, release: null, source: { type: 'folder', path }, more: [] };
+    const waiting: Waiting = { id: entry.manifest.id, kind: 'install', entry, staged: null, release: null, source: { type: 'folder', path }, more: [], review: reviewOf(entry, null) };
     this.#hold(waiting);
     return waiting;
   }
@@ -361,7 +376,8 @@ export class PackageInstalls {
 
   #record(waiting: Waiting): void {
     const { repo, tag, sha512 } = waiting.release!;
-    writeFileSync(join(waiting.staged!, releaseRecord), `${JSON.stringify({ repo, tag, sha512 }, null, 2)}\n`);
+    const settings = [...new Set([...(this.#packages.entry(waiting.id)?.release?.settings ?? []), ...declared(waiting.entry.manifest!.settings)])];
+    writeFileSync(join(waiting.staged!, releaseRecord), `${JSON.stringify({ repo, tag, sha512, settings }, null, 2)}\n`);
   }
 
   // A new package's folder goes into the packages folder by one rename, under its id, or its id
@@ -382,27 +398,30 @@ export class PackageInstalls {
     const current = this.#packages.entry(waiting.id);
     if (!current?.release || current.inPlace) throw new OperationError('not-saved', `${waiting.id} is no longer installed from GitHub. Nothing changed.`);
     this.#record(waiting);
-    const aside = join(this.#staging, `${basename(current.path)}.${hex()}.previous`);
+    const aside = join(this.#staging, `${basename(current.path)}.${hex()}${previous}`);
     this.#move(current.path, aside, `${waiting.id} could not be updated`);
     try {
       this.#move(waiting.staged!, current.path, `${waiting.id} could not be updated`);
     } catch (error) {
       try {
         this.#move(aside, current.path, `${waiting.id} could not be put back`);
-      } catch (back) {
-        // The next start puts it back (see #recover).
-        this.#log('error', 'packages', `${String((back as Error).message)} It is in ${aside} until cadflow starts again.`);
+      } catch {
+        // Put back before the next piece of work, or by a start: see #putBack.
+        setTimeout(() => void this.#serial(async () => {}), 2000).unref();
+        throw new OperationError('not-saved', `${(error as Error).message.replace(/ Nothing changed\.$/, '')} The version before is set aside in ${aside}, and cadflow puts it back as soon as it can.`);
       }
       throw error;
     }
     this.#clear(aside);
   }
 
-  // Deletes a folder set aside once its replacement is in place. One that cannot be deleted yet is
-  // left for the next start, which empties the staging folder; the work it followed still counts.
+  // Deletes a folder set aside once the work it was set aside for is done. A mark beside it says so
+  // first, so a folder that cannot be deleted yet is never put back; the next start deletes both.
   #clear(path: string): void {
     try {
+      writeFileSync(`${path}${done}`, '');
       rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      rmSync(`${path}${done}`, { force: true });
     } catch (error) {
       this.#log('warn', 'packages', `${path} could not be deleted yet: ${String(error)}`);
     }
@@ -430,32 +449,52 @@ export class PackageInstalls {
     return source.type === 'github' ? `${source.repo} ${source.tag}` : source.type === 'folder' ? source.path : 'the packages folder';
   }
 
-  // At start, puts back a version set aside by an update that stopped half way, then clears what an
-  // earlier run left in the staging folder.
-  #recover(): void {
+  // Puts back a package folder set aside by an update or a removal that stopped half way, unless
+  // its mark says the work was done. Answers the names left in the staging folder.
+  #putBack(): string[] {
     let names: string[] = [];
     try {
       names = readdirSync(this.#staging);
     } catch {
-      return;
+      return [];
     }
+    const left: string[] = [];
     for (const name of names) {
       const path = join(this.#staging, name);
-      const aside = /^(.+)\.[0-9a-f]{12}\.previous$/.exec(name);
-      const target = aside ? join(this.#packages.folder, aside[1]!) : null;
-      if (target && !existsSync(target)) {
-        try {
-          renameSync(path, target);
-          this.#log('warn', 'packages', `An update of ${aside![1]} stopped half way. The version before it is back.`);
-          continue;
-        } catch (error) {
-          this.#log('error', 'packages', `${path} could not be put back: ${String(error)}`);
-          continue;
-        }
+      const aside = /^(.+)\.[0-9a-f]{12}(\.previous|\.removed)$/.exec(name);
+      if (!aside || names.includes(`${name}${done}`)) {
+        left.push(name);
+        continue;
       }
-      rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      const target = join(this.#packages.folder, aside[1]!);
+      if (existsSync(target)) {
+        left.push(name);
+        continue;
+      }
+      try {
+        this.#rename(path, target);
+        this.#log('warn', 'packages', `${aside[2] === previous ? 'An update' : 'A removal'} of ${aside[1]} stopped half way. The package is back as it was.`);
+        this.#packages.load();
+        this.#onChange();
+      } catch (error) {
+        left.push(name);
+        this.#log('error', 'packages', `${path} could not be put back yet: ${String(error)}`);
+      }
     }
+    return left;
+  }
+
+  // At start, puts back what an earlier run left half done, then clears the staging folder.
+  #recover(): void {
+    for (const name of this.#putBack()) rmSync(join(this.#staging, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 }
+
+const previous = '.previous';
+const removed = '.removed';
+const done = '.done';
+
+// A package's own setting ids and the old ids they carry values from.
+const declared = (settings: readonly { id: string; was?: string | undefined }[]) => settings.flatMap((s) => [s.id, ...(s.was ? [s.was] : [])]);
 
 const pause = new Int32Array(new SharedArrayBuffer(4));

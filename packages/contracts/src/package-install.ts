@@ -38,12 +38,14 @@ export const packagesAgree = defineOperation({
   access: 'full',
   args: z.object({
     id: z.string().describe("The waiting package's id"),
-    version: z.string().optional().describe('The version the person reviewed. If another version waits now, nothing is installed'),
+    review: z.string().optional().describe("The review value of what the person saw: the package's review, or its update's. If something else waits now, nothing is installed"),
   }),
   result: z.object({ package: packageInfo }),
   errors: {
     'nothing-waiting': 'No install or update of that package waits for review.',
-    changed: 'What waits is not what was reviewed: another version, or a picked folder that changed since. Review it again.',
+    changed: 'What waits is not what was reviewed: another release, or a picked folder that changed since. Review it again.',
+    needs: 'It cannot be turned on: a package it requires is missing or cannot be used. The message names it. Nothing was installed.',
+    invalid: 'It cannot be turned on: its manifest has a mistake. Nothing was installed.',
     installed: 'A package with that id was installed meanwhile. Remove it first.',
     'not-saved': 'The packages folder or packages.json could not be written. Nothing changed.',
   },

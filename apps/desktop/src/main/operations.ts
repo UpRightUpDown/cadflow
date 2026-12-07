@@ -105,7 +105,7 @@ export function registerBrowserOperations(
     const path = await browser.chooseFolder();
     return path === null ? {} : { package: await installs.install(path) };
   });
-  operations.handle(packagesAgree, async ({ id, version }) => ({ package: await installs.agree(id, version) }));
+  operations.handle(packagesAgree, async ({ id, review }) => ({ package: await installs.agree(id, review) }));
   operations.handle(packagesDecline, ({ id }) => {
     installs.decline(id);
     return {};

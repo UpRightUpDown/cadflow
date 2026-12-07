@@ -17,7 +17,7 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
   const toggle = (on: boolean) => (on ? call(packagesTurnOn, { id: item.id }) : call(packagesTurnOff, { id: item.id })).then(done, failed);
   const move = (index: number) => void call(packagesMove, { id: item.id, index }).then(done, failed);
   const allow = (allowed: boolean) => void call(packagesAllowOutside, { id: item.id, allowed }).then(done, failed);
-  const update = () => void (item.update && call(packagesAgree, { id: item.id, version: item.update.version }).then(done, failed));
+  const update = () => void (item.update && call(packagesAgree, { id: item.id, review: item.update.review }).then(done, failed));
   // Removing asks once, with the second choice of removing the settings too (PRD D9).
   const [removing, setRemoving] = useState(false);
   const remove = (settings: boolean) => void call(packagesRemove, { id: item.id, settings }).then(done, failed);

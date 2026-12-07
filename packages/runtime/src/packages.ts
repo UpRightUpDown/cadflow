@@ -1,11 +1,11 @@
-import { mkdirSync, watch, type FSWatcher } from 'node:fs';
+import { mkdirSync, rmSync, watch, type FSWatcher } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import type { Problem } from '@cadflow/contracts/operations';
 import type { PackageInfo, PackageSource } from '@cadflow/contracts/package';
 import type { PagePackage } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import type { Commands } from './commands.ts';
-import { JsoncFile, type Edit } from './jsonc-file.ts';
+import { JsoncFile, writeWhole, type Edit } from './jsonc-file.ts';
 import type { Keymap } from './keymap.ts';
 import { OperationError } from './operations.ts';
 import { ownerOf, startOrder } from './functions.ts';
@@ -200,9 +200,21 @@ export class Packages {
   }
 
   /** A package read from a folder that is not installed yet, as the person reviews it before installing (PRD D4). */
-  review(entry: PackageEntry, source: PackageSource): PackageInfo {
+  review(entry: PackageEntry, source: PackageSource, review: string): PackageInfo {
     const id = entry.manifest?.id ?? entry.where;
-    return { ...this.#info({ id, entry, revision: 0, signature: '', removeSettings: null, removeCommands: null, problem: null }), on: false, state: 'off', outside: false, source };
+    return { ...this.#info({ id, entry, revision: 0, signature: '', removeSettings: null, removeCommands: null, problem: null }), on: false, state: 'off', outside: false, source, review };
+  }
+
+  /** packages.json as it is, or null when there is none, to put back with putBack. */
+  text(): string | null {
+    return this.#file.readText();
+  }
+
+  /** Writes packages.json back as `text` was, as a taken-back install does, and applies it. */
+  putBack(text: string | null): void {
+    if (text === null) rmSync(this.#file.path, { force: true });
+    else writeWhole(this.#file.path, text);
+    this.load();
   }
 
   /** Loads a folder the person picked where it is (PRD D8), saved in packages.json's "folders". */
