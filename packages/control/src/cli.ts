@@ -70,8 +70,6 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       return values.help ? 0 : 2;
     }
     const defaultFolder = defaultUserFolder({}, home);
-    // Through userFolder even when named, so the earlier app's folder is refused before anything
-    // here reads or writes it.
     const named = values['user-folder'];
     const folder = defaultUserFolder(named ? { CADFLOW_USER_FOLDER: named } : process.env, home);
     const print = (answer: unknown, text: string) => io.out(json ? `${JSON.stringify(answer)}\n` : text);

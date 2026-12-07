@@ -101,7 +101,7 @@ export class Updates {
       autoUpdater.allowDowngrade = false;
       if (this.#testFeed) {
         const config = join(this.#configDir, 'test-update.yml');
-        writeFileSync(config, `provider: generic\nurl: ${this.#testFeed}\nupdaterCacheDirName: cadflow-desktop-updater\n`);
+        writeFileSync(config, `provider: generic\nurl: ${this.#testFeed}\nupdaterCacheDirName: cadflow-test-updater\n`);
         autoUpdater.updateConfigPath = config;
         autoUpdater.forceDevUpdateConfig = true;
       }

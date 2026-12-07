@@ -38,4 +38,4 @@ The `layer-imports` lint rule fails any import that reaches up a layer or past i
 
 ## The profile and the user folder
 
-Chromium's profile (cookies, so the Onshape sign-in, and caches) lives in the operating system's app data folder, under `cadflow-desktop`. It is apart from the user folder because it is not something the person chose, and two computers sharing a user folder must not share a sign-in. The tabs and the window's place to restore next run are kept in the profile too, for the same reason: they belong to one computer. The earlier cadflow app used `cadflow` there and `~/.cadflow` for its user folder. This app must never read or write either.
+Chromium's profile (cookies, so the Onshape sign-in, and caches) lives in the operating system's app data folder, under `cadflow`. It is apart from the user folder because it is not something the person chose, and two computers sharing a user folder must not share a sign-in. The tabs and the window's place to restore next run are kept in the profile too, for the same reason: they belong to one computer.
