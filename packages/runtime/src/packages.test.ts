@@ -1,0 +1,211 @@
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { MainToPage } from '@cadflow/contracts/page';
+import { Commands } from './commands.ts';
+import { Keymap } from './keymap.ts';
+import { Packages } from './packages.ts';
+import { Settings } from './settings.ts';
+
+const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
+
+const views = {
+  id: 'acme.views',
+  name: 'Acme views',
+  version: '1.0.0',
+  developer: 'Acme',
+  page: 'page.js',
+  commands: [
+    { id: 'acme.views.turn', title: 'Turn the view', places: ['partStudio', 'assembly'], keys: ['Alt+V'] },
+    { id: 'acme.views.count', title: 'Count features', places: ['partStudio'] },
+  ],
+  settings: [{ id: 'acme.views.view', title: 'View', type: 'choice', options: [{ value: 'top', label: 'Top' }, { value: 'front', label: 'Front' }], default: 'top' }],
+};
+const other = { id: 'acme.other', name: 'Acme other', version: '1.0.0', developer: 'Acme', page: 'page.js', settings: [{ id: 'acme.other.secret', title: 'Secret', type: 'text', default: 's' }] };
+
+function setUp(files: { packagesJson?: string } = {}) {
+  const folder = mkdtempSync(join(tmpdir(), 'cadflow-user-'));
+  for (const [name, manifest] of [['views', views], ['other', other]] as const) {
+    mkdirSync(join(folder, 'packages', name), { recursive: true });
+    writeFileSync(join(folder, 'packages', name, 'manifest.json'), JSON.stringify(manifest));
+    writeFileSync(join(folder, 'packages', name, 'page.js'), `// ${name}`);
+  }
+  mkdirSync(join(folder, 'packages', 'broken'));
+  writeFileSync(join(folder, 'packages', 'broken', 'manifest.json'), '{ "id": "acme.broken" }');
+  if (files.packagesJson !== undefined) writeFileSync(join(folder, 'packages.json'), files.packagesJson);
+  const commands = new Commands();
+  const settings = new Settings([], join(folder, 'settings.json'));
+  settings.load();
+  const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
+  keymap.load();
+  const logged: string[] = [];
+  let changes = 0;
+  const packages = new Packages({
+    userFolder: folder,
+    commands,
+    settings,
+    keymap,
+    log: (_level, source, message) => logged.push(`${source}: ${message}`),
+    onChange: () => changes++,
+    toolkitFail: [],
+  });
+  packages.load();
+  return { folder, commands, settings, keymap, packages, logged, changes: () => changes };
+}
+
+function page(packages: Packages, id: number, url = doc) {
+  const sent: MainToPage[] = [];
+  let at = url;
+  packages.pages.attach({ id, url: () => at, send: (message) => sent.push(message) });
+  return {
+    sent,
+    last: <T extends MainToPage['type']>(type: T) => sent.filter((m): m is Extract<MainToPage, { type: T }> => m.type === type).at(-1),
+    go: (next: string) => {
+      at = next;
+      packages.pages.navigated(id);
+    },
+  };
+}
+
+describe('Packages', () => {
+  it('lists every package off, with what it adds and can reach, and a broken one with its file and line', () => {
+    const { packages } = setUp();
+    const list = packages.list();
+    expect(list.map((p) => [p.id, p.state])).toEqual([
+      ['broken', 'invalid'],
+      ['acme.other', 'off'],
+      ['acme.views', 'off'],
+    ]);
+    expect(list[2]).toMatchObject({ name: 'Acme views', folder: 'packages/views', commands: [{ id: 'acme.views.turn', keys: ['Alt+V'] }, { id: 'acme.views.count', keys: [] }] });
+    expect(list[2]?.reaches.join(' ')).toContain('Onshape');
+    expect(list[0]?.problem).toContain('packages/broken/manifest.json, line 1');
+    expect(packages.problems[0]).toMatchObject({ file: 'packages/broken/manifest.json', line: 1 });
+  });
+
+  it('turns a package on: saved to packages.json, with its commands, keys and settings; off takes them all away', () => {
+    const { folder, commands, keymap, settings, packages } = setUp();
+    packages.turnOn('acme.views');
+    expect(JSON.parse(readFileSync(join(folder, 'packages.json'), 'utf8').replace(/\/\/.*\n/g, ''))).toEqual({ on: ['acme.views'] });
+    expect(commands.has('acme.views.turn')).toBe(true);
+    expect(keymap.bindings).toMatchObject([{ keys: 'Alt+V', command: 'acme.views.turn', package: 'acme.views' }]);
+    expect(settings.list().map((s) => s.id)).toContain('acme.views.view');
+    expect(packages.list().find((p) => p.id === 'acme.views')?.state).toBe('on');
+
+    packages.turnOff('acme.views');
+    expect(commands.has('acme.views.turn')).toBe(false);
+    expect(keymap.bindings).toEqual([]);
+    expect(settings.list().map((s) => s.id)).toContain('acme.views.view');
+  });
+
+  it('refuses to turn on a package that cannot be used, or one that is not there', () => {
+    const { packages } = setUp();
+    expect(() => packages.turnOn('broken')).toThrow(expect.objectContaining({ code: 'invalid' }));
+    expect(() => packages.turnOn('acme.nothing')).toThrow(expect.objectContaining({ code: 'package-not-found' }));
+  });
+
+  it('follows a hand edit to packages.json, and names an id that is not installed', () => {
+    const { folder, commands, packages } = setUp({ packagesJson: '{ "on": [] }' });
+    writeFileSync(join(folder, 'packages.json'), '{\n  "on": ["acme.views",\n    "acme.gone"]\n}');
+    packages.load();
+    expect(commands.has('acme.views.turn')).toBe(true);
+    expect(packages.problems).toContainEqual({ file: 'packages.json', line: 3, message: 'There is no package acme.gone in the packages folder.' });
+  });
+
+  it("sends an Onshape document page the packages that are on, each with only its own settings", () => {
+    const { packages, settings } = setUp({ packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const sent = tab.last('packages');
+    expect(sent?.packages.map((p) => [p.id, p.file, p.settings])).toEqual([
+      ['acme.views', 'packages/views/page.js', { 'acme.views.view': 'top' }],
+      ['acme.other', 'packages/other/page.js', { 'acme.other.secret': 's' }],
+    ]);
+    settings.set('acme.views.view', 'front');
+    expect(tab.last('settings')).toEqual({ type: 'settings', package: 'acme.views', values: { 'acme.views.view': 'front' } });
+  });
+
+  it('runs no package code on a page outside Onshape documents, nor after one leaves for the sign-in page', () => {
+    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const plain = page(packages, 1, 'https://example.com/documents/x');
+    packages.pages.receive(1, { type: 'hello' });
+    expect(plain.last('packages')?.packages).toEqual([]);
+    const tab = page(packages, 2);
+    packages.pages.receive(2, { type: 'hello' });
+    expect(tab.last('packages')?.packages).toHaveLength(1);
+    tab.go('https://cad.onshape.com/signin');
+    expect(tab.last('packages')?.packages).toEqual([]);
+  });
+
+  it('turning a package off reaches every open page at once', () => {
+    const { packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const a = page(packages, 1);
+    const b = page(packages, 2);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(2, { type: 'hello' });
+    packages.turnOff('acme.views');
+    expect(a.last('packages')?.packages).toEqual([]);
+    expect(b.last('packages')?.packages).toEqual([]);
+  });
+
+  it("offers a command only where its place matches the tab on screen, and runs it there with the page's answer", async () => {
+    const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const available = (id: string) => commands.list([]).find((c) => c.id === id)?.available;
+    expect(available('acme.views.turn')).toBe(false);
+    packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'assembly' });
+    expect(available('acme.views.turn')).toBe(true);
+    expect(available('acme.views.count')).toBe(false);
+    expect(commands.list([]).find((c) => c.id === 'acme.views.turn')?.package).toBe('acme.views');
+
+    const ran = commands.run('acme.views.turn');
+    const call = tab.last('run');
+    expect(call).toMatchObject({ package: 'acme.views', command: 'acme.views.turn' });
+    packages.pages.receive(1, { type: 'result', call: call!.call, value: { view: 'top' } });
+    await expect(ran).resolves.toEqual({ view: 'top' });
+
+    const failing = commands.run('acme.views.turn');
+    packages.pages.receive(1, { type: 'error', call: tab.last('run')!.call, code: 'not-available', message: 'The view cannot be controlled.' });
+    await expect(failing).rejects.toMatchObject({ code: 'failed', message: 'Acme views: The view cannot be controlled.' });
+    await expect(commands.run('acme.views.count')).rejects.toMatchObject({ code: 'not-available' });
+  });
+
+  it('turns a package off in a page where its code failed, names the file and line, and lets a reload try again', () => {
+    const { commands, packages, logged } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const revision = tab.last('packages')!.packages[0]!.revision;
+    packages.pages.receive(1, { type: 'failed', package: 'acme.views', revision, message: 'x is not defined', line: 3 });
+    const info = packages.list().find((p) => p.id === 'acme.views');
+    expect(info).toMatchObject({ state: 'failed', problem: 'packages/views/page.js, line 3: x is not defined' });
+    expect(packages.problems).toContainEqual({ file: 'packages/views/page.js', line: 3, message: 'Acme views was turned off: x is not defined' });
+    expect(commands.list([]).find((c) => c.id === 'acme.views.turn')?.available).toBe(false);
+    expect(logged.join('\n')).toContain('acme.views: x is not defined');
+
+    packages.reload('acme.views');
+    const next = tab.last('packages')!.packages[0]!;
+    expect(next.revision).toBeGreaterThan(revision);
+    expect(packages.list().find((p) => p.id === 'acme.views')?.state).toBe('on');
+  });
+
+  it("says once that part of the toolkit is off, and keeps each page's findings for outside control", () => {
+    const { packages, logged } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    page(packages, 1);
+    page(packages, 2);
+    const checks = [
+      { piece: 'documentModel', ok: true },
+      { piece: 'viewer', ok: false, message: 'Not found' },
+    ];
+    packages.pages.receive(1, { type: 'checks', checks });
+    packages.pages.receive(2, { type: 'checks', checks });
+    expect(packages.pages.checks(1)).toEqual({ place: 'none', tested: true, checks });
+    expect(packages.notice?.text).toContain('viewer');
+    expect(packages.notice?.text).toContain('Onshape itself is fine');
+    expect(logged.filter((line) => line.includes('viewer'))).toHaveLength(1);
+  });
+});

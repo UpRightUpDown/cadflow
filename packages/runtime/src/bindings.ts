@@ -5,6 +5,7 @@ import { formatKeys, parseKeys, sameChord, typesText, type Chord } from './keys.
 export interface SuggestedBinding {
   command: string;
   keys: string;
+  package?: string;
 }
 
 /** One entry of keys.json. A command written as `-id` takes away a suggested binding of those keys. */
@@ -45,9 +46,9 @@ export function resolveBindings(
 ): { bindings: Binding[]; problems: BindingProblem[] } {
   const problems: BindingProblem[] = [];
   const entries: Entry[] = [];
-  for (const { command, keys } of suggested) {
+  for (const { command, keys, package: from } of suggested) {
     const chords = parseKeys(keys, platform);
-    if (chords) entries.push({ keys: formatKeys(chords, platform), chords, command, place: 'app', source: 'cadflow', inText: false });
+    if (chords) entries.push({ keys: formatKeys(chords, platform), chords, command, place: 'app', source: 'cadflow', inText: false, ...(from ? { package: from } : {}) });
   }
   for (const { keys, command, inText, line, index } of user) {
     const chords = parseKeys(keys, platform);

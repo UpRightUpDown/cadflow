@@ -140,4 +140,26 @@ describe('Settings', () => {
     settings.load();
     expect(heard).toEqual([['tabs.restore']]);
   });
+
+  it("takes a package's settings while it is installed: the file's values apply, and they go with it", () => {
+    const { settings } = settingsIn('{ "acme.views.view": "top" }');
+    expect(settings.problems).toMatchObject([{ message: 'cadflow has no setting named acme.views.view.' }]);
+    const heard: string[][] = [];
+    settings.onChange((ids) => heard.push(ids));
+    const remove = settings.define([
+      { id: 'acme.views.view', title: 'View', description: '', group: 'Acme views', package: 'acme.views', type: 'choice', options: [{ value: 'top', label: 'Top' }, { value: 'front', label: 'Front' }], default: 'front' },
+    ]);
+    expect(settings.get('acme.views.view')).toBe('top');
+    expect(settings.problems).toEqual([]);
+    expect(settings.list().find((s) => s.id === 'acme.views.view')).toMatchObject({ package: 'acme.views', group: 'Acme views', changed: true });
+    expect(heard).toEqual([['acme.views.view']]);
+    remove();
+    expect(settings.list().map((s) => s.id)).not.toContain('acme.views.view');
+    expect(() => settings.get('acme.views.view')).toThrow(expect.objectContaining({ code: 'setting-not-found' }));
+  });
+
+  it('refuses a second definition of a setting that exists', () => {
+    const { settings } = settingsIn();
+    expect(() => settings.define([{ id: 'tabs.restore', title: 'Mine', description: '', group: 'X', type: 'boolean', default: false }])).toThrow('already');
+  });
 });

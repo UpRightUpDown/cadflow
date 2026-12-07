@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
-import { tab } from './operations.ts';
+import { problem, tab } from './operations.ts';
+import { packageInfo } from './package.ts';
 
 // Commands, bindings, settings and the shell's own screens: the operations the shell and outside
 // control share (PRD C2, C7), and the messages between the main process and the shell.
@@ -10,6 +11,7 @@ export const commandInfo = z.object({
   title: z.string(),
   keys: z.array(z.string()).describe('The keys that run it, as shown on screen'),
   available: z.boolean().describe('Whether it can run now. The palette hides the rest'),
+  package: z.string().optional().describe('The package it came from'),
 });
 export type CommandInfo = z.infer<typeof commandInfo>;
 
@@ -23,6 +25,7 @@ export const binding = z.object({
   runsInText: z.boolean().describe('Whether pressing its keys runs it while typing in a text box'),
   clashesWith: z.array(z.string()).describe('The commands of the bindings it clashes with'),
   entry: z.number().int().nonnegative().optional().describe("For one of your bindings, its place in keys.json's list"),
+  package: z.string().optional().describe('For a suggested binding, the package that suggested it'),
 });
 export type Binding = z.infer<typeof binding>;
 
@@ -45,17 +48,11 @@ export const settingInfo = z.object({
   default: settingValue,
   value: settingValue,
   changed: z.boolean().describe('Whether the value differs from the default'),
+  package: z.string().optional().describe('The package it belongs to'),
 });
 export type SettingInfo = z.infer<typeof settingInfo>;
 
-export const problem = z.object({
-  file: z.string().describe('The file in the user folder, such as settings.json'),
-  line: z.number().int().positive().optional(),
-  message: z.string(),
-});
-export type Problem = z.infer<typeof problem>;
-
-export const screens = ['palette', 'keys', 'settings'] as const;
+export const screens = ['palette', 'keys', 'settings', 'packages'] as const;
 export const screen = z.enum(screens);
 export type Screen = z.infer<typeof screen>;
 
@@ -77,6 +74,8 @@ export const shellState = z.object({
   commands: z.array(commandInfo),
   settings: z.array(settingInfo),
   bindings: z.array(binding),
+  packages: z.array(packageInfo),
+  notice: z.object({ text: z.string(), tone: z.enum(['info', 'warning']) }).nullable().describe('One quiet message, such as a package saying something or part of the toolkit turning off'),
 });
 export type ShellState = z.infer<typeof shellState>;
 
@@ -104,11 +103,11 @@ export const commandsList = defineOperation({
 
 export const commandsRun = defineOperation({
   name: 'commands.run',
-  description: 'Run a command, as its key or the palette would.',
+  description: "Run a command, as its key or the palette would, and answer what it gave back. A package's command runs in the tab on screen.",
   access: 'act',
   args: z.object({ id: z.string() }),
-  result: z.object({}),
-  errors: { ...commandNotFound, 'not-available': 'The command cannot run now.' },
+  result: z.object({ result: z.json().optional().describe('What the command gave back, if anything') }),
+  errors: { ...commandNotFound, 'not-available': 'The command cannot run now, or not in the place on screen.', failed: 'The command ran and failed. The message says why.' },
 });
 
 export const settingsList = defineOperation({
@@ -198,7 +197,7 @@ export const keysChange = defineOperation({
 
 export const shellShow = defineOperation({
   name: 'shell.show',
-  description: 'Show the palette, the keys screen or the settings screen, or close the one open with null.',
+  description: 'Show the palette, or the keys, settings or packages screen, or close the one open with null.',
   access: 'act',
   args: z.object({ screen: screen.nullable() }),
   result: z.object({}),
