@@ -408,7 +408,7 @@ cadflow.log(commands.map((command) => command.label).join(', '));
 run(id: string, values?: { [id: string]: string | boolean }): Promise<{ dialog: boolean }>;
 ```
 
-Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does. Give `values` to fill the dialog in, by parameter id: text as the person would type it, such as `'25 mm'` or `'THROUGH_ALL'`, or `true` or `false` for a check box. The dialog stays open for the person to pick geometry and finish. Their selection, if they have one, is already in it, as Onshape's own button does.
+Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does. Give `values` to fill the dialog in, by parameter id: text as the person would type it, such as `'25 mm'` or `'THROUGH_ALL'`, or `true` or `false` for a check box. The dialog stays open for the person to pick geometry and finish. Their selection, if they have one, is already in it, as Onshape's own button does. A dialog still open when its tab closes or loads again is kept as it stands, as Onshape does for a person, so close one your package will not leave to the person.
 
 **Works in:** a Part Studio, an Assembly.
 

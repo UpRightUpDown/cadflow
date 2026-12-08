@@ -56,6 +56,8 @@ The standard views are `isometric`, `dimetric`, `trimetric`, `top`, `front` and 
 cadflow.commands.handle('acme.deepExtrude', async () => {
   await cadflow.onshape.run('extrude', { depth: '25 mm', endBound: 'BLIND' });
 });
+// A way back: closes whatever dialog is open, without its changes, as its own Cancel does.
+cadflow.commands.handle('acme.closeDialog', () => cadflow.onshape.closeDialog());
 ```
 
 Values go in by parameter id, as text the person could type or `true` and `false` for a check box, and Onshape checks each one. The ids are FeatureScript's; a value for a parameter the dialog does not have throws `invalid-args` with a message that lists the ids it has. If it refuses one, `run` closes the dialog and throws `rejected` with Onshape's message. `run` throws `busy` while another dialog is open, because starting a command would commit it.

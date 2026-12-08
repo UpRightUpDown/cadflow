@@ -876,7 +876,9 @@ export interface OnshapeTools {
    * dialog shows, or says that it opened none, as a mode does. Give `values` to fill the dialog in,
    * by parameter id: text as the person would type it, such as `'25 mm'` or `'THROUGH_ALL'`, or
    * `true` or `false` for a check box. The dialog stays open for the person to pick geometry and
-   * finish. Their selection, if they have one, is already in it, as Onshape's own button does.
+   * finish. Their selection, if they have one, is already in it, as Onshape's own button does. A
+   * dialog still open when its tab closes or loads again is kept as it stands, as Onshape does for a
+   * person, so close one your package will not leave to the person.
    * @places partStudio, assembly
    * @throws command-not-found Onshape offers no command with that id in the tab on screen.
    * @throws invalid-args A value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. cadflow closes the dialog it opened, and the message says so. For a parameter the dialog does not have, the message lists the ids it has.
