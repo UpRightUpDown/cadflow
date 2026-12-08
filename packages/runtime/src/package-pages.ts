@@ -489,6 +489,8 @@ export class PackagePages {
       }
       case 'topRow':
         if (!page.given.has(message.package) || current(message.package) === undefined) return;
+        // A click on it runs its command, which must be the package's own, whatever the page said.
+        if (message.item?.command !== undefined && !this.#commandsOf(message.package).includes(message.item.command)) return;
         if (message.item) page.topRow.set(message.package, message.item);
         else page.topRow.delete(message.package);
         break;
