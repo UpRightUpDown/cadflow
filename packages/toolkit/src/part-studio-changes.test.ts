@@ -8,6 +8,26 @@ const failure = (changes: unknown) => {
 };
 
 describe('planChanges', () => {
+  it('plans a new variable as a Variable feature of its type, a length when no type is given', () => {
+    expect(
+      planChanges([
+        { addVariable: { name: 'width', expression: '40 mm', ref: 'w' } },
+        { addVariable: { name: 'count', expression: '4', type: 'number' } },
+        { setVariable: 'width', expression: '#count * 15 mm' },
+        { deleteVariable: 'count' },
+      ]),
+    ).toEqual({
+      plan: [
+        { add: { type: 'assignVariable', ref: 'w', parameters: { variableType: { text: 'LENGTH' }, name: { text: 'width' }, lengthValue: { text: '40 mm' } } } },
+        { add: { type: 'assignVariable', parameters: { variableType: { text: 'NUMBER' }, name: { text: 'count' }, numberValue: { text: '4' } } } },
+        { variable: 'width', expression: '#count * 15 mm' },
+        { deleteVariable: 'count' },
+      ],
+    });
+    expect(failure([{ addVariable: { name: 'width', expression: '40 mm', type: 'size' } }]).message).toMatch(/^Change 1, addVariable\.type:/);
+    expect(failure([{ setVariable: 'width' }]).message).toMatch(/^Change 1, expression:/);
+  });
+
   it('names the default planes and a picked face by the ids Onshape gives them', () => {
     const planned = planChanges([
       { add: { type: 'cPlane', ref: 'offset', parameters: { entities: [{ plane: 'top' }], offset: '10 mm', flip: true } } },
@@ -108,8 +128,8 @@ describe('planChanges', () => {
   it('refuses what it cannot plan, naming the change and the field', () => {
     expect(failure('extrude')).toEqual({ code: 'invalid-args', message: 'Give partStudio.change a list of changes, such as [{ add: { type: "extrude" } }].' });
     expect(failure([])).toMatchObject({ message: 'Give partStudio.change at least one change.' });
-    expect(failure([{ make: 'extrude' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress or delete.');
-    expect(failure([{ add: { type: 'extrude' }, delete: 'F1' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress or delete.');
+    expect(failure([{ make: 'extrude' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress, delete, addVariable, setVariable or deleteVariable.');
+    expect(failure([{ add: { type: 'extrude' }, delete: 'F1' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress, delete, addVariable, setVariable or deleteVariable.');
     expect(failure([{ add: { type: 'extrude', parameters: { depth: 25 } } }]).message).toMatch(/^Change 1, add\.parameters\.depth: /);
     expect(failure([{ add: { type: 'extrude', ref: 'a' } }, { add: { type: 'extrude', ref: 'a' } }]).message).toBe('Change 2 gives the ref a, which change 1 gave already.');
     expect(failure([{ sketch: { on: { sketchRegions: 's' }, entities: [] } }]).message).toBe('Change 1: a sketch goes on a plane or a face, such as { plane: "top" } or { id: "JHK" }.');

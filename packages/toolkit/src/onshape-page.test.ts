@@ -64,9 +64,25 @@ function page(elementType = 0) {
       graphics: { viewer: { getActiveViewer: () => viewer } },
       selectionMgr: { getSelectionList: () => selected, getPreselectionList: () => hovered },
     },
-    document: { querySelector: (selector: string) => (selector === 'canvas#canvas' ? canvas : null) },
+    document: { body: {}, querySelector: (selector: string) => (selector === 'canvas#canvas' ? canvas : null) },
+    // AngularJS, whose services the page keeps, among them its configurations of each tab.
+    angular: { element: (at: unknown) => ({ injector: () => (at === root.document.body ? { get: (name: string) => services[name] } : undefined) }) },
   };
-  return { root, turned, element, selected, hovered, changes };
+  const message = (name: string, fields: Record<string, unknown>) => ({ ...fields, getMessageName: () => name });
+  const configuration = {
+    inputs: [
+      { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_size', parameterName: 'Size', defaultValue: 'Small', options: [{ option: 'Small', optionName: 'Small' }, { option: 'Large_1', optionName: 'Large' }] }) },
+      { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterBoolean', { parameterId: 'holes', parameterName: 'Holes', defaultValue: false }) },
+    ],
+    values: { List_size: 'Large_1', holes: true } as Record<string, unknown>,
+  };
+  const services: Record<string, unknown> = {
+    ConfigurationsService: {
+      getElementConfiguration: (id: string) => (id === 'e1' ? { configurationParameters: configuration.inputs } : undefined),
+      getElementConfigurationPlainObject: (id: string) => (id === 'e1' ? configuration.values : null),
+    },
+  };
+  return { root, turned, element, selected, hovered, changes, configuration };
 }
 
 describe('onshapePage', () => {
@@ -98,6 +114,52 @@ describe('onshapePage', () => {
         { id: 'F3', name: 'Fillet 1', type: 'fillet', state: 'suppressed' },
       ],
     });
+  });
+
+  it('reads the variables Variable features assign, by name, type and expression, in the order of the feature list', () => {
+    const { root, element } = page();
+    // A Variable feature's parameters, as its feature message keeps them.
+    const variable = (featureId: string, mode: string, type: string, name: string, expression: string) =>
+      backbone({
+        featureId,
+        name: `Variable ${featureId}`,
+        featureType: 'assignVariable',
+        hasRegenError: 0,
+        suppressed: false,
+        featureMsg: {
+          parameters: [
+            { parameterId: 'mode', value: mode },
+            { parameterId: 'variableType', value: type },
+            { parameterId: 'name', value: name },
+            { parameterId: 'lengthValue', expression: type === 'LENGTH' ? expression : '0 in' },
+            { parameterId: 'numberValue', expression: type === 'NUMBER' ? expression : '0' },
+          ],
+        },
+      });
+    element.nodes.splice(1, 0, variable('V1', 'ASSIGNED', 'LENGTH', 'width', '40 mm'), variable('V2', 'MEASURED', 'LENGTH', 'gap', ''));
+    element.nodes.splice(4, 0, variable('V3', 'ASSIGNED', 'NUMBER', 'count', '#width / 10 mm'));
+    expect(onshapePage({ fail: [] }, root).call('partStudio.variables', {})).toEqual({
+      value: [
+        { name: 'width', type: 'length', expression: '40 mm', feature: 'V1' },
+        { name: 'count', type: 'number', expression: '#width / 10 mm', feature: 'V3' },
+      ],
+    });
+  });
+
+  it("reads the Part Studio's configuration inputs, each list's options, and the option each list is set to", () => {
+    const { root, configuration } = page();
+    expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toEqual({
+      value: {
+        inputs: [
+          { id: 'List_size', name: 'Size', type: 'list', options: [{ id: 'Small', name: 'Small' }, { id: 'Large_1', name: 'Large' }], default: 'Small' },
+          { id: 'holes', name: 'Holes', type: 'checkbox' },
+        ],
+        values: { List_size: 'Large_1' },
+      },
+    });
+    configuration.inputs.length = 0;
+    expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toEqual({ value: { inputs: [], values: {} } });
+    expect(onshapePage({ fail: [] }, { ...root, angular: undefined }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
   it('turns the view to a standard view by its plain name, answering once Onshape shows it, and refuses one it does not know', async () => {
@@ -142,6 +204,7 @@ describe('onshapePage', () => {
       { piece: 'selection', ok: true },
       { piece: 'pointer', ok: true },
       { piece: 'modelVersion', ok: true },
+      { piece: 'configurations', ok: true },
       { piece: 'standardViews', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'zoomFit', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
     ]);

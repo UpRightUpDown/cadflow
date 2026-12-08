@@ -32,7 +32,9 @@ export type PlannedChange =
   | { rename: string; name: string }
   | { move: string; after: string | null }
   | { suppress: string; suppressed: boolean }
-  | { delete: string };
+  | { delete: string }
+  | { variable: string; expression: string }
+  | { deleteVariable: string };
 
 const id = z.string().min(1).max(200);
 const name = z.string().min(1).max(200);
@@ -76,6 +78,9 @@ const kinds = {
   suppress: z.strictObject({ suppress: id }),
   unsuppress: z.strictObject({ unsuppress: id }),
   delete: z.strictObject({ delete: id }),
+  addVariable: z.strictObject({ addVariable: z.strictObject({ name, expression, type: z.enum(['length', 'angle', 'number', 'any']).optional(), ref: id.optional() }) }),
+  setVariable: z.strictObject({ setVariable: name, expression }),
+  deleteVariable: z.strictObject({ deleteVariable: name }),
 };
 type Kind = keyof typeof kinds;
 const kindNames = Object.keys(kinds) as Kind[];
@@ -191,6 +196,13 @@ function planOne(change: unknown): PlannedChange {
   if ('move' in c) return { move: c.move, after: c.after };
   if ('suppress' in c) return { suppress: c.suppress, suppressed: true };
   if ('unsuppress' in c) return { suppress: c.unsuppress, suppressed: false };
+  // A variable is a Variable feature: its type picks the parameter that holds its expression.
+  if ('addVariable' in c) {
+    const { name: variable, expression: text, type = 'length', ref } = c.addVariable;
+    return { add: { type: 'assignVariable', ...(ref ? { ref } : {}), parameters: { variableType: { text: type.toUpperCase() }, name: { text: variable }, [`${type}Value`]: { text } } } };
+  }
+  if ('setVariable' in c) return { variable: c.setVariable, expression: c.expression };
+  if ('deleteVariable' in c) return { deleteVariable: c.deleteVariable };
   return { delete: c.delete };
 }
 

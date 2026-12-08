@@ -93,6 +93,18 @@ const specs: Record<string, { parameters: Fields[] }> = {
       { parameterId: 'oppositeDirection', kind: 'bsedit.GBTMParameterBoolean', value: false },
     ],
   },
+  // A Variable feature, as Onshape's spec has it: its type picks the parameter its expression is in.
+  assignVariable: {
+    parameters: [
+      { parameterId: 'mode', kind: 'bsedit.GBTMParameterEnum', options: ['ASSIGNED', 'MEASURED', 'TABLE'], value: 'ASSIGNED' },
+      { parameterId: 'variableType', kind: 'bsedit.GBTMParameterEnum', options: ['LENGTH', 'ANGLE', 'NUMBER', 'ANY'], value: 'LENGTH' },
+      { parameterId: 'name', kind: 'bsedit.GBTMParameterString', value: '' },
+      { parameterId: 'lengthValue', kind: 'bsedit.GBTMParameterQuantity', expression: '0 in' },
+      { parameterId: 'angleValue', kind: 'bsedit.GBTMParameterQuantity', expression: '0 deg' },
+      { parameterId: 'numberValue', kind: 'bsedit.GBTMParameterQuantity', expression: '0' },
+      { parameterId: 'anyValue', kind: 'bsedit.GBTMParameterQuantity', expression: '0' },
+    ],
+  },
 };
 
 function studio(options: { canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
@@ -227,7 +239,7 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
       return make(spec.type === 'newSketch' ? 'bsedit.GBTMSketch' : 'bsedit.GBTMFeature', {
         featureType: spec.type,
         featureId: `F${n}_0`,
-        name: spec.type === 'newSketch' ? 'Sketch' : 'Extrude',
+        name: spec.type === 'newSketch' ? 'Sketch' : spec.type === 'assignVariable' ? 'Variable' : 'Extrude',
         suppressed: false,
         parameters: specs[spec.type]!.parameters.map(({ kind, options: _options, ...p }) => make(String(kind), { ...p })),
       });
@@ -426,6 +438,56 @@ describe('onshapeChanges', () => {
     expect(await run({ delete: extrude })).toHaveProperty('value');
     expect(page.features()).toEqual(['Sketch 1']);
     expect(page.lists.undoStrings.slice(0, 5)).toEqual(['Delete  : Block (Acme)', 'Move : Block (Acme)', 'Suppress : Block (Acme)', 'Rename : Block (Acme)', 'Edit : Extrude 1 (Acme)']);
+  });
+
+  it('adds a variable, points a feature at it and sets it, as one step that one undo takes back', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const { value } = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } };
+    const step = [
+      { addVariable: { name: 'width', expression: '40 mm', ref: 'width' } },
+      { move: 'width', after: null },
+      { edit: value.refs.block, parameters: { depth: '#width' } },
+      { setVariable: 'width', expression: '60 mm' },
+    ];
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) })).toHaveProperty('value');
+    expect(page.features()).toEqual(['Variable 1', 'Sketch 1', 'Extrude 1']);
+    const holding = (index: number, id: string) => page.now()[index]!.parameters.find((p) => p.parameterId === id)!.expression;
+    expect([holding(0, 'lengthValue'), holding(2, 'depth')]).toEqual(['60 mm', '#width']);
+    await untilUndoShows(page, ['Edit : Variable 1 (Acme)']);
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+    expect(holding(1, 'depth')).toBe('25 mm');
+  });
+
+  it("sets a variable in the parameter of its type, and refuses a name that no variable, or several, have", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ addVariable: { name: 'count', expression: '4', type: 'number' } }])).toHaveProperty('value');
+    expect(await run([{ setVariable: 'count', expression: '#count + 1' }])).toHaveProperty('value');
+    expect(page.now()[0]!.parameters.find((p) => p.parameterId === 'numberValue')!.expression).toBe('#count + 1');
+    page.sent.length = 0;
+    expect(await run([{ setVariable: 'width', expression: '1 mm' }])).toEqual({ error: { code: 'invalid-args', message: 'No Variable feature in this Part Studio sets #width.' } });
+    expect(await run([{ deleteVariable: 'count' }, { setVariable: 'count', expression: '1' }])).toEqual({ error: { code: 'invalid-args', message: 'No Variable feature in this Part Studio sets #count.' } });
+    expect(page.sent).toEqual([]);
+    expect(await run([{ addVariable: { name: 'count', expression: '5', type: 'number' } }])).toHaveProperty('value');
+    page.sent.length = 0;
+    expect(await run([{ setVariable: 'count', expression: '1' }])).toEqual({
+      error: { code: 'invalid-args', message: expect.stringMatching(/^2 Variable features set #count: F\d+_0, F\d+_0\. Set the one you mean with edit and its id\.$/) },
+    });
+    expect(await run([{ deleteVariable: 'count' }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(page.sent).toEqual([]);
+  });
+
+  it('deletes a variable by its name', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ addVariable: { name: 'width', expression: '40 mm' } }, { addVariable: { name: 'depth', expression: '5 mm' } }])).toHaveProperty('value');
+    expect(await run([{ deleteVariable: 'width' }])).toHaveProperty('value');
+    expect(page.now().map((f) => f.parameters.find((p) => p.parameterId === 'name')!.value)).toEqual(['depth']);
   });
 
   it('sends nothing for a change the model already shows', async () => {

@@ -141,6 +141,62 @@ export interface NewFeature {
   parameters?: Parameters;
 }
 
+/** What a variable holds: a length, an angle, a plain number, or any value FeatureScript allows. */
+export type VariableType = 'length' | 'angle' | 'number' | 'any';
+
+/**
+ * A variable to add with a Variable feature at the end of the feature list, as Onshape's Variable
+ * tool adds one. A feature uses it only if the Variable feature comes before it: put it first with
+ * `{ move: ref, after: null }` in the same step.
+ */
+export interface NewVariable {
+  /** Its name, without the `#`, such as `width`. Features use it as `#width`. */
+  name: string;
+  /** Its expression, such as `'40 mm'` or `'#width / 2'`. */
+  expression: string;
+  /** What it holds. Left out, a length, as Onshape's Variable tool starts with. */
+  type?: VariableType;
+  /** A name later changes in the same step use for its Variable feature, and the answer's `refs` key. */
+  ref?: string;
+}
+
+/** A variable a Variable feature in the Part Studio on screen sets with an expression. */
+export interface Variable {
+  /** Its name, without the `#`. */
+  name: string;
+  /** What it holds. */
+  type: VariableType;
+  /** Its expression, as Onshape keeps it, such as `'40 mm'`. */
+  expression: string;
+  /** The id of the Variable feature that sets it. */
+  feature: string;
+}
+
+/**
+ * A configuration input of a Part Studio, as its configuration panel lists it: a list, a checkbox,
+ * a quantity or text. A list gives its options and its default. cadflow reads and sets only lists.
+ */
+export interface ConfigurationInput {
+  /** Its id, which configurations name it by. */
+  id: string;
+  /** The name shown in the configuration panel, such as `Size`. */
+  name: string;
+  /** What kind of input it is. */
+  type: 'list' | 'checkbox' | 'quantity' | 'text';
+  /** A list's options, by the id that sets it and the name shown. */
+  options?: { id: string; name: string }[];
+  /** The id of a list's default option. */
+  default?: string;
+}
+
+/** A configuration: the inputs, and the option each list is set to, by the input's id. */
+export interface Configuration {
+  /** The inputs, in the order of the configuration panel. */
+  inputs: ConfigurationInput[];
+  /** The id of the option each list input is set to, by the input's id. */
+  values: { [input: string]: string };
+}
+
 /**
  * A line, circle or rectangle in a sketch. Positions are millimetres in the sketch's own plane. Each
  * entity has an `id` that constraints use, and its points are named after it: `<id>.start` and
@@ -178,8 +234,24 @@ export interface NewSketch {
  * One change to the Part Studio. A feature is named by its id, as `partStudio.features` gives it, or
  * by the `ref` an earlier change in the same step gave it. `move` puts a feature after another, or
  * first with `after: null`.
+ *
+ * A variable is named without its `#`. `addVariable` adds a Variable feature; `setVariable` sets the
+ * expression and `deleteVariable` deletes the Variable feature that sets it, as the Part Studio is
+ * when the change is sent. A name that no Variable feature, or more than one, sets is refused: set
+ * one of several with `edit` and its feature's id.
  */
-export type Change = { add: NewFeature } | { sketch: NewSketch } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; after: string | null } | { suppress: string } | { unsuppress: string } | { delete: string };
+export type Change =
+  | { add: NewFeature }
+  | { sketch: NewSketch }
+  | { edit: string; parameters: Parameters }
+  | { rename: string; name: string }
+  | { move: string; after: string | null }
+  | { suppress: string }
+  | { unsuppress: string }
+  | { delete: string }
+  | { addVariable: NewVariable }
+  | { setVariable: string; expression: string }
+  | { deleteVariable: string };
 
 /** What `partStudio.change` and `assembly.change` answer: what the step added. */
 export interface ChangeResult {
@@ -221,6 +293,11 @@ export type Connector = { origin: string } | { connector: string };
  * - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three.
  *   An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one.
  *   Delete a mate and the connectors on an instance before the instance.
+ * - `configure` sets the configuration an instance uses: the option for each list input named, by
+ *   their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow
+ *   sets only lists, so an instance whose source has another kind of input is refused.
+ *
+ * A part from a configured Part Studio is inserted in its default configuration.
  */
 export type AssemblyChange =
   | { insert: { from: string; part?: string; at?: Point; onto?: Connector; ref?: string } }
@@ -233,7 +310,8 @@ export type AssemblyChange =
   | { unfix: string }
   | { hide: string }
   | { show: string }
-  | { delete: string };
+  | { delete: string }
+  | { configure: string; values: { [input: string]: string } };
 
 /** An instance at the top of the Assembly on screen. */
 export interface Instance {
@@ -515,10 +593,16 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.document.info': { args: Record<string, never>; result: DocumentInfo };
   /** The same as `cadflow.partStudio.features()`. */
   'cadflow.partStudio.features': { args: Record<string, never>; result: Feature[] };
+  /** The same as `cadflow.partStudio.variables()`. */
+  'cadflow.partStudio.variables': { args: Record<string, never>; result: Variable[] };
+  /** The same as `cadflow.partStudio.configuration()`. */
+  'cadflow.partStudio.configuration': { args: Record<string, never>; result: Configuration };
   /** The same as `cadflow.partStudio.change(changes)`. */
   'cadflow.partStudio.change': { args: { changes: Change[] }; result: ChangeResult };
   /** The same as `cadflow.assembly.tree()`. */
   'cadflow.assembly.tree': { args: Record<string, never>; result: AssemblyTree };
+  /** The same as `cadflow.assembly.configuration(instance)`. */
+  'cadflow.assembly.configuration': { args: { instance: string }; result: Configuration };
   /** The same as `cadflow.assembly.change(changes)`. */
   'cadflow.assembly.change': { args: { changes: AssemblyChange[] }; result: ChangeResult };
   /** The same as `cadflow.view.turnTo(view)`. */
@@ -723,6 +807,33 @@ export interface PartStudioTools {
    */
   features(): Promise<Feature[]>;
   /**
+   * Answers the variables the Variable features of the Part Studio on screen set with an
+   * expression, in the order of the feature list. A Variable feature that measures or reads a table
+   * is left out.
+   * @places partStudio
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws not-available Onshape's page has changed and cadflow cannot find the feature list.
+   * @throws failed Onshape refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const variables = await cadflow.partStudio.variables();
+   * cadflow.log(variables.map((v) => `#${v.name} = ${v.expression}`).join(', ') || 'No variables.');
+   */
+  variables(): Promise<Variable[]>;
+  /**
+   * Answers the configuration inputs of the Part Studio on screen, and the option each list is set
+   * to in the configuration it shows. A Part Studio with no inputs answers none.
+   * @places partStudio
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its configurations.
+   * @throws failed Onshape refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { inputs, values } = await cadflow.partStudio.configuration();
+   * for (const input of inputs) cadflow.log(`${input.name}: ${values[input.id] ?? input.type}`);
+   */
+  configuration(): Promise<Configuration>;
+  /**
    * Changes the Part Studio on screen with one step: the changes, in order. One Ctrl+Z takes the
    * whole step back and one Ctrl+Y puts it back, while nothing else was changed since. Each change
    * goes through Onshape's page, as its own dialogs send it, so others in the document see it and
@@ -753,6 +864,16 @@ export interface PartStudioTools {
    * await cadflow.partStudio.change([{ edit: refs.block, parameters: { depth: '50 mm' } }, { rename: refs.block, name: 'Tall block' }]);
    * cadflow.log(`Added ${refs.sketch} and ${refs.block}.`);
    * await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }]);
+   * @example
+   * // A variable the block's depth follows, set first and changed later in the same step.
+   * const { refs } = await cadflow.partStudio.change([
+   *   { addVariable: { name: 'blockDepth', expression: '25 mm', ref: 'depth' } },
+   *   { move: 'depth', after: null },
+   *   { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [0, 0], to: [40, 20] }] } },
+   *   { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '#blockDepth' } } },
+   *   { setVariable: 'blockDepth', expression: '40 mm' },
+   * ]);
+   * await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }, { deleteVariable: 'blockDepth' }]);
    */
   change(changes: Change[]): Promise<ChangeResult>;
 }
@@ -774,6 +895,23 @@ export interface AssemblyTools {
    * cadflow.log(`${tree.instances.length} instances, ${failing.length} failing mates.`);
    */
   tree(): Promise<AssemblyTree>;
+  /**
+   * Answers the configuration an instance at the top of the Assembly on screen uses: the
+   * configuration inputs of the tab it comes from, and the option each list is set to.
+   * @places assembly
+   * @throws invalid-args `instance` is not the id of an instance at the top of the Assembly.
+   * @throws wrong-place The tab on screen is not an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot read the Assembly.
+   * @throws failed Onshape refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const tree = await cadflow.assembly.tree();
+   * for (const instance of tree.instances) {
+   *   const { values } = await cadflow.assembly.configuration(instance.id);
+   *   cadflow.log(`${instance.name}: ${JSON.stringify(values)}`);
+   * }
+   */
+  configuration(instance: string): Promise<Configuration>;
   /**
    * Changes the Assembly on screen with one step: the changes, in order. It works as
    * `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back,

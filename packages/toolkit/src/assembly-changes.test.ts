@@ -44,10 +44,16 @@ describe('planAssemblyChanges', () => {
     });
   });
 
+  it("plans setting an instance's configuration by the options it names", () => {
+    expect(planAssemblyChanges([{ configure: 'a', values: { List_size: 'Large' } }])).toEqual({ plan: [{ configure: 'a', values: { List_size: 'Large' } }] });
+    expect(failure([{ configure: 'a', values: {} }]).message).toBe('Change 1, values: give at least one input and the option to set it to.');
+    expect(failure([{ configure: 'a', values: { List_size: true } }]).message).toMatch(/^Change 1, values\.List_size:/);
+  });
+
   it('names the change and the field of a mistake', () => {
     expect(failure({ insert: {} })).toEqual({ code: 'invalid-args', message: expect.stringContaining('a list of changes') });
     expect(failure([])).toEqual({ code: 'invalid-args', message: 'Give assembly.change at least one change.' });
-    expect(failure([{ fix: 'a' }, { glue: 'a' }]).message).toBe('Change 2 must have one of insert, mate, connector, edit, rename, move, fix, unfix, hide, show or delete.');
+    expect(failure([{ fix: 'a' }, { glue: 'a' }]).message).toBe('Change 2 must have one of insert, mate, connector, edit, rename, move, fix, unfix, hide, show, delete or configure.');
     expect(failure([{ mate: { type: 'welded', between: [{ origin: 'a' }, { origin: 'b' }] } }]).message).toMatch(/^Change 1, mate\.type: /);
     expect(failure([{ insert: { from: 'Part Studio 1', at: [0, 0, 0], onto: { origin: 'a' } } }]).message).toBe('Change 1: give an insert at or onto, not both.');
     expect(failure([{ mate: { type: 'fastened', between: [{ origin: 'a' }, { origin: 'a' }] } }]).message).toBe('Change 1: a mate joins two different connectors.');

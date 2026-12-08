@@ -671,6 +671,26 @@ describe('startPage', () => {
       expect(wrong.out).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('Change 1 must have one of insert') });
     });
 
+    it("lets a handler stop setting a variable, and sends an instance's configuration through the chain", async () => {
+      const stopper = "cadflow.events.on('model.changing', (event, next) => (event.changes.some((c) => c.setVariable) ? { stopped: true } : next()));";
+      const set = await changing(stopper, "cadflow.partStudio.change([{ setVariable: 'width', expression: '60 mm' }])");
+      expect(set.out).toEqual({ code: 'cancelled', message: 'globex.b stopped this change.' });
+      expect(set.plans).toEqual([]);
+      const added = await changing(stopper, "cadflow.partStudio.change([{ addVariable: { name: 'width', expression: '40 mm' } }])");
+      expect(added.plans).toEqual([{ name: 'partStudio.change', args: expect.objectContaining({ plan: [{ add: { type: 'assignVariable', parameters: { variableType: { text: 'LENGTH' }, name: { text: 'width' }, lengthValue: { text: '40 mm' } } } }] }) }]);
+      const configured = await changing('', "cadflow.assembly.change([{ configure: 'M1', values: { List_size: 'Large' } }])");
+      expect(configured.plans).toEqual([{ name: 'assembly.change', args: expect.objectContaining({ plan: [{ configure: 'M1', values: { List_size: 'Large' } }] }) }]);
+    });
+
+    it('reads variables and configurations from the toolkit', async () => {
+      const read = await changing('', 'Promise.all([cadflow.partStudio.variables(), cadflow.partStudio.configuration(), cadflow.assembly.configuration("M1")])');
+      expect(read.plans).toEqual([
+        { name: 'partStudio.variables', args: {} },
+        { name: 'partStudio.configuration', args: {} },
+        { name: 'assembly.configuration', args: { instance: 'M1' } },
+      ]);
+    });
+
     it('runs the chain for a change made through cadflow.functions.call too', async () => {
       const { plans, out } = await changing("cadflow.events.on('model.changing', () => ({ stopped: true }));", `cadflow.functions.call('cadflow.partStudio.change', { changes: ${JSON.stringify(extrude)} })`);
       expect(out).toMatchObject({ code: 'cancelled' });

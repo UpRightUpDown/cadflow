@@ -141,6 +141,23 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return found;
       },
     },
+    // The configurations of the document's tabs, as Onshape's AngularJS service keeps them.
+    configurations: {
+      places: ['partStudio'],
+      find: () => {
+        const angular = any.angular as { element?: (at: unknown) => { injector?: () => { get: (name: string) => unknown } | undefined } } | undefined;
+        const injector = typeof angular?.element === 'function' ? angular.element((any.document as { body?: unknown } | undefined)?.body).injector?.() : undefined;
+        if (!injector) throw new Missing('Not found.');
+        let service: unknown;
+        try {
+          service = injector.get('ConfigurationsService');
+        } catch {
+          throw new Missing('Not found.');
+        }
+        if (!isFunction(service, 'getElementConfiguration', 'getElementConfigurationPlainObject')) throw new Missing('Found, but not in the shape cadflow expects.');
+        return service;
+      },
+    },
     // The viewer's own ways to turn and fit the view, each found apart, so losing one leaves the other.
     standardViews: {
       places: ['partStudio', 'assembly'],
@@ -253,6 +270,51 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             type: String(get(node, 'featureType') ?? ''),
             state: get(node, 'suppressed') === true ? 'suppressed' : (states[get(node, 'hasRegenError') as number] ?? 'error'),
           })),
+    },
+    // A Variable feature keeps its expression in the parameter its type picks, such as lengthValue.
+    // One that measures or reads a table has no expression of its own, so it is left out.
+    'partStudio.variables': {
+      places: ['partStudio'],
+      needs: ['activeElement', 'featureList'],
+      run: () =>
+        (use('featureList') as unknown[])
+          .filter((node) => get(node, 'featureType') === 'assignVariable')
+          .map((node) => {
+            const parameters = ((get(node, 'featureMsg') as { parameters?: unknown } | undefined)?.parameters ?? []) as { parameterId: string; value?: unknown; expression?: unknown }[];
+            const holding = (id: string) => parameters.find((p) => p.parameterId === id);
+            const type = String(holding('variableType')?.value ?? '').toLowerCase();
+            return { mode: holding('mode')?.value, name: String(holding('name')?.value ?? ''), type, expression: String(holding(`${type}Value`)?.expression ?? ''), feature: get(node, 'featureId') as string };
+          })
+          .filter(({ mode }) => mode === 'ASSIGNED')
+          .map(({ mode: _mode, ...variable }) => variable),
+    },
+    // Each input as Onshape's configuration panel lists it. Only a list's options and value are
+    // given: those are what an instance's configuration is set with.
+    'partStudio.configuration': {
+      places: ['partStudio'],
+      needs: ['activeElement', 'configurations'],
+      run: () => {
+        const service = use('configurations') as { getElementConfiguration(id: string): { configurationParameters?: unknown } | undefined; getElementConfigurationPlainObject(id: string): Record<string, unknown> | null };
+        const elementId = String(get(use('activeElement'), 'elementId'));
+        const found = service.getElementConfiguration(elementId)?.configurationParameters ?? [];
+        if (!Array.isArray(found)) throw new Missing('Found the configuration, but not in the shape cadflow expects.');
+        type Input = { getMessageName(): string; parameterId: string; parameterName: string; defaultValue?: unknown; options?: { option: string; optionName: string }[] };
+        const types: Record<string, string> = { Enum: 'list', Boolean: 'checkbox', Quantity: 'quantity', String: 'text' };
+        const inputs = found.map((wrapper) => {
+          const input = (wrapper as { gbtConfigurationParameter: Input }).gbtConfigurationParameter;
+          const kind = input.getMessageName().replace('bsedit.GBTMConfigurationParameter', '');
+          const type = types[kind] ?? kind.toLowerCase();
+          return {
+            id: input.parameterId,
+            name: input.parameterName,
+            type,
+            ...(type === 'list' ? { options: (input.options ?? []).map((o) => ({ id: o.option, name: o.optionName })), default: String(input.defaultValue) } : {}),
+          };
+        });
+        const set = service.getElementConfigurationPlainObject(elementId) ?? {};
+        const values = Object.fromEntries(inputs.filter((i) => i.type === 'list').map((i) => [i.id, typeof set[i.id] === 'string' ? set[i.id] : i.default]));
+        return { inputs, values };
+      },
     },
     'assembly.tree': {
       places: ['assembly'],
