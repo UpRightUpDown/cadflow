@@ -4,14 +4,14 @@ import { defineOperation } from './operation.ts';
 // What a developer, or their agent, uses to see a package at work.
 
 /** What one entry of a package's log is about. */
-export const packageLogKind = z.enum(['started', 'event', 'command', 'function', 'call', 'sent']);
+export const packageLogKind = z.enum(['started', 'event', 'command', 'function', 'call', 'sent', 'screen']);
 
 export const packageLogEntry = z.object({
   seq: z.number().int().nonnegative().describe("Counts up from 0 each time cadflow starts, across every package's log"),
   time: z.string(),
   package: z.string(),
   kind: packageLogKind.describe(
-    'started: its code started in a tab, or failed to. event: one of its handlers ran. command: one of its commands ran. function: one of its functions answered a call. call: it called a toolkit function, as cadflow.<name>, or another package\'s function. sent: it sent one of its own events',
+    'started: its code started in a tab, or failed to. event: one of its handlers ran. command: one of its commands ran. function: one of its functions answered a call. call: it called a toolkit function, as cadflow.<name>, or another package\'s function. sent: it sent one of its own events. screen: its interface failed in a tab and was turned off there',
   ),
   name: z.string().describe('The event, command, function or call, such as selection.changed or cadflow.view.turnTo; for started, the package'),
   ms: z.number().nonnegative().optional().describe('How long it took, in milliseconds. A handler of a before-event counts only its own time, not the rest of the chain it waited on'),

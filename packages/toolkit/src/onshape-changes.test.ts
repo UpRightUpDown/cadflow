@@ -376,7 +376,15 @@ function studio(options: { partsLag?: number; undoPartsLag?: number; secondPart?
   const partsShown = () => shownParts.map((p) => p.name);
   const partsNow = () => nowParts().map((p) => ({ name: p.name, material: p.material.name ?? '', color: Array.from(p.appearance.color), opacity: p.appearance.opacity }));
   const switchTab = (to: string) => (tab = to);
-  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab };
+  // A dialog Onshape opens from its toolbar: it shows once the call that opens it is answered.
+  const dialogOpensIn = (ms: number) => {
+    waitingPromises['8'] = {};
+    setTimeout(() => {
+      options.editing = true;
+      delete waitingPromises['8'];
+    }, ms);
+  };
+  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn };
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -1011,6 +1019,13 @@ describe('onshapeChanges', () => {
     expect(changes.selfTest()).toContainEqual({ piece: 'partProperties', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' });
     expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('partProperties') } });
     expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })).toMatchObject({ value: {} });
+  });
+
+  it('refuses a step, sending nothing, when a dialog opens while it waits for Onshape to answer', async () => {
+    const page = studio();
+    page.dialogOpensIn(60);
+    expect(await onshapeChanges({ fail: [] }, page.root).call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'busy' } });
+    expect(page.sent).toEqual([]);
   });
 
   it('turns off only changing when a piece it needs is missing, and says which', async () => {

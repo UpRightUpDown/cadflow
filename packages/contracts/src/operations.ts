@@ -153,3 +153,24 @@ export const docsRead = defineOperation({
   }),
   errors: {},
 });
+
+const point = { x: z.number().describe('Across the page, in CSS pixels from its left edge'), y: z.number().describe('Down the page, in CSS pixels from its top edge') };
+const inputEvent = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('key'),
+    key: z.string().min(1).max(30).describe("A key as Electron names it, such as Escape, Enter, A or F2"),
+    modifiers: z.array(z.enum(['shift', 'control', 'alt', 'meta'])).max(4).optional(),
+  }),
+  z.object({ type: z.literal('move'), ...point }),
+  z.object({ type: z.literal('click'), ...point, button: z.enum(['left', 'right', 'middle']).optional().describe('Without it, left') }),
+]);
+
+export const tabsInput = defineOperation({
+  name: 'tabs.input',
+  description:
+    "Send key presses, pointer moves and clicks to the tab on screen, in order, as the person's keyboard and mouse would, through Electron's input path. For trying a package's interface from a scenario or an agent.",
+  access: 'full',
+  args: z.object({ events: z.array(inputEvent).min(1).max(100) }),
+  result: z.object({}),
+  errors: { 'no-tab': 'No tab is open.', 'not-on-screen': 'The tab is not on screen: switch to it, or show the window.' },
+});

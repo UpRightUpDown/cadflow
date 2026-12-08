@@ -1,5 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "lib": ["es2024", "dom", "dom.iterable"], "types": ["vite/client"] },
-  "include": ["src/renderer"]
+  "include": ["src/renderer", "src/package-screen"],
+  "exclude": ["src/**/*.test.ts"]
 }

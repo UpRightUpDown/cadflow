@@ -26,6 +26,8 @@ export interface PagePackage {
   /** The events it sends, as its manifest declares them. */
   events: Manifest['events'];
   needs: Manifest['needs'];
+  /** Its commands, with their titles, for what it puts in Onshape's toolbar and menu. */
+  commands: { id: string; title: string }[];
 }
 
 /** A place in a package's page file that an error's stack names, counted from 1. */
@@ -82,6 +84,15 @@ export type MainToPage =
 const packageId = z.string().max(60);
 const text = (max: number) => z.string().transform((s) => s.slice(0, max));
 const frames = z.array(frame).max(20);
+
+/** A button a package puts in the shell's top row: its text, a Lucide icon's name, the command it runs and its tooltip. */
+export const topRowItem = z.object({
+  text: z.string().min(1).max(40),
+  icon: z.string().regex(/^[a-z0-9-]{1,60}$/).optional(),
+  command: z.string().max(200).optional(),
+  title: z.string().max(100).optional(),
+});
+export type TopRowItem = z.infer<typeof topRowItem>;
 
 // One thing a package did in a page, for its log: a handler that ran, a call it made, and what failed.
 const traceEntry = z.object({
@@ -145,6 +156,12 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('trace'), entries: z.array(traceEntry).max(200) }),
   // A package's page code calls a host function. The main process checks the call and answers `hostAnswer`.
   z.object({ type: z.literal('hostCall'), call: z.number().int(), package: packageId, function: z.string().max(200), args: z.record(z.string(), z.json()) }),
+  // A package's component threw: its interface is off in this tab, and the rest of it runs on.
+  z.object({ type: z.literal('screenFailed'), package: packageId, revision: z.number().int(), message: text(2000), frames: frames.optional() }),
+  // What a package shows in the shell's top row for this tab, or null to take it away.
+  z.object({ type: z.literal('topRow'), package: packageId, item: topRowItem.nullable() }),
+  // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.
+  z.object({ type: z.literal('runCommand'), package: packageId, command: z.string().max(200) }),
 ]);
 export type TraceEntry = z.input<typeof traceEntry>;
 export type PageMessage = z.infer<typeof pageMessage>;

@@ -11,6 +11,7 @@ Everything a developer, or their agent, needs to build a package for cadflow.
 - [Call another package](guides/07_calling.md): functions, a package's own events, and the packages it needs
 - [Release a package](guides/09_releasing.md): a GitHub release people install, and the updates that follow
 - [Work outside the page](guides/10_hosts.md): host code, with files, the network and programs
+- [Show an interface](guides/11_screen.md): panels, labels in the model, a pick, input over the view and ready-made messages
 - [The reference](reference.md): every function, type, manifest field and operation
 - [`llms.txt`](llms.txt): every guide and the whole reference as one file, for an agent's context
 - [Api changes](changes.md): what changed in each release, and what a package must do

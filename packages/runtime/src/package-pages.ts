@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
-import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PagePackage, type PagePlace, type RunningHost } from '@cadflow/contracts/page';
+import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PagePackage, type PagePlace, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { fits, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
@@ -51,6 +51,8 @@ interface PageState {
    * the packages that start in it afresh; null when it is not loading for that.
    */
   waiting: { name: EventName; event: object }[] | null;
+  /** What each package shows in the shell's top row while this page is on screen. */
+  topRow: Map<string, TopRowItem>;
 }
 
 /** Why a package's code stopped in a tab: the place is in the developer's source when its source map says. */
@@ -113,6 +115,7 @@ export class PackagePages {
   readonly packageLog: PackageLog;
   readonly #hosts: () => RunningHost[];
   readonly #callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
+  readonly #runCommand: (pkg: string, command: string) => void;
   #active: () => number | null = () => null;
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
   #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; name: string; keepCode: boolean }>();
@@ -137,7 +140,10 @@ export class PackagePages {
     /** The packages whose hosts can be called, and how a package's page code calls a host function. */
     hosts?: () => RunningHost[];
     callHost?: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
+    /** Runs a package's own command, as the person asked for it from its entry in Onshape's toolbar or menu. */
+    runCommand?: (pkg: string, command: string) => void;
   }) {
+    this.#runCommand = options.runCommand ?? (() => {});
     this.#locate = options.locate;
     this.packageLog = options.packageLog;
     this.#hosts = options.hosts ?? (() => []);
@@ -156,7 +162,7 @@ export class PackagePages {
   }
 
   attach(link: PageLink): void {
-    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null });
+    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map() });
   }
 
   detach(id: number): void {
@@ -366,6 +372,7 @@ export class PackagePages {
         this.#closeDocument(page);
         page.listening = [];
         page.told.clear();
+        page.topRow.clear();
         page.ready = true;
         page.given.clear();
         page.started.clear();
@@ -472,6 +479,28 @@ export class PackagePages {
         this.say(`${this.#names(message.package)} was skipped because ${why}.`, 'warning');
         return;
       }
+      case 'screenFailed': {
+        if (message.revision !== current(message.package)) return;
+        const entry = this.packageLog.add({ package: message.package, kind: 'screen', name: message.package, error: this.#error({ message: message.message }, this.#locate(message.package, message.frames ?? [])) });
+        this.#log('error', message.package, `Its interface was turned off in a tab: ${failureLine(entry)}`);
+        this.say(`${this.#names(message.package)}'s interface was turned off in this tab: ${message.message.replace(/\.+$/, '')}. Its commands still work; reload the tab to bring it back.`, 'warning');
+        page.topRow.delete(message.package);
+        break;
+      }
+      case 'topRow':
+        if (!page.given.has(message.package) || current(message.package) === undefined) return;
+        // A click on it runs its command, which must be the package's own, whatever the page said.
+        if (message.item?.command !== undefined && !this.#commandsOf(message.package).includes(message.item.command)) return;
+        if (message.item) page.topRow.set(message.package, message.item);
+        else page.topRow.delete(message.package);
+        break;
+      case 'runCommand': {
+        // Only a command of the package that asked, which runs as any click in cadflow's screens does.
+        const declared = this.#commandsOf(message.package);
+        if (!page.given.has(message.package) || !declared.includes(message.command)) return;
+        this.#runCommand(message.package, message.command);
+        return;
+      }
       case 'trace':
         for (const each of message.entries) {
           if (each.revision !== current(each.package)) continue;
@@ -497,6 +526,20 @@ export class PackagePages {
     const revision = this.#source().find((p) => p.id === pkg)?.revision;
     if (revision === undefined || page.started.get(pkg) !== revision) return false;
     return places.includes('onshape') ? page.place !== 'none' : places.includes(page.place as Place);
+  }
+
+  /** What the packages started in the tab on screen show in the shell's top row, in the person's order. */
+  topRow(): { package: string; item: TopRowItem }[] {
+    const page = this.#activePage();
+    if (!page) return [];
+    return this.#source().flatMap((p) => {
+      const item = page.topRow.get(p.id);
+      return item && page.started.get(p.id) === p.revision ? [{ package: p.id, item }] : [];
+    });
+  }
+
+  #commandsOf(pkg: string): string[] {
+    return this.#source().find((p) => p.id === pkg)?.commands.map((c) => c.id) ?? [];
   }
 
   /** Whether the tab on screen shows an Onshape document, where packages run. */
