@@ -932,6 +932,14 @@ describe('onshapeChanges', () => {
     expect(page.sent.filter((name) => name === 'ui.GBTUiPartProperty')).toHaveLength(2);
   });
 
+  it('says the tab changed when it does before the part list shows a take-back', { timeout: 20_000 }, async () => {
+    const page = studio({ partsLag: 5400 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    setTimeout(() => page.switchTab('e2'), 5300);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining("The tab on screen changed before Onshape's part list showed the undo") } });
+  });
+
   it('answers a taken-back part change the part list showed once the list shows the part as it was', { timeout: 20_000 }, async () => {
     const page = studio({ partsLag: 300, drop: ['partstudiofolders.GBTUiCreateFolder'] });
     const changes = onshapeChanges({ fail: [] }, page.root);
