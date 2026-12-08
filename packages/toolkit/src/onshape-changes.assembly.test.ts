@@ -102,7 +102,7 @@ const mateParameters = (type: string) => [
 ];
 const typeNames = ['SLIDER', 'CYLINDRICAL', 'REVOLUTE', 'PIN_SLOT', 'PLANAR', 'BALL', 'FASTENED', 'PARALLEL'];
 
-function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean } = {}) {
+function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void } = {}) {
   const sent: string[] = [];
   let state: State = { instances: {}, features: {} };
   const entries: { description: string; after: State }[] = [];
@@ -160,6 +160,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     const id = (q.path as string[])[0]!;
     return state.instances[id] ? state.instances[id].at : 'Failed to resolve the instance for mate.';
   };
+  let reads = 0;
   // Writes sent while a call of the person's still waited on Onshape.
   const overlapping: string[] = [];
   const server = (message: Message): unknown => {
@@ -212,6 +213,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
         pending = null;
         return {};
       case 'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest': {
+        options.onRead?.(++reads);
         if (options.unreadable && entries.some((e) => e.description.startsWith('Edit'))) return { error: 'Onshape could not read it.' };
         const f = s.features[String(message.nodeId)]!;
         return { node: { featureType: f.featureType, parameters: f.parameters.map((p) => (p as { clone(): Fields }).clone()) } };
@@ -460,9 +462,10 @@ describe('onshapeChanges in an Assembly', () => {
     const page = assembly({ viewLag: 8000 });
     const changing = onshapeChanges({ fail: [] }, page.root);
     const step1 = await step(page, [pair[0]], changing);
-    expect(step1).toEqual({ error: { code: 'rejected', message: 'Change 1: Onshape made the change, but did not show it in time.' } });
+    // The undo goes, but the 3D view does not show it either, so the answer says to look.
+    expect(step1).toEqual({ error: { code: 'failed', message: expect.stringMatching(/^Change 1: Onshape made the change, but did not show it in time\. cadflow sent Onshape's undo for the 1 change the step made, but Onshape has not shown it yet/) } });
     expect(page.lists.undoStrings).toEqual([]);
-  }, 15_000);
+  }, 20_000);
 
   it('reads what a mate moved only once the 3D view shows the solve', async () => {
     const page = assembly({ viewLag: 900 });
@@ -533,15 +536,30 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.state().instances[refs.a!]!.fixed).toBe(true);
   }, 20_000);
 
+  it('sends nothing more once another edit is sent while a change is being read', async () => {
+    // The person's Ctrl+Z goes while cadflow reads the mate's definition to send the edit: the
+    // first read checks the edit before the step starts, the second is the one before it is sent.
+    let person = () => {};
+    const page = assembly({ onRead: (count) => count === 2 && person() });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, pair, changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    person = () => page.callPending(50, 'Undo : 1 steps');
+    const before = page.writes().length;
+    const answer = step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }], changing);
+    expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('cadflow sent nothing more') } });
+    expect(page.writes().slice(before)).toEqual([]);
+  });
+
   it('takes back a change Onshape made when the 3D view goes missing', async () => {
     const page = assembly({ viewGoneAfter: 'ui.assembly.GBTUiCreateInferencedMate' });
     const changing = onshapeChanges({ fail: [] }, page.root);
     const made = await step(page, [pair[0], pair[1]], changing);
     const refs = 'value' in made ? made.value.refs : {};
     const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }], changing);
-    expect(answer).toMatchObject({ error: { code: 'rejected' } });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Onshape has not shown it yet') } });
     expect(page.tree().filter((line) => line.startsWith('Fastened'))).toEqual([]);
-  }, 15_000);
+  }, 20_000);
 
   it('sends nothing for a number a mate already holds, however Onshape wrote it', async () => {
     const page = assembly();

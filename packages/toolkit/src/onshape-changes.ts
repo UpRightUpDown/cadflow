@@ -1104,6 +1104,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         try {
           started = await pending.start();
           if (!started) continue;
+          // Reading what a change needs can take a while: another edit sent meanwhile stops the step
+          // before this one goes, as its version could not be told from the other's.
+          if (kind === 'assembly' && foreign()) throw fail('failed', 'Another edit was sent from this tab during the step, so cadflow sent nothing more.');
           versionBefore = modelVersion();
           await started.send();
         } catch (error) {
@@ -1154,7 +1157,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       try {
         await takeBack(made, elementId, before, by, foreign, sure, where);
         // Onshape shows its undo list before the model it undid, so the step answers only once the
-        // model no longer shows what was taken back, or after a while, as nothing is left either way.
+        // model no longer shows what was taken back, and says so if Onshape never shows it.
         const shows = async (pending: Prepared) => {
           try {
             return await pending.landed();
@@ -1162,7 +1165,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             return false;
           }
         };
-        await until(async () => (await Promise.all(madeBy.map(shows))).every((shown) => !shown) && idle() && (kind !== 'assembly' || viewCurrent()), 3000);
+        if (!(await until(async () => (await Promise.all(madeBy.map(shows))).every((shown) => !shown) && idle() && (kind !== 'assembly' || viewCurrent()), 5000))) {
+          throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape has not shown it yet. Look at the model before you change it again.`);
+        }
       } catch (left) {
         // Part of the step stays: the call fails, with what went wrong first and what is left.
         throw fail('failed', `${error instanceof Error ? error.message : String(error)} ${(left as Error).message}`);
