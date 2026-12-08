@@ -396,8 +396,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     landed(): boolean | Promise<boolean>;
     /** A feature the change leaves that must build, even if it failed before the step. */
     mustBuild?(): string | undefined;
-    /** Whether the change counts as made only once the model shows it, not on the undo list's word. */
-    mustShow?: true;
+    /**
+     * Whether the feature list shows the change. A change that has it counts as made only once it
+     * does, never on the undo list's word, as the next change or step plans from the feature list.
+     */
+    mustShow?(): boolean;
   }
   type Value = { boolean: boolean } | { text: string } | { geometry: unknown };
 
@@ -581,7 +584,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           }),
           landed: () => nodeOf(featureId) !== undefined,
           // A new variable's own failure is checked once the feature list shows it.
-          ...(type === 'assignVariable' ? { mustShow: true as const } : {}),
+          ...(type === 'assignVariable' ? { mustShow: () => nodeOf(featureId) !== undefined } : {}),
         };
         // Onshape numbers the name a new feature brings, so a name of the package's own is a rename.
         return name ? [adding, renaming(featureId, name)] : [adding];
@@ -590,11 +593,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const { featureId, type } = target(change.edit);
         // An edit can rename or retype a Variable feature, which a later change in the step names.
         const variable = variables.get(featureId);
-        if (variable) {
-          const text = (id: string) => (change.parameters[id] && 'text' in change.parameters[id] ? change.parameters[id].text : undefined);
-          variables.set(featureId, { ...variable, name: text('name') ?? variable.name, type: text('variableType') ?? variable.type, mode: text('mode') ?? variable.mode });
-        }
-        return editing(featureId, type, change.parameters);
+        if (!variable) return editing(featureId, type, change.parameters);
+        const text = (id: string) => (change.parameters[id] && 'text' in change.parameters[id] ? change.parameters[id].text : undefined);
+        variables.set(featureId, { ...variable, name: text('name') ?? variable.name, type: text('variableType') ?? variable.type, mode: text('mode') ?? variable.mode });
+        const edited = editing(featureId, type, change.parameters);
+        return { ...edited, mustShow: () => edited.landed() as boolean };
       }
       if ('variable' in change) {
         const { featureId, type, mode, parameters } = variableNamed(change.variable);
@@ -602,8 +605,20 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const value = `${String(type).toLowerCase()}Value`;
         if (!parameters.some((p) => p.parameterId === value)) throw shapeless();
         // Onshape takes an expression it cannot read and leaves the Variable feature failing, so one
-        // that fails after the step was refused, even if it failed before.
-        return { ...editing(featureId, 'assignVariable', { [value]: { text: change.expression } }), mustBuild: () => featureId, mustShow: true };
+        // that fails after the step was refused, even if it failed before. The feature list shows
+        // the set once the expression differs from what it was, however Onshape writes it.
+        const edited = editing(featureId, 'assignVariable', { [value]: { text: change.expression } });
+        const expression = () => ((node(featureId).get('featureMsg') as Msg).parameters as Msg[]).find((p) => p.parameterId === value)?.expression;
+        let was: unknown;
+        return {
+          ...edited,
+          start() {
+            was = expression();
+            return edited.start();
+          },
+          mustBuild: () => featureId,
+          mustShow: () => expression() !== was,
+        };
       }
       if ('rename' in change) return [renaming(target(change.rename).featureId, change.name)];
       if ('move' in change) {
@@ -651,8 +666,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         };
       }
       const featureId = 'deleteVariable' in change ? variableNamed(change.deleteVariable).featureId : target(change.delete).featureId;
-      variables.delete(featureId);
-      return deleting(featureId);
+      const deleted = deleting(featureId);
+      return variables.delete(featureId) ? { ...deleted, mustShow: () => nodeOf(featureId) === undefined } : deleted;
     });
   }
 
@@ -1205,7 +1220,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const knownInAssembly = new Map<string, Known>();
     const added: string[] = [];
     // Every change is checked and built before the first is sent.
-    const prepared = kind === 'partStudio' ? prepare(plan as PlannedChange[], elementId, by, known) : await prepareAssembly(plan as PlannedAssemblyChange[], elementId, by, knownInAssembly, added);
+    // An Assembly step reads what it needs from Onshape here; a Part Studio's is planned once no
+    // call waits, below, from the feature list as every edit sent so far left it.
+    let prepared = kind === 'assembly' ? await prepareAssembly(plan as PlannedAssemblyChange[], elementId, by, knownInAssembly, added) : [];
     // A mate or feature that fails to build, which did not before, makes the step refused.
     const failingNow = kind === 'partStudio' ? failing : failingInAssembly;
     const nameOf = (id: string) => {
@@ -1231,6 +1248,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (ready()) break;
     }
+    if (kind === 'partStudio') prepared = prepare(plan as PlannedChange[], elementId, by, known);
     const before = [...lists.undoStrings];
     const othersAtStart = others;
     const failingBefore = failingNow();
@@ -1244,8 +1262,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         return false;
       }
     };
-    // The feature list shows changes in order, so once it shows the newest, it shows the step.
-    const newestShown = () => madeBy.length === 0 || shown(madeBy.at(-1)!);
     try {
       for (const [index, pending] of prepared.entries()) {
         if (active().get('elementId') !== elementId) throw fail('failed', 'The tab on screen changed during the step.');
@@ -1288,8 +1304,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             throw fail(other ? 'failed' : 'rejected', other ? `Change ${index + 1} was made.` : `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
           }
         } else if (pending.mustShow) {
-          // A variable's own failure shows only in the feature list, so it must show the change.
-          if (!(await until(looks, 5000))) {
+          const showing = pending.mustShow.bind(pending);
+          if (!(await until(() => { try { return showing(); } catch { return false; } }, 5000))) {
             if (!(await until(evidence, 1500))) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
             made.push(started.description);
             madeBy.push(pending);
@@ -1325,10 +1341,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
       throw error;
     }
-    // The step answers once reading the model shows it, so a read, or the next step's plan, that
-    // follows its answer finds what it made. A change the undo list alone showed may never show
-    // as written, as when Onshape writes a value its own way, so this only waits a while.
-    if (kind === 'partStudio') await until(newestShown, 2000);
     await remember(elementId, made, before, othersAtStart);
     if (kind === 'assembly') {
       return { added, refs: Object.fromEntries([...knownInAssembly].filter(([, value]) => value.id !== undefined).map(([key, value]) => [key, value.id!])) };
