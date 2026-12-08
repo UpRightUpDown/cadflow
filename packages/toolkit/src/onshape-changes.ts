@@ -666,10 +666,25 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
   // Whether the 3D view shows the Assembly's model as it is now: the view keeps the version of the
   // display data it last placed the instances from, and the model's version moves with every edit.
-  const viewCurrent = () => {
-    const shown = (use('assemblyView') as { microversionIdAndConfiguration?: { microversion?: { theId?: unknown } } }).microversionIdAndConfiguration?.microversion?.theId;
-    const model = (active().get('microversionId') as { theId?: unknown } | undefined)?.theId;
-    return typeof shown === 'string' && shown !== '' && shown === model;
+  const modelVersion = () => {
+    try {
+      const id = (active().get('microversionId') as { theId?: unknown } | undefined)?.theId;
+      return typeof id === 'string' ? id : '';
+    } catch {
+      return '';
+    }
+  };
+  // Whether the 3D view shows a version of the model newer than `before`, the model's version just
+  // before a write: the model's version has moved past it, and the view shows that version. A view
+  // that cannot be read shows nothing.
+  const viewShowsAfter = (before: string) => {
+    try {
+      const shown = (use('assemblyView') as { microversionIdAndConfiguration?: { microversion?: { theId?: unknown } } }).microversionIdAndConfiguration?.microversion?.theId;
+      const model = modelVersion();
+      return model !== '' && model !== before && shown === model;
+    } catch {
+      return false;
+    }
   };
 
   type Known = { kind: 'instance' | 'mate' | 'connector'; id?: string };
@@ -904,17 +919,19 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // Checked now against the feature as it is, when it is already there.
         if (!known.has(change.edit)) filled(await definition(id()), change.parameters);
         let wanted: Msg[] = [];
-        const matches = async () => {
+        // Before the write, a parameter is already as asked only if it holds exactly that, so a
+        // formula is replaced by the number even when they agree. After it, a quantity reads back
+        // by what the Assembly solves with, its value in its units, however Onshape writes its text.
+        const matches = async (exactly: boolean) => {
           const now = (await definition(id())).parameters as Msg[];
-          // A quantity is what the Assembly solves with, its value in its units, however Onshape
-          // writes its text back.
-          const same = (w: Msg, n: Msg | undefined) => (w.getMessageName() === 'bsedit.GBTMParameterQuantity' ? n?.value === w.value && n?.units === w.units : holds(w) === holds(n!));
+          const same = (w: Msg, n: Msg | undefined) =>
+            !exactly && w.getMessageName() === 'bsedit.GBTMParameterQuantity' ? n?.value === w.value && n?.units === w.units : holds(w) === holds(n!);
           return wanted.every((w) => same(w, now.find((p) => p.parameterId === w.parameterId)));
         };
         prepared.push({
           async start() {
             wanted = filled(await definition(id()), change.parameters);
-            if (await matches()) return null;
+            if (await matches(true)) return null;
             const message = make('ui.GBTUiQuickEditFeature', { elementId, featureChange: make('diff.GBTTreeEditList', { edits: [] }) });
             message.editDescription = label(message.constructEditMessage('Edit', String(featureOf(id()).name_)));
             return {
@@ -929,7 +946,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               },
             };
           },
-          landed: matches,
+          landed: () => matches(false),
         });
       } else if ('rename' in change) {
         if (anything(change.rename).kind === 'instance') throw new RangeError(`cadflow cannot rename an instance yet: ${change.rename} is one. Rename mates and mate connectors.`);
@@ -1075,9 +1092,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       for (const [index, pending] of prepared.entries()) {
         if (active().get('elementId') !== elementId) throw fail('failed', 'The tab on screen changed during the step.');
         let started: Started | null;
+        let versionBefore = '';
         try {
           started = await pending.start();
           if (!started) continue;
+          versionBefore = modelVersion();
           await started.send();
         } catch (error) {
           throw error instanceof Failure ? fail(codeOf(error), `Change ${index + 1}: ${error.message}`) : error;
@@ -1098,9 +1117,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           // An Assembly's tree and 3D view trail its undo list, and the next change and the step's
           // answer read them, so a change counts only once the model shows it. One the undo list
           // shows but the model never does is the step's to take back, and the step fails.
-          // It counts once its own read-back holds and the 3D view shows the model's version, as a
-          // mate moves instances the view shows only once it catches up.
-          if (!(await until(async () => (await looks()) && viewCurrent(), 5000))) {
+          // It counts once its own read-back holds and the 3D view shows a version of the model
+          // this write made, as a mate moves instances the view shows only once it catches up.
+          if (!(await until(async () => (await looks()) && viewShowsAfter(versionBefore), 5000))) {
             if (!(await looks()) && !evidence()) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
             made.push(started.description);
             madeBy.push(pending);

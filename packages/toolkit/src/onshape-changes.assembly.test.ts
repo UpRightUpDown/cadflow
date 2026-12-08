@@ -102,7 +102,7 @@ const mateParameters = (type: string) => [
 ];
 const typeNames = ['SLIDER', 'CYLINDRICAL', 'REVOLUTE', 'PIN_SLOT', 'PLANAR', 'BALL', 'FASTENED', 'PARALLEL'];
 
-function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: number; unreadable?: boolean } = {}) {
+function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean } = {}) {
   const sent: string[] = [];
   let state: State = { instances: {}, features: {} };
   const entries: { description: string; after: State }[] = [];
@@ -120,13 +120,17 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
   // The model's version, which every edit and undo moves, and what the 3D view shows of each
   // instance with the version it shows, which can trail the undo list.
   let version = 0;
+  let modelVersion = 'v0';
   let shown: Record<string, Instance> = {};
   let shownVersion = 'v0';
+  let viewGone = false;
   const view = () => {
     const [now, at] = [structuredClone(state.instances), `v${++version}`];
     const apply = () => ([shown, shownVersion] = [now, at]);
     if (options.viewLag) setTimeout(apply, options.viewLag);
     else apply();
+    if (options.versionLag) setTimeout(() => (modelVersion = at), options.versionLag);
+    else modelVersion = at;
   };
   const record = (description: string) => {
     entries.splice(at, entries.length - at, { description, after: snapshot(state) });
@@ -159,6 +163,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
   const server = (message: Message): unknown => {
     const name = message.getMessageName();
     sent.push(name);
+    if (name === options.viewGoneAfter) setTimeout(() => (viewGone = true), 0);
     if (options.refuse?.includes(name)) return { error: 'Onshape refused this on purpose.' };
     const s = state;
     switch (name) {
@@ -266,7 +271,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     return f && { name_: f.name, nodeId: id, featureType: f.featureType, hasRegenError: f.failing ? 3 : 0, regenErrorMsg: f.failing, suppressed: false };
   };
   const element = {
-    get: (key: string) => ({ elementId: 'a1', elementType: 1, idEditingFeature: '', isOperationInProgress: false, microversionId: { theId: `v${version}` } })[key],
+    get: (key: string) => ({ elementId: 'a1', elementType: 1, idEditingFeature: '', isOperationInProgress: false, microversionId: { theId: modelVersion } })[key],
     get definition() {
       const tree = new Map<string, Message>([['', make('assembly.tree.GBTAssemblyTreeInstance')], ['mateList', make('assembly.tree.GBTAssemblyTreeFolder')]]);
       for (const [id, instance] of Object.entries(state.instances)) tree.set(id, make('assembly.tree.GBTAssemblyTreeInstance', { displayName: instance.name }));
@@ -322,12 +327,21 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     Object.fromEntries(
       Object.entries(shown).map(([id, i]) => [id, { occurrenceData: { transform: { m00: 1, m10: 0, m20: 0, m02: 0, m12: 0, m22: 1, m03: i.at[0], m13: i.at[1], m23: i.at[2] }, isFixed: i.fixed, isHidden: i.hidden } }]),
     );
+  // The viewer's own object for the Assembly: its instances and the version it shows.
+  const assembly1 = {
+    get occurrences() {
+      return occurrences();
+    },
+    get microversionIdAndConfiguration() {
+      return { microversion: { theId: shownVersion } };
+    },
+  };
   const root = {
     webpackChunkNewton: chunks,
     btTs: {
       ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
       elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: (type: string) => (type === 'mate' ? { getBTFeatureSpec: () => mateSpec } : type === 'mateConnector' ? { getBTFeatureSpec: () => ({ parameters: [] }) } : null) } } } },
-      graphics: { viewer: { getActiveViewer: () => ({ getModelViewManagers: () => ({ getManager: () => ({ assemblies: { a1: { get occurrences() { return occurrences(); }, get microversionIdAndConfiguration() { return { microversion: { theId: shownVersion } }; } } } }) }) }) } },
+      graphics: { viewer: { getActiveViewer: () => ({ getModelViewManagers: () => ({ getManager: () => ({ assemblies: viewGone ? {} : { a1: assembly1 } }) }) }) } },
     },
   };
   const undo = () => controller.sendUndoRedo(make('ui.GBTUiUndo', { undoSteps: 1 }));
@@ -444,6 +458,37 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.writes()).toContain('assembly.GBTAlignAxisTransformOccurrences');
     expect(page.state().instances[refs.b!]!.at).toEqual([0.06, 0, 0]);
   }, 15_000);
+
+  it("waits for a view of the version a write made, though the model's version is late too", async () => {
+    const page = assembly({ viewLag: 900, versionLag: 250 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.b!, to: [60, 0, 0] }], changing);
+    expect(answer).toMatchObject({ value: {} });
+    expect(page.state().instances[refs.b!]!.at).toEqual([0.06, 0, 0]);
+  }, 15_000);
+
+  it('takes back a change Onshape made when the 3D view goes missing', async () => {
+    const page = assembly({ viewGoneAfter: 'ui.assembly.GBTUiCreateInferencedMate' });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }], changing);
+    expect(answer).toMatchObject({ error: { code: 'rejected' } });
+    expect(page.tree().filter((line) => line.startsWith('Fastened'))).toEqual([]);
+  }, 15_000);
+
+  it('replaces a formula with the number asked for, though they agree', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, pair, changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    Object.assign(page.state().features[refs.pair!]!.parameters[2]!, { expression: '#gap', value: 10, units: 'millimeter' });
+    const before = page.writes().length;
+    expect(await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '10 mm' } }], changing)).toMatchObject({ value: {} });
+    expect(page.writes().slice(before)).toEqual(['ui.GBTUiQuickEditFeature']);
+  });
 
   it('takes back an edit Onshape made, even when reading it back fails', async () => {
     const page = assembly({ unreadable: true });
