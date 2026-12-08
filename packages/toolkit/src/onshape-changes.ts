@@ -1640,6 +1640,20 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         throw fail('rejected', `Onshape could not build the result. ${why}`);
       }
     } catch (error) {
+      // A strict change taken back must be seen in the part list before its undo is: the list can show
+      // both while the undo is sent, so it is looked at from now until the step answers.
+      const strict = madeBy.filter((pending) => pending.strict);
+      const look = () => {
+        if (!onTab(elementId)) return;
+        for (const pending of strict) {
+          try {
+            if (!seen.has(pending) && pending.landed() === true) seen.add(pending);
+          } catch {
+            // A part the list does not hold now is not seen yet.
+          }
+        }
+      };
+      const looking = strict.length > 0 ? setInterval(look, 20) : undefined;
       try {
         await takeBack(made, elementId, before, by, foreign, sure, where);
         // Onshape shows its undo list before the model it undid, so the step answers only once the
@@ -1658,10 +1672,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         }
         // A strict change taken back counts as undone once the part list, in this tab, has shown it and
         // then the part as it was: one it never showed would look undone before the undo arrives.
-        const strict = madeBy.filter((pending) => pending.strict);
         const restored = () => {
           if (!onTab(elementId)) throw new Error("The tab on screen changed before Onshape's part list showed the undo. Look at the parts before you change them again.");
-          for (const pending of strict) if (!seen.has(pending) && pending.landed() === true) seen.add(pending);
+          look();
           return strict.every((pending) => seen.has(pending) && (pending.restored?.() ?? true));
         };
         if (strict.length > 0 && !(await until(restored, 15_000))) {
@@ -1672,6 +1685,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       } catch (left) {
         // Part of the step stays: the call fails, with what went wrong first and what is left.
         throw fail('failed', `${error instanceof Error ? error.message : String(error)} ${(left as Error).message}`);
+      } finally {
+        clearInterval(looking);
       }
       throw error;
     }

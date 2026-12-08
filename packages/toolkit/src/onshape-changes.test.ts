@@ -107,7 +107,7 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { partsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
+function studio(options: { partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
@@ -122,8 +122,8 @@ function studio(options: { partsLag?: number; secondPart?: boolean; canEdit?: bo
   let tab = 'e1';
   // The part list as the tab shows it, which can trail the undo list, after an undo or redo too.
   let shownParts: Part[] = baseParts;
-  const publish = (parts: Part[]) => {
-    if (options.partsLag) setTimeout(() => (shownParts = parts), options.partsLag);
+  const publish = (parts: Part[], lag = options.partsLag) => {
+    if (lag) setTimeout(() => (shownParts = parts), lag);
     else shownParts = parts;
   };
   const nowParts = () => (at === 0 ? baseParts : entries[at - 1]!.parts);
@@ -261,7 +261,7 @@ function studio(options: { partsLag?: number; secondPart?: boolean; canEdit?: bo
         return record(String(message.editDescription), list);
       case 'ui.GBTUiUndo':
         at -= Number(message.undoSteps);
-        publish(nowParts());
+        publish(nowParts(), options.undoPartsLag ?? options.partsLag);
         return show();
       case 'ui.GBTUiRedo':
         at += Number(message.redoSteps);
@@ -930,6 +930,17 @@ describe('onshapeChanges', () => {
     expect(page.partsShown()).toEqual(['Part 1']);
     await go();
     expect(page.sent.filter((name) => name === 'ui.GBTUiPartProperty')).toHaveLength(2);
+  });
+
+  it('counts a take-back as shown when the part list showed the change and its undo while the undo was sent', { timeout: 25_000 }, async () => {
+    // The rename shows just after the step gives up on it, and its undo shows a moment later, both
+    // before the undo list shows the undo.
+    const page = studio({ partsLag: 5050, undoPartsLag: 100, lag: 200 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const started = Date.now();
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
+    expect(answer).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('did not show it in time') } });
+    expect(Date.now() - started).toBeLessThan(10_000);
   });
 
   it('says the tab changed when it does before the part list shows a take-back', { timeout: 20_000 }, async () => {
