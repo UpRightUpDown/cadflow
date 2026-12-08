@@ -41,6 +41,7 @@ function page(elementType = 0) {
   const element = {
     ...backbone({ elementId: 'e1', name: 'Part Studio 1', elementType, microversionId: { theId: 'm1' } }),
     nodes,
+    getVisibleBodiesParts: () => [] as unknown[],
     on: (name: string, fn: () => void) => changes.set(name, (changes.get(name) ?? new Set()).add(fn)),
     off: (name: string, fn: () => void) => changes.get(name)?.delete(fn),
     edited: () => {
@@ -148,6 +149,24 @@ describe('onshapePage', () => {
     });
   });
 
+  it("reads each part's name, material, colour and opacity, leaving out what it has none of its own", () => {
+    const { root, element } = page();
+    Object.assign(element, {
+      getVisibleBodiesParts: () => [
+        { id: 'JID', name: 'Part 1', material: { id: '', name: '', libraryName: '', properties: {} }, appearance: { color: new Uint8Array(), opacity: 255 } },
+        { id: 'JKD', name: 'Bracket', material: { id: 'Aluminum - 6061', name: 'Aluminum - 6061', libraryName: 'Onshape Material Library', properties: { DENS: { value: '2720', units: 'kg/m^3' } } }, appearance: { color: new Uint8Array([255, 0, 0]), opacity: 128 } },
+        { id: 'JLD', name: 'Block', material: { id: 'CustomMaterial', name: 'Oak', libraryName: '', properties: { DENS: { value: '0.7', units: 'g/cm^3' } } }, appearance: { color: new Uint8Array([0, 128, 255]), opacity: 255 } },
+      ],
+    });
+    expect(onshapePage({ fail: [] }, root).call('partStudio.parts', {})).toEqual({
+      value: [
+        { id: 'JID', name: 'Part 1', material: null, color: null, opacity: 1 },
+        { id: 'JKD', name: 'Bracket', material: { name: 'Aluminum - 6061', library: 'Onshape Material Library', density: 2720 }, color: '#ff0000', opacity: 0.5 },
+        { id: 'JLD', name: 'Block', material: { name: 'Oak', library: null, density: null }, color: '#0080ff', opacity: 1 },
+      ],
+    });
+  });
+
   it("reads the Part Studio's configuration inputs, each list's options, and the option each list is set to", () => {
     const { root, configuration } = page();
     expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toEqual({
@@ -162,6 +181,22 @@ describe('onshapePage', () => {
     configuration.inputs.length = 0;
     expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toEqual({ value: { inputs: [], values: {} } });
     expect(onshapePage({ fail: [] }, { ...root, angular: undefined }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  it('reads the folders of the feature list and what each holds', () => {
+    const { root, element } = page();
+    const folder = (nodeId: string, name: string, isStartFolder: boolean) => ({ ...backbone({ featureId: nodeId, nodeId, name, isFolder: true, hasRegenError: 0 }), getNodeMsg: () => ({ isStartFolder }) });
+    const [origin, f1, f2, f3, bar] = element.nodes;
+    const withNode = (n: typeof f1) => backbone({ ...n!.attributes, nodeId: `N${String(n!.attributes.featureId)}` });
+    element.nodes.splice(0, element.nodes.length, origin!, withNode(f1), folder('D1', 'Base', true), withNode(f2), folder('D2', 'Inner', true), withNode(f3), folder('D2e', 'End folder', false), folder('D1e', 'End folder', false), bar!);
+    const toolkit = onshapePage({ fail: [] }, root);
+    expect(toolkit.call('partStudio.folders', {})).toEqual({
+      value: [
+        { id: 'D1', name: 'Base', folder: null, holds: ['F2', 'D2'] },
+        { id: 'D2', name: 'Inner', folder: 'D1', holds: ['F3'] },
+      ],
+    });
+    expect(toolkit.call('partStudio.features', {})).toEqual({ value: expect.arrayContaining([{ id: 'F2', name: 'Extrude 1', type: 'extrude', state: 'error' }]) });
   });
 
   it('turns the view to a standard view by its plain name, answering once Onshape shows it, and refuses one it does not know', async () => {
@@ -201,6 +236,7 @@ describe('onshapePage', () => {
       { piece: 'documentModel', ok: true },
       { piece: 'activeElement', ok: true },
       { piece: 'featureList', ok: true },
+      { piece: 'parts', ok: true },
       { piece: 'shownView', ok: true },
       { piece: 'viewer', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'selection', ok: true },
@@ -319,17 +355,26 @@ describe('onshapePage', () => {
       ['mateList.F1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 1', mateType: 'FASTENED', mateConnectors: ['C1', 'C2'], status: { statusType: 3, statusMsg: 'Mate cannot resolve mate connectors.', suppressed: false } })],
       ['mateList.F1.C1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: ['Ma'] })],
       ['mateList.C2', node('assembly.tree.GBTAssemblyTreeMateConnector', { displayName: 'Top', occurrences: ['Mb'] })],
+      ['G1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Pair' })],
+      ['G1.Mc', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <2>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
+      ['Mb.Md', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Inside a subassembly' })],
     ]);
     Object.assign(element, { definition: { assemblyTree: { pathToNodes: tree } } });
     const transform = (x: number) => ({ m03: x, m13: 0.02, m23: -0.0125 });
-    const occurrences = { Ma: { occurrenceData: { transform: transform(0), isFixed: true, isHidden: false } }, Mb: { occurrenceData: { transform: transform(0.06), isFixed: false, isHidden: true } } };
+    const occurrences = {
+      Ma: { occurrenceData: { transform: transform(0), isFixed: true, isHidden: false } },
+      Mb: { occurrenceData: { transform: transform(0.06), isFixed: false, isHidden: true } },
+      Mc: { occurrenceData: { transform: transform(0), isFixed: false, isHidden: false } },
+    };
     Object.assign(root.btTs.graphics.viewer.getActiveViewer(), { getModelViewManagers: () => ({ getManager: () => ({ assemblies: { e1: { occurrences } } }) }) });
     expect(onshapePage({ fail: [] }, root).call('assembly.tree', {})).toEqual({
       value: {
         instances: [
-          { id: 'Ma', name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID' }, position: [0, 20, -12.5], fixed: true, hidden: false, suppressed: false },
-          { id: 'Mb', name: 'Gear <1>', source: { documentId: 'd2', elementId: 'p2', partId: 'JKD' }, position: [60, 20, -12.5], fixed: false, hidden: true, suppressed: true },
+          { id: 'Ma', name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID' }, position: [0, 20, -12.5], fixed: true, hidden: false, suppressed: false, folder: null },
+          { id: 'Mb', name: 'Gear <1>', source: { documentId: 'd2', elementId: 'p2', partId: 'JKD' }, position: [60, 20, -12.5], fixed: false, hidden: true, suppressed: true, folder: null },
+          { id: 'Mc', name: 'Part 1 <2>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID' }, position: [0, 20, -12.5], fixed: false, hidden: false, suppressed: false, folder: 'G1' },
         ],
+        folders: [{ id: 'G1', name: 'Pair', folder: null, holds: ['Mc'] }],
         mates: [{ id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'] }],
         connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok' }],
       },

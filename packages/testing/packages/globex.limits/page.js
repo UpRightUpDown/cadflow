@@ -10,6 +10,10 @@ cadflow.events.on('model.changing', (event, next) => {
     cadflow.notify(`Kept the variables ${event.package} would set.`);
     return { stopped: true };
   }
+  if (cadflow.settings.get('globex.limits.keepNames') && event.changes.some((change) => 'rename' in change || ('part' in change && 'name' in change))) {
+    cadflow.notify(`Kept the names ${event.package} would change.`);
+    return { stopped: true };
+  }
   if (event.place === 'assembly') {
     const lift = Number(cadflow.settings.get('globex.limits.lift'));
     if (!lift) return next();

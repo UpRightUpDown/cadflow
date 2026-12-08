@@ -1,6 +1,6 @@
 # Use the toolkit
 
-The toolkit is how a package reads and changes the model and controls the 3D view. It is the `document`, `partStudio`, `assembly` and `view` parts of `cadflow`. Each function works through Onshape's own page, so it needs no API key, and none hands your code a raw Onshape object.
+The toolkit is how a package reads and changes the model and controls the 3D view. It is the `document`, `partStudio`, `assembly`, `view` and `onshape` parts of `cadflow`. Each function works through Onshape's own page, so it needs no API key, and none hands your code a raw Onshape object.
 
 ## What the toolkit has
 
@@ -16,6 +16,10 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.assembly.change(changes)` | Inserts parts and Assemblies, mates, makes mate connectors, moves, fixes, hides, configures and deletes, as one step | An Assembly |
 | `cadflow.view.turnTo(view)` | Turns the view to a standard view and answers once Onshape shows it | A Part Studio or an Assembly |
 | `cadflow.view.fit()` | Zooms the view so the whole model fits | A Part Studio or an Assembly |
+| `cadflow.onshape.commands()` | Answers the commands Onshape's tool search offers here, by id and name | A Part Studio or an Assembly |
+| `cadflow.onshape.run(id, values)` | Runs one of Onshape's commands as its button does, and fills in its dialog | A Part Studio or an Assembly |
+| `cadflow.onshape.commit(id, values)` | Makes the feature one of Onshape's feature commands makes, as one step | A Part Studio |
+| `cadflow.onshape.closeDialog()` | Closes the dialog open in Onshape without its changes | A Part Studio or an Assembly |
 
 Reading the model and turning the view never change the model. [Change the model](08_changing-the-model.md) says how a package changes it.
 
@@ -46,6 +50,22 @@ cadflow.commands.handle('acme.turn', async () => {
 ```
 
 The standard views are `isometric`, `dimetric`, `trimetric`, `top`, `front` and `right`.
+
+## Run Onshape's own commands
+
+`cadflow.onshape.commands()` lists what Onshape's own tool search offers in the tab on screen, each with an `id` that stays the same across reloads, such as `extrude`, `fillet` or `mate:FASTENED`. `run` does what the command's button does. This command opens Onshape's Extrude dialog with a depth already in it, and leaves it open for the person to pick what to extrude:
+
+```ts
+cadflow.commands.handle('acme.deepExtrude', async () => {
+  await cadflow.onshape.run('extrude', { depth: '25 mm', endBound: 'BLIND' });
+});
+// A way back: closes whatever dialog is open, without its changes, as its own Cancel does.
+cadflow.commands.handle('acme.closeDialog', () => cadflow.onshape.closeDialog());
+```
+
+Values go in by parameter id, as text the person could type or `true` and `false` for a check box, and Onshape checks each one. The ids are FeatureScript's; a value for a parameter the dialog does not have throws `invalid-args` with a message that lists the ids it has. If it refuses one, `run` closes the dialog and throws `rejected` with Onshape's message. `run` throws `busy` while another dialog is open, because starting a command would commit it.
+
+`commit` makes the feature without a dialog, as one step of [changing the model](08_changing-the-model.md), so it takes geometry too: `cadflow.onshape.commit('extrude', { entities: [{ sketchRegions: sketchId }], depth: '25 mm' })`.
 
 ## Places and errors
 

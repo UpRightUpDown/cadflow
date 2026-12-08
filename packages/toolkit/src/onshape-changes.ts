@@ -66,17 +66,28 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     'bsedit.GBTMParameterEnum',
     'bsedit.GBTMParameterQuantity',
   ];
+  type Require = ((id: string) => Record<string, unknown>) & { m: Record<string, unknown> };
+  let webpackRequire: Require | undefined;
+  function findRequire(): Require {
+    if (webpackRequire) return webpackRequire;
+    const chunks = any.webpackChunkNewton as unknown[] | undefined;
+    if (!Array.isArray(chunks)) throw new Missing('Not found.');
+    let require: Require | undefined;
+    chunks.push([[Symbol('cadflow')], {}, (r: Require) => (require = r)]);
+    if (!require || typeof require.m !== 'object') throw shapeless();
+    return (webpackRequire = require);
+  }
+  // The modules whose source holds `needle`, read before any is required.
+  const modulesWith = (needle: string) => {
+    const require = findRequire();
+    return Object.keys(require.m).filter((key) => Function.prototype.toString.call(require.m[key]).includes(needle));
+  };
   // Every message class in that module, found once; findClasses also checks the ones changing needs.
   let classes: Map<string, new () => Msg> | undefined;
   function allClasses(): Map<string, new () => Msg> {
     if (classes) return classes;
-    const chunks = any.webpackChunkNewton as unknown[] | undefined;
-    if (!Array.isArray(chunks)) throw new Missing('Not found.');
-    let require: (((id: string) => Record<string, unknown>) & { m: Record<string, unknown> }) | undefined;
-    chunks.push([[Symbol('cadflow')], {}, (r: typeof require) => (require = r)]);
-    if (!require || typeof require.m !== 'object') throw shapeless();
-    const needle = 'getMessageName(){return"ui.GBTUiAddFeatureCall"}';
-    const id = Object.keys(require.m).find((key) => Function.prototype.toString.call(require!.m[key]).includes(needle));
+    const require = findRequire();
+    const id = modulesWith('getMessageName(){return"ui.GBTUiAddFeatureCall"}')[0];
     if (id === undefined) throw new Missing('Not found.');
     const found = new Map<string, new () => Msg>();
     for (const value of Object.values(require(id))) {
@@ -111,6 +122,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     'assembly.GBTMInferenceQueryWithOccurrence',
     'assembly.GBTMFeatureQueryWithOccurrence',
   ];
+  // The classes only a part's properties and folders need, in the same module, so a missing one
+  // turns off only those changes.
+  const extraNeeded: Record<string, string[]> = {
+    partProperties: ['ui.GBTUiBatchPartPropertyChange', 'ui.GBTUiPartProperty'],
+    featureFolders: ['partstudiofolders.GBTUiCreateFolder', 'partstudiofolders.GBTUiDeleteFolder'],
+    assemblyFolders: ['ui.assembly.GBTUiCreateAssemblyFolder', 'ui.assembly.GBTUiAssemblyRestructure'],
+  };
+  const classesFor = (piece: string) => {
+    const found = findClasses();
+    if (!extraNeeded[piece]!.every((name) => found.has(name))) throw shapeless();
+  };
   const make = (name: string, fields: Record<string, unknown> = {}) => {
     const found = allClasses().get(name);
     if (!found) throw new Missing(`Onshape's message ${name} was not found.`);
@@ -171,6 +193,30 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!has(specs, 'getFeatureSpec')) throw shapeless();
       return specs;
     },
+    // A part's properties: Onshape's part list builds a rename, and its dialogs' messages carry a
+    // material or a colour.
+    partProperties: () => {
+      classesFor('partProperties');
+      const partList = call(use('documentController'), 'getActivePartListController');
+      if (partList == null) throw new Missing('The part list was not found.');
+      if (!has(partList, 'createRenameMessage')) throw shapeless();
+      return partList;
+    },
+    // The material dialog's own service builds a material of the package's own, so it is sent exactly
+    // as the dialog sends it: a material built by hand once broke every part read of its Part Studio.
+    materialBuilder: () => {
+      if (materialBuilder) return materialBuilder;
+      const found = modulesWith('static convertRESTMaterialToSocketMaterial(');
+      if (found.length !== 1) throw new Missing("Onshape's material builder was not found.");
+      const builder = Object.values(findRequire()(found[0]!)).find((value) => typeof (value as { convertRESTMaterialToSocketMaterial?: unknown } | null)?.convertRESTMaterialToSocketMaterial === 'function');
+      if (!builder) throw shapeless();
+      return (materialBuilder = builder);
+    },
+    featureFolders: () => classesFor('featureFolders'),
+    assemblyFolders: () => {
+      classesFor('assemblyFolders');
+      if (!has(active(), 'createDeleteFolderMessage')) throw shapeless();
+    },
     undoList: () => {
       const list = ((use('documentController') as Any).commandToolbarController as Any | undefined)?.commandToolbarModel as Any | undefined;
       if (list == null) throw new Missing('Not found.');
@@ -178,6 +224,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return list;
     },
   };
+  let materialBuilder: unknown;
   const off = new Map<string, string>();
   function use(piece: string): unknown {
     if (off.has(piece)) throw new Missing(off.get(piece));
@@ -190,6 +237,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const found = call(documentModel(), 'getActiveElement') as Any | null;
     if (found == null || !has(found, 'get', 'getNodeModelFromFeatureId')) throw new Missing('The tab on screen was not found.');
     return found as Any & Node;
+  };
+  // Whether the tab on screen is still this one: none on screen is another.
+  const onTab = (elementId: string) => {
+    try {
+      return active().get('elementId') === elementId;
+    } catch {
+      return false;
+    }
   };
   const element = () => {
     const found = active();
@@ -307,7 +362,40 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // name is the template `###name = #value`.
   const shownName = (found: Node) => String(found.get('displayName') || found.get('name'));
   const nodeOf = (featureId: string) => (call(element(), 'getNodeModelFromFeatureId', featureId) as Node | null | undefined) ?? undefined;
-  const features = () => element().nodes.filter((n) => !n.get('isDefaultFeature') && !n.get('isRollbackBar') && n.get('isFeature') !== false);
+  const features = () => element().nodes.filter((n) => !n.get('isDefaultFeature') && !n.get('isRollbackBar') && !n.get('isFolder') && n.get('isFeature') !== false);
+  // The feature list as Onshape draws it: a folder is a start node and an end node around what it
+  // holds, and is known by its start node's id. Each node's folder, and where each folder ends.
+  const layout = () => {
+    const inside = new Map<string, string | null>();
+    const ends = new Map<string, string>();
+    const names = new Map<string, string>();
+    const open: string[] = [];
+    const order: string[] = [];
+    for (const n of element().nodes) {
+      if (n.get('isDefaultFeature') || n.get('isRollbackBar')) continue;
+      const nodeId = String(n.get('nodeId'));
+      order.push(nodeId);
+      if (!n.get('isFolder')) {
+        inside.set(nodeId, open.at(-1) ?? null);
+      } else if ((call(n, 'getNodeMsg') as { isStartFolder?: unknown }).isStartFolder) {
+        inside.set(nodeId, open.at(-1) ?? null);
+        names.set(nodeId, String(n.get('name')));
+        open.push(nodeId);
+      } else {
+        const start = open.pop();
+        if (start) ends.set(start, nodeId);
+      }
+    }
+    return { inside, ends, names, order };
+  };
+  // The Part Studio's parts, as its part list shows them.
+  type PartModel = Msg & { id: string; name: string; isHidden: boolean; visibility: number; material: Msg; appearance: { color: Uint8Array; opacity: number } };
+  const partsNow = () => call(element(), 'getVisibleBodiesParts') as PartModel[];
+  // A material's own words, for telling one material from another.
+  const materialKey = (m: Msg) => {
+    const properties = Object.values((m.properties ?? {}) as Record<string, Msg>).map((p) => [p.name, p.value, p.units]);
+    return JSON.stringify([m.id, m.name, m.libraryName, properties.sort()]);
+  };
   const failing = () => new Set(features().filter((n) => n.get('hasRegenError') === 3 && n.get('suppressed') !== true).map((n) => n.get('featureId') as string));
   const sameList = (list: unknown[], start: unknown[]) => start.length <= list.length && start.every((item, i) => list[i] === item);
   // Whether the undo list is `made`'s entries, newest first, on top of the whole list as it was
@@ -396,11 +484,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     landed(): boolean | Promise<boolean>;
     /** A feature the change leaves that must build, even if it failed before the step. */
     mustBuild?(): string | undefined;
-    /**
-     * Whether the feature list shows the change. A change that has it counts as made only once it
-     * does, never on the undo list's word, as the next change or step plans from the feature list.
-     */
-    mustShow?(): boolean;
+    /** Counts only once the model shows it, as a part's properties do: the next change reads them. */
+    strict?: boolean;
+    /** Whether the model shows what it was before the step, for a strict change taken back. */
+    restored?(): boolean;
   }
   type Value = { boolean: boolean } | { text: string } | { geometry: unknown };
 
@@ -446,13 +533,33 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!spec || !has(spec, 'getBTFeatureSpec')) throw new RangeError(`This Part Studio has no feature of type ${type}. Use a type from Onshape's feature list, such as extrude or fillet.`);
       return spec;
     };
+    const isFolder = (given: string) => known.get(given)?.type === 'folder' || layout().names.has(given);
     const target = (given: string) => {
+      if (isFolder(given)) throw new RangeError(`${given} is a folder. Name a feature, or unpack the folder.`);
       const ref = known.get(given);
       if (ref) return ref;
       const node = nodeOf(given);
       if (!node || node.get('isDefaultFeature')) throw new RangeError(`${given} is not a feature in this Part Studio, nor a ref an earlier change in this step gave.`);
       return { featureId: given, type: String(node.get('featureType')) };
     };
+    // A folder, found now and read when it is sent, since a folder this step makes gets its id only
+    // once Onshape makes it.
+    const folder = (given: string): (() => string) => {
+      const ref = known.get(given);
+      if (ref?.type === 'folder') return () => ref.featureId;
+      if (ref || !layout().names.has(given)) throw new RangeError(`${given} is not a folder in this Part Studio, nor a ref an earlier change in this step gave to one.`);
+      return () => given;
+    };
+    // Where a feature or folder sits now, by its node id: a folder by its start node.
+    // Where a feature or folder sits when a change is sent, by its node id: a folder by its start
+    // node. Checked as the step is planned, when a feature an earlier change adds is not there yet.
+    const locate = (given: string): (() => string) => {
+      if (isFolder(given)) return folder(given);
+      const { featureId } = target(given);
+      return () => String(node(featureId).get('nodeId'));
+    };
+    const partNamed = (id: string) => partsNow().find((p) => p.id === id);
+    const part = (id: string) => partNamed(id) ?? (() => { throw fail('rejected', `${id} is no longer a part in this Part Studio.`); })();
     const node = (featureId: string) => {
       const found = nodeOf(featureId);
       if (!found) throw fail('rejected', `${featureId} is no longer in the feature list.`);
@@ -551,6 +658,102 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return { featureId, ...found };
     };
 
+    // A part's name, material and colour, each the message Onshape's own part list or dialog sends,
+    // so each is one entry in its undo list.
+    // Each part as it was before the step first changed it.
+    const partsBefore = new Map<string, string>();
+    const partChanges = (change: Extract<PlannedChange, { part: string }>): Prepared[] => {
+      const partList = use('partProperties');
+      const id = change.part;
+      if (!partNamed(id)) throw new RangeError(`${id} is not a part in this Part Studio. Read the parts with partStudio.parts().`);
+      const prepared: Prepared[] = [];
+      // One part's property call, as Onshape's dialogs build it.
+      const batch = (what: string, set: (property: Msg) => void) => {
+        const property = make('ui.GBTUiPartProperty', { elementId, visibility: part(id).visibility });
+        (property.partQuery as Msg).transientId = [id];
+        set(property);
+        const message = make('ui.GBTUiBatchPartPropertyChange', { elementId, partPropertyCalls: [property] });
+        message.editDescription = label(message.constructEditMessage(what, part(id).name));
+        return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+      };
+      // A change reads the part to see whether it is already as asked, so each counts only once the part
+      // list shows it, and the change after it reads the part as it is. Taken back, it counts as undone
+      // once the part list shows the part as it was before the step's first change to it.
+      const state = () => {
+        const p = part(id);
+        return JSON.stringify([p.name, materialKey(p.material), Array.from(p.appearance?.color ?? []), p.appearance?.opacity]);
+      };
+      const strictly = (landed: () => boolean, start: () => Started | null): Prepared => ({
+        start() {
+          if (!partsBefore.has(id)) partsBefore.set(id, state());
+          return start();
+        },
+        landed,
+        strict: true,
+        restored: () => state() === partsBefore.get(id),
+      });
+      if (change.name !== undefined) {
+        const named = () => part(id).name === change.name;
+        prepared.push(
+          strictly(named, () => {
+            if (named()) return null;
+            const p = part(id);
+            const message = call(partList, 'createRenameMessage', { newName: change.name, isHidden: p.isHidden, nodeId: id, visibility: p.visibility }) as Msg;
+            message.editDescription = label(String(message.editDescription));
+            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+          }),
+        );
+      }
+      if (change.material) {
+        const given = change.material;
+        let wanted: Msg;
+        // A copy is of the material the other part has when the change is sent. A change the step made
+        // to that part before counted only once the part list showed it, so this reads it as it is.
+        let copy = () => wanted;
+        if ('custom' in given) {
+          // As the material dialog's Custom tab makes one: no library, and a density in kg/m^3.
+          const rest = { id: 'CustomMaterial', displayName: given.custom.name, libraryName: '', libraryReference: null, properties: [{ name: 'DENS', value: String(given.custom.density), units: 'kg/m^3', displayName: 'Density' }] };
+          wanted = (call(use('materialBuilder'), 'convertRESTMaterialToSocketMaterial', rest) as { material: Msg }).material;
+        } else {
+          if (!partNamed(given.from)) throw new RangeError(`${given.from} is not a part in this Part Studio, so its material cannot be copied.`);
+          copy = () => {
+            const held = part(given.from);
+            if (!held.material?.id) throw fail('rejected', `${held.name} has no material to copy.`);
+            return held.material.clone();
+          };
+        }
+        const assigned = () => wanted !== undefined && materialKey(part(id).material) === materialKey(wanted);
+        prepared.push(
+          strictly(assigned, () => {
+            wanted = copy();
+            return assigned() ? null : batch('Assign material', (property) => (property.material = wanted));
+          }),
+        );
+      }
+      if (change.color || change.opacity !== undefined) {
+        // What is not asked for stays as it is: the part's own colour, or the one Onshape draws it in.
+        const now = () => {
+          const p = part(id);
+          const own = Array.from(p.appearance?.color ?? []);
+          const drawn = own.length === 3 ? own : Array.from((call(p, 'getFilledInAppearance') as { color: Uint8Array }).color);
+          return { color: drawn, opacity: own.length === 3 ? p.appearance.opacity : 255 };
+        };
+        const wanted = () => ({ color: change.color ?? now().color, opacity: change.opacity ?? now().opacity });
+        const shows = () => {
+          const p = part(id);
+          return JSON.stringify([Array.from(p.appearance?.color ?? []), p.appearance?.opacity]) === JSON.stringify([wanted().color, wanted().opacity]);
+        };
+        prepared.push(
+          strictly(shows, () => {
+            if (shows()) return null;
+            const { color, opacity } = wanted();
+            return batch('Change part appearance', (property) => Object.assign(property.appearance as object, { color: new Uint8Array(color), opacity }));
+          }),
+        );
+      }
+      return prepared;
+    };
+
     return plan.flatMap((change): Prepared | Prepared[] => {
       if ('add' in change || 'sketch' in change) {
         const { type, name, ref } = 'add' in change ? change.add : { type: 'newSketch', name: change.sketch.name, ref: change.sketch.ref };
@@ -583,8 +786,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             },
           }),
           landed: () => nodeOf(featureId) !== undefined,
-          // A new variable's own failure is checked once the feature list shows it.
-          ...(type === 'assignVariable' ? { mustShow: () => nodeOf(featureId) !== undefined } : {}),
+          // A step plans from the feature list and checks a variable's own failure there, so a
+          // change to a Variable feature counts only once the feature list shows it.
+          ...(type === 'assignVariable' ? { strict: true } : {}),
         };
         // Onshape numbers the name a new feature brings, so a name of the package's own is a rename.
         return name ? [adding, renaming(featureId, name)] : [adding];
@@ -607,7 +811,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             was = asked();
             return edited.start();
           },
-          mustShow: () => (edited.landed() as boolean) || asked() !== was,
+          landed: () => (edited.landed() as boolean) || asked() !== was,
+          strict: true,
         };
       }
       if ('variable' in change) {
@@ -628,20 +833,73 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             return edited.start();
           },
           mustBuild: () => featureId,
-          mustShow: () => expression() !== was,
+          landed: () => expression() !== was || (edited.landed() as boolean),
+          strict: true,
+        };
+      }
+      if ('rename' in change && isFolder(change.rename)) {
+        const id = folder(change.rename);
+        const named = () => layout().names.get(id()) === change.name;
+        return {
+          start() {
+            if (named()) return null;
+            // As Onshape's feature list renames a folder: its name field, by the folder's kind.
+            const message = call(flc, 'createRenameMessage', { elementId, featureId: id(), nodeId: id(), newName: change.name, isDefaultFeature: false, folderType: 2 }) as Msg;
+            message.editDescription = label(String(message.editDescription));
+            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+          },
+          landed: named,
         };
       }
       if ('rename' in change) return [renaming(target(change.rename).featureId, change.name)];
+      if ('move' in change && 'into' in change) {
+        use('featureFolders');
+        const { featureId } = target(change.move);
+        const into = folder(change.into);
+        // In the folder and last in it: just before its end node.
+        const there = () => {
+          const { inside, ends, order } = layout();
+          const at = String(node(featureId).get('nodeId'));
+          return inside.get(at) === into() && order[order.indexOf(at) + 1] === ends.get(into());
+        };
+        return {
+          start() {
+            if (there()) return null;
+            const end = layout().ends.get(into());
+            if (!end) throw fail('rejected', `${change.into} is no longer a folder in the feature list.`);
+            return {
+              description: label(`Move : ${nameOf(featureId)}`),
+              async send() {
+                // Last in the folder: just before its end node, as a drop into a folder is.
+                const move = make('diff.GBTTreeEditMove');
+                (move.source as Msg).nodeId = node(featureId).get('nodeId');
+                call(move.destination, 'beforeNode', end);
+                await send(make('ui.GBTUiReorderFeatures', { elementId, featureReorder: move, editDescription: this.description }));
+              },
+            };
+          },
+          landed: there,
+          ...(variables.has(featureId) ? { strict: true } : {}),
+        };
+      }
       if ('move' in change) {
         const { featureId } = target(change.move);
-        const after = change.after === null ? null : target(change.after).featureId;
-        if (after === featureId) throw new RangeError(`${change.move} cannot move after itself.`);
+        if (change.after !== null && !isFolder(change.after) && target(change.after).featureId === featureId) throw new RangeError(`${change.move} cannot move after itself.`);
+        const anchored = change.after === null ? null : locate(change.after);
+        const afterFolder = change.after !== null && isFolder(change.after);
+        // After a folder is after all it holds.
+        const anchor = () => {
+          if (anchored === null) return null;
+          const id = anchored();
+          return afterFolder ? (layout().ends.get(id) ?? id) : id;
+        };
         const moved = () => {
-          const ids = features().map((n) => n.get('featureId'));
-          const [at, anchor] = [ids.indexOf(featureId), after === null ? -1 : ids.indexOf(after)];
+          const order = layout().order;
+          const at = order.indexOf(String(nodeOf(featureId)?.get('nodeId')));
+          const after = anchor();
           // A feature or anchor an earlier change took out cannot be moved, or moved after.
-          if (at === -1 || (after !== null && anchor === -1)) throw fail('rejected', `${at === -1 ? featureId : after} is no longer in the feature list.`);
-          return at === anchor + 1;
+          if (at === -1 || (after !== null && !order.includes(after))) throw fail('rejected', `${at === -1 ? featureId : change.after} is no longer in the feature list.`);
+          return at === (after === null ? 0 : order.indexOf(after) + 1);
         };
         return {
           start: () =>
@@ -652,13 +910,70 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
                   async send() {
                     const move = make('diff.GBTTreeEditMove');
                     (move.source as Msg).nodeId = node(featureId).get('nodeId');
-                    if (after === null) call(move.destination, 'beforeNode', features()[0]!.get('nodeId'));
-                    else call(move.destination, 'afterNode', node(after).get('nodeId'));
+                    const after = anchor();
+                    if (after === null) call(move.destination, 'beforeNode', layout().order[0]);
+                    else call(move.destination, 'afterNode', after);
                     await send(make('ui.GBTUiReorderFeatures', { elementId, featureReorder: move, editDescription: this.description }));
                   },
                 },
           landed: moved,
-          ...(variables.has(featureId) ? { mustShow: moved } : {}),
+          ...(variables.has(featureId) ? { strict: true } : {}),
+        };
+      }
+      if ('part' in change) return partChanges(change);
+      if ('folder' in change) {
+        use('featureFolders');
+        const { name, holds: held, ref } = change.folder;
+        // Checked now; what it holds is found again when it is sent, after the changes before it.
+        const located = held.map(locate);
+        const made = { featureId: '', type: 'folder' };
+        if (ref) known.set(ref, made);
+        const members = () => located.map((at) => at());
+        return {
+          start() {
+            const { inside, ends, order } = layout();
+            const gone = held.find((_, i) => !order.includes(members()[i]!));
+            if (gone !== undefined) throw fail('rejected', `${gone} is no longer in the feature list.`);
+            // A folder holds a run of the feature list, and a folder in it holds all of its own.
+            const covered = new Set<number>();
+            for (const id of members()) {
+              const from = order.indexOf(id);
+              const to = order.indexOf(ends.get(id) ?? id);
+              for (let i = from; i <= to; i++) covered.add(i);
+            }
+            const [first, last] = [Math.min(...covered), Math.max(...covered)];
+            if (covered.size !== last - first + 1) throw new RangeError(`The features in folder ${name} must sit together in the feature list, with nothing between them. Move them together first.`);
+            const parent = inside.get(order[first]!);
+            if (members().some((id) => inside.get(id) !== parent)) throw new RangeError(`What folder ${name} holds must all be in the same folder now.`);
+            const message = make('partstudiofolders.GBTUiCreateFolder', { elementId, folderName: name });
+            message.editDescription = label(message.constructEditMessage('Create folder', name));
+            call(message.begin, 'beforeNode', order[first]);
+            call(message.end, 'afterNode', order[last]);
+            return {
+              description: String(message.editDescription),
+              async send() {
+                const answer = (await send(message)) as { startFolderNodeId?: unknown } | null;
+                if (typeof answer?.startFolderNodeId !== 'string' || !answer.startFolderNodeId) throw fail('rejected', 'Onshape answered, but made no folder.');
+                made.featureId = answer.startFolderNodeId;
+              },
+            };
+          },
+          landed: () => made.featureId !== '' && members().every((id) => layout().inside.get(id) === made.featureId),
+        };
+      }
+      if ('unpack' in change) {
+        use('featureFolders');
+        const id = folder(change.unpack);
+        return {
+          start() {
+            const name = layout().names.get(id());
+            if (name === undefined) throw fail('rejected', `${change.unpack} is no longer a folder in the feature list.`);
+            const message = make('partstudiofolders.GBTUiDeleteFolder', { elementId, keepContents: true });
+            (message.folderNode as Msg).nodeId = id();
+            message.editDescription = label(message.constructEditMessage('Unpack folder', name));
+            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+          },
+          landed: () => !layout().names.has(id()),
         };
       }
       if ('suppress' in change) {
@@ -675,12 +990,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
                   },
                 },
           landed: is,
-          ...(variables.has(featureId) ? { mustShow: is } : {}),
+          ...(variables.has(featureId) ? { strict: true } : {}),
         };
       }
       const featureId = 'deleteVariable' in change ? variableNamed(change.deleteVariable).featureId : target(change.delete).featureId;
       const deleted = deleting(featureId);
-      return variables.delete(featureId) ? { ...deleted, mustShow: () => nodeOf(featureId) === undefined } : deleted;
+      return variables.delete(featureId) ? { ...deleted, strict: true } : deleted;
     });
   }
 
@@ -730,9 +1045,32 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (!has(found, 'getNodeModelFromNodeId', 'createDeleteNodesMessage') || !(tree instanceof Map)) throw new Missing('The Assembly was not found.');
     return { element: found, tree: tree as Map<string, Msg> };
   };
-  // An instance at the top of the Assembly sits in its tree by its own id; a mate or mate
-  // connector by `mateList.` and its feature id.
-  const isInstance = (id: string) => assembly().tree.get(id)?.getMessageName() === 'assembly.tree.GBTAssemblyTreeInstance';
+  // An instance at the top of the Assembly sits in its tree by its own id, and one in a folder by
+  // the folder's path, a dot and its id; a folder the same way. A mate or mate connector sits by
+  // `mateList.` and its feature id. The other top entries are Onshape's own lists.
+  const onshapeLists = new Set(['', 'Origin', 'itemList', 'loadList', 'mateList']);
+  const kindIn = (tree: Map<string, Msg>, path: string) => tree.get(path)?.getMessageName().replace('assembly.tree.GBTAssemblyTree', '');
+  const pathOf = (id: string): string | undefined => {
+    const { tree } = assembly();
+    for (const path of tree.keys()) {
+      if (path !== id && !path.endsWith(`.${id}`)) continue;
+      const steps = path.split('.');
+      if (onshapeLists.has(steps[0]!)) continue;
+      if (steps.slice(0, -1).every((_, i) => kindIn(tree, steps.slice(0, i + 1).join('.')) === 'Folder')) return path;
+    }
+    return undefined;
+  };
+  const kindOf = (id: string) => {
+    const path = pathOf(id);
+    return path === undefined ? undefined : kindIn(assembly().tree, path);
+  };
+  const isInstance = (id: string) => kindOf(id) === 'Instance';
+  const isTreeFolder = (id: string) => kindOf(id) === 'Folder';
+  // The folder an instance or folder is in, or null at the top.
+  const parentOf = (id: string) => {
+    const path = pathOf(id);
+    return path === undefined ? undefined : (path.split('.').at(-2) ?? null);
+  };
   const featureNode = (featureId: string) =>
     assembly().tree.has(`mateList.${featureId}`) ? ((call(assembly().element, 'getNodeModelFromFeatureId', featureId) as TreeNode | null) ?? undefined) : undefined;
   const occurrence = (id: string) => (use('assemblyView') as { occurrences: Record<string, { occurrenceData?: { transform: Record<string, number>; isFixed: boolean; isHidden: boolean } }> }).occurrences[id]?.occurrenceData;
@@ -808,7 +1146,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return { specs: answer?.computedData?.configurationParameters, inputs: inputs.map(({ spec: _spec, ...input }) => input), values };
   }
 
-  type Known = { kind: 'instance' | 'mate' | 'connector'; id?: string; assembly?: true };
+  type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder'; id?: string; assembly?: true };
   async function prepareAssembly(plan: PlannedAssemblyChange[], elementId: string, by: string, known: Map<string, Known>, added: string[]): Promise<Prepared[]> {
     const label = (text: string) => `${text} (${by})`;
     const tree = use('treeController');
@@ -817,14 +1155,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // step makes gets its id only once Onshape makes it.
     const instance = (given: string): (() => string) => {
       const ref = known.get(given);
-      if (ref && ref.kind !== 'instance') throw new RangeError(`${given} is a mate or mate connector, not an instance.`);
+      if (ref && ref.kind !== 'instance') throw new RangeError(`${given} is a ${ref.kind === 'folder' ? 'folder' : 'mate or mate connector'}, not an instance.`);
       if (ref) return () => ref.id!;
-      if (!isInstance(given)) throw new RangeError(`${given} is not an instance at the top of this Assembly, nor a ref an earlier change in this step gave.`);
+      if (!isInstance(given)) throw new RangeError(`${given} is not an instance at the top of this Assembly or in one of its folders, nor a ref an earlier change in this step gave.`);
       return () => given;
     };
     const feature = (given: string, connectorOnly = false): (() => string) => {
       const ref = known.get(given);
-      if (ref?.kind === 'instance') throw new RangeError(`${given} is an instance, not a mate or mate connector.`);
+      if (ref?.kind === 'instance' || ref?.kind === 'folder') throw new RangeError(`${given} is ${ref.kind === 'folder' ? 'a folder' : 'an instance'}, not a mate or mate connector.`);
       if (ref?.kind === 'mate' && connectorOnly) throw new RangeError(`${given} is a mate, not a mate connector.`);
       if (ref) return () => ref.id!;
       const found = featureNode(given);
@@ -833,17 +1171,26 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     };
     const anything = (given: string) => {
       const ref = known.get(given);
+      if (ref?.kind === 'folder' || (!ref && isTreeFolder(given))) throw new RangeError(`${given} is a folder. Unpack it, or delete what it holds.`);
       if (ref?.kind === 'instance' || (!ref && isInstance(given))) return { kind: 'instance' as const, id: instance(given) };
       if (ref || featureNode(given)) return { kind: 'feature' as const, id: feature(given) };
       throw new RangeError(`${given} is not an instance, mate or mate connector in this Assembly, nor a ref an earlier change in this step gave.`);
     };
     const gone = (what: string) => fail('rejected', `${what} is no longer in the Assembly.`);
     const instanceName = (id: string) => {
-      const node = assembly().tree.get(id);
+      const node = assembly().tree.get(pathOf(id) ?? id);
       if (!node) throw gone(id);
       return String(node.displayName);
     };
     const featureOf = (featureId: string) => featureNode(featureId) ?? (() => { throw gone(featureId); })();
+    const treeFolder = (given: string): (() => string) => {
+      const ref = known.get(given);
+      if (ref?.kind === 'folder') return () => ref.id!;
+      if (ref || !isTreeFolder(given)) throw new RangeError(`${given} is not a folder in this Assembly, nor a ref an earlier change in this step gave to one.`);
+      return () => given;
+    };
+    const instanceOrFolder = (given: string) => (known.get(given)?.kind === 'folder' || (!known.has(given) && isTreeFolder(given)) ? treeFolder(given) : instance(given));
+    const folders = () => [...assembly().tree.keys()].map((path) => path.split('.').at(-1)!).filter(isTreeFolder);
     const keep = (ref: string | undefined, kind: Known['kind']) => {
       const entry: Known = { kind };
       if (ref) known.set(ref, entry);
@@ -1082,9 +1429,58 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           },
           landed: () => matches(false),
         });
+      } else if ('rename' in change && (known.get(change.rename)?.kind === 'folder' || (!known.has(change.rename) && isTreeFolder(change.rename)))) {
+        const id = treeFolder(change.rename);
+        const named = () => assembly().tree.get(pathOf(id()) ?? '')?.displayName === change.name;
+        prepared.push({
+          start() {
+            if (named()) return null;
+            // As Onshape's assembly tree renames a folder of instances.
+            const message = call(tree, 'createRenameMessage', { elementId, featureId: id(), nodeId: id(), newName: change.name, isDefaultFeature: false, folderType: 0, isAuxiliaryDataFeature: false }) as Msg;
+            message.editDescription = label(String(message.editDescription));
+            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+          },
+          landed: named,
+        });
       } else if ('rename' in change) {
-        if (anything(change.rename).kind === 'instance') throw new RangeError(`cadflow cannot rename an instance yet: ${change.rename} is one. Rename mates and mate connectors.`);
+        if (anything(change.rename).kind === 'instance') throw new RangeError(`Onshape does not rename instances, and ${change.rename} is one. Rename mates, mate connectors and folders.`);
         prepared.push(renaming(feature(change.rename), change.name));
+      } else if ('move' in change && !('to' in change)) {
+        use('assemblyFolders');
+        const id = instance(change.move);
+        const into = 'into' in change;
+        const target = into ? treeFolder(change.into) : instanceOrFolder(change.after);
+        // Where it goes: into the folder, last, or right after the other instance, in its folder.
+        const parent = () => (into ? target() : parentOf(target()));
+        const position = (of: string) => Number(assembly().tree.get(pathOf(of) ?? '')?.indexInParent);
+        // Into a folder is last in it; after another is right after it. Onshape numbers what is
+        // beside each other in one count, instances and folders alike.
+        const last = () => {
+          const nodes = assembly().tree;
+          const folder = pathOf(parent() ?? '');
+          const depth = folder === undefined ? 1 : folder.split('.').length + 1;
+          let most = -Infinity;
+          for (const [path, node] of nodes) {
+            const kind = kindIn(nodes, path);
+            const beside = folder === undefined ? !onshapeLists.has(path) : path.startsWith(`${folder}.`);
+            if (beside && path.split('.').length === depth && (kind === 'Instance' || kind === 'Folder')) most = Math.max(most, Number(node.indexInParent));
+          }
+          return most;
+        };
+        const there = () => parentOf(id()) === parent() && position(id()) === (into ? last() : position(target()) + 1);
+        prepared.push({
+          start() {
+            if (there()) return null;
+            const name = instanceName(id());
+            const at = (path: string[]) => make('assembly.GBTOccurrence', { path });
+            const message = make('ui.assembly.GBTUiAssemblyRestructure', { elementId, sourceOccurrences: [at([id()])], targetOccurrence: at([target()]), targetOption: into ? 2 : 0 });
+            message.editDescription = label(message.constructEditMessage('Restructure', name));
+            message.reorderEditDescription = label(message.constructEditMessage('Reorder', name));
+            // Onshape's undo list says Restructure, within one folder too, as seen live.
+            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+          },
+          landed: there,
+        });
       } else if ('move' in change) {
         const id = instance(change.move);
         const to = change.to;
@@ -1115,7 +1511,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const id = instance(given);
         // Onshape offers no fix for an instance of an Assembly: it takes the message and an undo
         // entry, and fixes nothing.
-        if (fixing && (known.has(given) ? known.get(given)!.assembly : assembly().tree.get(given)?.type === 1)) {
+        if (fixing && (known.has(given) ? known.get(given)!.assembly : assembly().tree.get(pathOf(given) ?? given)?.type === 1)) {
           throw new RangeError(`${given} is an instance of an Assembly, and Onshape fixes and unfixes only instances of parts.`);
         }
         const wanted = fixing ? change.fixed : change.hidden;
@@ -1161,6 +1557,48 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           },
           landed: async () => (await configure()).already,
         });
+      } else if ('folder' in change) {
+        use('assemblyFolders');
+        const { name, holds: held, ref } = change.folder;
+        const members = held.map(instanceOrFolder);
+        const made = keep(ref, 'folder');
+        let before = new Set<string>();
+        // Onshape answers with no id for the new folder: it is the folder that was not there before
+        // and holds what the step put in it.
+        const find = () => {
+          if (made.id === undefined) {
+            const found = folders().find((id) => !before.has(id) && members.every((member) => parentOf(member()) === id));
+            if (found === undefined) return false;
+            made.id = found;
+            added.push(found);
+          }
+          return members.every((member) => parentOf(member()) === made.id);
+        };
+        prepared.push({
+          start() {
+            before = new Set(folders());
+            const message = make('ui.assembly.GBTUiCreateAssemblyFolder', { elementId, userDefinedName: name, includedNodeIds: members.map((member) => member()) });
+            message.editDescription = message.constructEditMessage('Create folder', name);
+            // Onshape's undo list names a new folder of instances in words of its own, without the
+            // package's name, whatever the message says.
+            return { description: message.constructEditMessage('Insert folder', name), send: () => send(message).then(() => {}) };
+          },
+          landed: find,
+        });
+      } else if ('unpack' in change) {
+        use('assemblyFolders');
+        const id = treeFolder(change.unpack);
+        prepared.push({
+          start() {
+            const node = call(assembly().element, 'getNodeModelFromNodeId', id());
+            if (!node || !isTreeFolder(id())) throw gone(id());
+            // Onshape's own unpack, which keeps what the folder holds where it was. Its undo list
+            // keeps the message's own words, without the package's name.
+            const message = call(assembly().element, 'createDeleteFolderMessage', node, true) as Msg;
+            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+          },
+          landed: () => !isTreeFolder(id()),
+        });
       } else {
         const target = anything(change.delete);
         const there = () => (target.kind === 'instance' ? isInstance(target.id()) : featureNode(target.id()) !== undefined);
@@ -1188,11 +1626,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (made.length === 0) return;
     const lists = use('undoList') as { undoStrings: string[] };
     const what = `${made.length} change${made.length === 1 ? '' : 's'}`;
-    const where = `Each ends with (${by}) in Onshape's undo list.`;
+    const where = `Each ends with (${by}) in Onshape's undo list, but for a new or unpacked folder of instances, which Onshape names in its own words.`;
     // Another edit is the reason to name first: an Assembly step stops on it.
     if (foreign()) throw new Error(`Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the ${what} it made, to keep from undoing it. ${where}`);
     if (!sure) throw new Error(`Onshape did not show an earlier step in its undo list in time, so cadflow did not take back the ${what} this step made, to keep from undoing anything else. ${where}`);
-    const here = () => active().get('elementId') === elementId;
+    const here = () => onTab(elementId);
     const ours = () => aligned(lists.undoStrings, made, before);
     // Onshape shows its undo list a moment after it answers.
     await until(() => !here() || ours(), 1500);
@@ -1212,22 +1650,27 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
   async function runStep(kind: Kind, plan: PlannedChange[] | PlannedAssemblyChange[], target: string, by: string): Promise<{ added: string[]; refs: Record<string, string> }> {
     if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
-    const el = active();
     const where = tabName[kind];
-    // The step was asked for in the tab that was on screen then.
-    if (el.get('elementId') !== target) throw fail('failed', `The ${where} on screen changed before the step was sent, so nothing was changed.`);
+    // The step was asked for in the tab that was on screen then; a step that waited its turn may find another, or none.
+    if (!onTab(target)) throw fail('failed', `The ${where} on screen changed before the step was sent, so nothing was changed.`);
+    const el = active();
     const elementId = String(el.get('elementId'));
-    if (kind === 'partStudio') {
-      if (call(use('featureListController'), 'getActiveFeatureController') || el.get('idEditingFeature')) {
+    // A dialog open in Onshape would take the step's changes into its own edit.
+    const editOpen = () => {
+      if (kind === 'partStudio' && (call(use('featureListController'), 'getActiveFeatureController') || el.get('idEditingFeature'))) {
         throw fail('busy', 'A feature or sketch is open for editing in Onshape. Close it, then try again.');
       }
+      if (kind === 'assembly' && (el.get('idEditingFeature') || el.get('isOperationInProgress'))) {
+        throw fail('busy', 'A mate or other feature is open for editing in Onshape. Close it, then try again.');
+      }
+    };
+    editOpen();
+    if (kind === 'partStudio') {
       // Onshape loads its feature specs a while after the Part Studio shows.
       const specs = use('featureSpecs');
       if (has(specs, 'getAreFeatureSpecsLoadedForCurrentElement') && !(await until(() => call(specs, 'getAreFeatureSpecsLoadedForCurrentElement') === true, 15_000))) {
         throw fail('busy', 'Onshape is still loading the Part Studio. Try again in a moment.');
       }
-    } else if (el.get('idEditingFeature') || el.get('isOperationInProgress')) {
-      throw fail('busy', 'A mate or other feature is open for editing in Onshape. Close it, then try again.');
     }
     const known = new Map<string, { featureId: string; type: string }>();
     const knownInAssembly = new Map<string, Known>();
@@ -1248,6 +1691,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     };
     const made: string[] = [];
     const madeBy: Prepared[] = [];
+    // The strict changes the part list has shown, so a take-back knows the list caught up with each.
+    const seen = new Set<Prepared>();
     const lists = use('undoList') as { undoStrings: string[] };
     // An edit in flight shows in the undo list only once Onshape answers it, so the step takes the
     // list as it starts in the same instant it sees no call waiting.
@@ -1261,6 +1706,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (ready()) break;
     }
+    // A dialog Onshape opened while the step waited, such as from its toolbar, shows by now.
+    editOpen();
     if (kind === 'partStudio') prepared = prepare(plan as PlannedChange[], elementId, by, known);
     const before = [...lists.undoStrings];
     const othersAtStart = others;
@@ -1277,11 +1724,19 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     };
     try {
       for (const [index, pending] of prepared.entries()) {
-        if (active().get('elementId') !== elementId) throw fail('failed', 'The tab on screen changed during the step.');
+        if (!onTab(elementId)) throw fail('failed', 'The tab on screen changed during the step.');
         let started: Started | null;
         let versionBefore = '';
         try {
-          started = await pending.start();
+          try {
+            started = await pending.start();
+          } catch (error) {
+            // What a change read may be gone because the tab on screen changed while it read.
+            if (!onTab(elementId)) throw fail('failed', 'The tab on screen changed during the step.');
+            throw error;
+          }
+          // Reading what a change needs can wait on Onshape: the tab on screen may have changed meanwhile.
+          if (!onTab(elementId)) throw fail('failed', 'The tab on screen changed during the step.');
           // Reading what a change needs can take a while: another edit sent meanwhile stops the step
           // before this one goes or is passed over, as what it read may already be gone.
           if (kind === 'assembly' && foreign()) throw fail('failed', made.length > 0 ? 'cadflow sent nothing more.' : 'Another edit was sent from this tab during the step, so cadflow sent nothing.');
@@ -1316,10 +1771,27 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             // With another edit about, take-back says why it leaves the step's changes.
             throw fail(other ? 'failed' : 'rejected', other ? `Change ${index + 1} was made.` : `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
           }
-        } else if (pending.mustShow) {
-          const showing = pending.mustShow.bind(pending);
-          if (!(await until(() => { try { return showing(); } catch { return false; } }, 5000))) {
-            if (!(await until(evidence, 1500))) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+        } else if (pending.strict) {
+          // Counts once the model shows it, so the next change and the next step read it as it is. One
+          // the undo list shows but the model never does is the step's to take back, and the step fails.
+          // Whether the undo list showed it is kept as it is seen: another edit can change it later.
+          let listed = false;
+          const shows = await until(async () => {
+            listed ||= evidence();
+            return !onTab(elementId) || (await looks());
+          }, 5000);
+          if (!onTab(elementId)) {
+            if (listed) {
+              made.push(started.description);
+              madeBy.push(pending);
+            }
+            throw fail('failed', 'The tab on screen changed during the step.');
+          }
+          if (shows) seen.add(pending);
+          if (!shows) {
+            // With another edit sent from this tab, the undo list cannot say whether it was made.
+            if (!listed && foreign()) throw fail('failed', `Change ${index + 1}: another edit was sent from this tab during the step, and Onshape did not show this change, so cadflow cannot tell whether it was made.`);
+            if (!listed && !evidence()) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
             made.push(started.description);
             madeBy.push(pending);
             throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
@@ -1338,6 +1810,20 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         throw fail('rejected', `Onshape could not build the result. ${why}`);
       }
     } catch (error) {
+      // A strict change taken back must be seen in the part list before its undo is: the list can show
+      // both while the undo is sent, so it is looked at from now until the step answers.
+      const strict = madeBy.filter((pending) => pending.strict);
+      const look = () => {
+        if (!onTab(elementId)) return;
+        for (const pending of strict) {
+          try {
+            if (!seen.has(pending) && pending.landed() === true) seen.add(pending);
+          } catch {
+            // A part the list does not hold now is not seen yet.
+          }
+        }
+      };
+      const looking = strict.length > 0 ? setInterval(look, 20) : undefined;
       try {
         await takeBack(made, elementId, before, by, foreign, sure, where);
         // Onshape shows its undo list before the model it undid, so the step answers only once the
@@ -1347,10 +1833,23 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (made.length > 0 && kind === 'assembly' && !(await until(() => idle() && viewCurrent(), 5000))) {
           throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape has not shown it yet. Look at the model before you change it again.`);
         }
-        if (made.length > 0 && kind === 'partStudio') await until(async () => (await Promise.all(madeBy.map(shown))).every((showing) => !showing), 3000);
+        // A strict change taken back counts as undone once the part list, in this tab, has shown it and
+        // then the part as it was: one it never showed would look undone before the undo arrives.
+        const restored = () => {
+          if (!onTab(elementId)) throw new Error("The tab on screen changed before Onshape's part list showed the undo. Look at the parts before you change them again.");
+          look();
+          return strict.every((pending) => seen.has(pending) && (pending.restored?.() ?? true));
+        };
+        if (strict.length > 0 && !(await until(restored, 15_000))) {
+          throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape's part list has not shown it yet. Look at the parts before you change them again.`);
+        }
+        const loose = madeBy.filter((pending) => !pending.strict);
+        if (loose.length > 0 && kind === 'partStudio') await until(async () => (await Promise.all(loose.map(shown))).every((shown) => !shown), 3000);
       } catch (left) {
         // Part of the step stays: the call fails, with what went wrong first and what is left.
         throw fail('failed', `${error instanceof Error ? error.message : String(error)} ${(left as Error).message}`);
+      } finally {
+        clearInterval(looking);
       }
       throw error;
     }
@@ -1394,13 +1893,24 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     partStudio: ['messageClasses', 'documentController', 'featureListController', 'connection', 'featureSpecs', 'undoList'],
     assembly: ['messageClasses', 'assemblyClasses', 'documentController', 'treeController', 'connection', 'featureSpecs', 'undoList', 'assemblyView'],
   };
+  // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
+  // only the changes that need it.
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders'], assembly: ['assemblyFolders'] };
+  const extrasFor = (kind: Kind, plan: unknown): string[] => {
+    const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
+    const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
+    if (kind === 'assembly') return folders ? ['assemblyFolders'] : [];
+    const parts = changes.filter((c) => 'part' in c);
+    const custom = parts.some((c) => typeof c.material === 'object' && c.material !== null && 'custom' in c.material);
+    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(folders ? ['featureFolders'] : [])];
+  };
   const functions: Record<string, Kind> = { 'partStudio.change': 'partStudio', 'assembly.change': 'assembly' };
 
   return {
     selfTest(commit = true) {
       const here = placeNow();
       if (!here) return [];
-      return needs[here].map((piece) => {
+      return [...needs[here], ...extras[here]].map((piece) => {
         try {
           use(piece);
           return { piece, ok: true };
@@ -1415,7 +1925,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (name === 'assembly.configuration') return readConfiguration(args);
       const kind = Object.hasOwn(functions, name) ? functions[name]! : null;
       if (!kind) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
-      const missing = needs[kind].find((piece) => off.has(piece) || options.fail.includes(piece));
+      const missing = [...needs[kind], ...extrasFor(kind, (args as { plan?: unknown } | null)?.plan)].find((piece) => off.has(piece) || options.fail.includes(piece));
       if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
       const where = kind === 'partStudio' ? 'a Part Studio' : 'an Assembly';
       if (placeNow() !== kind) return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and the tab on screen is not one.` } };
