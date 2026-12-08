@@ -8,6 +8,7 @@
   "description": "Names a part, gives it a material and a colour, and puts features or instances in a folder and takes them out again.",
   "page": "page.js",
   "commands": [
+    { "id": "acme.finish.spare", "title": "Add a spare block beside the model", "places": ["partStudio"] },
     { "id": "acme.finish.bracket", "title": "Make the first part a red aluminium bracket", "places": ["partStudio"], "keys": ["Alt+Shift+M"] },
     { "id": "acme.finish.fold", "title": "Put the last two features in a folder", "places": ["partStudio"], "keys": ["Alt+Shift+F"] },
     { "id": "acme.finish.unfold", "title": "Unpack the last folder", "places": ["partStudio", "assembly"] },

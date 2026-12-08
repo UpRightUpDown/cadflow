@@ -1,6 +1,6 @@
 // Parts' properties and folders on the scratch document, whose Assembly, named by
-// CADFLOW_SCENARIO_ASSEMBLY, must start empty. Acme blocks adds a block, and Acme finish names its
-// part, gives it a material and paints it as one step; a material copied from a part that is not
+// CADFLOW_SCENARIO_ASSEMBLY, must start empty. Acme finish adds a block of its own, names its part,
+// gives it a material and paints it as one step; a material copied from a part that is not
 // there is refused; Globex limits stops a step that renames. Acme finish puts the last two features
 // in a folder and unpacks it, and in the Assembly puts the two instances Acme pairs inserts in a
 // folder and unpacks it. The run leaves the document as it found it.
@@ -41,12 +41,18 @@ try {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
   await logLine(client, 'acme.finish: Started in a tab', mark);
-  const before = { features: await features(), parts: await parts() };
+  await logLine(client, 'toolkit: The self-test found everything', mark);
+  // Onshape fills the feature list a moment after the self-test, and the scratch document has
+  // features, so the run reads until it sees them before it adds anything.
+  for (let tries = 0; tries < 40 && (await features()).length === 0; tries++) await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.ok((await features()).length > 0, 'The scratch Part Studio shows its features.');
 
   // A block of its own, so its part can be changed and then deleted with it.
-  block = (await run('acme.blocks.add')) as { block: string; sketch: string };
-  const made = (await parts()).find((part) => !before.parts.some((p) => p.id === part.id));
+  const spare = (await run('acme.finish.spare')) as { block: string; sketch: string; part: string | null };
+  block = { block: spare.block, sketch: spare.sketch };
+  const made = (await parts()).find((part) => part.id === spare.part);
   assert.ok(made, 'The block made a part.');
+  const before = await features();
   assert.deepEqual(await run('acme.finish.bracket', { part: made.id, name: 'Acme bracket' }), { part: made.id, name: 'Acme bracket' });
   const bracket = (await parts()).find((part) => part.id === made.id)!;
   assert.deepEqual([bracket.name, bracket.material?.name, bracket.color], ['Acme bracket', 'Aluminium 6061', '#ff0000']);
@@ -65,7 +71,7 @@ try {
   console.log(`  picture: ${await app.screenshot(`folder-${theme}`)}`);
   await run('acme.finish.unfold');
   folder = null;
-  assert.deepEqual((await features()).slice(0, before.features.length), before.features);
+  assert.deepEqual(await features(), before);
 
   // Globex limits keeps names: a step that renames is stopped before anything is sent.
   await client.call(packagesTurnOn, { id: 'globex.limits' });
@@ -79,8 +85,10 @@ try {
   await client.call(settingsSet, { id: 'globex.limits.keepNames', value: false });
 
   // Two instances in a folder in the Assembly, then out again.
+  const inAssembly = await logMark(client);
   await client.call(tabsOpen, { url: assemblyUrl });
-  await logLine(client, 'acme.finish: Started in a tab', await logMark(client));
+  await logLine(client, 'acme.finish: Started in a tab', inAssembly);
+  await logLine(client, 'toolkit: The self-test found everything', inAssembly);
   await run('acme.pairs.add');
   pair = true;
   const grouped = (await run('acme.finish.group')) as { folder: string; holds: string[] };
@@ -96,7 +104,9 @@ try {
   if (folder) await run('acme.finish.unfold', { folder }).catch((error: unknown) => console.log(`  could not unpack ${folder}: ${String(error)}`));
   if (pair) await run('acme.pairs.remove').catch((error: unknown) => console.log(`  could not delete the pair: ${String(error)}`));
   if (block) {
+    const back = await logMark(client);
     await client.call(tabsOpen, { url: document });
+    await logLine(client, 'toolkit: The self-test found everything', back);
     await run('acme.blocks.remove', block).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(block)}: ${String(error)}`));
   }
   await app.quit();

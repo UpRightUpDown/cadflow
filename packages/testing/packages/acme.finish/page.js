@@ -6,6 +6,17 @@ let last = null;
 
 const failure = (error) => ({ code: error.code, message: error.message });
 
+// A block away from the model, so it is a part of its own: its sketch, its extrude and its part.
+cadflow.commands.handle('acme.finish.spare', async () => {
+  const before = new Set((await cadflow.partStudio.parts()).map((part) => part.id));
+  const { refs } = await cadflow.partStudio.change([
+    { sketch: { on: { plane: 'right' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [200, 0], to: [220, 20] }] } },
+    { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '20 mm' } } },
+  ]);
+  const part = (await cadflow.partStudio.parts()).find((p) => !before.has(p.id));
+  return { sketch: refs.sketch, block: refs.block, part: part?.id ?? null };
+});
+
 // An outside program can name the part and its new name; otherwise the first part, as Bracket.
 cadflow.commands.handle('acme.finish.bracket', async (args) => {
   const parts = await cadflow.partStudio.parts();
