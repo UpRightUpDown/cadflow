@@ -766,6 +766,13 @@ describe('startPage', () => {
       expect(calls).toEqual(['onshape.pin']);
     });
 
+    it('names the function the package called in any error reading the pin gives', async () => {
+      const page = tab({ element: () => 'e1', call: (name: string) => (name === 'onshape.pin' ? { error: { code: 'failed', message: 'Onshape refused onshape.pin: dialog lookup failed' } } : { value: {} }) });
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${codeOf('cadflow.onshape.closeDialog()')} })();`)]));
+      const out = await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
+      expect(out).toEqual({ code: 'failed', message: 'Onshape refused onshape.closeDialog: dialog lookup failed' });
+    });
+
     it('commits nothing when the tab on screen changes while it looks the command up', async () => {
       const calls: unknown[] = [];
       let shown = 'e1';

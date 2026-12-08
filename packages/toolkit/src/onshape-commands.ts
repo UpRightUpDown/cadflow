@@ -21,7 +21,7 @@ export interface OnshapeCommands {
 export function onshapeCommands(options: { fail: string[] }, root: unknown = globalThis): OnshapeCommands {
   type Any = Record<string, unknown>;
   type Tool = { namespace?: string; command: string; commandDetails?: string | null; name: string; ignoreNamespace?: boolean };
-  type Parameter = { getParameterId(): string; getIsAQuantity?(): boolean; getIsValidatingExpression?(): boolean; getParameterError?(): string | null; setEditableValueUsingDataString(text: string): string | null };
+  type Parameter = { gbtParameter?: { value?: unknown }; getParameterId(): string; getIsAQuantity?(): boolean; getIsValidatingExpression?(): boolean; getParameterError?(): string | null; setEditableValueUsingDataString(text: string): string | null };
   type FeatureDialog = { featureModel?: { parameters?: Parameter[]; getParameter(id: string): Parameter | null; get(key: string): unknown }; isSketchFeatureController?(): boolean; getIsNewFeature?(): boolean };
   const any = root as Any;
   class Missing extends Error {}
@@ -178,13 +178,14 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     }
     if (!feature) return false;
     const added = feature.getIsNewFeature?.() === true ? feature.featureModel?.get('featureId') : undefined;
+    // The feature is looked for in the tab it was closed in, whatever tab is on screen after.
+    const element = call(call(use('workspace'), 'getOpenDocumentModel'), 'getActiveElement') as { getNodeModelFromFeatureId?(id: string): unknown } | null;
     call(use('commandBus'), 'trigger', 'command:closeAllDialogs', cancel);
     if (typeof added !== 'string') {
       await until(() => (idle() ? true : null), removesWithin);
       return true;
     }
-    const element = () => call(call(use('workspace'), 'getOpenDocumentModel'), 'getActiveElement') as { getNodeModelFromFeatureId?(id: string): unknown } | null;
-    const gone = await until(() => (idle() && !element()?.getNodeModelFromFeatureId?.(added) ? true : null), removesWithin);
+    const gone = await until(() => (idle() && !element?.getNodeModelFromFeatureId?.(added) ? true : null), removesWithin);
     if (!gone) throw fail('failed', `Onshape closed the dialog but has not yet taken out the feature it started. Check the feature list.`);
     return true;
   }
@@ -247,7 +248,8 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     if (tabNow() !== tab) throw fail('wrong-place', 'The tab on screen changed after the run was asked for, so cadflow ran nothing.');
     await loaded();
     if (tabNow() !== tab) throw fail('wrong-place', `The tab on screen changed while Onshape loaded, so cadflow ran nothing.`);
-    const found = tools().find((t) => t.id === id);
+    const listed = tools();
+    const found = listed.find((t) => t.id === id);
     if (!found) throw fail('command-not-found', `Onshape offers no command ${id} here. cadflow.onshape.commands() lists the ones it does.`);
     const { tool, label } = found;
     if (values && ['', 'START_SKETCH_TOOL', 'START_CONSTRAINT_TOOL'].includes(tool.namespace ?? '')) throw fail('invalid-args', `${label} opens no dialog cadflow can fill in.`);
@@ -277,12 +279,18 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
       throw fail('busy', `A sketch is open in Onshape, and ${label} would finish it. Close the sketch, then try again.`);
     }
     call(use('toolbar'), 'executeCommand', tool.ignoreNamespace ? '' : (tool.namespace ?? ''), tool.command, tool.commandDetails ?? undefined);
-    // The dialog the command opens. A feature command's is of its own kind, so a dialog of another
-    // kind is someone else's.
     // A new feature's dialog of the command's own kind, never an edit the person opened or another
-    // tool's; an operation's only when it names the command, as Replace instance's does.
+    // tool's; an operation's only when it names the command, as Replace instance's does. Where
+    // other commands here open the same kind, such as an Assembly's mates, the dialog must also hold
+    // the command's details as a choice's value, as a mate's type does.
+    const kind = kindOf[tool.command] ?? tool.command;
+    const shared = listed.some((t) => t.tool !== tool && (kindOf[t.tool.command] ?? t.tool.command) === kind);
     const ours = (feature: FeatureDialog) =>
-      feature !== before && feature.featureModel !== undefined && feature.getIsNewFeature?.() === true && feature.featureModel.get('featureType') === (kindOf[tool.command] ?? tool.command);
+      feature !== before &&
+      feature.featureModel !== undefined &&
+      feature.getIsNewFeature?.() === true &&
+      feature.featureModel.get('featureType') === kind &&
+      (!shared || (feature.featureModel.parameters ?? []).some((parameter) => parameter.gbtParameter?.value === tool.commandDetails));
     const opened = await until((): { dialog: Dialog; feature: FeatureDialog | null } | { moved: true } | null => {
       if (tabNow() !== tab) return { moved: true };
       const feature = featureDialog();
@@ -309,10 +317,14 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     const model = opened.feature?.featureModel;
     if (!model) throw fail('invalid-args', `${label} opens no dialog cadflow can fill in, so ${await closing(tab, dialog)}`);
     try {
-      await fill(label, model, values, () => closing(tab, dialog));
-      // The person may have changed the tab, or opened another dialog, while Onshape checked.
-      if (tabNow() !== tab) throw fail('wrong-place', `The tab on screen changed while Onshape checked the values for ${label}, so cadflow left it as it is.`);
-      if (openDialog() !== dialog) throw fail('busy', `The dialog open in Onshape changed while Onshape checked the values for ${label}, so cadflow left it as it is.`);
+      // The person may change the tab, or open another dialog, while the values go in and Onshape
+      // checks them: before each verdict and each close, the dialog must still be the run's own.
+      const stillOurs = () => {
+        if (tabNow() !== tab) throw fail('wrong-place', `The tab on screen changed while the values went into ${label}, so cadflow left it as it is.`);
+        if (openDialog() !== dialog) throw fail('busy', `The dialog open in Onshape changed while the values went into ${label}, so cadflow left it as it is.`);
+      };
+      await fill(label, model, values, () => (stillOurs(), closing(tab, dialog)));
+      stillOurs();
     } catch (error) {
       // fill closes the dialog for what it refuses; anything else Onshape threw closes it here.
       if (error instanceof Failure) throw error;
@@ -325,6 +337,7 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
   // person could type and answers Onshape's message when it does not fit. Choices and check boxes go
   // first, since they show or hide the parameters after them. A dialog whose values Onshape refuses
   // is closed, so none is left open.
+  // `close` first checks the dialog is still the run's own, so a verdict on another's is never given.
   async function fill(label: string, model: NonNullable<FeatureDialog['featureModel']>, values: Values, close: () => Promise<string>): Promise<void> {
     const parameters = Object.keys(values).map((key) => ({ key, parameter: model.getParameter(key) }));
     const unknown = parameters.find((p) => p.parameter === null);

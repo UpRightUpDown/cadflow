@@ -78,10 +78,12 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
     setTimeout(() => delete waitingPromises[id], ms);
   };
   let operation: { getDialogOpenCommandKey(): string; onDialogClosed: (result: number) => void } | null = null;
-  function dialog(type: string, sketch = false, editing?: string) {
+  // `variant` is the value of the dialog's choice of its kind, such as a mate's FASTENED.
+  function dialog(type: string, sketch = false, editing?: string, variant?: string) {
     // With replacedOnSet, the person opens Fillet for an edit as the depth goes in.
     const replace = options.replacedOnSet ? () => setTimeout(() => (feature = dialog('fillet', false, 'F1')), 5) : undefined;
     const parameters = [parameter('endBound', 'enum', log), parameter('oppositeDirection', 'boolean', log), parameter('depth', 'quantity', log, options.throwsOn === 'depth', replace)];
+    if (variant) parameters.push({ ...parameter('mateType', 'enum', log), gbtParameter: { value: variant } } as never);
     const featureId = editing ?? `F-${type}`;
     inModel.add(featureId);
     return {
@@ -105,7 +107,7 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
       setTimeout(() => {
         if (opens === 'feature') {
           // As seen live: an Assembly's patterns open a dialog of the kind pattern.
-          feature = dialog(command === 'assemblyLinearPattern' ? 'pattern' : command, command === 'newSketch');
+          feature = dialog(command === 'assemblyLinearPattern' ? 'pattern' : command, command === 'newSketch', undefined, details);
           callFor(50);
         }
         if (opens === 'operation') operation = operationFor(command);
@@ -114,6 +116,8 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
   };
   const controller = { getActiveFeatureController: () => feature, getActiveOperationDialogController: () => operation, elementConnection: { connection: { waitingPromises } } };
   let elementId = 'e1';
+  // Another tab, whose feature list holds none of the first tab's features.
+  const other = { get: (key: string) => (key === 'elementType' ? (options.place ?? 0) : key === 'elementId' ? elementId : undefined), getNodeModelFromFeatureId: () => null };
   const element = {
     get: (key: string) => (key === 'elementType' ? (options.place ?? 0) : key === 'elementId' ? elementId : undefined),
     getNodeModelFromFeatureId: (id: string) => (inModel.has(id) ? { id } : null),
@@ -125,7 +129,7 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
       ui: {
         controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } },
         // Onshape's Model is a class, with these as its static methods.
-        model: { document: { Model: Object.assign(class Model {}, { getOpenDocumentModel: () => ({ getActiveElement: () => element }), getIsInEditableWorkspace: () => options.editable ?? true }) } },
+        model: { document: { Model: Object.assign(class Model {}, { getOpenDocumentModel: () => ({ getActiveElement: () => (elementId === 'e1' ? element : other) }), getIsInEditableWorkspace: () => options.editable ?? true }) } },
       },
       getCommandDispatcher: () => ({
         trigger: (name: string, result: unknown) => {
@@ -140,7 +144,7 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
       }),
     },
   };
-  return { root, log, inModel, operateAs: (command: string) => (operation = operationFor(command)), waiting: () => Object.keys(waitingPromises).length, pending: callFor, switchTab: (id: string) => (elementId = id), open: (type: string, sketch = false, editing?: string) => (feature = dialog(type, sketch, editing)), shown: () => ({ feature, operation }) };
+  return { root, log, inModel, operateAs: (command: string) => (operation = operationFor(command)), waiting: () => Object.keys(waitingPromises).length, pending: callFor, switchTab: (id: string) => (elementId = id), open: (type: string, sketch = false, editing?: string, variant?: string) => (feature = dialog(type, sketch, editing, variant)), shown: () => ({ feature, operation }) };
 }
 
 const run = (root: unknown, args: unknown, fail: string[] = []) => onshapeCommands({ fail }, root).call('onshape.run', args);
@@ -449,6 +453,37 @@ describe('onshapeCommands', () => {
     const { root, shown } = page({ replacedOnSet: true });
     expect(await run(root, { id: 'extrude', values: { depth: '25 mm' } })).toEqual({ error: { code: 'busy', message: expect.stringContaining('changed') } });
     expect(shown().feature?.featureModel.get('featureType')).toBe('fillet');
+  });
+
+  it("tells apart commands that open the same kind of dialog by the choice it holds, and leaves another's alone", async () => {
+    vi.useFakeTimers();
+    const own = page({ place: 1 });
+    const fastened = run(own.root, { id: 'mate:FASTENED', values: { oppositeDirection: true } });
+    await vi.runAllTimersAsync();
+    await expect(fastened).resolves.toEqual({ value: { dialog: true } });
+    const revolute = page({ place: 1, opens: 'nothing' });
+    const answer = run(revolute.root, { id: 'mate:FASTENED', values: { height: '1 mm' } });
+    setTimeout(() => revolute.open('mate', false, undefined, 'REVOLUTE'), 30);
+    await vi.runAllTimersAsync();
+    await expect(answer).resolves.toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('opens no dialog') } });
+    expect(revolute.log).toEqual(['run START_ASSEMBLY_TOOL/mate/FASTENED']);
+  });
+
+  it("checks its dialog is still its own before it reads Onshape's verdict on the values or closes anything", async () => {
+    const { root, shown, log } = page({ replacedOnSet: true });
+    expect(await run(root, { id: 'extrude', values: { depth: 'deep' } })).toEqual({ error: { code: 'busy', message: expect.stringContaining('changed') } });
+    expect(shown().feature?.featureModel.get('featureType')).toBe('fillet');
+    expect(log).not.toContain('command:closeAllDialogs 0');
+  });
+
+  it('confirms a closed feature is gone from the tab it was closed in, not the tab on screen after', async () => {
+    vi.useFakeTimers();
+    const { root, open, switchTab } = page({ keepsFeature: true });
+    open('fillet');
+    const answer = onshapeCommands({ fail: [] }, root).call('onshape.closeDialog', {});
+    setTimeout(() => switchTab('e2'), 1);
+    await vi.runAllTimersAsync();
+    await expect(answer).resolves.toEqual({ error: { code: 'failed', message: expect.stringContaining('not yet taken out') } });
   });
 
   it('refuses values for a mode before running it, since a mode opens no dialog', async () => {
