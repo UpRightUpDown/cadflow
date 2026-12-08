@@ -51,13 +51,17 @@ export async function launchApp(
   const run = options.run ?? mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
   const userFolder = join(run, 'user');
   const pictures = join(run, 'pictures');
-  if (options.profileFrom) cpSync(options.profileFrom, join(run, 'profile'), { recursive: true });
+  // A copy keeps the run from changing the profile, but Onshape renews its session only in the
+  // profile it is used in, so a profile only ever copied signs out four idle hours after its last
+  // direct use. CADFLOW_SCENARIO_PROFILE_IN_PLACE=1 uses it directly, one run at a time.
+  const inPlace = options.profileFrom !== undefined && process.env.CADFLOW_SCENARIO_PROFILE_IN_PLACE === '1';
+  if (options.profileFrom && !inPlace) cpSync(options.profileFrom, join(run, 'profile'), { recursive: true });
   for (const name of options.packages ?? []) cpSync(join(examplePackages, name), join(userFolder, 'packages', name), { recursive: true });
   for (const [name, text] of Object.entries(options.files ?? {})) {
     mkdirSync(join(userFolder, name, '..'), { recursive: true });
     writeFileSync(join(userFolder, name), text);
   }
-  const { client, child } = await launch({ userFolder, profile: join(run, 'profile'), detached: false, env: options.env });
+  const { client, child } = await launch({ userFolder, profile: inPlace ? options.profileFrom! : join(run, 'profile'), detached: false, env: options.env });
   if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   const touring = (await client.call(commandsList, {})).commands.some((command) => command.id === 'tour.end' && command.available);
