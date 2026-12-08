@@ -1001,7 +1001,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     });
     // A step plans from the feature list and checks a variable's own failure there, so a change to
     // a Variable feature counts only once the feature list shows it, and a refused one counts as
-    // taken back once the feature list shows the feature as it was before the step.
+    // taken back once the feature list shows the feature as it was before the step, as it is now,
+    // once no call waits and before anything is sent.
     const before = new Map<string, string>();
     const looksNow = (featureId: string) => {
       const found = nodeOf(featureId);
@@ -1009,15 +1010,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const at = features().map((n) => n.get('featureId')).indexOf(featureId);
       return JSON.stringify([at, found.get('suppressed'), ((found.get('featureMsg') as Msg).parameters as Msg[]).map(holds)]);
     };
+    for (const { variableOf } of planned) if (variableOf !== undefined && !before.has(variableOf)) before.set(variableOf, looksNow(variableOf));
     return planned.map((pending) => {
       const featureId = pending.variableOf;
       if (featureId === undefined) return pending;
       return {
         ...pending,
-        start() {
-          if (!before.has(featureId)) before.set(featureId, looksNow(featureId));
-          return pending.start();
-        },
         strict: true,
         onFeatureList: true,
         restored: () => looksNow(featureId) === before.get(featureId),

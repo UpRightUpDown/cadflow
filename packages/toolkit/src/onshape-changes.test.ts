@@ -700,18 +700,6 @@ describe('onshapeChanges', () => {
     expect(Date.now() - started).toBeLessThan(1500);
   });
 
-  it('answers a refused variable step once the feature list shows it taken back, so the next step finds the variable', async () => {
-    const page = studio({ listLag: 1500 });
-    const changes = onshapeChanges({ fail: [] }, page.root);
-    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
-    const made = (await run([{ addVariable: { name: 'width', expression: '40 mm' } }, ...block])) as { value: { refs: Record<string, string> } };
-    await new Promise((resolve) => setTimeout(resolve, 1600));
-    expect(await run([{ edit: made.value.refs.block, parameters: { depth: '#width' } }])).toHaveProperty('value');
-    await new Promise((resolve) => setTimeout(resolve, 1600));
-    expect(await run([{ deleteVariable: 'width' }])).toMatchObject({ error: { code: 'rejected' } });
-    expect(await run([{ setVariable: 'width', expression: '50 mm' }])).toHaveProperty('value');
-  }, 60_000);
-
   it('answers a refused variable step only once the feature list shows each Variable feature as it was', async () => {
     const page = studio({ listLag: 3500 });
     const changes = onshapeChanges({ fail: [] }, page.root);
@@ -731,6 +719,17 @@ describe('onshapeChanges', () => {
     expect(Date.now() - started).toBeLessThan(2500);
     expect(fast.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression).toBe('40 mm');
   }, 60_000);
+
+  it('answers a refused step once its Variable features are back where they were, though an earlier change in it moved them', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ addVariable: { name: 'height', expression: '5 mm' } }, { addVariable: { name: 'width', expression: '40 mm' } }])).toHaveProperty('value');
+    const started = Date.now();
+    expect(await run([{ deleteVariable: 'height' }, { setVariable: 'width', expression: '60 mm +' }])).toMatchObject({ error: { code: 'rejected' } });
+    expect(Date.now() - started).toBeLessThan(2500);
+    expect(page.features()).toEqual(['Variable 1', 'Variable 2']);
+  });
 
   it('says it cannot tell whether a variable was made when the person edits while cadflow waits for a late undo entry', async () => {
     const page = studio({ lag: 5350, listLag: 20_000 });
