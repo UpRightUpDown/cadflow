@@ -1617,6 +1617,7 @@ Closes the dialog open in Onshape without its changes, as its own Cancel does: a
 
 - `busy`: Onshape is still answering an earlier call, or the open dialog changed while it waited. Nothing was closed.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or it changed while Onshape answered. Nothing was closed.
+- `failed`: cadflow sent Onshape the cancel, but Onshape did not answer it, or take out the feature the dialog started, in time. The message says what to check.
 - `not-available`: Onshape's page has changed and cadflow cannot find its dialogs.
 - `off`: Your package was turned off or stopped while its code still ran.
 

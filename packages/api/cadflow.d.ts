@@ -925,6 +925,7 @@ export interface OnshapeTools {
    * @places partStudio, assembly
    * @throws busy Onshape is still answering an earlier call, or the open dialog changed while it waited. Nothing was closed.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or it changed while Onshape answered. Nothing was closed.
+   * @throws failed cadflow sent Onshape the cancel, but Onshape did not answer it, or take out the feature the dialog started, in time. The message says what to check.
    * @throws not-available Onshape's page has changed and cadflow cannot find its dialogs.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example

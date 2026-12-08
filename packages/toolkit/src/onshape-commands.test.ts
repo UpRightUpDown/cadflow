@@ -553,6 +553,25 @@ describe('onshapeCommands', () => {
     await expect(unconfirmed).resolves.toEqual({ error: { code: 'failed', message: expect.stringContaining('could not confirm') } });
   });
 
+  it('answers failed, never closed, when Onshape has not answered the cancel or the feature cannot be looked for', async () => {
+    vi.useFakeTimers();
+    const edit = page();
+    edit.open('extrude', false, 'F1');
+    const closing = onshapeCommands({ fail: [] }, edit.root).call('onshape.closeDialog', {});
+    // The cancel's answer is still on its way after the close has waited its time.
+    setTimeout(() => edit.pending(60_000), 1);
+    await vi.runAllTimersAsync();
+    await expect(closing).resolves.toEqual({ error: { code: 'failed', message: expect.stringContaining('not answered') } });
+    const unnamed = page();
+    unnamed.open('fillet');
+    const model = unnamed.shown().feature!.featureModel;
+    const get = model.get;
+    model.get = (key: string) => (key === 'featureId' ? undefined : get(key));
+    const blind = onshapeCommands({ fail: [] }, unnamed.root).call('onshape.closeDialog', {});
+    await vi.runAllTimersAsync();
+    await expect(blind).resolves.toEqual({ error: { code: 'failed', message: expect.stringContaining('could not confirm') } });
+  });
+
   it('refuses values for a mode before running it, since a mode opens no dialog', async () => {
     const { root, log } = page({ place: 1 });
     expect(await run(root, { id: 'TOGGLE_ASSEMBLY_SNAP_MODE', values: { on: true } })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('Snap mode opens no dialog') } });

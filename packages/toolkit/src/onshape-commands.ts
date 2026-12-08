@@ -177,18 +177,22 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
       return true;
     }
     if (!feature) return false;
-    const added = feature.getIsNewFeature?.() === true ? feature.featureModel?.get('featureId') : undefined;
+    const isNew = feature.getIsNewFeature?.() === true;
+    const added = isNew ? feature.featureModel?.get('featureId') : undefined;
     // The feature is looked for in the tab it was closed in, and its calls on that tab's connection,
     // whatever tab is on screen after.
     const element = call(call(use('workspace'), 'getOpenDocumentModel'), 'getActiveElement') as { getNodeModelFromFeatureId?(id: string): unknown } | null;
     const connection = use('connection') as { waitingPromises: object };
     const quiet = () => Object.keys(connection.waitingPromises).length === 0;
     call(use('commandBus'), 'trigger', 'command:closeAllDialogs', cancel);
+    const unconfirmed = 'Onshape was sent the cancel, but cadflow could not confirm the feature it started is gone. Check the feature list.';
+    // A close counts only once Onshape answered it: an edit's cancel, or a new feature taken out.
     if (typeof added !== 'string') {
-      await until(() => (quiet() ? true : null), removesWithin);
+      if (isNew) throw fail('failed', unconfirmed);
+      if (!(await until(() => (quiet() ? true : null), removesWithin))) throw fail('failed', 'Onshape was sent the cancel but has not answered it yet. Check the dialog has closed.');
       return true;
     }
-    if (typeof element?.getNodeModelFromFeatureId !== 'function') throw fail('failed', 'Onshape was sent the cancel, but cadflow could not confirm the feature it started is gone. Check the feature list.');
+    if (typeof element?.getNodeModelFromFeatureId !== 'function') throw fail('failed', unconfirmed);
     const gone = await until(() => (quiet() && !element.getNodeModelFromFeatureId!(added) ? true : null), removesWithin);
     if (!gone) throw fail('failed', `Onshape closed the dialog but has not yet taken out the feature it started. Check the feature list.`);
     return true;
