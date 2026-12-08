@@ -30,13 +30,14 @@ function keys(shell?: WebContents, available: (id: string) => boolean = () => tr
 }
 
 describe('KeyInput', () => {
-  it('lets Esc reach a page where a package holds the keyboard, even when a binding names Esc', () => {
+  it('lets every key reach a page where a package holds the keyboard, Esc among them, even when bound', () => {
     const { input, ran } = keys();
     const tab = page();
     input.attach(tab.contents);
     expect(tab.press('Escape', 'Escape')).toBe(true);
     ipc.emit('cadflow:holding', { sender: tab.contents }, true);
     expect(tab.press('Escape', 'Escape')).toBe(false);
+    expect(tab.press('t', 'KeyT', { control: true })).toBe(false);
     ipc.emit('cadflow:holding', { sender: tab.contents }, false);
     expect(tab.press('Escape', 'Escape')).toBe(true);
     expect(ran).toEqual(['palette.close', 'palette.close']);

@@ -308,7 +308,7 @@ function makeScreen(raw: ScreenRaw) {
         const { type: _, ...key } = event;
         call(handlers.key && (() => handlers.key!(key)));
       } else if (handlers.pointer) {
-        const pointer = { type: event.phase, x: event.x, y: event.y, over };
+        const pointer = { type: event.phase, x: event.x, y: event.y, over: event.over === undefined ? over : event.over };
         if (event.phase !== 'click') call(() => handlers.pointer!(pointer));
         else void raw.pointAt(event.x, event.y).then((answer) => call(() => handlers.pointer!({ ...pointer, at: 'value' in answer ? (answer.value as Point | null) : null })));
       }
@@ -366,10 +366,9 @@ function makeScreen(raw: ScreenRaw) {
             const mine = ++asked;
             // Until the new item is known and the filter answered, a click picks nothing: never the item before.
             pending = event.id !== null;
-            if (event.id === null) {
-              hover = null;
-              return label?.render();
-            }
+            hover = null;
+            label?.render();
+            if (event.id === null) return;
             void raw.geometry(event.id).then(async (answer) => {
               const item = 'value' in answer ? (answer.value as Item | null) : null;
               let ok = item !== null && item.kind === kind;
@@ -381,7 +380,8 @@ function makeScreen(raw: ScreenRaw) {
             }).catch((error: unknown) => finish(() => reject(error)));
             return;
           }
-          if (event.type === 'pointer' && event.phase === 'click' && !pending && hover?.ok && hover.item) {
+          // The click takes the item Onshape shows under the pointer as it happens, and only once its filter said yes.
+          if (event.type === 'pointer' && event.phase === 'click' && !pending && hover?.ok && hover.item && event.over === hover.item.id) {
             const picked = hover.item;
             void raw.pointAt(event.x, event.y).then((answer) => finish(() => resolve({ ...picked, at: 'value' in answer ? (answer.value as Point | null) : null })));
           }

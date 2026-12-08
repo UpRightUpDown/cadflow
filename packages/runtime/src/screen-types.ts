@@ -23,7 +23,7 @@ export type PlaceSpec =
 /** What the package holding input is told. Coordinates are the page's, in CSS pixels. */
 export type ScreenInput =
   | { type: 'key'; key: string; code: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; repeat: boolean }
-  | { type: 'pointer'; phase: 'down' | 'move' | 'up' | 'click'; x: number; y: number }
+  | { type: 'pointer'; phase: 'down' | 'move' | 'up' | 'click'; x: number; y: number; /** For a click: what Onshape shows under the pointer as it happens. */ over?: string | null }
   | { type: 'over'; id: string | null }
   | { type: 'end' };
 

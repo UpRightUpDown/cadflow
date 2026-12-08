@@ -9,6 +9,7 @@ import { startPage, type PageHost } from './page-runtime.ts';
 // The toolkit's screen part, with nothing on screen unless a test says otherwise.
 const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
   selfTest: () => [],
+  hovered: () => null,
   rects: () => ({ view: null, document: null }),
   theme: () => 'light',
   watch: () => null,

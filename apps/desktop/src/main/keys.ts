@@ -15,7 +15,7 @@ export class KeyInput {
   readonly #isShell: (contents: WebContents) => boolean;
   // Whether each page's focus is in a text box, as its preload last said.
   readonly #inText = new Map<number, boolean>();
-  // The pages where a package holds the keyboard and pointer: Esc must reach them, to give it back.
+  // The pages where a package holds the keyboard and pointer: their keys, Esc among them, all reach the page.
   readonly #holding = new Map<number, boolean>();
   #recording = false;
 
@@ -53,7 +53,8 @@ export class KeyInput {
       if (input.type !== 'keyDown') return;
       // The keys screen is listening for keys to bind; they must not run anything.
       if (this.#recording && this.#isShell(contents)) return;
-      if (input.key === 'Escape' && this.#holding.get(id)) return;
+      // A package holds the keyboard: every key goes to the page, where Esc gives it back.
+      if (this.#holding.get(id)) return;
       const chord = chordFromInput({ code: input.code, key: input.key, ctrl: input.control, alt: input.alt, shift: input.shift, meta: input.meta });
       if (!chord) return;
       const result = this.#dispatcher().press(chord, this.#inText.get(id) ?? false, Date.now(), this.#available);

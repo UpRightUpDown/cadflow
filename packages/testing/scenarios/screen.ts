@@ -138,10 +138,12 @@ try {
   await input([{ type: 'key', key: 'Escape' }]);
 
   // Typing in the panel's text box types there: the keys reach neither the page nor Onshape's shortcuts.
+  const featuresBefore = await run('acme.blocks.list');
   await evaluate('globex.panel', 'globalThis.seen = []; return null;');
   const panelBox = (await evaluate('acme.measure', "const r = document.querySelector('[data-cadflow-screens] > :first-child > [data-cadflow-screen]').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 62 };")) as { x: number; y: number };
   await input([{ type: 'click', ...panelBox }, ...['Backspace', 'Backspace', 'Backspace', 'Backspace', 'H', 'o', 'l', 'e'].map((key) => ({ type: 'key' as const, key }))]);
   assert.deepEqual(await evaluate('globex.panel', 'return globalThis.seen;'), []);
+  assert.deepEqual(await run('acme.blocks.list'), featuresBefore, 'Onshape changed the model while keys were typed in the panel.');
   // A click on an empty corner of the view takes the focus back out of the panel.
   const corner = (await evaluate('acme.measure', "const r = document.querySelector('[data-cadflow-screens] > :nth-child(2)').getBoundingClientRect(); return { x: r.left + 30, y: r.bottom - 30 };")) as { x: number; y: number };
   await input([{ type: 'click', ...corner }]);

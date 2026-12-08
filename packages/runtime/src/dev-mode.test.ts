@@ -60,7 +60,7 @@ async function setUp() {
     send: (message) => packages.pages.receive(1, JSON.parse(JSON.stringify(message))),
     onMessage: (fn) => (toPage = fn),
     // The screen's part of the toolkit finds nothing on screen.
-    toolkit: ((make: unknown) => (make === onshapeScreen ? { selfTest: () => [], rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null } : toolkit)) as never,
+    toolkit: ((make: unknown) => (make === onshapeScreen ? { selfTest: () => [], rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, makeRoom: () => true, hovered: () => null } : toolkit)) as never,
     world: async (id, _name, api, scripts) => {
       const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval });
       worlds.set(id, context);

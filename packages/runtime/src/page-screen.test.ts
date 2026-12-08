@@ -33,6 +33,7 @@ function page() {
     typing: () => {},
   };
   const kit: Partial<OnshapeScreen> = {
+    hovered: () => 'JHK',
     rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: { left: 0, top: 40, width: 800, height: 560 } }),
     theme: () => 'light',
     watch: () => null,
@@ -82,6 +83,8 @@ describe('PageScreen', () => {
     expect(event('pointerdown')).toBe(true);
     expect(event('pointerup', { x: 102 })).toBe(true);
     expect(told.filter((e) => e.type === 'pointer').map((e) => (e as { phase: string }).phase)).toEqual(['move', 'down', 'up', 'click']);
+    // A click says what Onshape shows under the pointer as it happens, not what it said a task before.
+    expect(told.at(-1)).toEqual({ type: 'pointer', phase: 'click', x: 102, y: 100, over: 'JHK' });
   });
 
   it("turns off only the failed package's interface, and says so", () => {

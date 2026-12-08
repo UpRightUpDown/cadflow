@@ -42,6 +42,8 @@ export interface OnshapeScreen {
   watch(kind: 'frame' | 'theme', fn: () => void): (() => void) | null;
   /** Where points in the model, in millimetres, fall on the page in CSS pixels; null for a point behind the camera or when the camera is off. */
   project(points: number[][]): ({ x: number; y: number } | null)[];
+  /** Onshape's id of what is under the pointer now, read at once, or null. */
+  hovered(): string | null;
   /** What the item with Onshape's id is, or null for an item that is not a face, edge or vertex of a part. Never throws. */
   geometry(id: string): ToolkitAnswer;
   /** The point in the model under a point of the page, in millimetres, or null over empty space. Never throws. */
@@ -374,6 +376,12 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         return points.map(() => null);
       }
     },
+    hovered() {
+      return safely(() => {
+        const id = (use('hover') as { models: Record<string, unknown>[] }).models[0]?.selectionId;
+        return typeof id === 'string' ? id : null;
+      }, null);
+    },
     geometry(id) {
       try {
         const entry = (use('hover') as { models: Record<string, unknown>[] }).models.find((model) => model.selectionId === id);
@@ -425,6 +433,12 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         // What Onshape gave the area, before cadflow took any of it.
         const set = Number.parseFloat(area.style.width ?? '') || rectOf(area)?.width || 0;
         const full = area === narrowed ? set + room : set;
+        // Onshape made a new area since: the one cadflow narrowed gets its room back, if it is still there.
+        if (narrowed && narrowed !== area) {
+          const before = Number.parseFloat(narrowed.style.width ?? '');
+          if (Number.isFinite(before)) narrowed.style.width = `${before + room}px`;
+          narrowed = null;
+        }
         room = width;
         roomWatch?.disconnect();
         roomWatch = null;

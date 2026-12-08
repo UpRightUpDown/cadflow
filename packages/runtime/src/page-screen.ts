@@ -97,7 +97,6 @@ export class PageScreen {
   #theme: Theme = 'light';
   #pointer: { x: number; y: number } | null = null;
   #watching: (() => void)[] = [];
-  #roomMade = false;
 
   readonly #dom: PageDom | undefined;
   readonly #kit: () => OnshapeScreen | null;
@@ -239,10 +238,10 @@ export class PageScreen {
 
   // Onshape's document gives up a column on its right while any side panel is open.
   #makeRoom(): void {
+    // Asked each time: the toolkit does nothing when the room is already right, and finds the area
+    // again when Onshape made a new one, or when there was none yet.
     const wanted = [...this.#hosts.values()].some((host) => host.slot === 'side');
-    if (wanted === this.#roomMade) return;
-    // Made only once the toolkit says so: a panel shown before Onshape's document is there is tried again.
-    if (this.#kit()?.makeRoom(wanted ? sideWidth : 0) === true) this.#roomMade = wanted;
+    this.#kit()?.makeRoom(wanted ? sideWidth : 0);
   }
 
   // Frames, the theme, the pointer and the window's size are followed only while some host shows.
@@ -367,7 +366,8 @@ export class PageScreen {
         holder.down = null;
         tell({ type: 'pointer', phase: 'up', ...point });
         holder.clicking = left;
-        if (Math.hypot(point.x - start.x, point.y - start.y) <= clickSlop) tell({ type: 'pointer', phase: 'click', ...point });
+        // What is under the pointer is read now: Onshape's own news of it comes a task later.
+        if (Math.hypot(point.x - start.x, point.y - start.y) <= clickSlop) tell({ type: 'pointer', phase: 'click', ...point, over: this.#kit()?.hovered() ?? null });
         return true;
       }
       case 'mousedown':

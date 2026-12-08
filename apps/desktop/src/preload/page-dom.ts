@@ -95,7 +95,10 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
       return id;
     },
     remove(id) {
-      hosts.get(id)?.element.remove();
+      const element = hosts.get(id)?.element;
+      // A text box that goes with its host takes the focus with it, and no focusout may come.
+      if (element && (element === document.activeElement || element.contains(document.activeElement))) tell.typing(false);
+      element?.remove();
       hosts.delete(id);
     },
     layout(view, top) {

@@ -557,7 +557,6 @@ Adds a section of your commands to Onshape's toolbar, in place of the one you ad
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: An entry's command is not yours, its icon is not one of Lucide's or is missing, or there are more than eight.
-- `not-available`: Onshape's page has changed and cadflow cannot find its toolbar.
 - `screen-off`: Your interface was turned off in this tab after one of its components threw.
 
 **Example:**
