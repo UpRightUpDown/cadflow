@@ -677,6 +677,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // Whether the 3D view shows a version of the model newer than `before`, the model's version just
   // before a write: the model's version has moved past it, and the view shows that version. A view
   // that cannot be read shows nothing.
+  // Whether the 3D view shows the model as it is now, as after an undo or another's edit.
+  const viewCurrent = () => viewShowsAfter('');
   const viewShowsAfter = (before: string) => {
     try {
       const shown = (use('assemblyView') as { microversionIdAndConfiguration?: { microversion?: { theId?: unknown } } }).microversionIdAndConfiguration?.microversion?.theId;
@@ -1083,6 +1085,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (idle()) break;
     }
+    // An Assembly step reads the 3D view, which can still show the model before an undo or an
+    // edit just made, so it starts only once the view shows the model as it is.
+    if (kind === 'assembly' && !(await until(viewCurrent, 5000))) throw fail('busy', 'Onshape is still showing an earlier change. Try again in a moment.');
     const before = [...lists.undoStrings];
     const othersAtStart = others;
     const failingBefore = failingNow();
@@ -1148,7 +1153,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             return false;
           }
         };
-        await until(async () => (await Promise.all(madeBy.map(shows))).every((shown) => !shown), 3000);
+        await until(async () => (await Promise.all(madeBy.map(shows))).every((shown) => !shown) && (kind !== 'assembly' || viewCurrent()), 3000);
       } catch (left) {
         // Part of the step stays: the call fails, with what went wrong first and what is left.
         throw fail('failed', `${error instanceof Error ? error.message : String(error)} ${(left as Error).message}`);

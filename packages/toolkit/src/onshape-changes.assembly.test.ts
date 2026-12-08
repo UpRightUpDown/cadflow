@@ -469,6 +469,17 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.state().instances[refs.b!]!.at).toEqual([0.06, 0, 0]);
   }, 15_000);
 
+  it('starts a step only once the 3D view shows the model after a step taken back', async () => {
+    const page = assembly({ viewLag: 900 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    await step(page, [{ fix: refs.a! }], changing);
+    expect(await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.a!, to: [5, 0, 0] }], changing)).toMatchObject({ error: { code: 'rejected' } });
+    expect(await step(page, [{ move: refs.b!, to: [0, 0, 0] }], changing)).toMatchObject({ value: {} });
+    expect(page.state().instances[refs.b!]!.at).toEqual([0, 0, 0]);
+  }, 20_000);
+
   it('takes back a change Onshape made when the 3D view goes missing', async () => {
     const page = assembly({ viewGoneAfter: 'ui.assembly.GBTUiCreateInferencedMate' });
     const changing = onshapeChanges({ fail: [] }, page.root);
