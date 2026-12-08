@@ -1032,6 +1032,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // Onshape shows its undo list a moment after it answers.
     await until(() => !here() || ours(), 1500);
     if (!here()) throw new Error(`The tab on screen changed during the step, so cadflow did not take back the ${what} it made in that ${tab}. ${where}`);
+    // Checked again here, right before the undo goes: an edit sent during the wait would otherwise be undone.
+    if (foreign()) throw new Error(`Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the ${what} it made, to keep from undoing it. ${where}`);
     if (!ours()) throw new Error(`The undo list changed during the step, so cadflow did not take back the ${what} it made, to keep from undoing anything else. ${where}`);
     const undo = make('ui.GBTUiUndo', { undoSteps: made.length });
     undo.editDescription = undo.constructEditMessage('Undo', `${made.length} steps`);

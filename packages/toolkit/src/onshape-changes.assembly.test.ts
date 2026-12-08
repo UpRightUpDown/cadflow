@@ -102,7 +102,7 @@ const mateParameters = (type: string) => [
 ];
 const typeNames = ['SLIDER', 'CYLINDRICAL', 'REVOLUTE', 'PIN_SLOT', 'PLANAR', 'BALL', 'FASTENED', 'PARALLEL'];
 
-function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void } = {}) {
+function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number } = {}) {
   const sent: string[] = [];
   let state: State = { instances: {}, features: {} };
   const entries: { description: string; after: State }[] = [];
@@ -116,7 +116,11 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     return c;
   };
   const lists = { undoStrings: [] as string[], redoStrings: [] as string[] };
-  const show = () => Object.assign(lists, { undoStrings: entries.slice(0, at).map((e) => e.description).toReversed(), redoStrings: entries.slice(at).map((e) => e.description) });
+  const show = () => {
+    const next = { undoStrings: entries.slice(0, at).map((e) => e.description).toReversed(), redoStrings: entries.slice(at).map((e) => e.description) };
+    if (options.listLag) setTimeout(() => Object.assign(lists, next), options.listLag);
+    else Object.assign(lists, next);
+  };
   // The model's version, which every edit and undo moves, and what the 3D view shows of each
   // instance with the version it shows, which can trail the undo list.
   let version = 0;
@@ -168,7 +172,10 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     sent.push(name);
     if (waitingPromises.person && typeof message.editDescription === 'string') overlapping.push(name);
     if (name === options.viewGoneAfter) setTimeout(() => (viewGone = true), 0);
-    if (options.refuse?.includes(name)) return { error: 'Onshape refused this on purpose.' };
+    if (options.refuse?.includes(name)) {
+      options.onRefuse?.();
+      return { error: 'Onshape refused this on purpose.' };
+    }
     const s = state;
     switch (name) {
       case 'ui.document.GBTUiQueryInsertablesForConfiguration':
@@ -567,6 +574,20 @@ describe('onshapeChanges in an Assembly', () => {
     const answer = await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }], changing);
     expect(answer).toEqual({ error: { code: 'failed', message: 'Change 1: Another edit was sent from this tab during the step, so cadflow sent nothing.' } });
   }, 20_000);
+
+  it("never undoes the person's edit sent while a refused step waits to be taken back", async () => {
+    let person = () => {};
+    const page = assembly({ refuse: ['assembly.GBTAlignAxisTransformOccurrences'], onRefuse: () => person(), listLag: 100 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0]], changing);
+    const id = 'value' in made ? made.value.added[0]! : '';
+    // Onshape shows the step's entry a moment late, and the person's hide goes out while take-back
+    // waits for it, after its first look for another edit.
+    person = () => setTimeout(() => page.callPending(30, 'Hide : Part 1 <1>'), 50);
+    const answer = await step(page, [{ fix: id }, { move: id, to: [5, 0, 0] }], changing);
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Another edit was sent to Onshape from this tab during the step') } });
+    expect(page.sent.filter((name) => name === 'ui.GBTUiUndo')).toEqual([]);
+  });
 
   it('sends nothing more once another edit is sent while a change is being read', async () => {
     // The person's Ctrl+Z goes while cadflow reads the mate's definition to send the edit: the
