@@ -10,6 +10,25 @@ import { hostLimits, type HostProcess } from './hosts.ts';
 // Node mode needs Electron's RunAsNode fuse on; scripts/check-fuses.ts keeps it on.
 
 /**
+ * Closes the ways out of a host's process that Node's permission model does not check, before any
+ * package code runs. `process._linkedBinding` reaches Electron's own native code, which can write
+ * shortcuts and open or trash files anywhere; `process._debugProcess` starts the inspector in
+ * another Node process. Neither is used once the host has started. Self-contained, so a test can
+ * run it in a process of its own.
+ */
+export function sealHostProcess(): void {
+  for (const name of ['_linkedBinding', '_debugProcess']) {
+    Object.defineProperty(process, name, {
+      value: () => {
+        throw new Error(`process.${name} is not available in a host.`);
+      },
+      writable: false,
+      configurable: false,
+    });
+  }
+}
+
+/**
  * Node's permission flags for a grant. Files: its data folder and the folders the person chose, by
  * real path since the host runtime opens real paths, and the host runtime's own code to read.
  * Programs: any, when the grant names one, since Node cannot name them; the host runtime runs only

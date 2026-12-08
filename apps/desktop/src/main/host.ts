@@ -2,8 +2,10 @@
 // "Work outside the page"). cadflow starts one of these per package that needs one, as its own
 // binary in Node mode under Node's permission model (packages/runtime/src/host-process.ts).
 import type { MainToHost } from '@cadflow/contracts/host';
+import { sealHostProcess } from '@cadflow/runtime/host-process';
 import { startHost } from '@cadflow/runtime/host-runtime';
 
+sealHostProcess();
 startHost({
   post: (message) => process.send?.(message, undefined, undefined, () => {}),
   onMessage: (listener) => process.on('message', (message) => listener(message as MainToHost)),

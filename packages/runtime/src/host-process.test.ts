@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { HostGrants, MainToHost } from '@cadflow/contracts/host';
-import { codeOf, forkHost, hostEnv, hostFlags } from './host-process.ts';
+import { codeOf, forkHost, hostEnv, hostFlags, sealHostProcess } from './host-process.ts';
 
 // Electron's own binary, which a host runs as in Node mode.
 const electron = createRequire(import.meta.url)('electron') as unknown as string;
@@ -14,8 +14,10 @@ const none: HostGrants = { data: null, folders: [], network: [], programs: [] };
 // A host whose vm context is gone: its code has all of Node, as code that got out of the context
 // would. It tries each thing the grant does not give and answers what happened to each. It also
 // gets `process` back out of a context made as the host runtime makes it, through import(), the two
-// ways council and security found, and tries the same with that.
+// ways council and security found, and tries the same with that. It seals its process first, as
+// host.ts does, since Electron in Node mode keeps doors the permission model does not check.
 const escaped = String.raw`
+(${sealHostProcess})();
 const vm = require('node:vm');
 const attempts = (node, m) => {
   const fs = node.getBuiltinModule('node:fs');
@@ -29,6 +31,8 @@ const attempts = (node, m) => {
   t('program', () => { const r = node.getBuiltinModule('node:child_process').spawnSync(node.execPath, ['--version']); if (r.error) throw r.error; });
   t('addon', () => node.dlopen({ exports: {} }, m.elsewhere));
   t('worker', () => new (node.getBuiltinModule('node:worker_threads').Worker)('', { eval: true }));
+  t('Electron shortcut', () => node._linkedBinding('electron_common_shell').writeShortcutLink(m.elsewhere + '.lnk', { target: node.execPath }));
+  t('inspector', () => node._debugProcess(node.pid));
   return out;
 };
 // Each answers this realm's process: import() fails with an error made outside the context, whose
@@ -78,6 +82,8 @@ const refusedOutsideTheGrant = {
   program: 'ERR_ACCESS_DENIED',
   addon: 'ERR_DLOPEN_DISABLED',
   worker: 'ERR_ACCESS_DENIED',
+  'Electron shortcut': 'process._linkedBinding is not available in a host.',
+  inspector: 'process._debugProcess is not available in a host.',
 };
 
 describe('a host whose vm context is gone', () => {
@@ -85,6 +91,7 @@ describe('a host whose vm context is gone', () => {
     const { answer, base } = await escapedHost((at) => ({ ...none, data: join(at, 'data'), folders: [{ setting: 'acme.parts', path: join(at, 'parts'), write: false }] }));
     expect(answer).toEqual({ direct: refusedOutsideTheGrant, 'import()': refusedOutsideTheGrant, '...import()': refusedOutsideTheGrant });
     expect(readFileSync(join(base, 'elsewhere', 'secret.txt'), 'utf8')).toBe('secret');
+    expect(existsSync(join(base, 'elsewhere', 'secret.txt.lnk'))).toBe(false);
   });
 
   it('may start programs only when its grant names one, and still loads no addon', { timeout: 20_000 }, async () => {
