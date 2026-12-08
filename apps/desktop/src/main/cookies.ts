@@ -1,6 +1,5 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import type { Cookie, CookiesSetDetails, Session } from 'electron';
 
 // The longest a browser lets a cookie last.
@@ -67,6 +66,8 @@ export function cookiesToEncrypt(profile: string, encrypting: boolean, warn: (me
   const file = join(profile, 'Network', 'Cookies');
   if (!existsSync(file)) return { skip: new Set() };
   try {
+    // Loaded here, so an Electron without node:sqlite turns this off, not the app.
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
     const db = new DatabaseSync(file, { readOnly: true });
     try {
       const rows = db.prepare("SELECT DISTINCT host_key, name, path FROM cookies WHERE top_frame_site_key != ''").all() as { host_key: string; name: string; path: string }[];
