@@ -106,10 +106,10 @@ try {
     // presses Esc once it says so, as the person would to cancel it.
     const waits = /screen\.(pick|ask|takeInput)\(/.test(example.code);
     const run = async (id: string) => {
-      const mark = waits ? await logMark(client) : 0;
+      const asked = waits ? await logMark(client) : 0;
       const running = client.call(commandsRun, { id });
       if (waits) {
-        const took = logLine(client, 'took the keyboard and pointer', mark).then(() => true, () => false);
+        const took = logLine(client, 'took the keyboard and pointer', asked).then(() => true, () => false);
         if (await Promise.race([running.then(() => false, () => false), took])) await client.call(tabsInput, { events: [{ type: 'key', key: 'Escape' }] });
       }
       try {
