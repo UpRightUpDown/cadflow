@@ -129,6 +129,8 @@ describe('planChanges', () => {
 
   it('refuses a part change that changes nothing, and a colour or material it cannot read', () => {
     expect(failure([{ part: 'JID' }]).message).toBe('Change 1: give a part change at least one of name, material, color or opacity.');
+    expect(failure([{ part: 'JID', name: '  ' }]).message).toBe('Change 1: give a part a name that is not only spaces.');
+    expect(planChanges([{ part: 'JID', name: ' Bracket ' }])).toEqual({ plan: [{ part: 'JID', name: 'Bracket' }] });
     expect(failure([{ part: 'JID', color: 'red' }]).message).toMatch(/^Change 1, color: /);
     expect(failure([{ part: 'JID', opacity: 2 }]).message).toMatch(/^Change 1, opacity: /);
     expect(failure([{ part: 'JID', material: { name: 'Lead', density: -1 } }]).message).toMatch(/^Change 1, material/);

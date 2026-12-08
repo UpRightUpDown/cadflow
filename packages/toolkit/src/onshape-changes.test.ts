@@ -906,6 +906,24 @@ describe('onshapeChanges', () => {
     expect(answer).toMatchObject({ error: { message: expect.stringContaining('did not take back the 1 change') } });
   });
 
+  it("cannot tell whether a part change was made when the person's edit went out with it and the part list never shows it", { timeout: 15_000 }, async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({ partsLag: 20_000, beforeSend: (name) => name === 'ui.GBTUiPartProperty' && page.personEdits('Rename : Mine', true) });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('cannot tell whether it was made') } });
+  });
+
+  it('answers a taken-back part change only once the part list shows the part as it was, so a retry sends it again', { timeout: 40_000 }, async () => {
+    const page = studio({ partsLag: 5400 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = () => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
+    expect(await go()).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('did not show it in time') } });
+    expect(page.partsNow()[0]!.name).toBe('Part 1');
+    await go();
+    expect(page.sent.filter((name) => name === 'ui.GBTUiPartProperty')).toHaveLength(2);
+  });
+
   it('says the tab changed when a change cannot read the model because no tab is on screen', async () => {
     const page = studio({ secondPart: true, partsLag: 300 });
     const changes = onshapeChanges({ fail: [] }, page.root);

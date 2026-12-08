@@ -472,6 +472,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     landed(): boolean | Promise<boolean>;
     /** Counts only once the model shows it, as a part's properties do: the next change reads them. */
     strict?: boolean;
+    /** Whether the model shows what it was before the step, for a strict change taken back. */
+    restored?(): boolean;
   }
   type Value = { boolean: boolean } | { text: string } | { geometry: unknown };
 
@@ -578,6 +580,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
     // A part's name, material and colour, each the message Onshape's own part list or dialog sends,
     // so each is one entry in its undo list.
+    // Each part as it was before the step first changed it.
+    const partsBefore = new Map<string, string>();
     const partChanges = (change: Extract<PlannedChange, { part: string }>): Prepared[] => {
       const partList = use('partProperties');
       const id = change.part;
@@ -593,12 +597,25 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
       };
       // A change reads the part to see whether it is already as asked, so each counts only once the part
-      // list shows it, and the change after it reads the part as it is.
-      const inTurn = (landed: () => boolean, start: () => Started | null | Promise<Started | null>): Prepared => ({ start, landed, strict: true });
+      // list shows it, and the change after it reads the part as it is. Taken back, it counts as undone
+      // once the part list shows the part as it was before the step's first change to it.
+      const state = () => {
+        const p = part(id);
+        return JSON.stringify([p.name, materialKey(p.material), Array.from(p.appearance?.color ?? []), p.appearance?.opacity]);
+      };
+      const strictly = (landed: () => boolean, start: () => Started | null): Prepared => ({
+        start() {
+          if (!partsBefore.has(id)) partsBefore.set(id, state());
+          return start();
+        },
+        landed,
+        strict: true,
+        restored: () => state() === partsBefore.get(id),
+      });
       if (change.name !== undefined) {
         const named = () => part(id).name === change.name;
         prepared.push(
-          inTurn(named, () => {
+          strictly(named, () => {
             if (named()) return null;
             const p = part(id);
             const message = call(partList, 'createRenameMessage', { newName: change.name, isHidden: p.isHidden, nodeId: id, visibility: p.visibility }) as Msg;
@@ -610,8 +627,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (change.material) {
         const given = change.material;
         let wanted: Msg;
-        // A copy is of the material the other part has when the change is sent: it waits for the last
-        // material the step gave that part to show.
+        // A copy is of the material the other part has when the change is sent. A change the step made
+        // to that part before counted only once the part list showed it, so this reads it as it is.
         let copy = () => wanted;
         if ('custom' in given) {
           // As the material dialog's Custom tab makes one: no library, and a density in kg/m^3.
@@ -627,7 +644,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         }
         const assigned = () => wanted !== undefined && materialKey(part(id).material) === materialKey(wanted);
         prepared.push(
-          inTurn(assigned, () => {
+          strictly(assigned, () => {
             wanted = copy();
             return assigned() ? null : batch('Assign material', (property) => (property.material = wanted));
           }),
@@ -647,7 +664,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           return JSON.stringify([Array.from(p.appearance?.color ?? []), p.appearance?.opacity]) === JSON.stringify([wanted().color, wanted().opacity]);
         };
         prepared.push(
-          inTurn(shows, () => {
+          strictly(shows, () => {
             if (shows()) return null;
             const { color, opacity } = wanted();
             return batch('Change part appearance', (property) => Object.assign(property.appearance as object, { color: new Uint8Array(color), opacity }));
@@ -1601,6 +1618,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             throw fail('failed', 'The tab on screen changed during the step.');
           }
           if (!shows) {
+            // With another edit sent from this tab, the undo list cannot say whether it was made.
+            if (!listed && foreign()) throw fail('failed', `Change ${index + 1}: another edit was sent from this tab during the step, and Onshape did not show this change, so cadflow cannot tell whether it was made.`);
             if (!listed && !evidence()) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
             made.push(started.description);
             madeBy.push(pending);
@@ -1634,7 +1653,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (made.length > 0 && kind === 'assembly' && !(await until(() => idle() && viewCurrent(), 5000))) {
           throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape has not shown it yet. Look at the model before you change it again.`);
         }
-        if (made.length > 0 && kind === 'partStudio') await until(async () => (await Promise.all(madeBy.map(shows))).every((shown) => !shown), 3000);
+        const strict = madeBy.filter((pending) => pending.strict);
+        const restored = () => strict.every((pending) => pending.restored?.() ?? true);
+        if (strict.length > 0 && !(await until(restored, 10_000))) {
+          throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape's part list has not shown it yet. Look at the parts before you change them again.`);
+        }
+        const loose = madeBy.filter((pending) => !pending.strict);
+        if (loose.length > 0 && kind === 'partStudio') await until(async () => (await Promise.all(loose.map(shows))).every((shown) => !shown), 3000);
       } catch (left) {
         // Part of the step stays: the call fails, with what went wrong first and what is left.
         throw fail('failed', `${error instanceof Error ? error.message : String(error)} ${(left as Error).message}`);

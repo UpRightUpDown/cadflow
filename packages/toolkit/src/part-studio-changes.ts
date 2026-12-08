@@ -226,7 +226,10 @@ function planOne(change: unknown): PlannedChange {
 
 // Onshape keeps a colour as three bytes and its opacity as one, from 0 to 255.
 function planPart(c: z.infer<typeof kinds.part>): PlannedChange {
-  const { part, name: newName, material, color, opacity } = c;
+  const { part, material, color, opacity } = c;
+  // Onshape keeps a part's name without spaces around it.
+  const newName = c.name?.trim();
+  if (newName === '') throw about('give a part a name that is not only spaces.');
   if (newName === undefined && material === undefined && color === undefined && opacity === undefined) throw about('give a part change at least one of name, material, color or opacity.');
   return {
     part,
