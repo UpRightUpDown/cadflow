@@ -1791,7 +1791,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           if (!shows) {
             // With another edit sent from this tab, the undo list cannot say whether it was made.
             if (!listed && foreign()) throw fail('failed', `Change ${index + 1}: another edit was sent from this tab during the step, and Onshape did not show this change, so cadflow cannot tell whether it was made.`);
-            if (!listed && !evidence()) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+            // Onshape can show the undo list a moment after the wait above: a bounded look more.
+            if (!listed && !(await until(evidence, 1500))) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
             made.push(started.description);
             madeBy.push(pending);
             throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
@@ -1835,15 +1836,19 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         }
         // A strict change taken back counts as undone once the part list, in this tab, has shown it and
         // then the part as it was: one it never showed would look undone before the undo arrives.
+        const parts = strict.some((pending) => pending.restored);
+        const [list, what] = parts ? ['part list', 'parts'] : ['feature list', 'features'];
         const restored = () => {
-          if (!onTab(elementId)) throw new Error("The tab on screen changed before Onshape's part list showed the undo. Look at the parts before you change them again.");
+          if (!onTab(elementId)) throw new Error(`The tab on screen changed before Onshape's ${list} showed the undo. Look at the ${what} before you change them again.`);
           look();
           return strict.every((pending) => seen.has(pending) && (pending.restored?.() ?? true));
         };
         if (strict.length > 0 && !(await until(restored, 15_000))) {
-          throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape's part list has not shown it yet. Look at the parts before you change them again.`);
+          throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape's ${list} has not shown it yet. Look at the ${what} before you change them again.`);
         }
-        const loose = madeBy.filter((pending) => !pending.strict);
+        // A change with no look of its own at the model as it was, such as a Variable feature's,
+        // counts as undone once it no longer shows.
+        const loose = madeBy.filter((pending) => !pending.restored);
         if (loose.length > 0 && kind === 'partStudio') await until(async () => (await Promise.all(loose.map(shown))).every((shown) => !shown), 3000);
       } catch (left) {
         // Part of the step stays: the call fails, with what went wrong first and what is left.

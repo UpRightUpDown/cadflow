@@ -700,6 +700,25 @@ describe('onshapeChanges', () => {
     expect(Date.now() - started).toBeLessThan(1500);
   });
 
+  it('answers a refused variable step once the feature list shows it taken back, so the next step finds the variable', async () => {
+    const page = studio({ listLag: 1500 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    const made = (await run([{ addVariable: { name: 'width', expression: '40 mm' } }, ...block])) as { value: { refs: Record<string, string> } };
+    await new Promise((resolve) => setTimeout(resolve, 1600));
+    expect(await run([{ edit: made.value.refs.block, parameters: { depth: '#width' } }])).toHaveProperty('value');
+    await new Promise((resolve) => setTimeout(resolve, 1600));
+    expect(await run([{ deleteVariable: 'width' }])).toMatchObject({ error: { code: 'rejected' } });
+    expect(await run([{ setVariable: 'width', expression: '50 mm' }])).toHaveProperty('value');
+  }, 60_000);
+
+  it('takes back a variable whose undo entry Onshape shows only after the wait for the feature list', async () => {
+    const page = studio({ lag: 5350, listLag: 5800 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ addVariable: { name: 'width', expression: '40 mm +' } }]) })).toMatchObject({ error: { code: 'rejected' } });
+    expect(page.now()).toEqual([]);
+  }, 60_000);
+
   it('refuses a variable added or set to an expression that fails, however late the feature list shows it', async () => {
     for (const listLag of [300, 2300]) {
       const page = studio({ listLag });
