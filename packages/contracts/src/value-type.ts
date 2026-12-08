@@ -45,7 +45,7 @@ export const valueType: z.ZodType<ValueType> = z
     (type) => !type.enum || (type.type === 'string' ? type.enum.every((v) => typeof v === 'string') : (type.type === 'number' || type.type === 'integer') && type.enum.every((v) => typeof v === 'number' && (type.type === 'number' || Number.isInteger(v)))),
     { message: 'Give enum only to a string, with strings, or to a number, with numbers', path: ['enum'] },
   )
-  .refine((type) => (type.required ?? []).every((name) => type.properties?.[name] !== undefined), {
+  .refine((type) => (type.required ?? []).every((name) => Object.hasOwn(type.properties ?? {}, name)), {
     message: 'Each name in required must be one of the fields in properties',
     path: ['required'],
   })
