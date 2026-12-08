@@ -1,0 +1,71 @@
+// Acme variables, an example package. Drive the first extrude's depth from #width adds a variable
+// #width = 40 mm before every feature, points the first extrude's depth at it, then sets it to
+// 60 mm, as one step: one Ctrl+Z takes all of it back. Switch the first configured instance to its
+// next option does what it says in an Assembly, as one step.
+
+const failure = (error) => ({ code: error.code, message: error.message });
+
+cadflow.commands.handle('acme.variables.width', async () => {
+  const extrude = (await cadflow.partStudio.features()).find((feature) => feature.type === 'extrude');
+  if (!extrude) throw Object.assign(new Error('Add an extrude first.'), { code: 'no-extrude' });
+  const { refs } = await cadflow.partStudio.change([
+    { addVariable: { name: 'width', expression: '40 mm', ref: 'width' } },
+    { move: 'width', after: null },
+    { edit: extrude.id, parameters: { depth: '#width' } },
+    { setVariable: 'width', expression: '60 mm' },
+  ]);
+  cadflow.log(`${extrude.name} now follows #width, set by ${refs.width}.`);
+  return { extrude: extrude.id, variable: refs.width, variables: await cadflow.partStudio.variables() };
+});
+
+// Sets #width to the expression an outside program gives, or 50 mm.
+cadflow.commands.handle('acme.variables.set', async (args) => {
+  const expression = typeof args.expression === 'string' ? args.expression : '50 mm';
+  try {
+    await cadflow.partStudio.change([{ setVariable: 'width', expression }]);
+  } catch (error) {
+    return failure(error);
+  }
+  return { variables: await cadflow.partStudio.variables() };
+});
+
+// Onshape cannot read this expression, so it refuses the step and cadflow answers with its message.
+cadflow.commands.handle('acme.variables.typo', async () => {
+  try {
+    await cadflow.partStudio.change([{ setVariable: 'width', expression: '60 mm +' }]);
+    return { code: 'none', message: 'Onshape took it.' };
+  } catch (error) {
+    return failure(error);
+  }
+});
+
+cadflow.commands.handle('acme.variables.list', async () => {
+  const variables = await cadflow.partStudio.variables();
+  const { inputs, values } = await cadflow.partStudio.configuration();
+  cadflow.notify(variables.map((v) => `#${v.name} = ${v.expression}`).join(', ') || 'No variables.');
+  return { variables, inputs, values };
+});
+
+cadflow.commands.handle('acme.variables.next', async () => {
+  for (const instance of (await cadflow.assembly.tree()).instances) {
+    const { inputs, values } = await cadflow.assembly.configuration(instance.id);
+    const list = inputs.find((input) => input.type === 'list');
+    if (!list) continue;
+    const at = list.options.findIndex((option) => option.id === values[list.id]);
+    const next = list.options[(at + 1) % list.options.length];
+    try {
+      await cadflow.assembly.change([{ configure: instance.id, values: { [list.id]: next.id } }]);
+    } catch (error) {
+      return failure(error);
+    }
+    cadflow.log(`${instance.name}: ${list.name} is now ${next.name}.`);
+    return { instance: instance.id, [list.id]: next.id };
+  }
+  throw Object.assign(new Error('No instance in this Assembly has a configuration.'), { code: 'no-configuration' });
+});
+
+cadflow.commands.handle('acme.variables.instances', async () => {
+  const instances = [];
+  for (const instance of (await cadflow.assembly.tree()).instances) instances.push({ name: instance.name, ...(await cadflow.assembly.configuration(instance.id)).values });
+  return instances;
+});

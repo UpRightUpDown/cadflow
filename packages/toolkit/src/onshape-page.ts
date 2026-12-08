@@ -266,7 +266,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           .filter((node) => !get(node, 'isDefaultFeature') && !get(node, 'isRollbackBar') && !get(node, 'isFolder'))
           .map((node) => ({
             id: get(node, 'featureId') as string,
-            name: get(node, 'name') as string,
+            // The name the feature list shows: a Variable feature's own name is a template.
+            name: String(get(node, 'displayName') || get(node, 'name')),
             type: String(get(node, 'featureType') ?? ''),
             state: get(node, 'suppressed') === true ? 'suppressed' : (states[get(node, 'hasRegenError') as number] ?? 'error'),
           })),

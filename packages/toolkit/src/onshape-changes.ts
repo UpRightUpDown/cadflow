@@ -294,6 +294,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     });
   }
 
+  // The name the feature list shows, such as `#width = 2.362 in` for a Variable feature whose own
+  // name is the template `###name = #value`.
+  const shownName = (found: Node) => String(found.get('displayName') || found.get('name'));
   const nodeOf = (featureId: string) => (call(element(), 'getNodeModelFromFeatureId', featureId) as Node | null | undefined) ?? undefined;
   const features = () => element().nodes.filter((n) => !n.get('isDefaultFeature') && !n.get('isRollbackBar') && n.get('isFeature') !== false);
   const failing = () => new Set(features().filter((n) => n.get('hasRegenError') === 3 && n.get('suppressed') !== true).map((n) => n.get('featureId') as string));
@@ -439,7 +442,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!found) throw fail('rejected', `${featureId} is no longer in the feature list.`);
       return found;
     };
-    const nameOf = (featureId: string) => String(node(featureId).get('name'));
+    const nameOf = (featureId: string) => shownName(node(featureId));
     const geometry = (given: unknown): Msg[] =>
       (given as ({ ids: string[] } | { sketchRegions: string })[]).map((g) =>
         'ids' in g ? make('bsedit.GBTMIndividualQuery', { deterministicIds: g.ids }) : make('bsedit.GBTMIndividualSketchRegionQuery', { featureId: target(g.sketchRegions).featureId }),
@@ -1188,7 +1191,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         return [String(found?.name_ ?? id), String(found?.regenErrorMsg ?? '')];
       }
       const found = nodeOf(id)!;
-      return [String(found.get('name')), String(found.get('regenErrorMsg') ?? '')];
+      return [shownName(found), String(found.get('regenErrorMsg') ?? '')];
     };
     const made: string[] = [];
     const madeBy: Prepared[] = [];

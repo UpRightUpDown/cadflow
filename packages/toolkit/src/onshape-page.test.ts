@@ -34,6 +34,7 @@ function page(elementType = 0) {
     backbone({ featureId: 'F1', name: 'Sketch 1', featureType: 'newSketch', hasRegenError: 0, suppressed: false }),
     backbone({ featureId: 'F2', name: 'Extrude 1', featureType: 'extrude', hasRegenError: 3, suppressed: false }),
     backbone({ featureId: 'F3', name: 'Fillet 1', featureType: 'fillet', hasRegenError: 0, suppressed: true }),
+    backbone({ featureId: 'F4', name: '###name = #value', displayName: '#width = 40 mm', featureType: 'assignVariable', hasRegenError: 0, suppressed: false }),
     backbone({ featureId: '', name: '', featureType: null, isRollbackBar: true, hasRegenError: 0, suppressed: false }),
   ];
   const changes = new Map<string, Set<() => void>>();
@@ -112,6 +113,7 @@ describe('onshapePage', () => {
         { id: 'F1', name: 'Sketch 1', type: 'newSketch', state: 'ok' },
         { id: 'F2', name: 'Extrude 1', type: 'extrude', state: 'error' },
         { id: 'F3', name: 'Fillet 1', type: 'fillet', state: 'suppressed' },
+        { id: 'F4', name: '#width = 40 mm', type: 'assignVariable', state: 'ok' },
       ],
     });
   });

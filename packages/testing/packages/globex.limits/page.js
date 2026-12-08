@@ -6,6 +6,10 @@ cadflow.events.on('model.changing', (event, next) => {
     cadflow.notify(`Stopped a change by ${event.package}.`);
     return { stopped: true };
   }
+  if (cadflow.settings.get('globex.limits.variables') && event.place === 'partStudio' && event.changes.some((change) => change.setVariable)) {
+    cadflow.notify(`Kept the variables ${event.package} would set.`);
+    return { stopped: true };
+  }
   if (event.place === 'assembly') {
     const lift = Number(cadflow.settings.get('globex.limits.lift'));
     if (!lift) return next();

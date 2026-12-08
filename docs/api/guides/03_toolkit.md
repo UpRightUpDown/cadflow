@@ -8,9 +8,12 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 |---|---|---|
 | `cadflow.document.info()` | Answers the document, workspace and tab ids, the tab's name, its kind and whether the person can edit | Any Onshape document |
 | `cadflow.partStudio.features()` | Answers the Part Studio's features in order, with their names, kinds and states | A Part Studio |
-| `cadflow.partStudio.change(changes)` | Adds, edits, renames, moves, suppresses and deletes features and sketches, as one step | A Part Studio |
+| `cadflow.partStudio.variables()` | Answers the variables Variable features set, with their types and expressions | A Part Studio |
+| `cadflow.partStudio.configuration()` | Answers the Part Studio's configuration inputs and the option each list is set to | A Part Studio |
+| `cadflow.partStudio.change(changes)` | Adds, edits, renames, moves, suppresses and deletes features, sketches and variables, as one step | A Part Studio |
 | `cadflow.assembly.tree()` | Answers the Assembly's instances, mates and mate connectors, with where each instance is | An Assembly |
-| `cadflow.assembly.change(changes)` | Inserts parts and Assemblies, mates, makes mate connectors, moves, fixes, hides and deletes, as one step | An Assembly |
+| `cadflow.assembly.configuration(instance)` | Answers an instance's configuration inputs and the option each list is set to | An Assembly |
+| `cadflow.assembly.change(changes)` | Inserts parts and Assemblies, mates, makes mate connectors, moves, fixes, hides, configures and deletes, as one step | An Assembly |
 | `cadflow.view.turnTo(view)` | Turns the view to a standard view and answers once Onshape shows it | A Part Studio or an Assembly |
 | `cadflow.view.fit()` | Zooms the view so the whole model fits | A Part Studio or an Assembly |
 
