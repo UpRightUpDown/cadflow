@@ -1528,6 +1528,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     };
     const made: string[] = [];
     const madeBy: Prepared[] = [];
+    // The strict changes the part list has shown, so a take-back knows the list caught up with each.
+    const seen = new Set<Prepared>();
     const lists = use('undoList') as { undoStrings: string[] };
     // An edit in flight shows in the undo list only once Onshape answers it, so the step takes the
     // list as it starts in the same instant it sees no call waiting.
@@ -1617,6 +1619,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             }
             throw fail('failed', 'The tab on screen changed during the step.');
           }
+          if (shows) seen.add(pending);
           if (!shows) {
             // With another edit sent from this tab, the undo list cannot say whether it was made.
             if (!listed && foreign()) throw fail('failed', `Change ${index + 1}: another edit was sent from this tab during the step, and Onshape did not show this change, so cadflow cannot tell whether it was made.`);
@@ -1653,9 +1656,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (made.length > 0 && kind === 'assembly' && !(await until(() => idle() && viewCurrent(), 5000))) {
           throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape has not shown it yet. Look at the model before you change it again.`);
         }
+        // A strict change taken back counts as undone once the part list, in this tab, has shown it and
+        // then the part as it was: one it never showed would look undone before the undo arrives.
         const strict = madeBy.filter((pending) => pending.strict);
-        const restored = () => strict.every((pending) => pending.restored?.() ?? true);
-        if (strict.length > 0 && !(await until(restored, 10_000))) {
+        const restored = () => {
+          if (!onTab(elementId)) throw new Error("The tab on screen changed before Onshape's part list showed the undo. Look at the parts before you change them again.");
+          for (const pending of strict) if (!seen.has(pending) && pending.landed() === true) seen.add(pending);
+          return strict.every((pending) => seen.has(pending) && (pending.restored?.() ?? true));
+        };
+        if (strict.length > 0 && !(await until(restored, 15_000))) {
           throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape's part list has not shown it yet. Look at the parts before you change them again.`);
         }
         const loose = madeBy.filter((pending) => !pending.strict);

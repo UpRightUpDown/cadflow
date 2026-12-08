@@ -1999,7 +1999,7 @@ A part's properties to set. Each one given is one entry in Onshape's undo list, 
 | Field | Type | Meaning |
 |---|---|---|
 | `part` | `string` | The part's id, as `partStudio.parts` gives it. |
-| `name` | `string` | Its name in the parts list. |
+| `name` | `string` | Its name in the parts list, without spaces around it, as Onshape keeps it. |
 | `material` | `Material` | Its material. |
 | `color` | `string` | Its colour, as `#rrggbb`. |
 | `opacity` | `number` | How opaque it is, from 0, clear, to 1. |

@@ -188,7 +188,7 @@ export type Material = { name: string; density: number } | { from: string };
 export interface PartChange {
   /** The part's id, as `partStudio.parts` gives it. */
   part: string;
-  /** Its name in the parts list. */
+  /** Its name in the parts list, without spaces around it, as Onshape keeps it. */
   name?: string;
   /** Its material. */
   material?: Material;

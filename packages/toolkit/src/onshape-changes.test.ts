@@ -120,8 +120,12 @@ function studio(options: { partsLag?: number; secondPart?: boolean; canEdit?: bo
   ];
   // The tab on screen, which the person can change.
   let tab = 'e1';
-  // The part list as the tab shows it, which can trail the undo list.
+  // The part list as the tab shows it, which can trail the undo list, after an undo or redo too.
   let shownParts: Part[] = baseParts;
+  const publish = (parts: Part[]) => {
+    if (options.partsLag) setTimeout(() => (shownParts = parts), options.partsLag);
+    else shownParts = parts;
+  };
   const nowParts = () => (at === 0 ? baseParts : entries[at - 1]!.parts);
   let at = 0;
   let pending: Feature | null = null;
@@ -137,8 +141,7 @@ function studio(options: { partsLag?: number; secondPart?: boolean; canEdit?: bo
   };
   const record = (description: string, after: Feature[], parts: Part[] = nowParts()) => {
     entries.splice(at, entries.length - at, { description, after, parts });
-    if (options.partsLag) setTimeout(() => (shownParts = parts), options.partsLag);
-    else shownParts = parts;
+    publish(parts);
     at = entries.length;
     show();
   };
@@ -258,9 +261,11 @@ function studio(options: { partsLag?: number; secondPart?: boolean; canEdit?: bo
         return record(String(message.editDescription), list);
       case 'ui.GBTUiUndo':
         at -= Number(message.undoSteps);
+        publish(nowParts());
         return show();
       case 'ui.GBTUiRedo':
         at += Number(message.redoSteps);
+        publish(nowParts());
         return show();
     }
   };
@@ -368,9 +373,10 @@ function studio(options: { partsLag?: number; secondPart?: boolean; canEdit?: bo
     }, ms);
   };
   const slow = (ms: number) => (options.lag = ms);
+  const partsShown = () => shownParts.map((p) => p.name);
   const partsNow = () => nowParts().map((p) => ({ name: p.name, material: p.material.name ?? '', color: Array.from(p.appearance.color), opacity: p.appearance.opacity }));
   const switchTab = (to: string) => (tab = to);
-  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow, partsNow, switchTab };
+  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab };
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -914,14 +920,25 @@ describe('onshapeChanges', () => {
     expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('cannot tell whether it was made') } });
   });
 
-  it('answers a taken-back part change only once the part list shows the part as it was, so a retry sends it again', { timeout: 40_000 }, async () => {
+  it('answers a taken-back part change the part list never showed only once the list shows it and then its undo, so a retry sends it again', { timeout: 40_000 }, async () => {
     const page = studio({ partsLag: 5400 });
     const changes = onshapeChanges({ fail: [] }, page.root);
     const go = () => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
     expect(await go()).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('did not show it in time') } });
-    expect(page.partsNow()[0]!.name).toBe('Part 1');
+    // The list has shown the late rename and then its undo, and stays so.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(page.partsShown()).toEqual(['Part 1']);
     await go();
     expect(page.sent.filter((name) => name === 'ui.GBTUiPartProperty')).toHaveLength(2);
+  });
+
+  it('answers a taken-back part change the part list showed once the list shows the part as it was', { timeout: 20_000 }, async () => {
+    const page = studio({ partsLag: 300, drop: ['partstudiofolders.GBTUiCreateFolder'] });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const { refs } = ((await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } }).value;
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }, { folder: { name: 'Base', holds: [refs.sketch!, refs.block!] } }]) });
+    expect(answer).toMatchObject({ error: { code: 'rejected' } });
+    expect(page.partsShown()).toEqual(['Part 1']);
   });
 
   it('says the tab changed when a change cannot read the model because no tab is on screen', async () => {
