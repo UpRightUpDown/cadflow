@@ -66,6 +66,8 @@ export async function encryptStoredCookies(session: Session, profile: string, en
   }
   await Promise.all(
     cookies.map(async (cookie) => {
+      // Electron gives no partition key, so a partitioned cookie, if a site set one, gains an
+      // unpartitioned copy. Onshape sets none.
       const details = againDetails(cookie);
       if (!details) return;
       // Named, never its value. A cookie Chromium will not set again stays as it was.

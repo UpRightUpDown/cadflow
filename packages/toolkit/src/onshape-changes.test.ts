@@ -352,7 +352,7 @@ describe('onshapeChanges', () => {
     expect(page.features()).toEqual([]);
   });
 
-  it('widens a redo only while the step is the newest on the redo list', async () => {
+  it('widens a redo only while the undo list is as the step left it', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
     page.personEdits('Rename : Mine');
@@ -366,6 +366,24 @@ describe('onshapeChanges', () => {
     page.redo();
     await settle();
     expect(page.lists.undoStrings).toEqual(['Rename : Mine']);
+    expect(page.features()).toEqual([]);
+  });
+
+  it('widens a redo only while the step is the newest on the redo list', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    page.personEdits('Rename : Mine');
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    page.undo();
+    await settle();
+    // An edit after the undo takes the step off the redo list; taking that edit back leaves the undo
+    // list as the step left it, with only the edit to redo.
+    page.personEdits('Rename : Later');
+    page.undo();
+    await settle();
+    page.redo();
+    await settle();
+    expect(page.lists.undoStrings).toEqual(['Rename : Later', 'Rename : Mine']);
     expect(page.features()).toEqual([]);
   });
 
