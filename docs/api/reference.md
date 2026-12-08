@@ -995,7 +995,7 @@ What `partStudio.change` and `assembly.change` answer: what the step added.
 
 ### Point
 
-A point in an Assembly, in millimetres from its origin: `[x, y, z]`.
+A point in a Part Studio or an Assembly, in millimetres from its origin: `[x, y, z]`.
 
 ```ts
 export type Point = [number, number, number];
@@ -1214,14 +1214,6 @@ Who called one of your functions: a package's id, or `outside` for an outside pr
 | Field | Type | Meaning |
 |---|---|---|
 | `caller` | `string` | The calling package's id, such as `initech.report`, or `outside`. |
-
-### Point
-
-A point in the model: x, y and z in millimetres, in the Part Studio's own coordinates.
-
-```ts
-export type Point = [number, number, number];
-```
 
 ### ScreenElement
 

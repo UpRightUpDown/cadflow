@@ -5,8 +5,7 @@
 // Globex's interface. Turning Acme measure off takes its entries away. The run takes its block out
 // again at the end.
 //
-// It runs on CADFLOW_SCENARIO_PROFILE itself, not on a copy, so the Onshape session it renews is
-// kept. The pictures take the theme the signed-in account chose in Onshape.
+// The pictures take the theme the signed-in account chose in Onshape.
 import assert from 'node:assert/strict';
 import { tabsInput, tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
@@ -18,7 +17,7 @@ import { logLine, logMark } from '../src/logs.ts';
 const { profile, document } = onshapeScratch();
 
 const app = await launchApp({
-  profile,
+  profileFrom: profile,
   packages: ['acme.blocks', 'acme.measure', 'globex.panel'],
   files: {
     // The first tab opens a page outside Onshape: the run touches the scratch document only.

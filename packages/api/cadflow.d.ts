@@ -189,7 +189,7 @@ export interface ChangeResult {
   refs: { [ref: string]: string };
 }
 
-/** A point in an Assembly, in millimetres from its origin: `[x, y, z]`. */
+/** A point in a Part Studio or an Assembly, in millimetres from its origin: `[x, y, z]`. */
 export type Point = [number, number, number];
 
 /** The kinds of mate `assembly.change` makes. */
@@ -831,9 +831,6 @@ export interface ViewTools {
    */
   fit(): Promise<Record<string, never>>;
 }
-
-/** A point in the model: x, y and z in millimetres, in the Part Studio's own coordinates. */
-export type Point = [number, number, number];
 
 /** What React made with `createElement`. */
 export interface ScreenElement {
