@@ -41,9 +41,6 @@ try {
   let mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
   await opened(mark);
-  const before = await names();
-  console.log(`  the Part Studio holds: ${before.join(', ')}`);
-
   // The list, with ids that stay the same across a reload.
   const listed = (await run('acme.dialogs.list')) as string[];
   for (const id of ['newSketch', 'extrude', 'fillet']) assert.ok(listed.includes(id), `${id} is not in ${listed.join(', ')}`);
@@ -52,6 +49,9 @@ try {
   await opened(mark);
   assert.deepEqual(await run('acme.dialogs.list'), listed);
   console.log(`  ${listed.length} commands, the same after a reload, starting ${listed.slice(0, 6).join(', ')}`);
+  // Read once listing has waited for Onshape to load the Part Studio.
+  const before = await names();
+  console.log(`  the Part Studio holds: ${before.join(', ')}`);
 
   // Fillet's own dialog, closed again without a change.
   assert.deepEqual(await run('acme.dialogs.run', { id: 'fillet' }), { dialog: true });
