@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/palette.png" alt="cadflow with the command palette open over an Onshape Part Studio" width="860">
+  <img src="docs/images/palette.png" alt="cadflow with the command palette open over an Onshape robot assembly" width="860">
 </p>
 
 cadflow opens Onshape in tabs, like a browser, and adds nothing to your model on its own. Every tool comes from a package that you install or write, so the CAD setup you end up with is your own.
