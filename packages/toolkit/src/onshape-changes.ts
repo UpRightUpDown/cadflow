@@ -568,8 +568,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
     // A part's name, material and colour, each the message Onshape's own part list or dialog sends,
     // so each is one entry in its undo list.
-    // What shows the last material this step gives each part, so a copy of it can wait to read it.
-    const materialShows = new Map<string, () => boolean>();
+    // What shows the last change this step makes to each property of each part, by part id and property.
+    const shown = new Map<string, () => boolean>();
     const partChanges = (change: Extract<PlannedChange, { part: string }>): Prepared[] => {
       const partList = use('partProperties');
       const id = change.part;
@@ -584,46 +584,60 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         message.editDescription = label(message.constructEditMessage(what, part(id).name));
         return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
       };
+      // A change reads the part to see whether it is already as asked, so it first waits for the step's
+      // change before it to the same property of the same part to show: Onshape can show a change in
+      // its undo list before its part list.
+      const inTurn = (property: string, landed: () => boolean, start: () => Started | null): Prepared => {
+        const previous = shown.get(`${id}.${property}`) ?? (() => true);
+        shown.set(`${id}.${property}`, landed);
+        return {
+          async start() {
+            if (!(await until(previous, 3000))) throw fail('rejected', `Onshape did not show the step's earlier change to the ${property} of ${id} in time.`);
+            return start();
+          },
+          landed,
+        };
+      };
       if (change.name !== undefined) {
         const named = () => part(id).name === change.name;
-        prepared.push({
-          start() {
+        prepared.push(
+          inTurn('name', named, () => {
             if (named()) return null;
             const p = part(id);
             const message = call(partList, 'createRenameMessage', { newName: change.name, isHidden: p.isHidden, nodeId: id, visibility: p.visibility }) as Msg;
             message.editDescription = label(String(message.editDescription));
             return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
-          },
-          landed: named,
-        });
+          }),
+        );
       }
       if (change.material) {
         const given = change.material;
         let wanted: Msg;
-        // A copy is of the material the other part has when the change is sent, as the changes
-        // before it in the step left it: Onshape can show a change in its undo list before its part list.
+        // A copy is of the material the other part has when the change is sent: it waits for the last
+        // material the step gave that part to show.
         let copy = () => wanted;
-        let earlier = () => true;
+        let source = () => true;
         if ('custom' in given) {
           // As the material dialog's Custom tab makes one: no library, and a density in kg/m^3.
           const rest = { id: 'CustomMaterial', displayName: given.custom.name, libraryName: '', libraryReference: null, properties: [{ name: 'DENS', value: String(given.custom.density), units: 'kg/m^3', displayName: 'Density' }] };
           wanted = (call(use('materialBuilder'), 'convertRESTMaterialToSocketMaterial', rest) as { material: Msg }).material;
         } else {
           if (!partNamed(given.from)) throw new RangeError(`${given.from} is not a part in this Part Studio, so its material cannot be copied.`);
-          earlier = materialShows.get(given.from) ?? earlier;
+          source = shown.get(`${given.from}.material`) ?? source;
           copy = () => {
-            const source = part(given.from);
-            if (!source.material?.id) throw fail('rejected', `${source.name} has no material to copy.`);
-            return source.material.clone();
+            const held = part(given.from);
+            if (!held.material?.id) throw fail('rejected', `${held.name} has no material to copy.`);
+            return held.material.clone();
           };
         }
-        const assigned = () => materialKey(part(id).material) === materialKey(wanted);
-        materialShows.set(id, assigned);
+        const assigned = () => wanted !== undefined && materialKey(part(id).material) === materialKey(wanted);
+        const from = 'from' in given ? given.from : id;
+        const assigning = inTurn('material', assigned, () => (assigned() ? null : batch('Assign material', (property) => (property.material = wanted))));
         prepared.push({
           async start() {
-            if (!(await until(earlier, 3000))) throw fail('rejected', `Onshape did not show the material this step gave ${'from' in given ? given.from : id} in time to copy it.`);
+            if (!(await until(source, 3000))) throw fail('rejected', `Onshape did not show the material this step gave ${from} in time to copy it.`);
             wanted = copy();
-            return assigned() ? null : batch('Assign material', (property) => (property.material = wanted));
+            return assigning.start();
           },
           landed: assigned,
         });
@@ -641,14 +655,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           const p = part(id);
           return JSON.stringify([Array.from(p.appearance?.color ?? []), p.appearance?.opacity]) === JSON.stringify([wanted().color, wanted().opacity]);
         };
-        prepared.push({
-          start() {
+        prepared.push(
+          inTurn('appearance', shows, () => {
             if (shows()) return null;
             const { color, opacity } = wanted();
             return batch('Change part appearance', (property) => Object.assign(property.appearance as object, { color: new Uint8Array(color), opacity }));
-          },
-          landed: shows,
-        });
+          }),
+        );
       }
       return prepared;
     };
@@ -1308,12 +1321,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // Into a folder is last in it; after another is right after it. Onshape numbers what is
         // beside each other in one count, instances and folders alike.
         const last = () => {
-          const { tree } = assembly();
+          const nodes = assembly().tree;
           const folder = pathOf(parent() ?? '');
           const depth = folder === undefined ? 1 : folder.split('.').length + 1;
           let most = -Infinity;
-          for (const [path, node] of tree) {
-            const kind = kindIn(tree, path);
+          for (const [path, node] of nodes) {
+            const kind = kindIn(nodes, path);
             const beside = folder === undefined ? !onshapeLists.has(path) : path.startsWith(`${folder}.`);
             if (beside && path.split('.').length === depth && (kind === 'Instance' || kind === 'Folder')) most = Math.max(most, Number(node.indexInParent));
           }
@@ -1531,7 +1544,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         let started: Started | null;
         let versionBefore = '';
         try {
-          started = await pending.start();
+          try {
+            started = await pending.start();
+          } catch (error) {
+            // What a change read may be gone because the tab on screen changed while it read.
+            if (active().get('elementId') !== elementId) throw fail('failed', 'The tab on screen changed during the step.');
+            throw error;
+          }
           // Reading what a change needs can wait on Onshape: the tab on screen may have changed meanwhile.
           if (active().get('elementId') !== elementId) throw fail('failed', 'The tab on screen changed during the step.');
           // Reading what a change needs can take a while: another edit sent meanwhile stops the step

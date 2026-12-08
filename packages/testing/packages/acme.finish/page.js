@@ -7,14 +7,21 @@ let last = null;
 const failure = (error) => ({ code: error.code, message: error.message });
 
 // A block away from the model, so it is a part of its own: its sketch, its extrude and its part.
-cadflow.commands.handle('acme.finish.spare', async () => {
+cadflow.commands.handle('acme.finish.spare', async (args) => {
+  const x = typeof args.x === 'number' ? args.x : 200;
   const before = new Set((await cadflow.partStudio.parts()).map((part) => part.id));
   const { refs } = await cadflow.partStudio.change([
-    { sketch: { on: { plane: 'right' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [200, 0], to: [220, 20] }] } },
+    { sketch: { on: { plane: 'right' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [x, 0], to: [x + 20, 20] }] } },
     { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '20 mm' } } },
   ]);
   const part = (await cadflow.partStudio.parts()).find((p) => !before.has(p.id));
   return { sketch: refs.sketch, block: refs.block, part: part?.id ?? null };
+});
+
+// One step: a material for one part, then a copy of it on another.
+cadflow.commands.handle('acme.finish.match', async (args) => {
+  await cadflow.partStudio.change([{ part: args.from, material: { name: 'Walnut', density: 640 } }, { part: args.to, material: { from: args.from } }]);
+  return (await cadflow.partStudio.parts()).filter((part) => part.id === args.from || part.id === args.to).map((part) => part.material?.name ?? null);
 });
 
 // An outside program can name the part and its new name; otherwise the first part, as Bracket.

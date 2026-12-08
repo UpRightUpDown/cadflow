@@ -34,6 +34,7 @@ const features = async () => (await run('acme.blocks.list')) as string[];
 const parts = async () => (await run('acme.finish.parts')) as Part[];
 // What the run added, so the end takes it away even when a check fails.
 let block: { block: string; sketch: string } | null = null;
+let second: { block: string; sketch: string } | null = null;
 let pair = false;
 let folder: string | null = null;
 
@@ -58,6 +59,15 @@ try {
   assert.deepEqual([bracket.name, bracket.material?.name, bracket.color], ['Acme bracket', 'Aluminium 6061', '#ff0000']);
   console.log(`  named, aluminium and red: ${JSON.stringify(bracket)}`);
   console.log(`  picture: ${await app.screenshot(`bracket-${theme}`)}`);
+
+  // A material given to one part and copied to another in one step: the copy reads it as Onshape shows it.
+  const other = (await run('acme.finish.spare', { x: 260 })) as { block: string; sketch: string; part: string | null };
+  second = { block: other.block, sketch: other.sketch };
+  assert.ok(other.part, 'The second block made a part.');
+  assert.deepEqual(await run('acme.finish.match', { from: made.id, to: other.part }), ['Walnut', 'Walnut']);
+  console.log('  walnut given and copied in one step');
+  await run('acme.blocks.remove', second);
+  second = null;
 
   const bad = (await run('acme.finish.badMaterial')) as { code: string; message: string };
   assert.equal(bad.code, 'invalid-args');
@@ -120,6 +130,7 @@ try {
     const back = await logMark(client);
     await client.call(tabsOpen, { url: document });
     await logLine(client, 'toolkit: The self-test found everything', back);
+    if (second) await run('acme.blocks.remove', second).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(second)}: ${String(error)}`));
     await run('acme.blocks.remove', block).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(block)}: ${String(error)}`));
   }
   await app.quit();

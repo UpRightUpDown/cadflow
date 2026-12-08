@@ -114,7 +114,9 @@ function studio(options: { partsLag?: number; secondPart?: boolean; canEdit?: bo
   const entries: { description: string; after: Feature[]; parts: Part[] }[] = [];
   const baseParts: Part[] = [
     { id: 'JID', name: 'Part 1', material: { id: '' }, appearance: { color: new Uint8Array(), opacity: 255 } },
-    ...(options.secondPart ? [{ id: 'JKD', name: 'Part 2', material: { id: 'Steel', name: 'Steel' }, appearance: { color: new Uint8Array(), opacity: 255 } }] : []),
+    ...(options.secondPart
+      ? [{ id: 'JKD', name: 'Part 2', material: { id: 'CustomMaterial', name: 'Oak', libraryName: '', properties: { DENS: { name: 'DENS', value: '700', units: 'kg/m^3' } } }, appearance: { color: new Uint8Array(), opacity: 255 } }]
+      : []),
   ];
   // The tab on screen, which the person can change.
   let tab = 'e1';
@@ -862,11 +864,20 @@ describe('onshapeChanges', () => {
     expect(page.partsNow().map((part) => part.material)).toEqual(['Pine', 'Pine']);
   });
 
+  it("sends a change the lagging part list seems to show already, once the step's earlier change to that part shows", async () => {
+    const page = studio({ secondPart: true, partsLag: 150 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const step = [{ part: 'JKD', material: { name: 'Pine', density: 500 } }, { part: 'JKD', material: { name: 'Oak', density: 700 } }];
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) })).toMatchObject({ value: {} });
+    await settle();
+    expect(page.partsNow()[1]!.material).toBe('Oak');
+  });
+
   it('sends nothing more once the tab on screen changed while a change waited to read the model', async () => {
     const page = studio({ secondPart: true, partsLag: 300 });
     const changes = onshapeChanges({ fail: [] }, page.root);
     setTimeout(() => page.switchTab('e2'), 100);
-    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JKD', material: { name: 'Oak', density: 700 } }, { part: 'JID', material: { from: 'JKD' } }]) });
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JKD', material: { name: 'Pine', density: 500 } }, { part: 'JID', material: { from: 'JKD' } }]) });
     expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('The tab on screen changed during the step') } });
     expect(page.sent.filter((name) => name === 'ui.GBTUiBatchPartPropertyChange')).toHaveLength(1);
   });
