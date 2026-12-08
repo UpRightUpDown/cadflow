@@ -1,0 +1,142 @@
+// Where packages' interfaces sit in a tab's page, and the input they take. The page
+// runtime decides what goes where from what the toolkit reads of Onshape's page; this only moves
+// cadflow's own elements and listens. Each host element gets a shadow root from its package's world.
+import type { DomInput, PageDom, Slot, Theme } from '@cadflow/runtime/page-screen';
+import { sideWidth } from '@cadflow/runtime/page-screen';
+
+const attribute = 'data-cadflow-screen';
+// Under Onshape's dialogs, which sit at 1002, so a feature dialog is never covered.
+const layer = '1001';
+
+function box(element: HTMLElement, style: Partial<CSSStyleDeclaration>): HTMLElement {
+  Object.assign(element.style, style);
+  return element;
+}
+
+export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boolean) => void }): PageDom {
+  const make = (style: Partial<CSSStyleDeclaration>) => box(document.createElement('div'), { position: 'absolute', pointerEvents: 'none', ...style });
+  const stack = (style: Partial<CSSStyleDeclaration>) => make({ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', maxWidth: '50%', maxHeight: '100%', boxSizing: 'border-box', ...style });
+  // One fixed layer over the page, made when the first host is, holding every slot.
+  let root: HTMLElement | null = null;
+  const slots = {} as Record<Slot | 'view', HTMLElement>;
+  function ensure(): void {
+    if (root?.isConnected) return;
+    root = box(document.createElement('div'), { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: layer, contain: 'layout style' });
+    root.setAttribute('data-cadflow-screens', '');
+    slots.side = box(make({ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px', right: '0', bottom: '0', width: `${sideWidth}px`, boxSizing: 'border-box' }), { position: 'fixed' });
+    slots.view = make({ overflow: 'hidden' });
+    slots['top-left'] = stack({ top: '0', left: '0' });
+    slots['top-right'] = stack({ top: '0', right: '0', alignItems: 'flex-end' });
+    slots['bottom-left'] = stack({ bottom: '0', left: '0', flexDirection: 'column-reverse' });
+    slots['bottom-right'] = stack({ bottom: '0', right: '0', alignItems: 'flex-end', flexDirection: 'column-reverse' });
+    slots.prompt = stack({ top: '0', left: '50%', transform: 'translateX(-50%)', alignItems: 'center' });
+    slots.message = stack({ bottom: '0', left: '50%', transform: 'translateX(-50%)', alignItems: 'center', flexDirection: 'column-reverse', padding: '16px' });
+    slots.point = make({ inset: '0' });
+    slots.pointer = make({ inset: '0' });
+    slots.view.append(slots.point, slots.pointer, slots['top-left'], slots['top-right'], slots['bottom-left'], slots['bottom-right'], slots.prompt, slots.message);
+    root.append(slots.side, slots.view);
+    document.documentElement.append(root);
+  }
+
+  let theme: Theme = 'light';
+  let next = 1;
+  const nonce = Math.random().toString(36).slice(2);
+  const hosts = new Map<string, { element: HTMLElement; slot: Slot }>();
+
+  // The listeners go on before Onshape's code runs, so they hear input first; they pass everything
+  // on while no package holds input.
+  let taking: ((event: DomInput) => boolean) | null = null;
+  const onHost = (target: EventTarget | null) => target instanceof Element && target.closest(`[${attribute}]`) !== null;
+  const hear = (kind: DomInput['kind']) => (event: Event) => {
+    if (!taking) return;
+    const key = event as KeyboardEvent;
+    const pointer = event as PointerEvent;
+    const input: DomInput = {
+      kind,
+      key: key.key ?? '',
+      code: key.code ?? '',
+      shift: key.shiftKey,
+      ctrl: key.ctrlKey,
+      alt: key.altKey,
+      meta: key.metaKey,
+      repeat: key.repeat ?? false,
+      x: pointer.clientX ?? 0,
+      y: pointer.clientY ?? 0,
+      button: pointer.button ?? 0,
+      buttons: pointer.buttons ?? 0,
+      onHost: onHost(event.target),
+    };
+    if (!taking(input)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  const kinds: [string, DomInput['kind']][] = [
+    ['keydown', 'keydown'],
+    ['keyup', 'keyup'],
+    ['pointerdown', 'pointerdown'],
+    ['pointermove', 'pointermove'],
+    ['pointerup', 'pointerup'],
+    ['mousedown', 'mousedown'],
+    ['mouseup', 'mouseup'],
+    ['click', 'click'],
+    ['dblclick', 'click'],
+  ];
+  for (const [type, kind] of kinds) window.addEventListener(type, hear(kind), true);
+
+  return {
+    host(slot) {
+      ensure();
+      const id = `${nonce}-${next++}`;
+      const element = box(document.createElement('div'), { pointerEvents: 'auto', ...(slot === 'side' ? { flex: '1 1 0', minHeight: '0' } : {}), ...(slot === 'point' || slot === 'pointer' ? { position: 'absolute', left: '0', top: '0', visibility: 'hidden' } : {}) });
+      element.setAttribute(attribute, id);
+      element.setAttribute('data-theme', theme);
+      slots[slot].append(element);
+      hosts.set(id, { element, slot });
+      return id;
+    },
+    remove(id) {
+      const element = hosts.get(id)?.element;
+      // A text box that goes with its host takes the focus with it, and no focusout may come.
+      if (element && (element === document.activeElement || element.contains(document.activeElement))) tell.typing(false);
+      element?.remove();
+      hosts.delete(id);
+    },
+    layout(view, top) {
+      if (!root) return;
+      const area = view ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+      Object.assign(slots.view.style, { left: `${area.left}px`, top: `${area.top}px`, width: `${area.width}px`, height: `${area.height}px` });
+      slots.side.style.top = `${top}px`;
+    },
+    at(id, x, y, shown) {
+      const host = hosts.get(id);
+      if (!host) return;
+      // A point label stands centred above its point, with its dot on it; a pointer label sits below and right of the pointer.
+      const anchor = host.slot === 'point' ? ' translate(-50%, calc(-100% + 4px))' : '';
+      host.element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${anchor}`;
+      host.element.style.visibility = shown ? 'visible' : 'hidden';
+    },
+    theme(next) {
+      theme = next;
+      for (const { element } of hosts.values()) element.setAttribute('data-theme', theme);
+    },
+    input(fn) {
+      taking = fn;
+      tell.holding(true);
+      return () => {
+        if (taking !== fn) return;
+        taking = null;
+        tell.holding(false);
+      };
+    },
+    typing: (on) => tell.typing(on),
+    pointer(fn) {
+      const moved = (event: PointerEvent) => fn(event.clientX, event.clientY);
+      window.addEventListener('pointermove', moved, { capture: true, passive: true });
+      return () => window.removeEventListener('pointermove', moved, { capture: true });
+    },
+    resized(fn) {
+      window.addEventListener('resize', fn);
+      return () => window.removeEventListener('resize', fn);
+    },
+  };
+}

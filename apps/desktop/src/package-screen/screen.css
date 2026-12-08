@@ -1,0 +1,31 @@
+/* The styles of every package's interface, inside its shadow roots. Tailwind scans only the shared
+   components and this library, plus the layout classes a package may use, which the api docs list. */
+@import "tailwindcss" source(none);
+@import "@cadflow/ui/theme.css";
+@source "../../../../packages/ui/src/components";
+@source "./";
+@source inline("{flex,inline-flex,grid,hidden,block,contents,flex-col,flex-row,flex-wrap,flex-1,shrink-0,grow,w-full,h-full,min-w-0,truncate,tabular-nums,font-medium,font-semibold,font-mono,text-2xs,text-xs,text-sm,text-md,text-lg,text-muted-foreground,text-destructive,text-warning,items-start,items-center,items-end,justify-start,justify-center,justify-end,justify-between,grid-cols-2,grid-cols-3,border-t,border-b,border-border,rounded-md}");
+@source inline("{gap,p,px,py,pt,pb,m,mt,mb}-{0,0.5,1,1.5,2,3,4,6,8}");
+
+/* The host takes nothing from Onshape's page around it. */
+:host {
+  all: initial;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
+  pointer-events: auto;
+}
+
+/* Panels, labels and messages fade and rise in; leaving is immediate, so it is faster than arriving. */
+.screen-enter {
+  animation: screen-enter var(--duration-state) var(--ease-out);
+}
+
+@keyframes screen-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}

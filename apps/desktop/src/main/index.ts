@@ -146,6 +146,7 @@ function state(window: ShellWindow): ShellState {
     installs: installs.waiting,
     notice: packages.notice,
     tour: tour.step,
+    topRow: packages.pages.topRow(),
   };
 }
 

@@ -4,6 +4,7 @@ import { tabsNavigate, type Tab } from '@cadflow/contracts/operations';
 import { shellShow, type ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { call, run, useShellEvent } from '../bridge.ts';
+import { TopRow } from './TopRow.tsx';
 
 function keysOf(state: ShellState, id: string): string | undefined {
   return state.commands.find((command) => command.id === id)?.keys[0];
@@ -109,6 +110,7 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
           </span>
         </Button>
       )}
+      <TopRow items={state.topRow} />
       <Button variant="ghost" size="icon" aria-label="Show all commands" data-tour="palette keys packages" title={label('Show all commands', keysOf(state, 'palette.open'))} onClick={() => run('palette.open')}>
         <Menu {...icon} />
       </Button>
