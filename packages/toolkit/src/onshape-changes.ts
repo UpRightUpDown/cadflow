@@ -470,6 +470,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   interface Prepared {
     start(): Started | null | Promise<Started | null>;
     landed(): boolean | Promise<boolean>;
+    /** Counts only once the model shows it, as a part's properties do: the next change reads them. */
+    strict?: boolean;
   }
   type Value = { boolean: boolean } | { text: string } | { geometry: unknown };
 
@@ -576,8 +578,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
     // A part's name, material and colour, each the message Onshape's own part list or dialog sends,
     // so each is one entry in its undo list.
-    // What shows the last change this step makes to each property of each part, by part id and property.
-    const shown = new Map<string, () => boolean>();
     const partChanges = (change: Extract<PlannedChange, { part: string }>): Prepared[] => {
       const partList = use('partProperties');
       const id = change.part;
@@ -592,24 +592,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         message.editDescription = label(message.constructEditMessage(what, part(id).name));
         return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
       };
-      // A change reads the part to see whether it is already as asked, so it first waits for the step's
-      // change before it to the same property of the same part to show: Onshape can show a change in
-      // its undo list before its part list.
-      const inTurn = (property: string, landed: () => boolean, start: () => Started | null): Prepared => {
-        const previous = shown.get(`${id}.${property}`) ?? (() => true);
-        shown.set(`${id}.${property}`, landed);
-        return {
-          async start() {
-            if (!(await until(previous, 3000))) throw fail('rejected', `Onshape did not show the step's earlier change to the ${property} of ${id} in time.`);
-            return start();
-          },
-          landed,
-        };
-      };
+      // A change reads the part to see whether it is already as asked, so each counts only once the part
+      // list shows it, and the change after it reads the part as it is.
+      const inTurn = (landed: () => boolean, start: () => Started | null | Promise<Started | null>): Prepared => ({ start, landed, strict: true });
       if (change.name !== undefined) {
         const named = () => part(id).name === change.name;
         prepared.push(
-          inTurn('name', named, () => {
+          inTurn(named, () => {
             if (named()) return null;
             const p = part(id);
             const message = call(partList, 'createRenameMessage', { newName: change.name, isHidden: p.isHidden, nodeId: id, visibility: p.visibility }) as Msg;
@@ -624,14 +613,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // A copy is of the material the other part has when the change is sent: it waits for the last
         // material the step gave that part to show.
         let copy = () => wanted;
-        let source = () => true;
         if ('custom' in given) {
           // As the material dialog's Custom tab makes one: no library, and a density in kg/m^3.
           const rest = { id: 'CustomMaterial', displayName: given.custom.name, libraryName: '', libraryReference: null, properties: [{ name: 'DENS', value: String(given.custom.density), units: 'kg/m^3', displayName: 'Density' }] };
           wanted = (call(use('materialBuilder'), 'convertRESTMaterialToSocketMaterial', rest) as { material: Msg }).material;
         } else {
           if (!partNamed(given.from)) throw new RangeError(`${given.from} is not a part in this Part Studio, so its material cannot be copied.`);
-          source = shown.get(`${given.from}.material`) ?? source;
           copy = () => {
             const held = part(given.from);
             if (!held.material?.id) throw fail('rejected', `${held.name} has no material to copy.`);
@@ -639,16 +626,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           };
         }
         const assigned = () => wanted !== undefined && materialKey(part(id).material) === materialKey(wanted);
-        const from = 'from' in given ? given.from : id;
-        const assigning = inTurn('material', assigned, () => (assigned() ? null : batch('Assign material', (property) => (property.material = wanted))));
-        prepared.push({
-          async start() {
-            if (!(await until(source, 3000))) throw fail('rejected', `Onshape did not show the material this step gave ${from} in time to copy it.`);
+        prepared.push(
+          inTurn(assigned, () => {
             wanted = copy();
-            return assigning.start();
-          },
-          landed: assigned,
-        });
+            return assigned() ? null : batch('Assign material', (property) => (property.material = wanted));
+          }),
+        );
       }
       if (change.color || change.opacity !== undefined) {
         // What is not asked for stays as it is: the part's own colour, or the one Onshape draws it in.
@@ -664,7 +647,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           return JSON.stringify([Array.from(p.appearance?.color ?? []), p.appearance?.opacity]) === JSON.stringify([wanted().color, wanted().opacity]);
         };
         prepared.push(
-          inTurn('appearance', shows, () => {
+          inTurn(shows, () => {
             if (shows()) return null;
             const { color, opacity } = wanted();
             return batch('Change part appearance', (property) => Object.assign(property.appearance as object, { color: new Uint8Array(color), opacity }));
@@ -1494,10 +1477,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
   async function runStep(kind: Kind, plan: PlannedChange[] | PlannedAssemblyChange[], target: string, by: string): Promise<{ added: string[]; refs: Record<string, string> }> {
     if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
-    const el = active();
     const where = tabName[kind];
-    // The step was asked for in the tab that was on screen then.
-    if (el.get('elementId') !== target) throw fail('failed', `The ${where} on screen changed before the step was sent, so nothing was changed.`);
+    // The step was asked for in the tab that was on screen then; a step that waited its turn may find another, or none.
+    if (!onTab(target)) throw fail('failed', `The ${where} on screen changed before the step was sent, so nothing was changed.`);
+    const el = active();
     const elementId = String(el.get('elementId'));
     if (kind === 'partStudio') {
       if (call(use('featureListController'), 'getActiveFeatureController') || el.get('idEditingFeature')) {
@@ -1601,10 +1584,29 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             // With another edit about, take-back says why it leaves the step's changes.
             throw fail(other ? 'failed' : 'rejected', other ? `Change ${index + 1} was made.` : `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
           }
-          // A Part Studio change is made once the model shows it, so the next change and the next step
-          // read the model as it is. The undo list counts only when the model never shows it, as when
-          // Onshape wrote a value its own way.
-        } else if (!(await until(looks, 2000)) && !evidence()) {
+        } else if (pending.strict) {
+          // Counts once the model shows it, so the next change and the next step read it as it is. One
+          // the undo list shows but the model never does is the step's to take back, and the step fails.
+          // Whether the undo list showed it is kept as it is seen: another edit can change it later.
+          let listed = false;
+          const shows = await until(async () => {
+            listed ||= evidence();
+            return !onTab(elementId) || (await looks());
+          }, 5000);
+          if (!onTab(elementId)) {
+            if (listed) {
+              made.push(started.description);
+              madeBy.push(pending);
+            }
+            throw fail('failed', 'The tab on screen changed during the step.');
+          }
+          if (!shows) {
+            if (!listed && !evidence()) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+            made.push(started.description);
+            madeBy.push(pending);
+            throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
+          }
+        } else if (!(await until(async () => (await looks()) || evidence(), 2000))) {
           throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
         }
         made.push(started.description);

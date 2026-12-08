@@ -606,7 +606,10 @@ describe('onshapeChanges', () => {
     const page = studio({ rewrite: (expression) => (expression === '50mm' ? '0.05 m' : expression) });
     const changes = onshapeChanges({ fail: [] }, page.root);
     const { value } = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } };
+    const started = Date.now();
     expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ edit: value.refs.block!, parameters: { depth: '50mm' } }]) })).toHaveProperty('value');
+    // A feature edit does not wait for a read-back that will never hold.
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it("does not widen Ctrl+Z over a step when the person sent an edit during it", async () => {
@@ -883,6 +886,24 @@ describe('onshapeChanges', () => {
     await settle();
     expect(page.partsNow()[1]!.material).toBe('Oak');
     expect(page.sent.filter((name) => name === 'ui.GBTUiBatchPartPropertyChange')).toHaveLength(2);
+  });
+
+  it('answers each step only once the part list shows it, though the list trails by seconds', { timeout: 15_000 }, async () => {
+    const page = studio({ secondPart: true, partsLag: 2500 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = (material: { name: string; density: number }) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JKD', material }]) });
+    expect(await go({ name: 'Pine', density: 500 })).toMatchObject({ value: {} });
+    expect(await go({ name: 'Oak', density: 700 })).toMatchObject({ value: {} });
+    expect(page.sent.filter((name) => name === 'ui.GBTUiBatchPartPropertyChange')).toHaveLength(2);
+  });
+
+  it("says a part change was made when the part list never shows it, though the person's edit came after", { timeout: 15_000 }, async () => {
+    const page = studio({ partsLag: 20_000 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    setTimeout(() => page.personEdits('Rename part : Mine', true), 300);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Onshape made the change, but did not show it in time') } });
+    expect(answer).toMatchObject({ error: { message: expect.stringContaining('did not take back the 1 change') } });
   });
 
   it('says the tab changed when a change cannot read the model because no tab is on screen', async () => {
