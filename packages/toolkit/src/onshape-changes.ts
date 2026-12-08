@@ -229,6 +229,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (found == null || !has(found, 'get', 'getNodeModelFromFeatureId')) throw new Missing('The tab on screen was not found.');
     return found as Any & Node;
   };
+  // Whether the tab on screen is still this one: none on screen is another.
+  const onTab = (elementId: string) => {
+    try {
+      return active().get('elementId') === elementId;
+    } catch {
+      return false;
+    }
+  };
   const element = () => {
     const found = active();
     if (!has(found, 'getRollbackBarNodeId', 'locationBeforeNode') || !Array.isArray(found.nodes)) throw new Missing('The Part Studio was not found.');
@@ -1466,7 +1474,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // Another edit is the reason to name first: an Assembly step stops on it.
     if (foreign()) throw new Error(`Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the ${what} it made, to keep from undoing it. ${where}`);
     if (!sure) throw new Error(`Onshape did not show an earlier step in its undo list in time, so cadflow did not take back the ${what} this step made, to keep from undoing anything else. ${where}`);
-    const here = () => active().get('elementId') === elementId;
+    const here = () => onTab(elementId);
     const ours = () => aligned(lists.undoStrings, made, before);
     // Onshape shows its undo list a moment after it answers.
     await until(() => !here() || ours(), 1500);
@@ -1540,7 +1548,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const foreign = () => others !== othersAtStart;
     try {
       for (const [index, pending] of prepared.entries()) {
-        if (active().get('elementId') !== elementId) throw fail('failed', 'The tab on screen changed during the step.');
+        if (!onTab(elementId)) throw fail('failed', 'The tab on screen changed during the step.');
         let started: Started | null;
         let versionBefore = '';
         try {
@@ -1548,11 +1556,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             started = await pending.start();
           } catch (error) {
             // What a change read may be gone because the tab on screen changed while it read.
-            if (active().get('elementId') !== elementId) throw fail('failed', 'The tab on screen changed during the step.');
+            if (!onTab(elementId)) throw fail('failed', 'The tab on screen changed during the step.');
             throw error;
           }
           // Reading what a change needs can wait on Onshape: the tab on screen may have changed meanwhile.
-          if (active().get('elementId') !== elementId) throw fail('failed', 'The tab on screen changed during the step.');
+          if (!onTab(elementId)) throw fail('failed', 'The tab on screen changed during the step.');
           // Reading what a change needs can take a while: another edit sent meanwhile stops the step
           // before this one goes or is passed over, as what it read may already be gone.
           if (kind === 'assembly' && foreign()) throw fail('failed', made.length > 0 ? 'cadflow sent nothing more.' : 'Another edit was sent from this tab during the step, so cadflow sent nothing.');
@@ -1593,7 +1601,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             // With another edit about, take-back says why it leaves the step's changes.
             throw fail(other ? 'failed' : 'rejected', other ? `Change ${index + 1} was made.` : `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
           }
-        } else if (!(await until(async () => (await looks()) || evidence(), 2000))) {
+          // A Part Studio change is made once the model shows it, so the next change and the next step
+          // read the model as it is. The undo list counts only when the model never shows it, as when
+          // Onshape wrote a value its own way.
+        } else if (!(await until(looks, 2000)) && !evidence()) {
           throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
         }
         made.push(started.description);

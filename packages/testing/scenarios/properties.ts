@@ -32,6 +32,11 @@ type Part = { id: string; name: string; material: { name: string } | null; color
 const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
 const features = async () => (await run('acme.blocks.list')) as string[];
 const parts = async () => (await run('acme.finish.parts')) as Part[];
+// Onshape fills the feature list a moment after the self-test, and the scratch document has
+// features, so the run reads until it sees them before it changes or deletes anything.
+const filled = async () => {
+  for (let tries = 0; tries < 40 && (await features()).length === 0; tries++) await new Promise((resolve) => setTimeout(resolve, 250));
+};
 // What the run added, so the end takes it away even when a check fails.
 let block: { block: string; sketch: string } | null = null;
 let second: { block: string; sketch: string } | null = null;
@@ -43,9 +48,7 @@ try {
   await client.call(tabsOpen, { url: document });
   await logLine(client, 'acme.finish: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
-  // Onshape fills the feature list a moment after the self-test, and the scratch document has
-  // features, so the run reads until it sees them before it adds anything.
-  for (let tries = 0; tries < 40 && (await features()).length === 0; tries++) await new Promise((resolve) => setTimeout(resolve, 250));
+  await filled();
   assert.ok((await features()).length > 0, 'The scratch Part Studio shows its features.');
 
   // A block of its own, so its part can be changed and then deleted with it.
@@ -130,6 +133,7 @@ try {
     const back = await logMark(client);
     await client.call(tabsOpen, { url: document });
     await logLine(client, 'toolkit: The self-test found everything', back);
+    await filled();
     if (second) await run('acme.blocks.remove', second).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(second)}: ${String(error)}`));
     await run('acme.blocks.remove', block).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(block)}: ${String(error)}`));
   }

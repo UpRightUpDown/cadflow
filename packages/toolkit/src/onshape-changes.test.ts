@@ -274,7 +274,8 @@ function studio(options: { partsLag?: number; secondPart?: boolean; canEdit?: bo
   };
   const documentModel = {
     get: (key: string) => ({ canEdit: options.canEdit ?? true })[key],
-    getActiveElement: () => element,
+    // Onshape has no tab of the document on screen for a moment as it changes tabs.
+    getActiveElement: () => (tab === 'none' ? null : element),
     on: (name: string, fn: (message: unknown) => void) => listeners.set(name, [...(listeners.get(name) ?? []), fn]),
   };
   const featureList = {
@@ -871,6 +872,25 @@ describe('onshapeChanges', () => {
     expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) })).toMatchObject({ value: {} });
     await settle();
     expect(page.partsNow()[1]!.material).toBe('Oak');
+  });
+
+  it('answers a step only once the part list shows it, so the next step reads the part as it is', async () => {
+    const page = studio({ secondPart: true, partsLag: 150 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = (material: { name: string; density: number }) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JKD', material }]) });
+    expect(await go({ name: 'Pine', density: 500 })).toMatchObject({ value: {} });
+    expect(await go({ name: 'Oak', density: 700 })).toMatchObject({ value: {} });
+    await settle();
+    expect(page.partsNow()[1]!.material).toBe('Oak');
+    expect(page.sent.filter((name) => name === 'ui.GBTUiBatchPartPropertyChange')).toHaveLength(2);
+  });
+
+  it('says the tab changed when a change cannot read the model because no tab is on screen', async () => {
+    const page = studio({ secondPart: true, partsLag: 300 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    setTimeout(() => page.switchTab('none'), 100);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JKD', material: { name: 'Pine', density: 500 } }, { part: 'JID', material: { from: 'JKD' } }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('The tab on screen changed during the step') } });
   });
 
   it('sends nothing more once the tab on screen changed while a change waited to read the model', async () => {
