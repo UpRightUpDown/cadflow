@@ -712,6 +712,21 @@ describe('startPage', () => {
       expect((await running("cadflow.onshape.commit('extrude', { depth: 25 })")).out).toEqual({ code: 'invalid-args', message: expect.stringContaining('depth') });
     });
 
+    it("runs Onshape's commands and steps of changes in a tab one after another, never in the middle of each other", async () => {
+      const calls: string[] = [];
+      const page = tab({
+        element: () => 'e1',
+        call: (name: string) => {
+          calls.push(`start ${name}`);
+          return new Promise((resolve) => setTimeout(() => (calls.push(`end ${name}`), resolve({ value: name === 'onshape.run' ? { dialog: true } : { added: [], refs: {} } })), 30));
+        },
+      });
+      const code = `const step = cadflow.partStudio.change([{ add: { type: 'extrude', parameters: { depth: '5 mm' } } }]); const ran = cadflow.onshape.run('fillet'); const closed = cadflow.onshape.closeDialog(); return [await step, await ran, await closed];`;
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
+      await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
+      expect(calls).toEqual(['start partStudio.change', 'end partStudio.change', 'start onshape.run', 'end onshape.run', 'start onshape.closeDialog', 'end onshape.closeDialog']);
+    });
+
     it('commits nothing when the tab on screen changes while it looks the command up', async () => {
       const calls: unknown[] = [];
       let shown = 'e1';

@@ -320,6 +320,53 @@ describe('onshapeCommands', () => {
     expect(log).toEqual([]);
   });
 
+  it('stops as soon as the tab on screen changes while it waits for a dialog', async () => {
+    vi.useFakeTimers();
+    const { root, switchTab } = page({ opens: 'nothing' });
+    const answer = run(root, { id: 'fillet' });
+    await vi.advanceTimersByTimeAsync(100);
+    switchTab('e2');
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(answer).resolves.toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('changed') } });
+  });
+
+  it("fills and closes only the dialog it opened, never one that took its place", async () => {
+    const swapped = page();
+    // The run's Extrude opens, then, while its calls still wait, the person opens Fillet for an edit.
+    setTimeout(() => {
+      swapped.pending(60);
+      setTimeout(() => swapped.open('fillet', false, 'F1'), 10);
+    }, 25);
+    expect(await run(swapped.root, { id: 'extrude', values: { height: '5 mm' } })).toEqual({ error: { code: 'busy', message: expect.stringContaining('changed') } });
+    expect(swapped.shown().feature?.featureModel.get('featureType')).toBe('fillet');
+    expect(swapped.log).not.toContain('command:closeAllDialogs 0');
+    const closing = page();
+    closing.open('fillet');
+    closing.pending(60);
+    setTimeout(() => closing.open('extrude', false, 'F1'), 20);
+    expect(await onshapeCommands({ fail: [] }, closing.root).call('onshape.closeDialog', {})).toEqual({ error: { code: 'busy', message: expect.stringContaining('changed') } });
+    expect(closing.log).toEqual([]);
+  });
+
+  it('says so when it could not close the dialog it opened', async () => {
+    vi.useFakeTimers();
+    const { root, pending, shown } = page();
+    setTimeout(() => pending(100_000), 21);
+    const answer = run(root, { id: 'extrude' });
+    await vi.advanceTimersByTimeAsync(40_000);
+    await expect(answer).resolves.toEqual({ error: { code: 'failed', message: expect.stringContaining('close it in Onshape') } });
+    expect(shown().feature).not.toBeNull();
+  });
+
+  it('checks the command is still on and editable in the instant it runs it', async () => {
+    const disabled: string[] = [];
+    const { root, log, pending } = page({ disabled });
+    pending(50);
+    setTimeout(() => disabled.push('fillet'), 20);
+    expect(await run(root, { id: 'fillet' })).toEqual({ error: { code: 'rejected', message: expect.stringContaining('turned off Fillet') } });
+    expect(log).toEqual([]);
+  });
+
   it('refuses values for a mode before running it, since a mode opens no dialog', async () => {
     const { root, log } = page({ place: 1 });
     expect(await run(root, { id: 'TOGGLE_ASSEMBLY_SNAP_MODE', values: { on: true } })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('Snap mode opens no dialog') } });
@@ -336,20 +383,20 @@ describe('onshapeCommands', () => {
 
   it("closes the dialog and answers Onshape's own message when it refuses a value", async () => {
     const refused = page();
-    expect(await run(refused.root, { id: 'extrude', values: { endBound: 'sideways' } })).toEqual({ error: { code: 'rejected', message: 'Onshape refused endBound: Incompatible data for list box type: sideways' } });
+    expect(await run(refused.root, { id: 'extrude', values: { endBound: 'sideways' } })).toEqual({ error: { code: 'rejected', message: 'Onshape refused endBound: Incompatible data for list box type: sideways. cadflow closed it.' } });
     expect(refused.shown().feature).toBeNull();
     expect(refused.log).toContain('command:closeAllDialogs 0');
     expect([...refused.inModel]).toEqual(['F1']);
     // An expression Onshape checks a moment later.
     const later = page();
-    expect(await run(later.root, { id: 'extrude', values: { depth: 'deep' } })).toEqual({ error: { code: 'rejected', message: 'Onshape refused depth: Enter a valid expression.' } });
+    expect(await run(later.root, { id: 'extrude', values: { depth: 'deep' } })).toEqual({ error: { code: 'rejected', message: 'Onshape refused depth: Enter a valid expression. cadflow closed it.' } });
     expect(later.shown().feature).toBeNull();
   });
 
   it('closes the dialog and names the parameters it has when a value names none of them', async () => {
     const { root, shown } = page();
     expect(await run(root, { id: 'extrude', values: { height: '25 mm' } })).toEqual({
-      error: { code: 'invalid-args', message: 'Extrude has no parameter height. Its parameters are endBound, oppositeDirection, depth.' },
+      error: { code: 'invalid-args', message: 'Extrude has no parameter height. Its parameters are endBound, oppositeDirection, depth. cadflow closed it.' },
     });
     expect(shown().feature).toBeNull();
   });

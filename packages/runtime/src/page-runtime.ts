@@ -514,9 +514,18 @@ export function startPage(host: PageHost): void {
     'partStudio.change': { place: 'partStudio', plan: planChanges },
     'assembly.change': { place: 'assembly', plan: planAssemblyChanges },
   };
+  // Steps of changes and Onshape's commands and closes go one after another in a tab: each waits
+  // on Onshape's server between its own messages, and one started then would land in the other.
+  let turn: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(fn: () => T | Promise<T>): Promise<T> => {
+    const next = turn.then(fn);
+    turn = next.catch(() => {});
+    return next;
+  };
   function toolkitCall(pkg: PagePackage, name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
     if (name === 'onshape.commit') return commitCommand(pkg, args);
+    if (name === 'onshape.run' || name === 'onshape.closeDialog') return inTurn(() => toolkit!.call(name, args));
     const planner =Object.hasOwn(planners, name) ? planners[name]! : null;
     if (!planner) return toolkit.call(name, args);
     const { place: where, plan } = planner;
@@ -534,7 +543,7 @@ export function startPage(host: PageHost): void {
     // What the toolkit did is the answer, whatever a handler returns after passing the step on.
     let done: ToolkitAnswer | undefined;
     const send = (event: { changes?: unknown }) =>
-      Promise.resolve(toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, by: pkg.name })).then((answer) => {
+      inTurn(() => toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, by: pkg.name })).then((answer) => {
         done = answer;
         if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
         return answer.value;
