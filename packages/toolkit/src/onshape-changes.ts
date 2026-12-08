@@ -663,6 +663,18 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   const mm = (metres: number) => `${Number((metres * 1000).toFixed(6))} mm`;
   const near = (a: number[], b: number[]) => a.every((value, i) => Math.abs(value - b[i]!) < 1e-7);
 
+  // Waits until the 3D view's instances hold still for a moment, or a few seconds pass.
+  async function viewSettled(): Promise<void> {
+    const seen = () => JSON.stringify(Object.entries(use('occurrences') as Record<string, { occurrenceData?: unknown }>).map(([id, o]) => [id, o.occurrenceData]));
+    let last = seen();
+    let since = Date.now();
+    await until(() => {
+      const now = seen();
+      if (now !== last) [last, since] = [now, Date.now()];
+      return Date.now() - since >= 400;
+    }, 3000);
+  }
+
   type Known = { kind: 'instance' | 'mate' | 'connector'; id?: string };
   async function prepareAssembly(plan: PlannedAssemblyChange[], elementId: string, by: string, known: Map<string, Known>, added: string[]): Promise<Prepared[]> {
     const label = (text: string) => `${text} (${by})`;
@@ -1065,6 +1077,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         let started: Started | null;
         try {
           started = await pending.start();
+          // In an Assembly, what an earlier change moved can still show where it was, so a change
+          // that finds the model already as it asks looks again once the 3D view stops changing.
+          if (!started && kind === 'assembly' && made.length > 0) {
+            await viewSettled();
+            started = await pending.start();
+          }
           if (!started) continue;
           await started.send();
         } catch (error) {
@@ -1082,11 +1100,19 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           }
         };
         const evidence = () => sure && !foreign() && aligned(lists.undoStrings, ahead, before);
-        // An Assembly's tree and 3D view trail its undo list, and the next change and the step's
-        // answer read them, so there a change counts once the model shows it, and the undo list is
-        // evidence only if it never does, as for an edit Onshape stores its own way.
-        const shown = kind === 'assembly' ? (await until(looks, 2000)) || evidence() : await until(async () => (await looks()) || evidence(), 2000);
-        if (!shown) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+        if (kind === 'assembly') {
+          // An Assembly's tree and 3D view trail its undo list, and the next change and the step's
+          // answer read them, so a change counts only once the model shows it. One the undo list
+          // shows but the model never does is the step's to take back, and the step fails.
+          if (!(await until(looks, 5000))) {
+            if (!evidence()) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+            made.push(started.description);
+            madeBy.push(pending);
+            throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
+          }
+        } else if (!(await until(async () => (await looks()) || evidence(), 2000))) {
+          throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+        }
         made.push(started.description);
         madeBy.push(pending);
       }

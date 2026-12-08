@@ -420,6 +420,25 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.state().instances[id]!.fixed).toBe(false);
   });
 
+  it('fails and takes the step back when Onshape never shows a change it made', async () => {
+    const page = assembly({ viewLag: 8000 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const step1 = await step(page, [pair[0]], changing);
+    expect(step1).toEqual({ error: { code: 'rejected', message: 'Change 1: Onshape made the change, but did not show it in time.' } });
+    expect(page.lists.undoStrings).toEqual([]);
+  }, 15_000);
+
+  it('looks again at a change the model seems to have made already, once a mate has moved things', async () => {
+    const page = assembly({ viewLag: 300 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    // The mate brings b to a, at the origin, while the 3D view still shows b at 60 mm.
+    const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.b!, to: [60, 0, 0] }], changing);
+    expect(answer).toMatchObject({ value: {} });
+    expect(page.writes()).toContain('assembly.GBTAlignAxisTransformOccurrences');
+  });
+
   it('takes back an edit Onshape made, even when reading it back fails', async () => {
     const page = assembly({ unreadable: true });
     const changing = onshapeChanges({ fail: [] }, page.root);
@@ -428,7 +447,7 @@ describe('onshapeChanges in an Assembly', () => {
     const refused = await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }, { move: refs.a!, to: [5, 0, 0] }], changing);
     expect(refused).toMatchObject({ error: { code: 'rejected' } });
     expect(page.state().features[refs.pair!]!.parameters[0]!.value).toBe('FASTENED');
-  });
+  }, 15_000);
 
   it('answers a refused step only once the model no longer shows what was taken back', async () => {
     const page = assembly({ modelLag: 300 });
@@ -463,7 +482,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [...pair, { mate: { type: 'revolute', between: [{ origin: 'a' }, { connector: 'pair' }] } }])).toEqual({ error: { code: 'invalid-args', message: 'pair is a mate, not a mate connector.' } });
     expect(page.writes()).toEqual([]);
     // A ref of the package's own never meets one cadflow uses for an insert onto a connector.
-    const onto = await step(page, [{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'cadflow.inserted2' } }, { connector: { on: 'cadflow.inserted2', ref: 'c' } }, { insert: { from: 'Part Studio 1', part: 'Part 1', onto: { connector: 'c' } } }, { fix: 'cadflow.inserted2' }]);
+    const onto = await step(page, [{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'cadflow.inserted3' } }, { connector: { on: 'cadflow.inserted3', ref: 'c' } }, { insert: { from: 'Part Studio 1', part: 'Part 1', onto: { connector: 'c' } } }, { fix: 'cadflow.inserted3' }]);
     expect(onto).toMatchObject({ value: {} });
   });
 
