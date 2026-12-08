@@ -564,7 +564,8 @@ describe('onshapeChanges', () => {
       list[0]!.parameters.find((p) => p.parameterId === 'name')!.value = 'depth';
     });
     expect(await run([{ setVariable: 'width', expression: '60 mm' }])).toEqual({ error: { code: 'invalid-args', message: 'No Variable feature in this Part Studio sets #width.' } });
-    // The name the person's edit gives, and a variable the person is adding, are found.
+    // The name the person's rename gave, once it is answered; then a variable the person is adding,
+    // asked for while their call still waits.
     expect(await run([{ setVariable: 'depth', expression: '60 mm' }])).toHaveProperty('value');
     page.personEditsLater('Add', 300, (list) => {
       list.push({ ...list[0]!, featureId: 'Fheight_0', nodeId: 'Nheight', parameters: list[0]!.parameters.map((p) => Object.assign((p as { clone(): Fields }).clone(), p.parameterId === 'name' ? { value: 'height' } : {})) });
