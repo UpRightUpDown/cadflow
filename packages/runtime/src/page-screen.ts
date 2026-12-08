@@ -9,7 +9,7 @@ export type Theme = 'light' | 'dark';
 
 /** One input event as the page's window saw it. `onHost` says it is aimed at a package's own interface. */
 export interface DomInput {
-  kind: 'keydown' | 'keyup' | 'pointerdown' | 'pointermove' | 'pointerup' | 'click';
+  kind: 'keydown' | 'keyup' | 'pointerdown' | 'pointermove' | 'pointerup' | 'mousedown' | 'mouseup' | 'click';
   key: string;
   code: string;
   shift: boolean;
@@ -62,7 +62,13 @@ interface Holder {
   pkg: string;
   handler: (event: ScreenInput) => void;
   stops: (() => void)[];
+  /** Stops hearing the page's input. */
+  unhook: () => void;
   down: { x: number; y: number } | null;
+  /** A left click is under way: told to the package, with its mouseup and click still to come. */
+  clicking: boolean;
+  /** Given back during such a click, whose rest is still kept from the page. */
+  closing: boolean;
 }
 
 type Send = (message: PageMessage) => void;
@@ -282,7 +288,7 @@ export class PageScreen {
       const who = this.#holder.pkg === pkg.id ? 'It already holds' : `${this.#holder.pkg} holds`;
       return fail('busy', `${who} the keyboard and pointer. Esc gives them back.`);
     }
-    const holder: Holder = { pkg: pkg.id, handler, stops: [], down: null };
+    const holder: Holder = { pkg: pkg.id, handler, stops: [], unhook: () => {}, down: null, clicking: false, closing: false };
     this.#holder = holder;
     this.#view = this.#kit()?.rects().view ?? null;
     const tell = (event: ScreenInput) => {
@@ -292,7 +298,7 @@ export class PageScreen {
         // The package's world is gone; Esc still works.
       }
     };
-    holder.stops.push(this.#dom!.input((event) => this.#input(holder, event, tell)));
+    holder.unhook = this.#dom!.input((event) => this.#input(holder, event, tell));
     const hover = this.#hover((over) => tell({ type: 'over', id: over }));
     if (hover) holder.stops.push(hover);
     this.#send({ type: 'log', package: pkg.id, level: 'info', message: `${pkg.name} took the keyboard and pointer.` });
@@ -300,12 +306,20 @@ export class PageScreen {
   }
 
   #input(holder: Holder, event: DomInput, tell: (event: ScreenInput) => void): boolean {
-    if (this.#holder !== holder || event.onHost) return false;
+    // A left click that ends the hold, as the last click of a pick does, still ends after it was
+    // given back: its mouseup and click come after the package answered, and are not Onshape's.
+    if (this.#holder !== holder) {
+      if (!holder.closing || event.onHost || event.button !== 0 || (event.kind !== 'mouseup' && event.kind !== 'click')) return false;
+      if (event.kind === 'click') holder.closing = false;
+      return true;
+    }
+    // Esc gives input back wherever the focus is, even in the package's own interface.
+    if (event.kind === 'keydown' && event.key === 'Escape') {
+      this.#release(true);
+      return true;
+    }
+    if (event.onHost) return false;
     if (event.kind === 'keydown' || event.kind === 'keyup') {
-      if (event.kind === 'keydown' && event.key === 'Escape') {
-        this.#release(true);
-        return true;
-      }
       if (event.kind === 'keydown') tell({ type: 'key', key: event.key, code: event.code, shift: event.shift, ctrl: event.ctrl, alt: event.alt, meta: event.meta, repeat: event.repeat });
       return true;
     }
@@ -330,10 +344,15 @@ export class PageScreen {
         const start = holder.down;
         holder.down = null;
         tell({ type: 'pointer', phase: 'up', ...point });
+        holder.clicking = left;
         if (Math.hypot(point.x - start.x, point.y - start.y) <= clickSlop) tell({ type: 'pointer', phase: 'click', ...point });
         return true;
       }
+      case 'mousedown':
+      case 'mouseup':
+        return left;
       case 'click':
+        if (left) holder.clicking = false;
         return left;
     }
   }
@@ -343,6 +362,8 @@ export class PageScreen {
     if (!holder) return;
     this.#holder = null;
     for (const stop of holder.stops) stop();
+    holder.closing = holder.clicking;
+    setTimeout(() => holder.unhook(), 0);
     if (tellIt) {
       try {
         holder.handler({ type: 'end' });

@@ -115,3 +115,33 @@ describe('PageScreen', () => {
     expect(sent.at(-1)).toEqual({ type: 'topRow', package: 'acme.a', item: null });
   });
 });
+
+describe('PageScreen, giving input back', () => {
+  it('keeps the rest of the click that ended a hold from Onshape, as a pick ends', async () => {
+    const { screen, event } = page();
+    const raw = screen.raw(pkg('acme.a'), () => true);
+    raw.take((e) => {
+      if (e.type === 'pointer' && e.phase === 'click') raw.release();
+    });
+    expect(event('pointerdown')).toBe(true);
+    expect(event('pointerup')).toBe(true);
+    expect(event('mouseup')).toBe(true);
+    expect(event('click')).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(event('click')).toBe(false);
+  });
+});
+
+describe('PageScreen, Esc', () => {
+  it('gives input back even when the focus is in the package\'s own interface, and keeps nothing after', async () => {
+    const { screen, event } = page();
+    const told: ScreenInput[] = [];
+    screen.raw(pkg('acme.a'), () => true).take((e) => told.push(e));
+    expect(event('keydown', { key: 'Escape', onHost: true })).toBe(true);
+    expect(told).toEqual([{ type: 'end' }]);
+    // A right-click straight after goes to Onshape, which opens its menu on the release.
+    expect(event('mouseup', { button: 2 })).toBe(false);
+    expect(event('click')).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+});

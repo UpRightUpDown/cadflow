@@ -65,6 +65,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     parentElement: El | null;
     append(...nodes: El[]): void;
     remove(): void;
+    getAttribute(name: string): string | null;
     setAttribute(name: string, value: string): void;
     addEventListener(type: string, fn: (event: { key?: string; preventDefault(): void; stopPropagation(): void }) => void): void;
     className: string;
@@ -82,9 +83,14 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     typeof value === 'object' && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
   const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
   const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
-  const rectOf = (element: El | null): Rect | null => {
-    if (!element) return null;
-    const r = element.getBoundingClientRect();
+  const element = (selector: string) => () => {
+    const found = doc.querySelector(selector);
+    if (!found) throw new Missing('Not found.');
+    return found;
+  };
+  const rectOf = (target: El | null): Rect | null => {
+    if (!target) return null;
+    const r = target.getBoundingClientRect();
     return r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
   };
   const viewer = () => {
@@ -94,35 +100,26 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     return found as Any;
   };
 
+  // Each piece is one thing found in Onshape's page, with the shape it must have.
   const pieces: Record<string, { places: string[]; find: () => unknown }> = {
-    view: {
-      places: ['partStudio', 'assembly'],
-      find: () => {
-        const canvas = doc.querySelector('canvas#canvas');
-        if (!canvas) throw new Missing('Not found.');
-        return canvas;
-      },
-    },
-    documentArea: {
-      places: ['onshape', 'partStudio', 'assembly'],
-      find: () => {
-        const area = doc.querySelector('.document-and-user-splitter-container > .document-content-container');
-        if (!area) throw new Missing('Not found.');
-        return area;
-      },
-    },
+    // The 3D view's canvas, and the area the document takes, which gives up room for cadflow's column.
+    view: { places: ['partStudio', 'assembly'], find: element('canvas#canvas') },
+    documentArea: { places: ['onshape', 'partStudio', 'assembly'], find: element('.document-and-user-splitter-container > .document-content-container') },
+    // The viewer's camera, which says where a point in the model falls on the canvas.
     camera: {
       places: ['partStudio', 'assembly'],
       find: () => {
         const found = viewer();
-        if (!has(found, 'projectWorldPointToCanvas', 'getEffectiveDevicePixelRatio')) throw shapeless();
-        return found;
+        const camera = has(found, 'getCamera', 'getEffectiveDevicePixelRatio') ? call(found, 'getCamera') : null;
+        if (!has(camera, 'projectWorldPointToCanvas')) throw shapeless();
+        return { viewer: found, camera };
       },
     },
     frames: {
       places: ['partStudio', 'assembly'],
       find: () => {
-        const dispatcher = has(viewer(), 'getEventDispatcher') ? call(viewer(), 'getEventDispatcher') : null;
+        const found = viewer();
+        const dispatcher = has(found, 'getEventDispatcher') ? call(found, 'getEventDispatcher') : null;
         if (!has(dispatcher, 'on', 'off')) throw shapeless();
         return dispatcher;
       },
@@ -135,21 +132,37 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         return found;
       },
     },
-    entities: {
+    // Onshape's list of what is under the pointer, whose entries carry each item's geometry.
+    hover: {
       places: ['partStudio', 'assembly'],
       find: () => {
         const manager = (any.btTs as Any | undefined)?.selectionMgr as Any | undefined;
-        if (!has(manager, 'getPreselectionList')) throw new Missing('Not found.');
-        return manager;
+        const list = has(manager, 'getPreselectionList') ? (call(manager, 'getPreselectionList') as { models?: unknown }) : null;
+        if (!Array.isArray(list?.models)) throw new Missing('Not found.');
+        return list as { models: Record<string, unknown>[] };
       },
     },
+    // Onshape says its theme on the page's body.
+    theme: {
+      places: ['onshape', 'partStudio', 'assembly'],
+      find: () => {
+        const body = doc.body;
+        if (!body || body.dataset.osTheme === undefined) throw new Missing('Not found.');
+        return body;
+      },
+    },
+    // The row of toolbar items, each a separator and a set of tools: the row that holds most of
+    // them, since undo and redo sit apart in a row of their own.
     toolbar: {
       places: ['partStudio', 'assembly'],
       find: () => {
-        const tool = doc.querySelector('.tool[command-id]');
-        const bar = tool?.parentElement;
-        if (!bar) throw new Missing('Not found.');
-        return bar;
+        const count = new Map<El, number>();
+        for (const item of doc.querySelectorAll('.custom-toolbar .toolbar-item')) {
+          if (item.parentElement && item.getAttribute(toolMark) === null) count.set(item.parentElement, (count.get(item.parentElement) ?? 0) + 1);
+        }
+        const row = [...count].toSorted((a, b) => b[1] - a[1])[0]?.[0];
+        if (!row) throw new Missing('Not found.');
+        return row;
       },
     },
   };
@@ -160,81 +173,111 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
     return pieces[piece]!.find();
   }
-  const safely = <T,>(fn: () => T, otherwise: T): T => {
+  function safely<T>(fn: () => T, otherwise: T): T {
     try {
       return fn();
     } catch {
       return otherwise;
     }
-  };
+  }
   const place = () => {
-    const element = safely(() => {
+    const active = safely(() => {
       const model = ((((any.btTs as Any).ui as Any).model as Any).document as Any).Model as Any;
       return call(call(model, 'getOpenDocumentModel'), 'getActiveElement') as Any;
     }, null);
-    const type = safely(() => call(element, 'get', 'elementType'), null);
-    return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : element ? 'onshape' : 'none';
+    const type = safely(() => call(active, 'get', 'elementType'), null);
+    return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : active ? 'onshape' : 'none';
+  };
+  const unavailable = (what: string, error: unknown) => ({ error: { code: 'not-available', message: `${what} is off: ${error instanceof Missing ? error.message : 'Onshape refused.'} Onshape itself is fine.` } });
+  const millimetres = (values: unknown[], from: number): number[] | undefined => {
+    const three = values.slice(from, from + 3).map(Number);
+    return three.length === 3 && three.every(Number.isFinite) ? three.map((n) => n * 1000) : undefined;
   };
 
-  // Onshape marks its dark theme on the page's root element.
-  const isDark = () => /\bos-dark\b|\bdark\b/.test(`${doc.documentElement.className} ${doc.body?.className ?? ''}`) || doc.documentElement.dataset.theme === 'dark';
-
-  // Each package's section of the toolbar and entries of the menu, put back when Onshape draws them again.
+  // Each package's toolbar section and menu entries, put back whenever Onshape draws again.
   const sections = new Map<string, { entries: UiEntry[]; run: (command: string) => void }>();
   const menus = new Map<string, { entries: UiEntry[]; run: (command: string) => void }>();
-  let observer: Observer | null = null;
-  // What cadflow added carries its package's id, as a toolbar section or a menu entry.
   const toolMark = 'data-cadflow-tool';
   const menuMark = 'data-cadflow-menu';
-  function button(owner: string, entry: UiEntry, run: (command: string) => void): El {
-    const tool = doc.createElement('div');
-    tool.className = 'tool';
-    tool.setAttribute('role', 'button');
-    tool.setAttribute('tabindex', '0');
-    tool.title = entry.title;
-    tool.setAttribute('aria-label', entry.title);
-    tool.innerHTML = entry.svg;
-    const go = (event: { preventDefault(): void; stopPropagation(): void }) => {
+  const make = (tag: string, className: string, attributes: Record<string, string> = {}) => {
+    const made = doc.createElement(tag);
+    made.className = className;
+    for (const [name, value] of Object.entries(attributes)) made.setAttribute(name, value);
+    return made;
+  };
+  const clicked = (target: El, go: () => void) => {
+    const act = (event: { preventDefault(): void; stopPropagation(): void }) => {
       event.preventDefault();
       event.stopPropagation();
-      run(entry.command);
+      go();
     };
-    tool.addEventListener('click', go);
-    tool.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ' ') go(event);
+    target.addEventListener('click', act);
+    target.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') act(event);
     });
-    return tool;
+  };
+  // A section as Onshape writes one: a separator, then a set of tools, each with its icon.
+  function section(owner: string, entries: UiEntry[], run: (command: string) => void): El {
+    const item = make('div', 'toolbar-item os-row', { [toolMark]: owner });
+    const tools = make('div', 'os-row os-grow');
+    for (const entry of entries) {
+      const tool = make('div', 'tool is-activatable is-button', { role: 'button', tabindex: '0', 'aria-label': entry.title });
+      tool.title = entry.title;
+      const icon = make('div', 'tool-icon');
+      icon.innerHTML = entry.svg;
+      tool.append(icon);
+      clicked(tool, () => run(entry.command));
+      // A click leaves the focus where it was, as on Onshape's own tools: while a toolbar entry
+      // holds it, Onshape opens no menu for the next right-click on the view.
+      tool.addEventListener('mousedown', (event) => event.preventDefault());
+      tools.append(tool);
+    }
+    const set = make('div', 'toolset os-row');
+    set.append(tools);
+    item.append(make('div', 'toolset-seperator'), set);
+    return item;
+  }
+  // Entries as Onshape writes its own, after a separator, at the end of the menu's top level.
+  function entriesFor(owner: string, entries: UiEntry[], run: (command: string) => void): El[] {
+    const made = [make('li', 'context-menu-item context-menu-separator not-selectable', { [menuMark]: owner })];
+    for (const entry of entries) {
+      const item = make('li', 'context-menu-item', { [menuMark]: owner });
+      if (entry.svg) {
+        const icon = make('span', 'context-menu-icon');
+        icon.innerHTML = entry.svg.replace('width="24" height="24"', 'width="17" height="17"');
+        icon.style.display = 'inline-flex';
+        item.append(icon);
+      }
+      const label = make('span', 'context-menu-item-span');
+      label.textContent = entry.title;
+      item.append(label);
+      clicked(item, () => {
+        // Onshape's menu closes on a press outside it: the item goes with the menu.
+        const menu = item.parentElement;
+        if (menu) menu.style.display = 'none';
+        run(entry.command);
+      });
+      made.push(item);
+    }
+    return made;
   }
   function draw(): void {
-    const bar = safely(() => use('toolbar') as El, null);
-    if (bar) {
+    const row = safely(() => use('toolbar') as El, null);
+    if (row) {
       for (const [owner, { entries, run }] of sections) {
-        if (bar.querySelector(`[${toolMark}="${owner}"]`)) continue;
-        const section = doc.createElement('div');
-        section.className = 'cadflow-tool-section';
-        section.setAttribute(toolMark, owner);
-        section.style.display = 'inline-flex';
-        for (const entry of entries) section.append(button(owner, entry, run));
-        bar.append(section);
+        if (!row.querySelector(`[${toolMark}="${owner}"]`)) row.append(section(owner, entries, run));
       }
     }
-    for (const list of doc.querySelectorAll('ul.context-menu, .context-menu-list')) {
+    for (const menu of doc.querySelectorAll('ul.context-menu-root')) {
       for (const [owner, { entries, run }] of menus) {
-        if (list.querySelector(`[${menuMark}="${owner}"]`)) continue;
-        for (const entry of entries) {
-          const item = doc.createElement('li');
-          item.className = 'context-menu-item';
-          item.setAttribute(menuMark, owner);
-          item.textContent = entry.title;
-          item.addEventListener('click', (event) => {
-            event.stopPropagation();
-            run(entry.command);
-          });
-          list.append(item);
-        }
+        if (!menu.querySelector(`[${menuMark}="${owner}"]`)) menu.append(...entriesFor(owner, entries, run));
       }
     }
   }
+  // Onshape draws its toolbar and menu again as the person works, so what cadflow added is looked
+  // for again after each change to the page, at most once a frame.
+  let observer: Observer | null = null;
+  let queued = false;
   function observe(): void {
     if (sections.size + menus.size === 0) {
       observer?.disconnect();
@@ -242,15 +285,31 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
       return;
     }
     if (observer) return;
-    observer = new Observer(() => draw());
-    observer.observe(doc.body ?? doc.documentElement, { childList: true, subtree: true });
+    observer = new Observer(() => {
+      if (queued) return;
+      queued = true;
+      (any.requestAnimationFrame as (fn: () => void) => void).call(any, () => {
+        queued = false;
+        safely(draw, undefined);
+      });
+    });
+    // The whole document: the first entries come as the page starts, before it has a body.
+    observer.observe(doc.documentElement, { childList: true, subtree: true });
   }
   const remove = (mark: string, owner: string) => {
-    for (const element of doc.querySelectorAll(`[${mark}="${owner}"]`)) element.remove();
+    for (const found of doc.querySelectorAll(`[${mark}="${owner}"]`)) found.remove();
   };
 
+  // The room taken from the document for cadflow's column. Onshape sets the area's width itself
+  // whenever the window changes size; each time, the room is taken from what it set.
   let room = 0;
-  const millimetres = (metres: unknown) => (Array.isArray(metres) ? metres.map((n) => Number(n) * 1000) : undefined);
+  let written: string | null = null;
+  let roomWatch: Observer | null = null;
+  function takeRoom(area: El, from: number): void {
+    area.style.width = `${Math.max(0, from - room)}px`;
+    written = area.getAttribute('style');
+    safely(() => call(viewer(), 'onResize'), undefined);
+  }
 
   return {
     selfTest(commit = true) {
@@ -269,7 +328,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         });
     },
     rects: () => ({ view: safely(() => rectOf(use('view') as El), null), document: safely(() => rectOf(use('documentArea') as El), null) }),
-    theme: () => (safely(isDark, false) ? 'dark' : 'light'),
+    theme: () => (safely(() => (use('theme') as El).dataset.osTheme, 'light') === 'dark' ? 'dark' : 'light'),
     watch(kind, fn) {
       const guarded = () => {
         try {
@@ -282,24 +341,31 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         if (kind === 'frame') {
           const dispatcher = use('frames') as { on: (name: string, fn: () => void) => void; off: (name: string, fn: () => void) => void };
           dispatcher.on('VIEW_DID_DRAW', guarded);
-          return () => dispatcher.off('VIEW_DID_DRAW', guarded);
+          // The bridge copies what a function answers, and Onshape's off answers the dispatcher: answer nothing.
+          return () => {
+            dispatcher.off('VIEW_DID_DRAW', guarded);
+          };
         }
+        const body = use('theme') as El;
         const watcher = new Observer(() => setTimeout(guarded, 0));
-        for (const element of [doc.documentElement, doc.body]) if (element) watcher.observe(element, { attributes: true, attributeFilter: ['class', 'data-theme'] });
-        return () => watcher.disconnect();
+        watcher.observe(body, { attributes: true, attributeFilter: ['data-os-theme'] });
+        return () => {
+          watcher.disconnect();
+        };
       } catch {
         return null;
       }
     },
     project(points) {
       try {
-        const camera = use('camera') as Any;
+        const { viewer: found, camera } = use('camera') as { viewer: Any; camera: Any };
         const canvas = rectOf(use('view') as El);
-        const ratio = Number(call(camera, 'getEffectiveDevicePixelRatio')) || 1;
+        const ratio = Number(call(found, 'getEffectiveDevicePixelRatio')) || 1;
         if (!canvas) return points.map(() => null);
         return points.map((point) => {
           const at = call(camera, 'projectWorldPointToCanvas', point.map((n) => n / 1000)) as number[] | undefined;
-          if (!Array.isArray(at) || !at.every(Number.isFinite) || (at[2] ?? 0) < 0 || (at[2] ?? 0) > 1) return null;
+          // A depth outside 0 to 1 is behind the camera or past what it draws.
+          if (!Array.isArray(at) || at.length < 3 || !at.every(Number.isFinite) || at[2]! < 0 || at[2]! > 1) return null;
           return { x: canvas.left + at[0]! / ratio, y: canvas.top + at[1]! / ratio };
         });
       } catch {
@@ -308,62 +374,78 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     },
     geometry(id) {
       try {
-        const manager = use('entities') as Any;
-        const list = call(manager, 'getPreselectionList') as { models?: { selectionId?: string; entityMetaData?: Record<string, unknown> }[] };
-        const entry = list.models?.find((model) => model.selectionId === id);
-        const meta = entry?.entityMetaData;
-        if (!meta) return { value: null };
-        const geometry = (Array.isArray(meta.geometries) ? meta.geometries[0] : meta) as Record<string, unknown>;
-        const type = meta.entityType ?? meta.type;
-        if (type === 'FACE' || 'surfaceType' in geometry) {
-          const surface = (['plane', 'cylinder', 'cone', 'sphere', 'torus'] as const)[Number(geometry.surfaceType)] ?? 'other';
-          const params = (geometry.surfaceParameters ?? []) as unknown[];
-          return { value: { kind: 'face', id, surface, ...(params[0] ? { origin: millimetres(params[0]) } : {}), ...(surface === 'plane' && params[1] ? { normal: params[1] } : params[1] ? { axis: params[1] } : {}), ...(typeof params[3] === 'number' ? { radius: params[3] * 1000 } : {}) } };
+        const entry = (use('hover') as { models: Record<string, unknown>[] }).models.find((model) => model.selectionId === id);
+        const meta = entry?.entityMetaData as Record<string, unknown> | undefined;
+        const geometry = (Array.isArray(meta?.geometries) ? meta.geometries[0] : undefined) as Record<string, unknown> | undefined;
+        // Only the faces, edges and vertices of parts: planes and sketches have no body.
+        if (!meta || !geometry || meta.bodyId == null) return { value: null };
+        if (typeof geometry.surfaceType === 'number') {
+          const surface = (['plane', 'cylinder', 'cone', 'sphere', 'torus'] as const)[geometry.surfaceType] ?? 'other';
+          const values = Array.isArray(geometry.surfaceParameters) ? (geometry.surfaceParameters as unknown[]) : [];
+          const direction = values.slice(3, 6).map(Number);
+          const facing = direction.length === 3 && direction.every(Number.isFinite) ? (surface === 'plane' && geometry.flipComputedNormals === true ? direction.map((n) => -n || 0) : direction) : undefined;
+          const radius = Number(values[9]);
+          return {
+            value: {
+              kind: 'face',
+              id,
+              surface,
+              ...(surface !== 'other' && millimetres(values, 0) ? { origin: millimetres(values, 0) } : {}),
+              ...(facing && surface !== 'other' ? (surface === 'plane' ? { normal: facing } : { axis: facing }) : {}),
+              ...(surface !== 'plane' && surface !== 'other' && Number.isFinite(radius) && radius > 0 ? { radius: radius * 1000 } : {}),
+            },
+          };
         }
-        if (type === 'EDGE' || 'edgeType' in geometry) {
-          const kind = Number(geometry.edgeType);
-          return { value: { kind: 'edge', id, curve: kind === 1 ? 'line' : kind === 3 ? 'circle' : 'other' } };
-        }
-        if (type === 'VERTEX') return { value: { kind: 'vertex', id, point: millimetres(geometry.point) ?? [0, 0, 0] } };
-        return { value: null };
+        if (typeof geometry.edgeType === 'number') return { value: { kind: 'edge', id, curve: geometry.edgeType === 1 ? 'line' : geometry.edgeType === 3 ? 'circle' : 'other' } };
+        const point = Array.isArray(geometry.point) ? millimetres(geometry.point as unknown[], 0) : undefined;
+        return { value: point ? { kind: 'vertex', id, point } : null };
       } catch (error) {
-        return error instanceof Missing ? { error: { code: 'not-available', message: `Reading what is under the pointer is off: ${error.message} Onshape itself is fine.` } } : { value: null };
+        return unavailable('Reading what is under the pointer', error);
       }
     },
     pointAt(x, y) {
       try {
         const found = use('pointDepth') as Any;
         const canvas = rectOf(use('view') as El);
-        if (!canvas) return { value: null };
-        const at = call(found, 'retrieveCanvasLocationWorldPosition', [x - canvas.left, y - canvas.top]) as number[] | null | undefined;
-        return { value: Array.isArray(at) && at.length >= 3 && at.every(Number.isFinite) ? at.slice(0, 3).map((n) => n * 1000) : null };
+        // Over empty space Onshape still answers a point, far away; nothing under the pointer means none.
+        if (!canvas || (use('hover') as { models: unknown[] }).models.length === 0) return { value: null };
+        const at = call(found, 'retrieveCanvasLocationWorldPosition', [x - canvas.left, y - canvas.top]) as ArrayLike<number> | null | undefined;
+        const values = at ? Array.from(at) : [];
+        return { value: values.length >= 3 && values.every(Number.isFinite) ? values.slice(0, 3).map((n) => n * 1000) : null };
       } catch (error) {
-        return error instanceof Missing ? { error: { code: 'not-available', message: `Reading the point under the pointer is off: ${error.message} Onshape itself is fine.` } } : { value: null };
+        return unavailable('Reading the point under the pointer', error);
       }
     },
     makeRoom(width) {
       try {
         const area = use('documentArea') as El;
         if (width === room) return true;
+        // What Onshape gave the area, before cadflow took any of it.
+        const full = (Number.parseFloat(area.style.width ?? '') || rectOf(area)?.width || 0) + room;
         room = width;
-        area.style.right = width > 0 ? `${width}px` : '';
-        (any.dispatchEvent as ((event: object) => void) | undefined)?.call(any, new (any.Event as unknown as new (type: string) => object)('resize'));
+        takeRoom(area, full);
+        roomWatch?.disconnect();
+        roomWatch = null;
+        if (room > 0) {
+          roomWatch = new Observer(() => {
+            if (area.getAttribute('style') === written) return;
+            const set = Number.parseFloat(area.style.width ?? '');
+            if (Number.isFinite(set)) takeRoom(area, set);
+          });
+          roomWatch.observe(area, { attributes: true, attributeFilter: ['style'] });
+        }
         return true;
       } catch {
         return false;
       }
     },
     toolbar(owner, entries, run) {
-      try {
-        use('toolbar');
-      } catch (error) {
-        return { error: { code: 'not-available', message: `Adding to Onshape's toolbar is off: ${(error as Error).message} Onshape itself is fine.` } };
-      }
+      if (off.has('toolbar') || options.fail.includes('toolbar')) return unavailable("Adding to Onshape's toolbar", new Missing(off.get('toolbar') ?? 'Not found.'));
       remove(toolMark, owner);
       if (entries.length > 0) sections.set(owner, { entries, run });
       else sections.delete(owner);
       observe();
-      draw();
+      safely(draw, undefined);
       return { value: undefined };
     },
     menu(owner, entries, run) {

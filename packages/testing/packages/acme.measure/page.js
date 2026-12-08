@@ -69,7 +69,8 @@ async function pick() {
 
 async function clear() {
   if (picked.length === 0) return { cleared: 0 };
-  const choice = await cadflow.screen.ask(`Clear the ${picked.length} labels in the model?`, ['Clear labels', 'Keep them']);
+  const labels = picked.length === 1 ? 'the label' : `the ${picked.length} labels`;
+  const choice = await cadflow.screen.ask(`Clear ${labels} in the model?`, ['Clear labels', 'Keep them']);
   if (choice !== 'Clear labels') return { cleared: 0 };
   const cleared = picked.splice(0);
   for (const face of cleared) face.label?.close();

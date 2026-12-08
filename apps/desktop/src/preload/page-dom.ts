@@ -76,6 +76,8 @@ export function pageDom(): PageDom {
     ['pointerdown', 'pointerdown'],
     ['pointermove', 'pointermove'],
     ['pointerup', 'pointerup'],
+    ['mousedown', 'mousedown'],
+    ['mouseup', 'mouseup'],
     ['click', 'click'],
     ['dblclick', 'click'],
   ];
