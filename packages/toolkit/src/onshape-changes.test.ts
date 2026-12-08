@@ -307,6 +307,10 @@ const plan = (changes: unknown): PlannedChange[] => {
   return planned.plan;
 };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
+// Onshape pushes its undo list late, so wait for the entries on top to show rather than for a fixed time.
+const untilUndoShows = async (page: { lists: { undoStrings: string[] } }, top: string[]) => {
+  for (let tries = 0; tries < 20 && top.some((entry, i) => page.lists.undoStrings[i] !== entry); tries++) await settle();
+};
 const block = [
   { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [0, 0], to: [40, 20] }], constraints: [{ length: 'r.bottom', value: '40 mm' }] } },
   { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '25 mm' } } },
@@ -484,9 +488,9 @@ describe('onshapeChanges', () => {
     const [, extrude] = page.now();
     const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }]) });
     expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Another edit was sent to Onshape from this tab during the step') } });
-    await settle();
-    await settle();
-    expect(page.lists.undoStrings.slice(0, 3)).toEqual(['Move : Block (Acme)', 'Rename : Mine', 'Rename : Block (Acme)']);
+    const shown = ['Move : Block (Acme)', 'Rename : Mine', 'Rename : Block (Acme)'];
+    await untilUndoShows(page, shown);
+    expect(page.lists.undoStrings.slice(0, 3)).toEqual(shown);
   });
 
   it('counts a change as made when its entry tops the undo list, though Onshape wrote its value its own way', async () => {
