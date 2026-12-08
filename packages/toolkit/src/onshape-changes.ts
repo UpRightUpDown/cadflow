@@ -906,7 +906,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         let wanted: Msg[] = [];
         const matches = async () => {
           const now = (await definition(id())).parameters as Msg[];
-          return wanted.every((w) => holds(w) === holds(now.find((p) => p.parameterId === w.parameterId)!));
+          // A quantity is what the Assembly solves with, its value in its units, however Onshape
+          // writes its text back.
+          const same = (w: Msg, n: Msg | undefined) => (w.getMessageName() === 'bsedit.GBTMParameterQuantity' ? n?.value === w.value && n?.units === w.units : holds(w) === holds(n!));
+          return wanted.every((w) => same(w, now.find((p) => p.parameterId === w.parameterId)));
         };
         prepared.push({
           async start() {

@@ -212,7 +212,8 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
         for (const edit of (message.featureChange as Fields).edits as Fields[]) {
           for (const f of Object.values(s.features)) {
             const i = f.parameters.findIndex((p) => p.nodeId === (edit.oldNode as Fields).nodeId);
-            if (i >= 0) f.parameters[i] = (edit.newNode as { clone(): Fields }).clone();
+            // Onshape writes a quantity's text its own way, as '10.0 mm' for '10 mm'.
+            if (i >= 0) f.parameters[i] = Object.assign((edit.newNode as { clone(): Fields }).clone(), typeof (edit.newNode as Fields).units === 'string' ? { expression: `${Number((edit.newNode as Fields).value).toFixed(1)} mm` } : {});
           }
         }
         record(String(message.editDescription));
@@ -500,7 +501,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(typo).toEqual({ error: { code: 'invalid-args', message: 'A mate has no parameter mateTipe. Its parameters are mateType, mateOffsetEnabled, mateOffsetDistanceZ.' } });
     expect(await step(page, [{ edit: refs.pair!, parameters: { mateType: 'WELDED' } }], changing)).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining("mate's mateType takes one of SLIDER") } });
     await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE', mateOffsetDistanceZ: '10 mm' } }, { rename: refs.pair!, name: 'Hinge' }], changing);
-    expect(page.state().features[refs.pair!]!.parameters.map((p) => [p.value, p.expression, p.units].filter((v) => v !== undefined))).toEqual([['REVOLUTE'], [false], [10, '10 mm', 'millimeter']]);
+    expect(page.state().features[refs.pair!]!.parameters.map((p) => [p.value, p.expression, p.units].filter((v) => v !== undefined))).toEqual([['REVOLUTE'], [false], [10, '10.0 mm', 'millimeter']]);
     expect(await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '#gap * 2' } }], changing)).toEqual({ error: { code: 'invalid-args', message: "A mate's mateOffsetDistanceZ takes a number with its unit, such as '10 mm' or '30 deg'." } });
     expect(page.tree()).toContain('Hinge');
     await step(page, [{ delete: refs.pair! }, { delete: refs.b! }, { delete: refs.a! }], changing);
