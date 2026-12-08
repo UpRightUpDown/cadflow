@@ -9,7 +9,7 @@ import library from 'virtual:cadflow-screen-world';
 import { reportTextFocus } from './editable.ts';
 import { pageDom } from './page-dom.ts';
 
-reportTextFocus();
+const packageTyping = reportTextFocus();
 
 // Read once, when a package first shows an icon.
 let shapes: Record<string, IconNode> | undefined;
@@ -31,5 +31,5 @@ startPage({
   run: async (id, script) => {
     await webFrame.executeJavaScriptInIsolatedWorld(id, [script]);
   },
-  screen: { library, icon: (name) => iconShapes()[name] ?? null, dom: pageDom() },
+  screen: { library, icon: (name) => iconShapes()[name] ?? null, dom: pageDom({ typing: packageTyping, holding: (on) => ipcRenderer.send(channels.holding, on) }) },
 });

@@ -59,6 +59,12 @@ try {
   await drawn();
   console.log(`  picture: ${await app.windowShot('panel')}`);
 
+  // Typing in the panel's text box types there: the keys reach neither the page nor Onshape's shortcuts.
+  await evaluate('globex.panel', "globalThis.seen = []; window.addEventListener('keydown', (event) => globalThis.seen.push(event.key)); return null;");
+  const panelBox = (await evaluate('acme.measure', "const r = document.querySelector('[data-cadflow-screens] > :first-child > [data-cadflow-screen]').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 62 };")) as { x: number; y: number };
+  await input([{ type: 'click', ...panelBox }, ...['Backspace', 'Backspace', 'Backspace', 'Backspace', 'H', 'o', 'l', 'e'].map((key) => ({ type: 'key' as const, key }))]);
+  assert.deepEqual(await evaluate('globex.panel', 'return globalThis.seen;'), []);
+
   // Where the middle of the block's top face is on the page: where a label pinned there puts its dot.
   // Another part of the document may stand in front of it; any face there will do.
   const spot = (await evaluate(
@@ -90,7 +96,7 @@ try {
   assert.deepEqual((await cancelled).result, { cancelled: true });
 
   // While Acme holds input, keys reach it and not the page; after Esc the page gets them again.
-  await evaluate('globex.panel', "globalThis.seen = []; window.addEventListener('keydown', (event) => globalThis.seen.push(event.key)); return null;");
+  await evaluate('globex.panel', 'globalThis.seen = []; return null;');
   const keys = await logMark(client);
   await holding('acme.measure.keys');
   await input([{ type: 'key', key: 'A' }, { type: 'key', key: 'B' }]);

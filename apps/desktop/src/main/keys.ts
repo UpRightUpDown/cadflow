@@ -15,6 +15,8 @@ export class KeyInput {
   readonly #isShell: (contents: WebContents) => boolean;
   // Whether each page's focus is in a text box, as its preload last said.
   readonly #inText = new Map<number, boolean>();
+  // The pages where a package holds the keyboard and pointer: Esc must reach them, to give it back.
+  readonly #holding = new Map<number, boolean>();
   #recording = false;
 
   constructor(options: {
@@ -28,6 +30,7 @@ export class KeyInput {
     this.#available = options.available;
     this.#isShell = options.isShell;
     ipcMain.on(channels.editable, (event, inText: unknown) => this.#inText.set(event.sender.id, inText === true));
+    ipcMain.on(channels.holding, (event, holding: unknown) => this.#holding.set(event.sender.id, holding === true));
     ipcMain.on(channels.recording, (event, recording: unknown) => {
       if (this.#isShell(event.sender)) this.#recording = recording === true;
     });
@@ -35,15 +38,22 @@ export class KeyInput {
 
   attach(contents: WebContents): void {
     const id = contents.id;
-    contents.on('destroyed', () => this.#inText.delete(id));
+    contents.on('destroyed', () => {
+      this.#inText.delete(id);
+      this.#holding.delete(id);
+    });
     // A new document starts with nothing focused, and its preload only reports changes. This
     // fires when the main frame commits to another document, not before, so a navigation that is
     // cancelled or still loading leaves the old page's state alone.
-    contents.on('did-navigate', () => this.#inText.set(id, false));
+    contents.on('did-navigate', () => {
+      this.#inText.set(id, false);
+      this.#holding.set(id, false);
+    });
     contents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
       // The keys screen is listening for keys to bind; they must not run anything.
       if (this.#recording && this.#isShell(contents)) return;
+      if (input.key === 'Escape' && this.#holding.get(id)) return;
       const chord = chordFromInput({ code: input.code, key: input.key, ctrl: input.control, alt: input.alt, shift: input.shift, meta: input.meta });
       if (!chord) return;
       const result = this.#dispatcher().press(chord, this.#inText.get(id) ?? false, Date.now(), this.#available);

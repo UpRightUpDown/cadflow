@@ -39,6 +39,8 @@ export interface PageDom {
   /** Hears where the pointer moves, keeping nothing from the page. */
   pointer(fn: (x: number, y: number) => void): () => void;
   resized(fn: () => void): () => void;
+  /** Whether the focus is in a text box inside a package's interface, so keys typed there type. */
+  typing(on: boolean): void;
 }
 
 /** The width of the column beside the document, in CSS pixels. */
@@ -51,6 +53,8 @@ interface Host {
   pkg: string;
   slot: Slot;
   at?: Point;
+  /** For a point: the tab of the document it is in, so it shows only there. */
+  element?: string | null;
 }
 
 interface Entries {
@@ -101,6 +105,7 @@ export class PageScreen {
   readonly #icons: (name: string) => IconNode | null;
   readonly #send: Send;
   readonly #framesOf: (pkg: PagePackage, stack: string) => Frame[];
+  readonly #element: () => string | null;
 
   constructor(options: {
     dom: PageDom | undefined;
@@ -111,7 +116,10 @@ export class PageScreen {
     send: Send;
     /** The places in a package's page file that an error's stack names. */
     framesOf?: (pkg: PagePackage, stack: string) => Frame[];
+    /** The id of the tab of the document on screen, as Onshape names it. */
+    element?: () => string | null;
   }) {
+    this.#element = options.element ?? (() => null);
     this.#dom = options.dom;
     this.#kit = options.kit;
     this.#hover = options.hover;
@@ -136,12 +144,15 @@ export class PageScreen {
       remove: (id) => {
         if (this.#hosts.get(id)?.pkg === pkg.id) this.#remove(id);
       },
-      take: (handler) => gone() ?? this.#take(pkg, handler),
+      take: (handler, overView = true) => gone() ?? this.#take(pkg, handler, overView !== false),
       release: () => {
         if (this.#holder?.pkg === pkg.id) this.#release(false);
       },
       geometry: async (id) => gone() ?? (this.#kit()?.geometry(String(id)) ?? fail('not-available', 'The 3D view is not ready.')),
       pointAt: async (x, y) => gone() ?? (this.#kit()?.pointAt(Number(x), Number(y)) ?? fail('not-available', 'The 3D view is not ready.')),
+      typing: (on) => {
+        if (alive()) this.#dom?.typing(on === true);
+      },
       icon: (name) => (typeof name === 'string' && iconName.test(name) ? this.#icons(name) : null),
       topRow: (item) => {
         const stopped = gone();
@@ -163,6 +174,8 @@ export class PageScreen {
       failed: (message, stack) => {
         if (!alive() || this.#off.has(pkg.id)) return;
         this.#off.add(pkg.id);
+        // Its world still runs: a pick or question waiting on the person ends, and fails with screen-off.
+        if (this.#holder?.pkg === pkg.id) this.#release(true);
         this.stop(pkg.id);
         const frames = this.#framesOf(pkg, String(stack));
         this.#send({ type: 'screenFailed', package: pkg.id, revision: pkg.revision, message: String(message).slice(0, 2000), ...(frames.length > 0 ? { frames } : {}) });
@@ -180,14 +193,17 @@ export class PageScreen {
     if (this.#topRows.delete(pkg)) this.#send({ type: 'topRow', package: pkg, item: null });
   }
 
-  /** Input is over the view on screen, so it ends when the person moves to another place. */
+  /** Input is over the view on screen, so it ends when the person moves to another place or tab of the document. */
   placeChanged(): void {
     if (this.#holder) this.#release(true);
+    this.#makeRoom();
     this.#watch();
+    this.#refresh();
   }
 
   /** Onshape's toolkit for the screen arrived or changed: the theme and the view are read again. */
   toolkitReady(): void {
+    this.#makeRoom();
     this.#watch();
     for (const where of ['toolbar', 'menu'] as const) for (const pkg of this.#ui[where].keys()) this.#apply(where, pkg);
   }
@@ -196,13 +212,15 @@ export class PageScreen {
     const kit = this.#kit();
     if (!kit) return ok;
     const entries = this.#ui[where].get(pkg);
-    return kit[where](pkg, entries?.made ?? [], entries?.run ?? (() => {}));
+    // A toolbar the toolkit cannot find is said once by the self-test; the package carries on without it.
+    kit[where](pkg, entries?.made ?? [], entries?.run ?? (() => {}));
+    return ok;
   }
 
   #place(pkg: string, spec: PlaceSpec): string {
     const slot: Slot = spec.place === 'float' ? spec.corner : spec.place;
     const id = this.#dom!.host(slot);
-    this.#hosts.set(id, { pkg, slot, ...(spec.place === 'point' ? { at: spec.at } : {}) });
+    this.#hosts.set(id, { pkg, slot, ...(spec.place === 'point' ? { at: spec.at, element: this.#element() } : {}) });
     this.#dom!.theme(this.#theme);
     if (spec.place === 'side') this.#makeRoom();
     this.#watch();
@@ -223,8 +241,8 @@ export class PageScreen {
   #makeRoom(): void {
     const wanted = [...this.#hosts.values()].some((host) => host.slot === 'side');
     if (wanted === this.#roomMade) return;
-    this.#roomMade = wanted;
-    this.#kit()?.makeRoom(wanted ? sideWidth : 0);
+    // Made only once the toolkit says so: a panel shown before Onshape's document is there is tried again.
+    if (this.#kit()?.makeRoom(wanted ? sideWidth : 0) === true) this.#roomMade = wanted;
   }
 
   // Frames, the theme, the pointer and the window's size are followed only while some host shows.
@@ -266,9 +284,11 @@ export class PageScreen {
     const origin = rects.view ?? { left: 0, top: 0 };
     const points = pinned.filter(([, host]) => host.at);
     const projected = points.length > 0 && kit ? kit.project(points.map(([, host]) => host.at!)) : [];
-    points.forEach(([id], index) => {
+    // A point belongs to the tab of the document it was made in: another Part Studio has its own model.
+    const shown = this.#element();
+    points.forEach(([id, host], index) => {
       const at = projected[index];
-      this.#dom!.at(id, (at?.x ?? 0) - origin.left, (at?.y ?? 0) - origin.top, Boolean(at));
+      this.#dom!.at(id, (at?.x ?? 0) - origin.left, (at?.y ?? 0) - origin.top, Boolean(at) && host.element === shown);
     });
     for (const [id, host] of pinned) {
       if (host.at) continue;
@@ -283,7 +303,9 @@ export class PageScreen {
   }
 
   // One package holds input at a time, and Esc always gives it back.
-  #take(pkg: PagePackage, handler: (event: ScreenInput) => void): ToolkitAnswer {
+  #take(pkg: PagePackage, handler: (event: ScreenInput) => void, overView: boolean): ToolkitAnswer {
+    // Clicks and drags are over the 3D view: with none on screen, nothing could ever be picked.
+    if (overView && !this.#kit()?.rects().view) return fail('wrong-place', 'There is no 3D view on screen to take the pointer over.');
     if (this.#holder) {
       const who = this.#holder.pkg === pkg.id ? 'It already holds' : `${this.#holder.pkg} holds`;
       return fail('busy', `${who} the keyboard and pointer. Esc gives them back.`);

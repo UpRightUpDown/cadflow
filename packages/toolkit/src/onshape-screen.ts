@@ -305,6 +305,8 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
   let room = 0;
   let written: string | null = null;
   let roomWatch: Observer | null = null;
+  // The area cadflow took room from: one Onshape made since is at its full width already.
+  let narrowed: El | null = null;
   function takeRoom(area: El, from: number): void {
     area.style.width = `${Math.max(0, from - room)}px`;
     written = area.getAttribute('style');
@@ -419,18 +421,24 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     makeRoom(width) {
       try {
         const area = use('documentArea') as El;
-        if (width === room) return true;
+        if (width === room && (room === 0 || area === narrowed)) return true;
         // What Onshape gave the area, before cadflow took any of it.
-        const full = (Number.parseFloat(area.style.width ?? '') || rectOf(area)?.width || 0) + room;
+        const set = Number.parseFloat(area.style.width ?? '') || rectOf(area)?.width || 0;
+        const full = area === narrowed ? set + room : set;
         room = width;
-        takeRoom(area, full);
         roomWatch?.disconnect();
         roomWatch = null;
+        if (room === 0 && area !== narrowed) {
+          narrowed = null;
+          return true;
+        }
+        takeRoom(area, full);
+        narrowed = room > 0 ? area : null;
         if (room > 0) {
           roomWatch = new Observer(() => {
             if (area.getAttribute('style') === written) return;
-            const set = Number.parseFloat(area.style.width ?? '');
-            if (Number.isFinite(set)) takeRoom(area, set);
+            const given = Number.parseFloat(area.style.width ?? '');
+            if (Number.isFinite(given)) takeRoom(area, given);
           });
           roomWatch.observe(area, { attributes: true, attributeFilter: ['style'] });
         }

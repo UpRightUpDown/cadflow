@@ -13,7 +13,7 @@ function box(element: HTMLElement, style: Partial<CSSStyleDeclaration>): HTMLEle
   return element;
 }
 
-export function pageDom(): PageDom {
+export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boolean) => void }): PageDom {
   const make = (style: Partial<CSSStyleDeclaration>) => box(document.createElement('div'), { position: 'absolute', pointerEvents: 'none', ...style });
   const stack = (style: Partial<CSSStyleDeclaration>) => make({ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', maxWidth: '50%', maxHeight: '100%', boxSizing: 'border-box', ...style });
   // One fixed layer over the page, made when the first host is, holding every slot.
@@ -118,10 +118,14 @@ export function pageDom(): PageDom {
     },
     input(fn) {
       taking = fn;
+      tell.holding(true);
       return () => {
-        if (taking === fn) taking = null;
+        if (taking !== fn) return;
+        taking = null;
+        tell.holding(false);
       };
     },
+    typing: (on) => tell.typing(on),
     pointer(fn) {
       const moved = (event: PointerEvent) => fn(event.clientX, event.clientY);
       window.addEventListener('pointermove', moved, { capture: true, passive: true });

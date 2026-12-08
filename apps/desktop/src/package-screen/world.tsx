@@ -26,6 +26,9 @@ const unwrap = <T,>(answer: Answer): T => {
   return answer.value as T;
 };
 const invalid = (message: string) => coded('invalid-args', message);
+const notText = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
+const typesText = (target: EventTarget | null) =>
+  target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && !notText.has(target.type)) || (target instanceof HTMLElement && target.isContentEditable);
 
 function makeScreen(raw: ScreenRaw) {
   const sheet = new CSSStyleSheet();
@@ -66,6 +69,15 @@ function makeScreen(raw: ScreenRaw) {
     const container = document.createElement('div');
     container.className = 'contents';
     shadow.append(container);
+    // Keys typed into a text box of the package's own type there: cadflow's bindings and Onshape's
+    // shortcuts leave them alone. Only this world sees inside the closed root, so it says so.
+    shadow.addEventListener('focusin', (event) => raw.typing(typesText(event.target)));
+    shadow.addEventListener('focusout', () => raw.typing(false));
+    for (const type of ['keydown', 'keyup', 'keypress']) {
+      shadow.addEventListener(type, (event) => {
+        if (typesText(event.target)) event.stopPropagation();
+      });
+    }
     const entry = { root: createRoot(container), id };
     roots.add(entry);
     const render = () => entry.root.render(<Guard>{draw()}</Guard>);
@@ -133,9 +145,9 @@ function makeScreen(raw: ScreenRaw) {
       if ('onClose' in where && typeof where.onClose === 'function') where.onClose();
     };
     // A point label stands above its point, with a dot on the point itself.
-    const pinned = (node: Node) => (
+    const pinned = (content: Node) => (
       <div className="flex flex-col items-center">
-        <Label>{node}</Label>
+        <Label>{content}</Label>
         <span aria-hidden className="mt-1 size-2 rounded-full border-2 border-surface bg-primary" />
       </div>
     );
@@ -243,8 +255,14 @@ function makeScreen(raw: ScreenRaw) {
       };
       try {
         release = take((event) => {
-          if (event.type === 'end') answer(null);
-        });
+          if (event.type !== 'end') return;
+          // Given back because the interface failed: the question was not answered.
+          if (off) {
+            done = true;
+            shown?.close();
+            reject(off);
+          } else answer(null);
+        }, false);
         shown = mount({ place: 'message' }, () => <Question question={question} choices={[...choices]} answer={answer} />);
       } catch (error) {
         done = true;
@@ -255,14 +273,14 @@ function makeScreen(raw: ScreenRaw) {
   }
 
   // Input over the view, for this package. `onEvent` gets each event, and `end` once cadflow ends it.
-  function take(onEvent: (event: ScreenInput) => void): () => void {
+  function take(onEvent: (event: ScreenInput) => void, overView = true): () => void {
     if (off) throw off;
     let held = true;
     unwrap(raw.take((event) => {
       if (!held) return;
       if (event.type === 'end') held = false;
       onEvent(event);
-    }));
+    }, overView));
     return () => {
       if (!held) return;
       held = false;
@@ -317,6 +335,7 @@ function makeScreen(raw: ScreenRaw) {
     return new Promise((resolve, reject) => {
       // What is under the pointer: the item and whether it can be picked, once known.
       let hover: { item: Item | null; ok: boolean } | null = null;
+      let pending = false;
       let asked = 0;
       let done = false;
       let release = () => {};
@@ -342,9 +361,11 @@ function makeScreen(raw: ScreenRaw) {
           return shown === null ? null : <Label>{shown}</Label>;
         });
         release = take((event) => {
-          if (event.type === 'end') return finish(() => reject(coded('cancelled', 'The person pressed Esc.')));
+          if (event.type === 'end') return finish(() => reject(off ?? coded('cancelled', 'The person pressed Esc.')));
           if (event.type === 'over') {
             const mine = ++asked;
+            // Until the new item is known and the filter answered, a click picks nothing: never the item before.
+            pending = event.id !== null;
             if (event.id === null) {
               hover = null;
               return label?.render();
@@ -354,12 +375,13 @@ function makeScreen(raw: ScreenRaw) {
               let ok = item !== null && item.kind === kind;
               if (ok && filter) ok = Boolean(await filter(item!));
               if (mine !== asked || done) return;
+              pending = false;
               hover = { item, ok };
               label?.render();
             }).catch((error: unknown) => finish(() => reject(error)));
             return;
           }
-          if (event.type === 'pointer' && event.phase === 'click' && hover?.ok && hover.item) {
+          if (event.type === 'pointer' && event.phase === 'click' && !pending && hover?.ok && hover.item) {
             const picked = hover.item;
             void raw.pointAt(event.x, event.y).then((answer) => finish(() => resolve({ ...picked, at: 'value' in answer ? (answer.value as Point | null) : null })));
           }

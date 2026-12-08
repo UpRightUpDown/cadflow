@@ -37,8 +37,13 @@ export interface ScreenRaw {
   /** Moves a `point` host to another point. */
   move(id: string, at: Point): void;
   remove(id: string): void;
-  /** Takes the keyboard and pointer over the view for this package, or answers `busy`. */
-  take(handler: (event: ScreenInput) => void): ToolkitAnswer;
+  /**
+   * Takes the keyboard and pointer over the view for this package, or answers `busy`. Without
+   * `overView`, only the keyboard matters, as for a question, and no 3D view need be on screen.
+   */
+  take(handler: (event: ScreenInput) => void, overView?: boolean): ToolkitAnswer;
+  /** The focus went in or out of a text box in the package's interface. */
+  typing(on: boolean): void;
   release(): void;
   /** What the item with Onshape's id is, as typed geometry, or null. */
   geometry(id: string): Promise<ToolkitAnswer>;

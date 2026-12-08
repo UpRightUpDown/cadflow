@@ -1117,7 +1117,8 @@ export interface ScreenTools {
    * @throws cancelled The person pressed Esc, or moved to another place.
    * @throws invalid-args The kind is not face, edge or vertex, there is no prompt, or `filter` is not a function.
    * @throws busy Another package holds the keyboard and pointer.
-   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @throws wrong-place There is no 3D view on screen.
+   * @throws screen-off Your interface was turned off in this tab, before or during the pick, after one of its components threw.
    * @example
    * try {
    *   const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a round face', filter: (item) => item.surface === 'cylinder' });
@@ -1136,6 +1137,7 @@ export interface ScreenTools {
    * @places partStudio, assembly
    * @throws invalid-args A handler is not a function.
    * @throws busy Another package, or yours, already holds the keyboard and pointer.
+   * @throws wrong-place There is no 3D view on screen.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
    * @example
    * await new Promise((done) => {
@@ -1168,7 +1170,8 @@ export interface ScreenTools {
    * Adds a section of your commands to Onshape's toolbar, in place of the one you added before.
    * Each entry shows its icon in Onshape's own look, with the command's title as its tooltip, and
    * a click runs it. Give an empty list to take the section away; it also goes when your package
-   * is turned off. At most eight entries.
+   * is turned off. At most eight entries. If Onshape's page has changed and cadflow cannot find its
+   * toolbar, the entries do not show and the person is told once that part of cadflow is off.
    * @places onshape
    * @throws invalid-args An entry's command is not yours, its icon is not one of Lucide's or is missing, or there are more than eight.
    * @throws not-available Onshape's page has changed and cadflow cannot find its toolbar.

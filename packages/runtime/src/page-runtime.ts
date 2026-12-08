@@ -315,6 +315,7 @@ export function startPage(host: PageHost): void {
     icons: (name) => host.screen?.icon(name) ?? null,
     send: (message) => host.send(message),
     framesOf: (pkg, stack) => framesOf(stack, codeUrl(pkg), pkg.code),
+    element: () => toolkit?.element() ?? null,
   });
   let document = false;
   let place: PagePlace = 'none';
@@ -460,6 +461,7 @@ export function startPage(host: PageHost): void {
       // Another tab of the same kind, such as a second Part Studio: what is watched is its own.
       element = shown;
       watch(true);
+      screen.placeChanged();
     }
     if (place === 'none' || tested.has(place)) return;
     const pending = testUntil.get(place);

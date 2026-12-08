@@ -473,7 +473,8 @@ Asks the person to pick an item of a kind in the 3D view, and answers it, typed,
 - `cancelled`: The person pressed Esc, or moved to another place.
 - `invalid-args`: The kind is not face, edge or vertex, there is no prompt, or `filter` is not a function.
 - `busy`: Another package holds the keyboard and pointer.
-- `screen-off`: Your interface was turned off in this tab after one of its components threw.
+- `wrong-place`: There is no 3D view on screen.
+- `screen-off`: Your interface was turned off in this tab, before or during the pick, after one of its components threw.
 
 **Example:**
 
@@ -500,6 +501,7 @@ Takes the keyboard, and presses, drags and clicks of the left button over the 3D
 
 - `invalid-args`: A handler is not a function.
 - `busy`: Another package, or yours, already holds the keyboard and pointer.
+- `wrong-place`: There is no 3D view on screen.
 - `screen-off`: Your interface was turned off in this tab after one of its components threw.
 
 **Example:**
@@ -548,7 +550,7 @@ cadflow.screen.topRow(null);
 toolbar(entries: OnshapeEntry[]): void;
 ```
 
-Adds a section of your commands to Onshape's toolbar, in place of the one you added before. Each entry shows its icon in Onshape's own look, with the command's title as its tooltip, and a click runs it. Give an empty list to take the section away; it also goes when your package is turned off. At most eight entries.
+Adds a section of your commands to Onshape's toolbar, in place of the one you added before. Each entry shows its icon in Onshape's own look, with the command's title as its tooltip, and a click runs it. Give an empty list to take the section away; it also goes when your package is turned off. At most eight entries. If Onshape's page has changed and cadflow cannot find its toolbar, the entries do not show and the person is told once that part of cadflow is off.
 
 **Works in:** any Onshape document.
 

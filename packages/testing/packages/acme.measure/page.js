@@ -25,11 +25,16 @@ function usePicked() {
   return picked;
 }
 
+// What each new label says before its number, which the person can change in the panel.
+let prefix = 'Face';
+
 function Panel() {
   const faces = usePicked();
+  const [text, setText] = React.useState(prefix);
   return h(
     'div',
     { className: 'flex flex-col gap-3' },
+    h(ui.Input, { 'aria-label': 'Label text', value: text, onChange: (event) => setText((prefix = event.target.value)) }),
     h(
       'div',
       { className: 'flex gap-2' },
@@ -57,7 +62,7 @@ function showPanel() {
 async function pick() {
   try {
     const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a face to measure' });
-    const label = face.at ? cadflow.screen.show({ place: 'point', at: face.at }, `${picked.length + 1}. ${nameOf(face)}`) : null;
+    const label = face.at ? cadflow.screen.show({ place: 'point', at: face.at }, `${prefix} ${picked.length + 1}: ${nameOf(face)}`) : null;
     picked.push({ ...face, label });
     changed();
     return { surface: face.surface, at: face.at };

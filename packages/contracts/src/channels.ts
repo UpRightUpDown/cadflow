@@ -11,6 +11,8 @@ export const channels = {
   editable: 'cadflow:editable',
   /** Shell to main: the keys screen is recording keys, so they must not run commands. */
   recording: 'cadflow:recording',
+  /** A tab to main: whether a package holds its keyboard and pointer now, so Esc reaches the page to end it. */
+  holding: 'cadflow:holding',
   /** Between main and the page runtime in a tab, both ways: packages, commands and the toolkit's findings. */
   page: 'cadflow:page',
 } as const;

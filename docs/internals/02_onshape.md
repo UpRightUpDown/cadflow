@@ -60,7 +60,7 @@ An Assembly's step runs through the same function, queue, undo-list watch, take-
 - **What is under the pointer.** Each entry of the preselection list has `entityMetaData.geometries[0]`: a face has `surfaceType` (0 plane, 1 cylinder, 2 cone, 3 sphere, 4 torus) and `surfaceParameters` in metres, origin then direction then, for a round face, the radius at index 9, with `flipComputedNormals` saying a plane's normal points the other way; an edge has `edgeType` (1 line, 3 circle) and no parameters. Planes and sketches have no `bodyId`. `retrieveCanvasLocationWorldPosition` answers the point under a canvas pixel, and a far point over empty space.
 - **The theme** is `data-os-theme` on the body, `light` or `dark`, from the person's Onshape setting, not the system's.
 - **The toolbar** is rows of `.toolbar-item` in `.custom-toolbar`; undo and redo sit in a row of their own, so the toolkit adds to the row with the most items. A section is a `.toolset-seperator` (Onshape's spelling) and a `.toolset` of `.tool` elements. Onshape draws the toolbar again as the person works, so a section is put back after any change to the page.
-- **The right-click menu** is a `ul.context-menu-root` of `li.context-menu-item`, made each time it opens; entries go after a `context-menu-separator` at its end.
+- **The right-click menu** is a `ul.context-menu-root` of `li.context-menu-item`, made each time it opens; entries go after a `context-menu-separator` at its end. It exists only while open, so the self-test cannot look for it: if Onshape changes it, entries stop showing and nothing says so.
 
 ## Traps
 
