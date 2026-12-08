@@ -40,9 +40,20 @@ The pieces today come from `btTs`, Onshape's namespace of readable names, filled
 - **One undo for a step.** Onshape's document model fires `beforeSendUndoRedoMessage` with the undo or redo it is about to send. While a step's entries are exactly the newest on the undo list, no step is being sent and no call waits, the toolkit makes a one-entry undo take the whole step, and a one-entry redo put it back.
 - **A sketch on a face** has its origin where the model's origin falls on the face's plane.
 
+## Changing an Assembly
+
+An Assembly's step runs through the same function, queue, undo-list watch, take-back and Ctrl+Z widening as a Part Studio's: Onshape's undo list and `beforeSendUndoRedoMessage` work the same in an Assembly. The connection both use is the document controller's `elementConnection`. Each change is one message Onshape's own tools send, and each makes one undo entry.
+
+- **Insert** is `ui.assembly.GBTUiAssemblyInsertOccurrence` with an insertable from `ui.document.GBTUiQueryInsertablesForConfiguration`, a read that names the source tab, and `initialTransform` in metres. The new instance's id is the last entry of the answer's `insertedOccurrences[0].path`.
+- **Mates** are `ui.assembly.GBTUiCreateInferencedMate` with `addToModel: true`, which commits a mate in one message, named by Onshape. An instance's origin is an inference query on its path with type 0 and no ids; a mate connector of the Assembly is a feature query with path `[]`. A fastened mate moves the first side's instance to the second side.
+- **Mate connectors** are Onshape's own new connector from `ui.assembly.GBTUiCreateMateConnectorAtInstanceOrigin`, a read, then `ui.assembly.GBTUiAssemblyAddNode` sent with no answer and `ui.GBTUiCommit`, as its dialog does. A commit that fails sends `ui.GBTUiCancel`, so no edit stays open.
+- **Move** is `assembly.GBTAlignAxisTransformOccurrences` from the instance's frame to the same frame at the new point, with `moveReferencePoint: true`; without it Onshape answers "Moving instances had no effect." Fix and hide are `GBTUiChangeOccurrenceFixedStatus` and `GBTUiChangeOccurrenceVisibility`. Delete is the Assembly's own `createDeleteNodesMessage`, rename its tree controller's `createRenameMessage`, and edit `ui.GBTUiQuickEditFeature` against the definition `GBTUiAssemblyTreeItemDefinitionRequest` reads, since the tab keeps no mate's parameters.
+- **Refusals come two ways.** Some answers carry Onshape's refusal in `error`, such as a move mates hold. A mate to something it cannot resolve is accepted and left failing, with Onshape's message on its tree node, so a step that leaves a mate failing counts as refused, as in a Part Studio.
+- **Read back** comes from the tree, `definition.assemblyTree.pathToNodes`, and the 3D view's occurrences, which hold each instance's transform, `isFixed` and `isHidden`. `assembly.tree` reads the same two.
+
 ## Traps
 
-- **Messages that wedge an element.** Message `859`, and `544` sent after a `551` with `measureDuringDragCall: null`, were never answered. Every later call to that element then queued for about two minutes, and a reload did not help. Never send them, and put a timeout on every call.
+- **Messages that wedge an element.** Message `859` (`assembly.GBTUniqueMatrixTransformOccurrences`), and `544` sent after a `551` with `measureDuringDragCall: null`, were never answered. Every later call to that element then queued for about two minutes, and a reload did not help. Never send them, and put a timeout on every call.
 - **Dropped edits look like success.** An edit for an unregistered element, with no open session, or of a node that is not there, answers cleanly and changes nothing. Read the state back. Only the Part Studio on screen is registered, so a step stops if the tab changes under it.
 - **Views animate.** `animateToStandardView` returns at once and turns the camera over the next half second, and it ignores a name it does not know. `view.turnTo` answers only once the canvas reports the view, and fails if it never does.
 - **Signed out, a document still loads.** The whole app starts, then the address changes to `/signin` about a second later. "A document is open" means the address starts with `/documents/` and the document controller exists.

@@ -271,6 +271,66 @@ cadflow.log(`Added ${refs.sketch} and ${refs.block}.`);
 await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }]);
 ```
 
+### cadflow.assembly.tree
+
+```ts
+tree(): Promise<AssemblyTree>;
+```
+
+Answers what is at the top of the Assembly on screen: its instances, with where each comes from, where it is and whether it is fixed or hidden; its mates, with the instances each joins; and its mate connectors.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot read the Assembly.
+- `failed`: Onshape refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const tree = await cadflow.assembly.tree();
+const failing = tree.mates.filter((mate) => mate.state === 'error');
+cadflow.log(`${tree.instances.length} instances, ${failing.length} failing mates.`);
+```
+
+### cadflow.assembly.change
+
+```ts
+change(changes: AssemblyChange[]): Promise<ChangeResult>;
+```
+
+Changes the Assembly on screen with one step: the changes, in order. It works as `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back, each change goes through Onshape's page as its own tools send it, the step goes through the `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that did not fail before, is taken back whole. Parts and Assemblies come from this document.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, or a parameter does not exist or a value does not fit it. The message names it.
+- `cancelled`: A package's `model.changing` handler stopped the step. The message names it.
+- `busy`: A mate or other feature is open for editing in Onshape. Close it and try again.
+- `cannot-edit`: The person can only view this document.
+- `rejected`: Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
+- `failed`: Onshape did not answer in time, the Assembly on screen changed, or cadflow could not take back a failed step without undoing something else. The message says what to undo.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { refs } = await cadflow.assembly.change([
+  { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'base' } },
+  { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'lid', at: [0, 0, 60] } },
+  { mate: { type: 'fastened', between: [{ origin: 'lid' }, { origin: 'base' }], ref: 'joint' } },
+]);
+await cadflow.assembly.change([{ edit: refs.joint, parameters: { mateOffsetEnabled: true, mateOffsetDistanceZ: '25 mm' } }]);
+cadflow.log(`Fastened ${refs.lid} to ${refs.base}.`);
+await cadflow.assembly.change([{ delete: refs.joint }, { delete: refs.lid }, { delete: refs.base }]);
+```
+
 ### cadflow.view.turnTo
 
 ```ts
@@ -718,21 +778,103 @@ export type Change = { add: NewFeature } | { sketch: NewSketch } | { edit: strin
 
 ### ChangeResult
 
-What `partStudio.change` answers: the features the step added.
+What `partStudio.change` and `assembly.change` answer: what the step added.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `added` | `string[]` | The ids of the features and sketches the step added, in order. |
-| `refs` | `{ [ref: string]: string }` | The id of each feature the step gave a `ref`, by its ref. |
+| `added` | `string[]` | The ids of the features and sketches, or the instances, mates and mate connectors, the step added, in order. |
+| `refs` | `{ [ref: string]: string }` | The id of each thing the step gave a `ref`, by its ref. |
+
+### Point
+
+A point in an Assembly, in millimetres from its origin: `[x, y, z]`.
+
+```ts
+export type Point = [number, number, number];
+```
+
+### MateType
+
+The kinds of mate `assembly.change` makes.
+
+```ts
+export type MateType = 'fastened' | 'revolute' | 'slider' | 'cylindrical' | 'planar' | 'parallel';
+```
+
+### Connector
+
+Where a mate attaches: an instance's own origin, by the instance's id or ref, or a mate connector in the Assembly, by its id or ref.
+
+```ts
+export type Connector = { origin: string } | { connector: string };
+```
+
+### AssemblyChange
+
+One change to the Assembly. An instance, mate or mate connector is named by its id, as `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
+
+- `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. - `mate` joins two connectors with a mate of a kind. - `connector` makes a mate connector at an instance's origin, moved by `offset`. - `edit` sets a mate's or mate connector's parameters, by Onshape's ids for them, such as `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`. - `rename` renames a mate or mate connector. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three.
+
+```ts
+export type AssemblyChange = | { insert: { from: string; part?: string; at?: Point; onto?: Connector; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } } | { connector: { on: string; offset?: Point; name?: string; ref?: string } } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; to: Point } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string };
+```
+
+### Instance
+
+An instance at the top of the Assembly on screen.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, which stays the same when it moves. |
+| `name` | `string` | The name shown in the instance list, such as `Part 1 <1>`. |
+| `source` | `{ documentId: string; elementId: string; partId: string }` | Where it comes from: the document and tab, and the part's id, empty for an Assembly. |
+| `position` | `Point` | Where its origin is, in millimetres. |
+| `fixed` | `boolean` | Whether it is fixed where it is. |
+| `hidden` | `boolean` | Whether it is hidden in the 3D view. |
+| `suppressed` | `boolean` | Whether it is suppressed. |
+
+### Mate
+
+A mate in the Assembly on screen.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its feature id, which stays the same when it is renamed. |
+| `name` | `string` | The name shown in the mate list, such as `Fastened 1`. |
+| `type` | `string` | Its kind, such as `fastened` or `pinSlot`. |
+| `state` | `FeatureState` | Whether it solved, with a warning, failed or is suppressed. |
+| `message` | `string` | Onshape's message about it, if it has one. |
+| `instances` | `(string \| null)[]` | The ids of the instances each of its two connectors sits on, or null where Onshape does not say. |
+
+### MateConnector
+
+A mate connector at the top of the Assembly on screen.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its feature id, which stays the same when it is renamed. |
+| `name` | `string` | The name shown in the mate list, such as `Mate connector 1`. |
+| `instance` | `string \| null` | The id of the instance it sits on, or null where Onshape does not say. |
+| `state` | `FeatureState` | Whether it built, built with a warning, failed or is suppressed. |
+| `message` | `string` | Onshape's message about it, if it has one. |
+
+### AssemblyTree
+
+What `assembly.tree` answers: what is at the top of the Assembly.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `instances` | `Instance[]` | The instances, in the order of the instance list. |
+| `mates` | `Mate[]` | The mates, in the order of the mate list. |
+| `connectors` | `MateConnector[]` | The mate connectors made in the Assembly itself. |
 
 ### ModelChangingEvent
 
-A step about to be sent to Onshape, as `model.changing` carries it.
+A step about to be sent to Onshape, as `model.changing` carries it: the changes, as the package wrote them, for the place they go to. A handler can pass on changed ones.
 
-| Field | Type | Meaning |
-|---|---|---|
-| `changes` | `Change[]` | The changes, as the package wrote them. A handler can pass on changed ones. |
-| `package` | `string` | The id of the package that asked for them. |
+```ts
+export type ModelChangingEvent = { place: 'partStudio'; changes: Change[]; package: string } | { place: 'assembly'; changes: AssemblyChange[]; package: string };
+```
 
 ### CommandEvent
 
@@ -775,7 +917,7 @@ The events, by name, with what each carries: cadflow's, and those of the package
 | `person.active` | `Record<string, never>` | After: input came again after the person was idle. |
 | `selection.changed` | `{ ids: string[] }` | After: what is selected in the Part Studio or Assembly on screen changed. `ids` are Onshape's ids of what is selected. |
 | `pointer.moved` | `{ over: string \| null }` | After: what is under the pointer in the 3D view changed, at most once a frame. `over` is Onshape's id of it, or null. |
-| `model.changing` | `ModelChangingEvent` | Before: a package is about to change the Part Studio on screen with `partStudio.change`. Pass on changed `changes`, or stop the step, which then fails with `cancelled`. |
+| `model.changing` | `ModelChangingEvent` | Before: a package is about to change the Part Studio or Assembly on screen, with `partStudio.change` or `assembly.change`; `place` says which. Pass on changed `changes`, or stop the step, which then fails with `cancelled`. |
 | `model.changed` | `{ elementId: string }` | After: the model changed, by an edit or an undo, by anyone. |
 
 ### EventName
@@ -844,6 +986,8 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.document.info` | `{ args: Record<string, never>; result: DocumentInfo }` | The same as `cadflow.document.info()`. |
 | `cadflow.partStudio.features` | `{ args: Record<string, never>; result: Feature[] }` | The same as `cadflow.partStudio.features()`. |
 | `cadflow.partStudio.change` | `{ args: { changes: Change[] }; result: ChangeResult }` | The same as `cadflow.partStudio.change(changes)`. |
+| `cadflow.assembly.tree` | `{ args: Record<string, never>; result: AssemblyTree }` | The same as `cadflow.assembly.tree()`. |
+| `cadflow.assembly.change` | `{ args: { changes: AssemblyChange[] }; result: ChangeResult }` | The same as `cadflow.assembly.change(changes)`. |
 | `cadflow.view.turnTo` | `{ args: { view: StandardView }; result: { view: StandardView } }` | The same as `cadflow.view.turnTo(view)`. |
 | `cadflow.view.fit` | `{ args: Record<string, never>; result: Record<string, never> }` | The same as `cadflow.view.fit()`. |
 

@@ -1,6 +1,6 @@
 # Use the toolkit
 
-The toolkit is how a package reads and changes the model and controls the 3D view. It is the `document`, `partStudio` and `view` parts of `cadflow`. Each function works through Onshape's own page, so it needs no API key, and none hands your code a raw Onshape object.
+The toolkit is how a package reads and changes the model and controls the 3D view. It is the `document`, `partStudio`, `assembly` and `view` parts of `cadflow`. Each function works through Onshape's own page, so it needs no API key, and none hands your code a raw Onshape object.
 
 ## What the toolkit has
 
@@ -9,6 +9,8 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.document.info()` | Answers the document, workspace and tab ids, the tab's name, its kind and whether the person can edit | Any Onshape document |
 | `cadflow.partStudio.features()` | Answers the Part Studio's features in order, with their names, kinds and states | A Part Studio |
 | `cadflow.partStudio.change(changes)` | Adds, edits, renames, moves, suppresses and deletes features and sketches, as one step | A Part Studio |
+| `cadflow.assembly.tree()` | Answers the Assembly's instances, mates and mate connectors, with where each instance is | An Assembly |
+| `cadflow.assembly.change(changes)` | Inserts parts and Assemblies, mates, makes mate connectors, moves, fixes, hides and deletes, as one step | An Assembly |
 | `cadflow.view.turnTo(view)` | Turns the view to a standard view and answers once Onshape shows it | A Part Studio or an Assembly |
 | `cadflow.view.fit()` | Zooms the view so the whole model fits | A Part Studio or an Assembly |
 

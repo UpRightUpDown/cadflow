@@ -1,0 +1,31 @@
+{
+  // An example package that changes an Assembly. Its code names nothing inside Onshape: it uses only
+  // `cadflow`.
+  "id": "acme.pairs",
+  "name": "Acme pairs",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "description": "Inserts a part twice into the Assembly on screen and fastens the two, and changes the last pair it made.",
+  "page": "page.js",
+  "commands": [
+    { "id": "acme.pairs.add", "title": "Insert a fastened pair", "places": ["assembly"], "keys": ["Alt+Shift+P"] },
+    { "id": "acme.pairs.stack", "title": "Stack a third part onto the last pair", "places": ["assembly"] },
+    { "id": "acme.pairs.move", "title": "Move the last pair", "places": ["assembly"] },
+    { "id": "acme.pairs.fix", "title": "Fix or unfix the last pair's base", "places": ["assembly"] },
+    { "id": "acme.pairs.hide", "title": "Hide or show the last pair's top", "places": ["assembly"] },
+    { "id": "acme.pairs.hinge", "title": "Make the last pair's mate a hinge", "places": ["assembly"] },
+    { "id": "acme.pairs.remove", "title": "Delete the last pair", "places": ["assembly"] },
+    { "id": "acme.pairs.badMate", "title": "Mate a part to itself", "places": ["assembly"] },
+    { "id": "acme.pairs.stuckMove", "title": "Fix the last pair's base, then move it", "places": ["assembly"] },
+    { "id": "acme.pairs.tree", "title": "List the instances and mates", "places": ["assembly"] }
+  ],
+  "settings": [
+    {
+      "id": "acme.pairs.part",
+      "title": "Part to insert",
+      "description": "The Part Studio and part each pair is made of, as Part Studio / part.",
+      "type": "text",
+      "default": "Part Studio 1 / Part 1"
+    }
+  ]
+}

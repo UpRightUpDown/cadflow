@@ -141,6 +141,7 @@ const bootstrap = `'use strict';
       events: freeze({ on: pageOnly('events.on'), emit: pageOnlyAsync('events.emit') }),
       document: freeze({ info: pageOnlyAsync('document.info') }),
       partStudio: freeze({ features: pageOnlyAsync('partStudio.features'), change: pageOnlyAsync('partStudio.change') }),
+      assembly: freeze({ tree: pageOnlyAsync('assembly.tree'), change: pageOnlyAsync('assembly.change') }),
       view: freeze({ turnTo: pageOnlyAsync('view.turnTo'), fit: pageOnlyAsync('view.fit') }),
       notify: (text) => { send({ op: 'notice', text: S(text) }); },
       log: log('info'),

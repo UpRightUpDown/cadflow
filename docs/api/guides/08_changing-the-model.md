@@ -1,6 +1,6 @@
 # Change the model
 
-Your package changes the Part Studio on screen with `cadflow.partStudio.change`. You give it a list of changes, and cadflow sends them to Onshape as one step: one Ctrl+Z takes the whole step back, and one Ctrl+Y puts it back. Each change goes through Onshape's own page, as its dialogs send it, so others in the document see it live and it is in the document's history as the person's own work.
+Your package changes the Part Studio on screen with `cadflow.partStudio.change`, and the Assembly on screen with `cadflow.assembly.change`. You give it a list of changes, and cadflow sends them to Onshape as one step: one Ctrl+Z takes the whole step back, and one Ctrl+Y puts it back. Each change goes through Onshape's own page, as its dialogs send it, so others in the document see it live and it is in the document's history as the person's own work.
 
 ## Add a sketch and a feature
 
@@ -125,12 +125,34 @@ cadflow.commands.handle('acme.tryExtrude', async () => {
 
 `change` also throws `busy` while the person has a feature or sketch open for editing in Onshape, and `cannot-edit` in a document they can only view. Steps never overlap: a second step waits for the first. The reference lists every error.
 
+## Change an Assembly
+
+`cadflow.assembly.change` changes the Assembly on screen the same way, as one step. This command inserts Part 1 twice and fastens the second to the first:
+
+```ts
+cadflow.commands.handle('acme.pair', async () => {
+  const { refs } = await cadflow.assembly.change([
+    { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'base' } },
+    { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'top', at: [0, 0, 60] } },
+    { mate: { type: 'fastened', between: [{ origin: 'top' }, { origin: 'base' }], name: 'Pair' } },
+  ]);
+  return refs;
+});
+```
+
+`insert` takes a part from a Part Studio of this document, by the tab's name and the part's name, or a whole Assembly of this document, by the tab's name. It goes `at` a point in millimetres, or `onto` a connector: `{ insert: { from: 'Part Studio 1', part: 'Part 1', onto: { connector: 'top' } } }` fastens the new instance's origin to the connector, which takes it there.
+
+A mate joins two connectors: an instance's own origin, `{ origin: '<instance>' }`, or a mate connector, `{ connector: '<connector>' }`. `{ connector: { on: '<instance>', offset: [0, 0, 25], ref: 'top' } }` makes one at an instance's origin, 25 mm up. The kinds of mate are `fastened`, `revolute`, `slider`, `cylindrical`, `planar` and `parallel`. `edit` sets a mate's parameters by Onshape's ids, such as `{ edit: '<mate>', parameters: { mateType: 'REVOLUTE' } }`.
+
+An instance can `move` `to` a point, keeping how it is turned, and be fixed, unfixed, hidden and shown: `{ fix: '<instance>' }`, `{ unfix }`, `{ hide }`, `{ show }`. `delete` takes out an instance, mate or connector. A move that mates or fixing hold is refused, with Onshape's message. `cadflow.assembly.tree()` reads the instances, mates and connectors at the top of the Assembly, with their ids.
+
 ## Change or stop another package's step
 
-Every step goes through the `model.changing` before-event before anything is sent. Its handlers run as a chain, as `command.running`'s do, and get the step's `changes` and the `package` that asked. A handler can pass on changed `changes`, or stop the step, which then throws `cancelled` naming your package. This handler makes every extrude Initech parts adds 10 mm deep:
+Every step goes through the `model.changing` before-event before anything is sent. Its handlers run as a chain, as `command.running`'s do, and get the step's `changes`, the `package` that asked and the `place` it goes to, `partStudio` or `assembly`. A handler can pass on changed `changes`, or stop the step, which then throws `cancelled` naming your package. This handler makes every extrude Initech parts adds 10 mm deep:
 
 ```ts
 cadflow.events.on('model.changing', { package: 'initech.parts' }, (event, next) => {
+  if (event.place !== 'partStudio') return next();
   const changes = event.changes.map((change) => ('add' in change && change.add.type === 'extrude' ? { add: { ...change.add, parameters: { ...change.add.parameters, depth: '10 mm' } } } : change));
   return next({ ...event, changes });
 });
