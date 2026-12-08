@@ -1,19 +1,22 @@
-// Changing the Part Studio on screen: the toolkit's code that sends
-// changes, so it names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
+// Changing the Part Studio or Assembly on screen: the toolkit's code that sends changes, so it
+// names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
 //
 // Like `onshapePage`, `onshapeChanges` runs in the page's own world, copied there as text: it must
-// use nothing from outside its own body. It takes a plan from part-studio-changes.ts, which was
-// checked before it got here.
+// use nothing from outside its own body, which is why both places' changes share this one function
+// and its one way of sending a step. It takes a plan from part-studio-changes.ts or
+// assembly-changes.ts, which was checked before it got here.
 
+import type { PlannedAssemblyChange, PlannedConnector } from './assembly-changes.ts';
 import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
 import type { PlannedChange } from './part-studio-changes.ts';
 
 export interface OnshapeChanges {
-  /** Looks for every piece changing a Part Studio needs, as `OnshapePage.selfTest` does. */
+  /** Looks for every piece changing the place on screen needs, as `OnshapePage.selfTest` does. */
   selfTest(commit?: boolean): ToolkitCheck[];
   /**
-   * Runs `partStudio.change` with `{ plan, elementId, by }`: the step goes only to the Part Studio
-   * with that id, the one on screen when it was asked for, and its undo entries name `by`. Any other name answers `unknown-function`. Never throws.
+   * Runs `partStudio.change` or `assembly.change` with `{ plan, elementId, by }`: the step goes
+   * only to the tab with that id, the one on screen when it was asked for, and its undo entries
+   * name `by`. Any other name answers `unknown-function`. Never throws.
    */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
 }
@@ -87,6 +90,22 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (!needed.every((name) => found.has(name))) throw shapeless();
     return (classes = found);
   }
+  // The classes only changing an Assembly needs, in the same module, so a missing one turns off
+  // only assembly.change.
+  const assemblyNeeded = [
+    'ui.document.GBTUiQueryInsertablesForConfiguration',
+    'ui.assembly.GBTUiAssemblyInsertOccurrence',
+    'ui.assembly.GBTUiCreateInferencedMate',
+    'ui.assembly.GBTUiCreateMateConnectorAtInstanceOrigin',
+    'ui.assembly.GBTUiAssemblyAddNode',
+    'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest',
+    'ui.assembly.GBTUiChangeOccurrenceFixedStatus',
+    'ui.assembly.GBTUiChangeOccurrenceVisibility',
+    'assembly.GBTAlignAxisTransformOccurrences',
+    'assembly.GBTOccurrence',
+    'assembly.GBTMInferenceQueryWithOccurrence',
+    'assembly.GBTMFeatureQueryWithOccurrence',
+  ];
   const make = (name: string, fields: Record<string, unknown> = {}) => Object.assign(new (findClasses().get(name)!)(), fields);
 
   const pieces: Record<string, () => unknown> = {
@@ -104,13 +123,37 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!has(list, 'createBelScriptFeature', 'createRenameMessage', 'getActiveFeatureController')) throw shapeless();
       return list;
     },
+    // The connection the document's own dialogs use, the same in a Part Studio and an Assembly.
     connection: () => {
-      const connection = (call(use('documentController'), 'getActiveElementController') as Any | null)?.elementConnection;
+      const connection = (use('documentController') as Any).elementConnection;
       if (connection == null) throw new Missing('Not found.');
       const raw = (connection as Any).connection as Any | undefined;
-      if (!has(connection, 'callAndPromise') || !has(raw, 'getMessagesToServerObservable') || typeof raw?.waitingPromises !== 'object') throw shapeless();
+      if (!has(connection, 'callAndPromise', 'send') || !has(raw, 'getMessagesToServerObservable') || typeof raw?.waitingPromises !== 'object') throw shapeless();
       watch(raw!);
       return connection;
+    },
+    assemblyClasses: () => {
+      const found = findClasses();
+      if (!assemblyNeeded.every((name) => found.has(name))) throw shapeless();
+      return found;
+    },
+    treeController: () => {
+      const tree = call(use('documentController'), 'getActiveAssemblyTreeController');
+      if (tree == null) throw new Missing('Not found.');
+      if (!has(tree, 'createRenameMessage')) throw shapeless();
+      return tree;
+    },
+    // Where each instance is, and whether it is fixed or hidden, as the 3D view shows it.
+    occurrences: () => {
+      const viewers = (btTs()?.graphics as Any | undefined)?.viewer;
+      const viewer = has(viewers, 'getActiveViewer') ? call(viewers, 'getActiveViewer') : null;
+      const managers = has(viewer, 'getModelViewManagers') ? call(viewer, 'getModelViewManagers') : null;
+      const manager = has(managers, 'getManager') ? (call(managers, 'getManager') as Any | null) : null;
+      const assemblies = manager?.assemblies as Record<string, { occurrences?: unknown }> | undefined;
+      if (assemblies == null) throw new Missing('Not found.');
+      const found = assemblies[String(active().get('elementId'))]?.occurrences;
+      if (typeof found !== 'object' || found === null) throw shapeless();
+      return found;
     },
     featureSpecs: () => {
       const specs = (((btTs()?.elements as Any | undefined)?.featureSpecs as Any | undefined)?.FeatureSpecManager as Any | undefined)?.instance;
@@ -132,18 +175,27 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return pieces[piece]!();
   }
   const documentModel = () => (use('documentController') as { documentModel: Any & Node }).documentModel;
-  const element = () => {
+  // The tab on screen, whichever kind it is.
+  const active = () => {
     const found = call(documentModel(), 'getActiveElement') as Any | null;
-    if (found == null || !has(found, 'get', 'getRollbackBarNodeId', 'locationBeforeNode', 'getNodeModelFromFeatureId') || !Array.isArray(found.nodes)) throw new Missing('The Part Studio was not found.');
+    if (found == null || !has(found, 'get', 'getNodeModelFromFeatureId')) throw new Missing('The tab on screen was not found.');
+    return found as Any & Node;
+  };
+  const element = () => {
+    const found = active();
+    if (!has(found, 'getRollbackBarNodeId', 'locationBeforeNode') || !Array.isArray(found.nodes)) throw new Missing('The Part Studio was not found.');
     return found as Any & Node & { nodes: Node[] };
   };
-  const inPartStudio = () => {
+  type Kind = 'partStudio' | 'assembly';
+  const placeNow = (): Kind | null => {
     try {
-      return element().get('elementType') === 0;
+      const type = active().get('elementType');
+      return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : null;
     } catch {
-      return false;
+      return null;
     }
   };
+  const tabName: Record<Kind, string> = { partStudio: 'Part Studio', assembly: 'Assembly' };
 
   // Onshape's numbers for the kinds of sketch constraint, as its messages carry them.
   const constraintNumbers: Record<string, number> = { COINCIDENT: 1, PARALLEL: 2, VERTICAL: 3, HORIZONTAL: 4, PERPENDICULAR: 5, CONCENTRIC: 6, TANGENT: 9, EQUAL: 10, LENGTH: 11, DISTANCE: 12, RADIUS: 14, FIX: 16, DIAMETER: 25 };
@@ -164,7 +216,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       };
       try {
         (call(use('connection'), 'callAndPromise', message) as PromiseLike<unknown>).then(
-          (value) => settle(() => resolve(value)),
+          (value) => {
+            // Some answers come back as answers but carry Onshape's refusal, such as a move that
+            // mates hold in place.
+            const refused = (value as { error?: unknown } | null)?.error;
+            settle(() => (typeof refused === 'string' && refused ? reject(fail('rejected', `Onshape refused it: ${refused}`)) : resolve(value)));
+          },
           (error: unknown) => {
             const text = (error as { message?: unknown; data?: { message?: unknown } } | null)?.message ?? (error as { data?: { message?: unknown } } | null)?.data?.message;
             settle(() => reject(fail('rejected', `Onshape refused it: ${typeof text === 'string' ? text : String(error)}`)));
@@ -175,6 +232,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         reject(error);
       }
     });
+  }
+
+  // Sends a message Onshape's own dialogs send with no answer, such as the start of an edit.
+  function post(message: Msg): void {
+    sending.add(message);
+    call(use('connection'), 'send', message);
   }
 
   // Every edit this tab sends that no step sent, such as the person's own or their Ctrl+Z, counted
@@ -207,17 +270,24 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
   // Looks every so often until `done` holds; a change Onshape never shows did not happen.
   // A look that throws, as when Onshape took the Part Studio away, ends the wait with its error.
-  function until(done: () => boolean, within = 3000): Promise<boolean> {
+  // A look may be a read Onshape answers, such as a mate's definition.
+  function until(done: () => boolean | Promise<boolean>, within = 3000): Promise<boolean> {
     const end = Date.now() + within;
     return new Promise((resolve, reject) => {
+      const after = (seen: boolean) => {
+        if (seen) return resolve(true);
+        if (Date.now() >= end) return resolve(false);
+        setTimeout(look, 50);
+      };
       const look = () => {
+        let seen: boolean | Promise<boolean>;
         try {
-          if (done()) return resolve(true);
+          seen = done();
         } catch (error) {
           return reject(error);
         }
-        if (Date.now() >= end) return resolve(false);
-        setTimeout(look, 50);
+        if (seen instanceof Promise) seen.then(after, reject);
+        else after(seen);
       };
       look();
     });
@@ -304,11 +374,46 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
    * One change, ready to send: `start` looks at the model as the changes before it left it, and
    * answers null when the model already is as the change would make it, so nothing is sent.
    */
+  interface Started {
+    description: string;
+    send(this: Started): Promise<void>;
+  }
   interface Prepared {
-    start(): { description: string; send(): Promise<void> } | null;
-    landed(): boolean;
+    start(): Started | null | Promise<Started | null>;
+    landed(): boolean | Promise<boolean>;
   }
   type Value = { boolean: boolean } | { text: string } | { geometry: unknown };
+
+  const optionsOf = (spec: Any, id: string) => {
+    const found = ((call(spec, 'getBTFeatureSpec') as { parameters?: { parameterId: string; options?: string[] }[] }).parameters ?? []).find((p) => p.parameterId === id);
+    return Array.isArray(found?.options) ? found.options : [];
+  };
+  // Sets a parameter to a value, by the kind of parameter Onshape's spec gives it. Geometry is a
+  // Part Studio's: an Assembly's references are made by its own changes, never set by value.
+  const fill = (parameter: Msg, type: string, spec: Any, value: Value, geometry?: (given: unknown) => Msg[]) => {
+    const id = String(parameter.parameterId);
+    const kind = parameter.getMessageName();
+    const wrong = (what: string) => new RangeError(`${type}'s ${id} takes ${what}.`);
+    if (kind === 'bsedit.GBTMParameterBoolean') {
+      if (!('boolean' in value)) throw wrong('true or false');
+      parameter.value = value.boolean;
+    } else if (kind === 'bsedit.GBTMParameterEnum') {
+      const choices = optionsOf(spec, id);
+      if (!('text' in value) || !choices.includes(value.text)) throw wrong(`one of ${choices.join(', ')}`);
+      parameter.value = value.text;
+    } else if (kind === 'bsedit.GBTMParameterQuantity') {
+      if (!('text' in value)) throw wrong("an expression with its unit, such as '25 mm'");
+      parameter.expression = value.text;
+    } else if (kind === 'bsedit.GBTMParameterString') {
+      if (!('text' in value)) throw wrong('text');
+      parameter.value = value.text;
+    } else if (kind === 'bsedit.GBTMParameterQueryList' && geometry) {
+      if (!('geometry' in value)) throw wrong('a list of geometry, such as [{ plane: "top" }]');
+      parameter.queries = geometry(value.geometry);
+    } else {
+      throw new RangeError(`cadflow cannot set ${type}'s ${id} yet: it is a ${kind.replace(/^.*GBTMParameter/, '').toLowerCase()} parameter.`);
+    }
+  };
 
   function prepare(plan: PlannedChange[], elementId: string, by: string, known: Map<string, { featureId: string; type: string }>): Prepared[] {
     // Each change's entry in Onshape's undo list names the package, so the person sees who made it
@@ -338,40 +443,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       (given as ({ ids: string[] } | { sketchRegions: string })[]).map((g) =>
         'ids' in g ? make('bsedit.GBTMIndividualQuery', { deterministicIds: g.ids }) : make('bsedit.GBTMIndividualSketchRegionQuery', { featureId: target(g.sketchRegions).featureId }),
       );
-    const optionsOf = (spec: Any, id: string) => {
-      const found = ((call(spec, 'getBTFeatureSpec') as { parameters?: { parameterId: string; options?: string[] }[] }).parameters ?? []).find((p) => p.parameterId === id);
-      return Array.isArray(found?.options) ? found.options : [];
-    };
-    // Sets a parameter to a value, by the kind of parameter Onshape's spec gives it.
-    const fill = (parameter: Msg, type: string, spec: Any, value: Value) => {
-      const id = String(parameter.parameterId);
-      const kind = parameter.getMessageName();
-      const wrong = (what: string) => new RangeError(`${type}'s ${id} takes ${what}.`);
-      if (kind === 'bsedit.GBTMParameterBoolean') {
-        if (!('boolean' in value)) throw wrong('true or false');
-        parameter.value = value.boolean;
-      } else if (kind === 'bsedit.GBTMParameterEnum') {
-        const choices = optionsOf(spec, id);
-        if (!('text' in value) || !choices.includes(value.text)) throw wrong(`one of ${choices.join(', ')}`);
-        parameter.value = value.text;
-      } else if (kind === 'bsedit.GBTMParameterQuantity') {
-        if (!('text' in value)) throw wrong("an expression with its unit, such as '25 mm'");
-        parameter.expression = value.text;
-      } else if (kind === 'bsedit.GBTMParameterString') {
-        if (!('text' in value)) throw wrong('text');
-        parameter.value = value.text;
-      } else if (kind === 'bsedit.GBTMParameterQueryList') {
-        if (!('geometry' in value)) throw wrong('a list of geometry, such as [{ plane: "top" }]');
-        parameter.queries = geometry(value.geometry);
-      } else {
-        throw new RangeError(`cadflow cannot set ${type}'s ${id} yet: it is a ${kind.replace(/^.*GBTMParameter/, '').toLowerCase()} parameter.`);
-      }
-    };
     const fillAll = (parameters: Msg[], type: string, spec: Any, values: Record<string, Value>) => {
       for (const [id, value] of Object.entries(values)) {
         const parameter = parameters.find((p) => p.parameterId === id);
         if (!parameter) throw new RangeError(`${type} has no parameter ${id}. Its parameters are ${parameters.map((p) => p.parameterId).join(', ')}.`);
-        fill(parameter, type, spec, value);
+        fill(parameter, type, spec, value, geometry);
       }
     };
 
@@ -439,7 +515,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               .map((p) => {
                 const copy = p.clone();
                 copy.nodeId = p.nodeId;
-                fill(copy, type, spec, change.parameters[String(p.parameterId)]!);
+                fill(copy, type, spec, change.parameters[String(p.parameterId)]!, geometry);
                 return copy;
               });
             if (matches()) return null;
@@ -556,21 +632,362 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     );
   }
 
+  // The Assembly on screen: its tree, by path, and Onshape's own ways to name and delete what is in it.
+  type TreeNode = { [key: string]: unknown; name_?: unknown; nodeId?: unknown; hasRegenError?: unknown; regenErrorMsg?: unknown; suppressed?: unknown; featureType?: unknown };
+  const assembly = () => {
+    const found = active();
+    const tree = (found.definition as { assemblyTree?: { pathToNodes?: unknown } } | undefined)?.assemblyTree?.pathToNodes;
+    if (!has(found, 'getNodeModelFromNodeId', 'createDeleteNodesMessage') || !(tree instanceof Map)) throw new Missing('The Assembly was not found.');
+    return { element: found, tree: tree as Map<string, Msg> };
+  };
+  // An instance at the top of the Assembly sits in its tree by its own id; a mate or mate
+  // connector by `mateList.` and its feature id.
+  const isInstance = (id: string) => assembly().tree.get(id)?.getMessageName() === 'assembly.tree.GBTAssemblyTreeInstance';
+  const featureNode = (featureId: string) =>
+    assembly().tree.has(`mateList.${featureId}`) ? ((call(assembly().element, 'getNodeModelFromFeatureId', featureId) as TreeNode | null) ?? undefined) : undefined;
+  const occurrence = (id: string) => (use('occurrences') as Record<string, { occurrenceData?: { transform: Record<string, number>; isFixed: boolean; isHidden: boolean } }>)[id]?.occurrenceData;
+  const failingInAssembly = () =>
+    new Set(
+      [...assembly().tree.keys()]
+        .filter((path) => /^mateList\.[^.]+$/.test(path))
+        .map((path) => path.slice('mateList.'.length))
+        .filter((featureId) => {
+          const found = featureNode(featureId);
+          return found?.hasRegenError === 3 && found.suppressed !== true;
+        }),
+    );
+  // Onshape's numbers and names for the kinds of mate.
+  const mateNumbers: Record<string, number> = { SLIDER: 0, CYLINDRICAL: 1, REVOLUTE: 2, PLANAR: 4, FASTENED: 6, PARALLEL: 7 };
+  const mm = (metres: number) => `${Number((metres * 1000).toFixed(6))} mm`;
+  const near = (a: number[], b: number[]) => a.every((value, i) => Math.abs(value - b[i]!) < 1e-7);
+
+  type Known = { kind: 'instance' | 'feature'; id?: string };
+  async function prepareAssembly(plan: PlannedAssemblyChange[], elementId: string, by: string, known: Map<string, Known>, added: string[]): Promise<Prepared[]> {
+    const label = (text: string) => `${text} (${by})`;
+    const tree = use('treeController');
+    const specs = use('featureSpecs');
+    // What a change names, found now and read when it is sent, since an instance or mate this
+    // step makes gets its id only once Onshape makes it.
+    const instance = (given: string): (() => string) => {
+      const ref = known.get(given);
+      if (ref?.kind === 'feature') throw new RangeError(`${given} is a mate or mate connector, not an instance.`);
+      if (ref) return () => ref.id!;
+      if (!isInstance(given)) throw new RangeError(`${given} is not an instance at the top of this Assembly, nor a ref an earlier change in this step gave.`);
+      return () => given;
+    };
+    const feature = (given: string, connectorOnly = false): (() => string) => {
+      const ref = known.get(given);
+      if (ref?.kind === 'instance') throw new RangeError(`${given} is an instance, not a mate or mate connector.`);
+      if (ref) return () => ref.id!;
+      const found = featureNode(given);
+      if (!found || (connectorOnly && found.featureType !== 'mateConnector')) throw new RangeError(`${given} is not a ${connectorOnly ? 'mate connector' : 'mate or mate connector'} in this Assembly, nor a ref an earlier change in this step gave.`);
+      return () => given;
+    };
+    const anything = (given: string) => {
+      const ref = known.get(given);
+      if (ref?.kind === 'instance' || (!ref && isInstance(given))) return { kind: 'instance' as const, id: instance(given) };
+      if (ref || featureNode(given)) return { kind: 'feature' as const, id: feature(given) };
+      throw new RangeError(`${given} is not an instance, mate or mate connector in this Assembly, nor a ref an earlier change in this step gave.`);
+    };
+    const gone = (what: string) => fail('rejected', `${what} is no longer in the Assembly.`);
+    const instanceName = (id: string) => {
+      const node = assembly().tree.get(id);
+      if (!node) throw gone(id);
+      return String(node.displayName);
+    };
+    const featureOf = (featureId: string) => featureNode(featureId) ?? (() => { throw gone(featureId); })();
+    const keep = (ref: string | undefined, kind: Known['kind']) => {
+      const entry: Known = { kind };
+      if (ref) known.set(ref, entry);
+      return entry;
+    };
+    // Onshape's own query for where a mate attaches.
+    const attach = (given: PlannedConnector): (() => Msg) => {
+      if ('origin' in given) {
+        const id = instance(given.origin);
+        return () => make('assembly.GBTMInferenceQueryWithOccurrence', { path: [id()], deterministicIds: [], inferenceType: 0 });
+      }
+      const id = feature(given.connector, true);
+      return () => make('assembly.GBTMFeatureQueryWithOccurrence', { featureId: id(), queryData: '', path: [] });
+    };
+    // A mate or connector's definition, which the tab does not keep.
+    const definition = async (featureId: string) => {
+      const answer = (await send(make('ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest', { elementId, nodeId: String(featureOf(featureId).nodeId) }))) as { node?: Msg } | null;
+      if (!answer?.node || !Array.isArray(answer.node.parameters)) throw shapeless();
+      return answer.node;
+    };
+    const specFor = (type: string) => {
+      const spec = call(specs, 'getFeatureSpec', type, '') as Any | null;
+      if (!spec || !has(spec, 'getBTFeatureSpec')) throw shapeless();
+      return spec;
+    };
+    // The parameters of a definition with the package's values put in, checked by kind.
+    const filled = (node: Msg, values: Record<string, Value>) => {
+      const type = String(node.featureType);
+      const spec = specFor(type);
+      const parameters = node.parameters as Msg[];
+      return Object.entries(values).map(([id, value]) => {
+        const current = parameters.find((p) => p.parameterId === id);
+        if (!current) throw new RangeError(`A ${type} has no parameter ${id}. Its parameters are ${parameters.map((p) => p.parameterId).join(', ')}.`);
+        const copy = current.clone();
+        copy.nodeId = current.nodeId;
+        fill(copy, type, spec, value);
+        return copy;
+      });
+    };
+    // What the Part Studios and Assemblies of this document offer to insert, asked once per tab.
+    const offers = new Map<string, Msg[]>();
+    const insertable = async (from: string, part: string | undefined) => {
+      const tabs = (call(documentModel(), 'getElements') as Node[]).filter((tab) => [0, 1].includes(tab.get('elementType') as number));
+      const named = tabs.filter((tab) => tab.get('elementId') === from || tab.get('name') === from);
+      if (named.length !== 1) throw new RangeError(named.length === 0 ? `This document has no Part Studio or Assembly named ${from}.` : `This document has ${named.length} tabs named ${from}: give its id.`);
+      const tab = named[0]!;
+      const tabId = String(tab.get('elementId'));
+      if (tabId === elementId) throw new RangeError('An Assembly cannot be inserted into itself.');
+      const isStudio = tab.get('elementType') === 0;
+      if (isStudio && part === undefined) throw new RangeError(`Name the part to insert from ${String(tab.get('name'))}, such as part: "Part 1".`);
+      if (!isStudio && part !== undefined) throw new RangeError(`${String(tab.get('name'))} is an Assembly: it is inserted whole, with no part.`);
+      if (!offers.has(tabId)) {
+        const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceElementId: tabId });
+        Object.assign(query.filter as object, { includeParts: true, includeAssemblies: true });
+        const answer = (await send(query)) as { contents?: Msg[] } | null;
+        offers.set(tabId, Array.isArray(answer?.contents) ? answer.contents : []);
+      }
+      const offered = offers.get(tabId)!;
+      if (!isStudio) {
+        const whole = offered.find((o) => o.getMessageName() === 'ui.document.GBTUiInsertableAssembly');
+        if (!whole) throw new RangeError(`Onshape does not offer ${String(tab.get('name'))} to insert.`);
+        return whole;
+      }
+      const parts = offered.filter((o) => o.getMessageName() === 'ui.document.GBTUiInsertablePart');
+      const matching = parts.filter((o) => o.deterministicId === part).length > 0 ? parts.filter((o) => o.deterministicId === part) : parts.filter((o) => o.partName === part);
+      if (matching.length !== 1) {
+        throw new RangeError(
+          matching.length === 0
+            ? `${String(tab.get('name'))} has no part named ${part}. Its parts are ${parts.map((o) => String(o.partName)).join(', ') || 'none'}.`
+            : `${String(tab.get('name'))} has ${matching.length} parts named ${part}: give its id.`,
+        );
+      }
+      return matching[0]!;
+    };
+
+    // Onshape's own rename, which its assembly tree builds.
+    const renaming = (id: () => string, name: string): Prepared => {
+      const named = () => featureOf(id()).name_ === name;
+      return {
+        start() {
+          if (named()) return null;
+          const message = call(tree, 'createRenameMessage', { elementId, featureId: id(), nodeId: featureOf(id()).nodeId, newName: name, isDefaultFeature: false }) as Msg;
+          message.editDescription = label(String(message.editDescription));
+          return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+        },
+        landed: named,
+      };
+    };
+    const mating = (type: string, between: [PlannedConnector, PlannedConnector], name: string | undefined, ref: string | undefined): Prepared[] => {
+      const sides = between.map(attach);
+      const made = keep(ref, 'feature');
+      const id = () => made.id!;
+      const creating: Prepared = {
+        start: () => {
+          const message = make('ui.assembly.GBTUiCreateInferencedMate', { elementId, flipPrimary: false, secondAxisAlignment: 0, mateType: mateNumbers[type], addToModel: true });
+          message.editDescription = label(message.constructEditMessage('Insert feature', `${type[0]}${type.slice(1).toLowerCase()}`));
+          return {
+            description: String(message.editDescription),
+            async send() {
+              message.queries = sides.map((side) => side());
+              const answer = (await send(message)) as { newMate?: { featureId?: unknown } } | null;
+              if (typeof answer?.newMate?.featureId !== 'string') throw fail('rejected', 'Onshape answered, but made no mate.');
+              made.id = answer.newMate.featureId;
+              added.push(made.id);
+            },
+          };
+        },
+        landed: () => made.id !== undefined && featureNode(made.id) !== undefined,
+      };
+      return name ? [creating, renaming(id, name)] : [creating];
+    };
+
+    // Every change is checked, and what it inserts looked up, before the first is sent.
+    const prepared: Prepared[] = [];
+    for (const change of plan) {
+      if ('insert' in change) {
+        const { from, part, ref, at, onto } = change.insert;
+        const offer = await insertable(from, part);
+        const made = keep(ref, 'instance');
+        prepared.push({
+          start: () => {
+            const message = make('ui.assembly.GBTUiAssemblyInsertOccurrence', { elementId, startDrag: false, applyFilters: true, filterState: [0], insertables: [offer], configuration: [] });
+            Object.assign(message.initialTransform as object, { m00: 1, m11: 1, m22: 1, m03: at[0], m13: at[1], m23: at[2] });
+            message.editDescription = label(message.constructEditMessage('Insert', String(call(offer, 'getInsertableName'))));
+            return {
+              description: String(message.editDescription),
+              async send() {
+                const answer = (await send(message)) as { insertedOccurrences?: { path?: unknown }[] } | null;
+                const path = answer?.insertedOccurrences?.[0]?.path;
+                if (!Array.isArray(path) || typeof path.at(-1) !== 'string') throw fail('rejected', 'Onshape answered, but inserted nothing.');
+                made.id = path.at(-1) as string;
+                added.push(made.id);
+              },
+            };
+          },
+          landed: () => made.id !== undefined && isInstance(made.id),
+        });
+        // Onto a connector: the new instance's origin fastened to it, which moves it there.
+        if (onto) {
+          const self = `cadflow.inserted${prepared.length}`;
+          known.set(self, made);
+          prepared.push(...mating('FASTENED', [{ origin: self }, onto], undefined, undefined));
+          known.delete(self);
+        }
+      } else if ('mate' in change) {
+        prepared.push(...mating(change.mate.type, change.mate.between, change.mate.name, change.mate.ref));
+      } else if ('connector' in change) {
+        const { on, offset, name, ref } = change.connector;
+        const owner = instance(on);
+        const made = keep(ref, 'feature');
+        prepared.push({
+          async start() {
+            // Onshape's own new connector at the instance's origin, which changes nothing yet.
+            const asked = make('ui.assembly.GBTUiCreateMateConnectorAtInstanceOrigin', { elementId, occurrence: make('assembly.GBTOccurrence', { path: [owner()] }), editDescription: 'Create mate connector at part/subassembly origin' });
+            const node = ((await send(asked)) as { newMateConnector?: Msg } | null)?.newMateConnector;
+            if (!node || !Array.isArray(node.parameters)) throw shapeless();
+            if (offset) {
+              const parameter = (id: string) => (node.parameters as Msg[]).find((p) => p.parameterId === id) ?? (() => { throw shapeless(); })();
+              parameter('transform').value = true;
+              ['translationX', 'translationY', 'translationZ'].forEach((id, i) => (parameter(id).expression = mm(offset[i]!)));
+            }
+            const commit = make('ui.GBTUiCommit', { elementId, featureNodeId: node.nodeId });
+            commit.editDescription = label(commit.constructEditMessage('Insert feature', String(node.name)));
+            return {
+              description: String(commit.editDescription),
+              async send() {
+                // As Onshape's own dialog does: the new connector opens an edit, which its commit closes.
+                const add = make('ui.assembly.GBTUiAssemblyAddNode', { elementId, node });
+                add.editDescription = add.constructEditMessage('Insert mate connector', String(node.name));
+                post(add);
+                try {
+                  await send(commit);
+                } catch (error) {
+                  await send(make('ui.GBTUiCancel', { elementId, featureNodeId: node.nodeId })).catch(() => {});
+                  throw error;
+                }
+                made.id = String(node.featureId);
+                added.push(made.id);
+              },
+            };
+          },
+          landed: () => made.id !== undefined && featureNode(made.id) !== undefined,
+        });
+        // Onshape numbers the name a new connector brings, so a name of the package's own is a rename.
+        if (name) prepared.push(renaming(() => made.id!, name));
+      } else if ('edit' in change) {
+        const id = feature(change.edit);
+        // Checked now against the feature as it is, when it is already there.
+        if (!known.has(change.edit)) filled(await definition(id()), change.parameters);
+        let wanted: Msg[] = [];
+        const matches = async () => {
+          const now = (await definition(id())).parameters as Msg[];
+          return wanted.every((w) => holds(w) === holds(now.find((p) => p.parameterId === w.parameterId)!));
+        };
+        prepared.push({
+          async start() {
+            wanted = filled(await definition(id()), change.parameters);
+            if (await matches()) return null;
+            const message = make('ui.GBTUiQuickEditFeature', { elementId, featureChange: make('diff.GBTTreeEditList', { edits: [] }) });
+            message.editDescription = label(message.constructEditMessage('Edit', String(featureOf(id()).name_)));
+            return {
+              description: String(message.editDescription),
+              async send() {
+                (message.featureChange as Msg).edits = wanted.map((w) => {
+                  const edit = make('diff.GBTTreeEditChange', { newNode: w });
+                  (edit.oldNode as Msg).nodeId = w.nodeId;
+                  return edit;
+                });
+                await send(message);
+              },
+            };
+          },
+          landed: matches,
+        });
+      } else if ('rename' in change) {
+        if (anything(change.rename).kind === 'instance') throw new RangeError(`cadflow cannot rename an instance yet: ${change.rename} is one. Rename mates and mate connectors.`);
+        prepared.push(renaming(feature(change.rename), change.name));
+      } else if ('move' in change) {
+        const id = instance(change.move);
+        const to = change.to;
+        const transform = () => occurrence(id())?.transform ?? (() => { throw gone(id()); })();
+        const there = () => near([transform().m03!, transform().m13!, transform().m23!], to);
+        prepared.push({
+          start() {
+            if (there()) return null;
+            const t = transform();
+            // From the instance's own frame where it is to the same frame at `to`: a move that
+            // keeps how it is turned.
+            const [z, x] = [{ x: t.m02, y: t.m12, z: t.m22 }, { x: t.m00, y: t.m10, z: t.m20 }];
+            const message = make('assembly.GBTAlignAxisTransformOccurrences', { elementId, occurrences: [make('assembly.GBTOccurrence', { path: [id()] })], moveReferencePoint: true });
+            Object.assign(message.sourceOrigin as object, { x: t.m03, y: t.m13, z: t.m23 });
+            Object.assign(message.targetOrigin as object, { x: to[0], y: to[1], z: to[2] });
+            for (const side of ['source', 'target']) {
+              Object.assign(message[`${side}Z`] as object, z);
+              Object.assign(message[`${side}X`] as object, x);
+            }
+            message.editDescription = label(message.constructEditMessage('Move', instanceName(id())));
+            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+          },
+          landed: there,
+        });
+      } else if ('fix' in change || 'hide' in change) {
+        const fixing = 'fix' in change;
+        const id = instance(fixing ? change.fix : change.hide);
+        const wanted = fixing ? change.fixed : change.hidden;
+        const is = () => (occurrence(id()) ?? (() => { throw gone(id()); })())[fixing ? 'isFixed' : 'isHidden'] === wanted;
+        prepared.push({
+          start() {
+            if (is()) return null;
+            const occurrences = [make('assembly.GBTOccurrence', { path: [id()] })];
+            const message = fixing
+              ? make('ui.assembly.GBTUiChangeOccurrenceFixedStatus', { elementId, occurrences, fixed: wanted })
+              : make('ui.assembly.GBTUiChangeOccurrenceVisibility', { elementId, occurrences, hidden: wanted });
+            message.editDescription = label(message.constructEditMessage(fixing ? (wanted ? 'Fix' : 'Unfix') : wanted ? 'Hide' : 'Show', instanceName(id())));
+            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+          },
+          landed: is,
+        });
+      } else {
+        const target = anything(change.delete);
+        const there = () => (target.kind === 'instance' ? isInstance(target.id()) : featureNode(target.id()) !== undefined);
+        prepared.push({
+          start() {
+            const node = target.kind === 'instance' ? call(assembly().element, 'getNodeModelFromNodeId', target.id()) : featureOf(target.id());
+            if (!node) throw gone(target.id());
+            // Onshape's own delete, as its assembly tree builds it.
+            const message = call(assembly().element, 'createDeleteNodesMessage', [node]) as Msg;
+            message.editDescription = label(String(message.editDescription));
+            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+          },
+          landed: () => !there(),
+        });
+      }
+    }
+    return prepared;
+  }
+
   // Takes back what a failed step made, with Onshape's own undo: only the changes it knows it made,
   // only while their entries are the newest in the undo list, on top of the list as it was before,
   // and only when nothing else sent an edit from this tab during the step. Otherwise it leaves the
   // model as it is and says what is left, rather than guess whose an entry is.
-  async function takeBack(made: string[], elementId: string, before: string[], by: string, foreign: () => boolean, sure: boolean): Promise<void> {
+  async function takeBack(made: string[], elementId: string, before: string[], by: string, foreign: () => boolean, sure: boolean, tab: string): Promise<void> {
     if (made.length === 0) return;
     const lists = use('undoList') as { undoStrings: string[] };
     const what = `${made.length} change${made.length === 1 ? '' : 's'}`;
     const where = `Each ends with (${by}) in Onshape's undo list.`;
     if (!sure) throw new Error(`Onshape did not show an earlier step in its undo list in time, so cadflow did not take back the ${what} this step made, to keep from undoing anything else. ${where}`);
-    const here = () => element().get('elementId') === elementId;
+    const here = () => active().get('elementId') === elementId;
     const ours = () => aligned(lists.undoStrings, made, before);
     // Onshape shows its undo list a moment after it answers.
     await until(() => !here() || ours(), 1500);
-    if (!here()) throw new Error(`The tab on screen changed during the step, so cadflow did not take back the ${what} it made in that Part Studio. ${where}`);
+    if (!here()) throw new Error(`The tab on screen changed during the step, so cadflow did not take back the ${what} it made in that ${tab}. ${where}`);
     if (foreign()) throw new Error(`Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the ${what} it made, to keep from undoing it. ${where}`);
     if (!ours()) throw new Error(`The undo list changed during the step, so cadflow did not take back the ${what} it made, to keep from undoing anything else. ${where}`);
     const undo = make('ui.GBTUiUndo', { undoSteps: made.length });
@@ -583,23 +1000,40 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   }
 
-  async function runStep(plan: PlannedChange[], target: string, by: string): Promise<{ added: string[]; refs: Record<string, string> }> {
+  async function runStep(kind: Kind, plan: PlannedChange[] | PlannedAssemblyChange[], target: string, by: string): Promise<{ added: string[]; refs: Record<string, string> }> {
     if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
-    const el = element();
-    // The step was asked for in the Part Studio that was on screen then.
-    if (el.get('elementId') !== target) throw fail('failed', 'The Part Studio on screen changed before the step was sent, so nothing was changed.');
-    if (call(use('featureListController'), 'getActiveFeatureController') || el.get('idEditingFeature')) {
-      throw fail('busy', 'A feature or sketch is open for editing in Onshape. Close it, then try again.');
-    }
+    const el = active();
+    const where = tabName[kind];
+    // The step was asked for in the tab that was on screen then.
+    if (el.get('elementId') !== target) throw fail('failed', `The ${where} on screen changed before the step was sent, so nothing was changed.`);
     const elementId = String(el.get('elementId'));
-    // Onshape loads its feature specs a while after the Part Studio shows.
-    const specs = use('featureSpecs');
-    if (has(specs, 'getAreFeatureSpecsLoadedForCurrentElement') && !(await until(() => call(specs, 'getAreFeatureSpecsLoadedForCurrentElement') === true, 15_000))) {
-      throw fail('busy', 'Onshape is still loading the Part Studio. Try again in a moment.');
+    if (kind === 'partStudio') {
+      if (call(use('featureListController'), 'getActiveFeatureController') || el.get('idEditingFeature')) {
+        throw fail('busy', 'A feature or sketch is open for editing in Onshape. Close it, then try again.');
+      }
+      // Onshape loads its feature specs a while after the Part Studio shows.
+      const specs = use('featureSpecs');
+      if (has(specs, 'getAreFeatureSpecsLoadedForCurrentElement') && !(await until(() => call(specs, 'getAreFeatureSpecsLoadedForCurrentElement') === true, 15_000))) {
+        throw fail('busy', 'Onshape is still loading the Part Studio. Try again in a moment.');
+      }
+    } else if (el.get('idEditingFeature') || el.get('isOperationInProgress')) {
+      throw fail('busy', 'A mate or other feature is open for editing in Onshape. Close it, then try again.');
     }
     const known = new Map<string, { featureId: string; type: string }>();
+    const knownInAssembly = new Map<string, Known>();
+    const added: string[] = [];
     // Every change is checked and built before the first is sent.
-    const prepared = prepare(plan, elementId, by, known);
+    const prepared = kind === 'partStudio' ? prepare(plan as PlannedChange[], elementId, by, known) : await prepareAssembly(plan as PlannedAssemblyChange[], elementId, by, knownInAssembly, added);
+    // A mate or feature that fails to build, which did not before, makes the step refused.
+    const failingNow = kind === 'partStudio' ? failing : failingInAssembly;
+    const nameOf = (id: string) => {
+      if (kind === 'assembly') {
+        const found = featureNode(id);
+        return [String(found?.name_ ?? id), String(found?.regenErrorMsg ?? '')];
+      }
+      const found = nodeOf(id)!;
+      return [String(found.get('name')), String(found.get('regenErrorMsg') ?? '')];
+    };
     const made: string[] = [];
     const lists = use('undoList') as { undoStrings: string[] };
     // An edit in flight shows in the undo list only once Onshape answers it, so the step takes the
@@ -612,33 +1046,35 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
     const before = [...lists.undoStrings];
     const othersAtStart = others;
-    const failingBefore = failing();
+    const failingBefore = failingNow();
     const sure = !unsure;
     const foreign = () => others !== othersAtStart;
     try {
       for (const [index, pending] of prepared.entries()) {
-        if (element().get('elementId') !== elementId) throw fail('failed', 'The tab on screen changed during the step.');
-        const started = pending.start();
-        if (!started) continue;
+        if (active().get('elementId') !== elementId) throw fail('failed', 'The tab on screen changed during the step.');
+        let started: Started | null;
         try {
+          started = await pending.start();
+          if (!started) continue;
           await started.send();
         } catch (error) {
           throw error instanceof Failure ? fail(codeOf(error), `Change ${index + 1}: ${error.message}`) : error;
         }
-        // Made when the feature list shows it, or when its entry is the newest in the undo list.
+        // Made when the model shows it, or when its entry is the newest in the undo list.
         const ahead = [...made, started.description];
         // The undo list is evidence only while nothing else was sent from this tab.
-        if (!(await until(() => pending.landed() || (sure && !foreign() && aligned(lists.undoStrings, ahead, before)), 2000))) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+        const shown = await until(async () => (await pending.landed()) || (sure && !foreign() && aligned(lists.undoStrings, ahead, before)), 2000);
+        if (!shown) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
         made.push(started.description);
       }
-      const broken = [...failing()].filter((id) => !failingBefore.has(id)).map((id) => nodeOf(id)!);
+      const broken = [...failingNow()].filter((id) => !failingBefore.has(id)).map(nameOf);
       if (broken.length > 0) {
-        const why = broken.map((n) => `${String(n.get('name'))}: ${String(n.get('regenErrorMsg') || 'it fails to build.')}`).join(' ');
+        const why = broken.map(([name, message]) => `${name}: ${message || 'it fails to build.'}`).join(' ');
         throw fail('rejected', `Onshape could not build the result. ${why}`);
       }
     } catch (error) {
       try {
-        await takeBack(made, elementId, before, by, foreign, sure);
+        await takeBack(made, elementId, before, by, foreign, sure, where);
       } catch (left) {
         // Part of the step stays: the call fails, with what went wrong first and what is left.
         throw fail('failed', `${error instanceof Error ? error.message : String(error)} ${(left as Error).message}`);
@@ -646,6 +1082,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       throw error;
     }
     await remember(elementId, made, before, othersAtStart);
+    if (kind === 'assembly') {
+      return { added, refs: Object.fromEntries([...knownInAssembly].filter(([, value]) => value.id !== undefined).map(([key, value]) => [key, value.id!])) };
+    }
     // Only added features are known by more than their id: by their ref, if they have one.
     const refs = Object.fromEntries([...known].filter(([key, value]) => key !== value.featureId).map(([key, value]) => [key, value.featureId]));
     return { added: [...new Set([...known.values()].map((value) => value.featureId))], refs };
@@ -653,12 +1092,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
   // Steps never overlap: Onshape's edits must never interleave.
   let queue: Promise<unknown> = Promise.resolve();
-  const needs = ['messageClasses', 'documentController', 'featureListController', 'connection', 'featureSpecs', 'undoList'];
+  const needs: Record<Kind, string[]> = {
+    partStudio: ['messageClasses', 'documentController', 'featureListController', 'connection', 'featureSpecs', 'undoList'],
+    assembly: ['messageClasses', 'assemblyClasses', 'documentController', 'treeController', 'connection', 'featureSpecs', 'undoList', 'occurrences'],
+  };
+  const functions: Record<string, Kind> = { 'partStudio.change': 'partStudio', 'assembly.change': 'assembly' };
 
   return {
     selfTest(commit = true) {
-      if (!inPartStudio()) return [];
-      return needs.map((piece) => {
+      const here = placeNow();
+      if (!here) return [];
+      return needs[here].map((piece) => {
         try {
           use(piece);
           return { piece, ok: true };
@@ -670,17 +1114,19 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       });
     },
     call(name, args) {
-      if (name !== 'partStudio.change') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
-      const missing = needs.find((piece) => off.has(piece) || options.fail.includes(piece));
+      const kind = Object.hasOwn(functions, name) ? functions[name]! : null;
+      if (!kind) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+      const missing = needs[kind].find((piece) => off.has(piece) || options.fail.includes(piece));
       if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
-      if (!inPartStudio()) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio, and the tab on screen is not one.` } };
-      const { plan, elementId, by } = args as { plan: PlannedChange[]; elementId?: unknown; by?: unknown };
-      // The step belongs to the Part Studio on screen when it was asked for; without it, it goes nowhere.
-      if (typeof elementId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio, and none was on screen when it was asked for.` } };
+      const where = kind === 'partStudio' ? 'a Part Studio' : 'an Assembly';
+      if (placeNow() !== kind) return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and the tab on screen is not one.` } };
+      const { plan, elementId, by } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown };
+      // The step belongs to the tab on screen when it was asked for; without it, it goes nowhere.
+      if (typeof elementId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and none was on screen when it was asked for.` } };
       const run = queue.then(async () => {
         running = true;
         try {
-          return await runStep(plan, elementId, typeof by === 'string' ? by : 'cadflow');
+          return await runStep(kind, plan, elementId, typeof by === 'string' ? by : 'cadflow');
         } finally {
           running = false;
         }
@@ -699,7 +1145,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
 }
 
-/** The toolkit as the page runtime uses it: reading and the view, and changing a Part Studio. */
+/** The toolkit as the page runtime uses it: reading and the view, and changing a Part Studio or an Assembly. */
 export function withChanges(page: OnshapePage, changes: OnshapeChanges): OnshapePage {
   return {
     ready: () => page.ready(),
@@ -707,6 +1153,6 @@ export function withChanges(page: OnshapePage, changes: OnshapeChanges): Onshape
     element: () => page.element(),
     watch: (kind, fn) => page.watch(kind, fn),
     selfTest: (commit) => [...page.selfTest(commit), ...changes.selfTest(commit)],
-    call: (name, args) => (name === 'partStudio.change' ? changes.call(name, args) : page.call(name, args)),
+    call: (name, args) => (name === 'partStudio.change' || name === 'assembly.change' ? changes.call(name, args) : page.call(name, args)),
   };
 }

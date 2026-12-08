@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { planAssemblyChanges } from './assembly-changes.ts';
+
+const failure = (changes: unknown) => {
+  const planned = planAssemblyChanges(changes);
+  if (!('error' in planned)) throw new Error('It was planned.');
+  return planned.error;
+};
+
+describe('planAssemblyChanges', () => {
+  it('plans inserts and moves in metres, and mates by the names Onshape gives their types', () => {
+    const planned = planAssemblyChanges([
+      { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'a' } },
+      { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'b', at: [60, 0, -12.5] } },
+      { mate: { type: 'fastened', between: [{ origin: 'a' }, { origin: 'b' }], name: 'Pair', ref: 'pair' } },
+      { connector: { on: 'a', offset: [0, 0, 25], ref: 'top' } },
+      { insert: { from: 'Part Studio 1', part: 'Part 1', onto: { connector: 'top' } } },
+      { move: 'b', to: [10, 20, 30] },
+    ]);
+    expect(planned).toEqual({
+      plan: [
+        { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'a', at: [0, 0, 0] } },
+        { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'b', at: [0.06, 0, -0.0125] } },
+        { mate: { type: 'FASTENED', between: [{ origin: 'a' }, { origin: 'b' }], name: 'Pair', ref: 'pair' } },
+        { connector: { on: 'a', offset: [0, 0, 0.025], ref: 'top' } },
+        { insert: { from: 'Part Studio 1', part: 'Part 1', at: [0, 0, 0], onto: { connector: 'top' } } },
+        { move: 'b', to: [0.01, 0.02, 0.03] },
+      ],
+    });
+  });
+
+  it('plans fixing, hiding and their opposites, edits, renames and deletes', () => {
+    const planned = planAssemblyChanges([{ fix: 'a' }, { unfix: 'a' }, { hide: 'b' }, { show: 'b' }, { edit: 'pair', parameters: { mateType: 'REVOLUTE', mateOffsetEnabled: true } }, { rename: 'pair', name: 'Hinge' }, { delete: 'b' }]);
+    expect(planned).toEqual({
+      plan: [
+        { fix: 'a', fixed: true },
+        { fix: 'a', fixed: false },
+        { hide: 'b', hidden: true },
+        { hide: 'b', hidden: false },
+        { edit: 'pair', parameters: { mateType: { text: 'REVOLUTE' }, mateOffsetEnabled: { boolean: true } } },
+        { rename: 'pair', name: 'Hinge' },
+        { delete: 'b' },
+      ],
+    });
+  });
+
+  it('names the change and the field of a mistake', () => {
+    expect(failure({ insert: {} })).toEqual({ code: 'invalid-args', message: expect.stringContaining('a list of changes') });
+    expect(failure([])).toEqual({ code: 'invalid-args', message: 'Give assembly.change at least one change.' });
+    expect(failure([{ fix: 'a' }, { glue: 'a' }]).message).toBe('Change 2 must have one of insert, mate, connector, edit, rename, move, fix, unfix, hide, show or delete.');
+    expect(failure([{ mate: { type: 'welded', between: [{ origin: 'a' }, { origin: 'b' }] } }]).message).toMatch(/^Change 1, mate\.type: /);
+    expect(failure([{ insert: { from: 'Part Studio 1', at: [0, 0, 0], onto: { origin: 'a' } } }]).message).toBe('Change 1: give an insert at or onto, not both.');
+    expect(failure([{ mate: { type: 'fastened', between: [{ origin: 'a' }, { origin: 'a' }] } }]).message).toBe('Change 1: a mate joins two different connectors.');
+    expect(failure([{ insert: { from: 'P', part: 'Part 1', ref: 'a' } }, { connector: { on: 'a', ref: 'a' } }]).message).toBe('Change 2 gives the ref a, which change 1 gave already.');
+    expect(failure([{ move: 'a', to: [0, 0] }]).message).toMatch(/^Change 1, to: /);
+  });
+});

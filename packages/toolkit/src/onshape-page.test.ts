@@ -181,7 +181,7 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'standardViews', 'zoomFit']);
+    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'standardViews', 'zoomFit']);
   });
 
   describe('watch', () => {
@@ -242,5 +242,33 @@ describe('onshapePage', () => {
   it('answers an unknown function with an error, not a throw', () => {
     expect(onshapePage({ fail: [] }, page().root).call('model.explode', {})).toMatchObject({ error: { code: 'unknown-function' } });
     expect(onshapePage({ fail: [] }, page().root).call('constructor', {})).toMatchObject({ error: { code: 'unknown-function' } });
+  });
+  it('reads the instances, mates and mate connectors at the top of an Assembly', () => {
+    const { root, element } = page(1);
+    const node = (name: string, fields: Record<string, unknown>) => ({ getMessageName: () => name, status: { statusType: 0, suppressed: false }, ...fields });
+    const tree = new Map<string, unknown>([
+      ['', node('assembly.tree.GBTAssemblyTreeInstance', {})],
+      ['mateList', node('assembly.tree.GBTAssemblyTreeFolder', {})],
+      ['Ma', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <1>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
+      ['Mb', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Gear <1>', partOrFeatureId: 'JKD', referenceData: { documentId: 'd2', elementId: 'p2' }, status: { statusType: 0, suppressed: true } })],
+      ['mateList.F1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 1', mateType: 'FASTENED', mateConnectors: ['C1', 'C2'], status: { statusType: 3, statusMsg: 'Mate cannot resolve mate connectors.', suppressed: false } })],
+      ['mateList.F1.C1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: ['Ma'] })],
+      ['mateList.C2', node('assembly.tree.GBTAssemblyTreeMateConnector', { displayName: 'Top', occurrences: ['Mb'] })],
+    ]);
+    Object.assign(element, { definition: { assemblyTree: { pathToNodes: tree } } });
+    const transform = (x: number) => ({ m03: x, m13: 0.02, m23: -0.0125 });
+    const occurrences = { Ma: { occurrenceData: { transform: transform(0), isFixed: true, isHidden: false } }, Mb: { occurrenceData: { transform: transform(0.06), isFixed: false, isHidden: true } } };
+    Object.assign(root.btTs.graphics.viewer.getActiveViewer(), { getModelViewManagers: () => ({ getManager: () => ({ assemblies: { e1: { occurrences } } }) }) });
+    expect(onshapePage({ fail: [] }, root).call('assembly.tree', {})).toEqual({
+      value: {
+        instances: [
+          { id: 'Ma', name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID' }, position: [0, 20, -12.5], fixed: true, hidden: false, suppressed: false },
+          { id: 'Mb', name: 'Gear <1>', source: { documentId: 'd2', elementId: 'p2', partId: 'JKD' }, position: [60, 20, -12.5], fixed: false, hidden: true, suppressed: true },
+        ],
+        mates: [{ id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'] }],
+        connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok' }],
+      },
+    });
+    expect(onshapePage({ fail: [] }, page(0).root).call('assembly.tree', {})).toEqual({ error: { code: 'wrong-place', message: 'assembly.tree works only in an Assembly, and the tab on screen is a Part Studio.' } });
   });
 });

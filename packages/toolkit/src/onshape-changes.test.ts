@@ -238,15 +238,19 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   const controller = {
     documentModel,
     commandToolbarController: { commandToolbarModel: lists },
-    getActiveElementController: () => ({
-      elementConnection: {
-        callAndPromise: (message: Fields & { getMessageName(): string }) => {
-          tell(message);
-          return Promise.resolve().then(() => server(message));
-        },
-        connection: { waitingPromises, getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
+    getActiveElementController: () => ({}),
+    // The document's own connection, which a Part Studio's dialogs use.
+    elementConnection: {
+      callAndPromise: (message: Fields & { getMessageName(): string }) => {
+        tell(message);
+        return Promise.resolve().then(() => server(message));
       },
-    }),
+      send: (message: Fields & { getMessageName(): string }) => {
+        tell(message);
+        void Promise.resolve().then(() => server(message));
+      },
+      connection: { waitingPromises, getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
+    },
     getActiveFeatureListController: () => featureList,
     // As Onshape's own undo and redo: its document model hears of the message before it goes.
     sendUndoRedo: (message: Fields & { getMessageName(): string }) => {

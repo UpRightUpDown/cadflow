@@ -118,6 +118,29 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return element;
       },
     },
+    // The Assembly's tree, by path: an instance at the top by its id, a mate or mate connector by
+    // `mateList.` and its feature id, and a mate's own connectors under it.
+    assemblyTree: {
+      places: ['assembly'],
+      find: () => {
+        const tree = (use('activeElement') as { definition?: { assemblyTree?: { pathToNodes?: unknown } } }).definition?.assemblyTree?.pathToNodes;
+        if (!(tree instanceof Map)) throw new Missing('Not found.');
+        return tree;
+      },
+    },
+    // Where each instance is, and whether it is fixed or hidden, as the 3D view shows it.
+    occurrences: {
+      places: ['assembly'],
+      find: () => {
+        const viewer = use('viewer');
+        const managers = isFunction(viewer, 'getModelViewManagers') ? (viewer as { getModelViewManagers: () => unknown }).getModelViewManagers() : null;
+        const manager = isFunction(managers, 'getManager') ? (managers as { getManager: () => { assemblies?: Record<string, { occurrences?: unknown }> } | null }).getManager() : null;
+        if (manager?.assemblies == null) throw new Missing('Not found.');
+        const found = manager.assemblies[String(get(use('activeElement'), 'elementId'))]?.occurrences;
+        if (typeof found !== 'object' || found === null) throw new Missing('Found, but not in the shape cadflow expects.');
+        return found;
+      },
+    },
     // The viewer's own ways to turn and fit the view, each found apart, so losing one leaves the other.
     standardViews: {
       places: ['partStudio', 'assembly'],
@@ -230,6 +253,64 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             type: String(get(node, 'featureType') ?? ''),
             state: get(node, 'suppressed') === true ? 'suppressed' : (states[get(node, 'hasRegenError') as number] ?? 'error'),
           })),
+    },
+    'assembly.tree': {
+      places: ['assembly'],
+      needs: ['documentModel', 'activeElement', 'assemblyTree', 'occurrences'],
+      run: () => {
+        type TreeNode = {
+          getMessageName(): string;
+          displayName?: string;
+          status?: { statusType?: number; statusMsg?: string; suppressed?: boolean };
+          partOrFeatureId?: string;
+          referenceData?: { documentId?: string; elementId?: string };
+          mateType?: string;
+          mateConnectors?: string[];
+          occurrences?: string[];
+        };
+        const tree = use('assemblyTree') as Map<string, TreeNode>;
+        const occurrences = use('occurrences') as Record<string, { occurrenceData?: { transform: Record<string, number>; isFixed: boolean; isHidden: boolean } }>;
+        const documentId = String(get(use('documentModel'), 'documentId'));
+        const kind = (node: TreeNode | undefined) => node?.getMessageName().replace('assembly.tree.GBTAssemblyTree', '');
+        const state = (node: TreeNode) => {
+          const message = node.status?.statusMsg;
+          return { state: node.status?.suppressed ? 'suppressed' : (states[node.status?.statusType ?? 0] ?? 'error'), ...(message ? { message } : {}) };
+        };
+        const top = [...tree.entries()];
+        const instances = top
+          .filter(([path, node]) => path !== '' && !path.includes('.') && kind(node) === 'Instance')
+          .map(([id, node]) => {
+            const shown = occurrences[id]?.occurrenceData;
+            const t = shown?.transform ?? {};
+            // Onshape keeps metres; the api speaks millimetres. Rounded to a nanometre, so 60 mm reads as 60.
+            const mm = (metres: number | undefined) => Math.round((metres ?? 0) * 1e6) / 1e3;
+            return {
+              id,
+              name: String(node.displayName ?? ''),
+              source: { documentId: node.referenceData?.documentId || documentId, elementId: String(node.referenceData?.elementId ?? ''), partId: String(node.partOrFeatureId ?? '') },
+              position: [mm(t.m03), mm(t.m13), mm(t.m23)],
+              fixed: shown?.isFixed === true,
+              hidden: shown?.isHidden === true,
+              suppressed: node.status?.suppressed === true,
+            };
+          });
+        const features = top.filter(([path]) => /^mateList\.[^.]+$/.test(path)).map(([path, node]) => [path.slice('mateList.'.length), node] as const);
+        // Each of a mate's connectors is its own, under it, or one at the top of the Assembly.
+        const owner = (mate: string, connector: string) => (tree.get(`mateList.${mate}.${connector}`) ?? tree.get(`mateList.${connector}`))?.occurrences?.[0] ?? null;
+        const mates = features
+          .filter(([, node]) => kind(node) === 'Mate')
+          .map(([id, node]) => ({
+            id,
+            name: String(node.displayName ?? ''),
+            type: String(node.mateType ?? '')
+              .toLowerCase()
+              .replace(/_(.)/g, (_, letter: string) => letter.toUpperCase()),
+            ...state(node),
+            instances: (node.mateConnectors ?? []).map((connector) => owner(id, connector)),
+          }));
+        const connectors = features.filter(([, node]) => kind(node) === 'MateConnector').map(([id, node]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node) }));
+        return { instances, mates, connectors };
+      },
     },
     'view.turnTo': {
       places: ['partStudio', 'assembly'],
