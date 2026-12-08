@@ -36,7 +36,8 @@ export function sealHostProcess(): void {
  * the inspector stay off.
  */
 export function hostFlags(grants: HostGrants, code: string, memory = hostLimits.memory): string[] {
-  const flags = new Set(['--permission', `--allow-fs-read=${code}`, `--max-old-space-size=${Math.floor(memory / 1024 / 1024)}`]);
+  // node:sqlite opens database files without asking the permission model, so it is turned off.
+  const flags = new Set(['--permission', '--no-experimental-sqlite', `--allow-fs-read=${code}`, `--max-old-space-size=${Math.floor(memory / 1024 / 1024)}`]);
   const give = (path: string, write: boolean) => {
     flags.add(`--allow-fs-read=${path}`);
     if (write) flags.add(`--allow-fs-write=${path}`);

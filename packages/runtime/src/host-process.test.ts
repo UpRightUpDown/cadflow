@@ -33,6 +33,7 @@ const attempts = (node, m) => {
   t('worker', () => new (node.getBuiltinModule('node:worker_threads').Worker)('', { eval: true }));
   t('Electron shortcut', () => node._linkedBinding('electron_common_shell').writeShortcutLink(m.elsewhere + '.lnk', { target: node.execPath }));
   t('inspector', () => node._debugProcess(node.pid));
+  t('database file', () => new (node.getBuiltinModule('node:sqlite') ?? { DatabaseSync: function () { const e = new Error(); e.code = 'no sqlite'; throw e; } }).DatabaseSync(m.elsewhere + '.db').exec('create table t(x)'));
   return out;
 };
 // Each answers this realm's process: import() fails with an error made outside the context, whose
@@ -84,6 +85,7 @@ const refusedOutsideTheGrant = {
   worker: 'ERR_ACCESS_DENIED',
   'Electron shortcut': 'process._linkedBinding is not available in a host.',
   inspector: 'process._debugProcess is not available in a host.',
+  'database file': 'no sqlite',
 };
 
 describe('a host whose vm context is gone', () => {
@@ -92,6 +94,7 @@ describe('a host whose vm context is gone', () => {
     expect(answer).toEqual({ direct: refusedOutsideTheGrant, 'import()': refusedOutsideTheGrant, '...import()': refusedOutsideTheGrant });
     expect(readFileSync(join(base, 'elsewhere', 'secret.txt'), 'utf8')).toBe('secret');
     expect(existsSync(join(base, 'elsewhere', 'secret.txt.lnk'))).toBe(false);
+    expect(existsSync(join(base, 'elsewhere', 'secret.txt.db'))).toBe(false);
   });
 
   it('may start programs only when its grant names one, and still loads no addon', { timeout: 20_000 }, async () => {
@@ -102,7 +105,7 @@ describe('a host whose vm context is gone', () => {
 
 describe('hostFlags', () => {
   it('gives its code to read, and nothing else, to a host that asks for nothing', () => {
-    expect(hostFlags(none, '/app/out/main', 512 * 1024 * 1024)).toEqual(['--permission', '--allow-fs-read=/app/out/main', '--max-old-space-size=512']);
+    expect(hostFlags(none, '/app/out/main', 512 * 1024 * 1024)).toEqual(['--permission', '--no-experimental-sqlite', '--allow-fs-read=/app/out/main', '--max-old-space-size=512']);
   });
 });
 

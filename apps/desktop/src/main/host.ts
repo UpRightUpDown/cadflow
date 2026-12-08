@@ -6,6 +6,8 @@ import { sealHostProcess } from '@cadflow/runtime/host-process';
 import { startHost } from '@cadflow/runtime/host-runtime';
 
 sealHostProcess();
+// The programs a host runs are not Node: one built on Electron would start as bare Node with this.
+delete process.env.ELECTRON_RUN_AS_NODE;
 startHost({
   post: (message) => process.send?.(message, undefined, undefined, () => {}),
   onMessage: (listener) => process.on('message', (message) => listener(message as MainToHost)),
