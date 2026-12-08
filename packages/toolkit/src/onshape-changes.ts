@@ -1024,13 +1024,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const lists = use('undoList') as { undoStrings: string[] };
     const what = `${made.length} change${made.length === 1 ? '' : 's'}`;
     const where = `Each ends with (${by}) in Onshape's undo list.`;
+    // Another edit is the reason to name first: an Assembly step stops on it.
+    if (foreign()) throw new Error(`Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the ${what} it made, to keep from undoing it. ${where}`);
     if (!sure) throw new Error(`Onshape did not show an earlier step in its undo list in time, so cadflow did not take back the ${what} this step made, to keep from undoing anything else. ${where}`);
     const here = () => active().get('elementId') === elementId;
     const ours = () => aligned(lists.undoStrings, made, before);
     // Onshape shows its undo list a moment after it answers.
     await until(() => !here() || ours(), 1500);
     if (!here()) throw new Error(`The tab on screen changed during the step, so cadflow did not take back the ${what} it made in that ${tab}. ${where}`);
-    if (foreign()) throw new Error(`Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the ${what} it made, to keep from undoing it. ${where}`);
     if (!ours()) throw new Error(`The undo list changed during the step, so cadflow did not take back the ${what} it made, to keep from undoing anything else. ${where}`);
     const undo = make('ui.GBTUiUndo', { undoSteps: made.length });
     undo.editDescription = undo.constructEditMessage('Undo', `${made.length} steps`);
