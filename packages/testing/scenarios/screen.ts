@@ -2,8 +2,8 @@
 // shows its panel beside the document, pins a label to the block's top face, shows a progress note
 // and puts a section in Onshape's toolbar; Globex panel's component breaks, which turns off only
 // Globex's interface. Then Acme measure starts a pick, and turning it off ends the pick and takes
-// its toolbar section away. The run takes its block out again at the end. Outside control sends no keys or
-// clicks, so what only the person can do, such as answering a pick, is left to them.
+// its toolbar section away. The run takes its block out again at the end. Outside control sends no
+// keys or clicks, so what only the person can do, such as answering a pick, is left to them.
 //
 // The pictures take the theme the signed-in account chose in Onshape.
 import assert from 'node:assert/strict';
@@ -33,15 +33,26 @@ const centre = async (selector: string, id = 'acme.measure') =>
   (await evaluate(id, `const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;`)) as { x: number; y: number } | null;
 // Two frames of the page, so what a package just drew is on screen for a picture.
 const drawn = (id = 'acme.measure') => evaluate(id, 'await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
-// Waits until a package's interface is in a slot. The slots go in the order page-dom.ts appends them:
-// the view is the second child of cadflow's layer, and in it the prompt is the seventh, the message the eighth.
+// A package's interface in a slot. The slots go in the order page-dom.ts appends them: the view is
+// the second child of cadflow's layer, and in it the prompt is the seventh, the message the eighth.
 const promptSlot = '[data-cadflow-screens] > :nth-child(2) > :nth-child(7) > [data-cadflow-screen]';
 const messageSlot = '[data-cadflow-screens] > :nth-child(2) > :nth-child(8) > [data-cadflow-screen]';
-const appears = (selector: string) =>
+// Waits until an element is on the page, read in a package's world.
+const appears = (selector: string, id = 'acme.measure') =>
   evaluate(
-    'acme.measure',
+    id,
     `await new Promise((done) => { const look = () => { if (document.querySelector(${JSON.stringify(selector)})) { watcher.disconnect(); done(); } }; const watcher = new MutationObserver(look); watcher.observe(document.documentElement, { childList: true, subtree: true }); look(); }); return null;`,
   );
+// Waits for what a running command shows, and fails as soon as the command ends first, so a run whose
+// command failed still reaches its cleanup.
+function whileRunning<T>(waiting: Promise<T>, running: Promise<unknown>, what: string): Promise<T> {
+  waiting.catch(() => {});
+  const ended = running.then(() => {
+    throw new Error(`The command ended before ${what}.`);
+  });
+  ended.catch(() => {});
+  return Promise.race([waiting, ended]);
+}
 let block: { block: string; sketch: string } | null = null;
 
 try {
@@ -65,7 +76,7 @@ try {
 
   // A progress note, which runs to the end: its Cancel needs the person's click.
   const surveying = client.call(commandsRun, { id: 'acme.measure.survey' });
-  await appears(messageSlot);
+  await whileRunning(appears(messageSlot), surveying, 'its progress note showed');
   await drawn();
   console.log(`  picture: ${await app.screenshot('progress')}`);
   const surveyed = (await surveying).result as { surveyed: number; cancelled: boolean };
@@ -91,8 +102,8 @@ try {
   const held = await logMark(client);
   const picking = client.call(commandsRun, { id: 'acme.measure.pick' });
   picking.catch(() => {});
-  await logLine(client, 'took the keyboard and pointer', held);
-  await appears(promptSlot);
+  await whileRunning(appears(promptSlot), picking, 'its prompt showed');
+  await whileRunning(logLine(client, 'took the keyboard and pointer', held), picking, 'it took the keyboard and pointer');
   await drawn();
   console.log(`  picture: ${await app.screenshot('picking')}`);
 
@@ -103,10 +114,7 @@ try {
   await logLine(client, 'globex.panel: Started in a tab', off);
   await logLine(client, 'toolkit: The self-test found everything', off);
   // Globex's own toolbar entry shows the toolbar is drawn again; Acme's is not in it.
-  await evaluate(
-    'globex.panel',
-    "await new Promise((done) => { const look = () => { if (document.querySelector('[data-cadflow-tool=\"globex.panel\"]')) { watcher.disconnect(); done(); } }; const watcher = new MutationObserver(look); watcher.observe(document.documentElement, { childList: true, subtree: true }); look(); }); return null;",
-  );
+  await appears('[data-cadflow-tool="globex.panel"]', 'globex.panel');
   await drawn('globex.panel');
   assert.equal(await centre('[data-cadflow-tool="acme.measure"]', 'globex.panel'), null);
   console.log(`  picture: ${await app.windowShot('measure-off')}`);
