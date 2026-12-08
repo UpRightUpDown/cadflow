@@ -6,6 +6,8 @@ import { OperationError } from '@cadflow/runtime/operations';
 // keeps loading gets its answer after this long anyway.
 const longestLoad = 30_000;
 const notDrawn = 'The tab is not drawn: the window is covered, minimised or on a locked screen.';
+// How long a picture waits for a page just opened to draw its first frame.
+const firstFrameWait = 2000;
 // Reopen remembers this many closed tabs.
 const closedKept = 25;
 
@@ -218,12 +220,15 @@ export class Tabs {
     const live = this.#live(entry);
     if (target !== this.#active || !live) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
     if (this.#window.isMinimized()) throw new OperationError('not-on-screen', 'The window is minimised: restore it first.');
-    const image = await live.capturePage().catch(() => {
-      throw new OperationError('not-on-screen', notDrawn);
-    });
-    // A page that is not drawn, as in a window Windows thinks is hidden, pictures as nothing.
-    if (image.isEmpty()) throw new OperationError('not-on-screen', notDrawn);
-    return image;
+    // A page that is not drawn, as in a window Windows thinks is hidden, pictures as nothing. So does
+    // one just opened, such as a reopened tab, until its first frame: that gets a moment to come.
+    const end = Date.now() + firstFrameWait;
+    for (;;) {
+      const image = await live.capturePage().catch(() => null);
+      if (image && !image.isEmpty()) return image;
+      if (Date.now() >= end || live.isDestroyed() || this.#active !== target) throw new OperationError('not-on-screen', notDrawn);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   }
 
   /** What to put back next run. */
