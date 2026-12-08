@@ -5,13 +5,20 @@
   "name": "Globex limits",
   "version": "1.0.0",
   "developer": "Globex",
-  "description": "Can stop every change a package makes to the model, set the depth of every extrude a package adds, or lift every part a package inserts.",
+  "description": "Can stop every change a package makes to the model, or every rename, set the depth of every extrude a package adds, or lift every part a package inserts.",
   "page": "page.js",
   "settings": [
     {
       "id": "globex.limits.stop",
       "title": "Stop changes to the model",
       "description": "Stops every change a package asks for, before it is sent.",
+      "type": "boolean",
+      "default": false
+    },
+    {
+      "id": "globex.limits.keepNames",
+      "title": "Keep names",
+      "description": "Stops every step a package asks for that renames a part, a feature or a folder.",
       "type": "boolean",
       "default": false
     },

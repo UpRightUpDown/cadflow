@@ -1,0 +1,59 @@
+// Acme finish, an example package. Make the first part a red aluminium bracket names the part, gives
+// it a material and paints it, as one step: one Ctrl+Z takes all three back. The other commands put
+// features or instances in a folder and unpack the last folder they made in this tab.
+
+let last = null;
+
+const failure = (error) => ({ code: error.code, message: error.message });
+
+// An outside program can name the part and its new name; otherwise the first part, as Bracket.
+cadflow.commands.handle('acme.finish.bracket', async (args) => {
+  const parts = await cadflow.partStudio.parts();
+  const part = typeof args.part === 'string' ? args.part : parts[0]?.id;
+  if (!part) throw Object.assign(new Error('This Part Studio has no parts.'), { code: 'no-part' });
+  const name = typeof args.name === 'string' ? args.name : 'Bracket';
+  await cadflow.partStudio.change([{ part, name, material: { name: 'Aluminium 6061', density: 2700 }, color: '#ff0000' }]);
+  return { part, name };
+});
+
+// The features an outside program names, or the last two in the feature list.
+cadflow.commands.handle('acme.finish.fold', async (args) => {
+  const holds = Array.isArray(args.features) ? args.features : (await cadflow.partStudio.features()).slice(-2).map((feature) => feature.id);
+  const name = typeof args.name === 'string' ? args.name : 'Finish';
+  const { refs } = await cadflow.partStudio.change([{ folder: { name, holds, ref: 'folder' } }]);
+  last = { place: 'partStudio', folder: refs.folder };
+  return { folder: refs.folder, holds };
+});
+
+cadflow.commands.handle('acme.finish.group', async (args) => {
+  const tree = await cadflow.assembly.tree();
+  const holds = Array.isArray(args.instances) ? args.instances : tree.instances.filter((instance) => instance.folder === null).map((instance) => instance.id);
+  const name = typeof args.name === 'string' ? args.name : 'Group';
+  const { refs } = await cadflow.assembly.change([{ folder: { name, holds, ref: 'folder' } }]);
+  last = { place: 'assembly', folder: refs.folder };
+  return { folder: refs.folder, holds };
+});
+
+// The folder an outside program names, or the last one made here.
+cadflow.commands.handle('acme.finish.unfold', async (args) => {
+  const folder = typeof args.folder === 'string' ? args.folder : last?.folder;
+  if (!folder) throw Object.assign(new Error('Make a folder first.'), { code: 'no-folder' });
+  const place = (await cadflow.document.info()).place;
+  const change = place === 'assembly' ? cadflow.assembly.change : cadflow.partStudio.change;
+  await change([{ unpack: folder }]);
+  last = null;
+  return { unpacked: folder };
+});
+
+// A material copied from a part that is not there fails with a typed error, and nothing is sent.
+cadflow.commands.handle('acme.finish.badMaterial', async () => {
+  const [part] = await cadflow.partStudio.parts();
+  try {
+    await cadflow.partStudio.change([{ part: part?.id ?? 'JID', material: { from: 'JZZZZ' } }]);
+    return { set: true };
+  } catch (error) {
+    return failure(error);
+  }
+});
+
+cadflow.commands.handle('acme.finish.parts', async () => await cadflow.partStudio.parts());

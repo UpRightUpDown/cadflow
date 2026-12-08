@@ -14,6 +14,14 @@ interface Feature {
   featureType: string;
   suppressed: boolean;
   parameters: Fields[];
+  // A folder's start or end node, which Onshape keeps in the feature list around what it holds.
+  folder?: 'start' | 'end';
+}
+interface Part {
+  id: string;
+  name: string;
+  material: Fields;
+  appearance: { color: Uint8Array; opacity: number };
 }
 
 let ids = 0;
@@ -36,6 +44,10 @@ const defaults: Record<string, () => Fields> = {
   'diff.GBTTreeEditMove': () => ({ source: { nodeId: '' }, destination: location() }),
   'diff.GBTTreeEditDeletion': () => ({ node: { nodeId: '' } }),
   'bsedit.GBTMParameterQueryList': () => ({ queries: [] }),
+  'ui.GBTUiPartProperty': () => ({ partQuery: { transientId: [] }, name: '', material: { id: '' }, appearance: { color: new Uint8Array(), opacity: 255 } }),
+  'ui.GBTUiBatchPartPropertyChange': () => ({ partPropertyCalls: [] }),
+  'partstudiofolders.GBTUiCreateFolder': () => ({ begin: location(), end: location() }),
+  'partstudiofolders.GBTUiDeleteFolder': () => ({ folderNode: { nodeId: '' } }),
 };
 const names = [
   'ui.GBTUiAddFeatureCall',
@@ -99,7 +111,9 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
-  const entries: { description: string; after: Feature[] }[] = [];
+  const entries: { description: string; after: Feature[]; parts: Part[] }[] = [];
+  const baseParts: Part[] = [{ id: 'JID', name: 'Part 1', material: { id: '' }, appearance: { color: new Uint8Array(), opacity: 255 } }];
+  const nowParts = () => (at === 0 ? baseParts : entries[at - 1]!.parts);
   let at = 0;
   let pending: Feature | null = null;
   const copy = (list: Feature[]) => list.map((f) => ({ ...f, parameters: f.parameters.map((p) => (p as { clone(): Fields }).clone()) }));
@@ -112,8 +126,8 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
     if (options.lag) setTimeout(apply, options.lag);
     else apply();
   };
-  const record = (description: string, after: Feature[]) => {
-    entries.splice(at, entries.length - at, { description, after });
+  const record = (description: string, after: Feature[], parts: Part[] = nowParts()) => {
+    entries.splice(at, entries.length - at, { description, after, parts });
     at = entries.length;
     show();
   };
@@ -126,8 +140,10 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   };
   const node = (list: Feature[], f: Feature) => {
     const error = failure(list, f);
-    const attributes: Fields = { ...f, hasRegenError: error ? 3 : 0, regenErrorMsg: error, featureMsg: { parameters: f.parameters }, isFeature: true };
-    return { get: (key: string) => attributes[key] };
+    const attributes: Fields = f.folder
+      ? { featureId: f.nodeId, nodeId: f.nodeId, name: f.name, isFolder: true, hasRegenError: 0 }
+      : { ...f, hasRegenError: error ? 3 : 0, regenErrorMsg: error, featureMsg: { parameters: f.parameters }, isFeature: true };
+    return { get: (key: string) => attributes[key], getNodeMsg: () => ({ isStartFolder: f.folder === 'start', name: f.name }) };
   };
   const fixed = (attributes: Fields) => ({ get: (key: string) => attributes[key] });
   const defaultNode = fixed({ featureId: 'Top', name: 'Top', isDefaultFeature: true });
@@ -140,9 +156,11 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
     },
     getRollbackBarNodeId: () => 'RB',
     locationBeforeNode: (where: ReturnType<typeof location>, id: string) => where.beforeNode(id),
+    getVisibleBodiesParts: () =>
+      nowParts().map((part) => ({ ...part, isHidden: false, visibility: 2, getFilledInAppearance: () => ({ color: new Uint8Array([153, 153, 153]), opacity: 255 }) })),
     getNodeModelFromFeatureId: (id: string) => {
       const list = now();
-      const found = list.find((f) => f.featureId === id);
+      const found = list.find((f) => f.featureId === id && !f.folder);
       return found ? node(list, found) : id === 'Top' ? defaultNode : undefined;
     },
   };
@@ -186,6 +204,33 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
       case 'ui.GBTUiRenameFeature':
         byNode(message.nodeId)!.name = String(message.newName);
         return record(String(message.editDescription), list);
+      case 'ui.GBTUiPartProperty':
+      case 'ui.GBTUiBatchPartPropertyChange': {
+        const parts = nowParts().map((part) => ({ ...part }));
+        for (const property of name === 'ui.GBTUiPartProperty' ? [message] : (message.partPropertyCalls as Fields[])) {
+          const part = parts.find((p) => p.id === (property.partQuery as { transientId: string[] }).transientId[0]);
+          // Onshape drops a change to a part that is not there, and answers cleanly.
+          if (!part) return;
+          if (property.name) part.name = String(property.name);
+          if ((property.material as Fields).id) part.material = property.material as Fields;
+          const appearance = property.appearance as Part['appearance'];
+          if (appearance.color.length === 3) part.appearance = { color: new Uint8Array(appearance.color), opacity: appearance.opacity };
+        }
+        return record(String(message.editDescription), list, parts);
+      }
+      case 'partstudiofolders.GBTUiCreateFolder': {
+        const [begin, end] = [message.begin, message.end] as ReturnType<typeof location>[];
+        const folderId = `D${++ids}`;
+        list.splice(list.findIndex((f) => f.nodeId === end!.nodeId) + 1, 0, { featureId: '', nodeId: `${folderId}.end`, name: 'End folder', featureType: '', suppressed: false, parameters: [], folder: 'end' });
+        list.splice(list.findIndex((f) => f.nodeId === begin!.nodeId), 0, { featureId: '', nodeId: folderId, name: String(message.folderName), featureType: '', suppressed: false, parameters: [], folder: 'start' });
+        record(String(message.editDescription), list);
+        return { startFolderNodeId: folderId };
+      }
+      case 'partstudiofolders.GBTUiDeleteFolder': {
+        const start = String((message.folderNode as Fields).nodeId);
+        if (!message.keepContents) return;
+        return record(String(message.editDescription), list.filter((f) => f.nodeId !== start && f.nodeId !== `${start}.end`));
+      }
       case 'ui.GBTUiFeatureSuppressionStatus':
         for (const id of message.nodeIds as string[]) byNode(id)!.suppressed = Boolean(message.suppress);
         return record(String(message.editDescription), list);
@@ -252,6 +297,10 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
       connection: { waitingPromises, getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
     },
     getActiveFeatureListController: () => featureList,
+    // As Onshape's part list builds a rename of a part.
+    getActivePartListController: () => ({
+      createRenameMessage: (fields: Fields) => make('ui.GBTUiPartProperty', { name: fields.newName, partQuery: { transientId: [fields.nodeId] }, editDescription: `Rename part : ${String(fields.newName)}` }),
+    }),
     // As Onshape's own undo and redo: its document model hears of the message before it goes.
     sendUndoRedo: (message: Fields & { getMessageName(): string }) => {
       message.elementId = 'e1';
@@ -261,9 +310,18 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
     },
   };
   const exported = Object.fromEntries([...classes.values()].map((c, i) => [`x${i}`, c]));
-  const require = Object.assign((id: string) => (id === '7' ? exported : {}), {
+  // Onshape's material builder, as its material dialog's service: a material from what its library
+  // or Custom tab gives.
+  const materials = {
+    convertRESTMaterialToSocketMaterial: (rest: { id: string; displayName: string; libraryName: string; properties: Fields[] }) => {
+      const material: Fields = { id: rest.id, name: rest.displayName, libraryName: rest.libraryName, properties: Object.fromEntries(rest.properties.map((p) => [p.name, { ...p }])) };
+      material.clone = () => ({ ...material });
+      return { material };
+    },
+  };
+  const require = Object.assign((id: string) => (id === '7' ? exported : id === '9' ? { G: materials } : {}), {
     // Module sources as Onshape's build writes them; a test transform would rewrite a literal's quotes.
-    m: { '3': () => 'nothing here', '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') },
+    m: { '3': () => 'nothing here', '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }'), '9': new Function('return class { static convertRESTMaterialToSocketMaterial(e){ return e } }') },
   });
   const chunks: unknown[] = [];
   chunks.push = (chunk: unknown) => {
@@ -277,7 +335,7 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
       elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: (type: string) => (specs[type] ? { type, getBTFeatureSpec: () => specs[type] } : null) } } } },
     },
   };
-  const features = () => now().map((f) => `${f.name}${f.suppressed ? ' (suppressed)' : ''}${failure(now(), f) ? ' (failing)' : ''}`);
+  const features = () => now().map((f) => (f.folder === 'start' ? `${f.name} {` : f.folder === 'end' ? '}' : `${f.name}${f.suppressed ? ' (suppressed)' : ''}${failure(now(), f) ? ' (failing)' : ''}`));
   // Ctrl+Z and Ctrl+Y, as Onshape sends them.
   const undo = () => controller.sendUndoRedo(make('ui.GBTUiUndo', { undoSteps: 1 }));
   const redo = () => controller.sendUndoRedo(make('ui.GBTUiRedo', { redoSteps: 1 }));
@@ -298,7 +356,8 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
     }, ms);
   };
   const slow = (ms: number) => (options.lag = ms);
-  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow };
+  const partsNow = () => nowParts().map((p) => ({ name: p.name, material: p.material.name ?? '', color: Array.from(p.appearance.color), opacity: p.appearance.opacity }));
+  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow, partsNow };
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -693,6 +752,86 @@ describe('onshapeChanges', () => {
     expect(await go({ editing: true })).toMatchObject({ error: { code: 'busy' } });
     expect(await go({ canEdit: false })).toMatchObject({ error: { code: 'cannot-edit' } });
     expect(await go({ elementType: 1 })).toMatchObject({ error: { code: 'wrong-place' } });
+  });
+
+  it('renames a part and gives it a material and a colour as one step, which one undo takes back and one redo puts back', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket', material: { name: 'Aluminium 6061', density: 2700 }, color: '#ff0000' }]) });
+    expect(answer).toMatchObject({ value: { added: [] } });
+    expect(page.sent).toEqual(['ui.GBTUiPartProperty', 'ui.GBTUiBatchPartPropertyChange', 'ui.GBTUiBatchPartPropertyChange']);
+    expect(page.partsNow()).toEqual([{ name: 'Bracket', material: 'Aluminium 6061', color: [255, 0, 0], opacity: 255 }]);
+    expect(page.lists.undoStrings).toEqual(['Change part appearance : Bracket (Acme)', 'Assign material : Bracket (Acme)', 'Rename part : Bracket (Acme)']);
+    page.undo();
+    await untilUndoShows(page, []);
+    expect(page.partsNow()).toEqual([{ name: 'Part 1', material: '', color: [], opacity: 255 }]);
+    page.redo();
+    await settle();
+    expect(page.partsNow()).toEqual([{ name: 'Bracket', material: 'Aluminium 6061', color: [255, 0, 0], opacity: 255 }]);
+  });
+
+  it("keeps a part's colour when only its opacity changes, copies a material, and sends nothing for what a part already has", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', opacity: 0.5, material: { name: 'Oak', density: 700 } }]) });
+    expect(page.partsNow()).toEqual([{ name: 'Part 1', material: 'Oak', color: [153, 153, 153], opacity: 128 }]);
+    const sent = page.sent.length;
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', opacity: 0.5, material: { from: 'JID' }, name: 'Part 1' }]) })).toMatchObject({ value: {} });
+    expect(page.sent).toHaveLength(sent);
+  });
+
+  it('refuses a part or a material that is not there before sending anything', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = (change: unknown) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([change]) });
+    expect(await go({ part: 'JZZ', name: 'Nope' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('JZZ is not a part in this Part Studio') } });
+    expect(await go({ part: 'JID', material: { from: 'JZZ' } })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('JZZ is not a part in this Part Studio, so its material cannot be copied') } });
+    expect(await go({ part: 'JID', material: { from: 'JID' } })).toEqual({ error: { code: 'invalid-args', message: 'Part 1 has no material to copy.' } });
+    expect(page.sent).toEqual([]);
+  });
+
+  it('puts features in a folder, renames it, moves a feature out and back in, and unpacks it, each read back', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = async (changes_: unknown[]) => {
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(changes_) });
+      if ('error' in answer) throw new Error(answer.error.message);
+      return answer.value as { refs: Record<string, string> };
+    };
+    const { refs } = await go(block);
+    const { refs: made } = await go([{ folder: { name: 'Base', holds: [refs.block, refs.sketch], ref: 'base' } }]);
+    expect(page.features()).toEqual(['Base {', 'Sketch 1', 'Extrude 1', '}']);
+    expect(page.lists.undoStrings[0]).toBe('Create folder : Base (Acme)');
+    const base = made.base!;
+    await go([{ rename: base, name: 'Block' }, { move: refs.block, after: base }]);
+    expect(page.features()).toEqual(['Block {', 'Sketch 1', '}', 'Extrude 1']);
+    await go([{ move: refs.block, into: base }]);
+    expect(page.features()).toEqual(['Block {', 'Sketch 1', 'Extrude 1', '}']);
+    await go([{ unpack: base }]);
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+    expect(page.lists.undoStrings[0]).toBe('Unpack folder : Block (Acme)');
+  });
+
+  it('refuses a folder of features that do not sit together, and a feature change to a folder', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = (changes_: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(changes_) });
+    const first = ((await go(block)) as { value: { refs: Record<string, string> } }).value.refs;
+    await go(block);
+    expect(await go([{ folder: { name: 'Gappy', holds: [first.sketch, 'Fx'] } }])).toMatchObject({ error: { code: 'invalid-args' } });
+    const sent = page.sent.length;
+    expect(await go([{ folder: { name: 'Base', holds: [first.sketch!, page.now()[3]!.featureId] } }])).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('must sit together in the feature list') } });
+    expect(page.sent).toHaveLength(sent);
+    const folder = ((await go([{ folder: { name: 'Base', holds: [first.sketch!, first.block!], ref: 'f' } }])) as { value: { refs: Record<string, string> } }).value.refs.f!;
+    expect(await go([{ delete: folder }])).toEqual({ error: { code: 'invalid-args', message: `${folder} is a folder. Name a feature, or unpack the folder.` } });
+  });
+
+  it('turns off only part changes when the material builder is missing, and keeps the rest', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: ['partProperties'] }, page.root);
+    expect(changes.selfTest()).toContainEqual({ piece: 'partProperties', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('partProperties') } });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })).toMatchObject({ value: {} });
   });
 
   it('turns off only changing when a piece it needs is missing, and says which', async () => {

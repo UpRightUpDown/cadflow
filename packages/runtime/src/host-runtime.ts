@@ -140,7 +140,7 @@ const bootstrap = `'use strict';
       }),
       events: freeze({ on: pageOnly('events.on'), emit: pageOnlyAsync('events.emit') }),
       document: freeze({ info: pageOnlyAsync('document.info') }),
-      partStudio: freeze({ features: pageOnlyAsync('partStudio.features'), change: pageOnlyAsync('partStudio.change') }),
+      partStudio: freeze({ features: pageOnlyAsync('partStudio.features'), parts: pageOnlyAsync('partStudio.parts'), folders: pageOnlyAsync('partStudio.folders'), change: pageOnlyAsync('partStudio.change') }),
       assembly: freeze({ tree: pageOnlyAsync('assembly.tree'), change: pageOnlyAsync('assembly.change') }),
       view: freeze({ turnTo: pageOnlyAsync('view.turnTo'), fit: pageOnlyAsync('view.fit') }),
       notify: (text) => { send({ op: 'notice', text: S(text) }); },

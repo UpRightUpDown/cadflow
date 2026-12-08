@@ -146,6 +146,53 @@ A mate joins two connectors: an instance's own origin, `{ origin: '<instance>' }
 
 An instance can `move` `to` a point, keeping how it is turned, and be fixed, unfixed, hidden and shown: `{ fix: '<instance>' }`, `{ unfix }`, `{ hide }`, `{ show }`. `delete` takes out an instance, mate or connector: delete a mate and the connectors on an instance before the instance. A move that mates or fixing hold is refused, with Onshape's message. `cadflow.assembly.tree()` reads the instances, mates and connectors at the top of the Assembly, with their ids.
 
+## Parts: names, materials and colours
+
+`cadflow.partStudio.parts()` reads the parts of the Part Studio on screen, each with its id, name, material, colour and opacity. A `part` change sets any of those four on one part, each as Onshape's own Rename, Assign material or Change part appearance sends it, and the step's one Ctrl+Z takes them all back. This command adds a block, then names it, gives it a material and paints it red:
+
+```ts
+cadflow.commands.handle('acme.bracket', async () => {
+  const before = new Set((await cadflow.partStudio.parts()).map((part) => part.id));
+  const { refs } = await cadflow.partStudio.change([
+    { sketch: { on: { plane: 'right' }, ref: 'outline', entities: [{ rectangle: 'r', from: [100, 0], to: [120, 20] }] } },
+    { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'outline' }], depth: '20 mm' } } },
+  ]);
+  const block = (await cadflow.partStudio.parts()).find((part) => !before.has(part.id));
+  if (block) await cadflow.partStudio.change([{ part: block.id, name: 'Bracket', material: { name: 'Aluminium 6061', density: 2700 }, color: '#ff0000' }]);
+  return refs;
+});
+```
+
+A material is one of your own, `{ name, density }` with the density in kilograms per cubic metre, as Onshape's Custom tab makes one, or a copy of another part's, `{ from: '<part id>' }`, which keeps the library it came from. Onshape's material libraries are read over its REST API, which cadflow does not use, so a package cannot pick a library material by name. A part's number and description are set over the same REST API, so cadflow neither reads nor sets them. `color` is `#rrggbb`, and `opacity` runs from 0, clear, to 1.
+
+## Folders
+
+A `folder` change puts features that sit together in the feature list into a new folder, and `unpack` takes a folder away and leaves what it held where it was. `move` puts a feature last `into` a folder, or `after` a whole folder, and `rename` renames a folder. `cadflow.partStudio.folders()` reads the folders and what each holds. This command puts every feature in one folder, then unpacks it:
+
+```ts
+cadflow.commands.handle('acme.fold', async () => {
+  const features = await cadflow.partStudio.features();
+  if (features.length === 0) return null;
+  const { refs } = await cadflow.partStudio.change([{ folder: { name: 'Everything', holds: features.map((feature) => feature.id), ref: 'all' } }]);
+  await cadflow.partStudio.change([{ unpack: refs.all }]);
+  return refs;
+});
+```
+
+An Assembly's instance list has folders too, made, renamed and unpacked the same way with `assembly.change`. There, `move` puts an instance last `into` a folder, or right `after` another instance or folder. `cadflow.assembly.tree()` says which folder each instance is in, and lists the folders. Onshape does not rename an instance, so neither does cadflow.
+
+```ts
+cadflow.commands.handle('acme.pairFolder', async () => {
+  const { refs } = await cadflow.assembly.change([
+    { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'left' } },
+    { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'right', at: [60, 0, 0] } },
+    { folder: { name: 'Pair', holds: ['left', 'right'], ref: 'pair' } },
+  ]);
+  await cadflow.assembly.change([{ unpack: refs.pair }]);
+  return refs;
+});
+```
+
 ## Change or stop another package's step
 
 Every step goes through the `model.changing` before-event before anything is sent. Its handlers run as a chain, as `command.running`'s do, and get the step's `changes`, the `package` that asked and the `place` it goes to, `partStudio` or `assembly`. A handler can pass on changed `changes`, or stop the step, which then throws `cancelled` naming your package. This handler makes every extrude Initech parts adds 10 mm deep:
