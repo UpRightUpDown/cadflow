@@ -40,7 +40,7 @@ const point = z.tuple([z.number().finite(), z.number().finite()]);
 const expression = z.string().min(1).max(500);
 const geometry = z.union([z.strictObject({ plane: z.enum(['top', 'front', 'right']) }), z.strictObject({ id }), z.strictObject({ sketchRegions: id })]);
 const value = z.union([z.boolean(), z.string().max(2000), z.array(geometry).max(500)]);
-const parameters = z.record(z.string().min(1).max(200), value).refine((p) => Object.keys(p).length <= 200, 'at most 200 parameters');
+export const parameters = z.record(z.string().min(1).max(200), value).refine((p) => Object.keys(p).length <= 200, 'at most 200 parameters');
 
 const entity = z.union([
   z.strictObject({ line: id, from: point, to: point, construction: z.boolean().optional() }),
@@ -108,7 +108,7 @@ function planGeometry(given: z.infer<typeof geometry>): PlannedGeometry {
   return { sketchRegions: given.sketchRegions };
 }
 
-function planParameters(given: z.infer<typeof parameters> | undefined): Record<string, PlannedValue> {
+export function planParameters(given: z.infer<typeof parameters> | undefined): Record<string, PlannedValue> {
   const planned: Record<string, PlannedValue> = {};
   for (const [key, v] of Object.entries(given ?? {})) planned[key] = typeof v === 'boolean' ? { boolean: v } : typeof v === 'string' ? { text: v } : { geometry: v.map(planGeometry) };
   return planned;

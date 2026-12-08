@@ -5,7 +5,7 @@
   "name": "Globex limits",
   "version": "1.0.0",
   "developer": "Globex",
-  "description": "Can stop every change a package makes to the model, or set the depth of every extrude a package adds.",
+  "description": "Can stop every change a package makes to the model, set the depth of every extrude a package adds, or lift every part a package inserts.",
   "page": "page.js",
   "settings": [
     {
@@ -19,6 +19,13 @@
       "id": "globex.limits.depth",
       "title": "Depth of new extrudes",
       "description": "Sets the depth of every extrude a package adds, such as 10 mm. Left empty, depths stay as the package asked.",
+      "type": "text",
+      "default": ""
+    },
+    {
+      "id": "globex.limits.lift",
+      "title": "Lift new parts in an Assembly",
+      "description": "Raises every part a package inserts into an Assembly by this many millimetres. Left empty, parts go where the package asked.",
       "type": "text",
       "default": ""
     }

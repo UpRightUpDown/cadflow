@@ -3,6 +3,7 @@ import { type CommandEvent, type EventName, type Frame, type JsonObject, type Ma
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
+import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
 import { planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { jsonCopy, Listeners } from './chain.ts';
@@ -194,6 +195,7 @@ const bootstrap = `(() => {
     events: Object.freeze({ on, emit }),
     document: Object.freeze({ info: () => toolkit('document.info') }),
     partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), change: (changes) => toolkit('partStudio.change', { changes }) }),
+    assembly: Object.freeze({ tree: () => toolkit('assembly.tree'), change: (changes) => toolkit('assembly.change', { changes }) }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
     files: Object.freeze({ dataFolder: () => { throw Object.assign(new Error("cadflow.files.dataFolder works in host code, in your package's host, not in page code."), { code: 'not-available' }); }, read: hostOnly('files.read'), write: hostOnly('files.write'), list: hostOnly('files.list'), remove: hostOnly('files.remove') }),
     net: Object.freeze({ fetch: hostOnly('net.fetch') }),
@@ -500,30 +502,36 @@ export function startPage(host: PageHost): void {
   const offerings = (): Offering[] => [...running.values()].filter((r) => r.alive).map((r) => ({ pkg: r.pkg, functions: r.functions }));
   // The toolkit as a package reaches it, directly or as cadflow's functions. A step of changes to the
   // model goes first through the model.changing chain, which can change or stop it.
+  const planners: Record<string, { place: 'partStudio' | 'assembly'; plan: (changes: unknown) => { plan: unknown } | { error: { code: string; message: string } } }> = {
+    'partStudio.change': { place: 'partStudio', plan: planChanges },
+    'assembly.change': { place: 'assembly', plan: planAssemblyChanges },
+  };
   function toolkitCall(pkg: PagePackage, name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
-    if (name !== 'partStudio.change') return toolkit.call(name, args);
+    const planner = Object.hasOwn(planners, name) ? planners[name]! : null;
+    if (!planner) return toolkit.call(name, args);
+    const { place: where, plan } = planner;
     const changes = json((args as { changes?: unknown } | null)?.changes);
-    const first = planChanges(changes);
+    const first = plan(changes);
     if ('error' in first) return first;
     const accept = (_event: object, changed: unknown) => {
       const passed = (json(changed) as { changes?: unknown } | undefined)?.changes;
-      const planned = planChanges(passed);
-      if ('error' in planned) throw Object.assign(new TypeError(`Pass on model.changing with changes partStudio.change takes. ${planned.error.message}`), { code: 'invalid-args' });
-      return { changes: passed, package: pkg.id };
+      const planned = plan(passed);
+      if ('error' in planned) throw Object.assign(new TypeError(`Pass on model.changing with changes ${name} takes. ${planned.error.message}`), { code: 'invalid-args' });
+      return { changes: passed, package: pkg.id, place: where };
     };
-    // The step goes to the Part Studio on screen now, even if a handler takes its time.
+    // The step goes to the tab on screen now, even if a handler takes its time.
     const elementId = toolkit.element();
     // What the toolkit did is the answer, whatever a handler returns after passing the step on.
     let done: ToolkitAnswer | undefined;
     const send = (event: { changes?: unknown }) =>
-      Promise.resolve(toolkit!.call(name, { plan: (planChanges(event.changes) as { plan: unknown }).plan, elementId, by: pkg.name })).then((answer) => {
+      Promise.resolve(toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, by: pkg.name })).then((answer) => {
         done = answer;
         if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
         return answer.value;
       });
     const sent = () => (done && 'value' in done ? { value: json(done.value) } : done!);
-    return listeners.chain('model.changing', { changes, package: pkg.id }, send, accept).then(
+    return listeners.chain('model.changing', { changes, package: pkg.id, place: where }, send, accept).then(
       (outcome) => (done ? sent() : { error: { code: 'cancelled', message: `${outcome.stoppedBy ?? 'A package'} stopped this change.` } }),
       (error: unknown) => (done ? sent() : { error: failureOf(error) }),
     );

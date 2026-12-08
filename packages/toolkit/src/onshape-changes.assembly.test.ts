@@ -1,0 +1,712 @@
+import { describe, expect, it } from 'vitest';
+import { planAssemblyChanges } from './assembly-changes.ts';
+import { onshapeChanges } from './onshape-changes.ts';
+
+// A stand-in for the parts of Onshape's page that changing an Assembly uses. Its server keeps the
+// instances, mates and connectors and an undo list the way Onshape's does, so these test the
+// toolkit's own rules for an Assembly: what it sends, reads back and takes back. Whether Onshape's
+// page has these shapes is checked against the real page by the assembly scenario.
+type Fields = Record<string, unknown>;
+type Message = Fields & { getMessageName(): string; constructEditMessage(what: string, detail: string): string };
+interface Instance {
+  name: string;
+  at: [number, number, number];
+  fixed: boolean;
+  hidden: boolean;
+}
+interface Feature {
+  featureType: 'mate' | 'mateConnector';
+  name: string;
+  failing: string;
+  parameters: Fields[];
+  owner?: string;
+}
+interface State {
+  instances: Record<string, Instance>;
+  features: Record<string, Feature>;
+}
+
+let ids = 0;
+function classOf(name: string) {
+  const made = class {
+    constructor() {
+      const defaults: Record<string, () => Fields> = {
+        'diff.GBTTreeEditChange': () => ({ oldNode: { nodeId: '' }, newNode: null }),
+        'ui.assembly.GBTUiAssemblyInsertOccurrence': () => ({ initialTransform: {} }),
+        'assembly.GBTAlignAxisTransformOccurrences': () => ({ sourceOrigin: {}, sourceZ: {}, sourceX: {}, targetOrigin: {}, targetZ: {}, targetX: {} }),
+        'ui.document.GBTUiQueryInsertablesForConfiguration': () => ({ filter: {} }),
+      };
+      Object.assign(this, { nodeId: `N${++ids}` }, defaults[name]?.() ?? {});
+    }
+  };
+  Object.assign(made.prototype, {
+    getMessageName: () => name,
+    constructEditMessage: (what: string, detail: string) => `${what} : ${detail}`,
+    clone(this: Fields) {
+      return Object.assign(new made(), this);
+    },
+  });
+  return made;
+}
+const names = [
+  // Part Studio classes the toolkit also looks for in the same module.
+  'ui.GBTUiAddFeatureCall',
+  'ui.GBTUiFeatureSuppressionStatus',
+  'ui.GBTUiReorderFeatures',
+  'diff.GBTTreeEditList',
+  'diff.GBTTreeEditInsertion',
+  'diff.GBTTreeEditMove',
+  'diff.GBTTreeEditDeletion',
+  'bsedit.GBTMIndividualQuery',
+  'bsedit.GBTMIndividualSketchRegionQuery',
+  'bsedit.GBTMSketchCurveSegment',
+  'bsedit.GBTMSketchCurve',
+  'bsedit.GBTCurveGeometryLine',
+  'bsedit.GBTCurveGeometryCircle',
+  'bsedit.GBTMSketchConstraint',
+  'bsedit.GBTMParameterString',
+  'bsedit.GBTMParameterEnum',
+  'bsedit.GBTMParameterQuantity',
+  'bsedit.GBTMParameterBoolean',
+  'diff.GBTTreeEditChange',
+  'ui.GBTUiCommit',
+  'ui.GBTUiCancel',
+  'ui.GBTUiQuickEditFeature',
+  'ui.GBTUiDeleteFeature',
+  'ui.GBTUiRenameFeature',
+  'ui.GBTUiUndo',
+  'ui.GBTUiRedo',
+  'ui.document.GBTUiQueryInsertablesForConfiguration',
+  'ui.document.GBTUiInsertablePart',
+  'ui.assembly.GBTUiAssemblyInsertOccurrence',
+  'ui.assembly.GBTUiCreateInferencedMate',
+  'ui.assembly.GBTUiCreateMateConnectorAtInstanceOrigin',
+  'ui.assembly.GBTUiAssemblyAddNode',
+  'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest',
+  'ui.assembly.GBTUiChangeOccurrenceFixedStatus',
+  'ui.assembly.GBTUiChangeOccurrenceVisibility',
+  'assembly.GBTAlignAxisTransformOccurrences',
+  'assembly.GBTOccurrence',
+  'assembly.GBTMInferenceQueryWithOccurrence',
+  'assembly.GBTMFeatureQueryWithOccurrence',
+  'assembly.tree.GBTAssemblyTreeInstance',
+  'assembly.tree.GBTAssemblyTreeFolder',
+];
+const classes = new Map(names.map((name) => [name, classOf(name)]));
+const make = (name: string, fields: Fields = {}) => Object.assign(new (classes.get(name)!)(), fields) as Message;
+const mateSpec = { parameters: [{ parameterId: 'mateType', options: ['SLIDER', 'CYLINDRICAL', 'REVOLUTE', 'PIN_SLOT', 'PLANAR', 'BALL', 'FASTENED', 'PARALLEL'] }] };
+const mateParameters = (type: string) => [
+  make('bsedit.GBTMParameterEnum', { parameterId: 'mateType', value: type }),
+  make('bsedit.GBTMParameterBoolean', { parameterId: 'mateOffsetEnabled', value: false }),
+  make('bsedit.GBTMParameterQuantity', { parameterId: 'mateOffsetDistanceZ', expression: '0 mm' }),
+];
+const typeNames = ['SLIDER', 'CYLINDRICAL', 'REVOLUTE', 'PIN_SLOT', 'PLANAR', 'BALL', 'FASTENED', 'PARALLEL'];
+
+function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number } = {}) {
+  const sent: string[] = [];
+  let state: State = { instances: {}, features: {} };
+  const entries: { description: string; after: State }[] = [];
+  let at = 0;
+  let pending: { node: Message; owner: string } | null = null;
+  const copy = (s: State): State => structuredClone({ instances: s.instances, features: Object.fromEntries(Object.entries(s.features).map(([k, f]) => [k, { ...f, parameters: [] }])) }) as State;
+  // structuredClone drops classes, so parameters are copied by hand.
+  const snapshot = (s: State): State => {
+    const c = copy(s);
+    for (const [k, f] of Object.entries(s.features)) c.features[k]!.parameters = f.parameters.map((p) => (p as { clone(): Fields }).clone());
+    return c;
+  };
+  const lists = { undoStrings: [] as string[], redoStrings: [] as string[] };
+  const show = () => {
+    const next = { undoStrings: entries.slice(0, at).map((e) => e.description).toReversed(), redoStrings: entries.slice(at).map((e) => e.description) };
+    if (options.listLag) setTimeout(() => Object.assign(lists, next), options.listLag);
+    else Object.assign(lists, next);
+  };
+  // The model's version, which every edit and undo moves, and what the 3D view shows of each
+  // instance with the version it shows, which can trail the undo list.
+  let version = 0;
+  let modelVersion = 'v0';
+  let shown: Record<string, Instance> = {};
+  let shownVersion = 'v0';
+  let viewGone = false;
+  const view = () => {
+    const [now, at] = [structuredClone(state.instances), `v${++version}`];
+    const apply = () => ([shown, shownVersion] = [now, at]);
+    if (options.viewLag) setTimeout(apply, options.viewLag);
+    else apply();
+    if (options.versionLag) setTimeout(() => (modelVersion = at), options.versionLag);
+    else modelVersion = at;
+  };
+  const record = (description: string) => {
+    entries.splice(at, entries.length - at, { description, after: snapshot(state) });
+    at = entries.length;
+    show();
+    view();
+  };
+  // Onshape shows its undo list before the model it undid.
+  const restore = () => {
+    const back = snapshot(at === 0 ? { instances: {}, features: {} } : entries[at - 1]!.after);
+    show();
+    const apply = () => {
+      state = back;
+      view();
+    };
+    if (options.modelLag) setTimeout(apply, options.modelLag);
+    else apply();
+  };
+  // Where a mate query points, or why Onshape cannot resolve it.
+  const resolve = (q: Fields): [number, number, number] | string => {
+    if (q.getMessageName && (q as Message).getMessageName() === 'assembly.GBTMFeatureQueryWithOccurrence') {
+      const f = state.features[String(q.featureId)];
+      if (!f || f.featureType !== 'mateConnector') return 'Mate cannot resolve mate connectors.';
+      const offset = f.parameters.filter((p) => String(p.parameterId).startsWith('translation')).map((p) => Number.parseFloat(String(p.expression)) / 1000);
+      return state.instances[f.owner!]!.at.map((v, i) => v + (offset[i] ?? 0)) as [number, number, number];
+    }
+    const id = (q.path as string[])[0]!;
+    return state.instances[id] ? state.instances[id].at : 'Failed to resolve the instance for mate.';
+  };
+  let reads = 0;
+  // Writes sent while a call of the person's still waited on Onshape.
+  const overlapping: string[] = [];
+  const server = (message: Message): unknown => {
+    const name = message.getMessageName();
+    sent.push(name);
+    if (waitingPromises.person && typeof message.editDescription === 'string') overlapping.push(name);
+    if (name === options.viewGoneAfter) setTimeout(() => (viewGone = true), 0);
+    if (options.refuse?.includes(name)) {
+      options.onRefuse?.();
+      return { error: 'Onshape refused this on purpose.' };
+    }
+    const s = state;
+    switch (name) {
+      case 'ui.document.GBTUiQueryInsertablesForConfiguration':
+        return { contents: message.sourceElementId === 'p1' ? [make('ui.document.GBTUiInsertablePart', { deterministicId: 'JID', partName: 'Part 1', getInsertableName: () => 'Part 1' })] : [] };
+      case 'ui.assembly.GBTUiAssemblyInsertOccurrence': {
+        const id = `M${++ids}`;
+        const t = message.initialTransform as Record<string, number>;
+        s.instances[id] = { name: `Part 1 <${Object.keys(s.instances).length + 1}>`, at: [t.m03!, t.m13!, t.m23!], fixed: false, hidden: false };
+        record(String(message.editDescription));
+        return { error: '', insertedOccurrences: [{ path: [id] }] };
+      }
+      case 'ui.assembly.GBTUiCreateInferencedMate': {
+        const id = `F${++ids}`;
+        const [first, second] = (message.queries as Fields[]).map(resolve);
+        // A mate between two places on one instance holds nothing.
+        const owners = (message.queries as Fields[]).map((q) => (q.featureId ? s.features[String(q.featureId)]?.owner : (q.path as string[])[0]));
+        const failing = typeof first === 'string' ? first : typeof second === 'string' ? second : owners[0] === owners[1] ? 'Mate cannot resolve mate connectors.' : '';
+        const type = typeNames[Number(message.mateType)]!;
+        // A fastened mate brings the first side's instance to the second side.
+        if (!failing && type === 'FASTENED') s.instances[((message.queries as Fields[])[0]!.path as string[])[0]!]!.at = second as [number, number, number];
+        s.features[id] = { featureType: 'mate', name: `${type[0]}${type.slice(1).toLowerCase()} ${Object.keys(s.features).length + 1}`, failing, parameters: mateParameters(type) };
+        record(String(message.editDescription));
+        return { error: '', newMate: { featureId: id } };
+      }
+      case 'ui.assembly.GBTUiCreateMateConnectorAtInstanceOrigin': {
+        const owner = ((message.occurrence as Fields).path as string[])[0]!;
+        const id = `F${++ids}`;
+        const parameters = [make('bsedit.GBTMParameterBoolean', { parameterId: 'transform', value: false }), ...['X', 'Y', 'Z'].map((axis) => make('bsedit.GBTMParameterQuantity', { parameterId: `translation${axis}`, expression: '0 mm' }))];
+        return { newFeatureId: id, newMateConnector: make('bsedit.GBTMParameterString', { featureId: id, nodeId: id, name: 'Mate connector', featureType: 'mateConnector', parameters, owner }) };
+      }
+      case 'ui.assembly.GBTUiAssemblyAddNode':
+        pending = { node: message.node as Message, owner: String((message.node as Fields).owner) };
+        return undefined;
+      case 'ui.GBTUiCommit': {
+        if (!pending || pending.node.nodeId !== message.featureNodeId) return undefined;
+        s.features[String(pending.node.featureId)] = { featureType: 'mateConnector', name: `Mate connector ${Object.keys(s.features).length + 1}`, failing: '', parameters: pending.node.parameters as Fields[], owner: pending.owner };
+        pending = null;
+        record(String(message.editDescription));
+        return {};
+      }
+      case 'ui.GBTUiCancel':
+        pending = null;
+        return {};
+      case 'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest': {
+        options.onRead?.(++reads);
+        if (options.unreadable && entries.some((e) => e.description.startsWith('Edit'))) return { error: 'Onshape could not read it.' };
+        const f = s.features[String(message.nodeId)]!;
+        return { node: { featureType: f.featureType, parameters: f.parameters.map((p) => (p as { clone(): Fields }).clone()) } };
+      }
+      case 'ui.GBTUiQuickEditFeature': {
+        for (const edit of (message.featureChange as Fields).edits as Fields[]) {
+          for (const f of Object.values(s.features)) {
+            const i = f.parameters.findIndex((p) => p.nodeId === (edit.oldNode as Fields).nodeId);
+            // Onshape writes a quantity's text its own way, as '10.0 mm' for '10 mm'.
+            if (i >= 0) f.parameters[i] = Object.assign((edit.newNode as { clone(): Fields }).clone(), typeof (edit.newNode as Fields).units === 'string' ? { expression: `${Number((edit.newNode as Fields).value).toFixed(1)} mm` } : {});
+          }
+        }
+        record(String(message.editDescription));
+        return {};
+      }
+      case 'ui.GBTUiRenameFeature':
+        s.features[String(message.featureId)]!.name = String(message.newName);
+        record(String(message.editDescription));
+        return {};
+      case 'assembly.GBTAlignAxisTransformOccurrences': {
+        const id = ((message.occurrences as Fields[])[0]!.path as string[])[0]!;
+        if (s.instances[id]!.fixed) return { error: 'Moving instances had no effect.' };
+        const o = message.targetOrigin as Record<string, number>;
+        s.instances[id]!.at = [o.x!, o.y!, o.z!];
+        record(String(message.editDescription));
+        return { error: '' };
+      }
+      case 'ui.assembly.GBTUiChangeOccurrenceFixedStatus':
+      case 'ui.assembly.GBTUiChangeOccurrenceVisibility':
+        for (const o of message.occurrences as Fields[]) {
+          const instance = s.instances[(o.path as string[])[0]!]!;
+          if (name.endsWith('FixedStatus')) instance.fixed = Boolean(message.fixed);
+          else instance.hidden = Boolean(message.hidden);
+        }
+        record(String(message.editDescription));
+        return {};
+      case 'ui.GBTUiDeleteFeature':
+        for (const id of message.nodeIds as string[]) {
+          delete s.instances[id];
+          delete s.features[id];
+        }
+        record(String(message.editDescription));
+        return {};
+      case 'ui.GBTUiUndo':
+        at -= Number(message.undoSteps);
+        return restore();
+      case 'ui.GBTUiRedo':
+        at += Number(message.redoSteps);
+        return restore();
+    }
+    return undefined;
+  };
+  const listeners = new Map<string, ((message: unknown) => void)[]>();
+  // The calls Onshape has yet to answer, by call id.
+  const waitingPromises: Record<string, unknown> = {};
+  const outgoing = new Set<(message: unknown) => void>();
+  const tell = (message: unknown) => {
+    for (const fn of outgoing) fn({ callId: 1, call: message });
+  };
+  const featureModel = (id: string) => {
+    const f = state.features[id];
+    return f && { name_: f.name, nodeId: id, featureType: f.featureType, hasRegenError: f.failing ? 3 : 0, regenErrorMsg: f.failing, suppressed: false };
+  };
+  const element = {
+    get: (key: string) => ({ elementId: 'a1', elementType: 1, idEditingFeature: '', isOperationInProgress: false, microversionId: { theId: modelVersion } })[key],
+    get definition() {
+      const tree = new Map<string, Message>([['', make('assembly.tree.GBTAssemblyTreeInstance')], ['mateList', make('assembly.tree.GBTAssemblyTreeFolder')]]);
+      for (const [id, instance] of Object.entries(state.instances)) tree.set(id, make('assembly.tree.GBTAssemblyTreeInstance', { displayName: instance.name }));
+      for (const id of Object.keys(state.features)) tree.set(`mateList.${id}`, make('assembly.tree.GBTAssemblyTreeFolder'));
+      return { assemblyTree: { pathToNodes: tree } };
+    },
+    getNodeModelFromFeatureId: featureModel,
+    getNodeModelFromNodeId: (id: string) => (state.instances[id] ? { nodeId: id } : featureModel(id)),
+    createDeleteNodesMessage: (nodes: { nodeId: string }[]) => make('ui.GBTUiDeleteFeature', { nodeIds: nodes.map((n) => n.nodeId), editDescription: `Delete : ${nodes.map((n) => state.instances[n.nodeId]?.name ?? state.features[n.nodeId]?.name).join(', ')}` }),
+  };
+  const tabs = [
+    { elementId: 'p1', name: 'Part Studio 1', elementType: 0 },
+    { elementId: 'a1', name: 'Assembly 1', elementType: 1 },
+  ].map((tab) => ({ get: (key: string) => (tab as Fields)[key] }));
+  const documentModel = {
+    get: (key: string) => ({ canEdit: true })[key],
+    getActiveElement: () => element,
+    getElements: () => tabs,
+    on: (name: string, fn: (message: unknown) => void) => listeners.set(name, [...(listeners.get(name) ?? []), fn]),
+  };
+  const controller = {
+    documentModel,
+    commandToolbarController: { commandToolbarModel: lists },
+    getActiveElementController: () => ({}),
+    getActiveFeatureListController: () => null,
+    getActiveAssemblyTreeController: () => ({ createRenameMessage: (fields: Fields) => make('ui.GBTUiRenameFeature', { ...fields, editDescription: `Rename : ${String(fields.newName)}` }) }),
+    elementConnection: {
+      callAndPromise: (message: Message) => {
+        tell(message);
+        return Promise.resolve().then(() => server(message));
+      },
+      send: (message: Message) => {
+        tell(message);
+        void Promise.resolve().then(() => server(message));
+      },
+      connection: { waitingPromises, getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
+    },
+    // Onshape's undo is a call, answered only once its new version and display data are in.
+    sendUndoRedo: (message: Message) => {
+      message.elementId = 'a1';
+      for (const fn of listeners.get('beforeSendUndoRedoMessage') ?? []) fn(message);
+      tell(message);
+      const call = `undo${++ids}`;
+      waitingPromises[call] = {};
+      void Promise.resolve().then(() => server(message));
+      setTimeout(() => delete waitingPromises[call], Math.max(options.viewLag ?? 0, options.versionLag ?? 0, options.modelLag ?? 0) + 1);
+    },
+  };
+  const exported = Object.fromEntries([...classes.values()].map((c, i) => [`x${i}`, c]));
+  const require = Object.assign((id: string) => (id === '7' ? exported : {}), { m: { '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') } });
+  const chunks: unknown[] = [];
+  chunks.push = (chunk: unknown) => {
+    (chunk as [unknown, unknown, (r: unknown) => void])[2](require);
+    return 0;
+  };
+  const occurrences = () =>
+    Object.fromEntries(
+      Object.entries(shown).map(([id, i]) => [id, { occurrenceData: { transform: { m00: 1, m10: 0, m20: 0, m02: 0, m12: 0, m22: 1, m03: i.at[0], m13: i.at[1], m23: i.at[2] }, isFixed: i.fixed, isHidden: i.hidden } }]),
+    );
+  // The viewer's own object for the Assembly: its instances and the version it shows.
+  const assembly1 = {
+    get occurrences() {
+      return occurrences();
+    },
+    get microversionIdAndConfiguration() {
+      return { microversion: { theId: shownVersion } };
+    },
+  };
+  const root = {
+    webpackChunkNewton: chunks,
+    btTs: {
+      ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
+      elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: (type: string) => (type === 'mate' ? { getBTFeatureSpec: () => mateSpec } : type === 'mateConnector' ? { getBTFeatureSpec: () => ({ parameters: [] }) } : null) } } } },
+      graphics: { viewer: { getActiveViewer: () => ({ getModelViewManagers: () => ({ getManager: () => ({ assemblies: viewGone ? {} : { a1: assembly1 } }) }) }) } },
+    },
+  };
+  const undo = () => controller.sendUndoRedo(make('ui.GBTUiUndo', { undoSteps: 1 }));
+  const redo = () => controller.sendUndoRedo(make('ui.GBTUiRedo', { redoSteps: 1 }));
+  // What the Assembly holds, as a person would read it.
+  const tree = () => [
+    ...Object.values(state.instances).map((i) => `${i.name} at ${i.at.map((v) => Math.round(v * 1000)).join(',')}${i.fixed ? ' fixed' : ''}${i.hidden ? ' hidden' : ''}`),
+    ...Object.values(state.features).map((f) => `${f.name}${f.failing ? ' (failing)' : ''}`),
+  ];
+  const writes = () => sent.filter((name) => !name.endsWith('Request') && !name.endsWith('QueryInsertablesForConfiguration') && !name.endsWith('AtInstanceOrigin'));
+  // A call from the tab, such as the person's own edit, that Onshape answers after `ms`.
+  const callPending = (ms: number, description = '') => {
+    if (description) tell({ editDescription: description });
+    waitingPromises.person = {};
+    setTimeout(() => delete waitingPromises.person, ms);
+  };
+  // An edit from another tab or person: the model's version moves, with no call from this tab.
+  const remoteEdit = () => view();
+  return { root, sent, writes, lists, tree, undo, redo, callPending, remoteEdit, overlapping, state: () => state };
+}
+
+const plan = (changes: unknown) => {
+  const planned = planAssemblyChanges(changes);
+  if ('error' in planned) throw new Error(planned.error.message);
+  return planned.plan;
+};
+const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
+const pair = [
+  { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'a' } },
+  { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'b', at: [60, 0, 0] } },
+  { mate: { type: 'fastened', between: [{ origin: 'b' }, { origin: 'a' }], ref: 'pair', name: 'Pair' } },
+];
+type Answer = { value: { added: string[]; refs: Record<string, string> } } | { error: { code: string; message: string } };
+const step = async (page: ReturnType<typeof assembly>, changes: unknown, changing = onshapeChanges({ fail: [] }, page.root)) =>
+  (await changing.call('assembly.change', { elementId: 'a1', by: 'Acme', plan: plan(changes) })) as Answer;
+
+describe('onshapeChanges in an Assembly', () => {
+  it('inserts a part twice and fastens the two as one step, which one undo takes back and one redo puts back', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const answer = await step(page, pair, changing);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(answer.value.added).toHaveLength(3);
+    expect(answer.value.refs).toEqual({ a: answer.value.added[0], b: answer.value.added[1], pair: answer.value.added[2] });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair']);
+    expect(page.writes()).toEqual(['ui.assembly.GBTUiAssemblyInsertOccurrence', 'ui.assembly.GBTUiAssemblyInsertOccurrence', 'ui.assembly.GBTUiCreateInferencedMate', 'ui.GBTUiRenameFeature']);
+    expect(page.lists.undoStrings).toEqual(['Rename : Pair (Acme)', 'Insert feature : Fastened (Acme)', 'Insert : Part 1 (Acme)', 'Insert : Part 1 (Acme)']);
+    page.undo();
+    await settle();
+    expect(page.tree()).toEqual([]);
+    page.redo();
+    await settle();
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair']);
+  });
+
+  it('inserts onto a connector made in the same step, which takes the instance there', async () => {
+    const page = assembly();
+    const answer = await step(page, [
+      { insert: { from: 'Part Studio 1', part: 'JID', ref: 'base' } },
+      { connector: { on: 'base', offset: [0, 0, 25], ref: 'top', name: 'Top' } },
+      { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'lid', onto: { connector: 'top' } } },
+    ]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,25', 'Top', 'Fastened 2']);
+    expect(Object.keys(answer.value.refs)).toEqual(['base', 'top', 'lid']);
+    expect(page.writes()).toContain('ui.assembly.GBTUiAssemblyAddNode');
+  });
+
+  it('moves, fixes, hides, shows and unfixes, each one entry, and sends nothing for what already is', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const answer = await step(page, [pair[0]], changing);
+    const id = 'value' in answer ? answer.value.added[0]! : '';
+    await step(page, [{ move: id, to: [10, 20, 30] }], changing);
+    await step(page, [{ fix: id }, { hide: id }], changing);
+    expect(page.tree()).toEqual(['Part 1 <1> at 10,20,30 fixed hidden']);
+    const before = page.writes().length;
+    await step(page, [{ fix: id }, { hide: id }, { move: id, to: [10, 20, 30] }], changing);
+    expect(page.writes()).toHaveLength(before);
+    await step(page, [{ show: id }, { unfix: id }], changing);
+    expect(page.tree()).toEqual(['Part 1 <1> at 10,20,30']);
+    expect(page.lists.undoStrings.slice(0, 4)).toEqual(['Unfix : Part 1 <1> (Acme)', 'Show : Part 1 <1> (Acme)', 'Hide : Part 1 <1> (Acme)', 'Fix : Part 1 <1> (Acme)']);
+  });
+
+  it('takes the whole step back when Onshape refuses a change, and answers with its message', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const first = await step(page, [pair[0]], changing);
+    const id = 'value' in first ? first.value.added[0]! : '';
+    await step(page, [{ fix: id }], changing);
+    const moved = await step(page, [pair[1], { move: id, to: [5, 0, 0] }], changing);
+    expect(moved).toEqual({ error: { code: 'rejected', message: 'Change 2: Onshape refused it: Moving instances had no effect.' } });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 fixed']);
+  });
+
+  it('reads each change only once the 3D view shows the one before it', async () => {
+    const page = assembly({ viewLag: 300 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const first = await step(page, [pair[0]], changing);
+    const id = 'value' in first ? first.value.added[0]! : '';
+    expect(await step(page, [{ fix: id }, { unfix: id }], changing)).toMatchObject({ value: {} });
+    expect(page.writes().filter((name) => name.endsWith('FixedStatus'))).toHaveLength(2);
+    expect(page.state().instances[id]!.fixed).toBe(false);
+  });
+
+  it('fails and takes the step back when Onshape never shows a change it made', async () => {
+    const page = assembly({ viewLag: 8000 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const step1 = await step(page, [pair[0]], changing);
+    // The undo goes, but the 3D view does not show it either, so the answer says to look.
+    expect(step1).toEqual({ error: { code: 'failed', message: expect.stringMatching(/^Change 1: Onshape made the change, but did not show it in time\. cadflow sent Onshape's undo for the 1 change the step made, but Onshape has not shown it yet/) } });
+    expect(page.lists.undoStrings).toEqual([]);
+  }, 20_000);
+
+  it('reads what a mate moved only once the 3D view shows the solve', async () => {
+    const page = assembly({ viewLag: 900 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    // The mate brings b to a, at the origin, while the 3D view still shows b at 60 mm.
+    const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.b!, to: [60, 0, 0] }], changing);
+    expect(answer).toMatchObject({ value: {} });
+    expect(page.writes()).toContain('assembly.GBTAlignAxisTransformOccurrences');
+    expect(page.state().instances[refs.b!]!.at).toEqual([0.06, 0, 0]);
+  }, 15_000);
+
+  it("waits for a view of the version a write made, though the model's version is late too", async () => {
+    const page = assembly({ viewLag: 900, versionLag: 250 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.b!, to: [60, 0, 0] }], changing);
+    expect(answer).toMatchObject({ value: {} });
+    expect(page.state().instances[refs.b!]!.at).toEqual([0.06, 0, 0]);
+  }, 15_000);
+
+  it('starts a step only once the 3D view shows the model after a step taken back', async () => {
+    const page = assembly({ viewLag: 900 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    await step(page, [{ fix: refs.a! }], changing);
+    expect(await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.a!, to: [5, 0, 0] }], changing)).toMatchObject({ error: { code: 'rejected' } });
+    expect(await step(page, [{ move: refs.b!, to: [0, 0, 0] }], changing)).toMatchObject({ value: {} });
+    expect(page.state().instances[refs.b!]!.at).toEqual([0, 0, 0]);
+  }, 20_000);
+
+  it("starts after the person's undo has landed, though the model's version and the view are late", async () => {
+    const page = assembly({ viewLag: 300, versionLag: 250 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    await step(page, [{ fix: refs.a! }], changing);
+    page.undo();
+    const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.b!, to: [60, 0, 0] }], changing);
+    expect(answer).toMatchObject({ value: {} });
+    expect(page.state().instances[refs.b!]!.at).toEqual([0.06, 0, 0]);
+  }, 20_000);
+
+  it('starts only when no call waits and the view is current, in the same instant', async () => {
+    const page = assembly({ viewLag: 300 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0]], changing);
+    const id = 'value' in made ? made.value.added[0]! : '';
+    page.remoteEdit();
+    // A call from the person, sent while the view still trails the other edit.
+    setTimeout(() => page.callPending(400), 100);
+    expect(await step(page, [{ fix: id }], changing)).toMatchObject({ value: {} });
+    expect(page.overlapping).toEqual([]);
+  }, 20_000);
+
+  it('stops a step when another edit is sent from the tab during it, rather than guess which version shows it', async () => {
+    const page = assembly({ viewLag: 300 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    setTimeout(() => page.callPending(10, 'Hide : Part 1 <1>'), 50);
+    const answer = await step(page, [{ fix: refs.a! }], changing);
+    // The fix was made and stays, and the answer says so, as take-back never undoes another's edit.
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringMatching(/^Change 1 was made\. Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the 1 change it made/) } });
+    expect(page.state().instances[refs.a!]!.fixed).toBe(true);
+  }, 20_000);
+
+  it('answers a refused step with its own refusal once the undo shows, though a change in it put a value back', async () => {
+    const page = assembly({ refuse: ['ui.assembly.GBTUiChangeOccurrenceVisibility'] });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0]], changing);
+    const id = 'value' in made ? made.value.added[0]! : '';
+    const started = Date.now();
+    expect(await step(page, [{ fix: id }, { unfix: id }, { hide: id }], changing)).toEqual({ error: { code: 'rejected', message: 'Change 3: Onshape refused it: Onshape refused this on purpose.' } });
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it('does not pass over a change once another edit was sent while it was read', async () => {
+    let person = () => {};
+    const page = assembly({ onRead: (count) => count === 2 && person() });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, pair, changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    person = () => page.callPending(50, 'Undo : 1 steps');
+    // The mate already is fastened, so the edit would be passed over.
+    expect(await step(page, [{ edit: refs.pair!, parameters: { mateType: 'FASTENED' } }], changing)).toMatchObject({ error: { code: 'failed' } });
+  });
+
+  it('claims no undo for a step that made nothing', async () => {
+    let person = () => {};
+    const page = assembly({ onRead: (count) => count === 2 && person() });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, pair, changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    person = () => page.callPending(5300, 'Undo : 1 steps');
+    const answer = await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }], changing);
+    expect(answer).toEqual({ error: { code: 'failed', message: 'Change 1: Another edit was sent from this tab during the step, so cadflow sent nothing.' } });
+  }, 20_000);
+
+  it("never undoes the person's edit sent while a refused step waits to be taken back", async () => {
+    let person = () => {};
+    const page = assembly({ refuse: ['assembly.GBTAlignAxisTransformOccurrences'], onRefuse: () => person(), listLag: 500 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0]], changing);
+    const id = 'value' in made ? made.value.added[0]! : '';
+    // Onshape shows the step's entry half a second late, and the person's hide goes out while take-back
+    // waits for it, after its first look for another edit.
+    person = () => setTimeout(() => page.callPending(30, 'Hide : Part 1 <1>'), 50);
+    const answer = await step(page, [{ fix: id }, { move: id, to: [5, 0, 0] }], changing);
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Another edit was sent to Onshape from this tab during the step') } });
+    expect(page.sent.filter((name) => name === 'ui.GBTUiUndo')).toEqual([]);
+  });
+
+  it('sends nothing more once another edit is sent while a change is being read', async () => {
+    // The person's Ctrl+Z goes while cadflow reads the mate's definition to send the edit: the
+    // first read checks the edit before the step starts, the second is the one before it is sent.
+    let person = () => {};
+    const page = assembly({ onRead: (count) => count === 2 && person() });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, pair, changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    person = () => page.callPending(50, 'Undo : 1 steps');
+    const before = page.writes().length;
+    const answer = step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }], changing);
+    expect(await answer).toMatchObject({ error: { code: 'failed', message: 'Change 1: Another edit was sent from this tab during the step, so cadflow sent nothing.' } });
+    expect(page.writes().slice(before)).toEqual([]);
+  });
+
+  it('takes back a change Onshape made when the 3D view goes missing', async () => {
+    const page = assembly({ viewGoneAfter: 'ui.assembly.GBTUiCreateInferencedMate' });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }], changing);
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Onshape has not shown it yet') } });
+    expect(page.tree().filter((line) => line.startsWith('Fastened'))).toEqual([]);
+  }, 20_000);
+
+  it('sends nothing for a number a mate already holds, however Onshape wrote it', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, pair, changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '10 mm' } }], changing);
+    const before = page.writes().length;
+    expect(await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '10 mm' } }], changing)).toMatchObject({ value: {} });
+    expect(page.writes()).toHaveLength(before);
+  });
+
+  it('replaces a formula with the number asked for, though they agree', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, pair, changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    Object.assign(page.state().features[refs.pair!]!.parameters[2]!, { expression: '#gap', value: 10, units: 'millimeter' });
+    const before = page.writes().length;
+    expect(await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '10 mm' } }], changing)).toMatchObject({ value: {} });
+    expect(page.writes().slice(before)).toEqual(['ui.GBTUiQuickEditFeature']);
+  });
+
+  it('takes back an edit Onshape made, even when reading it back fails', async () => {
+    const page = assembly({ unreadable: true });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [...pair, { fix: 'a' }], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    const refused = await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }, { move: refs.a!, to: [5, 0, 0] }], changing);
+    expect(refused).toMatchObject({ error: { code: 'rejected' } });
+    expect(page.state().features[refs.pair!]!.parameters[0]!.value).toBe('FASTENED');
+  }, 15_000);
+
+  it('answers a refused step only once the model no longer shows what was taken back', async () => {
+    const page = assembly({ modelLag: 300 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const first = await step(page, [pair[0]], changing);
+    const id = 'value' in first ? first.value.added[0]! : '';
+    await step(page, [{ fix: id }], changing);
+    await step(page, [{ unfix: id }], changing);
+    const refs = { a: id };
+    const bad = await step(page, [{ connector: { on: refs.a, ref: 'c' } }, { mate: { type: 'revolute', between: [{ origin: refs.a }, { connector: 'c' }] } }], changing);
+    expect(bad).toMatchObject({ error: { code: 'rejected' } });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0']);
+  });
+
+  it('takes back a mate Onshape leaves failing, with its message, and leaves no edit open', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const first = await step(page, [pair[0], { connector: { on: 'a', ref: 'c' } }], changing);
+    const refs = 'value' in first ? first.value.refs : {};
+    const bad = await step(page, [{ mate: { type: 'revolute', between: [{ origin: refs.a! }, { connector: refs.c! }] } }], changing);
+    expect(bad).toEqual({ error: { code: 'rejected', message: 'Onshape could not build the result. Revolute 2: Mate cannot resolve mate connectors.' } });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Mate connector 1']);
+  });
+
+  it('refuses what is not there before sending anything', async () => {
+    const page = assembly();
+    expect(await step(page, [{ mate: { type: 'fastened', between: [{ origin: 'a' }, { connector: 'nowhere' }] } }])).toEqual({
+      error: { code: 'invalid-args', message: 'a is not an instance at the top of this Assembly, nor a ref an earlier change in this step gave.' },
+    });
+    expect(await step(page, [{ insert: { from: 'Part Studio 1', part: 'Gear' } }])).toEqual({ error: { code: 'invalid-args', message: 'Part Studio 1 has no part named Gear. Its parts are Part 1.' } });
+    expect(await step(page, [{ insert: { from: 'Assembly 1' } }])).toEqual({ error: { code: 'invalid-args', message: 'An Assembly cannot be inserted into itself.' } });
+    expect(await step(page, [...pair, { mate: { type: 'revolute', between: [{ origin: 'a' }, { connector: 'pair' }] } }])).toEqual({ error: { code: 'invalid-args', message: 'pair is a mate, not a mate connector.' } });
+    expect(page.writes()).toEqual([]);
+    // A ref of the package's own never meets one cadflow uses for an insert onto a connector.
+    const onto = await step(page, [{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'cadflow.inserted3' } }, { connector: { on: 'cadflow.inserted3', ref: 'c' } }, { insert: { from: 'Part Studio 1', part: 'Part 1', onto: { connector: 'c' } } }, { fix: 'cadflow.inserted3' }]);
+    expect(onto).toMatchObject({ value: {} });
+  });
+
+  it('edits and renames a mate, checks parameters first, and deletes what it made', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, pair, changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    const typo = await step(page, [{ edit: refs.pair!, parameters: { mateTipe: 'REVOLUTE' } }], changing);
+    expect(typo).toEqual({ error: { code: 'invalid-args', message: 'A mate has no parameter mateTipe. Its parameters are mateType, mateOffsetEnabled, mateOffsetDistanceZ.' } });
+    expect(await step(page, [{ edit: refs.pair!, parameters: { mateType: 'WELDED' } }], changing)).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining("mate's mateType takes one of SLIDER") } });
+    await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE', mateOffsetDistanceZ: '10 mm' } }, { rename: refs.pair!, name: 'Hinge' }], changing);
+    expect(page.state().features[refs.pair!]!.parameters.map((p) => [p.value, p.expression, p.units].filter((v) => v !== undefined))).toEqual([['REVOLUTE'], [false], [10, '10.0 mm', 'millimeter']]);
+    expect(await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '#gap * 2' } }], changing)).toEqual({ error: { code: 'invalid-args', message: "A mate's mateOffsetDistanceZ takes a number with its unit, such as '10 mm' or '30 deg'." } });
+    expect(page.tree()).toContain('Hinge');
+    await step(page, [{ delete: refs.pair! }, { delete: refs.b! }, { delete: refs.a! }], changing);
+    expect(page.tree()).toEqual([]);
+    expect(await step(page, [{ rename: 'nothing', name: 'x' }], changing)).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('nothing is not an instance, mate or mate connector') } });
+  });
+
+  it('turns off only changing an Assembly when an Assembly piece is missing, and works only in an Assembly', async () => {
+    const page = assembly();
+    const off = onshapeChanges({ fail: ['assemblyClasses'] }, page.root);
+    expect(off.selfTest(false)).toContainEqual({ piece: 'assemblyClasses', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' });
+    expect(await off.call('assembly.change', { elementId: 'a1', by: 'Acme', plan: plan([pair[0]]) })).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the assemblyClasses') } });
+    expect(await onshapeChanges({ fail: [] }, page.root).call('partStudio.change', { elementId: 'a1', plan: [] })).toEqual({
+      error: { code: 'wrong-place', message: 'partStudio.change works only in a Part Studio, and the tab on screen is not one.' },
+    });
+  });
+});

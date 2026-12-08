@@ -238,15 +238,19 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   const controller = {
     documentModel,
     commandToolbarController: { commandToolbarModel: lists },
-    getActiveElementController: () => ({
-      elementConnection: {
-        callAndPromise: (message: Fields & { getMessageName(): string }) => {
-          tell(message);
-          return Promise.resolve().then(() => server(message));
-        },
-        connection: { waitingPromises, getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
+    getActiveElementController: () => ({}),
+    // The document's own connection, which a Part Studio's dialogs use.
+    elementConnection: {
+      callAndPromise: (message: Fields & { getMessageName(): string }) => {
+        tell(message);
+        return Promise.resolve().then(() => server(message));
       },
-    }),
+      send: (message: Fields & { getMessageName(): string }) => {
+        tell(message);
+        void Promise.resolve().then(() => server(message));
+      },
+      connection: { waitingPromises, getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
+    },
     getActiveFeatureListController: () => featureList,
     // As Onshape's own undo and redo: its document model hears of the message before it goes.
     sendUndoRedo: (message: Fields & { getMessageName(): string }) => {
@@ -303,6 +307,10 @@ const plan = (changes: unknown): PlannedChange[] => {
   return planned.plan;
 };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
+// Onshape pushes its undo list late, so wait for the entries on top to show rather than for a fixed time.
+const untilUndoShows = async (page: { lists: { undoStrings: string[] } }, top: string[]) => {
+  for (let tries = 0; tries < 20 && top.some((entry, i) => page.lists.undoStrings[i] !== entry); tries++) await settle();
+};
 // Well past the 1.5 s a step waits for Onshape to show it, so a slow machine cannot blur the two.
 const tooSlow = 2500;
 const block = [
@@ -517,9 +525,9 @@ describe('onshapeChanges', () => {
     const [, extrude] = page.now();
     const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }]) });
     expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Another edit was sent to Onshape from this tab during the step') } });
-    await settle();
-    await settle();
-    expect(page.lists.undoStrings.slice(0, 3)).toEqual(['Move : Block (Acme)', 'Rename : Mine', 'Rename : Block (Acme)']);
+    const shown = ['Move : Block (Acme)', 'Rename : Mine', 'Rename : Block (Acme)'];
+    await untilUndoShows(page, shown);
+    expect(page.lists.undoStrings.slice(0, 3)).toEqual(shown);
   });
 
   it('counts a change as made when its entry tops the undo list, though Onshape wrote its value its own way', async () => {

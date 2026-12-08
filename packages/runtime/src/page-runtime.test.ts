@@ -638,6 +638,20 @@ describe('startPage', () => {
       expect(out).toEqual({ added: ['F1'], refs: {} });
     });
 
+    it('sends an Assembly step through the same chain, which says which place a step is for', async () => {
+      const insert = [{ insert: { from: 'Part Studio 1', part: 'Part 1' } }];
+      const { plans, out } = await changing(
+        `cadflow.events.on('model.changing', { place: 'assembly' }, (event, next) => next({ ...event, changes: event.changes.map((c) => ({ insert: { ...c.insert, at: [0, 0, 50] } })) }));`,
+        `cadflow.assembly.change(${JSON.stringify(insert)})`,
+      );
+      expect(out).toEqual({ added: ['F1'], refs: {} });
+      expect(plans).toEqual([{ name: 'assembly.change', args: { plan: [{ insert: { from: 'Part Studio 1', part: 'Part 1', at: [0, 0, 0.05] } }], elementId: 'e1', by: 'acme.a' } }]);
+      const stopped = await changing("cadflow.events.on('model.changing', { place: 'partStudio' }, () => ({ stopped: true }));", `cadflow.assembly.change(${JSON.stringify(insert)})`);
+      expect(stopped.out).toEqual({ added: ['F1'], refs: {} });
+      const wrong = await changing('', "cadflow.assembly.change([{ glue: 'a' }])");
+      expect(wrong.out).toMatchObject({ code: 'invalid-args', message: expect.stringContaining('Change 1 must have one of insert') });
+    });
+
     it('runs the chain for a change made through cadflow.functions.call too', async () => {
       const { plans, out } = await changing("cadflow.events.on('model.changing', () => ({ stopped: true }));", `cadflow.functions.call('cadflow.partStudio.change', { changes: ${JSON.stringify(extrude)} })`);
       expect(out).toMatchObject({ code: 'cancelled' });
