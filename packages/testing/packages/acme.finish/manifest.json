@@ -11,6 +11,7 @@
     { "id": "acme.finish.spare", "title": "Add a spare block beside the model", "places": ["partStudio"] },
     { "id": "acme.finish.bracket", "title": "Make the first part a red aluminium bracket", "places": ["partStudio"], "keys": ["Alt+Shift+M"] },
     { "id": "acme.finish.fold", "title": "Put the last two features in a folder", "places": ["partStudio"], "keys": ["Alt+Shift+F"] },
+    { "id": "acme.finish.shuffle", "title": "Rename the last folder, and take its last item out and put it back", "places": ["partStudio", "assembly"] },
     { "id": "acme.finish.unfold", "title": "Unpack the last folder", "places": ["partStudio", "assembly"] },
     { "id": "acme.finish.group", "title": "Put the instances in a folder", "places": ["assembly"], "keys": ["Alt+Shift+G"] },
     { "id": "acme.finish.badMaterial", "title": "Copy a material from a part that is not there", "places": ["partStudio"] },

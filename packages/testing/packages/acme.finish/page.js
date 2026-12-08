@@ -45,6 +45,20 @@ cadflow.commands.handle('acme.finish.group', async (args) => {
   return { folder: refs.folder, holds };
 });
 
+// Two steps on the last folder: rename it and move its last item out, after it; then move that
+// item back in, last. Answers what the folder holds after each.
+cadflow.commands.handle('acme.finish.shuffle', async (args) => {
+  if (!last) throw Object.assign(new Error('Make a folder first.'), { code: 'no-folder' });
+  const inAssembly = last.place === 'assembly';
+  const change = inAssembly ? cadflow.assembly.change : cadflow.partStudio.change;
+  const holds = async () => (inAssembly ? (await cadflow.assembly.tree()).folders : await cadflow.partStudio.folders()).find((folder) => folder.id === last.folder)?.holds ?? [];
+  const item = (await holds()).at(-1);
+  await change([{ rename: last.folder, name: typeof args.name === 'string' ? args.name : 'Renamed' }, { move: item, after: last.folder }]);
+  const out = await holds();
+  await change([{ move: item, into: last.folder }]);
+  return { moved: item, out, back: await holds() };
+});
+
 // The folder an outside program names, or the last one made here.
 cadflow.commands.handle('acme.finish.unfold', async (args) => {
   const folder = typeof args.folder === 'string' ? args.folder : last?.folder;

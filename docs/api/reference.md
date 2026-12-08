@@ -886,7 +886,7 @@ What `partStudio.change` and `assembly.change` answer: what the step added.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `added` | `string[]` | The ids of the features and sketches, or the instances, mates and mate connectors, the step added, in order. |
+| `added` | `string[]` | The ids of the features, sketches and folders, or the instances, mates, mate connectors and folders, the step added, in order. |
 | `refs` | `{ [ref: string]: string }` | The id of each thing the step gave a `ref`, by its ref. |
 
 ### Point

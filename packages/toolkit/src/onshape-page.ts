@@ -319,6 +319,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           status?: { statusType?: number; statusMsg?: string; suppressed?: boolean };
           partOrFeatureId?: string;
           referenceData?: { documentId?: string; elementId?: string };
+          indexInParent?: number;
           mateType?: string;
           mateConnectors?: string[];
           occurrences?: string[];
@@ -361,7 +362,16 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           });
         const folders = top
           .filter(([path, node]) => inFolders(path) && kind(node) === 'Folder')
-          .map(([path, node]) => ({ id: path.split('.').at(-1)!, name: String(node.displayName ?? ''), folder: parent(path), holds: top.filter(([inner]) => inFolders(inner) && parent(inner) === path.split('.').at(-1) && inner.startsWith(`${path}.`)).map(([inner]) => inner.split('.').at(-1)!) }));
+          .map(([path, node]) => ({
+            id: path.split('.').at(-1)!,
+            name: String(node.displayName ?? ''),
+            folder: parent(path),
+            // In the order of the instance list, which Onshape numbers within each folder.
+            holds: top
+              .filter(([inner]) => inFolders(inner) && inner.startsWith(`${path}.`) && inner.split('.').length === path.split('.').length + 1)
+              .toSorted(([, x], [, y]) => (x.indexInParent ?? 0) - (y.indexInParent ?? 0))
+              .map(([inner]) => inner.split('.').at(-1)!),
+          }));
         const features = top.filter(([path]) => /^mateList\.[^.]+$/.test(path)).map(([path, node]) => [path.slice('mateList.'.length), node] as const);
         // Each of a mate's connectors is its own, under it, or one at the top of the Assembly.
         const owner = (mate: string, connector: string) => (tree.get(`mateList.${mate}.${connector}`) ?? tree.get(`mateList.${connector}`))?.occurrences?.[0] ?? null;

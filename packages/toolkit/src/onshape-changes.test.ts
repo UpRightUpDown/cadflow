@@ -826,6 +826,34 @@ describe('onshapeChanges', () => {
     expect(await go([{ delete: folder }])).toEqual({ error: { code: 'invalid-args', message: `${folder} is a folder. Name a feature, or unpack the folder.` } });
   });
 
+  it("copies a part's material as an earlier change in the step left it", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Oak', density: 700 } }, { part: 'JID', material: { from: 'JID' } }]) });
+    expect(answer).toMatchObject({ value: {} });
+    expect(page.partsNow()[0]!.material).toBe('Oak');
+  });
+
+  it('puts a feature last when it moves into a folder it is already in, and refuses a folder of a folder an earlier change unpacked', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = (changes_: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(changes_) });
+    const { refs } = ((await go(block)) as { value: { refs: Record<string, string> } }).value;
+    const second = ((await go(block)) as { value: { refs: Record<string, string> } }).value.refs;
+    const folder = ((await go([{ folder: { name: 'Base', holds: [refs.sketch!, refs.block!, second.sketch!], ref: 'f' } }])) as { value: { refs: Record<string, string> } }).value.refs.f!;
+    expect(await go([{ move: refs.block!, into: folder }])).toMatchObject({ value: {} });
+    expect(page.features()).toEqual(['Base {', 'Sketch 1', 'Sketch 2', 'Extrude 1', '}', 'Extrude 2']);
+    expect(await go([{ unpack: folder }, { folder: { name: 'Again', holds: [folder] } }])).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('is no longer in the feature list') } });
+    expect(page.features()).toEqual(['Base {', 'Sketch 1', 'Sketch 2', 'Extrude 1', '}', 'Extrude 2']);
+  });
+
+  it('needs the material builder only for a material of the package’s own', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: ['materialBuilder'] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket', color: '#00ff00' }]) })).toMatchObject({ value: {} });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Oak', density: 700 } }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('materialBuilder') } });
+  });
+
   it('turns off only part changes when the material builder is missing, and keeps the rest', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: ['partProperties'] }, page.root);

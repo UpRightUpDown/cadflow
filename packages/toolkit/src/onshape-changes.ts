@@ -184,19 +184,24 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!has(specs, 'getFeatureSpec')) throw shapeless();
       return specs;
     },
-    // A part's properties: Onshape's part list builds a rename, and the material dialog's own service
-    // builds a material, so a material is sent exactly as Onshape's dialog sends it. A material built
-    // by hand once broke every part read of its Part Studio.
+    // A part's properties: Onshape's part list builds a rename, and its dialogs' messages carry a
+    // material or a colour.
     partProperties: () => {
       classesFor('partProperties');
       const partList = call(use('documentController'), 'getActivePartListController');
       if (partList == null) throw new Missing('The part list was not found.');
       if (!has(partList, 'createRenameMessage')) throw shapeless();
-      const found = modulesWith('static convertRESTMaterialToSocketMaterial(e){');
+      return partList;
+    },
+    // The material dialog's own service builds a material of the package's own, so it is sent exactly
+    // as the dialog sends it: a material built by hand once broke every part read of its Part Studio.
+    materialBuilder: () => {
+      if (materialBuilder) return materialBuilder;
+      const found = modulesWith('static convertRESTMaterialToSocketMaterial(');
       if (found.length !== 1) throw new Missing("Onshape's material builder was not found.");
       const builder = Object.values(findRequire()(found[0]!)).find((value) => typeof (value as { convertRESTMaterialToSocketMaterial?: unknown } | null)?.convertRESTMaterialToSocketMaterial === 'function');
       if (!builder) throw shapeless();
-      return { partList, builder };
+      return (materialBuilder = builder);
     },
     featureFolders: () => classesFor('featureFolders'),
     assemblyFolders: () => {
@@ -210,6 +215,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return list;
     },
   };
+  let materialBuilder: unknown;
   const off = new Map<string, string>();
   function use(piece: string): unknown {
     if (off.has(piece)) throw new Missing(off.get(piece));
@@ -563,7 +569,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // A part's name, material and colour, each the message Onshape's own part list or dialog sends,
     // so each is one entry in its undo list.
     const partChanges = (change: Extract<PlannedChange, { part: string }>): Prepared[] => {
-      const { partList, builder } = use('partProperties') as { partList: Any; builder: Any };
+      const partList = use('partProperties');
       const id = change.part;
       if (!partNamed(id)) throw new RangeError(`${id} is not a part in this Part Studio. Read the parts with partStudio.parts().`);
       const prepared: Prepared[] = [];
@@ -592,18 +598,28 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (change.material) {
         const given = change.material;
         let wanted: Msg;
+        // A copy is of the material the other part has when the change is sent, after the changes before it.
+        let copy = () => wanted;
         if ('custom' in given) {
           // As the material dialog's Custom tab makes one: no library, and a density in kg/m^3.
           const rest = { id: 'CustomMaterial', displayName: given.custom.name, libraryName: '', libraryReference: null, properties: [{ name: 'DENS', value: String(given.custom.density), units: 'kg/m^3', displayName: 'Density' }] };
-          wanted = (call(builder, 'convertRESTMaterialToSocketMaterial', rest) as { material: Msg }).material;
+          wanted = (call(use('materialBuilder'), 'convertRESTMaterialToSocketMaterial', rest) as { material: Msg }).material;
         } else {
-          const source = partNamed(given.from);
-          if (!source) throw new RangeError(`${given.from} is not a part in this Part Studio, so its material cannot be copied.`);
-          if (!source.material?.id) throw new RangeError(`${source.name} has no material to copy.`);
-          wanted = source.material.clone();
+          if (!partNamed(given.from)) throw new RangeError(`${given.from} is not a part in this Part Studio, so its material cannot be copied.`);
+          copy = () => {
+            const source = part(given.from);
+            if (!source.material?.id) throw new RangeError(`${source.name} has no material to copy.`);
+            return source.material.clone();
+          };
         }
         const assigned = () => materialKey(part(id).material) === materialKey(wanted);
-        prepared.push({ start: () => (assigned() ? null : batch('Assign material', (property) => (property.material = wanted))), landed: assigned });
+        prepared.push({
+          start() {
+            wanted = copy();
+            return assigned() ? null : batch('Assign material', (property) => (property.material = wanted));
+          },
+          landed: assigned,
+        });
       }
       if (change.color || change.opacity !== undefined) {
         // What is not asked for stays as it is: the part's own colour, or the one Onshape draws it in.
@@ -718,7 +734,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         use('featureFolders');
         const { featureId } = target(change.move);
         const into = folder(change.into);
-        const there = () => layout().inside.get(String(node(featureId).get('nodeId'))) === into();
+        // In the folder and last in it: just before its end node.
+        const there = () => {
+          const { inside, ends, order } = layout();
+          const at = String(node(featureId).get('nodeId'));
+          return inside.get(at) === into() && order[order.indexOf(at) + 1] === ends.get(into());
+        };
         return {
           start() {
             if (there()) return null;
@@ -787,6 +808,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         return {
           start() {
             const { inside, ends, order } = layout();
+            const gone = held.find((_, i) => !order.includes(members()[i]!));
+            if (gone !== undefined) throw fail('rejected', `${gone} is no longer in the feature list.`);
             // A folder holds a run of the feature list, and a folder in it holds all of its own.
             const covered = new Set<number>();
             for (const id of members()) {
@@ -1275,7 +1298,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // Where it goes: into the folder, last, or right after the other instance, in its folder.
         const parent = () => (into ? target() : parentOf(target()));
         const position = (of: string) => Number(assembly().tree.get(pathOf(of) ?? '')?.indexInParent);
-        const there = () => parentOf(id()) === parent() && (into || position(id()) === position(target()) + 1);
+        // Into a folder is last in it; after another is right after it. Onshape numbers what is
+        // beside each other in one count, instances and folders alike.
+        const last = () => Math.max(...[...assembly().tree.keys()].map((path) => path.split('.').at(-1)!).filter((other) => (isInstance(other) || isTreeFolder(other)) && parentOf(other) === parent()).map(position));
+        const there = () => parentOf(id()) === parent() && position(id()) === (into ? last() : position(target()) + 1);
         prepared.push({
           start() {
             if (there()) return null;
@@ -1406,7 +1432,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (made.length === 0) return;
     const lists = use('undoList') as { undoStrings: string[] };
     const what = `${made.length} change${made.length === 1 ? '' : 's'}`;
-    const where = `Each ends with (${by}) in Onshape's undo list.`;
+    const where = `Each ends with (${by}) in Onshape's undo list, but for a new or unpacked folder of instances, which Onshape names in its own words.`;
     // Another edit is the reason to name first: an Assembly step stops on it.
     if (foreign()) throw new Error(`Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the ${what} it made, to keep from undoing it. ${where}`);
     if (!sure) throw new Error(`Onshape did not show an earlier step in its undo list in time, so cadflow did not take back the ${what} this step made, to keep from undoing anything else. ${where}`);
@@ -1581,12 +1607,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'featureFolders'], assembly: ['assemblyFolders'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders'], assembly: ['assemblyFolders'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
     if (kind === 'assembly') return folders ? ['assemblyFolders'] : [];
-    return [...(changes.some((c) => 'part' in c) ? ['partProperties'] : []), ...(folders ? ['featureFolders'] : [])];
+    const parts = changes.filter((c) => 'part' in c);
+    const custom = parts.some((c) => typeof c.material === 'object' && c.material !== null && 'custom' in c.material);
+    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(folders ? ['featureFolders'] : [])];
   };
   const functions: Record<string, Kind> = { 'partStudio.change': 'partStudio', 'assembly.change': 'assembly' };
 

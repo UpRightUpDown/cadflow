@@ -69,9 +69,13 @@ try {
   assert.deepEqual(folded.holds, [block.sketch, block.block]);
   console.log(`  in a folder: ${JSON.stringify(folded)}`);
   console.log(`  picture: ${await app.screenshot(`folder-${theme}`)}`);
+  // Renamed, its last feature moved out after it, then back in, last.
+  assert.deepEqual(await run('acme.finish.shuffle'), { moved: block.block, out: [block.sketch], back: [block.sketch, block.block] });
   await run('acme.finish.unfold');
   folder = null;
   assert.deepEqual(await features(), before);
+  // Onshape still shows each step's entries as cadflow expects, so a refused step is taken back whole.
+  assert.equal(((await run('acme.blocks.badReference')) as { code: string }).code, 'rejected');
 
   // Globex limits keeps names: a step that renames is stopped before anything is sent.
   await client.call(packagesTurnOn, { id: 'globex.limits' });
@@ -96,9 +100,13 @@ try {
   assert.equal(grouped.holds.length, 2);
   console.log(`  instances in a folder: ${JSON.stringify(grouped)}`);
   console.log(`  picture: ${await app.screenshot(`instance-folder-${theme}`)}`);
+  const [left, right] = grouped.holds;
+  assert.deepEqual(await run('acme.finish.shuffle'), { moved: right, out: [left], back: [left, right] });
+  console.log('  renamed, one instance out and back in');
   await run('acme.finish.unfold');
   folder = null;
   console.log('  unpacked');
+  assert.equal(((await run('acme.pairs.badMate')) as { code: string }).code, 'rejected');
 } finally {
   // Leaves the document as it was: no folder, no pair, no block.
   if (folder) await run('acme.finish.unfold', { folder }).catch((error: unknown) => console.log(`  could not unpack ${folder}: ${String(error)}`));

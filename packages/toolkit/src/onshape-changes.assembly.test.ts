@@ -757,6 +757,15 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 in Blocks', 'Part 1 <2> at 60,0,0 in Blocks']);
   });
 
+  it('puts an instance last when it moves into the folder it is already in', async () => {
+    const page = assembly();
+    const { value } = (await step(page, [...pair.slice(0, 2), { folder: { name: 'Pair', holds: ['a', 'b'], ref: 'pair' } }])) as { value: { refs: Record<string, string> } };
+    expect(await step(page, [{ move: value.refs.a!, into: value.refs.pair! }])).toMatchObject({ value: {} });
+    expect(page.lists.undoStrings[0]).toBe('Reorder : Part 1 <1> (Acme)');
+    const tree = page.root.btTs.ui.controller.documentcontroller.Controller.getOpenDocumentController().documentModel.getActiveElement().definition.assemblyTree.pathToNodes;
+    expect([value.refs.a!, value.refs.b!].map((id) => (tree.get(`${value.refs.pair!}.${id}`) as unknown as { indexInParent: number }).indexInParent)).toEqual([1, 0]);
+  });
+
   it('refuses to delete a folder or rename an instance, and a folder of what is not there', async () => {
     const page = assembly();
     const { value } = (await step(page, [...pair.slice(0, 2), { folder: { name: 'Pair', holds: ['a', 'b'], ref: 'pair' } }])) as { value: { refs: Record<string, string> } };
