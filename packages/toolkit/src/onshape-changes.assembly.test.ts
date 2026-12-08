@@ -577,11 +577,11 @@ describe('onshapeChanges in an Assembly', () => {
 
   it("never undoes the person's edit sent while a refused step waits to be taken back", async () => {
     let person = () => {};
-    const page = assembly({ refuse: ['assembly.GBTAlignAxisTransformOccurrences'], onRefuse: () => person(), listLag: 100 });
+    const page = assembly({ refuse: ['assembly.GBTAlignAxisTransformOccurrences'], onRefuse: () => person(), listLag: 500 });
     const changing = onshapeChanges({ fail: [] }, page.root);
     const made = await step(page, [pair[0]], changing);
     const id = 'value' in made ? made.value.added[0]! : '';
-    // Onshape shows the step's entry a moment late, and the person's hide goes out while take-back
+    // Onshape shows the step's entry half a second late, and the person's hide goes out while take-back
     // waits for it, after its first look for another edit.
     person = () => setTimeout(() => page.callPending(30, 'Hide : Part 1 <1>'), 50);
     const answer = await step(page, [{ fix: id }, { move: id, to: [5, 0, 0] }], changing);
