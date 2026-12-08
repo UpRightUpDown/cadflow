@@ -711,6 +711,23 @@ describe('startPage', () => {
       expect((await running('cadflow.onshape.commit(7)')).out).toEqual({ code: 'invalid-args', message: expect.stringContaining('id') });
       expect((await running("cadflow.onshape.commit('extrude', { depth: 25 })")).out).toEqual({ code: 'invalid-args', message: expect.stringContaining('depth') });
     });
+
+    it('commits nothing when the tab on screen changes while it looks the command up', async () => {
+      const calls: unknown[] = [];
+      let shown = 'e1';
+      const page = tab({
+        element: () => shown,
+        call: (name: string, args: unknown) => {
+          calls.push({ name, args });
+          if (name !== 'onshape.commands') return { value: { added: ['F1'], refs: {} } };
+          return new Promise((resolve) => setTimeout(() => ((shown = 'e2'), resolve({ value: listed })), 10));
+        },
+      });
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${codeOf("cadflow.onshape.commit('extrude', { depth: '5 mm' })")} })();`)]));
+      const out = await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
+      expect(out).toEqual({ code: 'wrong-place', message: expect.stringContaining('changed') });
+      expect(calls).toEqual([{ name: 'onshape.commands', args: {} }]);
+    });
   });
 
   it('does nothing with the toolkit on a page that is not an Onshape document', async () => {

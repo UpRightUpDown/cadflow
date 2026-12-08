@@ -35,6 +35,9 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
   // How long a command may take to open its dialog (Onshape asks its server for the feature's
   // settings first), and how long Onshape may take to check the values put in it.
   const opensWithin = 2000;
+  // A feature command always opens its dialog, which waits on Onshape's server, so it gets as long
+  // as a step of changes does.
+  const featureOpensWithin = 20_000;
   const checksWithin = 5000;
   // How long Onshape may take to take a new feature out again once its dialog closes without it.
   const removesWithin = 5000;
@@ -138,6 +141,8 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
   // A new feature's dialog put the feature in the model, and Onshape takes it out once its server
   // answers, so this answers then: when it answers, the model is as it was.
   async function closeDialog(): Promise<boolean> {
+    // A dialog closed while its own calls still wait can come back with their late answers.
+    await until(() => (idle() ? true : null), removesWithin);
     const operation = operationDialog();
     const feature = featureDialog();
     if (operation) operation.onDialogClosed(cancel);
@@ -182,12 +187,33 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     }
   }
 
+  const tabNow = () => {
+    const element = call(call(use('workspace'), 'getOpenDocumentModel'), 'getActiveElement') as { get(key: string): unknown } | null;
+    return element?.get('elementId');
+  };
+
+  // One run or close at a time in a tab: a second one would land in the dialog the first opens.
+  let running = false;
+  async function alone<T>(fn: () => Promise<T>): Promise<T> {
+    if (running) throw fail('busy', "cadflow is still running one of Onshape's commands in this tab. Try again in a moment.");
+    running = true;
+    try {
+      return await fn();
+    } finally {
+      running = false;
+    }
+  }
+
   async function run(args: Any): Promise<{ dialog: boolean }> {
     const { id, values } = checkRun(args);
+    // The command goes to the tab on screen when it was asked for, or nowhere.
+    const tab = tabNow();
     await loaded();
+    if (tabNow() !== tab) throw fail('wrong-place', `The tab on screen changed while Onshape loaded, so cadflow ran nothing.`);
     const found = tools().find((t) => t.id === id);
     if (!found) throw fail('command-not-found', `Onshape offers no command ${id} here. cadflow.onshape.commands() lists the ones it does.`);
     const { tool, label } = found;
+    if (values && !tool.namespace) throw fail('invalid-args', `${label} opens no dialog cadflow can fill in.`);
     if ((call(use('toolbar'), 'getDisabledCommands') as Record<string, boolean>)[tool.command] === true) {
       throw fail('rejected', `Onshape has turned off ${label} here, as it greys out its button.`);
     }
@@ -196,24 +222,28 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
       throw fail('cannot-edit', `You can only view this document here, so Onshape would not run ${label}.`);
     }
     // Onshape commits an open dialog when another command starts, which would finish the person's
-    // work for them. Inside a sketch, its tools are what the person works with.
+    // work for them. Inside a sketch, only the sketch's own tools and modes leave it open.
     const before = featureDialog();
     if ((before && before.isSketchFeatureController?.() !== true) || operationDialog()) {
       throw fail('busy', 'A dialog is open in Onshape. Close it, then try again.');
     }
+    if (before && !['', 'START_SKETCH_TOOL', 'START_CONSTRAINT_TOOL'].includes(tool.namespace ?? '')) {
+      throw fail('busy', `A sketch is open in Onshape, and ${label} would finish it. Close the sketch, then try again.`);
+    }
+    const within = tool.namespace === 'CREATE_FEATURE' ? featureOpensWithin : opensWithin;
     call(use('toolbar'), 'executeCommand', tool.ignoreNamespace ? '' : (tool.namespace ?? ''), tool.command, tool.commandDetails ?? undefined);
     const opened = await until(() => {
       const feature = featureDialog();
       if (feature && feature !== before && feature.featureModel) return { feature };
       const operation = operationDialog();
       return operation ? { operation } : null;
-    }, opensWithin);
+    }, within);
     if (!opened) {
       if (tool.namespace === 'CREATE_FEATURE') throw fail('rejected', `Onshape did not open ${label}. It may still be loading the Part Studio: try again.`);
       if (values) throw fail('invalid-args', `${label} opens no dialog cadflow can fill in.`);
       return { dialog: false };
     }
-    if (!(await until(() => (idle() ? true : null), opensWithin))) {
+    if (!(await until(() => (idle() ? true : null), within))) {
       await closeDialog();
       throw fail('failed', `Onshape did not finish opening ${label}, so cadflow closed it. Try again.`);
     }
@@ -223,7 +253,13 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
       await closeDialog();
       throw fail('invalid-args', `${label} opens no dialog cadflow can fill in.`);
     }
-    await fill(label, model, values);
+    try {
+      await fill(label, model, values);
+    } catch (error) {
+      // fill closes the dialog for what it refuses; anything else Onshape threw closes it here.
+      if (!(error instanceof Failure)) await closeDialog().catch(() => false);
+      throw error;
+    }
     return { dialog: true };
   }
 
@@ -264,8 +300,8 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
         return tools().map(({ tool, id, label }) => ({ id, label, ...(tool.namespace === 'CREATE_FEATURE' && !tool.commandDetails ? { feature: tool.command } : {}) }));
       },
     },
-    'onshape.run': { needs: ['toolbar', 'featureSpecs', 'dialogs', 'connection', 'commandBus', 'workspace'], run },
-    'onshape.closeDialog': { needs: ['dialogs', 'connection', 'commandBus', 'workspace'], run: async () => ({ closed: await closeDialog() }) },
+    'onshape.run': { needs: ['toolbar', 'featureSpecs', 'dialogs', 'connection', 'commandBus', 'workspace'], run: (args) => alone(() => run(args)) },
+    'onshape.closeDialog': { needs: ['dialogs', 'connection', 'commandBus', 'workspace'], run: () => alone(async () => ({ closed: await closeDialog() })) },
   };
 
   return {

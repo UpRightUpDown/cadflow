@@ -58,7 +58,7 @@ cadflow.commands.handle('acme.deepExtrude', async () => {
 });
 ```
 
-Values go in by parameter id, as text the person could type or `true` and `false` for a check box, and Onshape checks each one. If it refuses one, `run` closes the dialog and throws `rejected` with Onshape's message. `run` throws `busy` while another dialog is open, because starting a command would commit it.
+Values go in by parameter id, as text the person could type or `true` and `false` for a check box, and Onshape checks each one. The ids are FeatureScript's; a value for a parameter the dialog does not have throws `invalid-args` with a message that lists the ids it has. If it refuses one, `run` closes the dialog and throws `rejected` with Onshape's message. `run` throws `busy` while another dialog is open, because starting a command would commit it.
 
 `commit` makes the feature without a dialog, as one step of [changing the model](08_changing-the-model.md), so it takes geometry too: `cadflow.onshape.commit('extrude', { entities: [{ sketchRegions: sketchId }], depth: '25 mm' })`.
 

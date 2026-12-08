@@ -143,7 +143,7 @@ const bootstrap = `'use strict';
       partStudio: freeze({ features: pageOnlyAsync('partStudio.features'), change: pageOnlyAsync('partStudio.change') }),
       assembly: freeze({ tree: pageOnlyAsync('assembly.tree'), change: pageOnlyAsync('assembly.change') }),
       view: freeze({ turnTo: pageOnlyAsync('view.turnTo'), fit: pageOnlyAsync('view.fit') }),
-      onshape: freeze({ commands: pageOnlyAsync('onshape.commands'), run: pageOnlyAsync('onshape.run'), closeDialog: pageOnlyAsync('onshape.closeDialog') }),
+      onshape: freeze({ commands: pageOnlyAsync('onshape.commands'), run: pageOnlyAsync('onshape.run'), commit: pageOnlyAsync('onshape.commit'), closeDialog: pageOnlyAsync('onshape.closeDialog') }),
       notify: (text) => { send({ op: 'notice', text: S(text) }); },
       log: log('info'),
     });

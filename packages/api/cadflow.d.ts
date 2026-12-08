@@ -879,13 +879,13 @@ export interface OnshapeTools {
    * finish. Their selection, if they have one, is already in it, as Onshape's own button does.
    * @places partStudio, assembly
    * @throws command-not-found Onshape offers no command with that id in the tab on screen.
-   * @throws invalid-args A value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. Nothing is left open.
+   * @throws invalid-args A value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. Nothing is left open. For a parameter the dialog does not have, the message lists the ids it has.
    * @throws rejected Onshape has the command turned off here, did not open its dialog, or refused a value. The message is Onshape's own, and the dialog is closed.
-   * @throws busy A dialog is open in Onshape, other than a sketch. Running another would commit it, so close it first.
+   * @throws busy A dialog is open in Onshape, which running another command would commit: close it first. Inside an open sketch, only the sketch's own tools run. Also while Onshape still loads the tab, or another run or close is under way in it.
    * @throws cannot-edit The person can only view this document.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or it changed while Onshape loaded. Nothing ran.
    * @throws not-available Onshape's page has changed and cadflow cannot find its commands.
-   * @throws failed Onshape did not finish checking the values in time. The dialog is closed.
+   * @throws failed Onshape did not finish opening the dialog or checking the values in time, or failed as a value went in. The dialog is closed.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { dialog } = await cadflow.onshape.run('extrude', { depth: '25 mm', oppositeDirection: true });
@@ -906,7 +906,7 @@ export interface OnshapeTools {
    * @throws busy A feature or sketch is open for editing in Onshape.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused the feature or left it failing. Nothing of it is left. The message is Onshape's own.
-   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws wrong-place The tab on screen is not a Part Studio, or it changed while cadflow looked the command up.
    * @throws not-available Onshape's page has changed and cadflow cannot find its commands or what changing needs.
    * @throws failed Onshape did not answer in time. The message says what to do.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -920,6 +920,7 @@ export interface OnshapeTools {
    * Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a
    * sketch's or an operation's. It never changes the model. Answers whether one was open.
    * @places partStudio, assembly
+   * @throws busy A run is under way in this tab.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find its dialogs.
    * @throws off Your package was turned off or stopped while its code still ran.

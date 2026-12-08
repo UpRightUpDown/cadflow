@@ -117,6 +117,8 @@ describe('host code', () => {
   it("says the toolkit and events work in page code, not the host", async () => {
     const h = host(go("try { await cadflow.view.fit(); } catch (e) { return e.code + ': ' + e.message; }"));
     expect(await h.call()).toEqual({ value: expect.stringMatching(/^not-available: .*page code/) });
+    const commit = host(go("try { await cadflow.onshape.commit('extrude'); } catch (e) { return e.code + ': ' + e.message; }"));
+    expect(await commit.call()).toEqual({ value: expect.stringMatching(/^not-available: .*page code/) });
   });
 });
 

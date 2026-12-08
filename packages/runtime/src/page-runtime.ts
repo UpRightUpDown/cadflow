@@ -551,8 +551,11 @@ export function startPage(host: PageHost): void {
   async function commitCommand(pkg: PagePackage, args: unknown): Promise<ToolkitAnswer> {
     const { id, values } = isJsonObject(args) ? args : {};
     if (typeof id !== 'string') return { error: { code: 'invalid-args', message: "Give commit the id of one of Onshape's commands, as onshape.commands() lists it." } };
+    // The feature goes to the tab on screen when it was asked for, or nowhere.
+    const tab = toolkit?.element();
     const listed = await toolkitCall(pkg, 'onshape.commands', {});
     if ('error' in listed) return listed;
+    if (toolkit?.element() !== tab) return { error: { code: 'wrong-place', message: 'The tab on screen changed while cadflow looked the command up, so it made nothing.' } };
     const found = (listed.value as { id: string; label: string; feature?: string }[]).find((c) => c.id === id);
     if (!found) return { error: { code: 'command-not-found', message: `Onshape offers no command ${id} here. cadflow.onshape.commands() lists the ones it does.` } };
     if (!found.feature) {

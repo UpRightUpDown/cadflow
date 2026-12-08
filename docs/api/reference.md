@@ -415,13 +415,13 @@ Runs one of Onshape's commands by its id, as its toolbar button does, and answer
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `command-not-found`: Onshape offers no command with that id in the tab on screen.
-- `invalid-args`: A value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. Nothing is left open.
+- `invalid-args`: A value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. Nothing is left open. For a parameter the dialog does not have, the message lists the ids it has.
 - `rejected`: Onshape has the command turned off here, did not open its dialog, or refused a value. The message is Onshape's own, and the dialog is closed.
-- `busy`: A dialog is open in Onshape, other than a sketch. Running another would commit it, so close it first.
+- `busy`: A dialog is open in Onshape, which running another command would commit: close it first. Inside an open sketch, only the sketch's own tools run. Also while Onshape still loads the tab, or another run or close is under way in it.
 - `cannot-edit`: The person can only view this document.
-- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or it changed while Onshape loaded. Nothing ran.
 - `not-available`: Onshape's page has changed and cadflow cannot find its commands.
-- `failed`: Onshape did not finish checking the values in time. The dialog is closed.
+- `failed`: Onshape did not finish opening the dialog or checking the values in time, or failed as a value went in. The dialog is closed.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -450,7 +450,7 @@ Makes the feature one of Onshape's own Part Studio feature commands makes, with 
 - `busy`: A feature or sketch is open for editing in Onshape.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused the feature or left it failing. Nothing of it is left. The message is Onshape's own.
-- `wrong-place`: The tab on screen is not a Part Studio.
+- `wrong-place`: The tab on screen is not a Part Studio, or it changed while cadflow looked the command up.
 - `not-available`: Onshape's page has changed and cadflow cannot find its commands or what changing needs.
 - `failed`: Onshape did not answer in time. The message says what to do.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -475,6 +475,7 @@ Closes the dialog open in Onshape without its changes, as its own Cancel does: a
 
 **Errors:** each is a `CadflowError` with this `code`.
 
+- `busy`: A run is under way in this tab.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot find its dialogs.
 - `off`: Your package was turned off or stopped while its code still ran.

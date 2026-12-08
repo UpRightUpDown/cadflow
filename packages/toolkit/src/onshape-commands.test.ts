@@ -14,7 +14,7 @@ interface Tool {
 }
 
 // A parameter of an open dialog, as Onshape's own paste of a value treats it.
-function parameter(id: string, kind: 'quantity' | 'enum' | 'boolean', log: string[]) {
+function parameter(id: string, kind: 'quantity' | 'enum' | 'boolean', log: string[], throws = false) {
   let value = '';
   let error: string | null = null;
   let validating = false;
@@ -25,6 +25,7 @@ function parameter(id: string, kind: 'quantity' | 'enum' | 'boolean', log: strin
     getParameterError: () => error,
     getDataString: () => value,
     setEditableValueUsingDataString(text: string) {
+      if (throws) throw new Error('Paste refused');
       log.push(`${id}=${text}`);
       if (kind === 'enum' && !/^[A-Z_]+$/.test(text)) return `Incompatible data for list box type: ${text}`;
       if (kind === 'boolean' && text !== 'true' && text !== 'false') return `Incompatible data for boolean type: ${text}`;
@@ -42,7 +43,7 @@ function parameter(id: string, kind: 'quantity' | 'enum' | 'boolean', log: strin
   };
 }
 
-function page(options: { place?: number; editable?: boolean; opens?: 'feature' | 'operation' | 'nothing'; disabled?: string[]; specsLoadIn?: number } = {}) {
+function page(options: { place?: number; editable?: boolean; opens?: 'feature' | 'operation' | 'nothing'; opensIn?: number; disabled?: string[]; specsLoadIn?: number; throwsOn?: string } = {}) {
   const log: string[] = [];
   // Onshape loads its feature specs a while after the tab shows. Until then its tool search shows
   // only some commands, and a feature's dialog does not open.
@@ -58,6 +59,7 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
     { namespace: 'START_ASSEMBLY_TOOL', command: 'mate', commandDetails: 'REVOLUTE', name: 'server:::Revolute mate' },
     { namespace: 'START_ASSEMBLY_TOOL', command: 'replaceAssemblyPart', commandDetails: null, name: 'server:::Replace instance' },
     { namespace: '', command: 'TOGGLE_ASSEMBLY_SNAP_MODE', commandDetails: null, name: 'server:::Snap mode' },
+    { namespace: 'START_SKETCH_TOOL', command: 'LINESEGMENT', commandDetails: null, name: 'server:::Line' },
   ];
   let feature: ReturnType<typeof dialog> | null = null;
   // The features in the model. A new feature's dialog adds one at once; Onshape takes it out again
@@ -74,7 +76,7 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
   };
   let operation: { onDialogClosed: (result: number) => void } | null = null;
   function dialog(type: string, sketch = false, editing?: string) {
-    const parameters = [parameter('endBound', 'enum', log), parameter('oppositeDirection', 'boolean', log), parameter('depth', 'quantity', log)];
+    const parameters = [parameter('endBound', 'enum', log), parameter('oppositeDirection', 'boolean', log), parameter('depth', 'quantity', log, options.throwsOn === 'depth')];
     const featureId = editing ?? `F-${type}`;
     inModel.add(featureId);
     return {
@@ -90,7 +92,7 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
     $i18next: { t: (key: string) => key.replace('server:::', '') },
     executeCommand(namespace: string, command: string, details?: string) {
       log.push(`run ${namespace}/${command}${details ? `/${details}` : ''}`);
-      const opens = options.opens ?? (namespace === '' ? 'nothing' : command === 'replaceAssemblyPart' ? 'operation' : 'feature');
+      const opens = options.opens ?? (namespace === '' || namespace === 'START_SKETCH_TOOL' ? 'nothing' : command === 'replaceAssemblyPart' ? 'operation' : 'feature');
       // Onshape asks its server for the feature's settings before its dialog shows.
       setTimeout(() => {
         if (opens === 'feature') {
@@ -98,12 +100,13 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
           callFor(50);
         }
         if (opens === 'operation') operation = { onDialogClosed: (result) => (log.push(`operation closed ${result}`), (operation = null)) };
-      }, 20);
+      }, options.opensIn ?? 20);
     },
   };
   const controller = { getActiveFeatureController: () => feature, getActiveOperationDialogController: () => operation, elementConnection: { connection: { waitingPromises } } };
+  let elementId = 'e1';
   const element = {
-    get: (key: string) => (key === 'elementType' ? (options.place ?? 0) : key === 'elementId' ? 'e1' : undefined),
+    get: (key: string) => (key === 'elementType' ? (options.place ?? 0) : key === 'elementId' ? elementId : undefined),
     getNodeModelFromFeatureId: (id: string) => (inModel.has(id) ? { id } : null),
   };
   const root = {
@@ -118,6 +121,7 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
       getCommandDispatcher: () => ({
         trigger: (name: string, result: unknown) => {
           log.push(`${name} ${String(result)}`);
+          if (Object.keys(waitingPromises).length > 0) log.push('cancelled while a call waited');
           if (name !== 'command:closeAllDialogs' || !feature) return;
           const closed = feature;
           feature = null;
@@ -127,7 +131,7 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
       }),
     },
   };
-  return { root, log, inModel, waiting: () => Object.keys(waitingPromises).length, open: (type: string, sketch = false, editing?: string) => (feature = dialog(type, sketch, editing)), shown: () => ({ feature, operation }) };
+  return { root, log, inModel, waiting: () => Object.keys(waitingPromises).length, pending: callFor, switchTab: (id: string) => (elementId = id), open: (type: string, sketch = false, editing?: string) => (feature = dialog(type, sketch, editing)), shown: () => ({ feature, operation }) };
 }
 
 const run = (root: unknown, args: unknown, fail: string[] = []) => onshapeCommands({ fail }, root).call('onshape.run', args);
@@ -151,6 +155,7 @@ describe('onshapeCommands', () => {
         { id: 'mate:REVOLUTE', label: 'Revolute mate' },
         { id: 'replaceAssemblyPart', label: 'Replace instance' },
         { id: 'TOGGLE_ASSEMBLY_SNAP_MODE', label: 'Snap mode' },
+        { id: 'LINESEGMENT', label: 'Line' },
       ],
     });
   });
@@ -213,14 +218,68 @@ describe('onshapeCommands', () => {
     expect(log).toEqual([]);
   });
 
-  it("is busy while a dialog is open, so it never commits the person's work, but runs a tool inside an open sketch", async () => {
+  it("is busy while a dialog is open, so it never commits the person's work, and inside a sketch runs only the sketch's own tools", async () => {
     const { root, log, open } = page();
     open('fillet');
     expect(await run(root, { id: 'extrude' })).toEqual({ error: { code: 'busy', message: expect.any(String) } });
     expect(log).toEqual([]);
     const sketching = page();
     sketching.open('newSketch', true);
-    await expect(run(sketching.root, { id: 'extrude' })).resolves.toEqual({ value: { dialog: true } });
+    // Onshape's tool search offers Extrude inside a sketch, and starting it would finish the sketch.
+    expect(await run(sketching.root, { id: 'extrude' })).toEqual({ error: { code: 'busy', message: expect.any(String) } });
+    vi.useFakeTimers();
+    const line = run(sketching.root, { id: 'LINESEGMENT' });
+    await vi.runAllTimersAsync();
+    await expect(line).resolves.toEqual({ value: { dialog: false } });
+    expect(sketching.log).toEqual(['run START_SKETCH_TOOL/LINESEGMENT']);
+  });
+
+  it('answers busy to a run or a close while another run is under way, and runs only the first', async () => {
+    const { root, log } = page();
+    const commands = onshapeCommands({ fail: [] }, root);
+    const first = commands.call('onshape.run', { id: 'extrude', values: { depth: '25 mm' } });
+    expect(await commands.call('onshape.run', { id: 'fillet' })).toEqual({ error: { code: 'busy', message: expect.any(String) } });
+    expect(await commands.call('onshape.closeDialog', {})).toEqual({ error: { code: 'busy', message: expect.any(String) } });
+    await expect(first).resolves.toEqual({ value: { dialog: true } });
+    expect(log.filter((line) => line.startsWith('run '))).toEqual(['run CREATE_FEATURE/extrude']);
+    await expect(commands.call('onshape.run', { id: 'fillet' })).resolves.toEqual({ error: { code: 'busy', message: 'A dialog is open in Onshape. Close it, then try again.' } });
+  });
+
+  it('runs nothing when the tab on screen changes while Onshape loads', async () => {
+    const { root, log, switchTab } = page({ specsLoadIn: 60 });
+    setTimeout(() => switchTab('e2'), 20);
+    expect(await run(root, { id: 'fillet' })).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('changed') } });
+    expect(log).toEqual([]);
+  });
+
+  it('waits as long as a step does for a feature dialog that is slow to show', async () => {
+    vi.useFakeTimers();
+    const { root } = page({ opensIn: 2500 });
+    const answer = run(root, { id: 'fillet' });
+    await vi.runAllTimersAsync();
+    await expect(answer).resolves.toEqual({ value: { dialog: true } });
+  });
+
+  it('closes the dialog, and keeps the error, when putting a value in throws', async () => {
+    const { root, shown, inModel } = page({ throwsOn: 'depth' });
+    expect(await run(root, { id: 'extrude', values: { depth: '25 mm' } })).toEqual({ error: { code: 'failed', message: expect.stringContaining('Paste refused') } });
+    expect(shown().feature).toBeNull();
+    expect([...inModel]).toEqual(['F1']);
+  });
+
+  it("waits for the calls that open a dialog before it closes it, so Onshape's late answer cannot put the feature back", async () => {
+    const { root, log, open, pending, inModel } = page();
+    open('fillet');
+    pending(50);
+    expect(await onshapeCommands({ fail: [] }, root).call('onshape.closeDialog', {})).toEqual({ value: { closed: true } });
+    expect(log).toEqual(['command:closeAllDialogs 0']);
+    expect([...inModel]).toEqual(['F1']);
+  });
+
+  it('refuses values for a mode before running it, since a mode opens no dialog', async () => {
+    const { root, log } = page({ place: 1 });
+    expect(await run(root, { id: 'TOGGLE_ASSEMBLY_SNAP_MODE', values: { on: true } })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('Snap mode opens no dialog') } });
+    expect(log).toEqual([]);
   });
 
   it('fills the values into the dialog through Onshape\'s own paste of a value, choices and check boxes first', async () => {
