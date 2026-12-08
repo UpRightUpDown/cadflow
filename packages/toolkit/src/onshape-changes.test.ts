@@ -564,6 +564,12 @@ describe('onshapeChanges', () => {
       list[0]!.parameters.find((p) => p.parameterId === 'name')!.value = 'depth';
     });
     expect(await run([{ setVariable: 'width', expression: '60 mm' }])).toEqual({ error: { code: 'invalid-args', message: 'No Variable feature in this Part Studio sets #width.' } });
+    // The name the person's edit gives, and a variable the person is adding, are found.
+    expect(await run([{ setVariable: 'depth', expression: '60 mm' }])).toHaveProperty('value');
+    page.personEditsLater('Add', 300, (list) => {
+      list.push({ ...list[0]!, featureId: 'Fheight_0', nodeId: 'Nheight', parameters: list[0]!.parameters.map((p) => Object.assign((p as { clone(): Fields }).clone(), p.parameterId === 'name' ? { value: 'height' } : {})) });
+    });
+    expect(await run([{ setVariable: 'height', expression: '5 mm' }])).toHaveProperty('value');
   });
 
   it('counts a variable set once its expression changes, however Onshape writes it, and edits other features without waiting', async () => {
@@ -597,7 +603,7 @@ describe('onshapeChanges', () => {
     }
   });
 
-  it('counts an edit of a Variable feature once what it sets changes, however Onshape writes it, and answers a mistake without waiting for Onshape', async () => {
+  it('counts an edit of a Variable feature once what it sets changes, however Onshape writes it', async () => {
     const page = studio({ rewrite: (expression) => expression.replace(/^(\d+)mm$/, '$1 mm') });
     const changes = onshapeChanges({ fail: [] }, page.root);
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
@@ -605,10 +611,6 @@ describe('onshapeChanges', () => {
     let started = Date.now();
     expect(await run([{ edit: made.value.refs.w, parameters: { lengthValue: '60mm' } }])).toHaveProperty('value');
     expect(Date.now() - started).toBeLessThan(1500);
-    page.personEditsLater('Something of the person', 3000);
-    started = Date.now();
-    expect(await run([{ setVariable: 'height', expression: '1 mm' }])).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it('refuses a variable added or set to an expression that fails, however late the feature list shows it', async () => {

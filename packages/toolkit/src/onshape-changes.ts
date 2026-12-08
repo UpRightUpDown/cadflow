@@ -597,8 +597,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const text = (id: string) => (change.parameters[id] && 'text' in change.parameters[id] ? change.parameters[id].text : undefined);
         variables.set(featureId, { ...variable, name: text('name') ?? variable.name, type: text('variableType') ?? variable.type, mode: text('mode') ?? variable.mode });
         const edited = editing(featureId, type, change.parameters);
-        // Shown once it holds what was asked, or once every parameter it sets has changed, however
-        // Onshape writes them.
+        // Shown once it holds what was asked, or once what it sets has changed, however Onshape
+        // writes it.
         const asked = () => JSON.stringify(((node(featureId).get('featureMsg') as Msg).parameters as Msg[]).filter((p) => Object.hasOwn(change.parameters, String(p.parameterId))).map(holds));
         let was = '';
         return {
@@ -1235,8 +1235,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // Every change is checked and built before the first is sent.
     // An Assembly step reads what it needs from Onshape here; a Part Studio's is planned once no
     // call waits, below, from the feature list as every edit sent so far left it.
-    // A Part Studio step is checked now too, so a mistake is answered at once, not after a wait.
-    let prepared = kind === 'assembly' ? await prepareAssembly(plan as PlannedAssemblyChange[], elementId, by, knownInAssembly, added) : prepare(plan as PlannedChange[], elementId, by, new Map());
+    let prepared = kind === 'assembly' ? await prepareAssembly(plan as PlannedAssemblyChange[], elementId, by, knownInAssembly, added) : [];
     // A mate or feature that fails to build, which did not before, makes the step refused.
     const failingNow = kind === 'partStudio' ? failing : failingInAssembly;
     const nameOf = (id: string) => {
