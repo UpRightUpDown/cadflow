@@ -326,6 +326,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
       const before = Number.parseFloat(narrowed.style.width ?? '');
       if (Number.isFinite(before)) narrowed.style.width = `${before + room}px`;
       narrowed = null;
+      safely(() => call(viewer(), 'onResize'), undefined);
     }
     room = width;
     if (width > 0 && area) {

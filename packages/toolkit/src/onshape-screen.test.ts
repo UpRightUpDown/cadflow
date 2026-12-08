@@ -15,6 +15,7 @@ function area(width: number) {
 function page() {
   const state = { current: area(1000) as ReturnType<typeof area> | null };
   const watchers: (() => void)[] = [];
+  const resized: string[] = [];
   const root = {
     document: { querySelector: (selector: string) => (selector.includes('document-content-container') ? state.current : null), querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} },
     MutationObserver: class {
@@ -26,12 +27,15 @@ function page() {
         watchers.push(this.#fn);
       }
       disconnect() {
-        watchers.splice(watchers.indexOf(this.#fn), 1);
+        const at = watchers.indexOf(this.#fn);
+        if (at >= 0) watchers.splice(at, 1);
       }
     },
     requestAnimationFrame: (fn: () => void) => fn(),
+    // The 3D view, which draws again at the size its area has when told.
+    btTs: { graphics: { viewer: { getActiveViewer: () => ({ onResize: () => resized.push(state.current?.style.width ?? 'none') }) } } },
   };
-  return { state, screen: onshapeScreen({ fail: [] }, root), changed: () => [...watchers].forEach((fn) => fn()) };
+  return { state, resized, screen: onshapeScreen({ fail: [] }, root), changed: () => [...watchers].forEach((fn) => fn()) };
 }
 
 describe('onshapeScreen.makeRoom', () => {
@@ -49,11 +53,14 @@ describe('onshapeScreen.makeRoom', () => {
   });
 
   it('gives the room back when the last panel closes, even with no area on the page then', () => {
-    const { state, screen } = page();
+    const { state, screen, resized } = page();
     const first = state.current!;
     screen.makeRoom(320);
+    expect(resized).toEqual(['680px']);
     state.current = null;
     screen.makeRoom(0);
     expect(first.style.width).toBe('1000px');
+    // The view is told, so it draws across the whole area again.
+    expect(resized).toHaveLength(2);
   });
 });
