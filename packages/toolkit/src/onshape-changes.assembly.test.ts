@@ -536,6 +536,38 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.state().instances[refs.a!]!.fixed).toBe(true);
   }, 20_000);
 
+  it('answers a refused step with its own refusal once the undo shows, though a change in it put a value back', async () => {
+    const page = assembly({ refuse: ['ui.assembly.GBTUiChangeOccurrenceVisibility'] });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0]], changing);
+    const id = 'value' in made ? made.value.added[0]! : '';
+    const started = Date.now();
+    expect(await step(page, [{ fix: id }, { unfix: id }, { hide: id }], changing)).toEqual({ error: { code: 'rejected', message: 'Change 3: Onshape refused it: Onshape refused this on purpose.' } });
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it('does not pass over a change once another edit was sent while it was read', async () => {
+    let person = () => {};
+    const page = assembly({ onRead: (count) => count === 2 && person() });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, pair, changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    person = () => page.callPending(50, 'Undo : 1 steps');
+    // The mate already is fastened, so the edit would be passed over.
+    expect(await step(page, [{ edit: refs.pair!, parameters: { mateType: 'FASTENED' } }], changing)).toMatchObject({ error: { code: 'failed' } });
+  });
+
+  it('claims no undo for a step that made nothing', async () => {
+    let person = () => {};
+    const page = assembly({ onRead: (count) => count === 2 && person() });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, pair, changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    person = () => page.callPending(5300, 'Undo : 1 steps');
+    const answer = await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }], changing);
+    expect(answer).toEqual({ error: { code: 'failed', message: 'Change 1: Another edit was sent from this tab during the step, so cadflow sent nothing.' } });
+  }, 20_000);
+
   it('sends nothing more once another edit is sent while a change is being read', async () => {
     // The person's Ctrl+Z goes while cadflow reads the mate's definition to send the edit: the
     // first read checks the edit before the step starts, the second is the one before it is sent.

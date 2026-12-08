@@ -1103,10 +1103,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         let versionBefore = '';
         try {
           started = await pending.start();
-          if (!started) continue;
           // Reading what a change needs can take a while: another edit sent meanwhile stops the step
-          // before this one goes, as its version could not be told from the other's.
+          // before this one goes or is passed over, as what it read may already be gone.
           if (kind === 'assembly' && foreign()) throw fail('failed', made.length > 0 ? 'cadflow sent nothing more.' : 'Another edit was sent from this tab during the step, so cadflow sent nothing.');
+          if (!started) continue;
           versionBefore = modelVersion();
           await started.send();
         } catch (error) {
@@ -1158,7 +1158,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       try {
         await takeBack(made, elementId, before, by, foreign, sure, where);
         // Onshape shows its undo list before the model it undid, so the step answers only once the
-        // model no longer shows what was taken back, and says so if Onshape never shows it.
+        // model shows the undo. In an Assembly that is once the undo's call is answered and the 3D
+        // view shows the model's version, as Onshape sends both before it answers; if it never
+        // does, the answer says so. In a Part Studio, once no change still shows, or after a while.
         const shows = async (pending: Prepared) => {
           try {
             return await pending.landed();
@@ -1166,9 +1168,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             return false;
           }
         };
-        if (!(await until(async () => (await Promise.all(madeBy.map(shows))).every((shown) => !shown) && idle() && (kind !== 'assembly' || viewCurrent()), 5000))) {
+        if (made.length > 0 && kind === 'assembly' && !(await until(() => idle() && viewCurrent(), 5000))) {
           throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape has not shown it yet. Look at the model before you change it again.`);
         }
+        if (made.length > 0 && kind === 'partStudio') await until(async () => (await Promise.all(madeBy.map(shows))).every((shown) => !shown), 3000);
       } catch (left) {
         // Part of the step stays: the call fails, with what went wrong first and what is left.
         throw fail('failed', `${error instanceof Error ? error.message : String(error)} ${(left as Error).message}`);
