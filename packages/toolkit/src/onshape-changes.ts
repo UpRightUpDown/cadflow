@@ -663,7 +663,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   const mm = (metres: number) => `${Number((metres * 1000).toFixed(6))} mm`;
   const near = (a: number[], b: number[]) => a.every((value, i) => Math.abs(value - b[i]!) < 1e-7);
 
-  type Known = { kind: 'instance' | 'feature'; id?: string };
+  type Known = { kind: 'instance' | 'mate' | 'connector'; id?: string };
   async function prepareAssembly(plan: PlannedAssemblyChange[], elementId: string, by: string, known: Map<string, Known>, added: string[]): Promise<Prepared[]> {
     const label = (text: string) => `${text} (${by})`;
     const tree = use('treeController');
@@ -672,7 +672,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // step makes gets its id only once Onshape makes it.
     const instance = (given: string): (() => string) => {
       const ref = known.get(given);
-      if (ref?.kind === 'feature') throw new RangeError(`${given} is a mate or mate connector, not an instance.`);
+      if (ref && ref.kind !== 'instance') throw new RangeError(`${given} is a mate or mate connector, not an instance.`);
       if (ref) return () => ref.id!;
       if (!isInstance(given)) throw new RangeError(`${given} is not an instance at the top of this Assembly, nor a ref an earlier change in this step gave.`);
       return () => given;
@@ -680,6 +680,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const feature = (given: string, connectorOnly = false): (() => string) => {
       const ref = known.get(given);
       if (ref?.kind === 'instance') throw new RangeError(`${given} is an instance, not a mate or mate connector.`);
+      if (ref?.kind === 'mate' && connectorOnly) throw new RangeError(`${given} is a mate, not a mate connector.`);
       if (ref) return () => ref.id!;
       const found = featureNode(given);
       if (!found || (connectorOnly && found.featureType !== 'mateConnector')) throw new RangeError(`${given} is not a ${connectorOnly ? 'mate connector' : 'mate or mate connector'} in this Assembly, nor a ref an earlier change in this step gave.`);
@@ -703,10 +704,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (ref) known.set(ref, entry);
       return entry;
     };
-    // Onshape's own query for where a mate attaches.
-    const attach = (given: PlannedConnector): (() => Msg) => {
-      if ('origin' in given) {
-        const id = instance(given.origin);
+    // Onshape's own query for where a mate attaches. `made` is an instance this step inserts, by
+    // what the step knows of it rather than by a ref, which belongs to the package.
+    const attach = (given: PlannedConnector | { made: Known }): (() => Msg) => {
+      if ('origin' in given || 'made' in given) {
+        const id = 'made' in given ? () => given.made.id! : instance(given.origin);
         return () => make('assembly.GBTMInferenceQueryWithOccurrence', { path: [id()], deterministicIds: [], inferenceType: 0 });
       }
       const id = feature(given.connector, true);
@@ -793,9 +795,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         landed: named,
       };
     };
-    const mating = (type: string, between: [PlannedConnector, PlannedConnector], name: string | undefined, ref: string | undefined): Prepared[] => {
+    const mating = (type: string, between: [PlannedConnector | { made: Known }, PlannedConnector], name: string | undefined, ref: string | undefined): Prepared[] => {
       const sides = between.map(attach);
-      const made = keep(ref, 'feature');
+      const made = keep(ref, 'mate');
       const id = () => made.id!;
       const creating: Prepared = {
         start: () => {
@@ -840,21 +842,19 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               },
             };
           },
-          landed: () => made.id !== undefined && isInstance(made.id),
+          // The tree shows a new instance before the 3D view does, which the changes after it read.
+          landed: () => made.id !== undefined && isInstance(made.id) && occurrence(made.id) !== undefined,
         });
         // Onto a connector: the new instance's origin fastened to it, which moves it there.
         if (onto) {
-          const self = `cadflow.inserted${prepared.length}`;
-          known.set(self, made);
-          prepared.push(...mating('FASTENED', [{ origin: self }, onto], undefined, undefined));
-          known.delete(self);
+          prepared.push(...mating('FASTENED', [{ made }, onto], undefined, undefined));
         }
       } else if ('mate' in change) {
         prepared.push(...mating(change.mate.type, change.mate.between, change.mate.name, change.mate.ref));
       } else if ('connector' in change) {
         const { on, offset, name, ref } = change.connector;
         const owner = instance(on);
-        const made = keep(ref, 'feature');
+        const made = keep(ref, 'connector');
         prepared.push({
           async start() {
             // Onshape's own new connector at the instance's origin, which changes nothing yet.
@@ -1073,7 +1073,19 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // Made when the model shows it, or when its entry is the newest in the undo list.
         const ahead = [...made, started.description];
         // The undo list is evidence only while nothing else was sent from this tab.
-        const shown = await until(async () => (await pending.landed()) || (sure && !foreign() && aligned(lists.undoStrings, ahead, before)), 2000);
+        // A look that fails is not yet a showing: the undo list can still show the change was made.
+        const looks = async () => {
+          try {
+            return await pending.landed();
+          } catch {
+            return false;
+          }
+        };
+        const evidence = () => sure && !foreign() && aligned(lists.undoStrings, ahead, before);
+        // An Assembly's tree and 3D view trail its undo list, and the next change and the step's
+        // answer read them, so there a change counts once the model shows it, and the undo list is
+        // evidence only if it never does, as for an edit Onshape stores its own way.
+        const shown = kind === 'assembly' ? (await until(looks, 2000)) || evidence() : await until(async () => (await looks()) || evidence(), 2000);
         if (!shown) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
         made.push(started.description);
         madeBy.push(pending);

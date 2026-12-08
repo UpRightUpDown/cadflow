@@ -31,7 +31,8 @@ const manifest = {
     { id: 'acme.settle', title: 'Settle the view', places: ['partStudio'] },
     { id: 'acme.features', title: 'List the features', places: ['partStudio'] },
     { id: 'acme.tidy', title: 'Delete the features the run added', places: ['partStudio'] },
-    { id: 'acme.assemblyTidy', title: 'Delete everything in the Assembly', places: ['assembly'] },
+    { id: 'acme.assemblyItems', title: 'List what is in the Assembly', places: ['assembly'] },
+    { id: 'acme.assemblyTidy', title: 'Delete what the run added to the Assembly', places: ['assembly'] },
     ...examples.map((example, index) => ({ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: [placeOf(example)] })),
   ],
 };
@@ -46,9 +47,13 @@ cadflow.commands.handle('acme.tidy', async (args) => {
   if (ids.length > 0) await cadflow.partStudio.change(ids.toReversed().map((id) => ({ delete: id })));
   return ids;
 });
-cadflow.commands.handle('acme.assemblyTidy', async () => {
+cadflow.commands.handle('acme.assemblyItems', async () => {
   const tree = await cadflow.assembly.tree();
-  const ids = [...tree.mates, ...tree.connectors, ...tree.instances].map((item) => item.id);
+  return [...tree.mates, ...tree.connectors, ...tree.instances].map((item) => item.id);
+});
+cadflow.commands.handle('acme.assemblyTidy', async (args) => {
+  const tree = await cadflow.assembly.tree();
+  const ids = [...tree.mates, ...tree.connectors, ...tree.instances].map((item) => item.id).filter((id) => !args.keep.includes(id));
   if (ids.length > 0) await cadflow.assembly.change(ids.map((id) => ({ delete: id })));
   return ids;
 });`;
@@ -70,8 +75,9 @@ const app = await launchApp({
 });
 const { client } = app;
 
-// The features there before the run, which it leaves.
-let keep: string[] = [];
+// What was there before the run, which it leaves. Without it, the run tidies nothing.
+let keep: string[] | null = null;
+let keepInAssembly: string[] | null = null;
 let inAssemblyTab = false;
 let tidied = false;
 try {
@@ -94,6 +100,7 @@ try {
       await logLine(client, 'acme: Started in a tab', opened);
       await logLine(client, 'toolkit: The self-test found everything', opened);
       inAssemblyTab = true;
+      keepInAssembly = (await client.call(commandsRun, { id: 'acme.assemblyItems' })).result as string[];
     }
     const run = async (id: string) => {
       try {
@@ -116,7 +123,7 @@ try {
   console.log(`  picture: ${await app.screenshot('after-examples')}`);
 } finally {
   // Leaves the Assembly and the Part Studio as they were.
-  const tidy = inAssemblyTab ? { id: 'acme.assemblyTidy' } : tidied ? null : { id: 'acme.tidy', args: { keep } };
+  const tidy = inAssemblyTab ? (keepInAssembly ? { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } } : null) : tidied || !keep ? null : { id: 'acme.tidy', args: { keep } };
   if (tidy) {
     const left = await client.call(commandsRun, tidy).catch((error: unknown) => ({ result: String(error) }));
     console.log(`  took out what the examples added: ${JSON.stringify(left.result)}`);

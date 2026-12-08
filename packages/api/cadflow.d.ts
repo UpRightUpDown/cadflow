@@ -214,7 +214,8 @@ export type Connector = { origin: string } | { connector: string };
  * - `connector` makes a mate connector at an instance's origin, moved by `offset`. `on` takes the
  *   instance's id or ref.
  * - `edit` sets a mate's or mate connector's parameters, by Onshape's ids for them, such as
- *   `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`.
+ *   `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`. A number here is a number with its
+ *   unit (mm, cm, m, in, ft, deg or rad), not an expression with variables.
  * - `rename` renames a mate or mate connector.
  * - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it.
  * - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three.

@@ -102,7 +102,7 @@ const mateParameters = (type: string) => [
 ];
 const typeNames = ['SLIDER', 'CYLINDRICAL', 'REVOLUTE', 'PIN_SLOT', 'PLANAR', 'BALL', 'FASTENED', 'PARALLEL'];
 
-function assembly(options: { refuse?: string[]; modelLag?: number } = {}) {
+function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: number; unreadable?: boolean } = {}) {
   const sent: string[] = [];
   let state: State = { instances: {}, features: {} };
   const entries: { description: string; after: State }[] = [];
@@ -117,17 +117,29 @@ function assembly(options: { refuse?: string[]; modelLag?: number } = {}) {
   };
   const lists = { undoStrings: [] as string[], redoStrings: [] as string[] };
   const show = () => Object.assign(lists, { undoStrings: entries.slice(0, at).map((e) => e.description).toReversed(), redoStrings: entries.slice(at).map((e) => e.description) });
+  // What the 3D view shows of each instance, which can trail the undo list.
+  let shown: Record<string, Instance> = {};
+  const view = () => {
+    const now = structuredClone(state.instances);
+    if (options.viewLag) setTimeout(() => (shown = now), options.viewLag);
+    else shown = now;
+  };
   const record = (description: string) => {
     entries.splice(at, entries.length - at, { description, after: snapshot(state) });
     at = entries.length;
     show();
+    view();
   };
   // Onshape shows its undo list before the model it undid.
   const restore = () => {
     const back = snapshot(at === 0 ? { instances: {}, features: {} } : entries[at - 1]!.after);
     show();
-    if (options.modelLag) setTimeout(() => (state = back), options.modelLag);
-    else state = back;
+    const apply = () => {
+      state = back;
+      view();
+    };
+    if (options.modelLag) setTimeout(apply, options.modelLag);
+    else apply();
   };
   // Where a mate query points, or why Onshape cannot resolve it.
   const resolve = (q: Fields): [number, number, number] | string => {
@@ -188,6 +200,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number } = {}) {
         pending = null;
         return {};
       case 'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest': {
+        if (options.unreadable && entries.some((e) => e.description.startsWith('Edit'))) return { error: 'Onshape could not read it.' };
         const f = s.features[String(message.nodeId)]!;
         return { node: { featureType: f.featureType, parameters: f.parameters.map((p) => (p as { clone(): Fields }).clone()) } };
       }
@@ -302,7 +315,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number } = {}) {
   };
   const occurrences = () =>
     Object.fromEntries(
-      Object.entries(state.instances).map(([id, i]) => [id, { occurrenceData: { transform: { m00: 1, m10: 0, m20: 0, m02: 0, m12: 0, m22: 1, m03: i.at[0], m13: i.at[1], m23: i.at[2] }, isFixed: i.fixed, isHidden: i.hidden } }]),
+      Object.entries(shown).map(([id, i]) => [id, { occurrenceData: { transform: { m00: 1, m10: 0, m20: 0, m02: 0, m12: 0, m22: 1, m03: i.at[0], m13: i.at[1], m23: i.at[2] }, isFixed: i.fixed, isHidden: i.hidden } }]),
     );
   const root = {
     webpackChunkNewton: chunks,
@@ -397,6 +410,26 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 fixed']);
   });
 
+  it('reads each change only once the 3D view shows the one before it', async () => {
+    const page = assembly({ viewLag: 300 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const first = await step(page, [pair[0]], changing);
+    const id = 'value' in first ? first.value.added[0]! : '';
+    expect(await step(page, [{ fix: id }, { unfix: id }], changing)).toMatchObject({ value: {} });
+    expect(page.writes().filter((name) => name.endsWith('FixedStatus'))).toHaveLength(2);
+    expect(page.state().instances[id]!.fixed).toBe(false);
+  });
+
+  it('takes back an edit Onshape made, even when reading it back fails', async () => {
+    const page = assembly({ unreadable: true });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [...pair, { fix: 'a' }], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    const refused = await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }, { move: refs.a!, to: [5, 0, 0] }], changing);
+    expect(refused).toMatchObject({ error: { code: 'rejected' } });
+    expect(page.state().features[refs.pair!]!.parameters[0]!.value).toBe('FASTENED');
+  });
+
   it('answers a refused step only once the model no longer shows what was taken back', async () => {
     const page = assembly({ modelLag: 300 });
     const changing = onshapeChanges({ fail: [] }, page.root);
@@ -427,7 +460,11 @@ describe('onshapeChanges in an Assembly', () => {
     });
     expect(await step(page, [{ insert: { from: 'Part Studio 1', part: 'Gear' } }])).toEqual({ error: { code: 'invalid-args', message: 'Part Studio 1 has no part named Gear. Its parts are Part 1.' } });
     expect(await step(page, [{ insert: { from: 'Assembly 1' } }])).toEqual({ error: { code: 'invalid-args', message: 'An Assembly cannot be inserted into itself.' } });
+    expect(await step(page, [...pair, { mate: { type: 'revolute', between: [{ origin: 'a' }, { connector: 'pair' }] } }])).toEqual({ error: { code: 'invalid-args', message: 'pair is a mate, not a mate connector.' } });
     expect(page.writes()).toEqual([]);
+    // A ref of the package's own never meets one cadflow uses for an insert onto a connector.
+    const onto = await step(page, [{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'cadflow.inserted2' } }, { connector: { on: 'cadflow.inserted2', ref: 'c' } }, { insert: { from: 'Part Studio 1', part: 'Part 1', onto: { connector: 'c' } } }, { fix: 'cadflow.inserted2' }]);
+    expect(onto).toMatchObject({ value: {} });
   });
 
   it('edits and renames a mate, checks parameters first, and deletes what it made', async () => {
