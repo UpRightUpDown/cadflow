@@ -2,7 +2,7 @@
 // shows its panel beside the document, pins a label to the block's top face, shows a progress note
 // and puts a section in Onshape's toolbar; Globex panel's component breaks, which turns off only
 // Globex's interface. Then Acme measure starts a pick, and turning it off ends the pick and takes
-// its entries away. The run takes its block out again at the end. Outside control sends no keys or
+// its toolbar section away. The run takes its block out again at the end. Outside control sends no keys or
 // clicks, so what only the person can do, such as answering a pick, is left to them.
 //
 // The pictures take the theme the signed-in account chose in Onshape.
@@ -33,6 +33,15 @@ const centre = async (selector: string, id = 'acme.measure') =>
   (await evaluate(id, `const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;`)) as { x: number; y: number } | null;
 // Two frames of the page, so what a package just drew is on screen for a picture.
 const drawn = (id = 'acme.measure') => evaluate(id, 'await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
+// Waits until a package's interface is in a slot. The slots go in the order page-dom.ts appends them:
+// the view is the second child of cadflow's layer, and in it the prompt is the seventh, the message the eighth.
+const promptSlot = '[data-cadflow-screens] > :nth-child(2) > :nth-child(7) > [data-cadflow-screen]';
+const messageSlot = '[data-cadflow-screens] > :nth-child(2) > :nth-child(8) > [data-cadflow-screen]';
+const appears = (selector: string) =>
+  evaluate(
+    'acme.measure',
+    `await new Promise((done) => { const look = () => { if (document.querySelector(${JSON.stringify(selector)})) { watcher.disconnect(); done(); } }; const watcher = new MutationObserver(look); watcher.observe(document.documentElement, { childList: true, subtree: true }); look(); }); return null;`,
+  );
 let block: { block: string; sketch: string } | null = null;
 
 try {
@@ -56,9 +65,12 @@ try {
 
   // A progress note, which runs to the end: its Cancel needs the person's click.
   const surveying = client.call(commandsRun, { id: 'acme.measure.survey' });
+  await appears(messageSlot);
   await drawn();
   console.log(`  picture: ${await app.screenshot('progress')}`);
-  assert.equal(((await surveying).result as { cancelled: boolean }).cancelled, false);
+  const surveyed = (await surveying).result as { surveyed: number; cancelled: boolean };
+  assert.equal(surveyed.cancelled, false);
+  console.log(`  the note ran to the end over ${surveyed.surveyed} features`);
 
   // Acme's section in Onshape's toolbar.
   assert.ok(await centre('[data-cadflow-tool="acme.measure"] .tool'), "Acme's toolbar section was not found.");
@@ -80,12 +92,11 @@ try {
   const picking = client.call(commandsRun, { id: 'acme.measure.pick' });
   picking.catch(() => {});
   await logLine(client, 'took the keyboard and pointer', held);
+  await appears(promptSlot);
   await drawn();
-  const prompt = "return document.querySelector('[data-cadflow-screens] > :nth-child(2) > :nth-child(7) > [data-cadflow-screen]') !== null;";
-  assert.equal(await evaluate('acme.measure', prompt), true, "The pick's prompt is not on the page.");
   console.log(`  picture: ${await app.screenshot('picking')}`);
 
-  // Turning Acme measure off ends the pick and takes its toolbar section and menu entry away.
+  // Turning Acme measure off ends the pick and takes its toolbar section away.
   const off = await logMark(client);
   await client.call(packagesTurnOff, { id: 'acme.measure' });
   await assert.rejects(picking, /turned off/);
