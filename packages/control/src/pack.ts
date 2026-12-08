@@ -8,7 +8,7 @@ import { writeZip, type ZipFile } from '@cadflow/runtime/zip';
 export class PackError extends Error {}
 
 /**
- * Writes a package's release files from its built folder (PRD D3, X3): a zip archive of the folder
+ * Writes a package's release files from its built folder: a zip archive of the folder
  * and the cadflow-package.json that names it and its SHA-512. The manifest and the code are
  * checked first, as cadflow will check them, so a release cadflow would refuse is never made.
  * Hidden files and node_modules stay out.

@@ -56,7 +56,7 @@ describe('Hosts', () => {
     expect(h.state('acme')).toEqual({ state: 'running', pid: made[0]!.pid });
   });
 
-  it('stops a host with nothing to do, and starts it again on the next call (PRD H7)', async () => {
+  it('stops a host with nothing to do, and starts it again on the next call', async () => {
     const { h, made, until } = hosts({ idle: 20 });
     h.sync([spec(answers)]);
     await h.call('acme', 'acme.go', { n: 1 }, 'globex');
@@ -78,7 +78,7 @@ describe('Hosts', () => {
     expect(await h.call('acme', 'acme.go', { n: 1 }, 'globex')).toEqual({ value: 2 });
   });
 
-  it('leaves a host off after it stops by itself twice, until its package changes (PRD H8)', async () => {
+  it('leaves a host off after it stops by itself twice, until its package changes', async () => {
     const { h, made, said, until } = hosts();
     h.sync([spec(answers)]);
     for (const time of [0, 1]) {

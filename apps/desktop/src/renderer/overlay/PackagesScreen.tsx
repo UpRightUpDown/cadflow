@@ -9,7 +9,7 @@ import { call, CallError } from '../bridge.ts';
 import { Adds, GetPackages, sourceText } from './GetPackages.tsx';
 import { matches, Screen } from './Screen.tsx';
 
-// A package that is on has a place in the order packages run in (PRD P12): `index` of `count`.
+// A package that is on has a place in the order packages run in: `index` of `count`.
 function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: number; count: number }; all: PackageInfo[] }) {
   const [error, setError] = useState<string | null>(null);
   const done = () => setError(null);
@@ -19,12 +19,12 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
   const allow = (allowed: boolean) => void call(packagesAllowOutside, { id: item.id, allowed }).then(done, failed);
   // A refused update says so in the row's own notice, so its error is not shown twice.
   const update = () => void (item.update && call(packagesAgree, { id: item.id, review: item.update.review }).then(done, (failure: unknown) => (failure instanceof CallError && failure.code === 'other-repository' ? done() : failed(failure))));
-  // Removing asks once, with the second choice of removing the settings too (PRD D9).
+  // Removing asks once, with the second choice of removing the settings too.
   const [removing, setRemoving] = useState(false);
   const remove = (settings: boolean) => void call(packagesRemove, { id: item.id, settings }).then(done, failed);
   const from = sourceText(item);
   const why = { failed: 'Turned off after an error.', waiting: 'Not running.' }[item.state as string] ?? 'Cannot be used.';
-  // The packages it requires, by name, and whether each is here to turn on (PRD P18).
+  // The packages it requires, by name, and whether each is here to turn on.
   const required = item.needs.filter((need) => !need.optional);
   const present = required.flatMap((need) => all.filter((p) => p.id === need.id).map((p) => p.name));
   const missing = required.filter((need) => !all.some((p) => p.id === need.id)).map((need) => need.id);
@@ -133,9 +133,9 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
 }
 
 /**
- * The packages in the user folder: what each adds and asks for, before and after it is on
- * (PRD D4, H5), and a switch for each (P3). The ones that are on come first, in the order they
- * run, which the person can change (P12). A change applies at once, in every tab.
+ * The packages in the user folder: what each adds and asks for, before and after it is on,
+ * and a switch for each. The ones that are on come first, in the order they
+ * run, which the person can change. A change applies at once, in every tab.
  */
 export function PackagesScreen({ state }: { state: ShellState }) {
   const [search, setSearch] = useState(state.search);

@@ -4,7 +4,7 @@ import { problem, tab } from './operations.ts';
 import { packageInfo } from './package.ts';
 
 // Commands, bindings, settings and the shell's own screens: the operations the shell and outside
-// control share (PRD C2, C7), and the messages between the main process and the shell.
+// control share, and the messages between the main process and the shell.
 
 export const commandInfo = z.object({
   id: z.string().describe('Such as tabs.new'),
@@ -56,7 +56,7 @@ export const screens = ['palette', 'keys', 'settings', 'packages'] as const;
 export const screen = z.enum(screens);
 export type Screen = z.infer<typeof screen>;
 
-/** The first-run tour's steps, in order (PRD B25). Each is done by the person, then the last row says so. */
+/** The first-run tour's steps, in order. Each is done by the person, then the last row says so. */
 export const tourSteps = ['tabs', 'palette', 'keys', 'packages', 'done'] as const;
 export const tourStep = z.enum(tourSteps);
 export type TourStep = z.infer<typeof tourStep>;

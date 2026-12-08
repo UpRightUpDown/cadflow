@@ -2,11 +2,11 @@ import { z } from 'zod';
 import type { JsonObject } from './page.ts';
 import type { SettingValue } from './shell.ts';
 
-// The messages between the main process and a package's host (PRD "Work outside the page"). The
+// The messages between the main process and a package's host. The
 // host trusts the main process, so what it sends has types only; what a host sends is checked here,
 // because a host runs a package's code.
 
-/** What a host may reach, as its manifest asked and the person agreed (PRD H4). */
+/** What a host may reach, as its manifest asked and the person agreed. */
 export interface HostGrants {
   /** Its own folder in the user folder, when its manifest asks for data. */
   data: string | null;

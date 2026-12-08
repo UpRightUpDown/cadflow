@@ -172,7 +172,7 @@ const leftovers = (folder: string) => (existsSync(join(folder, '.staging')) ? re
 const userFiles = (folder: string) => ({ packages: snapshot(join(folder, 'packages')), json: existsSync(join(folder, 'packages.json')) ? readFileSync(join(folder, 'packages.json'), 'utf8') : null });
 
 describe('installing a package from GitHub', () => {
-  it('waits for review with what it adds and asks for, and changes nothing until the person agrees (PRD D3, D4)', async () => {
+  it('waits for review with what it adds and asks for, and changes nothing until the person agrees', async () => {
     const { folder, packages, installs } = await setUp(new Map([['acme/notes', v2]]));
     const before = userFiles(folder);
     const review = await installs.install('https://github.com/acme/notes');
@@ -213,7 +213,7 @@ describe('installing a package from GitHub', () => {
     ['hash', 'hash-mismatch'],
     ['truncated', 'hash-mismatch'],
     ['no-archive', 'no-archive'],
-  ] as const)('refuses a release with a %s fault, and nothing changes (PRD X3, D6)', async (fault, code) => {
+  ] as const)('refuses a release with a %s fault, and nothing changes', async (fault, code) => {
     const { folder, installs } = await setUp(new Map([['acme/notes', { ...v1, fault }]]));
     const before = userFiles(folder);
     await expect(installs.install('acme/notes')).rejects.toMatchObject({ code });
@@ -237,7 +237,7 @@ describe('installing a package from GitHub', () => {
 });
 
 describe('installing a package from a folder', () => {
-  it('loads it in place, saved in packages.json, and never updates it (PRD D8)', async () => {
+  it('loads it in place, saved in packages.json, and never updates it', async () => {
     const { folder, packages, installs, server } = await setUp();
     const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
     writeFileSync(join(mine, 'manifest.json'), notes('0.1.0'));
@@ -271,7 +271,7 @@ describe('updating packages', () => {
     return set;
   }
 
-  it("applies a release that asks for nothing new by itself, carrying the person's setting across a rename (PRD D5, D7)", async () => {
+  it("applies a release that asks for nothing new by itself, carrying the person's setting across a rename", async () => {
     const { folder, packages, settings, installs, repos } = await installed();
     settings.set('acme.notes.side', 'right');
     expect(await installs.checkUpdates()).toEqual({ updated: [], waiting: [], failed: [] });
@@ -290,7 +290,7 @@ describe('updating packages', () => {
     expect(server.downloads).toEqual(['acme/notes v1.0.0']);
   });
 
-  it('holds a release that asks for more until the person agrees, and says what it asks for (PRD D5)', async () => {
+  it('holds a release that asks for more until the person agrees, and says what it asks for', async () => {
     const { folder, packages, installs, repos } = await installed();
     repos.set('acme/notes', v2);
     const before = snapshot(join(folder, 'packages'));
@@ -326,7 +326,7 @@ describe('updating packages', () => {
     }
   });
 
-  it.each(['hash', 'truncated', 'no-archive'] as const)('leaves the installed version byte for byte after a release with a %s fault (PRD D6)', async (fault) => {
+  it.each(['hash', 'truncated', 'no-archive'] as const)('leaves the installed version byte for byte after a release with a %s fault', async (fault) => {
     const { folder, packages, installs, repos } = await installed();
     const before = snapshot(join(folder, 'packages'));
     repos.set('acme/notes', { ...v11, fault });
@@ -366,7 +366,7 @@ describe('updating packages', () => {
 });
 
 describe('removing packages', () => {
-  it("keeps the person's settings, or removes them on the second choice (PRD D9)", async () => {
+  it("keeps the person's settings, or removes them on the second choice", async () => {
     const { folder, packages, settings, installs } = await setUp();
     await installs.install('acme/notes');
     await installs.agree('acme.notes');
@@ -416,7 +416,7 @@ describe('searching', () => {
 });
 
 describe('council round 1', () => {
-  it('installs only the release the person reviewed (G1)', async () => {
+  it('installs only the release the person reviewed', async () => {
     const { installs, repos } = await setUp();
     const review = await installs.install('acme/notes');
     repos.set('acme/notes', v2);
@@ -425,7 +425,7 @@ describe('council round 1', () => {
     expect(await installs.agree('acme.notes', review.review)).toMatchObject({ version: '1.0.0' });
   });
 
-  it('refuses a picked folder that changed after the review (G2)', async () => {
+  it('refuses a picked folder that changed after the review', async () => {
     const { packages, installs } = await setUp();
     const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
     writeFileSync(join(mine, 'manifest.json'), notes('0.1.0'));
@@ -436,7 +436,7 @@ describe('council round 1', () => {
     expect(installs.waiting.map((p) => p.version)).toEqual(['0.2.0']);
   });
 
-  it('never deletes a picked folder, even when another folder has its id (G3)', async () => {
+  it('never deletes a picked folder, even when another folder has its id', async () => {
     const { folder, packages, installs } = await setUp();
     const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
     writeFileSync(join(mine, 'manifest.json'), notes('0.1.0'));
@@ -451,7 +451,7 @@ describe('council round 1', () => {
     expect(existsSync(join(mine, 'manifest.json'))).toBe(true);
   });
 
-  it('refuses a package whose id nests with an installed one (G4)', async () => {
+  it('refuses a package whose id nests with an installed one', async () => {
     const { installs, packages } = await setUp(new Map([['acme/notes', v1], ['acme/base', { tag: 'v1', files: { 'manifest.json': JSON.stringify({ id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme' }) } }]]));
     await installs.install('acme/base');
     await installs.agree('acme');
@@ -459,7 +459,7 @@ describe('council round 1', () => {
     expect(packages.info('acme').state).toBe('on');
   });
 
-  it('installs nothing when it cannot also turn the package on (G5)', async () => {
+  it('installs nothing when it cannot also turn the package on', async () => {
     const { folder, installs } = await setUp();
     writeFileSync(join(folder, 'packages.json'), '{ "on": [ }');
     const before = userFiles(folder);
@@ -469,7 +469,7 @@ describe('council round 1', () => {
     expect(installs.waiting.map((p) => p.id)).toEqual(['acme.notes']);
   });
 
-  it("removes only the removed package's own settings (G6)", async () => {
+  it("removes only the removed package's own settings", async () => {
     const { folder, settings, installs } = await setUp(new Map([['acme/notes', v1], ['acme/base', { tag: 'v1', files: { 'manifest.json': JSON.stringify({ id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', settings: [{ id: 'acme.size', title: 'Size', type: 'text', default: 'a' }] }) } }]]));
     await installs.install('acme/notes');
     await installs.agree('acme.notes');
@@ -481,7 +481,7 @@ describe('council round 1', () => {
     expect(readFileSync(join(folder, 'settings.json'), 'utf8')).toContain('"acme.notes.side": "right"');
   });
 
-  it('puts the installed version back even when the folder is busy for a moment (G7)', async () => {
+  it('puts the installed version back even when the folder is busy for a moment', async () => {
     const set = await setUp();
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -497,7 +497,7 @@ describe('council round 1', () => {
     expect(snapshot(join(set.folder, 'packages'))).toEqual(before);
   });
 
-  it('offers a declined update again at the next check (C1)', async () => {
+  it('offers a declined update again at the next check', async () => {
     const set = await setUp();
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -509,7 +509,7 @@ describe('council round 1', () => {
 });
 
 describe('council round 2', () => {
-  it('applies only the update the person reviewed, even when a release reuses its version (G1, C6)', async () => {
+  it('applies only the update the person reviewed, even when a release reuses its version', async () => {
     const set = await setUp();
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -523,7 +523,7 @@ describe('council round 2', () => {
     expect(await set.installs.agree('acme.notes', set.packages.info('acme.notes').update!.review)).toMatchObject({ version: '2.0.0' });
   });
 
-  it("leaves settings.json and packages.json as they were when an install is taken back (G5, C5)", async () => {
+  it("leaves settings.json and packages.json as they were when an install is taken back", async () => {
     const { folder, installs } = await setUp();
     writeFileSync(join(folder, 'settings.json'), '{ "acme.notes.side": "right" }\n');
     const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
@@ -538,7 +538,7 @@ describe('council round 2', () => {
     expect(existsSync(join(folder, 'packages.json'))).toBe(false);
   });
 
-  it('removes with its settings the values of settings an earlier version dropped (G6)', async () => {
+  it('removes with its settings the values of settings an earlier version dropped', async () => {
     const set = await setUp();
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -549,7 +549,7 @@ describe('council round 2', () => {
     expect(readFileSync(join(set.folder, 'settings.json'), 'utf8')).not.toContain('acme.notes.side');
   });
 
-  it('puts the version before back in the same run when every retry failed, and says so (G7)', async () => {
+  it('puts the version before back in the same run when every retry failed, and says so', async () => {
     const set = await setUp();
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -567,7 +567,7 @@ describe('council round 2', () => {
     expect(snapshot(join(set.folder, 'packages'))).toEqual(before);
   });
 
-  it('never brings back a version whose replacement or removal finished (C3, C7)', async () => {
+  it('never brings back a version whose replacement or removal finished', async () => {
     const set = await setUp();
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -587,7 +587,7 @@ describe('council round 2', () => {
 });
 
 describe('council round 3', () => {
-  it('agrees only to the folder reviewed, not a copy elsewhere (G1)', async () => {
+  it('agrees only to the folder reviewed, not a copy elsewhere', async () => {
     const { installs } = await setUp();
     const [a, b] = [mkdtempSync(join(tmpdir(), 'cadflow-mine-')), mkdtempSync(join(tmpdir(), 'cadflow-mine-'))];
     for (const dir of [a, b]) writeFileSync(join(dir, 'manifest.json'), notes('0.1.0'));
@@ -597,7 +597,7 @@ describe('council round 3', () => {
     await expect(installs.agree('acme.notes', seen)).rejects.toMatchObject({ code: 'changed' });
   });
 
-  it('checks a package can be turned on before anything is placed, and carries settings only once it is in (G5)', async () => {
+  it('checks a package can be turned on before anything is placed, and carries settings only once it is in', async () => {
     const edge = { id: 'acme.notes.edge', was: 'acme.notes.side', title: 'Edge', type: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }], default: 'left' };
     const set = await setUp(new Map([['acme/notes', { tag: 'v1', files: { 'manifest.json': notes('0.1.0', { needs: [{ id: 'acme.views' }], settings: [edge] }) } }]]));
     writeFileSync(join(set.folder, 'settings.json'), '{ "acme.notes.side": "right" }');
@@ -615,7 +615,7 @@ describe('council round 3', () => {
     expect(set.settings.get('acme.notes.edge')).toBe('right');
   });
 
-  it('keeps the ids of settings it keeps on removal, so a later removal with settings clears them (G6)', async () => {
+  it('keeps the ids of settings it keeps on removal, so a later removal with settings clears them', async () => {
     const set = await setUp();
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -629,7 +629,7 @@ describe('council round 3', () => {
     expect(readFileSync(join(set.folder, 'packages.json'), 'utf8')).not.toContain('acme.notes.side');
   });
 
-  it('clears only settings that start with its own id, whatever its release record says (C9)', async () => {
+  it('clears only settings that start with its own id, whatever its release record says', async () => {
     const set = await setUp();
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -641,7 +641,7 @@ describe('council round 3', () => {
     expect(readFileSync(join(set.folder, 'settings.json'), 'utf8')).toContain('globex.size');
   });
 
-  it('keeps a version it could not put back at start, and leaves reading packages to the start (G7, G10, C8)', async () => {
+  it('keeps a version it could not put back at start, and leaves reading packages to the start', async () => {
     const set = await setUp();
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -661,7 +661,7 @@ describe('council round 4', () => {
   const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
   const needsBack = (id: string, other: string, optional: boolean) => JSON.stringify({ id, name: id, version: '1.0.0', developer: 'Acme', needs: [{ id: other, optional }] });
 
-  it('takes back only its own entry in packages.json when turning on fails after the checks (G5)', async () => {
+  it('takes back only its own entry in packages.json when turning on fails after the checks', async () => {
     const { folder, packages, installs } = await setUp();
     const b = mkdtempSync(join(tmpdir(), 'cadflow-b-'));
     writeFileSync(join(b, 'manifest.json'), needsBack('acme.b', 'acme.a', true));
@@ -678,7 +678,7 @@ describe('council round 4', () => {
     expect(packages.info('acme.b').on).toBe(true);
   });
 
-  it('changes nothing when a removal cannot save packages.json (C7, C11)', async () => {
+  it('changes nothing when a removal cannot save packages.json', async () => {
     const { folder, installs } = await setUp();
     await installs.install('acme/notes');
     await installs.agree('acme.notes');
@@ -690,7 +690,7 @@ describe('council round 4', () => {
     expect(leftovers(folder)).toEqual([]);
   });
 
-  it('removes a package whose id is a name objects already have (G11)', async () => {
+  it('removes a package whose id is a name objects already have', async () => {
     const { packages, installs } = await setUp();
     const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
     writeFileSync(join(mine, 'manifest.json'), JSON.stringify({ id: 'constructor', name: 'C', version: '1.0.0', developer: 'Acme' }));
@@ -700,7 +700,7 @@ describe('council round 4', () => {
     expect(packages.list()).toEqual([]);
   });
 
-  it('keeps the ids of its settings until their values are cleared (G12)', async () => {
+  it('keeps the ids of its settings until their values are cleared', async () => {
     const set = await setUp();
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -717,7 +717,7 @@ describe('council round 4', () => {
     expect(readFileSync(join(set.folder, 'settings.json'), 'utf8')).not.toContain('acme.notes.side');
   });
 
-  it('gives a tab the carried value of a renamed setting when it first starts the package (G13)', async () => {
+  it('gives a tab the carried value of a renamed setting when it first starts the package', async () => {
     const edge = { id: 'acme.notes.edge', was: 'acme.notes.side', title: 'Edge', type: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }], default: 'left' };
     const set = await setUp(new Map([['acme/notes', { tag: 'v1', files: { 'manifest.json': notes('1.0.0', { page: 'page.js', settings: [edge] }), 'page.js': 'cadflow.log(1);' } }]]));
     writeFileSync(join(set.folder, 'settings.json'), '{ "acme.notes.side": "right" }');
@@ -731,7 +731,7 @@ describe('council round 4', () => {
     expect(first?.packages?.[0]?.settings).toEqual({ 'acme.notes.edge': 'right' });
   });
 
-  it('keeps nothing in packages.json for a package with no settings, and reads a hand-edited kept list entry by entry (C12, C13)', async () => {
+  it('keeps nothing in packages.json for a package with no settings, and reads a hand-edited kept list entry by entry', async () => {
     const { folder, packages, installs } = await setUp();
     const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
     writeFileSync(join(mine, 'manifest.json'), JSON.stringify({ id: 'acme.bare', name: 'Bare', version: '1.0.0', developer: 'Acme' }));
@@ -750,7 +750,7 @@ describe('council round 5', () => {
   const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
   const needsBack = (id: string, other: string, optional: boolean) => JSON.stringify({ id, name: id, version: '1.0.0', developer: 'Acme', needs: [{ id: other, optional }] });
 
-  it('keeps what packages.json says about a package when its install is taken back (G5)', async () => {
+  it('keeps what packages.json says about a package when its install is taken back', async () => {
     const { folder, packages, installs } = await setUp();
     const b = mkdtempSync(join(tmpdir(), 'cadflow-b-'));
     writeFileSync(join(b, 'manifest.json'), needsBack('acme.b', 'acme.a', true));
@@ -766,7 +766,7 @@ describe('council round 5', () => {
     expect(JSON.parse(readFileSync(join(folder, 'packages.json'), 'utf8')).outside).toEqual(['acme.a']);
   });
 
-  it('starts a package listed as on already with its carried setting (G13)', async () => {
+  it('starts a package listed as on already with its carried setting', async () => {
     const edge = { id: 'acme.notes.edge', was: 'acme.notes.side', title: 'Edge', type: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }], default: 'left' };
     const set = await setUp(new Map([['acme/notes', { tag: 'v1', files: { 'manifest.json': notes('1.0.0', { page: 'page.js', settings: [edge] }), 'page.js': 'cadflow.log(1);' } }]]));
     writeFileSync(join(set.folder, 'settings.json'), '{ "acme.notes.side": "right" }');
@@ -782,7 +782,7 @@ describe('council round 5', () => {
     expect(first?.packages?.[0]?.settings).toEqual({ 'acme.notes.edge': 'right' });
   });
 
-  it('removes a package even when a hand edit broke "kept" (C13, C14)', async () => {
+  it('removes a package even when a hand edit broke "kept"', async () => {
     const { folder, settings, installs } = await setUp();
     await installs.install('acme/notes');
     await installs.agree('acme.notes');
@@ -793,7 +793,7 @@ describe('council round 5', () => {
     expect(JSON.parse(readFileSync(join(folder, 'packages.json'), 'utf8')).kept).toEqual({ 'acme.notes': ['acme.notes.side'] });
   });
 
-  it('leaves a package on, and allowed outside, when its folder cannot be moved to remove it (G14)', async () => {
+  it('leaves a package on, and allowed outside, when its folder cannot be moved to remove it', async () => {
     const set = await setUp();
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -815,7 +815,7 @@ describe('council round 6', () => {
     return reloads;
   };
 
-  it('starts a package that needs the one being installed only once that one is there (G15, C17)', async () => {
+  it('starts a package that needs the one being installed only once that one is there', async () => {
     const { packages, installs } = await setUp();
     const b = mkdtempSync(join(tmpdir(), 'cadflow-b-'));
     writeFileSync(join(b, 'manifest.json'), JSON.stringify({ id: 'acme.b', name: 'B', version: '1.0.0', developer: 'Acme', page: 'page.js', needs: [{ id: 'acme.a', optional: true }] }));
@@ -838,7 +838,7 @@ describe('council round 6', () => {
     expect(lists.at(-1)![0]).not.toBe(first);
   });
 
-  it('leaves open tabs alone when a removal cannot move the folder (G16)', async () => {
+  it('leaves open tabs alone when a removal cannot move the folder', async () => {
     const set = await setUp(new Map([['acme/notes', v2]]));
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -848,7 +848,7 @@ describe('council round 6', () => {
     expect(reloads.count).toBe(0);
   });
 
-  it('keeps a waiting update when a removal cannot finish (G17)', async () => {
+  it('keeps a waiting update when a removal cannot finish', async () => {
     const set = await setUp();
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -859,7 +859,7 @@ describe('council round 6', () => {
     expect(set.packages.info('acme.notes').update?.version).toBe('2.0.0');
   });
 
-  it('replaces a broken kept on any removal, as its problem says (C13)', async () => {
+  it('replaces a broken kept on any removal, as its problem says', async () => {
     const { folder, installs } = await setUp();
     const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
     writeFileSync(join(mine, 'manifest.json'), JSON.stringify({ id: 'acme.bare', name: 'Bare', version: '1.0.0', developer: 'Acme' }));
@@ -896,7 +896,7 @@ describe('council round 7', () => {
     return dir;
   };
 
-  it('tells a page that reloads to stop a removed package once it starts again (C19, G18)', async () => {
+  it('tells a page that reloads to stop a removed package once it starts again', async () => {
     const set = await setUp(new Map([['acme/notes', v2]]));
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -910,7 +910,7 @@ describe('council round 7', () => {
     expect(record.slice(0, record.indexOf('reload'))).not.toContain('event acme.notes false');
   });
 
-  it('changes nothing in a tab when a removal ends restored (G16, C20)', async () => {
+  it('changes nothing in a tab when a removal ends restored', async () => {
     const set = await setUp(new Map([['acme/notes', v2]]));
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');
@@ -926,7 +926,7 @@ describe('council round 7', () => {
     expect(lists.size).toBeLessThanOrEqual(1);
   });
 
-  it('leaves a package that needs one being installed running when that install is refused (G15)', async () => {
+  it('leaves a package that needs one being installed running when that install is refused', async () => {
     const { folder, packages, installs } = await setUp();
     await installs.install(folderPackage('acme.b', { needs: [{ id: 'acme.a', optional: true }] }));
     await installs.agree('acme.b');
@@ -941,7 +941,7 @@ describe('council round 7', () => {
     expect(record.filter((r) => r.startsWith('packages') && !r.includes('acme.b@'))).toEqual([]);
   });
 
-  it('says once what state a removal left when it cannot even make the staging folder (C18)', async () => {
+  it('says once what state a removal left when it cannot even make the staging folder', async () => {
     const set = await setUp();
     await set.installs.install('acme/notes');
     await set.installs.agree('acme.notes');

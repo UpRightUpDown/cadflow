@@ -28,7 +28,7 @@ function safePath(raw: string): string {
 }
 
 /**
- * Reads a zip archive whole, refusing anything cadflow could not unpack safely (PRD X3, D6):
+ * Reads a zip archive whole, refusing anything cadflow could not unpack safely:
  * encryption, links, paths that leave the folder, and more than `largest` bytes unpacked. When
  * every file sits in one folder, as when a folder itself was zipped, the files come out of it.
  */

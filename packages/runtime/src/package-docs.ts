@@ -2,7 +2,7 @@ import type { Manifest } from '@cadflow/contracts/package';
 import { typeScriptOf, type ValueType } from '@cadflow/contracts/value-type';
 
 // A package's docs and types, made from its manifest the way cadflow's are made from its own
-// declarations (PRD P17), so a developer who calls a package reads and type-checks the same thing
+// declarations, so a developer who calls a package reads and type-checks the same thing
 // cadflow checks every call against.
 
 const noFields: ValueType = { type: 'object' };

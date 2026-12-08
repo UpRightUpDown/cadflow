@@ -3,14 +3,14 @@ import { defineOperation } from './operation.ts';
 import { problem } from './operations.ts';
 import { valueType } from './value-type.ts';
 
-// Packages (PRD "Packages"): the manifest a package declares itself with, and the operations that
+// Packages: the manifest a package declares itself with, and the operations that
 // list, turn on, turn off and reload them.
 
 /** The first words of ids that belong to cadflow itself, so no package can take one of its names. */
 export const reservedIds = ['address', 'app', 'cadflow', 'commands', 'keys', 'logs', 'outside', 'packages', 'page', 'palette', 'search', 'settings', 'shell', 'tabs', 'toolkit', 'updates', 'window'];
 
 /**
- * cadflow's events (PRD "Events"), by name: a before-event runs through its listeners as a chain
+ * cadflow's events, by name: a before-event runs through its listeners as a chain
  * that can change or stop it; an after-event tells each listener.
  */
 export const eventKinds = {
@@ -36,9 +36,9 @@ export const packageId = z
   .refine((id) => !reservedIds.includes(id.split('.')[0]!), 'That first word belongs to cadflow');
 
 /**
- * Where a command works (PRD P6). `onshape` is any Onshape document; `partStudio` and `assembly`
+ * Where a command works. `onshape` is any Onshape document; `partStudio` and `assembly`
  * are the tab of the document on screen. `app` is anywhere, even with no document open: such a
- * command runs in the package's host (H6).
+ * command runs in the package's host.
  */
 export const place = z.enum(['app', 'onshape', 'partStudio', 'assembly']);
 export type Place = z.infer<typeof place>;
@@ -231,7 +231,7 @@ const manifestNeed = z
   .meta({ description: 'A package whose functions your code calls or whose events it hears', examples: [{ id: 'acme' }, { id: 'globex', optional: true }] });
 
 
-/** The made-up package acme (PRD V14), as every example in the docs uses it. */
+/** The made-up package acme, as every example in the docs uses it. */
 export const acmeManifest = {
   $schema: './manifest.schema.json',
   id: 'acme',
@@ -291,8 +291,8 @@ export const acmeManifest = {
 const oneLine = /^[^\n\r\u2028\u2029]*$/;
 
 /**
- * A package's `manifest.json`: everything it adds, readable without running its code (PRD P2).
- * Every id it declares starts with its own id (P4).
+ * A package's `manifest.json`: everything it adds, readable without running its code.
+ * Every id it declares starts with its own id.
  */
 export const manifest = z
   .object({

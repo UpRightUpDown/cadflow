@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { defineOperation } from './operation.ts';
 import { packageInfo } from './package.ts';
 
-// Getting, updating and removing packages (PRD "Getting and updating packages", D1 to D9).
+// Getting, updating and removing packages.
 
 const fetchErrors = {
   'bad-address': 'The address names no GitHub repository and no folder on this computer.',

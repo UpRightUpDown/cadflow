@@ -42,7 +42,7 @@ function TextSetting({ setting, onError }: { setting: SettingInfo; onError: (mes
 }
 
 // A folder is chosen in the system's dialog, never typed: what the person picks is what a package's
-// host may read (PRD H4).
+// host may read.
 function FolderSetting({ setting, onError }: { setting: SettingInfo; onError: (message: string | null) => void }) {
   const path = String(setting.value);
   const choose = () =>
@@ -113,7 +113,7 @@ function SettingRow({ setting }: { setting: SettingInfo }) {
   );
 }
 
-/** cadflow's settings, grouped, with search (PRD B17 to B19). A change applies at once. */
+/** cadflow's settings, grouped, with search. A change applies at once. */
 export function SettingsScreen({ state }: { state: ShellState }) {
   const [search, setSearch] = useState(state.search);
   // A package's settings show while it is on; its values wait in settings.json while it is off.

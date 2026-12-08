@@ -11,7 +11,7 @@ const longestWait = 25_000;
 const longestValue = 4000;
 
 /**
- * Each package's log (PRD V6): what it handled, how long each took, what it called and what
+ * Each package's log: what it handled, how long each took, what it called and what
  * failed, for developers to read through outside control.
  */
 export class PackageLog {

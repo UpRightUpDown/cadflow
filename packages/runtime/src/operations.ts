@@ -22,7 +22,7 @@ export interface Caller {
 type Handler = (args: never, caller: Caller) => unknown;
 
 /**
- * The one list of operations (PRD Q9). The desktop app, packages and outside control all register
+ * The one list of operations. The desktop app, packages and outside control all register
  * and call through it, so every call has its arguments, access level and answer checked here.
  */
 export class Operations {

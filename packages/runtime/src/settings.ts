@@ -13,11 +13,11 @@ interface Common {
   group: string;
   /** The package it belongs to; none for cadflow's own. */
   package?: string;
-  /** Its id in an earlier version of its package, whose value it takes once (PRD D7). */
+  /** Its id in an earlier version of its package, whose value it takes once. */
   was?: string;
 }
 
-/** A setting someone can change (PRD P20). Only the types cadflow's own settings need so far. */
+/** A setting someone can change. Only the types cadflow's own settings need so far. */
 export type SettingDefinition =
   | (Common & { type: 'boolean'; default: boolean })
   | (Common & { type: 'choice'; options: { value: string; label: string }[]; default: string })
@@ -47,7 +47,7 @@ function fits(definition: SettingDefinition, value: unknown): value is SettingVa
 
 /**
  * cadflow's settings, kept in `settings.json` in the user folder. The screen, outside control and a
- * hand edit all change the same file, and each change reaches the listeners at once (PRD B17 to B21).
+ * hand edit all change the same file, and each change reaches the listeners at once.
  */
 export class Settings {
   readonly #definitions: Map<string, SettingDefinition>;
@@ -116,9 +116,9 @@ export class Settings {
   #raw = new Map<string, number>();
 
   // A name nothing defines is a mistake when it is cadflow's, or an installed package's. Any other
-  // is a value kept for a package that is not installed, ready for when it comes back (PRD D9).
+  // is a value kept for a package that is not installed, ready for when it comes back.
   #mistaken(id: string): boolean {
-    // A package's setting ids are its own id, a dot and a name (PRD P4).
+    // A package's setting ids are its own id, a dot and a name.
     if (!id.includes('.') || reservedIds.includes(id.split('.')[0]!)) return true;
     return [...this.#definitions.values()].some((d) => d.package !== undefined && id.startsWith(`${d.package}.`));
   }
@@ -171,7 +171,7 @@ export class Settings {
 
   /**
    * Removes the values of these settings from the file, every copy, as removing a package with its
-   * settings does (PRD D9). Only ids a package declares are given: another package's id can start
+   * settings does. Only ids a package declares are given: another package's id can start
    * with the same words.
    */
   forget(ids: readonly string[]): void {

@@ -4,7 +4,7 @@ import { channels } from '@cadflow/contracts/channels';
 const notText = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
 
 // Whether typing into the focused element types text. A focused frame counts, because what is
-// focused inside it cannot be seen from here, and a key typed into a text box must type (PRD B16).
+// focused inside it cannot be seen from here, and a key typed into a text box must type.
 function typesText(element: Element | null): boolean {
   let active = element;
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;

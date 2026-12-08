@@ -7,11 +7,11 @@ import { z } from 'zod';
 import type { HostGrants, HostMessage, HostPackage, MainToHost } from '@cadflow/contracts/host';
 import { OperationError } from './operations.ts';
 
-// The part of cadflow in a package's host (PRD "Work outside the page"). It runs the package's host
+// The part of cadflow in a package's host. It runs the package's host
 // code in a vm context of its own, which holds JavaScript itself and `cadflow` and nothing else: no
 // require, process, fetch or import. Files, the network and programs are reached only through
 // `cadflow`, which checks each path, address and program against what the manifest asked for and
-// the person agreed to (H4, X5). This is the inner wall: the process itself runs under Node's
+// the person agreed to. This is the inner wall: the process itself runs under Node's
 // permission model, which host-process.ts sets from the same grant, so code that got out of the
 // context would still reach only the grant's files, unless the grant names a program. The network,
 // and which programs, are checked only here.

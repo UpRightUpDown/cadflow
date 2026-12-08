@@ -1,5 +1,5 @@
-// The handlers packages register for events in one tab, and the chain a before-event runs through
-// (PRD P8 to P13). The page runtime owns one; it holds no Onshape or Electron of its own.
+// The handlers packages register for events in one tab, and the chain a before-event runs through.
+// The page runtime owns one; it holds no Onshape or Electron of its own.
 
 type Filter = Record<string, unknown>;
 // A handler comes from a package's world, so nothing about its shape can be trusted.
@@ -53,9 +53,9 @@ const message = (error: unknown) => (typeof (error as { message?: unknown })?.me
 
 /**
  * The listeners in one tab. A before-event runs through them as a chain, in the person's order of
- * packages and then the order each package registered (P12). A handler that throws, or takes
+ * packages and then the order each package registered. A handler that throws, or takes
  * longer than the limit of its own time, is skipped as if it had passed the event on unchanged, and
- * its package is named (P13). Time spent waiting on the rest of the chain does not count.
+ * its package is named. Time spent waiting on the rest of the chain does not count.
  */
 export class Listeners {
   readonly #order: () => readonly string[];

@@ -2,7 +2,7 @@ import { ChevronDown } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { cn } from '../cn.ts';
 
-/** The system's own select, so its list opens and moves the way the person's system does (U1). */
+/** The system's own select, so its list opens and moves the way the person's system does. */
 export function NativeSelect({ className, ...props }: ComponentProps<'select'>) {
   return (
     <div className="relative inline-flex">

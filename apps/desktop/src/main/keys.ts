@@ -6,7 +6,7 @@ import { chordFromInput } from '@cadflow/runtime/keys';
 /**
  * Runs bindings from every page in the window: the shell's and each tab's. The main process sees
  * a key before the page does, so a bound key never reaches the page, and every other key reaches
- * it untouched (PRD B5).
+ * it untouched.
  */
 export class KeyInput {
   readonly #dispatcher: () => KeyDispatcher;

@@ -31,15 +31,14 @@ export interface TabsOptions {
   onPage: (contents: WebContents) => void;
   /**
    * A tab is about to close because the person or a program asked: its packages' chain for
-   * tab.closing runs first, and can stop it (PRD "Events").
+   * tab.closing runs first, and can stop it.
    */
   closing: (contents: WebContents, id: number) => Promise<{ stoppedBy?: string }>;
 }
 
 /**
  * The window's tabs, in strip order: one sandboxed page each, filling the window below the shell,
- * with one on screen at a time. Every link a page opens in a new window opens here as a tab
- * (PRD B2).
+ * with one on screen at a time. Every link a page opens in a new window opens here as a tab.
  */
 export class Tabs {
   readonly #window: BrowserWindow;

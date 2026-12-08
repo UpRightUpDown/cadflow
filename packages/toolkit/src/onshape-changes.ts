@@ -1,4 +1,4 @@
-// Changing the Part Studio on screen (PRD T18, T19, T26 to T28): the toolkit's code that sends
+// Changing the Part Studio on screen: the toolkit's code that sends
 // changes, so it names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
 //
 // Like `onshapePage`, `onshapeChanges` runs in the page's own world, copied there as text: it must
@@ -233,7 +233,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   const aligned = (list: string[], made: string[], before: string[]) =>
     list.length === before.length + made.length && sameList(list, made.toReversed()) && list.slice(made.length).every((entry, i) => before[i] === entry);
 
-  // Ctrl+Z and Ctrl+Y take back and put back a whole step (PRD T26): Onshape keeps one entry per
+  // Ctrl+Z and Ctrl+Y take back and put back a whole step: Onshape keeps one entry per
   // change, and tells its document model just before it sends an undo or redo, so a one-step undo
   // with a step on top of the undo list becomes an undo of the whole step. A step is on top while
   // the undo list is exactly the list as it was right after the step, no step is being sent and no

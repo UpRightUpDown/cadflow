@@ -1,4 +1,4 @@
-// Prints the release notes for a version: its section of docs/api/changes.md (PRD V13). The release
+// Prints the release notes for a version: its section of docs/api/changes.md. The release
 // workflow passes them to the draft release, and fails when the version has no section.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

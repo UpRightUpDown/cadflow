@@ -1,4 +1,4 @@
-// The docs match the app (PRD V11): the running cadflow serves the docs it was built with, the same
+// The docs match the app: the running cadflow serves the docs it was built with, the same
 // over JSON-RPC, the command line and MCP. Needs no Onshape.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

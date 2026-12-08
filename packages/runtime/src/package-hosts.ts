@@ -12,7 +12,7 @@ export interface Guarded {
   profileFolder?: string;
 }
 
-/** A package's own folder for its host's files (PRD P24), apart from its code, so an update keeps it. */
+/** A package's own folder for its host's files, apart from its code, so an update keeps it. */
 export const dataFolder = (userFolder: string, id: string) => join(userFolder, 'data', id);
 
 // The real path, through any link, or the path as written when it does not exist yet.
@@ -27,7 +27,7 @@ const real = (path: string) => {
 /**
  * Why a folder the person chose cannot be given to a host, or null. It may not hold the user folder,
  * where control.json gives an outside program full access, nor the profile, which holds the Onshape
- * sign-in (PRD X5, X9), nor lie inside cadflow's own package folders.
+ * sign-in, nor lie inside cadflow's own package folders.
  */
 export function chosenFolderProblem(path: string, guarded: Guarded): string | null {
   const chosen = real(path);
@@ -41,7 +41,7 @@ export function chosenFolderProblem(path: string, guarded: Guarded): string | nu
   return null;
 }
 
-/** What a package's host may reach: what its manifest asked for, and the folders the person chose for it (PRD H4). */
+/** What a package's host may reach: what its manifest asked for, and the folders the person chose for it. */
 export function grantsOf(manifest: Manifest, value: (id: string) => SettingValue, guarded: Guarded): HostGrants {
   const asks = manifest.asks ?? { data: false, network: [], programs: [] };
   const folders = manifest.settings.flatMap((s) => {

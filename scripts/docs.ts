@@ -1,7 +1,7 @@
 // `npm run docs` writes the package api's generated docs. `npm run check:docs` (part of `npm run
 // check` and CI) fails when they are stale, when an api item has no doc comment or example, or when
 // an example does not type-check against packages/api/cadflow.d.ts or is not plain JavaScript. The
-// examples run against Onshape in the api-examples scenario (PRD V12).
+// examples run against Onshape in the api-examples scenario.
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

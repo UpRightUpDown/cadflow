@@ -95,7 +95,7 @@ function stampOf(files: readonly string[]): string {
     .join('|');
 }
 
-// The errors of a function call that are cadflow's own; any other is the function's (PRD P14).
+// The errors of a function call that are cadflow's own; any other is the function's.
 const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', 'invalid-args', 'not-available', 'failed', 'not-needed', 'host-stopped', 'host-off']);
 // The errors a host gives for itself, which reach a caller as they are.
 const hostErrors = ['host-stopped', 'host-off', 'package-off', 'no-handler'];
@@ -108,14 +108,14 @@ const header = `// The packages you turned on, by id, in the order they run. The
 `;
 
 /**
- * The packages in the user folder's packages folder (PRD "Packages"). Each is off until the
- * person turns it on in packages.json (P3). While on, its commands and keys are in the one command
+ * The packages in the user folder's packages folder. Each is off until the
+ * person turns it on in packages.json. While on, its commands and keys are in the one command
  * registry and its code runs in every Onshape document tab; its settings are in the one settings
  * system while it is installed, so a value the person set waits for it while it is off.
  */
 export class Packages {
   readonly pages: PackagePages;
-  /** The hosts of the packages that have host code (PRD "Work outside the page"). */
+  /** The hosts of the packages that have host code. */
   readonly hosts: Hosts;
   readonly #guarded: Guarded;
   readonly #dir: string;
@@ -126,9 +126,9 @@ export class Packages {
   readonly #log: (level: Level, source: string, message: string) => void;
   #installed: Installed[] = [];
   #on: string[] = [];
-  // The packages whose functions the person lets outside programs call (PRD P19).
+  // The packages whose functions the person lets outside programs call.
   #outside: string[] = [];
-  // The packages that are on, can be used, and have every package they require (PRD P18).
+  // The packages that are on, can be used, and have every package they require.
   #active = new Set<string>();
   #fileProblems: Problem[] = [];
   #revision = 0;
@@ -161,7 +161,7 @@ export class Packages {
     }
   }
 
-  /** A newer release of a package that waits for the person to agree (PRD D5), as packages.list shows it. */
+  /** A newer release of a package that waits for the person to agree, as packages.list shows it. */
   waitingUpdate: (id: string) => PackageInfo['update'] = () => undefined;
 
   /** Why the last update check refused a package's update, as packages.list shows it. */
@@ -210,7 +210,7 @@ export class Packages {
       onChange: options.onChange,
       callOut: (from, id, args) => this.#callOut(from, id, args),
     });
-    // Every command runs through its chain in the tab on screen (PRD P11).
+    // Every command runs through its chain in the tab on screen.
     options.commands.setChain((event, final) => this.pages.command(event, final));
     options.settings.onChange((ids) => {
       for (const p of this.#running()) if (ids.some((id) => id in p.settings)) this.pages.pushSettings(p.id, p.settings);
@@ -238,7 +238,7 @@ export class Packages {
     return this.#watchOne(this.#dir, after);
   }
 
-  // A folder loaded in place, such as a developer's working folder in dev mode (PRD V4), is read
+  // A folder loaded in place, such as a developer's working folder in dev mode, is read
   // again when its built output changes: its manifest, its page code or its host code. Those files are watched
   // by path, a few times a second, so a build that swaps in a new dist folder is seen however the
   // system names it, and changes to the source or node_modules, however many, are never looked at.
@@ -347,13 +347,13 @@ export class Packages {
     return this.#info(this.#need(id));
   }
 
-  /** A package read from a folder that is not installed yet, as the person reviews it before installing (PRD D4). */
+  /** A package read from a folder that is not installed yet, as the person reviews it before installing. */
   review(entry: PackageEntry, source: PackageSource, review: string): PackageInfo {
     const id = entry.manifest?.id ?? entry.where;
     return { ...this.#info({ id, entry, revision: 0, signature: '', removeSettings: null, removeCommands: null, problem: null }), on: false, state: 'off', outside: false, source, review };
   }
 
-  /** Loads a folder the person picked where it is (PRD D8), saved in packages.json's "folders". */
+  /** Loads a folder the person picked where it is, saved in packages.json's "folders". */
   addFolder(path: string): void {
     this.#save(({ foldersAt, foldersLength }) => {
       if (foldersAt.some((entry) => entry.path === path)) return [];
@@ -372,7 +372,7 @@ export class Packages {
       const at = (list: string[], each: string) => list.flatMap((value, index) => (value === each ? [index] : []));
       const drop = (key: string, indexes: number[]): Edit[] => indexes.toReversed().map((index) => ({ path: [key, index], value: undefined }));
       // The ids of the settings whose values stay, kept with them, so a later removal with its
-      // settings can clear them even after a version that dropped some (PRD D9). Null clears the list.
+      // settings can clear them even after a version that dropped some. Null clears the list.
       const union = [...new Set([...(keptNow.get(id) ?? []), ...(kept ?? [])])];
       // A "kept" a hand edit made into something else than an object is replaced, as its problem says.
       const set: Edit[] = !keptIsObject ? [{ path: ['kept'], value: union.length > 0 ? { [id]: union } : {} }] : union.length > 0 ? [{ path: ['kept', id], value: union }] : [];
@@ -429,7 +429,7 @@ export class Packages {
   }
 
   // The packages a manifest requires, and the ones they require, in the order to turn them on, or
-  // the refusal naming the first that is missing or cannot be used (PRD P18).
+  // the refusal naming the first that is missing or cannot be used.
   #required(manifest: Manifest, seen: Set<string>, adding: string[]): string[] {
     for (const need of manifest.needs) {
       if (need.optional || seen.has(need.id)) continue;
@@ -452,7 +452,7 @@ export class Packages {
   }
 
   /**
-   * The packages that are on, in the order they run (PRD P12), then the rest. One turned on in
+   * The packages that are on, in the order they run, then the rest. One turned on in
    * packages.json whose folder is gone is listed too, so it can be turned off.
    */
   list(): PackageInfo[] {
@@ -506,7 +506,7 @@ export class Packages {
     };
   }
 
-  /** Turns a package on, and first the packages it requires (PRD P18), or refuses, naming one that is missing or broken. */
+  /** Turns a package on, and first the packages it requires, or refuses, naming one that is missing or broken. */
   turnOn(id: string): PackageInfo {
     const p = this.#need(id);
     if (!p.entry.manifest) throw new OperationError('invalid', `${id} cannot be used: ${p.problem?.message ?? 'its manifest has a mistake'}.`);
@@ -535,7 +535,7 @@ export class Packages {
     return this.#info(this.#need(id));
   }
 
-  /** Lets outside programs call a package's functions, or stops them. Only the person decides this (PRD P19). */
+  /** Lets outside programs call a package's functions, or stops them. Only the person decides this. */
   allowOutside(id: string, allowed: boolean): PackageInfo {
     this.#need(id);
     // Decided from packages.json as it is now, which a hand edit cadflow has not read yet may have changed.
@@ -595,21 +595,21 @@ export class Packages {
     return now ? this.#info(now) : { ...this.#missing(id), on: false };
   }
 
-  /** A package's reference and types, made from its manifest (PRD P17). */
+  /** A package's reference and types, made from its manifest. */
   docs(id: string): { markdown: string; types: string } {
     const m = this.#need(id).entry.manifest;
     if (!m) throw new OperationError('invalid', `${id} cannot be used: its manifest has a mistake.`);
     return { markdown: packageReference(m), types: packageTypes(m) };
   }
 
-  /** A package's log (PRD V6): what it handled and called, how long each took, and what failed. */
+  /** A package's log: what it handled and called, how long each took, and what failed. */
   log(id: string, args: Parameters<PackageLog['read']>[1]): ReturnType<PackageLog['read']> {
     this.#need(id);
     return this.pages.packageLog.read(id, args);
   }
 
   /**
-   * Runs code in a package's world in a tab, for an outside program (PRD V7), and answers what it
+   * Runs code in a package's world in a tab, for an outside program, and answers what it
    * returned. The code is the body of an async function.
    */
   async evaluate(id: string, code: string, page: number | null): Promise<unknown> {
@@ -635,7 +635,7 @@ ${code}
     return this.#info(this.#need(id));
   }
 
-  // Places in a package's page file, in the developer's own source where its source map says (PRD V5).
+  // Places in a package's page file, in the developer's own source where its source map says.
   #locate(id: string, frames: Frame[]): Located[] {
     const p = this.#find(id);
     const m = p?.entry.manifest;
@@ -657,7 +657,7 @@ ${code}
     return this.#installed.find((p) => p.id === id);
   }
 
-  // The packages whose code runs, in the person's order (PRD P12).
+  // The packages whose code runs, in the person's order.
   #running(): PagePackage[] {
     return this.#on.flatMap((id) => {
       const p = this.#find(id);
@@ -769,7 +769,7 @@ ${code}
       const read = e.manifest?.id ?? e.id;
       if (read !== undefined) folders.set(read, [...(folders.get(read) ?? []), e.where]);
     }
-    // Every id a package declares starts with its own (PRD P4), so two packages whose ids start the
+    // Every id a package declares starts with its own, so two packages whose ids start the
     // same way, such as acme and acme.views, could declare the same names. Neither is used.
     const declared = entries.flatMap((e) => (e.manifest ? [{ id: e.manifest.id, where: e.where }] : []));
     for (const read of entries) {
@@ -867,7 +867,7 @@ ${code}
 
   /**
    * Calls a host function for a package's code, or for an outside program the person allowed,
-   * with the checks every call between packages gets (PRD H3, P19).
+   * with the checks every call between packages gets.
    */
   async #callHost(caller: string, id: string, args: JsonObject): Promise<FunctionAnswer> {
     const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
@@ -913,7 +913,7 @@ ${code}
             title: c.title,
             package: p.id,
             ...(c.keys ? { keys: c.keys } : {}),
-            // A command in the app place runs in the package's host, with or without a tab (PRD H6).
+            // A command in the app place runs in the package's host, with or without a tab.
             ...(c.places.includes('app')
               ? { available: () => this.#active.has(p.id) && this.hosts.usable(p.id), run: (args: JsonObject) => this.hosts.run(p.id, c.id, args) }
               : {

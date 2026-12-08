@@ -1,7 +1,7 @@
 import type { SettingDefinition } from '@cadflow/runtime/settings';
 import { searchEngines } from './address.ts';
 
-/** The browser's own settings. Packages will add theirs, grouped by package (PRD B17). */
+/** The browser's own settings. Packages will add theirs, grouped by package. */
 export const browserSettings: SettingDefinition[] = [
   {
     id: 'tabs.restore',

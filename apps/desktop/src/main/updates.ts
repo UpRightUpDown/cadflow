@@ -10,8 +10,8 @@ const loopback = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//;
 const releases = 'https://github.com/UpRightUpDown/cadflow/releases';
 
 /**
- * App updates from GitHub Releases (PRD B26 to B29): a found update downloads in the background,
- * checked against the SHA-512 in the release's manifest (X3), and installs when cadflow next quits.
+ * App updates from GitHub Releases: a found update downloads in the background,
+ * checked against the SHA-512 in the release's manifest, and installs when cadflow next quits.
  * macOS installs only a signed update and cadflow's macOS builds are unsigned (electron-builder.yml),
  * so there cadflow says an update is out and opens its release page instead. A failed check is
  * logged and changes nothing on screen.

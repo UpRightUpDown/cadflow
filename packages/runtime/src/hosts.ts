@@ -50,14 +50,14 @@ interface Running {
 interface Kept {
   /** Its revision and grants, so a change to either starts it afresh with its count cleared. */
   key: string;
-  /** How many times it stopped by itself since it was last idle (PRD H8). */
+  /** How many times it stopped by itself since it was last idle. */
   faults: number;
   off: string | null;
 }
 
 /** The limits a host lives within. Tests use shorter times. */
 export interface HostLimits {
-  /** How long a host waits with nothing to do before it stops (PRD H7). */
+  /** How long a host waits with nothing to do before it stops. */
   idle: number;
   /** How often cadflow asks each running host whether it still answers, and checks its memory. */
   checkEvery: number;
@@ -72,11 +72,11 @@ export const hostLimits: HostLimits = { idle: 5 * 60_000, checkEvery: 5000, hung
 const keyOf = (spec: HostSpec) => `${spec.revision}\0${JSON.stringify(spec.grants)}`;
 
 /**
- * The hosts of packages (PRD "Work outside the page"): one process per package, started when
+ * The hosts of packages: one process per package, started when
  * something first needs it and stopped when it has been idle a while, when its package is turned
  * off or changes, or when what it was granted changes. A host that stops by itself, hangs or uses
  * too much memory fails what it was doing with host-stopped and is started again when next needed;
- * a second time before it was idle leaves it off with host-off (H8).
+ * a second time before it was idle leaves it off with host-off.
  */
 export class Hosts {
   readonly #spawn: (spec: HostSpec) => HostProcess;
@@ -148,7 +148,7 @@ export class Hosts {
     return this.#ask(id, fn, (call) => ({ type: 'call', call, function: fn, args, caller }));
   }
 
-  /** Runs one of a package's commands in the app place in its host (PRD H6). */
+  /** Runs one of a package's commands in the app place in its host. */
   async run(id: string, command: string, args: JsonObject): Promise<unknown> {
     const answer = await this.#ask(id, command, (call) => ({ type: 'run', call, command, args }));
     if ('error' in answer) throw new OperationError('failed', answer.error.message);
@@ -271,7 +271,7 @@ export class Hosts {
     }
   }
 
-  // With nothing to do, a host stops after a while; it uses no processor time meanwhile (PRD H7).
+  // With nothing to do, a host stops after a while; it uses no processor time meanwhile.
   #idleIfQuiet(running: Running): void {
     clearTimeout(running.idle);
     if (running.calls.size > 0 || running.stopping) return;
@@ -304,7 +304,7 @@ export class Hosts {
   }
 
   // The process ended. Unless cadflow stopped it, that is a fault: what it was doing fails, the
-  // person hears once, and the next call starts it again, or a second fault leaves it off (PRD H8).
+  // person hears once, and the next call starts it again, or a second fault leaves it off.
   #exited(running: Running, settle: { resolve: () => void; reject: (error: Error) => void }): void {
     if (this.#running.get(running.spec.id) === running) this.#running.delete(running.spec.id);
     this.#watch();

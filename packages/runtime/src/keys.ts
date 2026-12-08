@@ -17,7 +17,7 @@ export interface KeyInput {
   meta: boolean;
 }
 
-// A binding is at most this many presses long (PRD B14: "a short sequence").
+// A binding is at most this many presses long.
 const longestSequence = 3;
 
 // Keys are named by where they sit (KeyboardEvent.code), so Shift+1 is "Shift+1" and not "!".
@@ -127,7 +127,7 @@ export function chordFromInput(input: KeyInput): Chord | null {
   return { ctrl: input.ctrl, alt: input.alt, shift: input.shift, meta: input.meta, key };
 }
 
-/** Whether a chord would type a character into a text box (PRD B16). */
+/** Whether a chord would type a character into a text box. */
 export function typesText(chord: Chord): boolean {
   if (chord.ctrl || chord.alt || chord.meta) return false;
   return chord.key === 'Space' || chord.key.length === 1;

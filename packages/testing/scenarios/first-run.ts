@@ -1,4 +1,4 @@
-// The first-run tour in light and dark (PRD B25): it shows on a fresh user folder and moves on as
+// The first-run tour in light and dark: it shows on a fresh user folder and moves on as
 // each step is done through outside control, as a person's mouse or keys would do it. It ends,
 // starts again from its command, and does not show again on a user folder that has seen it.
 import assert from 'node:assert/strict';

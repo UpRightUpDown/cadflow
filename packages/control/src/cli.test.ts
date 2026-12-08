@@ -158,7 +158,7 @@ describe('the cadflow command line', () => {
     expect(err).toContain('manifest.json');
   });
 
-  it('refuses to pack a release that would leave out its page code (G8)', async () => {
+  it('refuses to pack a release that would leave out its page code', async () => {
     const source = mkdtempSync(join(tmpdir(), 'cadflow-pack-'));
     writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: '.built.js' }));
     writeFileSync(join(source, '.built.js'), 'cadflow.log(1);');
@@ -166,7 +166,7 @@ describe('the cadflow command line', () => {
     expect([code, err]).toEqual([1, expect.stringContaining('.built.js')]);
   });
 
-  it('packs a page named with a doubled slash, as the loader reads it (G9)', async () => {
+  it('packs a page named with a doubled slash, as the loader reads it', async () => {
     const source = mkdtempSync(join(tmpdir(), 'cadflow-pack-'));
     mkdirSync(join(source, 'dist'));
     writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: 'dist//page.js' }));
@@ -175,7 +175,7 @@ describe('the cadflow command line', () => {
     expect([code, err]).toEqual([0, '']);
   });
 
-  it('packs a page named from the folder root with a leading slash, as the loader reads it (C10)', async () => {
+  it('packs a page named from the folder root with a leading slash, as the loader reads it', async () => {
     const source = mkdtempSync(join(tmpdir(), 'cadflow-pack-'));
     writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'acme.notes', name: 'Acme notes', version: '2.0.0', developer: 'Acme', page: '/page.js' }));
     writeFileSync(join(source, 'page.js'), 'cadflow.log(1);');

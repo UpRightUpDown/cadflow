@@ -3,7 +3,7 @@ import { Search } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { cn } from '../cn.ts';
 
-// shadcn/ui's command list, on cmdk, which filters loosely as you type (PRD B10).
+// shadcn/ui's command list, on cmdk, which filters loosely as you type.
 
 export function Command({ className, ...props }: ComponentProps<typeof CommandPrimitive>) {
   return <CommandPrimitive className={cn('flex h-full w-full flex-col overflow-hidden text-foreground', className)} {...props} />;

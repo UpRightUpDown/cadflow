@@ -66,7 +66,7 @@ function logLine(line: LogLine): string {
   return `${line.time} ${line.level} ${line.source}: ${line.message}\n`;
 }
 
-// What a person reads before agreeing to install a package (PRD D4).
+// What a person reads before agreeing to install a package.
 function review(item: PackageInfo): string {
   const from = item.source.type === 'github' ? `, from ${item.source.repo} ${item.source.tag}` : item.source.type === 'folder' ? `, from ${item.source.path}` : '';
   const adds = [
@@ -182,7 +182,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const answer = await (await connect()).call(packagesInstall, { from: local ? resolve(sub) : sub });
       print(answer, review(answer.package));
     } else if (command === 'dev' && sub) {
-      // Dev mode is a folder loaded in place (PRD V4): installed and turned on at once, since the
+      // Dev mode is a folder loaded in place: installed and turned on at once, since the
       // developer asking is the person, or started again if it is loaded already.
       const path = resolve(sub);
       const connected = await connect();

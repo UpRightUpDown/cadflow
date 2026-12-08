@@ -4,7 +4,7 @@ import { problemWith, type ValueType } from '@cadflow/contracts/value-type';
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
 import { jsonCopy } from './chain.ts';
 
-// Calls between packages in one tab (PRD P14, P15, P19). Every call goes through here, which knows
+// Calls between packages in one tab. Every call goes through here, which knows
 // who is calling, so a package reaches only the packages its manifest says it needs, gets only
 // arguments and answers that fit the manifest of the package it calls, and gets a typed error.
 
@@ -40,7 +40,7 @@ const nameOf = (caller: Caller) => (caller === 'outside' ? 'outside' : 'host' in
 
 /**
  * Calls a function by id and answers its value or a typed error. `cadflow.` functions are the
- * toolkit's, offered the same way as a package's (P15).
+ * toolkit's, offered the same way as a package's.
  */
 export async function callFunction(options: {
   id: string;

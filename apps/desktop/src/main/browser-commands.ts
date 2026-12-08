@@ -21,7 +21,7 @@ export interface Browser {
 const mac = process.platform === 'darwin';
 
 /**
- * Every action the browser offers, as a named command (PRD "Every action has a name"), with the
+ * Every action the browser offers, as a named command, with the
  * keys a browser uses for it. None of them acts on a model.
  */
 export function registerBrowserCommands(commands: Commands, browser: Browser): void {

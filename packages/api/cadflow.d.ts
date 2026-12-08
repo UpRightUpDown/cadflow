@@ -482,7 +482,7 @@ export interface Functions {
 }
 
 /**
- * Files, in host code (PRD H4). Your host code reaches only its own data folder, when your
+ * Files, in host code. Your host code reaches only its own data folder, when your
  * manifest's `asks` has `data`, and the folders the person chose in your folder settings, with
  * changes only where the setting has `write`. A full path reaches those folders; any other path is
  * read inside the data folder. A link that leads out of them is refused as if it were outside.
@@ -546,7 +546,7 @@ export interface Files {
   remove(path: string): Promise<void>;
 }
 
-/** The network, in host code (PRD H4). Your host code reaches only the hosts your manifest's `asks` names in `network`. */
+/** The network, in host code. Your host code reaches only the hosts your manifest's `asks` names in `network`. */
 export interface Network {
   /**
    * Sends a request over http or https to a host your manifest names, and answers what came back.
@@ -565,7 +565,7 @@ export interface Network {
   fetch(url: string, options?: FetchOptions): Promise<FetchAnswer>;
 }
 
-/** Programs, in host code (PRD H4). Your host code runs only the programs your manifest's `asks` names in `programs`. */
+/** Programs, in host code. Your host code runs only the programs your manifest's `asks` names in `programs`. */
 export interface Programs {
   /**
    * Runs a program on the person's computer by its name, as their command line finds it, with the

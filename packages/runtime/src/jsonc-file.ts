@@ -25,9 +25,9 @@ const mistakes: Partial<Record<ParseErrorCode, string>> = {
 };
 
 /**
- * One of the person's files in the user folder, written as JSON with comments (PRD B21). Reading
+ * One of the person's files in the user folder, written as JSON with comments. Reading
  * never throws: a mistake becomes a problem with its line, and as much of the file as can be read
- * is used (B23). Writes are whole or not at all (Q5).
+ * is used. Writes are whole or not at all.
  */
 export class JsoncFile {
   readonly path: string;
@@ -66,8 +66,8 @@ export class JsoncFile {
 
   /**
    * Changes the file, keeping the person's comments and layout. `change` works out the edits from
-   * the file's text as it is now, and they are saved together or not at all (Q5). cadflows sharing
-   * the folder take turns through a lock file (Q6). A save from elsewhere, such as an editor, does not
+   * the file's text as it is now, and they are saved together or not at all. cadflows sharing
+   * the folder take turns through a lock file. A save from elsewhere, such as an editor, does not
    * take the lock; the new text replaces the file only if it still holds the text read, and is
    * worked out again on top of a newer one, so a save that lands first is kept. Answers the new text.
    */
@@ -235,7 +235,7 @@ export function writeWhole(path: string, text: string, still?: () => boolean): b
 
 /**
  * Calls `onChange` with a file's name when the operating system says it changed, so a hand edit
- * applies at once and nothing is read while the files sit unchanged (PRD B21). The folder is
+ * applies at once and nothing is read while the files sit unchanged. The folder is
  * watched, not the files, because a whole write replaces the file.
  */
 export function watchFiles(folder: string, names: readonly string[], onChange: (name: string) => void): FSWatcher | null {

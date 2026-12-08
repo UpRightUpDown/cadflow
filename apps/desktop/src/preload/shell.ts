@@ -1,5 +1,5 @@
 // The bridge between the shell's screens and the main process. The shell reaches cadflow only
-// through operations, the same ones outside control calls (PRD C2).
+// through operations, the same ones outside control calls.
 import { contextBridge, ipcRenderer } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import type { ShellEvent, ShellState } from '@cadflow/contracts/shell';

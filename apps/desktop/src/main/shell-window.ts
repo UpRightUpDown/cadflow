@@ -51,7 +51,7 @@ export class ShellWindow {
       icon,
       show: false,
       backgroundColor: dark ? windowBackground.dark : windowBackground.light,
-      // The tab strip is the title bar (PRD B6). The system still draws the window's buttons.
+      // The tab strip is the title bar. The system still draws the window's buttons.
       titleBarStyle: 'hidden',
       ...(process.platform === 'darwin'
         ? { trafficLightPosition: { x: 12, y: 11 } }

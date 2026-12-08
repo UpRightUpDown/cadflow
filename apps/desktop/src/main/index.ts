@@ -58,7 +58,7 @@ log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user fo
 process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.stack ?? String(error)));
 
 // Windows and Linux get no menu row: the shell's own rows hold the controls.
-// macOS keeps its menu bar, where every command belongs (U5).
+// macOS keeps its menu bar, where every command belongs.
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
 
 const commands = new Commands();
@@ -80,7 +80,7 @@ const packages = new Packages({
   // A test run can make the toolkit miss a piece of Onshape's page, as an Onshape release might.
   toolkitFail: (process.env.CADFLOW_TOOLKIT_FAIL ?? '').split(',').filter(Boolean),
   hosts: {
-    // A package's host: this app's own binary run as Node, a process of its own (PRD H1), which
+    // A package's host: this app's own binary run as Node, a process of its own, which
     // runs the host runtime in host.js under Node's permission model.
     spawn: (spec) => forkHost(spec.grants, { entry: join(import.meta.dirname, 'host.js'), execPath: process.execPath }),
     profileFolder: app.getPath('userData'),
@@ -161,7 +161,7 @@ function push(): void {
   });
 }
 
-// What to reopen next run, written whenever it changes, so a crash loses nothing (PRD B4).
+// What to reopen next run, written whenever it changes, so a crash loses nothing.
 let lastSaved = '';
 function saveSession(window: ShellWindow): void {
   const { tabs, active } = window.tabs.saved();
@@ -267,7 +267,7 @@ registerBrowserCommands(commands, browser);
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
 
-// A mistake in a file the person edits is logged once each time it appears (PRD B23).
+// A mistake in a file the person edits is logged once each time it appears.
 let lastProblems = '';
 function fileChanged(): void {
   const problems = [...settings.problems, ...keymap.problems, ...packages.problems];
@@ -292,7 +292,7 @@ const watcher = watchFiles(folder, ['settings.json', 'keys.json', 'packages.json
   else packages.load();
   fileChanged();
 });
-// A package dropped in, changed or rebuilt is read again and restarted in every tab (PRD V4).
+// A package dropped in, changed or rebuilt is read again and restarted in every tab.
 const packageWatcher = packages.watch(fileChanged);
 
 // Only a tab's own page, never a frame in it, speaks for that tab. The shell never does.

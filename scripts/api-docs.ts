@@ -1,4 +1,4 @@
-// Makes the package api's docs (PRD V8 to V10) from their sources: docs/api/reference.md from the
+// Makes the package api's docs from their sources: docs/api/reference.md from the
 // doc comments in packages/api/cadflow.d.ts, the manifest's schema and the operations, and
 // docs/api/llms.txt from every guide and that reference. scripts/docs.ts writes or checks them.
 import { readdirSync, readFileSync } from 'node:fs';
@@ -278,7 +278,7 @@ function demote(markdown: string): string {
 /** Links between guides and to the reference, which mean nothing inside one file, become plain text. */
 const unlink = (markdown: string) => markdown.replaceAll(/\[([^\]]+)\]\((?!https?:)[^)]*\)/g, '$1');
 
-/** llms.txt (PRD V10): every guide, then the reference, as one Markdown file for an agent's context. */
+/** llms.txt: every guide, then the reference, as one Markdown file for an agent's context. */
 export function renderLlms(sources: Sources, reference: string): string {
   return [
     '# cadflow',
