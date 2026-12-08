@@ -933,9 +933,9 @@ describe('onshapeChanges', () => {
   });
 
   it('counts a take-back as shown when the part list showed the change and its undo while the undo was sent', { timeout: 25_000 }, async () => {
-    // The rename shows just after the step gives up on it, and its undo shows a moment later, both
-    // before the undo list shows the undo.
-    const page = studio({ partsLag: 5050, undoPartsLag: 100, lag: 200 });
+    // The rename shows 150 ms after the step gives up on it, and its undo 100 ms later, both before
+    // the undo list shows the undo.
+    const page = studio({ partsLag: 5150, undoPartsLag: 250, lag: 400 });
     const changes = onshapeChanges({ fail: [] }, page.root);
     const started = Date.now();
     const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
