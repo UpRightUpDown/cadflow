@@ -1,0 +1,16 @@
+name: Idea
+description: Something cadflow or its package API could do.
+labels: [idea]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The task in Onshape and where cadflow gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: Optional. How you picture it working. cadflow adds no CAD tools of its own, so say whether this belongs in the base or in a package.

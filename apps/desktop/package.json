@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "A desktop browser for Onshape that people build their own CAD workflow on.",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "main": "out/main/index.js",
   "author": "UpRightUpDown",

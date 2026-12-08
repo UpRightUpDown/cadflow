@@ -1,0 +1,40 @@
+name: Bug
+description: Something in cadflow does not work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw instead. A picture or a short recording helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      placeholder: |
+        1. Open a part studio.
+        2. Press Ctrl+Shift+P.
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: cadflow version
+      description: The release you installed, such as 0.1.0.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: textarea
+    id: packages
+    attributes:
+      label: Packages turned on
+      description: Optional. The packages you had turned on, if any.

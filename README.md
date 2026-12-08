@@ -1,16 +1,68 @@
-# cadflow
+<p align="center">
+  <img src="build/icon.png" alt="" width="96" height="96">
+</p>
 
-A desktop browser for Onshape that people build their own CAD workflow on. The base is small and plain: tabs, a command palette, keys and settings. Packages decide everything else, and outside programs can drive all of it.
+<h1 align="center">cadflow</h1>
 
-cadflow is early. Today it is a browser with tabs, an address bar, a command palette and keys and settings screens, and the `cadflow` command line, JSON-RPC and MCP can drive it.
+<p align="center">
+  <strong>An IDE for CAD.</strong><br>
+  Onshape in a window you shape with packages, keys and code.
+</p>
+
+<p align="center">
+  <a href="https://github.com/UpRightUpDown/cadflow/actions/workflows/check.yml"><img src="https://github.com/UpRightUpDown/cadflow/actions/workflows/check.yml/badge.svg?branch=main" alt="check"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey" alt="Windows, macOS and Linux">
+</p>
+
+<p align="center">
+  <a href="https://github.com/UpRightUpDown/cadflow/releases/latest">Install</a> ·
+  <a href="docs/user/README.md">Use it</a> ·
+  <a href="docs/api/README.md">Write a package</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
+
+<p align="center">
+  <img src="docs/images/palette.png" alt="cadflow with the command palette open over the Onshape sign-in page" width="860">
+</p>
+
+cadflow opens Onshape in tabs, like a browser, and adds nothing to your model on its own. Every tool comes from a package that you install or write, so the CAD setup you end up with is your own.
+
+- **Every action is a command.** Press Ctrl+Shift+P (Cmd+Shift+P on macOS) to run any of them by name, or bind it to a key.
+- **Keys and settings are files.** They live in your user folder as JSON with comments, and cadflow applies a change within a second of your save.
+- **Outside programs can drive it.** The `cadflow` command line, a JSON-RPC socket and an MCP server can run every command, so a script or an AI agent can work in Onshape with you.
+- **Onshape keeps working.** If part of cadflow fails, that part turns itself off and Onshape carries on as it would in a browser.
+
+> [!NOTE]
+> cadflow is early. Today it has tabs, the command palette, the keys and settings screens, packages added from a folder, and outside control.
 
 ## Install
 
-Installers for Windows, macOS and Linux are on the [releases page](https://github.com/UpRightUpDown/cadflow/releases).
+Download the installer for Windows, macOS or Linux from the [latest release](https://github.com/UpRightUpDown/cadflow/releases/latest), run it, and sign in to Onshape in the first tab.
+
+## Run from source
+
+You need Node.js 24 or later.
+
+```sh
+npm install
+npm run dev
+```
+
+To build, check and release cadflow, see [Set up for development](docs/operations/development.md).
 
 ## Docs
 
-- [Using cadflow](docs/user/README.md)
-- [Writing packages](docs/api/README.md)
-- [Changing cadflow](AGENTS.md), then [docs/internals](docs/internals/00_glossary.md)
-- [Building and releasing](docs/operations/development.md)
+| Part | For |
+| --- | --- |
+| [Using cadflow](docs/user/README.md) | Your keys, settings and user folder |
+| [Writing packages](docs/api/README.md) | The package API, made from the code |
+| [Changing cadflow](AGENTS.md) | The principles, the layout of the code and how to check a change |
+
+## Contribute
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. People and AI agents follow the same rules. To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)
