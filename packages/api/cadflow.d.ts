@@ -832,6 +832,369 @@ export interface ViewTools {
   fit(): Promise<Record<string, never>>;
 }
 
+/** A point in the model: x, y and z in millimetres, in the Part Studio's own coordinates. */
+export type Point = [number, number, number];
+
+/** What React made with `createElement`. */
+export interface ScreenElement {
+  /** The element's kind: a tag name such as `div`, or a component. */
+  readonly type: unknown;
+  /** What it was given. */
+  readonly props: unknown;
+  /** The key that tells it apart from its neighbours in a list. */
+  readonly key: string | null;
+}
+
+/** What React draws: an element, text, a number, or nothing (`null`, `false`, `true` or `undefined`), or a list of them. */
+export type ScreenNode = ScreenElement | string | number | boolean | null | undefined | ScreenNode[];
+
+/** A component: a function that takes its props and answers what to draw. */
+export type Component<P> = (props: P) => ScreenNode;
+
+/** What a plain element such as `div` or `span` takes. `className` takes the layout classes the guide lists. */
+export type ElementProps = { className?: string; title?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; [attribute: `aria-${string}`]: string | boolean | undefined };
+
+/**
+ * React 19, as `cadflow.screen.React`. Your package's page code gets its own copy, apart from every
+ * other package's. These are the parts most packages use; the rest of React's api is there too.
+ */
+export interface ReactApi {
+  /** Makes an element: a tag name such as `'div'` with its props, or a component with its props, and its children. */
+  readonly createElement: { (type: string, props?: ElementProps | null, ...children: ScreenNode[]): ScreenElement; <P>(type: Component<P>, props?: P | null, ...children: ScreenNode[]): ScreenElement };
+  /** Groups children without adding an element around them, as `createElement(React.Fragment, null, ...)`. */
+  readonly Fragment: Component<{ children?: ScreenNode }>;
+  /** State a component keeps between draws, and the function that changes it and draws again. */
+  readonly useState: <T>(initial: T | (() => T)) => [T, (next: T | ((previous: T) => T)) => void];
+  /** Runs `effect` after a draw when one of `deps` changed, and the function it answers before the next run or when the component goes. */
+  readonly useEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) => void;
+  /** A box that keeps a value between draws without drawing again when it changes. */
+  readonly useRef: <T>(initial: T) => { current: T };
+  /** A value worked out again only when one of `deps` changed. */
+  readonly useMemo: <T>(make: () => T, deps: readonly unknown[]) => T;
+}
+
+/** A button's props. Pick a `variant` and `size`; the look comes from cadflow's design. */
+export interface ButtonProps {
+  /** `default` for the one main action, `outline` for the others, `ghost` and `quiet` for buttons in toolbars and lists. */
+  variant?: 'default' | 'outline' | 'ghost' | 'quiet';
+  /** `default` is 28 pixels tall; `icon` and `icon-sm` are square, for a button with only an icon. */
+  size?: 'default' | 'sm' | 'icon' | 'icon-sm';
+  /** Runs when the person clicks the button or presses Enter or Space on it. */
+  onClick?: () => void;
+  /** Greys the button out and stops clicks. */
+  disabled?: boolean;
+  /** The tooltip. */
+  title?: string;
+  /** What a screen reader says, for a button with only an icon. */
+  'aria-label'?: string;
+  /** What the button shows: a label that names its action, and an icon if you like. */
+  children?: ScreenNode;
+}
+
+/** A text box's props. */
+export interface InputProps {
+  /** The text in the box, when your component keeps it in state. */
+  value?: string;
+  /** Runs on each change; read the text from `event.target.value`. */
+  onChange?: (event: { target: { value: string } }) => void;
+  /** Grey text shown while the box is empty. */
+  placeholder?: string;
+  /** `text` or `number`. */
+  type?: 'text' | 'number';
+  /** Greys the box out. */
+  disabled?: boolean;
+  /** What a screen reader says the box is for. */
+  'aria-label'?: string;
+}
+
+/** A switch's props. */
+export interface SwitchProps {
+  /** Whether it is on. */
+  checked?: boolean;
+  /** Runs when the person turns it on or off. */
+  onCheckedChange?: (checked: boolean) => void;
+  /** Greys the switch out. */
+  disabled?: boolean;
+  /** What a screen reader says the switch turns on and off. */
+  'aria-label'?: string;
+}
+
+/** A list's props: the system's own select, with `option` elements as its children. */
+export interface NativeSelectProps {
+  /** The value of the chosen option. */
+  value?: string;
+  /** Runs when the person chooses another; read the value from `event.target.value`. */
+  onChange?: (event: { target: { value: string } }) => void;
+  /** The `option` elements, made with `createElement('option', { value }, label)`. */
+  children?: ScreenNode;
+  /** Greys the list out. */
+  disabled?: boolean;
+  /** What a screen reader says the list is for. */
+  'aria-label'?: string;
+}
+
+/** cadflow's components, as the shell uses them, in cadflow's design and Onshape's theme. */
+export interface Components {
+  /** A button. */
+  readonly Button: Component<ButtonProps>;
+  /** A one-line text box. */
+  readonly Input: Component<InputProps>;
+  /** Keys as cadflow writes them, such as `Ctrl+Shift+T`. */
+  readonly Kbd: Component<{ keys: string }>;
+  /** The system's own list to choose from. */
+  readonly NativeSelect: Component<NativeSelectProps>;
+  /** How much of a task is done, from 0 to 1. */
+  readonly Progress: Component<{ value: number }>;
+  /** An on and off switch. */
+  readonly Switch: Component<SwitchProps>;
+}
+
+/** A corner of the 3D view, for a floating panel. */
+export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+
+/**
+ * Where `screen.show` puts your interface. `side` is a panel beside the document, and `float` a
+ * panel over the 3D view, each with your title and a close button cadflow draws; `onClose` runs
+ * when the person closes it. `point` is a label pinned to a point in the model, which follows the
+ * view as it turns, and `pointer` a label by the pointer over the view.
+ */
+export type Where = { place: 'side'; title: string; onClose?: () => void } | { place: 'float'; title: string; corner?: Corner; onClose?: () => void } | { place: 'point'; at: Point } | { place: 'pointer' };
+
+/** Something `screen.show` put on screen. */
+export interface Shown {
+  /** Draws it again with what you give, in place of what it showed. */
+  readonly render: (node: ScreenNode) => void;
+  /** Moves a `point` label to another point. */
+  readonly move: (at: Point) => void;
+  /** Takes it off the screen. Closing it twice does nothing. */
+  readonly close: () => void;
+}
+
+/** A progress note that `screen.progress` showed. */
+export interface ProgressNote {
+  /** Changes its text, and how much of the task is done, from 0 to 1. Without `done`, no bar shows. */
+  readonly update: (text: string, done?: number) => void;
+  /** Takes the note away, when the task is done or stopped. */
+  readonly end: () => void;
+}
+
+/** The kinds of item `screen.pick` asks for. */
+export type PickKind = 'face' | 'edge' | 'vertex';
+
+/**
+ * A face, edge or vertex of a part, as `screen.pick` answers it, with Onshape's id for it, such as
+ * `selection.changed` gives. Positions are points in the model, directions are unit vectors, and a
+ * radius is in millimetres. A field Onshape does not know for the item is left out.
+ */
+export type Item = { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number } | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; center?: Point; axis?: Point; radius?: number } | { kind: 'vertex'; id: string; point: Point };
+
+/** The item of a kind: a face for `face`, and so on. */
+export type ItemOf<K extends PickKind> = Extract<Item, { kind: K }>;
+
+/** A key the person pressed while your package held input. `key` is the key as typed, such as `a`, `A` or `ArrowUp`. */
+export interface KeyPress {
+  /** The key as typed. */
+  key: string;
+  /** The key's place on the keyboard, whatever it types, such as `KeyA`. */
+  code: string;
+  /** Whether Shift was held. */
+  shift: boolean;
+  /** Whether Ctrl was held. */
+  ctrl: boolean;
+  /** Whether Alt was held. */
+  alt: boolean;
+  /** Whether the Windows or Command key was held. */
+  meta: boolean;
+  /** Whether the key is held down and repeating. */
+  repeat: boolean;
+}
+
+/**
+ * The pointer over the 3D view while your package held input: a press, a move, a release, or a
+ * click (a press and release in one place). `x` and `y` are the page's, in pixels. `over` is
+ * Onshape's id of what is under the pointer; a click also has `at`, the point in the model clicked.
+ */
+export interface PointerInput {
+  /** What happened. */
+  type: 'down' | 'move' | 'up' | 'click';
+  /** Across the page, in pixels. */
+  x: number;
+  /** Down the page, in pixels. */
+  y: number;
+  /** Onshape's id of what is under the pointer, or null. */
+  over: string | null;
+  /** For a click: the point in the model under the pointer, or null over empty space. */
+  at?: Point | null;
+}
+
+/** A button or readout in the shell's top row, beside the address bar, while a tab where your code runs is on screen. */
+export interface TopRowItem {
+  /** What it says, at most 40 characters, such as `3 holes`. */
+  text: string;
+  /** A Lucide icon's name, such as `ruler`, as lucide.dev lists it. */
+  icon?: string;
+  /** One of your commands, which a click runs. Without it, the item is a readout. */
+  command?: string;
+  /** The tooltip. */
+  title?: string;
+}
+
+/** An entry in Onshape's toolbar or right-click menu: one of your commands, which a click runs, named by its title. */
+export interface OnshapeEntry {
+  /** One of your commands. */
+  command: string;
+  /** A Lucide icon's name, such as `ruler`. A toolbar entry needs one. */
+  icon?: string;
+}
+
+/**
+ * Your package's interface: React, cadflow's components and Lucide's icons, the places to show
+ * them, and ready-made messages, a pick and input over the view. What you put inside Onshape's page
+ * takes Onshape's light or dark theme and the page's zoom. If one of your components throws while
+ * it draws, your interface turns off in that tab, the person is told once, and your commands and
+ * Onshape carry on; reloading the tab brings it back.
+ */
+export interface ScreenTools {
+  /** React, for your components. */
+  readonly React: ReactApi;
+  /** cadflow's components. */
+  readonly ui: Components;
+  /** A Lucide icon by its name, such as `ruler` or `panel-right`, 16 pixels by default. An unknown name draws an empty space. */
+  readonly Icon: Component<{ name: string; size?: number }>;
+  /**
+   * Shows `node` in a place on screen and answers a handle to draw it again, move it or close it.
+   * Panels beside the document stack in one column, and the document makes room for it. What you
+   * show goes when your package is turned off, and when its tab loads again.
+   * @places onshape
+   * @throws invalid-args The place is not one of these, a panel has no title, or a point is not three numbers.
+   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { React, ui } = cadflow.screen;
+   * const h = React.createElement;
+   * const panel = cadflow.screen.show({ place: 'side', title: 'Acme' }, h('div', { className: 'flex flex-col gap-2' }, h('p', null, 'Ready.'), h(ui.Button, { onClick: () => panel.close() }, 'Close Acme')));
+   * const label = cadflow.screen.show({ place: 'point', at: [0, 0, 0] }, 'Origin');
+   * label.move([10, 0, 0]);
+   * panel.render(h('p', null, 'Done.'));
+   * label.close();
+   * panel.close();
+   */
+  show(where: Where, node: ScreenNode): Shown;
+  /**
+   * Shows a progress note at the bottom of the 3D view, with a Cancel button when you give
+   * `onCancel`, and answers the note. Cancel takes the note away and calls `onCancel`, where your
+   * code stops its task.
+   * @places onshape
+   * @throws invalid-args `text` is not text, or `onCancel` is not a function.
+   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @example
+   * let stopped = false;
+   * const note = cadflow.screen.progress('Checking 3 parts', { onCancel: () => (stopped = true) });
+   * for (let part = 1; part <= 3 && !stopped; part++) {
+   *   note.update(`Checking part ${part} of 3`, part / 3);
+   *   await cadflow.document.info();
+   * }
+   * note.end();
+   */
+  progress(text: string, options?: { onCancel?: () => void }): ProgressNote;
+  /**
+   * Asks the person a question with one to four choices, each a label that names its action, and
+   * answers the one they picked, or null when they press Esc. The first choice is the main one.
+   * While the question shows, your package holds the keyboard and pointer over the view.
+   * @places onshape
+   * @throws invalid-args There is no question, or not one to four different choices.
+   * @throws busy Another package holds the keyboard and pointer.
+   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @example
+   * const choice = await cadflow.screen.ask('Replace the 3 bolts?', ['Replace bolts', 'Keep them']);
+   * cadflow.log(choice === null ? 'The person pressed Esc.' : `The person chose ${choice}.`);
+   */
+  ask(question: string, choices: string[]): Promise<string | null>;
+  /**
+   * Asks the person to pick an item of a kind in the 3D view, and answers it, typed, with `at`, the
+   * point in the model they clicked. The prompt shows at the top of the view; as the pointer moves,
+   * a label by it says what a click would pick. Give `filter` to allow only some items: it gets each
+   * item under the pointer and answers whether it can be picked. While picking, your package holds
+   * the keyboard and pointer over the view, and Esc cancels.
+   * @places partStudio
+   * @throws cancelled The person pressed Esc, or moved to another place.
+   * @throws invalid-args The kind is not face, edge or vertex, there is no prompt, or `filter` is not a function.
+   * @throws busy Another package holds the keyboard and pointer.
+   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @example
+   * try {
+   *   const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a round face', filter: (item) => item.surface === 'cylinder' });
+   *   cadflow.notify(`That face is ${((face.radius ?? 0) * 2).toFixed(1)} mm across.`);
+   * } catch (error) {
+   *   if (!(error instanceof Error && 'code' in error && error.code === 'cancelled')) throw error;
+   * }
+   */
+  pick<K extends PickKind>(options: { kind: K; prompt: string; filter?: (item: ItemOf<K>) => boolean | Promise<boolean> }): Promise<ItemOf<K> & { at: Point | null }>;
+  /**
+   * Takes the keyboard, and presses, drags and clicks of the left button over the 3D view, for
+   * your package, and answers the function that gives them back. Onshape gets none of them
+   * meanwhile; the other buttons still turn and move the view, and keys typed into your own
+   * interface still reach it. One package holds input at a time. Esc always gives it back, and so
+   * does moving to another place; then `end` runs.
+   * @places partStudio, assembly
+   * @throws invalid-args A handler is not a function.
+   * @throws busy Another package, or yours, already holds the keyboard and pointer.
+   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @example
+   * await new Promise((done) => {
+   *   const release = cadflow.screen.takeInput({
+   *     key: (press) => {
+   *       if (press.key === 'Enter') release();
+   *       cadflow.log(`The person pressed ${press.key}.`);
+   *     },
+   *     pointer: (event) => {
+   *       if (event.type === 'click') cadflow.log(`Clicked ${event.over ?? 'empty space'}.`);
+   *     },
+   *     end: () => done(undefined),
+   *   });
+   * });
+   */
+  takeInput(handlers: { key?: (press: KeyPress) => void; pointer?: (event: PointerInput) => void; end?: () => void }): () => void;
+  /**
+   * Puts a button or readout in the shell's top row, beside the address bar, while this tab is on
+   * screen, in place of the one you put there before. Give null to take it away.
+   * @places onshape
+   * @throws invalid-args The text is empty or longer than 40 characters, the icon is not one of Lucide's, or the command is not yours.
+   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @example
+   * const features = await cadflow.partStudio.features();
+   * cadflow.screen.topRow({ text: `${features.length} features`, icon: 'list', command: 'acme.count', title: 'Count the features' });
+   * cadflow.screen.topRow(null);
+   */
+  topRow(item: TopRowItem | null): void;
+  /**
+   * Adds a section of your commands to Onshape's toolbar, in place of the one you added before.
+   * Each entry shows its icon in Onshape's own look, with the command's title as its tooltip, and
+   * a click runs it. Give an empty list to take the section away; it also goes when your package
+   * is turned off. At most eight entries.
+   * @places onshape
+   * @throws invalid-args An entry's command is not yours, its icon is not one of Lucide's or is missing, or there are more than eight.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its toolbar.
+   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @example
+   * cadflow.screen.toolbar([{ command: 'acme.count', icon: 'list' }, { command: 'acme.turn', icon: 'rotate-3d' }]);
+   * cadflow.screen.toolbar([]);
+   */
+  toolbar(entries: OnshapeEntry[]): void;
+  /**
+   * Adds your commands to the 3D view's right-click menu, in place of those you added before, named
+   * by their titles; a click runs one. Give an empty list to take them away; they also go when
+   * your package is turned off. At most eight entries.
+   * @places onshape
+   * @throws invalid-args An entry's command is not yours, its icon is not one of Lucide's, or there are more than eight.
+   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @example
+   * cadflow.screen.menu([{ command: 'acme.count' }]);
+   * cadflow.screen.menu([]);
+   */
+  menu(entries: OnshapeEntry[]): void;
+}
+
 /**
  * What a package's code gets as the global `cadflow`. Page code runs in every Onshape document tab
  * while its package is on, each package apart from Onshape's code and every other package's. Host
@@ -856,6 +1219,8 @@ export interface Cadflow {
   readonly assembly: AssemblyTools;
   /** Turn and fit the 3D view. */
   readonly view: ViewTools;
+  /** Show your interface: React, cadflow's components and icons, in places on screen, with ready-made messages, a pick and input over the view. In page code. */
+  readonly screen: ScreenTools;
   /** Read and write files, in host code. */
   readonly files: Files;
   /** Send requests to the hosts your manifest names, in host code. */

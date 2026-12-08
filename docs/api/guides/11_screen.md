@@ -1,0 +1,108 @@
+# Show an interface
+
+Your package's page code shows its interface with `cadflow.screen`: React, cadflow's own components and Lucide's icons, places to put them, ready-made messages, a pick and input over the 3D view. What you show inside Onshape's page takes Onshape's light or dark theme and the page's zoom, and looks like the rest of cadflow, so two packages' screens read as one product.
+
+Your code gets its own copy of React and the components, apart from every other package's, and each thing you show lives in a closed shadow root that only your code holds.
+
+## Show a panel beside the document
+
+`screen.show` takes a place and what to draw. Build what to draw with `React.createElement`, here called `h`; your package needs no build step for it. This command shows a panel with a count and a button:
+
+```ts
+const { React, ui, Icon } = cadflow.screen;
+const h = React.createElement;
+
+function Counter() {
+  const [count, setCount] = React.useState(0);
+  return h(
+    'div',
+    { className: 'flex items-center gap-2' },
+    h(ui.Button, { onClick: () => setCount(count + 1) }, h(Icon, { name: 'plus' }), 'Add one'),
+    h('span', { className: 'tabular-nums' }, `${count} added`),
+  );
+}
+
+let panel = null;
+cadflow.commands.handle('acme.panel', () => {
+  panel ??= cadflow.screen.show({ place: 'side', title: 'Acme', onClose: () => (panel = null) }, h(Counter));
+  return { shown: true };
+});
+```
+
+cadflow draws the panel's title and close button. The document makes room for the panel, and panels from several packages stack in one column. `float` puts a panel with a title over a corner of the 3D view instead.
+
+The handle `show` answers draws again with `render`, and `close` takes it away. Everything you show goes when your package is turned off.
+
+## Label a point in the model
+
+A `point` label stays on a point in the model as the person turns and zooms the view. Points are millimetres in the Part Studio's coordinates:
+
+```ts
+const label = cadflow.screen.show({ place: 'point', at: [0, 0, 0] }, 'Origin');
+label.move([0, 0, 25]);
+label.close();
+```
+
+A `pointer` label follows the pointer over the view instead.
+
+## Ask the person to pick
+
+`screen.pick` asks for a face, an edge or a vertex. The prompt shows at the top of the view, a label by the pointer says what a click would pick, and the answer is the item, typed, with `at`, the point clicked. A `filter` allows only the items it answers true for. Esc cancels, and the pick throws `cancelled`:
+
+```ts
+cadflow.commands.handle('acme.hole', async () => {
+  try {
+    const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the inside of a hole', filter: (item) => item.surface === 'cylinder' });
+    if (face.at) cadflow.screen.show({ place: 'point', at: face.at }, `${((face.radius ?? 0) * 2).toFixed(1)} mm across`);
+    return { across: (face.radius ?? 0) * 2 };
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'cancelled') return { cancelled: true };
+    throw error;
+  }
+});
+```
+
+## Take the keyboard and pointer
+
+While a command runs, `screen.takeInput` gives your package the keys the person presses, and presses, drags and clicks of the left button over the view. Onshape gets none of them meanwhile; the other buttons still turn and move the view. One package holds input at a time, and Esc always gives it back, which calls your `end`. Look at the `takeInput` reference for an example.
+
+## Messages
+
+Three messages need no screen code: `cadflow.notify` shows a short notice in the shell, `screen.progress` a progress note with a Cancel button, and `screen.ask` a question with up to four choices, which answers null when the person presses Esc:
+
+```ts
+const choice = await cadflow.screen.ask('Clear the 3 labels?', ['Clear labels', 'Keep them']);
+if (choice === 'Clear labels') cadflow.notify('Cleared.');
+```
+
+Name each choice by what it does, as "Clear labels" does, never "OK".
+
+## Add to Onshape's toolbar and menu, and the top row
+
+`screen.toolbar` adds a section of your commands to Onshape's toolbar, each with a Lucide icon in Onshape's look and the command's title as its tooltip. `screen.menu` adds your commands to the 3D view's right-click menu. `screen.topRow` puts a button or readout beside the shell's address bar while the tab is on screen:
+
+```ts
+cadflow.screen.toolbar([{ command: 'acme.hole', icon: 'circle-dot' }]);
+cadflow.screen.menu([{ command: 'acme.hole' }]);
+cadflow.screen.topRow({ text: '3 holes', icon: 'circle-dot', command: 'acme.panel' });
+```
+
+Each click runs the command as a click in cadflow's own screens does, so it goes through the `command.running` chain.
+
+## Lay out your interface
+
+The components come styled; pick a variant and a size, and do not restyle them. For layout, plain elements take these classes in `className`:
+
+- `flex`, `inline-flex`, `grid`, `grid-cols-2`, `grid-cols-3`, `flex-col`, `flex-row`, `flex-wrap`, `flex-1`, `shrink-0`, `grow`, `hidden`, `block`, `contents`
+- `gap-`, `p-`, `px-`, `py-`, `pt-`, `pb-`, `m-`, `mt-` and `mb-`, each followed by `0`, `0.5`, `1`, `1.5`, `2`, `3`, `4`, `6` or `8`, in steps of 4 pixels
+- `items-start`, `items-center`, `items-end`, `justify-start`, `justify-center`, `justify-end`, `justify-between`
+- `w-full`, `h-full`, `min-w-0`, `truncate`, `border-t`, `border-b`, `border-border`, `rounded-md`
+- `text-2xs`, `text-xs`, `text-sm`, `text-md`, `text-lg`, `font-medium`, `font-semibold`, `font-mono`, `tabular-nums`, `text-muted-foreground`, `text-destructive`, `text-warning`
+
+## When a component fails
+
+If one of your components throws while it draws, your interface turns off in that tab: everything you showed, your toolbar section, menu entries and top-row item go, and input is given back. The person sees one message naming your package, and your commands and Onshape carry on. The failure, with its place in your source, is in your package's log. Reloading the tab brings your interface back.
+
+## Write JSX
+
+To write JSX instead of `h` calls, build your page code with a bundler that turns JSX into calls to `cadflow.screen.React.createElement`, such as esbuild with `--jsx-factory=cadflow.screen.React.createElement` and `--jsx-fragment=cadflow.screen.React.Fragment`.

@@ -143,6 +143,7 @@ const bootstrap = `'use strict';
       partStudio: freeze({ features: pageOnlyAsync('partStudio.features'), change: pageOnlyAsync('partStudio.change') }),
       assembly: freeze({ tree: pageOnlyAsync('assembly.tree'), change: pageOnlyAsync('assembly.change') }),
       view: freeze({ turnTo: pageOnlyAsync('view.turnTo'), fit: pageOnlyAsync('view.fit') }),
+      screen: freeze({ show: pageOnly('screen.show'), progress: pageOnly('screen.progress'), ask: pageOnlyAsync('screen.ask'), pick: pageOnlyAsync('screen.pick'), takeInput: pageOnly('screen.takeInput'), topRow: pageOnly('screen.topRow'), toolbar: pageOnly('screen.toolbar'), menu: pageOnly('screen.menu') }),
       notify: (text) => { send({ op: 'notice', text: S(text) }); },
       log: log('info'),
     });

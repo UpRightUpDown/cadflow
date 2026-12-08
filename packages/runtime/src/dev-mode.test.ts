@@ -6,6 +6,7 @@ import { build } from 'rolldown';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MainToPage, PagePackage } from '@cadflow/contracts/page';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
+import { onshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { Commands } from './commands.ts';
 import { Keymap } from './keymap.ts';
 import { startPage, type PageHost } from './page-runtime.ts';
@@ -58,7 +59,8 @@ async function setUp() {
   const host: PageHost = {
     send: (message) => packages.pages.receive(1, JSON.parse(JSON.stringify(message))),
     onMessage: (fn) => (toPage = fn),
-    toolkit: (() => toolkit) as never,
+    // The screen's part of the toolkit finds nothing on screen.
+    toolkit: ((make: unknown) => (make === onshapeScreen ? { selfTest: () => [], rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null } : toolkit)) as never,
     world: async (id, _name, api, scripts) => {
       const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval });
       worlds.set(id, context);

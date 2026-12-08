@@ -1,0 +1,395 @@
+// cadflow's screen library, as each package's world runs it: React, the shared components and the
+// code behind `cadflow.screen`. Every world gets its own copy, so one package's interface shares no
+// objects with another's (PRD X4). It runs before the bootstrap, which hands it the world's link to
+// cadflow and puts what it makes on `cadflow.screen`.
+import * as React from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { Icon as LucideIcon } from 'lucide-react';
+import { Button } from '@cadflow/ui/components/button';
+import { Input } from '@cadflow/ui/components/input';
+import { Kbd } from '@cadflow/ui/components/kbd';
+import { NativeSelect } from '@cadflow/ui/components/native-select';
+import { Progress } from '@cadflow/ui/components/progress';
+import { Switch } from '@cadflow/ui/components/switch';
+import tokens from '@cadflow/ui/tokens.css?raw';
+import type { Corner, PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cadflow/runtime/screen-types';
+import css from './screen.css?inline';
+import { propertyDefaults, shadowTokens } from './styles.ts';
+import { describe, type Item, type Kind } from './items.ts';
+
+type Answer = { value: unknown } | { error: { code: string; message: string } };
+type Node = React.ReactNode;
+
+const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
+const unwrap = <T,>(answer: Answer): T => {
+  if ('error' in answer) throw coded(answer.error.code, answer.error.message);
+  return answer.value as T;
+};
+const invalid = (message: string) => coded('invalid-args', message);
+
+function makeScreen(raw: ScreenRaw) {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(`${css}\n${propertyDefaults(css)}\n${shadowTokens(tokens)}`);
+  const roots = new Set<{ root: Root; id: string }>();
+  let off: Error | null = null;
+
+  // A component that throws turns off this package's whole interface in this tab, once.
+  function fail(error: unknown): void {
+    if (off) return;
+    off = coded('screen-off', `This package's interface was turned off in this tab: ${String((error as Error)?.message ?? error)}`);
+    for (const { root } of roots) queueMicrotask(() => root.unmount());
+    roots.clear();
+    raw.failed(String((error as Error)?.message ?? error), String((error as Error)?.stack ?? ''));
+  }
+
+  class Guard extends React.Component<{ children: Node }, { failed: boolean }> {
+    override state = { failed: false };
+    static getDerivedStateFromError() {
+      return { failed: true };
+    }
+    override componentDidCatch(error: unknown) {
+      fail(error);
+    }
+    override render() {
+      return this.state.failed ? null : this.props.children;
+    }
+  }
+
+  // Places a host element, gives it a closed shadow root that only this world holds, and draws into it.
+  function mount(spec: PlaceSpec, draw: () => Node) {
+    if (off) throw off;
+    const id = unwrap<string>(raw.place(spec));
+    const host = document.querySelector(`[data-cadflow-screen="${id}"]`);
+    if (!host) throw coded('failed', 'cadflow could not find the place it made for this interface.');
+    const shadow = host.attachShadow({ mode: 'closed' });
+    shadow.adoptedStyleSheets = [sheet];
+    const container = document.createElement('div');
+    container.className = 'contents';
+    shadow.append(container);
+    const entry = { root: createRoot(container), id };
+    roots.add(entry);
+    const render = () => entry.root.render(<Guard>{draw()}</Guard>);
+    render();
+    let open = true;
+    return {
+      id,
+      render,
+      close() {
+        if (!open) return;
+        open = false;
+        if (roots.delete(entry)) entry.root.unmount();
+        raw.remove(id);
+      },
+    };
+  }
+
+  function Icon({ name, size = 16, ...props }: { name: string; size?: number } & React.SVGProps<SVGSVGElement>) {
+    const node = typeof name === 'string' ? raw.icon(name) : null;
+    if (!node) return <span aria-hidden style={{ display: 'inline-block', width: size, height: size }} />;
+    return <LucideIcon iconNode={node as never} size={size} strokeWidth={1.75} aria-hidden {...(props as object)} />;
+  }
+
+  function Frame({ title, onClose, children }: { title: string; onClose: () => void; children: Node }) {
+    return (
+      <section className="screen-enter flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface text-surface-foreground shadow-overlay">
+        <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3">
+          <h2 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
+          <Button variant="ghost" size="icon-sm" aria-label={`Close ${title}`} title="Close" onClick={onClose}>
+            <Icon name="x" size={14} />
+          </Button>
+        </header>
+        <div className="min-h-0 flex-1 overflow-auto p-3">{children}</div>
+      </section>
+    );
+  }
+
+  function Label({ children }: { children: Node }) {
+    return <div className="screen-enter max-w-64 rounded-md border border-border bg-surface px-2 py-1 text-xs text-surface-foreground shadow-overlay">{children}</div>;
+  }
+
+  const corners: Corner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+  const isPoint = (at: unknown): at is Point => Array.isArray(at) && at.length === 3 && at.every((n) => typeof n === 'number' && Number.isFinite(n));
+
+  type Where = { place: 'side' | 'float'; title: string; corner?: Corner; onClose?: () => void } | { place: 'point'; at: Point } | { place: 'pointer' };
+  function show(where: Where, node: Node) {
+    if (typeof where !== 'object' || where === null) throw invalid('Give show a place, such as { place: "side", title: "Measure" }.');
+    let spec: PlaceSpec;
+    if (where.place === 'side' || where.place === 'float') {
+      if (typeof where.title !== 'string' || where.title.trim() === '') throw invalid(`A ${where.place} panel needs a title.`);
+      if (where.corner !== undefined && !corners.includes(where.corner)) throw invalid(`corner must be one of ${corners.join(', ')}.`);
+      spec = where.place === 'side' ? { place: 'side' } : { place: 'float', corner: where.corner ?? 'bottom-right' };
+    } else if (where.place === 'point') {
+      if (!isPoint(where.at)) throw invalid('A point label needs at: [x, y, z], in millimetres.');
+      spec = { place: 'point', at: where.at };
+    } else if (where.place === 'pointer') {
+      spec = { place: 'pointer' };
+    } else {
+      throw invalid('place must be side, float, point or pointer.');
+    }
+    let current = node;
+    let shown: ReturnType<typeof mount>;
+    const byPerson = () => {
+      shown.close();
+      if ('onClose' in where && typeof where.onClose === 'function') where.onClose();
+    };
+    // A point label stands above its point, with a dot on the point itself.
+    const pinned = (node: Node) => (
+      <div className="flex flex-col items-center">
+        <Label>{node}</Label>
+        <span aria-hidden className="mt-1 size-2 rounded-full border-2 border-surface bg-primary" />
+      </div>
+    );
+    const draw = () => ('title' in where ? <Frame title={where.title} onClose={byPerson}>{current}</Frame> : where.place === 'point' ? pinned(current) : <Label>{current}</Label>);
+    shown = mount(spec, draw);
+    return Object.freeze({
+      render(next: Node) {
+        current = next;
+        shown.render();
+      },
+      move(at: Point) {
+        if (spec.place !== 'point') throw invalid('Only a point label moves.');
+        if (!isPoint(at)) throw invalid('Give move a point: [x, y, z], in millimetres.');
+        raw.move(shown.id, at);
+      },
+      close: () => shown.close(),
+    });
+  }
+
+  function ProgressNote({ text, done, onCancel }: { text: string; done: number | undefined; onCancel?: () => void }) {
+    return (
+      <div role="status" className="screen-enter flex w-80 flex-col gap-2 rounded-lg border border-border bg-surface p-3 text-surface-foreground shadow-overlay">
+        <div className="flex items-center gap-3">
+          <p className="m-0 min-w-0 flex-1 truncate text-sm">{text}</p>
+          {onCancel && (
+            <Button variant="outline" size="sm" onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
+        </div>
+        {done !== undefined && <Progress value={done} />}
+      </div>
+    );
+  }
+
+  function progress(text: string, options: { onCancel?: () => void } = {}) {
+    if (typeof text !== 'string') throw invalid('Give progress the text to show.');
+    if (options.onCancel !== undefined && typeof options.onCancel !== 'function') throw invalid('onCancel must be a function.');
+    let state = { text, done: undefined as number | undefined };
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      shown.close();
+    };
+    const cancel = options.onCancel && (() => {
+      end();
+      options.onCancel!();
+    });
+    const shown = mount({ place: 'message' }, () => <ProgressNote text={state.text} done={state.done} {...(cancel ? { onCancel: cancel } : {})} />);
+    return Object.freeze({
+      update(next: string, done?: number) {
+        if (typeof next !== 'string') throw invalid('Give update the text to show.');
+        if (done !== undefined && (typeof done !== 'number' || !Number.isFinite(done))) throw invalid('done is a number from 0 to 1.');
+        state = { text: next, done: done === undefined ? undefined : Math.min(1, Math.max(0, done)) };
+        if (!ended) shown.render();
+      },
+      end,
+    });
+  }
+
+  function Question({ question, choices, answer }: { question: string; choices: string[]; answer: (choice: string | null) => void }) {
+    const first = React.useRef<HTMLButtonElement>(null);
+    React.useEffect(() => first.current?.focus({ preventScroll: true }), []);
+    return (
+      <div
+        role="alertdialog"
+        aria-label={question}
+        className="screen-enter flex w-80 flex-col gap-3 rounded-lg border border-border bg-surface p-3 text-surface-foreground shadow-overlay"
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          event.stopPropagation();
+          answer(null);
+        }}
+      >
+        <p className="m-0 text-sm">{question}</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          {choices.map((choice, index) => (
+            <Button key={choice} ref={index === 0 ? first : undefined} variant={index === 0 ? 'default' : 'outline'} onClick={() => answer(choice)}>
+              {choice}
+            </Button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  function ask(question: string, choices: string[]): Promise<string | null> {
+    if (typeof question !== 'string' || question.trim() === '') return Promise.reject(invalid('Give ask a question.'));
+    if (!Array.isArray(choices) || choices.length < 1 || choices.length > 4 || !choices.every((c) => typeof c === 'string' && c.trim() !== '') || new Set(choices).size !== choices.length) {
+      return Promise.reject(invalid('Give ask one to four different choices, each a short label that names its action.'));
+    }
+    // The question holds the keyboard and pointer until it is answered, so Esc always answers it,
+    // wherever the focus is. Keys aimed at the question itself still reach its buttons.
+    return new Promise((resolve, reject) => {
+      let shown: ReturnType<typeof mount> | null = null;
+      let release = () => {};
+      let done = false;
+      const answer = (choice: string | null) => {
+        if (done) return;
+        done = true;
+        release();
+        shown?.close();
+        resolve(choice);
+      };
+      try {
+        release = take((event) => {
+          if (event.type === 'end') answer(null);
+        });
+        shown = mount({ place: 'message' }, () => <Question question={question} choices={[...choices]} answer={answer} />);
+      } catch (error) {
+        done = true;
+        release();
+        reject(error);
+      }
+    });
+  }
+
+  // Input over the view, for this package. `onEvent` gets each event, and `end` once cadflow ends it.
+  function take(onEvent: (event: ScreenInput) => void): () => void {
+    if (off) throw off;
+    let held = true;
+    unwrap(raw.take((event) => {
+      if (!held) return;
+      if (event.type === 'end') held = false;
+      onEvent(event);
+    }));
+    return () => {
+      if (!held) return;
+      held = false;
+      raw.release();
+    };
+  }
+
+  type KeyEvent = { key: string; code: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; repeat: boolean };
+  type PointerEvent = { type: 'down' | 'move' | 'up' | 'click'; x: number; y: number; over: string | null; at?: Point | null };
+  function takeInput(handlers: { key?: (event: KeyEvent) => unknown; pointer?: (event: PointerEvent) => unknown; end?: () => unknown }) {
+    if (typeof handlers !== 'object' || handlers === null) throw invalid('Give takeInput the functions to call: key, pointer and end.');
+    for (const name of ['key', 'pointer', 'end'] as const) {
+      if (handlers[name] !== undefined && typeof handlers[name] !== 'function') throw invalid(`${name} must be a function.`);
+    }
+    let over: string | null = null;
+    // A handler that throws is the package's own failure; input stays with it until Esc.
+    const call = (fn: (() => unknown) | undefined) => {
+      if (!fn) return;
+      Promise.resolve().then(fn).catch((error: unknown) => console.error(error));
+    };
+    return take((event) => {
+      if (event.type === 'over') over = event.id;
+      else if (event.type === 'end') call(handlers.end);
+      else if (event.type === 'key') {
+        const { type: _, ...key } = event;
+        call(handlers.key && (() => handlers.key!(key)));
+      } else if (handlers.pointer) {
+        const pointer = { type: event.phase, x: event.x, y: event.y, over };
+        if (event.phase !== 'click') call(() => handlers.pointer!(pointer));
+        else void raw.pointAt(event.x, event.y).then((answer) => call(() => handlers.pointer!({ ...pointer, at: 'value' in answer ? (answer.value as Point | null) : null })));
+      }
+    });
+  }
+
+  function PromptBar({ text }: { text: string }) {
+    return (
+      <div role="status" className="screen-enter flex items-center gap-3 rounded-lg border border-border bg-surface py-1.5 pr-2 pl-3 text-sm text-surface-foreground shadow-overlay">
+        <span>{text}</span>
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Kbd keys="Esc" /> to cancel
+        </span>
+      </div>
+    );
+  }
+
+  const kinds: Kind[] = ['face', 'edge', 'vertex'];
+  function pick(options: { kind: Kind; prompt: string; filter?: (item: Item) => unknown }): Promise<Item & { at: Point | null }> {
+    if (typeof options !== 'object' || options === null || !kinds.includes(options.kind)) return Promise.reject(invalid(`kind must be one of ${kinds.join(', ')}.`));
+    if (typeof options.prompt !== 'string' || options.prompt.trim() === '') return Promise.reject(invalid('Give pick a prompt, such as "Pick a face to measure".'));
+    if (options.filter !== undefined && typeof options.filter !== 'function') return Promise.reject(invalid('filter must be a function.'));
+    const { kind, prompt, filter } = options;
+    return new Promise((resolve, reject) => {
+      // What is under the pointer: the item and whether it can be picked, once known.
+      let hover: { item: Item | null; ok: boolean } | null = null;
+      let asked = 0;
+      let done = false;
+      let release = () => {};
+      const hint = () => {
+        if (!hover) return null;
+        if (!hover.item || hover.item.kind !== kind) return <span className="text-muted-foreground">Not a {kind}</span>;
+        return hover.ok ? describe(hover.item) : <span className="text-muted-foreground">{describe(hover.item)} cannot be picked</span>;
+      };
+      let label: ReturnType<typeof mount> | null = null;
+      let bar: ReturnType<typeof mount> | null = null;
+      const finish = (settle: () => void) => {
+        if (done) return;
+        done = true;
+        release();
+        label?.close();
+        bar?.close();
+        settle();
+      };
+      try {
+        bar = mount({ place: 'prompt' }, () => <PromptBar text={prompt} />);
+        label = mount({ place: 'pointer' }, () => {
+          const shown = hint();
+          return shown === null ? null : <Label>{shown}</Label>;
+        });
+        release = take((event) => {
+          if (event.type === 'end') return finish(() => reject(coded('cancelled', 'The person pressed Esc.')));
+          if (event.type === 'over') {
+            const mine = ++asked;
+            if (event.id === null) {
+              hover = null;
+              return label?.render();
+            }
+            void raw.geometry(event.id).then(async (answer) => {
+              const item = 'value' in answer ? (answer.value as Item | null) : null;
+              let ok = item !== null && item.kind === kind;
+              if (ok && filter) ok = Boolean(await filter(item!));
+              if (mine !== asked || done) return;
+              hover = { item, ok };
+              label?.render();
+            }).catch((error: unknown) => finish(() => reject(error)));
+            return;
+          }
+          if (event.type === 'pointer' && event.phase === 'click' && hover?.ok && hover.item) {
+            const picked = hover.item;
+            void raw.pointAt(event.x, event.y).then((answer) => finish(() => resolve({ ...picked, at: 'value' in answer ? (answer.value as Point | null) : null })));
+          }
+        });
+      } catch (error) {
+        finish(() => reject(error));
+      }
+    });
+  }
+
+  const ui = Object.freeze({ Button, Input, Kbd, NativeSelect, Progress, Switch });
+  return Object.freeze({
+    React,
+    ui,
+    Icon,
+    show,
+    progress,
+    ask,
+    pick,
+    takeInput,
+    topRow: (item: unknown) => {
+      unwrap(raw.topRow(item ?? null));
+    },
+    toolbar: (items: unknown) => {
+      unwrap(raw.toolbar(items));
+    },
+    menu: (items: unknown) => {
+      unwrap(raw.menu(items));
+    },
+  });
+}
+
+(globalThis as { __cadflowScreen?: unknown }).__cadflowScreen = makeScreen;

@@ -70,6 +70,18 @@ A tab can fail to finish a chain: it loads again, closes, or its page freezes. T
 
 Isolated worlds share the page's DOM, which is what lets a package put its interface on Onshape's screen. So a package can read and change the page, and can make the page load an address, as any script on it can. Being off by default, and the packages screen saying so before a person turns one on, is the guard.
 
+## Packages' interfaces
+
+A package draws its interface with React and cadflow's components inside Onshape's page, in its own world. Three things keep one package's interface apart from another's and from cadflow (PRD X4):
+
+- **Its own copy.** The tab's preload carries cadflow's screen library, built by `apps/desktop/screen-build.ts`: React, the components and the code behind `cadflow.screen`, as one script. Each package's world runs its own copy before the bootstrap, so no object is shared between packages. Lucide's icon shapes are kept once in the preload and handed over by name, so they are not copied into every world.
+- **A closed shadow root.** The page runtime makes a host element for each thing a package shows, and the package's world gives it a closed shadow root that only that world holds. Another world can see the host element, as it can any of the page, but not what is inside it.
+- **The page runtime places.** Where a host goes, what follows a frame of the view, and who holds the keyboard and pointer are decided in the page runtime from what the toolkit reads of Onshape's page; `apps/desktop/src/preload/page-dom.ts` only moves cadflow's own elements and listens. Its listeners go on before Onshape's code runs, so they hear input first, and pass everything on while no package holds it.
+
+A frame per package would keep the DOM apart too, but every panel and label would then be a document of its own, sitting over Onshape's view and talking to cadflow by messages, while worlds already share the page's DOM. The shadow root is the lighter of the two and keeps what matters: one package cannot read or change what another draws.
+
+A component that throws while it draws turns off its package's interface in that tab only: the page runtime takes away everything the package showed and added, gives back input, and the package's code and commands carry on. Nothing the shell shows runs package code: a package's top-row item reaches the shell as data, and the shell draws it.
+
 ## Packages calling each other
 
 A call between packages never leaves the tab: both packages' code runs there, so the page runtime takes the call from the caller's world, checks it, and runs the function in the callee's world. The page runtime knows which world a call came from, so it checks the caller against its manifest's `needs`, and the arguments and the answer against the callee's manifest. Errors carry only the codes the manifest lists, so a caller can rely on them. A package's own events go through the same listeners and chain as cadflow's.

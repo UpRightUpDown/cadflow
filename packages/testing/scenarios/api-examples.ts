@@ -6,7 +6,7 @@
 // Assembly run in the scratch document's Assembly, named by CADFLOW_SCENARIO_ASSEMBLY, after the
 // rest. npm run check:docs type-checks the same examples without Onshape.
 import assert from 'node:assert/strict';
-import { tabsOpen } from '@cadflow/contracts/operations';
+import { tabsInput, tabsOpen } from '@cadflow/contracts/operations';
 import { acmeManifest } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
@@ -102,9 +102,18 @@ try {
       inAssemblyTab = true;
       keepInAssembly = (await client.call(commandsRun, { id: 'acme.assemblyItems' })).result as string[];
     }
+    // An example that waits on the person, as a pick does, holds the keyboard and pointer: the run
+    // presses Esc once it says so, as the person would to cancel it.
+    const waits = /screen\.(pick|ask|takeInput)\(/.test(example.code);
     const run = async (id: string) => {
+      const mark = waits ? await logMark(client) : 0;
+      const running = client.call(commandsRun, { id });
+      if (waits) {
+        const took = logLine(client, 'took the keyboard and pointer', mark).then(() => true, () => false);
+        if (await Promise.race([running.then(() => false, () => false), took])) await client.call(tabsInput, { events: [{ type: 'key', key: 'Escape' }] });
+      }
       try {
-        return (await client.call(commandsRun, { id })).result;
+        return (await running).result;
       } catch (error) {
         assert.fail(`${example.where}: ${id} failed: ${(error as Error).message}`);
       }

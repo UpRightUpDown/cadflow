@@ -1,0 +1,381 @@
+import type { Frame, PagePackage, PageMessage } from '@cadflow/contracts/page';
+import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
+import type { OnshapeScreen, Rect } from '@cadflow/toolkit/onshape-screen';
+import type { Corner, IconNode, PlaceSpec, Point, ScreenInput, ScreenRaw } from './screen-types.ts';
+
+/** Where a host element sits: the column beside the document, a corner of the view, its top or bottom bar, on a point in the model, or by the pointer. */
+export type Slot = 'side' | Corner | 'prompt' | 'message' | 'point' | 'pointer';
+export type Theme = 'light' | 'dark';
+
+/** One input event as the page's window saw it. `onHost` says it is aimed at a package's own interface. */
+export interface DomInput {
+  kind: 'keydown' | 'keyup' | 'pointerdown' | 'pointermove' | 'pointerup' | 'click';
+  key: string;
+  code: string;
+  shift: boolean;
+  ctrl: boolean;
+  alt: boolean;
+  meta: boolean;
+  repeat: boolean;
+  x: number;
+  y: number;
+  button: number;
+  buttons: number;
+  onHost: boolean;
+}
+
+/** What the screen needs of the tab's page: the preload gives the real one, a test its own. */
+export interface PageDom {
+  /** Adds a host element in a slot and answers the value of its `data-cadflow-screen`. */
+  host(slot: Slot): string;
+  remove(id: string): void;
+  /** Places the slots: the view's rectangle, or the window when there is none, and where the document starts, for the side column. */
+  layout(view: Rect | null, top: number): void;
+  /** Moves a point or pointer host to a place in the view, in CSS pixels from the view's corner. */
+  at(id: string, x: number, y: number, shown: boolean): void;
+  theme(theme: Theme): void;
+  /** Hears key and pointer input before the page does; `fn` answers true to keep an event from the page. */
+  input(fn: (event: DomInput) => boolean): () => void;
+  /** Hears where the pointer moves, keeping nothing from the page. */
+  pointer(fn: (x: number, y: number) => void): () => void;
+  resized(fn: () => void): () => void;
+}
+
+/** The width of the column beside the document, in CSS pixels. */
+export const sideWidth = 320;
+// A press and release closer than this is a click, not a drag.
+const clickSlop = 4;
+const pointerOffset = 16;
+
+interface Host {
+  pkg: string;
+  slot: Slot;
+  at?: Point;
+}
+
+interface Entries {
+  made: { command: string; title: string; svg: string }[];
+  run: (command: string) => void;
+}
+
+interface Holder {
+  pkg: string;
+  handler: (event: ScreenInput) => void;
+  stops: (() => void)[];
+  down: { x: number; y: number } | null;
+}
+
+type Send = (message: PageMessage) => void;
+const fail = (code: string, message: string): ToolkitAnswer => ({ error: { code, message } });
+const ok: ToolkitAnswer = { value: undefined };
+const isText = (value: unknown, max: number): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= max;
+const iconName = /^[a-z0-9-]{1,60}$/;
+
+/**
+ * The packages' interfaces in one tab (PRD T29 to T35): where each host element goes, who holds
+ * the keyboard and pointer, and what each package put in Onshape's toolbar and menu and the shell's
+ * top row. Everything of a package goes when it stops, and when its interface fails.
+ */
+export class PageScreen {
+  readonly #hosts = new Map<string, Host>();
+  readonly #off = new Set<string>();
+  // What each package asked for in Onshape's toolbar and menu, kept to apply once the toolkit is ready.
+  readonly #ui = { toolbar: new Map<string, Entries>(), menu: new Map<string, Entries>() };
+  readonly #topRows = new Set<string>();
+  #holder: Holder | null = null;
+  #view: Rect | null = null;
+  #theme: Theme = 'light';
+  #pointer: { x: number; y: number } | null = null;
+  #watching: (() => void)[] = [];
+  #roomMade = false;
+
+  readonly #dom: PageDom | undefined;
+  readonly #kit: () => OnshapeScreen | null;
+  readonly #hover: (fn: (over: string | null) => void) => (() => void) | null;
+  readonly #icons: (name: string) => IconNode | null;
+  readonly #send: Send;
+  readonly #framesOf: (pkg: PagePackage, stack: string) => Frame[];
+
+  constructor(options: {
+    dom: PageDom | undefined;
+    kit: () => OnshapeScreen | null;
+    /** Watches what is under the pointer in the view: Onshape's own hover, which the toolkit's page part reads. */
+    hover: (fn: (over: string | null) => void) => (() => void) | null;
+    icons: (name: string) => IconNode | null;
+    send: Send;
+    /** The places in a package's page file that an error's stack names. */
+    framesOf?: (pkg: PagePackage, stack: string) => Frame[];
+  }) {
+    this.#dom = options.dom;
+    this.#kit = options.kit;
+    this.#hover = options.hover;
+    this.#icons = options.icons;
+    this.#send = options.send;
+    this.#framesOf = options.framesOf ?? (() => []);
+  }
+
+  /** The screen part of a package's world's link to cadflow. */
+  raw(pkg: PagePackage, alive: () => boolean): ScreenRaw {
+    const gone = (): ToolkitAnswer | null =>
+      !alive() ? fail('off', `${pkg.name} is turned off.`) : this.#off.has(pkg.id) ? fail('screen-off', `${pkg.name}'s interface was turned off in this tab after it failed.`) : !this.#dom ? fail('not-available', 'This page has no screen.') : null;
+    const own = (command: unknown) => typeof command === 'string' && pkg.commands.some((c) => c.id === command);
+    return {
+      place: (spec) => gone() ?? { value: this.#place(pkg.id, spec) },
+      move: (id, at) => {
+        const host = this.#hosts.get(id);
+        if (host?.pkg !== pkg.id || host.slot !== 'point') return;
+        host.at = at;
+        this.#refresh();
+      },
+      remove: (id) => {
+        if (this.#hosts.get(id)?.pkg === pkg.id) this.#remove(id);
+      },
+      take: (handler) => gone() ?? this.#take(pkg, handler),
+      release: () => {
+        if (this.#holder?.pkg === pkg.id) this.#release(false);
+      },
+      geometry: async (id) => gone() ?? (this.#kit()?.geometry(String(id)) ?? fail('not-available', 'The 3D view is not ready.')),
+      pointAt: async (x, y) => gone() ?? (this.#kit()?.pointAt(Number(x), Number(y)) ?? fail('not-available', 'The 3D view is not ready.')),
+      icon: (name) => (typeof name === 'string' && iconName.test(name) ? this.#icons(name) : null),
+      topRow: (item) => {
+        const stopped = gone();
+        if (stopped) return stopped;
+        if (item !== null) {
+          const i = item as Record<string, unknown>;
+          if (typeof item !== 'object' || !isText(i.text, 40)) return fail('invalid-args', 'A top-row item needs text of at most 40 characters.');
+          if (i.icon !== undefined && !(typeof i.icon === 'string' && this.#icons(i.icon))) return fail('invalid-args', `${String(i.icon)} is not one of Lucide's icons.`);
+          if (i.command !== undefined && !own(i.command)) return fail('invalid-args', `${String(i.command)} is not one of ${pkg.id}'s commands.`);
+          if (i.title !== undefined && !isText(i.title, 100)) return fail('invalid-args', 'title is text of at most 100 characters.');
+          this.#send({ type: 'topRow', package: pkg.id, item: { text: i.text as string, ...(i.icon ? { icon: i.icon as string } : {}), ...(i.command ? { command: i.command as string } : {}), ...(i.title ? { title: i.title as string } : {}) } });
+        } else this.#send({ type: 'topRow', package: pkg.id, item: null });
+        if (item !== null) this.#topRows.add(pkg.id);
+        else this.#topRows.delete(pkg.id);
+        return ok;
+      },
+      toolbar: (items) => gone() ?? this.#onshapeUi(pkg, 'toolbar', items, own),
+      menu: (items) => gone() ?? this.#onshapeUi(pkg, 'menu', items, own),
+      failed: (message, stack) => {
+        if (!alive() || this.#off.has(pkg.id)) return;
+        this.#off.add(pkg.id);
+        this.stop(pkg.id);
+        const frames = this.#framesOf(pkg, String(stack));
+        this.#send({ type: 'screenFailed', package: pkg.id, revision: pkg.revision, message: String(message).slice(0, 2000), ...(frames.length > 0 ? { frames } : {}) });
+      },
+    };
+  }
+
+  /** Takes away everything of a package: it stopped, or its interface failed. */
+  stop(pkg: string): void {
+    for (const [id, host] of this.#hosts) if (host.pkg === pkg) this.#remove(id);
+    if (this.#holder?.pkg === pkg) this.#release(false);
+    for (const where of ['toolbar', 'menu'] as const) {
+      if (this.#ui[where].delete(pkg)) this.#apply(where, pkg);
+    }
+    if (this.#topRows.delete(pkg)) this.#send({ type: 'topRow', package: pkg, item: null });
+  }
+
+  /** Input is over the view on screen, so it ends when the person moves to another place. */
+  placeChanged(): void {
+    if (this.#holder) this.#release(true);
+    this.#watch();
+  }
+
+  /** Onshape's toolkit for the screen arrived or changed: the theme and the view are read again. */
+  toolkitReady(): void {
+    this.#watch();
+    for (const where of ['toolbar', 'menu'] as const) for (const pkg of this.#ui[where].keys()) this.#apply(where, pkg);
+  }
+
+  #apply(where: 'toolbar' | 'menu', pkg: string): ToolkitAnswer {
+    const kit = this.#kit();
+    if (!kit) return ok;
+    const entries = this.#ui[where].get(pkg);
+    return kit[where](pkg, entries?.made ?? [], entries?.run ?? (() => {}));
+  }
+
+  #place(pkg: string, spec: PlaceSpec): string {
+    const slot: Slot = spec.place === 'float' ? spec.corner : spec.place;
+    const id = this.#dom!.host(slot);
+    this.#hosts.set(id, { pkg, slot, ...(spec.place === 'point' ? { at: spec.at } : {}) });
+    this.#dom!.theme(this.#theme);
+    if (spec.place === 'side') this.#makeRoom();
+    this.#watch();
+    this.#refresh();
+    return id;
+  }
+
+  #remove(id: string): void {
+    const host = this.#hosts.get(id);
+    if (!host) return;
+    this.#hosts.delete(id);
+    this.#dom?.remove(id);
+    if (host.slot === 'side') this.#makeRoom();
+    this.#watch();
+  }
+
+  // Onshape's document gives up a column on its right while any side panel is open.
+  #makeRoom(): void {
+    const wanted = [...this.#hosts.values()].some((host) => host.slot === 'side');
+    if (wanted === this.#roomMade) return;
+    this.#roomMade = wanted;
+    this.#kit()?.makeRoom(wanted ? sideWidth : 0);
+  }
+
+  // Frames, the theme, the pointer and the window's size are followed only while some host shows.
+  #watch(): void {
+    for (const stop of this.#watching.splice(0)) stop();
+    const kit = this.#kit();
+    if (kit) this.#theme = kit.theme();
+    this.#dom?.theme(this.#theme);
+    if (this.#hosts.size === 0 || !this.#dom) return;
+    if (kit) {
+      const frames = kit.watch('frame', () => this.#refresh());
+      const theme = kit.watch('theme', () => {
+        this.#theme = kit.theme();
+        this.#dom?.theme(this.#theme);
+      });
+      for (const stop of [frames, theme]) if (stop) this.#watching.push(stop);
+    }
+    this.#watching.push(this.#dom.resized(() => this.#refresh()));
+    if ([...this.#hosts.values()].some((host) => host.slot === 'pointer')) {
+      this.#watching.push(
+        this.#dom.pointer((x, y) => {
+          this.#pointer = { x, y };
+          this.#refresh();
+        }),
+      );
+    }
+  }
+
+  // Lays out the slots and moves what is pinned. Runs right after each frame of the view, so a
+  // label stays on its point while the view turns.
+  #refresh(): void {
+    if (!this.#dom) return;
+    const kit = this.#kit();
+    const rects = kit?.rects() ?? { view: null, document: null };
+    this.#view = rects.view;
+    this.#dom.layout(rects.view, rects.document?.top ?? 0);
+    const pinned = [...this.#hosts].filter(([, host]) => host.slot === 'point' || host.slot === 'pointer');
+    if (pinned.length === 0) return;
+    const origin = rects.view ?? { left: 0, top: 0 };
+    const points = pinned.filter(([, host]) => host.at);
+    const projected = points.length > 0 && kit ? kit.project(points.map(([, host]) => host.at!)) : [];
+    points.forEach(([id], index) => {
+      const at = projected[index];
+      this.#dom!.at(id, (at?.x ?? 0) - origin.left, (at?.y ?? 0) - origin.top, Boolean(at));
+    });
+    for (const [id, host] of pinned) {
+      if (host.at) continue;
+      const at = this.#pointer;
+      this.#dom.at(id, (at?.x ?? 0) - origin.left + pointerOffset, (at?.y ?? 0) - origin.top + pointerOffset, at !== null && this.#inView(at.x, at.y));
+    }
+  }
+
+  #inView(x: number, y: number): boolean {
+    const view = this.#view;
+    return view !== null && x >= view.left && y >= view.top && x < view.left + view.width && y < view.top + view.height;
+  }
+
+  // One package holds input at a time (PRD T33), and Esc always gives it back.
+  #take(pkg: PagePackage, handler: (event: ScreenInput) => void): ToolkitAnswer {
+    if (this.#holder) {
+      const who = this.#holder.pkg === pkg.id ? 'It already holds' : `${this.#holder.pkg} holds`;
+      return fail('busy', `${who} the keyboard and pointer. Esc gives them back.`);
+    }
+    const holder: Holder = { pkg: pkg.id, handler, stops: [], down: null };
+    this.#holder = holder;
+    this.#view = this.#kit()?.rects().view ?? null;
+    const tell = (event: ScreenInput) => {
+      try {
+        handler(event);
+      } catch {
+        // The package's world is gone; Esc still works.
+      }
+    };
+    holder.stops.push(this.#dom!.input((event) => this.#input(holder, event, tell)));
+    const hover = this.#hover((over) => tell({ type: 'over', id: over }));
+    if (hover) holder.stops.push(hover);
+    this.#send({ type: 'log', package: pkg.id, level: 'info', message: `${pkg.name} took the keyboard and pointer.` });
+    return ok;
+  }
+
+  #input(holder: Holder, event: DomInput, tell: (event: ScreenInput) => void): boolean {
+    if (this.#holder !== holder || event.onHost) return false;
+    if (event.kind === 'keydown' || event.kind === 'keyup') {
+      if (event.kind === 'keydown' && event.key === 'Escape') {
+        this.#release(true);
+        return true;
+      }
+      if (event.kind === 'keydown') tell({ type: 'key', key: event.key, code: event.code, shift: event.shift, ctrl: event.ctrl, alt: event.alt, meta: event.meta, repeat: event.repeat });
+      return true;
+    }
+    // The view may have moved since the last frame, as when a panel opened.
+    if (event.kind === 'pointerdown') this.#view = this.#kit()?.rects().view ?? null;
+    // Only the left button is taken, and only over the view: the others still turn and move it.
+    const left = event.kind === 'pointermove' ? (event.buttons & 1) === 1 : event.button === 0;
+    if (!this.#inView(event.x, event.y) && !(holder.down && event.kind !== 'pointerdown')) return false;
+    const point = { x: event.x, y: event.y };
+    switch (event.kind) {
+      case 'pointerdown':
+        if (!left) return false;
+        holder.down = point;
+        tell({ type: 'pointer', phase: 'down', ...point });
+        return true;
+      case 'pointermove':
+        tell({ type: 'pointer', phase: 'move', ...point });
+        // A move with no button held is hover, which Onshape still needs to show what is under the pointer.
+        return left && holder.down !== null;
+      case 'pointerup': {
+        if (!left || !holder.down) return false;
+        const start = holder.down;
+        holder.down = null;
+        tell({ type: 'pointer', phase: 'up', ...point });
+        if (Math.hypot(point.x - start.x, point.y - start.y) <= clickSlop) tell({ type: 'pointer', phase: 'click', ...point });
+        return true;
+      }
+      case 'click':
+        return left;
+    }
+  }
+
+  #release(tellIt: boolean): void {
+    const holder = this.#holder;
+    if (!holder) return;
+    this.#holder = null;
+    for (const stop of holder.stops) stop();
+    if (tellIt) {
+      try {
+        holder.handler({ type: 'end' });
+      } catch {
+        // The package's world is gone.
+      }
+    }
+    this.#send({ type: 'log', package: holder.pkg, level: 'info', message: `${holder.pkg} gave back the keyboard and pointer.` });
+  }
+
+  #onshapeUi(pkg: PagePackage, where: 'toolbar' | 'menu', items: unknown, own: (command: unknown) => boolean): ToolkitAnswer {
+    if (!Array.isArray(items) || items.length > 8) return fail('invalid-args', `Give ${where} a list of at most eight items, each { command, icon }.`);
+    const made: { command: string; title: string; svg: string }[] = [];
+    for (const item of items as Record<string, unknown>[]) {
+      if (typeof item !== 'object' || item === null || !own(item.command)) return fail('invalid-args', `${String(item?.command)} is not one of ${pkg.id}'s commands.`);
+      const node = typeof item.icon === 'string' && iconName.test(item.icon) ? this.#icons(item.icon) : null;
+      if (item.icon !== undefined && !node) return fail('invalid-args', `${String(item.icon)} is not one of Lucide's icons.`);
+      if (where === 'toolbar' && !node) return fail('invalid-args', 'A toolbar item needs an icon.');
+      const title = pkg.commands.find((c) => c.id === item.command)!.title;
+      made.push({ command: item.command as string, title, svg: node ? svgOf(node) : '' });
+    }
+    const run = (command: string) => {
+      if (made.some((item) => item.command === command)) this.#send({ type: 'runCommand', package: pkg.id, command });
+    };
+    if (made.length > 0) this.#ui[where].set(pkg.id, { made, run });
+    else this.#ui[where].delete(pkg.id);
+    return this.#apply(where, pkg.id);
+  }
+}
+
+const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+/** A Lucide icon as SVG markup, at Onshape's toolbar size and cadflow's stroke weight. */
+export function svgOf(node: IconNode): string {
+  const parts = node.map(([tag, attributes]) => `<${tag} ${Object.entries(attributes).map(([name, value]) => `${name}="${escape(value)}"`).join(' ')}/>`);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${parts.join('')}</svg>`;
+}
