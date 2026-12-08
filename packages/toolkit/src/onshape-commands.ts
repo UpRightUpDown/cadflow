@@ -234,6 +234,10 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     return element?.get('elementId');
   };
 
+  // The kind of dialog a command opens is its own name, but for these, seen live in an Assembly.
+  // A command whose dialog's kind cannot be matched is left to the person, never filled or closed.
+  const kindOf: Record<string, string> = { assemblyLinearPattern: 'pattern', assemblyCircularPattern: 'pattern', rigidFeature: 'rigid' };
+
   async function run(args: Any): Promise<{ dialog: boolean }> {
     const { id, values } = checkRun(args);
     // The command goes to the tab on screen when it was asked for, or nowhere. The page runtime
@@ -275,15 +279,16 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     call(use('toolbar'), 'executeCommand', tool.ignoreNamespace ? '' : (tool.namespace ?? ''), tool.command, tool.commandDetails ?? undefined);
     // The dialog the command opens. A feature command's is of its own kind, so a dialog of another
     // kind is someone else's.
-    // A new feature's dialog, never an edit of one the person opened; an operation's only for an
-    // Assembly's tool, as Replace instance is.
+    // A new feature's dialog of the command's own kind, never an edit the person opened or another
+    // tool's; an operation's only when it names the command, as Replace instance's does.
     const ours = (feature: FeatureDialog) =>
-      feature !== before && feature.featureModel !== undefined && feature.getIsNewFeature?.() === true && (tool.namespace !== 'CREATE_FEATURE' || feature.featureModel.get('featureType') === tool.command);
+      feature !== before && feature.featureModel !== undefined && feature.getIsNewFeature?.() === true && feature.featureModel.get('featureType') === (kindOf[tool.command] ?? tool.command);
     const opened = await until((): { dialog: Dialog; feature: FeatureDialog | null } | { moved: true } | null => {
       if (tabNow() !== tab) return { moved: true };
       const feature = featureDialog();
       if (feature && ours(feature)) return { dialog: feature, feature };
-      const operation = tool.namespace === 'START_ASSEMBLY_TOOL' ? operationDialog() : null;
+      const operation = operationDialog();
+      if (operation && (operation as { getDialogOpenCommandKey?(): unknown }).getDialogOpenCommandKey?.() !== tool.command) return null;
       return operation ? { dialog: operation, feature: null } : null;
     }, within);
     if (opened && 'moved' in opened) throw fail('wrong-place', `The tab on screen changed while Onshape opened ${label}, so cadflow left it as it is.`);
@@ -305,6 +310,9 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     if (!model) throw fail('invalid-args', `${label} opens no dialog cadflow can fill in, so ${await closing(tab, dialog)}`);
     try {
       await fill(label, model, values, () => closing(tab, dialog));
+      // The person may have changed the tab, or opened another dialog, while Onshape checked.
+      if (tabNow() !== tab) throw fail('wrong-place', `The tab on screen changed while Onshape checked the values for ${label}, so cadflow left it as it is.`);
+      if (openDialog() !== dialog) throw fail('busy', `The dialog open in Onshape changed while Onshape checked the values for ${label}, so cadflow left it as it is.`);
     } catch (error) {
       // fill closes the dialog for what it refuses; anything else Onshape threw closes it here.
       if (error instanceof Failure) throw error;

@@ -14,7 +14,7 @@ interface Tool {
 }
 
 // A parameter of an open dialog, as Onshape's own paste of a value treats it.
-function parameter(id: string, kind: 'quantity' | 'enum' | 'boolean', log: string[], throws = false) {
+function parameter(id: string, kind: 'quantity' | 'enum' | 'boolean', log: string[], throws = false, afterSet?: () => void) {
   let value = '';
   let error: string | null = null;
   let validating = false;
@@ -26,6 +26,7 @@ function parameter(id: string, kind: 'quantity' | 'enum' | 'boolean', log: strin
     getDataString: () => value,
     setEditableValueUsingDataString(text: string) {
       if (throws) throw new Error('Paste refused');
+      afterSet?.();
       log.push(`${id}=${text}`);
       if (kind === 'enum' && !/^[A-Z_]+$/.test(text)) return `Incompatible data for list box type: ${text}`;
       if (kind === 'boolean' && text !== 'true' && text !== 'false') return `Incompatible data for boolean type: ${text}`;
@@ -43,7 +44,7 @@ function parameter(id: string, kind: 'quantity' | 'enum' | 'boolean', log: strin
   };
 }
 
-function page(options: { place?: number; editable?: boolean; opens?: 'feature' | 'operation' | 'nothing'; opensIn?: number; disabled?: string[]; specsLoadIn?: number; throwsOn?: string; keepsFeature?: boolean } = {}) {
+function page(options: { place?: number; editable?: boolean; opens?: 'feature' | 'operation' | 'nothing'; opensIn?: number; disabled?: string[]; specsLoadIn?: number; throwsOn?: string; keepsFeature?: boolean; replacedOnSet?: boolean } = {}) {
   const log: string[] = [];
   // Onshape loads its feature specs a while after the tab shows. Until then its tool search shows
   // only some commands, and a feature's dialog does not open.
@@ -58,6 +59,8 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
     { namespace: 'START_ASSEMBLY_TOOL', command: 'mate', commandDetails: 'FASTENED', name: 'server:::Fastened mate' },
     { namespace: 'START_ASSEMBLY_TOOL', command: 'mate', commandDetails: 'REVOLUTE', name: 'server:::Revolute mate' },
     { namespace: 'START_ASSEMBLY_TOOL', command: 'replaceAssemblyPart', commandDetails: null, name: 'server:::Replace instance' },
+    { namespace: 'START_ASSEMBLY_TOOL', command: 'mateConnector', commandDetails: null, name: 'server:::Mate connector' },
+    { namespace: 'START_ASSEMBLY_TOOL', command: 'assemblyLinearPattern', commandDetails: 'LINEAR', name: 'server:::Assembly linear pattern' },
     { namespace: '', command: 'TOGGLE_ASSEMBLY_SNAP_MODE', commandDetails: null, name: 'server:::Snap mode' },
     { namespace: 'START_SKETCH_TOOL', command: 'LINESEGMENT', commandDetails: null, name: 'server:::Line' },
   ];
@@ -74,9 +77,11 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
     waitingPromises[id] = {};
     setTimeout(() => delete waitingPromises[id], ms);
   };
-  let operation: { onDialogClosed: (result: number) => void } | null = null;
+  let operation: { getDialogOpenCommandKey(): string; onDialogClosed: (result: number) => void } | null = null;
   function dialog(type: string, sketch = false, editing?: string) {
-    const parameters = [parameter('endBound', 'enum', log), parameter('oppositeDirection', 'boolean', log), parameter('depth', 'quantity', log, options.throwsOn === 'depth')];
+    // With replacedOnSet, the person opens Fillet for an edit as the depth goes in.
+    const replace = options.replacedOnSet ? () => setTimeout(() => (feature = dialog('fillet', false, 'F1')), 5) : undefined;
+    const parameters = [parameter('endBound', 'enum', log), parameter('oppositeDirection', 'boolean', log), parameter('depth', 'quantity', log, options.throwsOn === 'depth', replace)];
     const featureId = editing ?? `F-${type}`;
     inModel.add(featureId);
     return {
@@ -85,6 +90,8 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
       getIsNewFeature: () => editing === undefined,
     };
   }
+  // An operation's dialog names the command that opened it.
+  const operationFor = (command: string) => ({ getDialogOpenCommandKey: () => command, onDialogClosed: (result: number) => (log.push(`operation closed ${result}`), (operation = null)) });
   const toolbar = {
     getSearchableTools: () => tools,
     shouldShowTool: (tool: Tool) => !tool.hidden && (specsLoaded || tool.command === 'newSketch'),
@@ -97,10 +104,11 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
       // Onshape asks its server for the feature's settings before its dialog shows.
       setTimeout(() => {
         if (opens === 'feature') {
-          feature = dialog(command === 'newSketch' ? 'newSketch' : command, command === 'newSketch');
+          // As seen live: an Assembly's patterns open a dialog of the kind pattern.
+          feature = dialog(command === 'assemblyLinearPattern' ? 'pattern' : command, command === 'newSketch');
           callFor(50);
         }
-        if (opens === 'operation') operation = { onDialogClosed: (result) => (log.push(`operation closed ${result}`), (operation = null)) };
+        if (opens === 'operation') operation = operationFor(command);
       }, options.opensIn ?? 20);
     },
   };
@@ -132,7 +140,7 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
       }),
     },
   };
-  return { root, log, inModel, waiting: () => Object.keys(waitingPromises).length, pending: callFor, switchTab: (id: string) => (elementId = id), open: (type: string, sketch = false, editing?: string) => (feature = dialog(type, sketch, editing)), shown: () => ({ feature, operation }) };
+  return { root, log, inModel, operateAs: (command: string) => (operation = operationFor(command)), waiting: () => Object.keys(waitingPromises).length, pending: callFor, switchTab: (id: string) => (elementId = id), open: (type: string, sketch = false, editing?: string) => (feature = dialog(type, sketch, editing)), shown: () => ({ feature, operation }) };
 }
 
 const run = (root: unknown, args: unknown, fail: string[] = []) => onshapeCommands({ fail }, root).call('onshape.run', args);
@@ -155,6 +163,8 @@ describe('onshapeCommands', () => {
         { id: 'mate:FASTENED', label: 'Fastened mate' },
         { id: 'mate:REVOLUTE', label: 'Revolute mate' },
         { id: 'replaceAssemblyPart', label: 'Replace instance' },
+        { id: 'mateConnector', label: 'Mate connector' },
+        { id: 'assemblyLinearPattern:LINEAR', label: 'Assembly linear pattern' },
         { id: 'TOGGLE_ASSEMBLY_SNAP_MODE', label: 'Snap mode' },
         { id: 'LINESEGMENT', label: 'Line' },
       ],
@@ -399,8 +409,9 @@ describe('onshapeCommands', () => {
     await vi.runAllTimersAsync();
     await expect(answer).resolves.toEqual({ error: { code: 'rejected', message: expect.stringContaining('did not open Extrude') } });
     expect(edit.log).toEqual(['run CREATE_FEATURE/extrude']);
-    const operation = page({ opens: 'operation' });
+    const operation = page({ opens: 'nothing' });
     const ran = run(operation.root, { id: 'fillet' });
+    setTimeout(() => operation.operateAs('replaceAssemblyPart'), 30);
     await vi.runAllTimersAsync();
     await expect(ran).resolves.toEqual({ error: { code: 'rejected', message: expect.stringContaining('did not open Fillet') } });
     expect(operation.log).toEqual(['run CREATE_FEATURE/fillet']);
@@ -412,6 +423,32 @@ describe('onshapeCommands', () => {
     const answer = run(root, { id: 'extrude', values: { endBound: 'sideways' } });
     await vi.runAllTimersAsync();
     await expect(answer).resolves.toEqual({ error: { code: 'rejected', message: expect.stringContaining('has not yet taken out the feature') } });
+  });
+
+  it("takes in an Assembly only its own tool's dialog: its kind, or the operation that names it", async () => {
+    vi.useFakeTimers();
+    const other = page({ place: 1, opens: 'nothing' });
+    const answer = run(other.root, { id: 'mate:FASTENED', values: { oppositeDirection: true } });
+    setTimeout(() => other.open('mateConnector'), 30);
+    await vi.runAllTimersAsync();
+    await expect(answer).resolves.toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('opens no dialog') } });
+    expect(other.log).toEqual(['run START_ASSEMBLY_TOOL/mate/FASTENED']);
+    const operation = page({ place: 1, opens: 'nothing' });
+    const replacing = run(operation.root, { id: 'replaceAssemblyPart' });
+    setTimeout(() => operation.operateAs('somethingElse'), 30);
+    await vi.runAllTimersAsync();
+    await expect(replacing).resolves.toEqual({ value: { dialog: false } });
+    expect(operation.log).toEqual(['run START_ASSEMBLY_TOOL/replaceAssemblyPart']);
+    const pattern = page({ place: 1 });
+    const patterned = run(pattern.root, { id: 'assemblyLinearPattern:LINEAR', values: { oppositeDirection: true } });
+    await vi.runAllTimersAsync();
+    await expect(patterned).resolves.toEqual({ value: { dialog: true } });
+  });
+
+  it('answers busy, not success, when another dialog takes the place of its own as the values go in', async () => {
+    const { root, shown } = page({ replacedOnSet: true });
+    expect(await run(root, { id: 'extrude', values: { depth: '25 mm' } })).toEqual({ error: { code: 'busy', message: expect.stringContaining('changed') } });
+    expect(shown().feature?.featureModel.get('featureType')).toBe('fillet');
   });
 
   it('refuses values for a mode before running it, since a mode opens no dialog', async () => {

@@ -529,8 +529,8 @@ export function startPage(host: PageHost): void {
     if (name === 'onshape.pin') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     if (name === 'onshape.run' || name === 'onshape.closeDialog') {
       const pinned = toolkit.call('onshape.pin', {});
-      // What cannot be pinned cannot be acted on safely later.
-      if (!(pinned instanceof Promise) && 'error' in pinned) return pinned;
+      // What cannot be pinned cannot be acted on safely later. The error names what the package called.
+      if (!(pinned instanceof Promise) && 'error' in pinned) return { error: { ...pinned.error, message: pinned.error.message.replace(/^onshape\.pin\b/, name) } };
       const pin = !(pinned instanceof Promise) && 'value' in pinned ? pinned.value : undefined;
       const given = isJsonObject(args) ? args : {};
       return inTurn(() => toolkit!.call(name, pin === undefined ? given : { ...given, pin }));

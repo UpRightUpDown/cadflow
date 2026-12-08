@@ -762,7 +762,7 @@ describe('startPage', () => {
       });
       await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${codeOf("cadflow.onshape.run('extrude')")} })();`)]));
       const out = await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
-      expect(out).toEqual({ code: 'wrong-place', message: expect.stringContaining('Part Studio') });
+      expect(out).toEqual({ code: 'wrong-place', message: 'onshape.run works only in a Part Studio or an Assembly.' });
       expect(calls).toEqual(['onshape.pin']);
     });
 
