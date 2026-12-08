@@ -1,4 +1,4 @@
-// Builds what a tab's preload carries for packages' interfaces (PRD T29): cadflow's screen library,
+// Builds what a tab's preload carries for packages' interfaces: cadflow's screen library,
 // one script each package's world runs, and the shapes of Lucide's icons, which the page runtime
 // keeps once per tab instead of once per package.
 import { readdirSync } from 'node:fs';

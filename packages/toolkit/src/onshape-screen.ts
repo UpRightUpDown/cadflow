@@ -1,4 +1,4 @@
-// The screen inside an Onshape tab (PRD T13, T30 to T35): where the 3D view is, how points in the
+// The screen inside an Onshape tab: where the 3D view is, how points in the
 // model fall on it, Onshape's theme, what an item under the pointer is, and Onshape's own toolbar
 // and right-click menu. docs/internals/02_onshape.md says what it relies on.
 //

@@ -1,6 +1,6 @@
 // cadflow's screen library, as each package's world runs it: React, the shared components and the
 // code behind `cadflow.screen`. Every world gets its own copy, so one package's interface shares no
-// objects with another's (PRD X4). It runs before the bootstrap, which hands it the world's link to
+// objects with another's. It runs before the bootstrap, which hands it the world's link to
 // cadflow and puts what it makes on `cadflow.screen`.
 import * as React from 'react';
 import { createRoot, type Root } from 'react-dom/client';

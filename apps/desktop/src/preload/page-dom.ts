@@ -1,4 +1,4 @@
-// Where packages' interfaces sit in a tab's page, and the input they take (PRD T30, T33). The page
+// Where packages' interfaces sit in a tab's page, and the input they take. The page
 // runtime decides what goes where from what the toolkit reads of Onshape's page; this only moves
 // cadflow's own elements and listens. Each host element gets a shadow root from its package's world.
 import type { DomInput, PageDom, Slot, Theme } from '@cadflow/runtime/page-screen';

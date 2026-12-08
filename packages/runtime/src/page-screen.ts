@@ -72,7 +72,7 @@ const isText = (value: unknown, max: number): value is string => typeof value ==
 const iconName = /^[a-z0-9-]{1,60}$/;
 
 /**
- * The packages' interfaces in one tab (PRD T29 to T35): where each host element goes, who holds
+ * The packages' interfaces in one tab: where each host element goes, who holds
  * the keyboard and pointer, and what each package put in Onshape's toolbar and menu and the shell's
  * top row. Everything of a package goes when it stops, and when its interface fails.
  */
@@ -276,7 +276,7 @@ export class PageScreen {
     return view !== null && x >= view.left && y >= view.top && x < view.left + view.width && y < view.top + view.height;
   }
 
-  // One package holds input at a time (PRD T33), and Esc always gives it back.
+  // One package holds input at a time, and Esc always gives it back.
   #take(pkg: PagePackage, handler: (event: ScreenInput) => void): ToolkitAnswer {
     if (this.#holder) {
       const who = this.#holder.pkg === pkg.id ? 'It already holds' : `${this.#holder.pkg} holds`;

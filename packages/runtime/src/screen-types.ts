@@ -1,4 +1,4 @@
-// What crosses between the page runtime and a package's world for its interface (PRD T29 to T35).
+// What crosses between the page runtime and a package's world for its interface.
 // The world's side is cadflow's screen library, built in apps/desktop/src/package-screen.
 
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-page';

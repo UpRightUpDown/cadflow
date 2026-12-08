@@ -10,7 +10,7 @@ let shapes: Record<string, Shape> | undefined;
 const shapeOf = (name: string) => (shapes ??= Object.assign(Object.create(null) as Record<string, Shape>, JSON.parse(icons) as Record<string, Shape>))[name];
 
 /**
- * What packages show in the toolbar row for the tab on screen (PRD T30), drawn by the shell from
+ * What packages show in the toolbar row for the tab on screen, drawn by the shell from
  * what each said, since no package code runs in cadflow's own screens. An item with a command is a
  * button; one without is a quiet readout.
  */

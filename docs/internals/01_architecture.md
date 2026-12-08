@@ -72,7 +72,7 @@ Isolated worlds share the page's DOM, which is what lets a package put its inter
 
 ## Packages' interfaces
 
-A package draws its interface with React and cadflow's components inside Onshape's page, in its own world. Three things keep one package's interface apart from another's and from cadflow (PRD X4):
+A package draws its interface with React and cadflow's components inside Onshape's page, in its own world. Three things keep one package's interface apart from another's and from cadflow:
 
 - **Its own copy.** The tab's preload carries cadflow's screen library, built by `apps/desktop/screen-build.ts`: React, the components and the code behind `cadflow.screen`, as one script. Each package's world runs its own copy before the bootstrap, so no object is shared between packages. Lucide's icon shapes are kept once in the preload and handed over by name, so they are not copied into every world.
 - **A closed shadow root.** The page runtime makes a host element for each thing a package shows, and the package's world gives it a closed shadow root that only that world holds. Another world can see the host element, as it can any of the page, but not what is inside it.

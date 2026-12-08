@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import { cn } from '../cn.ts';
 
-/** How much of a task is done, from 0 to 1. Progress is real or not shown (PRD U11), so there is no busy state. */
+/** How much of a task is done, from 0 to 1. Progress is real or not shown, so there is no busy state. */
 export function Progress({ value, className, ...props }: ComponentProps<'div'> & { value: number }) {
   const done = Math.min(1, Math.max(0, value));
   return (
