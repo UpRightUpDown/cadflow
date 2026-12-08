@@ -117,12 +117,16 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
   };
   const lists = { undoStrings: [] as string[], redoStrings: [] as string[] };
   const show = () => Object.assign(lists, { undoStrings: entries.slice(0, at).map((e) => e.description).toReversed(), redoStrings: entries.slice(at).map((e) => e.description) });
-  // What the 3D view shows of each instance, which can trail the undo list.
+  // The model's version, which every edit and undo moves, and what the 3D view shows of each
+  // instance with the version it shows, which can trail the undo list.
+  let version = 0;
   let shown: Record<string, Instance> = {};
+  let shownVersion = 'v0';
   const view = () => {
-    const now = structuredClone(state.instances);
-    if (options.viewLag) setTimeout(() => (shown = now), options.viewLag);
-    else shown = now;
+    const [now, at] = [structuredClone(state.instances), `v${++version}`];
+    const apply = () => ([shown, shownVersion] = [now, at]);
+    if (options.viewLag) setTimeout(apply, options.viewLag);
+    else apply();
   };
   const record = (description: string) => {
     entries.splice(at, entries.length - at, { description, after: snapshot(state) });
@@ -261,7 +265,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     return f && { name_: f.name, nodeId: id, featureType: f.featureType, hasRegenError: f.failing ? 3 : 0, regenErrorMsg: f.failing, suppressed: false };
   };
   const element = {
-    get: (key: string) => ({ elementId: 'a1', elementType: 1, idEditingFeature: '', isOperationInProgress: false })[key],
+    get: (key: string) => ({ elementId: 'a1', elementType: 1, idEditingFeature: '', isOperationInProgress: false, microversionId: { theId: `v${version}` } })[key],
     get definition() {
       const tree = new Map<string, Message>([['', make('assembly.tree.GBTAssemblyTreeInstance')], ['mateList', make('assembly.tree.GBTAssemblyTreeFolder')]]);
       for (const [id, instance] of Object.entries(state.instances)) tree.set(id, make('assembly.tree.GBTAssemblyTreeInstance', { displayName: instance.name }));
@@ -322,7 +326,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     btTs: {
       ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
       elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: (type: string) => (type === 'mate' ? { getBTFeatureSpec: () => mateSpec } : type === 'mateConnector' ? { getBTFeatureSpec: () => ({ parameters: [] }) } : null) } } } },
-      graphics: { viewer: { getActiveViewer: () => ({ getModelViewManagers: () => ({ getManager: () => ({ assemblies: { a1: { get occurrences() { return occurrences(); } } } }) }) }) } },
+      graphics: { viewer: { getActiveViewer: () => ({ getModelViewManagers: () => ({ getManager: () => ({ assemblies: { a1: { get occurrences() { return occurrences(); }, get microversionIdAndConfiguration() { return { microversion: { theId: shownVersion } }; } } } }) }) }) } },
     },
   };
   const undo = () => controller.sendUndoRedo(make('ui.GBTUiUndo', { undoSteps: 1 }));
@@ -428,8 +432,8 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.lists.undoStrings).toEqual([]);
   }, 15_000);
 
-  it('looks again at a change the model seems to have made already, once a mate has moved things', async () => {
-    const page = assembly({ viewLag: 300 });
+  it('reads what a mate moved only once the 3D view shows the solve', async () => {
+    const page = assembly({ viewLag: 900 });
     const changing = onshapeChanges({ fail: [] }, page.root);
     const made = await step(page, [pair[0], pair[1]], changing);
     const refs = 'value' in made ? made.value.refs : {};
@@ -437,7 +441,8 @@ describe('onshapeChanges in an Assembly', () => {
     const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.b!, to: [60, 0, 0] }], changing);
     expect(answer).toMatchObject({ value: {} });
     expect(page.writes()).toContain('assembly.GBTAlignAxisTransformOccurrences');
-  });
+    expect(page.state().instances[refs.b!]!.at).toEqual([0.06, 0, 0]);
+  }, 15_000);
 
   it('takes back an edit Onshape made, even when reading it back fails', async () => {
     const page = assembly({ unreadable: true });

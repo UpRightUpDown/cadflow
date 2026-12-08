@@ -143,16 +143,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!has(tree, 'createRenameMessage')) throw shapeless();
       return tree;
     },
-    // Where each instance is, and whether it is fixed or hidden, as the 3D view shows it.
-    occurrences: () => {
+    // Where each instance is, and whether it is fixed or hidden, as the 3D view shows it, and the
+    // version of the model it shows.
+    assemblyView: () => {
       const viewers = (btTs()?.graphics as Any | undefined)?.viewer;
       const viewer = has(viewers, 'getActiveViewer') ? call(viewers, 'getActiveViewer') : null;
       const managers = has(viewer, 'getModelViewManagers') ? call(viewer, 'getModelViewManagers') : null;
       const manager = has(managers, 'getManager') ? (call(managers, 'getManager') as Any | null) : null;
-      const assemblies = manager?.assemblies as Record<string, { occurrences?: unknown }> | undefined;
+      const assemblies = manager?.assemblies as Record<string, { occurrences?: unknown; microversionIdAndConfiguration?: unknown }> | undefined;
       if (assemblies == null) throw new Missing('Not found.');
-      const found = assemblies[String(active().get('elementId'))]?.occurrences;
-      if (typeof found !== 'object' || found === null) throw shapeless();
+      const found = assemblies[String(active().get('elementId'))];
+      if (typeof found?.occurrences !== 'object' || found.occurrences === null || typeof found.microversionIdAndConfiguration !== 'object') throw shapeless();
       return found;
     },
     featureSpecs: () => {
@@ -645,7 +646,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   const isInstance = (id: string) => assembly().tree.get(id)?.getMessageName() === 'assembly.tree.GBTAssemblyTreeInstance';
   const featureNode = (featureId: string) =>
     assembly().tree.has(`mateList.${featureId}`) ? ((call(assembly().element, 'getNodeModelFromFeatureId', featureId) as TreeNode | null) ?? undefined) : undefined;
-  const occurrence = (id: string) => (use('occurrences') as Record<string, { occurrenceData?: { transform: Record<string, number>; isFixed: boolean; isHidden: boolean } }>)[id]?.occurrenceData;
+  const occurrence = (id: string) => (use('assemblyView') as { occurrences: Record<string, { occurrenceData?: { transform: Record<string, number>; isFixed: boolean; isHidden: boolean } }> }).occurrences[id]?.occurrenceData;
   const failingInAssembly = () =>
     new Set(
       [...assembly().tree.keys()]
@@ -663,17 +664,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   const mm = (metres: number) => `${Number((metres * 1000).toFixed(6))} mm`;
   const near = (a: number[], b: number[]) => a.every((value, i) => Math.abs(value - b[i]!) < 1e-7);
 
-  // Waits until the 3D view's instances hold still for a moment, or a few seconds pass.
-  async function viewSettled(): Promise<void> {
-    const seen = () => JSON.stringify(Object.entries(use('occurrences') as Record<string, { occurrenceData?: unknown }>).map(([id, o]) => [id, o.occurrenceData]));
-    let last = seen();
-    let since = Date.now();
-    await until(() => {
-      const now = seen();
-      if (now !== last) [last, since] = [now, Date.now()];
-      return Date.now() - since >= 400;
-    }, 3000);
-  }
+  // Whether the 3D view shows the Assembly's model as it is now: the view keeps the version of the
+  // display data it last placed the instances from, and the model's version moves with every edit.
+  const viewCurrent = () => {
+    const shown = (use('assemblyView') as { microversionIdAndConfiguration?: { microversion?: { theId?: unknown } } }).microversionIdAndConfiguration?.microversion?.theId;
+    const model = (active().get('microversionId') as { theId?: unknown } | undefined)?.theId;
+    return typeof shown === 'string' && shown !== '' && shown === model;
+  };
 
   type Known = { kind: 'instance' | 'mate' | 'connector'; id?: string };
   async function prepareAssembly(plan: PlannedAssemblyChange[], elementId: string, by: string, known: Map<string, Known>, added: string[]): Promise<Prepared[]> {
@@ -1077,12 +1074,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         let started: Started | null;
         try {
           started = await pending.start();
-          // In an Assembly, what an earlier change moved can still show where it was, so a change
-          // that finds the model already as it asks looks again once the 3D view stops changing.
-          if (!started && kind === 'assembly' && made.length > 0) {
-            await viewSettled();
-            started = await pending.start();
-          }
           if (!started) continue;
           await started.send();
         } catch (error) {
@@ -1104,8 +1095,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           // An Assembly's tree and 3D view trail its undo list, and the next change and the step's
           // answer read them, so a change counts only once the model shows it. One the undo list
           // shows but the model never does is the step's to take back, and the step fails.
-          if (!(await until(looks, 5000))) {
-            if (!evidence()) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+          // It counts once its own read-back holds and the 3D view shows the model's version, as a
+          // mate moves instances the view shows only once it catches up.
+          if (!(await until(async () => (await looks()) && viewCurrent(), 5000))) {
+            if (!(await looks()) && !evidence()) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
             made.push(started.description);
             madeBy.push(pending);
             throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
@@ -1153,7 +1146,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   let queue: Promise<unknown> = Promise.resolve();
   const needs: Record<Kind, string[]> = {
     partStudio: ['messageClasses', 'documentController', 'featureListController', 'connection', 'featureSpecs', 'undoList'],
-    assembly: ['messageClasses', 'assemblyClasses', 'documentController', 'treeController', 'connection', 'featureSpecs', 'undoList', 'occurrences'],
+    assembly: ['messageClasses', 'assemblyClasses', 'documentController', 'treeController', 'connection', 'featureSpecs', 'undoList', 'assemblyView'],
   };
   const functions: Record<string, Kind> = { 'partStudio.change': 'partStudio', 'assembly.change': 'assembly' };
 
