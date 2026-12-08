@@ -207,6 +207,28 @@ export class Tabs {
     this.activeContents()?.stop();
   }
 
+  /** Sends input to the tab on screen as the person's keyboard and mouse would. */
+  input(events: ({ type: 'key'; key: string; modifiers?: ('shift' | 'control' | 'alt' | 'meta')[] } | { type: 'move' | 'click'; x: number; y: number; button?: 'left' | 'right' | 'middle' })[]): void {
+    if (this.#active === null) throw new OperationError('no-tab', 'No tab is open.');
+    const live = this.#live(this.#entry(this.#active));
+    if (!live) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
+    live.focus();
+    for (const event of events) {
+      if (event.type === 'key') {
+        const modifiers = event.modifiers ?? [];
+        live.sendInputEvent({ type: 'keyDown', keyCode: event.key, modifiers });
+        if (event.key.length === 1) live.sendInputEvent({ type: 'char', keyCode: event.key, modifiers });
+        live.sendInputEvent({ type: 'keyUp', keyCode: event.key, modifiers });
+      } else if (event.type === 'move') {
+        live.sendInputEvent({ type: 'mouseMove', x: Math.round(event.x), y: Math.round(event.y) });
+      } else {
+        const at = { x: Math.round(event.x), y: Math.round(event.y), button: event.button ?? 'left', clickCount: 1 } as const;
+        live.sendInputEvent({ type: 'mouseDown', ...at });
+        live.sendInputEvent({ type: 'mouseUp', ...at });
+      }
+    }
+  }
+
   async capture(id?: number): Promise<{ png: string; width: number; height: number }> {
     const image = await this.captureImage(id);
     const { width, height } = image.getSize();

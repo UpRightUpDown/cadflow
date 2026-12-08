@@ -38,3 +38,7 @@ A launched app keeps drawing while its window is covered or the screen is locked
 ## The installed command line
 
 The installed app carries the command line as `out/main/cli.js`, built with the app, and a launcher for it in `resources/bin`: `cadflow.cmd` on Windows, a shell script on macOS and Linux. The launcher runs the app's own executable as Node (`ELECTRON_RUN_AS_NODE`) and sets `CADFLOW_APP` to it, so `cadflow launch` starts the app it came with. Turning off Electron's `RunAsNode` fuse would break it, and package hosts too, so `scripts/check-fuses.ts` fails a packaged build that has it off. A Windows app cannot print to the terminal that started it unless that terminal waits for it, which a `.cmd` makes it do. The Windows installer puts `resources/bin` on the person's PATH, and the uninstaller takes it off.
+
+## Input from outside
+
+`tabs.input` sends key presses, pointer moves and clicks to the tab on screen through Electron's own input path, as the person's keyboard and mouse would. It is the one place outside control acts as the person's hands, and it needs full access. It exists so a scenario or an agent can try a package's interface, such as a pick, which waits on the person. cadflow itself still never fakes input to make Onshape do something: a package acts through the toolkit.

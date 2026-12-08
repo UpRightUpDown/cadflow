@@ -1,0 +1,18 @@
+{
+  // An example package with an interface: a panel beside the document, labels pinned to the model,
+  // a pick, input over the view, ready-made messages, a top-row readout and entries in Onshape's
+  // toolbar and right-click menu. Its code names nothing inside Onshape: it uses only `cadflow`.
+  "id": "acme.measure",
+  "name": "Acme measure",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "description": "Pick faces to label them, in a panel beside the document.",
+  "page": "page.js",
+  "commands": [
+    { "id": "acme.measure.panel", "title": "Show the measure panel", "places": ["partStudio"], "keys": ["Alt+M"] },
+    { "id": "acme.measure.pick", "title": "Pick a face to measure", "places": ["partStudio"], "keys": ["Alt+P"] },
+    { "id": "acme.measure.clear", "title": "Clear the measure labels", "places": ["partStudio"] },
+    { "id": "acme.measure.survey", "title": "Survey the features", "places": ["partStudio"] },
+    { "id": "acme.measure.keys", "title": "Show the keys you press", "places": ["partStudio"] }
+  ]
+}

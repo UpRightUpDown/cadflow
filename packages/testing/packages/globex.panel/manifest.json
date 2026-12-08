@@ -1,0 +1,15 @@
+{
+  // An example package whose panel breaks on purpose, to show that a component that throws turns
+  // off only its own package's interface, and that its commands still run.
+  "id": "globex.panel",
+  "name": "Globex panel",
+  "version": "1.0.0",
+  "developer": "Globex",
+  "description": "Shows a panel over the 3D view, which breaks when you ask it to.",
+  "page": "page.js",
+  "commands": [
+    { "id": "globex.panel.show", "title": "Show the Globex panel", "places": ["partStudio", "assembly"] },
+    { "id": "globex.panel.break", "title": "Break the Globex panel", "places": ["partStudio", "assembly"] },
+    { "id": "globex.panel.ping", "title": "Check that Globex panel still runs", "places": ["partStudio", "assembly"] }
+  ]
+}

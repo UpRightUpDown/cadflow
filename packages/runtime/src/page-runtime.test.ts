@@ -4,7 +4,24 @@ import type { MainToPage, PageMessage, PagePackage } from '@cadflow/contracts/pa
 import { onshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
+import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { startPage, type PageHost } from './page-runtime.ts';
+
+// The toolkit's screen part, with nothing on screen unless a test says otherwise.
+const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
+  selfTest: () => [],
+  hovered: () => null,
+  rects: () => ({ view: null, document: null }),
+  theme: () => 'light',
+  watch: () => null,
+  project: (points) => points.map(() => null),
+  geometry: () => ({ value: null }),
+  pointAt: () => ({ value: null }),
+  makeRoom: () => true,
+  toolbar: () => ({ value: undefined }),
+  menu: () => ({ value: undefined }),
+  ...more,
+});
 
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
 // `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.
@@ -18,6 +35,7 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     toolkit: ((make: unknown) => {
       const page: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, watch: () => null, ...toolkit };
       // Changing the model and Onshape's own commands answer as the rest of this toolkit does.
+      if (make === onshapeScreen) return screenKit();
       return make === onshapeChanges || make === onshapeCommands ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
     }) as never,
     world: async (id, name, api, scripts) => {
@@ -54,6 +72,7 @@ const pkg = (id: string, code: string, revision = 1, more: Partial<PagePackage> 
   functions: [],
   events: [],
   needs: [],
+  commands: [],
   ...more,
 });
 const packages = (list: PagePackage[]): MainToPage => ({ type: 'packages', packages: list, hosts: [], onshape: true, toolkit: { fail: [] } });
@@ -150,7 +169,7 @@ describe('startPage', () => {
     startPage({
       send: () => {},
       onMessage: (fn) => (listener = fn),
-      toolkit: () => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, watch: () => null }),
+      toolkit: ((make: unknown) => (make === onshapeScreen ? screenKit() : { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, watch: () => null })) as never,
       world: async (_id, _name, api, scripts) => {
         context = createContext({ __cadflowRaw: api, EventTarget: Target, WeakRef });
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
@@ -185,7 +204,7 @@ describe('startPage', () => {
     startPage({
       send: (message) => sent.push(message),
       onMessage: (fn) => (listener = fn),
-      toolkit: () => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, watch: () => null }),
+      toolkit: ((make: unknown) => (make === onshapeScreen ? screenKit() : { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, watch: () => null })) as never,
       world: (id, _name, api, scripts) => {
         if (id === 1000) return new Promise((_resolve, reject) => (failFirst = reject));
         const context = createContext({ __cadflowRaw: api });

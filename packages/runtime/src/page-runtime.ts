@@ -5,23 +5,32 @@ import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolk
 import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
 import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
+import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { jsonCopy, Listeners } from './chain.ts';
 import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
+import { PageScreen, type PageDom } from './page-screen.ts';
+import type { IconNode, ScreenRaw } from './screen-types.ts';
 
 /** What the page runtime needs from Electron in a tab's preload; a test gives its own. */
 export interface PageHost {
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
-  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges` or `onshapeCommands`, in the page's own world and answers it. */
+  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands` or `onshapeScreen`, in the page's own world and answers it. */
   toolkit(make: typeof onshapePage, fail: string[]): OnshapePage;
   toolkit(make: typeof onshapeChanges, fail: string[]): OnshapeChanges;
   toolkit(make: typeof onshapeCommands, fail: string[]): OnshapeCommands;
+  toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
   world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[]): Promise<void>;
   /** Runs one more script in a world `world` made. */
   run(id: number, script: { code: string; url: string }): Promise<void>;
+  /**
+   * Packages' interfaces: cadflow's screen library, which each package's world runs before its
+   * code, Lucide's icons by name, and the page's DOM. A page without it gives packages no screen.
+   */
+  screen?: { library: string; icon(name: string): IconNode | null; dom: PageDom };
 }
 
 /** The object a package's world gets. The bootstrap below wraps it into `cadflow`. */
@@ -46,6 +55,8 @@ export interface RawApi {
   onStop(fn: () => void): void;
   /** What code run in the world for an outside program gave: its value as JSON text, or its error. */
   evaluated(call: number, answer: { json?: string } | { error: { message: string; stack: string } }): void;
+  /** The package's interface: what the screen library in its world calls. */
+  screen: ScreenRaw;
 }
 
 /**
@@ -190,7 +201,15 @@ const bootstrap = `(() => {
     let on = true;
     return () => { if (on) { on = false; raw.off(id); } };
   };
+  // cadflow's screen library ran first in this world and left the function that makes cadflow.screen.
+  const makeScreen = globalThis.__cadflowScreen;
+  delete globalThis.__cadflowScreen;
+  const noScreen = (name) => () => { throw Object.assign(new Error('cadflow.screen.' + name + ' needs a tab where cadflow can show an interface.'), { code: 'not-available' }); };
+  const screen = typeof makeScreen === 'function'
+    ? makeScreen(raw.screen)
+    : Object.freeze(Object.fromEntries(['show', 'progress', 'ask', 'pick', 'takeInput', 'topRow', 'toolbar', 'menu'].map((name) => [name, noScreen(name)])));
   globalThis.cadflow = Object.freeze({
+    screen,
     commands: Object.freeze({ handle: (id, fn) => { unwrap(raw.handle(String(id), answering(fn))); } }),
     settings: Object.freeze({ get: (id) => unwrap(raw.setting(String(id))) }),
     functions,
@@ -295,6 +314,17 @@ export function startPage(host: PageHost): void {
   const failedHere = new Set<string>();
   let nextWorld = 1000;
   let toolkit: OnshapePage | null = null;
+  let screenKit: OnshapeScreen | null = null;
+  // Packages' interfaces in this tab: what each placed, and who holds the keyboard and pointer.
+  const screen = new PageScreen({
+    dom: host.screen?.dom,
+    kit: () => screenKit,
+    hover: (fn) => toolkit?.watch('pointer', (data) => fn((data as { over: string | null }).over)) ?? null,
+    icons: (name) => host.screen?.icon(name) ?? null,
+    send: (message) => host.send(message),
+    framesOf: (pkg, stack) => framesOf(stack, codeUrl(pkg), pkg.code),
+    element: () => toolkit?.element() ?? null,
+  });
   let document = false;
   let place: PagePlace = 'none';
   // The id of the tab of the document on screen, whose selection and model are watched.
@@ -434,10 +464,12 @@ export function startPage(host: PageHost): void {
       host.send({ type: 'place', place });
       listeners.emit('place.changed', { place, previous });
       watch(true);
+      screen.placeChanged();
     } else if (shown !== element) {
       // Another tab of the same kind, such as a second Part Studio: what is watched is its own.
       element = shown;
       watch(true);
+      screen.placeChanged();
     }
     if (place === 'none' || tested.has(place)) return;
     const pending = testUntil.get(place);
@@ -486,6 +518,7 @@ export function startPage(host: PageHost): void {
   function stop(run: Running): void {
     if (!run.alive) return;
     run.alive = false;
+    screen.stop(run.pkg.id);
     run.handlers.clear();
     run.functions.clear();
     listeners.forget(run.pkg.id);
@@ -768,10 +801,13 @@ export function startPage(host: PageHost): void {
         evaluating.delete(call);
         asked.done(answer);
       },
+      screen: screen.raw(pkg, () => run.alive),
     };
     const begin = () => {
       const begun = now();
-      return host.world(run.world, pkg.id, api, [{ code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }]).then(
+      // The screen library goes first: the bootstrap puts what it makes on cadflow.screen.
+      const library = host.screen ? [{ code: host.screen.library, url: 'cadflow-package:///screen.js' }] : [];
+      return host.world(run.world, pkg.id, api, [...library, { code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }]).then(
         () => {
           const ok = !failed && run.alive;
           if (ok) host.send({ type: 'started', package: pkg.id, revision: pkg.revision, ms: since(begun) });
@@ -911,7 +947,11 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          toolkit = withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail));
+          const page = withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail));
+          const kit = host.toolkit(onshapeScreen, message.toolkit.fail);
+          screenKit = kit;
+          toolkit = { ...page, selfTest: (commit) => [...page.selfTest(commit), ...kit.selfTest(commit)] };
+          screen.toolkitReady();
           waitForDocument(readyEvery, Date.now() + readyFor, () => {
             check();
             if (toolkit?.ready()) return;

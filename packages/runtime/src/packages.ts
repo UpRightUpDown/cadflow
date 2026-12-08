@@ -197,6 +197,10 @@ export class Packages {
       packageLog: new PackageLog(),
       hosts: () => this.#runningHosts(),
       callHost: (caller, id, args) => this.#callHost(caller, id, args),
+      runCommand: (pkg, command) =>
+        void this.#commands.run(command, { source: 'shell' }).catch((error: unknown) => {
+          this.#log('warn', pkg, `${command}: ${error instanceof Error ? error.message : String(error)}`);
+        }),
     });
     this.hosts = new Hosts({
       spawn:
@@ -665,7 +669,7 @@ ${code}
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
       const settings: Record<string, SettingValue> = {};
       for (const s of m.settings) settings[s.id] = this.#settings.get(s.id);
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings, functions: m.functions, events: m.events, needs: m.needs }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings, functions: m.functions, events: m.events, needs: m.needs, commands: m.commands.map((c) => ({ id: c.id, title: c.title })) }];
     });
   }
 

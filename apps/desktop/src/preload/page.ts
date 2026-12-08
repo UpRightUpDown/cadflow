@@ -3,9 +3,17 @@ import { contextBridge, ipcRenderer, webFrame } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import type { MainToPage } from '@cadflow/contracts/page';
 import { startPage, type PageHost } from '@cadflow/runtime/page-runtime';
+import type { IconNode } from '@cadflow/runtime/screen-types';
+import icons from 'virtual:cadflow-icons';
+import library from 'virtual:cadflow-screen-world';
 import { reportTextFocus } from './editable.ts';
+import { pageDom } from './page-dom.ts';
 
-reportTextFocus();
+const packageTyping = reportTextFocus();
+
+// Read once, when a package first shows an icon.
+let shapes: Record<string, IconNode> | undefined;
+const iconShapes = () => (shapes ??= Object.assign(Object.create(null) as Record<string, IconNode>, JSON.parse(icons) as Record<string, IconNode>));
 
 startPage({
   send: (message) => ipcRenderer.send(channels.page, message),
@@ -23,4 +31,5 @@ startPage({
   run: async (id, script) => {
     await webFrame.executeJavaScriptInIsolatedWorld(id, [script]);
   },
+  screen: { library, icon: (name) => iconShapes()[name] ?? null, dom: pageDom({ typing: packageTyping, holding: (on) => ipcRenderer.send(channels.holding, on) }) },
 });

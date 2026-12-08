@@ -66,3 +66,18 @@ Hidden, the shell gives the page the whole window on macOS. On Windows and Linux
 | The first mistake in settings.json or keys.json, with its file and line | Every mistake, on the keys or settings screen |
 | A quiet mark while an outside program acts | Logs, ids and timings, which go to outside control only |
 | The tour's row under the toolbar, on a new user folder's first start | The tour, again from the palette |
+
+## Packages' interfaces
+
+A package's interface sits inside Onshape's page, so it takes Onshape's light or dark theme, not the system's: the page runtime puts Onshape's theme on each host element, and the tokens in a shadow root follow it. The page's zoom reaches it as it reaches Onshape. Everything a package shows is under Onshape's dialogs, so a feature dialog is never covered.
+
+| Place | Where |
+|---|---|
+| Beside the document | A column at the right, below Onshape's own bars; Onshape's document gives up the room. Panels stack in it |
+| Floating | A stack in a corner of the 3D view |
+| On a point | Centred above the point, with a dot on it, following each frame of the view |
+| By the pointer | Below and right of the pointer |
+| Prompt and messages | The top and bottom centre of the view |
+| The top row | Beside the address bar, drawn by the shell |
+
+cadflow draws a panel's title and close button, and the frame of every label and message, so two packages' screens look the same. A package lays out its own content with the classes its guide lists; Tailwind builds only those and the components' own, so any other class does nothing.

@@ -13,6 +13,8 @@ interface Instance {
   at: [number, number, number];
   fixed: boolean;
   hidden: boolean;
+  // An instance of a whole Assembly, which Onshape offers no fix for.
+  assembly?: boolean;
 }
 interface Feature {
   featureType: 'mate' | 'mateConnector';
@@ -78,6 +80,7 @@ const names = [
   'ui.GBTUiRedo',
   'ui.document.GBTUiQueryInsertablesForConfiguration',
   'ui.document.GBTUiInsertablePart',
+  'ui.document.GBTUiInsertableAssembly',
   'ui.assembly.GBTUiAssemblyInsertOccurrence',
   'ui.assembly.GBTUiCreateInferencedMate',
   'ui.assembly.GBTUiCreateMateConnectorAtInstanceOrigin',
@@ -179,11 +182,20 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     const s = state;
     switch (name) {
       case 'ui.document.GBTUiQueryInsertablesForConfiguration':
-        return { contents: message.sourceElementId === 'p1' ? [make('ui.document.GBTUiInsertablePart', { deterministicId: 'JID', partName: 'Part 1', getInsertableName: () => 'Part 1' })] : [] };
+        return {
+          contents:
+            message.sourceElementId === 'p1'
+              ? [make('ui.document.GBTUiInsertablePart', { deterministicId: 'JID', partName: 'Part 1', getInsertableName: () => 'Part 1' })]
+              : message.sourceElementId === 'a2'
+                ? [make('ui.document.GBTUiInsertableAssembly', { getInsertableName: () => 'Assembly 2' })]
+                : [],
+        };
       case 'ui.assembly.GBTUiAssemblyInsertOccurrence': {
         const id = `M${++ids}`;
         const t = message.initialTransform as Record<string, number>;
-        s.instances[id] = { name: `Part 1 <${Object.keys(s.instances).length + 1}>`, at: [t.m03!, t.m13!, t.m23!], fixed: false, hidden: false };
+        const whole = (message.insertables as Message[])[0]!.getMessageName() === 'ui.document.GBTUiInsertableAssembly';
+        const name = `${whole ? 'Assembly 2' : 'Part 1'} <${Object.keys(s.instances).length + 1}>`;
+        s.instances[id] = { name, at: [t.m03!, t.m13!, t.m23!], fixed: false, hidden: false, ...(whole ? { assembly: true } : {}) };
         record(String(message.editDescription));
         return { error: '', insertedOccurrences: [{ path: [id] }] };
       }
@@ -252,7 +264,8 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
       case 'ui.assembly.GBTUiChangeOccurrenceVisibility':
         for (const o of message.occurrences as Fields[]) {
           const instance = s.instances[(o.path as string[])[0]!]!;
-          if (name.endsWith('FixedStatus')) instance.fixed = Boolean(message.fixed);
+          // Onshape adds an undo entry for fixing an Assembly instance, but fixes nothing.
+          if (name.endsWith('FixedStatus')) instance.fixed = instance.assembly ? instance.fixed : Boolean(message.fixed);
           else instance.hidden = Boolean(message.hidden);
         }
         record(String(message.editDescription));
@@ -288,7 +301,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     get: (key: string) => ({ elementId: 'a1', elementType: 1, idEditingFeature: '', isOperationInProgress: false, microversionId: { theId: modelVersion } })[key],
     get definition() {
       const tree = new Map<string, Message>([['', make('assembly.tree.GBTAssemblyTreeInstance')], ['mateList', make('assembly.tree.GBTAssemblyTreeFolder')]]);
-      for (const [id, instance] of Object.entries(state.instances)) tree.set(id, make('assembly.tree.GBTAssemblyTreeInstance', { displayName: instance.name }));
+      for (const [id, instance] of Object.entries(state.instances)) tree.set(id, make('assembly.tree.GBTAssemblyTreeInstance', { displayName: instance.name, type: instance.assembly ? 1 : 0 }));
       for (const id of Object.keys(state.features)) tree.set(`mateList.${id}`, make('assembly.tree.GBTAssemblyTreeFolder'));
       return { assemblyTree: { pathToNodes: tree } };
     },
@@ -299,6 +312,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
   const tabs = [
     { elementId: 'p1', name: 'Part Studio 1', elementType: 0 },
     { elementId: 'a1', name: 'Assembly 1', elementType: 1 },
+    { elementId: 'a2', name: 'Assembly 2', elementType: 1 },
   ].map((tab) => ({ get: (key: string) => (tab as Fields)[key] }));
   const documentModel = {
     get: (key: string) => ({ canEdit: true })[key],
@@ -681,6 +695,20 @@ describe('onshapeChanges in an Assembly', () => {
     // A ref of the package's own never meets one cadflow uses for an insert onto a connector.
     const onto = await step(page, [{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'cadflow.inserted3' } }, { connector: { on: 'cadflow.inserted3', ref: 'c' } }, { insert: { from: 'Part Studio 1', part: 'Part 1', onto: { connector: 'c' } } }, { fix: 'cadflow.inserted3' }]);
     expect(onto).toMatchObject({ value: {} });
+  });
+
+  it('refuses to fix or unfix an instance of an Assembly before sending anything, as Onshape offers no fix for one', async () => {
+    const page = assembly();
+    const whole = await step(page, [{ insert: { from: 'Assembly 2', ref: 'sub' } }]);
+    const sub = 'value' in whole ? whole.value.refs.sub! : '';
+    expect(page.tree()).toEqual(['Assembly 2 <1> at 0,0,0']);
+    const sent = page.writes().length;
+    const refused = (given: string) => ({ error: { code: 'invalid-args', message: `${given} is an instance of an Assembly, and Onshape fixes and unfixes only instances of parts.` } });
+    expect(await step(page, [{ fix: sub }])).toEqual(refused(sub));
+    expect(await step(page, [{ unfix: sub }])).toEqual(refused(sub));
+    expect(await step(page, [{ insert: { from: 'Assembly 2', ref: 'again' } }, { fix: 'again' }])).toEqual(refused('again'));
+    expect(page.writes()).toHaveLength(sent);
+    expect(page.tree()).toEqual(['Assembly 2 <1> at 0,0,0']);
   });
 
   it('edits and renames a mate, checks parameters first, and deletes what it made', async () => {
