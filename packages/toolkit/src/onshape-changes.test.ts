@@ -143,8 +143,12 @@ function studio(options: { listLag?: number; canEdit?: boolean; elementType?: nu
     // A Variable feature fails on an expression Onshape cannot read, here one ending in +.
     if (f.featureType === 'assignVariable') return f.parameters.some((p) => String(p.expression ?? '').endsWith('+')) ? 'Error regenerating.' : '';
     if (f.featureType !== 'extrude' || f.suppressed) return '';
-    const regions = (f.parameters.find((p) => p.parameterId === 'entities')?.queries as Fields[]) ?? [];
+    // An extrude fails on a variable no Variable feature before it sets.
     const before = list.slice(0, list.indexOf(f));
+    const named = (p: Fields | undefined) => p?.value;
+    const used = /#(\w+)/.exec(String(f.parameters.find((p) => p.parameterId === 'depth')?.expression ?? ''))?.[1];
+    if (used && !before.some((b) => b.featureType === 'assignVariable' && !b.suppressed && named(b.parameters.find((p) => p.parameterId === 'name')) === used)) return 'Variable not found, is suppressed, or has not been set.';
+    const regions = (f.parameters.find((p) => p.parameterId === 'entities')?.queries as Fields[]) ?? [];
     return regions.every((q) => !q.featureId || before.some((b) => b.featureId === q.featureId && !b.suppressed)) ? '' : 'Select face or sketch region to extrude.';
   };
   const node = (list: Feature[], f: Feature) => {
@@ -574,6 +578,37 @@ describe('onshapeChanges', () => {
     started = Date.now();
     expect(await run([{ edit: value.refs.block, parameters: { depth: '50mm' } }])).toHaveProperty('value');
     expect(Date.now() - started).toBeLessThan(1500);
+  });
+
+  it('checks what a move of a Variable feature leaves failing once the feature list shows the move', async () => {
+    for (const listLag of [0, 300]) {
+      const page = studio({ listLag });
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+      const made = (await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }, ...block])) as { value: { refs: Record<string, string> } };
+      // Setting up: the block is not a Variable feature, so its step may answer before the list shows it.
+      await new Promise((resolve) => setTimeout(resolve, listLag + 100));
+      expect(await run([{ edit: made.value.refs.block, parameters: { depth: '#width' } }])).toHaveProperty('value');
+      await new Promise((resolve) => setTimeout(resolve, listLag + 100));
+      expect(await run([{ setVariable: 'width', expression: '30 mm' }, { move: made.value.refs.w, after: made.value.refs.block }])).toEqual({
+        error: { code: 'rejected', message: 'Onshape could not build the result. Extrude 1: Variable not found, is suppressed, or has not been set.' },
+      });
+      expect(page.features()).toEqual(['Variable 1', 'Sketch 1', 'Extrude 1']);
+    }
+  });
+
+  it('counts an edit of a Variable feature once what it sets changes, however Onshape writes it, and answers a mistake without waiting for Onshape', async () => {
+    const page = studio({ rewrite: (expression) => expression.replace(/^(\d+)mm$/, '$1 mm') });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    const made = (await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }])) as { value: { refs: Record<string, string> } };
+    let started = Date.now();
+    expect(await run([{ edit: made.value.refs.w, parameters: { lengthValue: '60mm' } }])).toHaveProperty('value');
+    expect(Date.now() - started).toBeLessThan(1500);
+    page.personEditsLater('Something of the person', 3000);
+    started = Date.now();
+    expect(await run([{ setVariable: 'height', expression: '1 mm' }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it('refuses a variable added or set to an expression that fails, however late the feature list shows it', async () => {
