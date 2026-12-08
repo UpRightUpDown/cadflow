@@ -1106,7 +1106,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           if (!started) continue;
           // Reading what a change needs can take a while: another edit sent meanwhile stops the step
           // before this one goes, as its version could not be told from the other's.
-          if (kind === 'assembly' && foreign()) throw fail('failed', 'Another edit was sent from this tab during the step, so cadflow sent nothing more.');
+          if (kind === 'assembly' && foreign()) throw fail('failed', made.length > 0 ? 'cadflow sent nothing more.' : 'Another edit was sent from this tab during the step, so cadflow sent nothing.');
           versionBefore = modelVersion();
           await started.send();
         } catch (error) {
@@ -1140,7 +1140,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             if (!showing) throw fail(other ? 'failed' : 'rejected', `Change ${index + 1}: ${other ? 'another edit was sent from this tab during the step, and Onshape did not show this change, so cadflow cannot tell whether it was made.' : 'Onshape answered, but did not make the change.'}`);
             made.push(started.description);
             madeBy.push(pending);
-            throw fail(other ? 'failed' : 'rejected', `Change ${index + 1}: ${other ? 'another edit was sent from this tab during the step.' : 'Onshape made the change, but did not show it in time.'}`);
+            // With another edit about, take-back says why it leaves the step's changes.
+            throw fail(other ? 'failed' : 'rejected', other ? `Change ${index + 1} was made.` : `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
           }
         } else if (!(await until(async () => (await looks()) || evidence(), 2000))) {
           throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);

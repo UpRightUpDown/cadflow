@@ -532,7 +532,7 @@ describe('onshapeChanges in an Assembly', () => {
     setTimeout(() => page.callPending(10, 'Hide : Part 1 <1>'), 50);
     const answer = await step(page, [{ fix: refs.a! }], changing);
     // The fix was made and stays, and the answer says so, as take-back never undoes another's edit.
-    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not take back the 1 change it made') } });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringMatching(/^Change 1 was made\. Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the 1 change it made/) } });
     expect(page.state().instances[refs.a!]!.fixed).toBe(true);
   }, 20_000);
 
@@ -547,7 +547,7 @@ describe('onshapeChanges in an Assembly', () => {
     person = () => page.callPending(50, 'Undo : 1 steps');
     const before = page.writes().length;
     const answer = step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }], changing);
-    expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('cadflow sent nothing more') } });
+    expect(await answer).toMatchObject({ error: { code: 'failed', message: 'Change 1: Another edit was sent from this tab during the step, so cadflow sent nothing.' } });
     expect(page.writes().slice(before)).toEqual([]);
   });
 
