@@ -1231,9 +1231,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const failingBefore = failingNow();
     const sure = !unsure;
     const foreign = () => others !== othersAtStart;
-    // The undo list can show a change before the feature list does, so a change that reads the
-    // feature list, and the check of what the step left failing, first wait a while for the
-    // feature list to show the changes made so far.
+    // Whether the model shows a change; a look that fails is not yet a showing.
     const shown = async (pending: Prepared) => {
       try {
         return await pending.landed();
@@ -1241,14 +1239,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         return false;
       }
     };
-    const allShown = async () => (await Promise.all(madeBy.map(shown))).every(Boolean);
+    // The undo list can show a change before the feature list does, so a change that reads the
+    // feature list, and the check of what the step left failing, first wait a while for the
+    // feature list to show the newest change made, which it shows after the ones before.
+    const newestShown = () => madeBy.length === 0 || shown(madeBy.at(-1)!);
     try {
       for (const [index, pending] of prepared.entries()) {
         if (active().get('elementId') !== elementId) throw fail('failed', 'The tab on screen changed during the step.');
         let started: Started | null;
         let versionBefore = '';
         try {
-          if (pending.readsModel) await until(allShown, 2000);
+          if (pending.readsModel) await until(newestShown, 2000);
           started = await pending.start();
           // Reading what a change needs can take a while: another edit sent meanwhile stops the step
           // before this one goes or is passed over, as what it read may already be gone.
@@ -1263,13 +1264,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const ahead = [...made, started.description];
         // The undo list is evidence only while nothing else was sent from this tab.
         // A look that fails is not yet a showing: the undo list can still show the change was made.
-        const looks = async () => {
-          try {
-            return await pending.landed();
-          } catch {
-            return false;
-          }
-        };
+        const looks = () => shown(pending);
         const evidence = () => sure && !foreign() && aligned(lists.undoStrings, ahead, before);
         if (kind === 'assembly') {
           // An Assembly's tree and 3D view trail its undo list, and the next change and the step's
@@ -1298,7 +1293,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
       // A variable set to what it already held sends nothing, and must build all the same.
       const mustBuild = new Set(prepared.map((pending) => pending.mustBuild?.()).filter((id) => id !== undefined));
-      if (mustBuild.size > 0) await until(allShown, 2000);
+      if (mustBuild.size > 0) await until(newestShown, 2000);
       const broken = [...failingNow()].filter((id) => !failingBefore.has(id) || mustBuild.has(id)).map(nameOf);
       if (broken.length > 0) {
         const why = broken.map(([name, message]) => `${name}: ${message || 'it fails to build.'}`).join(' ');
@@ -1311,17 +1306,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // model shows the undo. In an Assembly that is once the undo's call is answered and the 3D
         // view shows the model's version, as Onshape sends both before it answers; if it never
         // does, the answer says so. In a Part Studio, once no change still shows, or after a while.
-        const shows = async (pending: Prepared) => {
-          try {
-            return await pending.landed();
-          } catch {
-            return false;
-          }
-        };
         if (made.length > 0 && kind === 'assembly' && !(await until(() => idle() && viewCurrent(), 5000))) {
           throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape has not shown it yet. Look at the model before you change it again.`);
         }
-        if (made.length > 0 && kind === 'partStudio') await until(async () => (await Promise.all(madeBy.map(shows))).every((shown) => !shown), 3000);
+        if (made.length > 0 && kind === 'partStudio') await until(async () => (await Promise.all(madeBy.map(shown))).every((showing) => !showing), 3000);
       } catch (left) {
         // Part of the step stays: the call fails, with what went wrong first and what is left.
         throw fail('failed', `${error instanceof Error ? error.message : String(error)} ${(left as Error).message}`);
@@ -1345,6 +1333,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (placeNow() !== 'assembly') return { error: { code: 'wrong-place', message: `${name} works only in an Assembly, and the tab on screen is not one.` } };
     const instanceId = (args as { instance?: unknown } | null)?.instance;
     try {
+      try {
+        allClasses();
+      } catch {
+        throw new Missing("Onshape's message classes were not found.");
+      }
       if (typeof instanceId !== 'string' || !isInstance(instanceId)) throw new RangeError(`${String(instanceId)} is not an instance at the top of this Assembly.`);
       const { inputs, values } = await configurationOf(String(active().get('elementId')), instanceId);
       return { value: { inputs, values } };

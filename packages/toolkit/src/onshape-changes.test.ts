@@ -532,6 +532,16 @@ describe('onshapeChanges', () => {
     expect(await run([{ setVariable: 'depth', expression: '60 mm +' }])).toMatchObject({ error: { code: 'rejected' } });
   });
 
+  it('waits only for the newest change to show, so a variable set twice in a step takes no extra wait', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ addVariable: { name: 'width', expression: '40 mm' } }])).toHaveProperty('value');
+    const started = Date.now();
+    expect(await run([{ setVariable: 'width', expression: '50 mm' }, { setVariable: 'width', expression: '60 mm' }, { setVariable: 'width', expression: '70 mm' }])).toHaveProperty('value');
+    expect(Date.now() - started).toBeLessThan(1500);
+  });
+
   it('refuses setting a variable to the expression it fails with, though that sends nothing', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
