@@ -543,6 +543,17 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree().filter((line) => line.startsWith('Fastened'))).toEqual([]);
   }, 15_000);
 
+  it('sends nothing for a number a mate already holds, however Onshape wrote it', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, pair, changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '10 mm' } }], changing);
+    const before = page.writes().length;
+    expect(await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '10 mm' } }], changing)).toMatchObject({ value: {} });
+    expect(page.writes()).toHaveLength(before);
+  });
+
   it('replaces a formula with the number asked for, though they agree', async () => {
     const page = assembly();
     const changing = onshapeChanges({ fail: [] }, page.root);

@@ -677,8 +677,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // Whether the 3D view shows a version of the model newer than `before`, the model's version just
   // before a write: the model's version has moved past it, and the view shows that version. A view
   // that cannot be read shows nothing.
-  // Whether the 3D view shows the model as it is now, as after an undo or another's edit.
-  const viewCurrent = () => viewShowsAfter('');
   const viewShowsAfter = (before: string) => {
     try {
       const shown = (use('assemblyView') as { microversionIdAndConfiguration?: { microversion?: { theId?: unknown } } }).microversionIdAndConfiguration?.microversion?.theId;
@@ -688,6 +686,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return false;
     }
   };
+  // Whether the 3D view shows the model as it is now, as after an undo or another's edit.
+  const viewCurrent = () => viewShowsAfter('');
 
   type Known = { kind: 'instance' | 'mate' | 'connector'; id?: string };
   async function prepareAssembly(plan: PlannedAssemblyChange[], elementId: string, by: string, known: Map<string, Known>, added: string[]): Promise<Prepared[]> {
@@ -926,8 +926,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // by what the Assembly solves with, its value in its units, however Onshape writes its text.
         const matches = async (exactly: boolean) => {
           const now = (await definition(id())).parameters as Msg[];
+          // Onshape's own text for a number with its unit is as good as the package's; a formula is not.
+          const plain = (n: Msg | undefined) => /^\s*-?\d+(?:\.\d+)?\s*[a-z]+\s*$/.test(String(n?.expression ?? ''));
           const same = (w: Msg, n: Msg | undefined) =>
-            !exactly && w.getMessageName() === 'bsedit.GBTMParameterQuantity' ? n?.value === w.value && n?.units === w.units : holds(w) === holds(n!);
+            w.getMessageName() === 'bsedit.GBTMParameterQuantity' && (!exactly || plain(n)) ? n?.value === w.value && n?.units === w.units : holds(w) === holds(n!);
           return wanted.every((w) => same(w, now.find((p) => p.parameterId === w.parameterId)));
         };
         prepared.push({
