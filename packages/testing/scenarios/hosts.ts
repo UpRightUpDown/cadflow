@@ -1,11 +1,13 @@
 // Package hosts, with no Onshape sign-in. Acme parts is installed from a folder after a review that
 // names what its host asks for. Its host reads a parts list from the folder chosen in its settings,
 // for its command in the app place and for an outside program, and keeps a count in its data
-// folder. It is refused a file outside its grant, an address and a program it did not name. Killing
+// folder. It runs as the app's executable in Node mode under Node's permission model, and it is
+// refused a file outside its grant, an address and a program it did not name. Killing
 // its process fails nothing but its own call: the app carries on, one notice names the package, and
 // the next call starts it again. With nothing to do it stops by itself, and starts on the next call.
 // Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,6 +41,13 @@ const { client } = app;
 const shot = async (name: string) => console.log(`  picture: ${await app.windowShot(`${name}-${theme}`)}`);
 const host = async () => (await client.call(packagesList, {})).packages.find((p) => p.id === 'acme.parts')?.host;
 const call = async (id: string, args: Record<string, string> = {}) => (await client.call(functionsCall, { id, args })).result;
+// What a process was started with, as the system says.
+const commandLine = (pid: number) =>
+  process.platform === 'win32'
+    ? execFileSync('powershell', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { encoding: 'utf8' })
+    : process.platform === 'linux'
+      ? readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')
+      : execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8' });
 
 try {
   await client.call(tabsOpen, { url: 'https://example.com/' });
@@ -88,9 +97,16 @@ try {
   assert.equal((await reached({ program: 'whoami' })).ok, true);
   console.log('  reached the chosen folder and whoami, as asked');
 
-  // Killing its process: the call it was on fails, the app carries on, and the next call starts it.
+  // The host is the app's own executable run as Node, under Node's permission model, given only
+  // its code, its data folder, the chosen folder to read, and programs.
   const before = await host();
   assert.equal(before?.state, 'running');
+  const line = commandLine(before!.pid!);
+  for (const flag of ['--permission', `--allow-fs-write=${join(app.userFolder, 'data', 'acme.parts')}`, `--allow-fs-read=${parts}`, '--allow-child-process']) assert.ok(line.includes(flag), `${flag} is not in ${line}`);
+  assert.ok(!line.includes(`--allow-fs-write=${parts}`) && !line.includes('--allow-addons') && !line.includes('--allow-worker'), line);
+  console.log(`  its process runs under Node's permission model: ${[...new Set(line.match(/--permission|--allow-[\w-]+/g))].join(' ')}`);
+
+  // Killing its process: the call it was on fails, the app carries on, and the next call starts it.
   let mark = await logMark(client);
   process.kill(before!.pid!);
   console.log(`  ${await logLine(client, 'Its host quit unexpectedly', mark)}`);

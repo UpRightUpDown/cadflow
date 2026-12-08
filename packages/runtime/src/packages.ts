@@ -176,7 +176,7 @@ export class Packages {
     onChange: () => void;
     toolkitFail: string[];
     /** How a package's host process is started; without it, no host runs. */
-    hosts?: { spawn: (spec: HostSpec) => HostProcess; memory?: (pid: number) => number | undefined; limits?: Partial<HostLimits>; profileFolder?: string };
+    hosts?: { spawn: (spec: HostSpec) => HostProcess; limits?: Partial<HostLimits>; profileFolder?: string };
   }) {
     this.#dir = join(options.userFolder, 'packages');
     this.#guarded = { userFolder: options.userFolder, ...(options.hosts?.profileFolder ? { profileFolder: options.hosts.profileFolder } : {}) };
@@ -204,7 +204,6 @@ export class Packages {
         (() => {
           throw new OperationError('not-available', 'Hosts cannot start here.');
         }),
-      ...(options.hosts?.memory ? { memory: options.hosts.memory } : {}),
       ...(options.hosts?.limits ? { limits: options.hosts.limits } : {}),
       log: options.log,
       say: (text, tone) => this.pages.say(text, tone),

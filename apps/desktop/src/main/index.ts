@@ -1,12 +1,12 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, utilityProcess } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop } from 'electron';
 import { z } from 'zod';
 import { channels } from '@cadflow/contracts/channels';
 import type { ShellState } from '@cadflow/contracts/shell';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
 import { GitHub } from '@cadflow/runtime/github';
-import type { HostProcess } from '@cadflow/runtime/hosts';
+import { forkHost } from '@cadflow/runtime/host-process';
 import { watchFiles, writeWhole } from '@cadflow/runtime/jsonc-file';
 import { Keymap } from '@cadflow/runtime/keymap';
 import { Log } from '@cadflow/runtime/log';
@@ -80,31 +80,14 @@ const packages = new Packages({
   // A test run can make the toolkit miss a piece of Onshape's page, as an Onshape release might.
   toolkitFail: (process.env.CADFLOW_TOOLKIT_FAIL ?? '').split(',').filter(Boolean),
   hosts: {
-    spawn: (spec) => hostProcess(spec.name),
-    // The working set: what the process holds in memory, its own code and data together.
-    memory: (pid) => {
-      const kilobytes = app.getAppMetrics().find((metric) => metric.pid === pid)?.memory.workingSetSize;
-      return kilobytes === undefined ? undefined : kilobytes * 1024;
-    },
+    // A package's host: this app's own binary run as Node, a process of its own (PRD H1), which
+    // runs the host runtime in host.js under Node's permission model.
+    spawn: (spec) => forkHost(spec.grants, { entry: join(import.meta.dirname, 'host.js'), execPath: process.execPath }),
     profileFolder: app.getPath('userData'),
     // A test run can make hosts stop sooner when idle, in seconds.
     ...(Number(process.env.CADFLOW_HOST_IDLE) > 0 ? { limits: { idle: Number(process.env.CADFLOW_HOST_IDLE) * 1000 } } : {}),
   },
 });
-
-// A package's host: a utility process of its own (PRD H1), which runs the host runtime.
-function hostProcess(name: string): HostProcess {
-  const child = utilityProcess.fork(join(import.meta.dirname, 'host.js'), [], { serviceName: `cadflow host: ${name}`, stdio: 'ignore' });
-  return {
-    get pid() {
-      return child.pid;
-    },
-    post: (message) => child.postMessage(message),
-    onMessage: (listener) => child.on('message', listener),
-    onExit: (listener) => child.once('exit', () => listener()),
-    kill: () => void child.kill(),
-  };
-}
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
 const installs = new PackageInstalls({
   userFolder: folder,

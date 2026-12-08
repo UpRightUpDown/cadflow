@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { runInThisContext } from 'node:vm';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HostMessage, HostPackage, MainToHost } from '@cadflow/contracts/host';
-import { startHost } from './host-runtime.ts';
+import { programPathsOf, startHost } from './host-runtime.ts';
 
 const folder = () => mkdtempSync(join(tmpdir(), 'cadflow-host-'));
 
@@ -37,9 +37,11 @@ function host(code: string, pkg: Partial<HostPackage> = {}) {
     const got = await next((m) => (m.type === 'result' || m.type === 'error') && m.call === message.call);
     return got.type === 'result' ? { value: got.value } : { error: { code: (got as { code: string }).code, message: (got as { message: string }).message } };
   };
+  const grants = pkg.grants ?? { data: null, folders: [], network: [], programs: [] };
   sloppy(listener, {
     type: 'start',
-    package: { id: 'acme', name: 'Acme', code, file: 'packages/acme/host.js', settings: {}, functions: ['acme.go'], commands: ['acme.run'], grants: { data: null, folders: [], network: [], programs: [] }, ...pkg },
+    // The main process finds the programs, as it does for a real host.
+    package: { id: 'acme', name: 'Acme', code, file: 'packages/acme/host.js', settings: {}, functions: ['acme.go'], commands: ['acme.run'], programPaths: programPathsOf(grants), ...pkg, grants },
   });
   return {
     posted,

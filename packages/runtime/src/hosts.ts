@@ -1,11 +1,12 @@
 import { hostMessage, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
 import type { JsonObject } from '@cadflow/contracts/page';
 import type { FunctionAnswer } from './functions.ts';
+import { programPathsOf } from './host-runtime.ts';
 import { OperationError } from './operations.ts';
 
 type Level = 'info' | 'warn' | 'error';
 
-/** One host's process, as the main process reaches it: Electron's utility process, or a test's own. */
+/** One host's process, as the main process reaches it: Electron run as Node, or a test's own. */
 export interface HostProcess {
   readonly pid: number | undefined;
   post(message: MainToHost): void;
@@ -15,7 +16,7 @@ export interface HostProcess {
 }
 
 /** A package whose host can run, as the runtime gives it. */
-export interface HostSpec extends HostPackage {
+export interface HostSpec extends Omit<HostPackage, 'programPaths'> {
   /** Counts up each time the package is read again, so a host of older code stops. */
   revision: number;
 }
@@ -38,6 +39,8 @@ interface Running {
   calls: Map<number, { resolve: (answer: FunctionAnswer) => void; what: string }>;
   idle: NodeJS.Timeout | undefined;
   lastPong: number;
+  /** The memory its process used at its last pong, in bytes. */
+  memory: number | undefined;
   /** Why cadflow stopped it, or null while it should run. */
   stopping: string | null;
   /** What went wrong, when cadflow stopped it for a fault: it stopped answering, or used too much memory. */
@@ -81,7 +84,6 @@ export class Hosts {
   readonly #say: (text: string, tone: 'info' | 'warning') => void;
   readonly #onChange: () => void;
   readonly #callOut: (from: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
-  readonly #memory: (pid: number) => number | undefined;
   readonly #limits: HostLimits;
   #specs = new Map<string, HostSpec>();
   #running = new Map<string, Running>();
@@ -96,8 +98,6 @@ export class Hosts {
     onChange: () => void;
     /** Runs a function a host's code called, as its package: checked and routed by the runtime. */
     callOut: (from: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
-    /** The memory a process uses, in bytes, if it can be told. */
-    memory?: (pid: number) => number | undefined;
     limits?: Partial<HostLimits>;
   }) {
     this.#spawn = options.spawn;
@@ -105,7 +105,6 @@ export class Hosts {
     this.#say = options.say;
     this.#onChange = options.onChange;
     this.#callOut = options.callOut;
-    this.#memory = options.memory ?? (() => undefined);
     this.#limits = { ...hostLimits, ...options.limits };
   }
 
@@ -204,11 +203,11 @@ export class Hosts {
     const started = new Promise<void>((resolve, reject) => (settle = { resolve, reject }));
     // A call that waits on it handles a failed start; nothing else needs to.
     started.catch(() => {});
-    const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), idle: undefined, lastPong: Date.now(), stopping: null, fault: null };
+    const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), idle: undefined, lastPong: Date.now(), memory: undefined, stopping: null, fault: null };
     this.#running.set(spec.id, running);
     process.onMessage((raw) => this.#receive(running, raw, settle));
     process.onExit(() => this.#exited(running, settle));
-    process.post({ type: 'start', package: { id: spec.id, name: spec.name, code: spec.code, file: spec.file, settings: spec.settings, functions: spec.functions, commands: spec.commands, grants: spec.grants } });
+    process.post({ type: 'start', package: { id: spec.id, name: spec.name, code: spec.code, file: spec.file, settings: spec.settings, functions: spec.functions, commands: spec.commands, programPaths: programPathsOf(spec.grants), grants: spec.grants } });
     this.#log('info', spec.id, 'Its host started.');
     this.#watch();
     this.#onChange();
@@ -249,6 +248,7 @@ export class Hosts {
       }
       case 'pong':
         running.lastPong = Date.now();
+        running.memory = message.memory;
         return;
       case 'log':
         return this.#log(message.level, id, message.message);
@@ -349,8 +349,7 @@ export class Hosts {
     const now = Date.now();
     for (const running of this.#running.values()) {
       if (running.stopping) continue;
-      const pid = running.process.pid;
-      const used = pid === undefined ? undefined : this.#memory(pid);
+      const used = running.memory;
       if (used !== undefined && used > this.#limits.memory) {
         this.#fault(running, `used more than ${Math.round(this.#limits.memory / 1024 / 1024)} MB of memory`);
       } else if (now - running.lastPong > this.#limits.hungAfter) {

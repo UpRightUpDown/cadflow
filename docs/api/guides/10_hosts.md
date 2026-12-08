@@ -76,6 +76,8 @@ In host code, `cadflow` has `files`, `net` and `programs`, and the parts that ne
 
 Host code is plain JavaScript with nothing else in scope: no `require`, `process` or `fetch`. It cannot make code from text with `eval` or `new Function`, and cadflow refuses host code that holds an `import()`, even in a string. Bundle what it uses into the one file, and use `cadflow` for anything outside its own memory. A path, an address or a program outside what your manifest asks for is refused with `not-allowed`.
 
+The process your host runs in is held to the same grant by Node's permission model: it can read and write only its data folder and the folders the person chose, and cannot load addons or start workers. It can start programs only when your manifest names one.
+
 ## How a host lives
 
 - It starts the first time something needs it: a command in the app place, or a call to a host function.

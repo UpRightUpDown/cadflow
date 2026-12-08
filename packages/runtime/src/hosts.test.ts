@@ -18,13 +18,14 @@ const spec = (code: string, more: Partial<HostSpec> = {}): HostSpec => ({
 
 const answers = "cadflow.functions.handle('acme.go', (args) => args.n * 2); cadflow.commands.handle('acme.run', () => 'ran');";
 
-function hosts(limits: Partial<HostLimits> = {}, options: { memory?: (pid: number) => number | undefined; callOut?: (from: string, id: string, args: JsonObject) => Promise<never> } = {}) {
+function hosts(limits: Partial<HostLimits> = {}, options: { memory?: number; callOut?: (from: string, id: string, args: JsonObject) => Promise<never> } = {}) {
   const made: Fake[] = [];
   const said: string[] = [];
   const watchers: (() => void)[] = [];
   const h = new Hosts({
     spawn: () => {
       const fake = new Fake();
+      if (options.memory !== undefined) fake.memory = options.memory;
       made.push(fake);
       return fake;
     },
@@ -32,7 +33,6 @@ function hosts(limits: Partial<HostLimits> = {}, options: { memory?: (pid: numbe
     say: (text) => said.push(text),
     onChange: () => watchers.splice(0).forEach((w) => w()),
     callOut: options.callOut ?? (async () => ({ value: null }) as never),
-    ...(options.memory ? { memory: options.memory } : {}),
     limits: { idle: 60_000, checkEvery: 60_000, hungAfter: 60_000, ...limits },
   });
   // Resolves once the host's state fits, checked each time the hosts change.
@@ -119,7 +119,7 @@ describe('Hosts', () => {
   });
 
   it('stops a host that uses more memory than it may', async () => {
-    const { h, made } = hosts({ checkEvery: 10, memory: 1000 }, { memory: () => 2000 });
+    const { h, made } = hosts({ checkEvery: 10, memory: 1000 }, { memory: 2000 });
     h.sync([spec("cadflow.functions.handle('acme.go', () => new Promise(() => {}));")]);
     expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ error: { code: 'host-stopped', message: 'The host of Acme stopped before it answered: it used more than 0 MB of memory.' } });
     expect(made[0]!.alive).toBe(false);

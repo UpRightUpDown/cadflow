@@ -10,10 +10,13 @@ files:
   - out/**
   - package.json
 # Chromium encrypts cookies, the Onshape session among them, with the system's key store only when
-# this fuse is on. scripts/check-fuses.ts fails the package and release workflows if it is off.
+# this fuse is on. Package hosts and the `cadflow` launchers run the app's own executable as Node,
+# which needs runAsNode on: Electron's default, written here so it is not turned off by accident.
+# scripts/check-fuses.ts fails the package and release workflows if either is off.
 # Flipping a fuse breaks the macOS ad-hoc signature, so it is made again.
 electronFuses:
   enableCookieEncryption: true
+  runAsNode: true
   resetAdHocDarwinSignature: true
 # The `cadflow` command line's launchers, in resources/bin. The Windows installer puts that folder on
 # the PATH (build/installer.nsh); macOS and Linux take a step the docs describe.

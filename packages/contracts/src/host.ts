@@ -28,6 +28,11 @@ export interface HostPackage {
   settings: Record<string, SettingValue>;
   /** The host functions its manifest declares, by id. */
   functions: string[];
+  /**
+   * Where each program it may run was found, by name. cadflow looks them up as the host starts,
+   * since the host may not read the PATH's folders.
+   */
+  programPaths: Record<string, string>;
   /** The commands in the app place its manifest declares, by id. */
   commands: string[];
   grants: HostGrants;
@@ -53,7 +58,8 @@ export const hostMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('failed'), message: text(2000), line: z.number().int().positive().optional() }),
   z.object({ type: z.literal('result'), call: z.number().int(), value: z.json().optional() }),
   z.object({ type: z.literal('error'), call: z.number().int(), ...failure }),
-  z.object({ type: z.literal('pong') }),
+  // With the memory its process uses, in bytes, as the host runtime reads it.
+  z.object({ type: z.literal('pong'), memory: z.number().nonnegative().optional() }),
   z.object({ type: z.literal('log'), level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
   z.object({ type: z.literal('notice'), text: text(300) }),
   // The host's code calls a function, of its own package or of a package it needs.

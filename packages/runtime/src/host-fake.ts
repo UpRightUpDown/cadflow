@@ -12,6 +12,8 @@ export class FakeHostProcess implements HostProcess {
   alive = true;
   /** A hung host answers nothing, not even a ping. */
   hung = false;
+  /** The memory it says it uses, in bytes. */
+  memory = 0;
   #toHost!: (message: MainToHost) => void;
   #listeners: ((message: unknown) => void)[] = [];
   #exits: (() => void)[] = [];
@@ -22,6 +24,7 @@ export class FakeHostProcess implements HostProcess {
         queueMicrotask(() => this.alive && this.#listeners.forEach((l) => l(message)));
       },
       onMessage: (listener) => (this.#toHost = listener),
+      memory: () => this.memory,
     });
   }
   post(message: MainToHost): void {

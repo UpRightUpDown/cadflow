@@ -11,8 +11,10 @@ import { OperationError } from './operations.ts';
 // code in a vm context of its own, which holds JavaScript itself and `cadflow` and nothing else: no
 // require, process, fetch or import. Files, the network and programs are reached only through
 // `cadflow`, which checks each path, address and program against what the manifest asked for and
-// the person agreed to (H4, X5). Electron's utility process does not apply Node's permission model,
-// so this is where the grant is enforced.
+// the person agreed to (H4, X5). This is the inner wall: the process itself runs under Node's
+// permission model, which host-process.ts sets from the same grant, so code that got out of the
+// context would still reach only the grant's files, unless the grant names a program. The network,
+// and which programs, are checked only here.
 //
 // Every object made outside the context leads back out of it: its constructor's constructor is
 // this realm's Function, which can reach `process`. So nothing made here ever crosses in. The
@@ -25,6 +27,8 @@ import { OperationError } from './operations.ts';
 export interface HostPort {
   post(message: HostMessage): void;
   onMessage(listener: (message: MainToHost) => void): void;
+  /** The memory the process uses, in bytes, sent with each pong. */
+  memory?: () => number;
 }
 
 /**
@@ -309,7 +313,7 @@ export function startHost(port: HostPort): void {
       case 'fetch':
         return reply(m.id, () => request(pkg!, m));
       case 'run':
-        return reply(m.id, () => run(pkg!, roots, m));
+        return reply(m.id, () => run(pkg!, m));
     }
   }
 
@@ -354,7 +358,7 @@ export function startHost(port: HostPort): void {
       case 'settings':
         return toContext({ kind: 'settings', values: message.values });
       case 'ping':
-        return port.post({ type: 'pong' });
+        return port.post({ type: 'pong', ...(port.memory ? { memory: port.memory() } : {}) });
       case 'answer': {
         const asked = calls.get(message.call);
         if (asked === undefined) return;
@@ -366,12 +370,13 @@ export function startHost(port: HostPort): void {
 }
 
 /** A folder the host may reach: its real path, so a link inside it cannot lead out. */
-interface Root {
+export interface Root {
   real: string;
   write: boolean;
 }
 
-function rootsOf(grants: HostGrants): Root[] {
+/** The folders a grant gives, by real path. Makes the data folder if it is not there yet. */
+export function rootsOf(grants: HostGrants): Root[] {
   const roots: Root[] = [];
   const add = (path: string, write: boolean) => {
     try {
@@ -482,6 +487,18 @@ async function capped(response: Response): Promise<string> {
 }
 
 /**
+ * Where each program a grant names was found. The main process looks, since the host may not read
+ * the PATH's folders; a program not found is left out, and the host says it is not installed.
+ */
+export function programPathsOf(grants: HostGrants): Record<string, string> {
+  const roots = rootsOf(grants);
+  return Object.fromEntries(grants.programs.flatMap((name) => {
+    const path = findProgram(name, roots);
+    return path ? [[name, path]] : [];
+  }));
+}
+
+/**
  * Finds a program by name in the folders the PATH names, never the current folder, and never a
  * folder the host can write to, so the host cannot run a program of its own under a granted name.
  */
@@ -509,11 +526,11 @@ function findProgram(name: string, roots: Root[]): string | null {
 const programArgs = z.array(z.string().max(32_768)).max(200);
 
 /** Runs a program the manifest named, without a shell, and answers its exit code and output. */
-function run(pkg: HostPackage, roots: Root[], m: Extract<FromContext, { op: 'run' }>): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function run(pkg: HostPackage, m: Extract<FromContext, { op: 'run' }>): Promise<{ code: number | null; stdout: string; stderr: string }> {
   if (!pkg.grants.programs.includes(m.name)) throw refuse(`${pkg.name} did not name the program ${m.name} in its manifest, so it cannot run it.`);
   const args = programArgs.safeParse(m.args);
   if (!args.success) throw new OperationError('invalid-args', "Give a program's arguments as a list of texts.");
-  const path = findProgram(m.name, roots);
+  const path = Object.hasOwn(pkg.programPaths, m.name) ? pkg.programPaths[m.name] : undefined;
   if (!path) throw new OperationError('not-found', `${m.name} is not installed, or not in a folder the PATH names.`);
   return new Promise((done, reject) => {
     const child = spawn(path, args.data, { shell: false, windowsHide: true, cwd: pkg.grants.data ?? homedir(), stdio: ['pipe', 'pipe', 'pipe'] });
