@@ -74,8 +74,10 @@ try {
   await run('acme.finish.unfold');
   folder = null;
   assert.deepEqual(await features(), before);
-  // Onshape still shows each step's entries as cadflow expects, so a refused step is taken back whole.
-  assert.equal(((await run('acme.blocks.badReference')) as { code: string }).code, 'rejected');
+  // Onshape still shows each step's entries as cadflow expects, so a refused step is taken back
+  // whole: its sketch is made, its extrude fails, and the sketch goes too.
+  assert.equal(((await run('acme.blocks.halfBlock')) as { code: string }).code, 'rejected');
+  assert.deepEqual(await features(), before);
 
   // Globex limits keeps names: a step that renames is stopped before anything is sent.
   await client.call(packagesTurnOn, { id: 'globex.limits' });
@@ -101,12 +103,15 @@ try {
   console.log(`  instances in a folder: ${JSON.stringify(grouped)}`);
   console.log(`  picture: ${await app.screenshot(`instance-folder-${theme}`)}`);
   const [left, right] = grouped.holds;
-  assert.deepEqual(await run('acme.finish.shuffle'), { moved: right, out: [left], back: [left, right] });
+  assert.deepEqual(await run('acme.finish.shuffle'), { moved: right, out: [left], back: [left, right], reordered: [right, left] });
   console.log('  renamed, one instance out and back in');
   await run('acme.finish.unfold');
   folder = null;
   console.log('  unpacked');
+  // Its connector is made, its mate fails, and the connector goes too.
+  const items = await run('acme.pairs.tree');
   assert.equal(((await run('acme.pairs.badMate')) as { code: string }).code, 'rejected');
+  assert.deepEqual(await run('acme.pairs.tree'), items);
 } finally {
   // Leaves the document as it was: no folder, no pair, no block.
   if (folder) await run('acme.finish.unfold', { folder }).catch((error: unknown) => console.log(`  could not unpack ${folder}: ${String(error)}`));

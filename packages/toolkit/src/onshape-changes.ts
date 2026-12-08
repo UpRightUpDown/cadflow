@@ -568,6 +568,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
     // A part's name, material and colour, each the message Onshape's own part list or dialog sends,
     // so each is one entry in its undo list.
+    // What shows each part change this step makes, by part, so a copy of a material can wait to read it.
+    const partShows = new Map<string, (() => boolean)[]>();
     const partChanges = (change: Extract<PlannedChange, { part: string }>): Prepared[] => {
       const partList = use('partProperties');
       const id = change.part;
@@ -598,23 +600,27 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (change.material) {
         const given = change.material;
         let wanted: Msg;
-        // A copy is of the material the other part has when the change is sent, after the changes before it.
+        // A copy is of the material the other part has when the change is sent, as the changes
+        // before it in the step left it: Onshape can show a change in its undo list before its part list.
         let copy = () => wanted;
+        let earlier: (() => boolean)[] = [];
         if ('custom' in given) {
           // As the material dialog's Custom tab makes one: no library, and a density in kg/m^3.
           const rest = { id: 'CustomMaterial', displayName: given.custom.name, libraryName: '', libraryReference: null, properties: [{ name: 'DENS', value: String(given.custom.density), units: 'kg/m^3', displayName: 'Density' }] };
           wanted = (call(use('materialBuilder'), 'convertRESTMaterialToSocketMaterial', rest) as { material: Msg }).material;
         } else {
           if (!partNamed(given.from)) throw new RangeError(`${given.from} is not a part in this Part Studio, so its material cannot be copied.`);
+          earlier = [...(partShows.get(given.from) ?? [])];
           copy = () => {
             const source = part(given.from);
-            if (!source.material?.id) throw new RangeError(`${source.name} has no material to copy.`);
+            if (!source.material?.id) throw fail('rejected', `${source.name} has no material to copy.`);
             return source.material.clone();
           };
         }
         const assigned = () => materialKey(part(id).material) === materialKey(wanted);
         prepared.push({
-          start() {
+          async start() {
+            if (!(await until(() => earlier.every((shows) => shows()), 3000))) throw fail('rejected', `Onshape did not show the changes to ${'from' in given ? given.from : id} in time to copy its material.`);
             wanted = copy();
             return assigned() ? null : batch('Assign material', (property) => (property.material = wanted));
           },
@@ -643,6 +649,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           landed: shows,
         });
       }
+      partShows.set(id, [...(partShows.get(id) ?? []), ...prepared.map((each) => () => Boolean(each.landed()))]);
       return prepared;
     };
 
@@ -1300,7 +1307,18 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const position = (of: string) => Number(assembly().tree.get(pathOf(of) ?? '')?.indexInParent);
         // Into a folder is last in it; after another is right after it. Onshape numbers what is
         // beside each other in one count, instances and folders alike.
-        const last = () => Math.max(...[...assembly().tree.keys()].map((path) => path.split('.').at(-1)!).filter((other) => (isInstance(other) || isTreeFolder(other)) && parentOf(other) === parent()).map(position));
+        const last = () => {
+          const { tree } = assembly();
+          const folder = pathOf(parent() ?? '');
+          const depth = folder === undefined ? 1 : folder.split('.').length + 1;
+          let most = -Infinity;
+          for (const [path, node] of tree) {
+            const kind = kindIn(tree, path);
+            const beside = folder === undefined ? !onshapeLists.has(path) : path.startsWith(`${folder}.`);
+            if (beside && path.split('.').length === depth && (kind === 'Instance' || kind === 'Folder')) most = Math.max(most, Number(node.indexInParent));
+          }
+          return most;
+        };
         const there = () => parentOf(id()) === parent() && position(id()) === (into ? last() : position(target()) + 1);
         prepared.push({
           start() {
@@ -1310,9 +1328,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             const message = make('ui.assembly.GBTUiAssemblyRestructure', { elementId, sourceOccurrences: [at([id()])], targetOccurrence: at([target()]), targetOption: into ? 2 : 0 });
             message.editDescription = label(message.constructEditMessage('Restructure', name));
             message.reorderEditDescription = label(message.constructEditMessage('Reorder', name));
-            // Onshape names a move within one folder a reorder.
-            const description = String(parentOf(id()) === parent() ? message.reorderEditDescription : message.editDescription);
-            return { description, send: () => send(message).then(() => {}) };
+            // Onshape's undo list says Restructure, within one folder too, as seen live.
+            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
           },
           landed: there,
         });

@@ -304,10 +304,10 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
         const into = message.targetOption === 2;
         if (into && !s.folders[target]) return { error: 'Cannot move into an instance.' };
         const parent = into ? target : s.instances[target]?.folder;
-        const before = moving.folder;
         moving.folder = parent;
         moving.order = into ? ++ids : (s.instances[target] ?? s.folders[target])!.order + 0.5;
-        record(String(before === parent ? message.reorderEditDescription : message.editDescription));
+        // Onshape writes Restructure, within one folder too.
+        record(String(message.editDescription));
         return { error: '' };
       }
       case 'partstudiofolders.GBTUiDeleteFolder': {
@@ -761,7 +761,7 @@ describe('onshapeChanges in an Assembly', () => {
     const page = assembly();
     const { value } = (await step(page, [...pair.slice(0, 2), { folder: { name: 'Pair', holds: ['a', 'b'], ref: 'pair' } }])) as { value: { refs: Record<string, string> } };
     expect(await step(page, [{ move: value.refs.a!, into: value.refs.pair! }])).toMatchObject({ value: {} });
-    expect(page.lists.undoStrings[0]).toBe('Reorder : Part 1 <1> (Acme)');
+    expect(page.lists.undoStrings[0]).toBe('Restructure : Part 1 <1> (Acme)');
     const tree = page.root.btTs.ui.controller.documentcontroller.Controller.getOpenDocumentController().documentModel.getActiveElement().definition.assemblyTree.pathToNodes;
     expect([value.refs.a!, value.refs.b!].map((id) => (tree.get(`${value.refs.pair!}.${id}`) as unknown as { indexInParent: number }).indexInParent)).toEqual([1, 0]);
   });

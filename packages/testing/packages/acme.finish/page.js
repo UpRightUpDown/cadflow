@@ -45,8 +45,8 @@ cadflow.commands.handle('acme.finish.group', async (args) => {
   return { folder: refs.folder, holds };
 });
 
-// Two steps on the last folder: rename it and move its last item out, after it; then move that
-// item back in, last. Answers what the folder holds after each.
+// Steps on the last folder: rename it and move its last item out, after it; then move that item
+// back in, last. In an Assembly, then move its first instance last. Answers what the folder holds after each.
 cadflow.commands.handle('acme.finish.shuffle', async (args) => {
   if (!last) throw Object.assign(new Error('Make a folder first.'), { code: 'no-folder' });
   const inAssembly = last.place === 'assembly';
@@ -56,7 +56,11 @@ cadflow.commands.handle('acme.finish.shuffle', async (args) => {
   await change([{ rename: last.folder, name: typeof args.name === 'string' ? args.name : 'Renamed' }, { move: item, after: last.folder }]);
   const out = await holds();
   await change([{ move: item, into: last.folder }]);
-  return { moved: item, out, back: await holds() };
+  const back = await holds();
+  // In an Assembly, the first instance moves into the folder it is in, which puts it last.
+  if (!inAssembly) return { moved: item, out, back };
+  await change([{ move: back[0], into: last.folder }]);
+  return { moved: item, out, back, reordered: await holds() };
 });
 
 // The folder an outside program names, or the last one made here.

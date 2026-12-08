@@ -107,12 +107,17 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
+function studio(options: { partsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
   const entries: { description: string; after: Feature[]; parts: Part[] }[] = [];
-  const baseParts: Part[] = [{ id: 'JID', name: 'Part 1', material: { id: '' }, appearance: { color: new Uint8Array(), opacity: 255 } }];
+  const baseParts: Part[] = [
+    { id: 'JID', name: 'Part 1', material: { id: '' }, appearance: { color: new Uint8Array(), opacity: 255 } },
+    ...(options.secondPart ? [{ id: 'JKD', name: 'Part 2', material: { id: 'Steel', name: 'Steel' }, appearance: { color: new Uint8Array(), opacity: 255 } }] : []),
+  ];
+  // The part list as the tab shows it, which can trail the undo list.
+  let shownParts: Part[] = baseParts;
   const nowParts = () => (at === 0 ? baseParts : entries[at - 1]!.parts);
   let at = 0;
   let pending: Feature | null = null;
@@ -128,6 +133,8 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   };
   const record = (description: string, after: Feature[], parts: Part[] = nowParts()) => {
     entries.splice(at, entries.length - at, { description, after, parts });
+    if (options.partsLag) setTimeout(() => (shownParts = parts), options.partsLag);
+    else shownParts = parts;
     at = entries.length;
     show();
   };
@@ -157,7 +164,7 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
     getRollbackBarNodeId: () => 'RB',
     locationBeforeNode: (where: ReturnType<typeof location>, id: string) => where.beforeNode(id),
     getVisibleBodiesParts: () =>
-      nowParts().map((part) => ({ ...part, isHidden: false, visibility: 2, getFilledInAppearance: () => ({ color: new Uint8Array([153, 153, 153]), opacity: 255 }) })),
+      shownParts.map((part) => ({ ...part, isHidden: false, visibility: 2, getFilledInAppearance: () => ({ color: new Uint8Array([153, 153, 153]), opacity: 255 }) })),
     getNodeModelFromFeatureId: (id: string) => {
       const list = now();
       const found = list.find((f) => f.featureId === id && !f.folder);
@@ -780,13 +787,13 @@ describe('onshapeChanges', () => {
     expect(page.sent).toHaveLength(sent);
   });
 
-  it('refuses a part or a material that is not there before sending anything', async () => {
+  it('refuses a part or a material that is not there, sending nothing', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
     const go = (change: unknown) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([change]) });
     expect(await go({ part: 'JZZ', name: 'Nope' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('JZZ is not a part in this Part Studio') } });
     expect(await go({ part: 'JID', material: { from: 'JZZ' } })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('JZZ is not a part in this Part Studio, so its material cannot be copied') } });
-    expect(await go({ part: 'JID', material: { from: 'JID' } })).toEqual({ error: { code: 'invalid-args', message: 'Part 1 has no material to copy.' } });
+    expect(await go({ part: 'JID', material: { from: 'JID' } })).toEqual({ error: { code: 'rejected', message: 'Change 1: Part 1 has no material to copy.' } });
     expect(page.sent).toEqual([]);
   });
 
@@ -824,6 +831,15 @@ describe('onshapeChanges', () => {
     expect(page.sent).toHaveLength(sent);
     const folder = ((await go([{ folder: { name: 'Base', holds: [first.sketch!, first.block!], ref: 'f' } }])) as { value: { refs: Record<string, string> } }).value.refs.f!;
     expect(await go([{ delete: folder }])).toEqual({ error: { code: 'invalid-args', message: `${folder} is a folder. Name a feature, or unpack the folder.` } });
+  });
+
+  it("copies a part's material once the part list shows an earlier change in the step, though the undo list showed it first", async () => {
+    const page = studio({ secondPart: true, partsLag: 150 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Oak', density: 700 } }, { part: 'JKD', material: { from: 'JID' } }]) });
+    expect(answer).toMatchObject({ value: {} });
+    await settle();
+    expect(page.partsNow().map((part) => part.material)).toEqual(['Oak', 'Oak']);
   });
 
   it("copies a part's material as an earlier change in the step left it", async () => {
