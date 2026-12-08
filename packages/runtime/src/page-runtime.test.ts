@@ -2,6 +2,7 @@ import { createContext, runInContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import type { MainToPage, PageMessage, PagePackage } from '@cadflow/contracts/page';
 import { onshapeChanges } from '@cadflow/toolkit/onshape-changes';
+import { onshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
 import { startPage, type PageHost } from './page-runtime.ts';
 
@@ -16,8 +17,8 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     onMessage: (fn) => (listener = fn),
     toolkit: ((make: unknown) => {
       const page: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, watch: () => null, ...toolkit };
-      // Changing the model answers as the rest of this toolkit does.
-      return make === onshapeChanges ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
+      // Changing the model and Onshape's own commands answer as the rest of this toolkit does.
+      return make === onshapeChanges || make === onshapeCommands ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
     }) as never,
     world: async (id, name, api, scripts) => {
       if (worldsWait) await worldsWait();
@@ -656,6 +657,59 @@ describe('startPage', () => {
       const { plans, out } = await changing("cadflow.events.on('model.changing', () => ({ stopped: true }));", `cadflow.functions.call('cadflow.partStudio.change', { changes: ${JSON.stringify(extrude)} })`);
       expect(out).toMatchObject({ code: 'cancelled' });
       expect(plans).toEqual([]);
+    });
+  });
+
+  describe("Onshape's own commands", () => {
+    const listed = [
+      { id: 'extrude', label: 'Extrude', feature: 'extrude' },
+      { id: 'htdBelt:d1::v2::e3::m4', label: 'Belt' },
+    ];
+    // A tab whose toolkit lists two commands and records every call it gets. acme.a's code sets
+    // globalThis.out to what its call answered.
+    async function running(call: string, handlers = '') {
+      const calls: unknown[] = [];
+      const page = tab({
+        element: () => 'e1',
+        call: (name: string, args: unknown) => {
+          calls.push({ name, args });
+          return name === 'onshape.commands' ? { value: listed } : name === 'onshape.run' ? { value: { dialog: true } } : { value: { added: ['F1'], refs: {} } };
+        },
+      });
+      await page.send(packages([pkg('globex.b', handlers), pkg('acme.a', `globalThis.out = (async () => { ${codeOf(call)} })();`)]));
+      const out = await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
+      return { calls, out };
+    }
+
+    it('lists, runs and closes through the toolkit, from cadflow.onshape and cadflow.functions.call alike', async () => {
+      expect((await running('cadflow.onshape.commands()')).out).toEqual(listed);
+      const ran = await running("cadflow.onshape.run('extrude', { depth: '25 mm' })");
+      expect(ran.out).toEqual({ dialog: true });
+      expect(ran.calls).toEqual([{ name: 'onshape.run', args: { id: 'extrude', values: { depth: '25 mm' } } }]);
+      expect((await running("cadflow.functions.call('cadflow.onshape.run', { id: 'extrude' })")).calls).toEqual([{ name: 'onshape.run', args: { id: 'extrude' } }]);
+      expect((await running('cadflow.onshape.closeDialog()')).calls).toEqual([{ name: 'onshape.closeDialog', args: {} }]);
+    });
+
+    it('commits a feature as a step of partStudio.change, so it goes through the model.changing chain', async () => {
+      const handler = "cadflow.events.on('model.changing', (event, next) => next({ ...event, changes: event.changes.map((c) => ({ add: { ...c.add, parameters: { ...c.add.parameters, depth: '10 mm' } } })) }));";
+      const { calls, out } = await running("cadflow.onshape.commit('extrude', { depth: '25 mm', entities: [{ sketchRegions: 'F0' }] })", handler);
+      expect(out).toEqual({ added: ['F1'], refs: {} });
+      expect(calls).toEqual([
+        { name: 'onshape.commands', args: {} },
+        { name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' }, entities: { geometry: [{ sketchRegions: 'F0' }] } } } }], elementId: 'e1', by: 'acme.a' } },
+      ]);
+      const stopped = await running("cadflow.functions.call('cadflow.onshape.commit', { id: 'extrude' })", "cadflow.events.on('model.changing', () => ({ stopped: true }));");
+      expect(stopped.out).toMatchObject({ code: 'cancelled' });
+      expect(stopped.calls).toEqual([{ name: 'onshape.commands', args: {} }]);
+    });
+
+    it("refuses to commit a command that is not one of Onshape's own features, or one Onshape does not offer here", async () => {
+      const custom = await running("cadflow.onshape.commit('htdBelt:d1::v2::e3::m4')");
+      expect(custom.out).toEqual({ code: 'invalid-args', message: expect.stringContaining("Belt is not one of Onshape's own Part Studio features") });
+      expect(custom.calls).toEqual([{ name: 'onshape.commands', args: {} }]);
+      expect((await running("cadflow.onshape.commit('nope')")).out).toEqual({ code: 'command-not-found', message: expect.stringContaining('nope') });
+      expect((await running('cadflow.onshape.commit(7)')).out).toEqual({ code: 'invalid-args', message: expect.stringContaining('id') });
+      expect((await running("cadflow.onshape.commit('extrude', { depth: 25 })")).out).toEqual({ code: 'invalid-args', message: expect.stringContaining('depth') });
     });
   });
 

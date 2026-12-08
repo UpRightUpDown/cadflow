@@ -524,6 +524,14 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.view.turnTo': { args: { view: StandardView }; result: { view: StandardView } };
   /** The same as `cadflow.view.fit()`. */
   'cadflow.view.fit': { args: Record<string, never>; result: Record<string, never> };
+  /** The same as `cadflow.onshape.commands()`. */
+  'cadflow.onshape.commands': { args: Record<string, never>; result: OnshapeCommand[] };
+  /** The same as `cadflow.onshape.run(id, values)`. */
+  'cadflow.onshape.run': { args: { id: string; values?: { [id: string]: string | boolean } }; result: { dialog: boolean } };
+  /** The same as `cadflow.onshape.commit(id, values)`. */
+  'cadflow.onshape.commit': { args: { id: string; values?: Parameters }; result: ChangeResult };
+  /** The same as `cadflow.onshape.closeDialog()`. */
+  'cadflow.onshape.closeDialog': { args: Record<string, never>; result: { closed: boolean } };
 }
 
 /**
@@ -831,6 +839,97 @@ export interface ViewTools {
   fit(): Promise<Record<string, never>>;
 }
 
+/** One of Onshape's own commands, as Onshape's tool search offers it in the tab on screen. */
+export interface OnshapeCommand {
+  /**
+   * The command's id, which stays the same across reloads: Onshape's name for it, such as `extrude`
+   * or `fillet`, then its details when it has some, such as `mate:FASTENED` for one of an
+   * Assembly's mates, or a custom feature's Feature Studio.
+   */
+  id: string;
+  /** The name Onshape shows for it, such as `Extrude`. */
+  label: string;
+  /** For one of Onshape's own Part Studio features, its kind, which `partStudio.change` adds and `onshape.commit` makes, such as `extrude`. */
+  feature?: string;
+}
+
+/**
+ * Onshape's own commands: what its toolbar and tool search offer. Part of the toolkit. Running one
+ * does what its button does, through Onshape's own code, so most open Onshape's dialog for the
+ * person to finish, and the model changes only when they do.
+ */
+export interface OnshapeTools {
+  /**
+   * Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features,
+   * an Assembly's tools, or a sketch's tools while one is open.
+   * @places partStudio, assembly
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its commands.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const commands = await cadflow.onshape.commands();
+   * cadflow.log(commands.map((command) => command.label).join(', '));
+   */
+  commands(): Promise<OnshapeCommand[]>;
+  /**
+   * Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its
+   * dialog shows, or says that it opened none, as a mode does. Give `values` to fill the dialog in,
+   * by parameter id: text as the person would type it, such as `'25 mm'` or `'THROUGH_ALL'`, or
+   * `true` or `false` for a check box. The dialog stays open for the person to pick geometry and
+   * finish. Their selection, if they have one, is already in it, as Onshape's own button does.
+   * @places partStudio, assembly
+   * @throws command-not-found Onshape offers no command with that id in the tab on screen.
+   * @throws invalid-args A value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. Nothing is left open.
+   * @throws rejected Onshape has the command turned off here, did not open its dialog, or refused a value. The message is Onshape's own, and the dialog is closed.
+   * @throws busy A dialog is open in Onshape, other than a sketch. Running another would commit it, so close it first.
+   * @throws cannot-edit The person can only view this document.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its commands.
+   * @throws failed Onshape did not finish checking the values in time. The dialog is closed.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { dialog } = await cadflow.onshape.run('extrude', { depth: '25 mm', oppositeDirection: true });
+   * // The person picks what to extrude and presses OK. To take the dialog back instead:
+   * if (dialog) await cadflow.onshape.closeDialog();
+   */
+  run(id: string, values?: { [id: string]: string | boolean }): Promise<{ dialog: boolean }>;
+  /**
+   * Makes the feature one of Onshape's own Part Studio feature commands makes, with `values`, as
+   * one step of `partStudio.change`, with no dialog: one Ctrl+Z takes it back, the step goes
+   * through `model.changing`, and a feature Onshape leaves failing is taken back. `values` are its
+   * parameters as `partStudio.change` takes them, geometry included, and parameters left out keep
+   * the defaults Onshape's dialog starts with.
+   * @places partStudio
+   * @throws command-not-found Onshape offers no command with that id in the tab on screen.
+   * @throws invalid-args The command is not one of Onshape's own Part Studio features, or a value does not fit. The message names it.
+   * @throws cancelled A package's `model.changing` handler stopped the step.
+   * @throws busy A feature or sketch is open for editing in Onshape.
+   * @throws cannot-edit The person can only view this document.
+   * @throws rejected Onshape refused the feature or left it failing. Nothing of it is left. The message is Onshape's own.
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its commands or what changing needs.
+   * @throws failed Onshape did not answer in time. The message says what to do.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { refs } = await cadflow.partStudio.change([{ sketch: { on: { plane: 'top' }, ref: 'square', entities: [{ rectangle: 'r', from: [0, 0], to: [10, 10] }] } }]);
+   * const { added } = await cadflow.onshape.commit('extrude', { entities: [{ sketchRegions: refs.square }], depth: '5 mm' });
+   * await cadflow.partStudio.change([{ delete: added[0] }, { delete: refs.square }]);
+   */
+  commit(id: string, values?: Parameters): Promise<ChangeResult>;
+  /**
+   * Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a
+   * sketch's or an operation's. It never changes the model. Answers whether one was open.
+   * @places partStudio, assembly
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its dialogs.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { closed } = await cadflow.onshape.closeDialog();
+   * if (closed) cadflow.notify('Closed the open dialog.');
+   */
+  closeDialog(): Promise<{ closed: boolean }>;
+}
+
 /**
  * What a package's code gets as the global `cadflow`. Page code runs in every Onshape document tab
  * while its package is on, each package apart from Onshape's code and every other package's. Host
@@ -855,6 +954,8 @@ export interface Cadflow {
   readonly assembly: AssemblyTools;
   /** Turn and fit the 3D view. */
   readonly view: ViewTools;
+  /** Run Onshape's own commands and fill in their dialogs. */
+  readonly onshape: OnshapeTools;
   /** Read and write files, in host code. */
   readonly files: Files;
   /** Send requests to the hosts your manifest names, in host code. */

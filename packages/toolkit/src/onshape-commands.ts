@@ -1,0 +1,264 @@
+// Onshape's own commands: the toolkit's code that lists them, runs them and fills their dialogs, so
+// it names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
+//
+// Like `onshapePage`, `onshapeCommands` runs in the page's own world, copied there as text: it must
+// use nothing from outside its own body. It is a function of its own so that a piece only it needs
+// turns off only these functions.
+
+import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
+
+export interface OnshapeCommands {
+  /** Looks for every piece running commands needs, as `OnshapePage.selfTest` does. */
+  selfTest(commit?: boolean): ToolkitCheck[];
+  /** Runs `onshape.commands`, `onshape.run` or `onshape.closeDialog`. Any other name answers `unknown-function`. Never throws. */
+  call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
+}
+
+export function onshapeCommands(options: { fail: string[] }, root: unknown = globalThis): OnshapeCommands {
+  type Any = Record<string, unknown>;
+  type Tool = { namespace?: string; command: string; commandDetails?: string | null; name: string; ignoreNamespace?: boolean };
+  type Parameter = { getParameterId(): string; getIsAQuantity?(): boolean; getIsValidatingExpression?(): boolean; getParameterError?(): string | null; setEditableValueUsingDataString(text: string): string | null };
+  type FeatureDialog = { featureModel?: { parameters?: Parameter[]; getParameter(id: string): Parameter | null }; isSketchFeatureController?(): boolean };
+  const any = root as Any;
+  class Missing extends Error {}
+  class Failure extends Error {}
+  const fail = (code: string, message: string) => Object.assign(new Failure(message), { code });
+  const has = (value: unknown, ...names: string[]) =>
+    typeof value === 'object' && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
+  const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
+  const btTs = () => any.btTs as Any | undefined;
+  const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  // Onshape's result for a dialog closed without its changes: its enum's CANCEL.
+  const cancel = 0;
+  // How long a command may take to open its dialog (Onshape asks its server for the feature's
+  // settings first), and how long Onshape may take to check the values put in it.
+  const opensWithin = 2000;
+  const checksWithin = 5000;
+
+  const pieces: Record<string, () => unknown> = {
+    // The service behind Onshape's toolbar and its tool search.
+    toolbar: () => {
+      const toolbar = (btTs()?.injector as Any | undefined)?.ElementToolbarService;
+      if (toolbar == null) throw new Missing('Not found.');
+      if (!has(toolbar, 'getSearchableTools', 'shouldShowTool', 'executeCommand', 'getDisabledCommands') || !has((toolbar as Any).$i18next, 't')) throw shapeless();
+      return toolbar;
+    },
+    // What says which dialog is open: a feature's, a sketch's or an operation's.
+    dialogs: () => {
+      const found = ((((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller as Any | undefined)?.getOpenDocumentController;
+      const controller = typeof found === 'function' ? (found as () => unknown)() : undefined;
+      if (controller == null) throw new Missing('Not found.');
+      if (!has(controller, 'getActiveFeatureController', 'getActiveOperationDialogController')) throw shapeless();
+      return controller;
+    },
+    // Onshape's command bus, which carries its own event to close every dialog.
+    commandBus: () => {
+      const dispatcher = has(btTs(), 'getCommandDispatcher') ? call(btTs(), 'getCommandDispatcher') : undefined;
+      if (dispatcher == null) throw new Missing('Not found.');
+      if (!has(dispatcher, 'trigger')) throw shapeless();
+      return dispatcher;
+    },
+    workspace: () => {
+      const model = (((btTs()?.ui as Any | undefined)?.model as Any | undefined)?.document as Any | undefined)?.Model;
+      if (model == null) throw new Missing('Not found.');
+      if (!has(model, 'getIsInEditableWorkspace')) throw shapeless();
+      return model;
+    },
+  };
+  const off = new Map<string, string>();
+  function use(piece: string): unknown {
+    if (off.has(piece)) throw new Missing(off.get(piece));
+    if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
+    return pieces[piece]!();
+  }
+
+  const placeNow = (): 'partStudio' | 'assembly' | null => {
+    try {
+      const model = (((btTs()?.ui as Any | undefined)?.model as Any | undefined)?.document as Any | undefined)?.Model;
+      const element = call(call(model, 'getOpenDocumentModel'), 'getActiveElement') as { get(key: string): unknown } | null;
+      const type = element?.get('elementType');
+      return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : null;
+    } catch {
+      return null;
+    }
+  };
+
+  // A command's id: its name, then its details when it has some, as an Assembly's mates share one
+  // name and a custom feature's details name the Feature Studio it comes from.
+  const idOf = (tool: Tool) => (tool.commandDetails ? `${tool.command}:${tool.commandDetails}` : tool.command);
+  // The commands Onshape's own tool search offers in the tab on screen, and in a sketch while one is
+  // open. Two with one id would be one name for two things, so the first keeps it.
+  function tools(): { tool: Tool; id: string; label: string }[] {
+    const toolbar = use('toolbar') as Any;
+    const found = call(toolbar, 'getSearchableTools') as Tool[];
+    if (!Array.isArray(found)) throw shapeless();
+    const seen = new Set<string>();
+    return found
+      .filter((tool) => typeof tool?.command === 'string' && call(toolbar, 'shouldShowTool', tool) === true)
+      .map((tool) => ({ tool, id: idOf(tool), label: String(call(toolbar.$i18next, 't', tool.name)) }))
+      .filter(({ id }) => !seen.has(id) && Boolean(seen.add(id)));
+  }
+
+  const featureDialog = () => call(use('dialogs'), 'getActiveFeatureController') as FeatureDialog | null;
+  const operationDialog = () => call(use('dialogs'), 'getActiveOperationDialogController') as { onDialogClosed(result: number): void } | null;
+  // Closes what is open without its changes, as each dialog's own cancel does: a feature's or a
+  // sketch's through Onshape's event to close every dialog, an operation's through its controller.
+  function closeDialog(): boolean {
+    const operation = operationDialog();
+    const feature = featureDialog();
+    if (operation) operation.onDialogClosed(cancel);
+    if (feature) call(use('commandBus'), 'trigger', 'command:closeAllDialogs', cancel);
+    return Boolean(operation || feature);
+  }
+
+  type Values = Record<string, string | boolean>;
+  function checkRun(args: Any): { id: string; values: Values | null } {
+    const { id, values } = args;
+    if (typeof id !== 'string' || id.length === 0 || id.length > 500) throw new RangeError('Give run the id of one of Onshape\'s commands, as onshape.commands() lists it.');
+    if (values === undefined) return { id, values: null };
+    if (typeof values !== 'object' || values === null || Array.isArray(values)) throw new RangeError('values is an object of parameter ids and their values, such as { depth: "25 mm" }.');
+    const entries = Object.entries(values);
+    if (entries.length > 200) throw new RangeError('values holds at most 200 parameters.');
+    for (const [key, value] of entries) {
+      if (Array.isArray(value)) {
+        throw new RangeError(`values.${key} is geometry, and a dialog takes only values a person could type. Let the person pick it in the dialog, or add commit: true to make the feature with it.`);
+      }
+      if (typeof value === 'boolean') continue;
+      if (typeof value !== 'string' || value.length > 2000) throw new RangeError(`values.${key} must be text, such as "25 mm" or "BLIND", or true or false.`);
+    }
+    return { id, values: values as Values };
+  }
+
+  // Answers once `done` gives something, looking every so often, or null when the time runs out.
+  async function until<T>(done: () => T | null, within: number): Promise<T | null> {
+    const end = Date.now() + within;
+    for (;;) {
+      const found = done();
+      if (found !== null || Date.now() >= end) return found;
+      await wait(25);
+    }
+  }
+
+  async function run(args: Any): Promise<{ dialog: boolean }> {
+    const { id, values } = checkRun(args);
+    const found = tools().find((t) => t.id === id);
+    if (!found) throw fail('command-not-found', `Onshape offers no command ${id} here. cadflow.onshape.commands() lists the ones it does.`);
+    const { tool, label } = found;
+    if ((call(use('toolbar'), 'getDisabledCommands') as Record<string, boolean>)[tool.command] === true) {
+      throw fail('rejected', `Onshape has turned off ${label} here, as it greys out its button.`);
+    }
+    // A mode, with no namespace, works where the person only views; everything else adds to the model.
+    if (tool.namespace && call(use('workspace'), 'getIsInEditableWorkspace') !== true) {
+      throw fail('cannot-edit', `You can only view this document here, so Onshape would not run ${label}.`);
+    }
+    // Onshape commits an open dialog when another command starts, which would finish the person's
+    // work for them. Inside a sketch, its tools are what the person works with.
+    const before = featureDialog();
+    if ((before && before.isSketchFeatureController?.() !== true) || operationDialog()) {
+      throw fail('busy', 'A dialog is open in Onshape. Close it, then try again.');
+    }
+    call(use('toolbar'), 'executeCommand', tool.ignoreNamespace ? '' : (tool.namespace ?? ''), tool.command, tool.commandDetails ?? undefined);
+    const opened = await until(() => {
+      const feature = featureDialog();
+      if (feature && feature !== before && feature.featureModel) return { feature };
+      const operation = operationDialog();
+      return operation ? { operation } : null;
+    }, opensWithin);
+    if (!opened) {
+      if (tool.namespace === 'CREATE_FEATURE') throw fail('rejected', `Onshape did not open ${label}. It may still be loading the Part Studio: try again.`);
+      if (values) throw fail('invalid-args', `${label} opens no dialog cadflow can fill in.`);
+      return { dialog: false };
+    }
+    if (!values) return { dialog: true };
+    const model = opened.feature?.featureModel;
+    if (!model) {
+      closeDialog();
+      throw fail('invalid-args', `${label} opens no dialog cadflow can fill in.`);
+    }
+    await fill(label, model, values);
+    return { dialog: true };
+  }
+
+  // Puts each value in through Onshape's own paste of a value into a parameter, which takes what a
+  // person could type and answers Onshape's message when it does not fit. Choices and check boxes go
+  // first, since they show or hide the parameters after them. A dialog whose values Onshape refuses
+  // is closed, so none is left open.
+  async function fill(label: string, model: NonNullable<FeatureDialog['featureModel']>, values: Values): Promise<void> {
+    const parameters = Object.keys(values).map((key) => ({ key, parameter: model.getParameter(key) }));
+    const unknown = parameters.find((p) => p.parameter === null);
+    if (unknown) {
+      const ids = (model.parameters ?? []).map((p) => p.getParameterId());
+      closeDialog();
+      throw fail('invalid-args', `${label} has no parameter ${unknown.key}. Its parameters are ${ids.join(', ')}.`);
+    }
+    const ordered = parameters.toSorted((a, b) => Number(a.parameter!.getIsAQuantity?.() === true) - Number(b.parameter!.getIsAQuantity?.() === true));
+    for (const { key, parameter } of ordered) {
+      const refused = parameter!.setEditableValueUsingDataString(String(values[key]));
+      if (typeof refused === 'string' && refused) {
+        closeDialog();
+        throw fail('rejected', `Onshape refused ${key}: ${refused}`);
+      }
+    }
+    const checked = await until(() => (ordered.some(({ parameter }) => parameter!.getIsValidatingExpression?.() === true) ? null : true), checksWithin);
+    const wrong = ordered.map(({ key, parameter }) => ({ key, error: parameter!.getParameterError?.() ?? null })).find(({ error }) => error);
+    if (!checked || wrong) {
+      closeDialog();
+      if (wrong) throw fail('rejected', `Onshape refused ${wrong.key}: ${wrong.error}`);
+      throw fail('failed', `Onshape did not finish checking the values for ${label}, so cadflow closed its dialog. Try again.`);
+    }
+  }
+
+  const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {
+    'onshape.commands': { needs: ['toolbar'], run: () => tools().map(({ tool, id, label }) => ({ id, label, ...(tool.namespace === 'CREATE_FEATURE' && !tool.commandDetails ? { feature: tool.command } : {}) })) },
+    'onshape.run': { needs: ['toolbar', 'dialogs', 'commandBus', 'workspace'], run },
+    'onshape.closeDialog': { needs: ['dialogs', 'commandBus'], run: () => ({ closed: closeDialog() }) },
+  };
+
+  return {
+    selfTest(commit = true) {
+      if (!placeNow()) return [];
+      return Object.keys(pieces).map((piece) => {
+        try {
+          use(piece);
+          return { piece, ok: true };
+        } catch (error) {
+          const message = error instanceof Missing ? error.message : 'Looking for it failed.';
+          if (commit) off.set(piece, message);
+          return { piece, ok: false, message };
+        }
+      });
+    },
+    call(name, args) {
+      const fn = Object.hasOwn(functions, name) ? functions[name]! : null;
+      if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+      const missing = fn.needs.find((piece) => off.has(piece) || options.fail.includes(piece));
+      if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
+      if (!placeNow()) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and the tab on screen is neither.` } };
+      const failure = (error: unknown): ToolkitAnswer => {
+        if (error instanceof Failure) return { error: { code: (error as Failure & { code: string }).code, message: error.message } };
+        if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
+        if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: ${error.message} Onshape itself is fine.` } };
+        return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
+      };
+      try {
+        const value = fn.run(typeof args === 'object' && args !== null ? (args as Any) : {});
+        return value instanceof Promise ? value.then((settled: unknown) => ({ value: settled }), failure) : { value };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  };
+}
+
+/** The toolkit with Onshape's own commands added to it. */
+export function withCommands(page: OnshapePage, commands: OnshapeCommands): OnshapePage {
+  return {
+    ready: () => page.ready(),
+    place: () => page.place(),
+    element: () => page.element(),
+    watch: (kind, fn) => page.watch(kind, fn),
+    selfTest: (commit) => [...page.selfTest(commit), ...commands.selfTest(commit)],
+    call: (name, args) => (name.startsWith('onshape.') ? commands.call(name, args) : page.call(name, args)),
+  };
+}

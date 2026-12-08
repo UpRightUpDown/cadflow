@@ -1,0 +1,28 @@
+{
+  // An example package that runs Onshape's own commands. Its code names nothing inside Onshape: it
+  // uses only `cadflow`.
+  "id": "acme.dialogs",
+  "name": "Acme dialogs",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "description": "Opens Onshape's Extrude with a depth filled in, and runs any of Onshape's commands by id.",
+  "page": "page.js",
+  "commands": [
+    { "id": "acme.dialogs.extrude", "title": "Extrude by the set depth", "places": ["partStudio"], "keys": ["Alt+Shift+E"] },
+    { "id": "acme.dialogs.list", "title": "List Onshape's commands", "places": ["partStudio", "assembly"] },
+    { "id": "acme.dialogs.run", "title": "Run one of Onshape's commands", "places": ["partStudio", "assembly"] },
+    { "id": "acme.dialogs.commit", "title": "Make one of Onshape's features at once", "places": ["partStudio"] },
+    { "id": "acme.dialogs.close", "title": "Close Onshape's open dialog", "places": ["partStudio", "assembly"] },
+    { "id": "acme.dialogs.features", "title": "List the features", "places": ["partStudio"] },
+    { "id": "acme.dialogs.remove", "title": "Delete a feature", "places": ["partStudio"] }
+  ],
+  "settings": [
+    {
+      "id": "acme.dialogs.depth",
+      "title": "Depth to fill in",
+      "description": "The depth Extrude by the set depth puts in Onshape's Extrude dialog, with its unit, such as 25 mm.",
+      "type": "text",
+      "default": "25 mm"
+    }
+  ]
+}
