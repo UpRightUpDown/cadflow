@@ -98,9 +98,11 @@ describe('encryptStoredCookies', () => {
 
   it('leaves a cookie whose path Electron would write as another path, so it cannot overwrite the cookie there', async () => {
     const profile = profileWith([]);
-    const s = store([{ ...shared, path: '/app/../' }, { ...shared, path: '/app/./x' }, shared]);
+    const odd = ['/app/../', '/app/./x', '/a|b', '/a%7Cb', '//', '/a b'].map((path) => ({ ...shared, path }));
+    const s = store([...odd, shared, { ...shared, path: '/api/v1.2/~me_x-y/' }]);
     await run(profile, s);
-    expect(s.set.map((d) => d.path)).toEqual(['/app']);
+    expect(s.set.map((d) => d.path)).toEqual(['/app', '/api/v1.2/~me_x-y/']);
+    expect(readdirSync(profile)).toContain('cadflow-cookies-encrypted');
   });
 
   it('does it once per profile, and records that in the profile', async () => {

@@ -50,6 +50,7 @@ export function keepSessionCookies(session: Session, warn: (message: string) => 
 }
 
 const keyOf = (domain: string, name: string, path: string) => JSON.stringify([domain, name, path]);
+const plainPath = /^(\/|(\/[\w.~-]+)+\/?)$/;
 
 /**
  * What encryptStoredCookies needs, read before Chromium opens the cookie store, or null when there
@@ -100,8 +101,9 @@ export async function encryptStoredCookies(session: Session, profile: string, pl
     cookies.map(async (cookie) => {
       const details = againDetails(cookie);
       if (!details || plan.skip.has(keyOf(cookie.domain ?? '', cookie.name, details.path!))) return;
-      // A site can store a path such as /app/../, which Electron would write as /, over the cookie there.
-      if (new URL(details.path!, 'https://cadflow.invalid').pathname !== details.path) return;
+      // A site can store a path such as /app/../ or /a|b, which Electron would write as another
+      // path, over the cookie there. Only plain paths, which nothing rewrites, are set again.
+      if (!plainPath.test(details.path!) || /\/\.\.?(\/|$)/.test(details.path!)) return;
       // Named, never its value.
       await session.cookies.set(details).catch((error: unknown) => {
         failed = true;
