@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { acmeManifest, manifest } from './package.ts';
 
 describe('manifest', () => {
-  it('keeps the name and developer on one line, since the generated types put them in comments', () => {
+  it('keeps the name, version and developer on one line, since the generated types put them in comments', () => {
     expect(manifest.safeParse({ ...acmeManifest, name: 'Acme\nViews' }).success).toBe(false);
+    expect(manifest.safeParse({ ...acmeManifest, version: '1.0.0\n*/ declare const x: 1; /*' }).success).toBe(false);
     expect(manifest.safeParse({ ...acmeManifest, developer: 'Acme\rInc' }).success).toBe(false);
     expect(manifest.safeParse(acmeManifest).success).toBe(true);
   });

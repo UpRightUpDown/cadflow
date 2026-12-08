@@ -49,6 +49,8 @@ describe('value types', () => {
 describe('valueType', () => {
   it('refuses a required field that is not one of the properties, so a misspelling is caught', () => {
     expect(valueType.safeParse({ type: 'object', properties: { view: { type: 'string' } }, required: ['veiw'] }).success).toBe(false);
+    // A name every object has through its prototype is not one of the properties either.
+    expect(valueType.safeParse({ type: 'object', properties: { view: { type: 'string' } }, required: ['toString'] }).success).toBe(false);
     expect(valueType.safeParse({ type: 'object', properties: { view: { type: 'string' } }, required: ['view'] }).success).toBe(true);
   });
 });

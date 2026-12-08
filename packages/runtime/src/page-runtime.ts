@@ -746,7 +746,15 @@ export function startPage(host: PageHost): void {
   }
 
   async function runCommand(call: number, pkg: string, command: string, args: JsonObject): Promise<void> {
-    const run = running.get(pkg);
+    let run = running.get(pkg);
+    // A command that comes as the package starts, as during a reload, waits until its code has run,
+    // and for a newer start that replaced it meanwhile.
+    while (run && !run.handlers.has(command)) {
+      await run.ready;
+      const now = running.get(pkg);
+      if (now === run) break;
+      run = now;
+    }
     const fn = run?.handlers.get(command);
     if (!run || !fn) {
       const message = `${command} has no code in this tab: the package did not hand it to cadflow.commands.handle.`;

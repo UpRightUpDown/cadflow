@@ -17,7 +17,7 @@ import { Settings } from '@cadflow/runtime/settings';
 import { isNew, userFolder } from '@cadflow/runtime/user-folder';
 import { registerBrowserCommands } from './browser-commands.ts';
 import { browserSettings } from './browser-settings.ts';
-import { keepSessionCookies } from './cookies.ts';
+import { cookiesToEncrypt, encryptStoredCookies, keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
 import { IdleWatch } from './idle.ts';
 import { KeyInput } from './keys.ts';
@@ -56,6 +56,8 @@ const firstRun = isNew(folder);
 const log = Log.open(join(folder, 'logs'), { keepDays: 14 });
 log.write('info', 'cadflow', `cadflow ${app.getVersion()} started on the user folder ${folder}.`);
 process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.stack ?? String(error)));
+// Only an installed build encrypts cookies (docs/internals/07_release.md). Read before Chromium opens its cookie store.
+const encrypting = cookiesToEncrypt(app.getPath('userData'), app.isPackaged, (message) => log.write('warn', 'cadflow', message));
 
 // Windows and Linux get no menu row: the shell's own rows hold the controls.
 // macOS keeps its menu bar, where every command belongs.
@@ -319,6 +321,12 @@ let control: ControlServer | null = null;
 
 void app.whenReady().then(async () => {
   limitPermissions(session.defaultSession);
+  // Onshape opens even if this fails.
+  if (encrypting) {
+    await encryptStoredCookies(session.defaultSession, app.getPath('userData'), encrypting, (message) => log.write('warn', 'cadflow', message)).catch((error: unknown) =>
+      log.write('error', 'cadflow', `Stored cookies could not be encrypted: ${String(error)}`),
+    );
+  }
   keepSessionCookies(session.defaultSession, (message) => log.write('warn', 'cadflow', message));
   const window = openWindow();
   if (firstRun) tour.start(window.tabs.list().map((tab) => tab.id));

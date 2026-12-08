@@ -287,7 +287,7 @@ export const acmeManifest = {
   ],
 };
 
-// A name goes into comments in the generated types, where a line break would end the comment.
+// A name or version goes into comments in the generated types, where a line break would end the comment.
 const oneLine = /^[^\n\r\u2028\u2029]*$/;
 
 /**
@@ -299,7 +299,7 @@ export const manifest = z
     $schema: z.string().optional().describe("Where your editor finds this file's schema, such as ./manifest.schema.json. cadflow ignores it"),
     id: packageId.describe("The package's id: lowercase words joined by dots, such as acme. Every command and setting id starts with it"),
     name: z.string().min(1).max(60).regex(oneLine, 'Keep it on one line').describe('The name the person sees, such as Acme'),
-    version: z.string().min(1).max(40).describe('Such as 1.0.0'),
+    version: z.string().min(1).max(40).regex(oneLine, 'Keep it on one line').describe('Such as 1.0.0'),
     developer: z.string().min(1).max(60).regex(oneLine, 'Keep it on one line').describe('Who made it, as the Packages screen shows'),
     description: z.string().max(300).default('').describe('What it does, in a sentence or two, for the Packages screen'),
     page: z

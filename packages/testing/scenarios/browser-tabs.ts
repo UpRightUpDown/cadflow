@@ -7,10 +7,12 @@ import { commandsRun } from '@cadflow/contracts/shell';
 import { launchApp } from '../src/launcher.ts';
 import { html, serveSite } from '../src/site.ts';
 
-const site = await serveSite({
-  '/': html(
-    'Opener',
-    `<a id="link" href="/linked" target="_blank">A link that opens a new window</a>
+// The opener opens its windows the first time only. Reopened, it loads again, and four new tabs
+// arriving as a picture is taken would each take the screen from the tab being pictured.
+let openerServed = false;
+const opener = html(
+  'Opener',
+  `<a id="link" href="/linked" target="_blank">A link that opens a new window</a>
      <form id="form" action="/posted" method="post" target="_blank"><input name="part" value="bracket"></form>
      <script>
        document.getElementById('link').click();
@@ -19,7 +21,13 @@ const site = await serveSite({
        if (blank) blank.location = '/steered';
        document.getElementById('form').submit();
      </script>`,
-  ),
+);
+const site = await serveSite({
+  '/': (request, response) => {
+    const first = !openerServed;
+    openerServed = true;
+    (first ? opener : html('Opener'))(request, response);
+  },
   '/linked': html('Linked page'),
   '/opened': html('Opened page'),
   '/steered': html('Steered by its opener'),

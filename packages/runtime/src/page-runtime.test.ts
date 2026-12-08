@@ -6,7 +6,8 @@ import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
 import { startPage, type PageHost } from './page-runtime.ts';
 
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
-function tab(toolkit: Partial<OnshapePage> = {}) {
+// `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.
+function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>) {
   const sent: PageMessage[] = [];
   let listener: (message: MainToPage) => void = () => {};
   const worlds: { id: number; name: string; context: Record<string, unknown> }[] = [];
@@ -19,6 +20,7 @@ function tab(toolkit: Partial<OnshapePage> = {}) {
       return make === onshapeChanges ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
     }) as never,
     world: async (id, name, api, scripts) => {
+      if (worldsWait) await worldsWait();
       const context = createContext({ __cadflowRaw: api, setTimeout, clearTimeout, setInterval, clearInterval, EventTarget, Event, WeakRef });
       worlds.push({ id, name, context });
       for (const { code, url } of scripts) runInContext(code, context, { filename: url });
@@ -676,6 +678,35 @@ describe('startPage', () => {
       expect(await traced(page)).toEqual([
         { package: 'acme.a', revision: 1, kind: 'command', name: 'acme.a.go', ms: 0, error: { code: 'no-handler', message: expect.stringContaining('acme.a.go') }, values: { parts: 2 } },
       ]);
+    });
+
+    it('runs a command that comes while its package is still starting, rather than blame the package for it', async () => {
+      let open!: () => void;
+      const opened = new Promise<void>((resolve) => (open = resolve));
+      const page = tab({}, () => opened);
+      // As in a reload: the command comes before the package's code has run and handed it over.
+      await page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => 1);")]));
+      await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
+      open();
+      await page.settle();
+      expect(page.of('error')).toEqual([]);
+      expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: 1 }]);
+      expect((await traced(page)).filter((e) => e.error)).toEqual([]);
+    });
+
+    it('runs a command that comes while two rebuilds start one after the other, on the newest', async () => {
+      const opens: (() => void)[] = [];
+      const page = tab({}, () => new Promise((resolve) => opens.push(resolve)));
+      await page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => 1);")]));
+      await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
+      // The second build replaces the first before either has run.
+      await page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => 2);", 2)]));
+      opens[0]!();
+      await page.settle();
+      opens[1]!();
+      await page.settle();
+      expect(page.of('error')).toEqual([]);
+      expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: 2 }]);
     });
 
     it('records each event handled, function answered and call made, with how long each took', async () => {

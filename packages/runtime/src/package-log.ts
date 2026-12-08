@@ -34,6 +34,11 @@ export class PackageLog {
     return kept;
   }
 
+  /** Drops a removed package's entries, so the same id installed again starts its log afresh. */
+  forget(pkg: string): void {
+    this.#entries.delete(pkg);
+  }
+
   async read(pkg: string, args: ReadArgs): Promise<{ entries: PackageLogEntry[]; next: number }> {
     const answer = this.#match(pkg, args);
     if (answer.entries.length > 0 || !args.wait) return answer;
