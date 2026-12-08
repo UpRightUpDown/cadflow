@@ -219,6 +219,7 @@ export type Connector = { origin: string } | { connector: string };
  * - `rename` renames a mate or mate connector.
  * - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it.
  * - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three.
+ *   Only an instance of a part can be fixed or unfixed: Onshape offers no fix for an Assembly's.
  *   Delete a mate and the connectors on an instance before the instance.
  */
 export type AssemblyChange =
