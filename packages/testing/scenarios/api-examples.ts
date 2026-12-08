@@ -73,6 +73,7 @@ const { client } = app;
 // The features there before the run, which it leaves.
 let keep: string[] = [];
 let inAssemblyTab = false;
+let tidied = false;
 try {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
@@ -85,9 +86,13 @@ try {
   const order = [...examples.entries()].sort(([, a], [, b]) => Number(placeOf(a) === 'assembly') - Number(placeOf(b) === 'assembly'));
   for (const [index, example] of order) {
     if (placeOf(example) === 'assembly' && !inAssemblyTab) {
+      // The Part Studio is left as it was before the run moves on.
+      console.log(`  took out what the examples added to the Part Studio: ${JSON.stringify((await client.call(commandsRun, { id: 'acme.tidy', args: { keep } })).result)}`);
+      tidied = true;
       const opened = await logMark(client);
       await client.call(tabsOpen, { url: assemblyUrl });
       await logLine(client, 'acme: Started in a tab', opened);
+      await logLine(client, 'toolkit: The self-test found everything', opened);
       inAssemblyTab = true;
     }
     const run = async (id: string) => {
@@ -111,12 +116,10 @@ try {
   console.log(`  picture: ${await app.screenshot('after-examples')}`);
 } finally {
   // Leaves the Assembly and the Part Studio as they were.
-  if (inAssemblyTab) {
-    const left = await client.call(commandsRun, { id: 'acme.assemblyTidy' }).catch((error: unknown) => ({ result: String(error) }));
-    console.log(`  took out what the examples added to the Assembly: ${JSON.stringify(left.result)}`);
-    await client.call(tabsOpen, { url: document });
+  const tidy = inAssemblyTab ? { id: 'acme.assemblyTidy' } : tidied ? null : { id: 'acme.tidy', args: { keep } };
+  if (tidy) {
+    const left = await client.call(commandsRun, tidy).catch((error: unknown) => ({ result: String(error) }));
+    console.log(`  took out what the examples added: ${JSON.stringify(left.result)}`);
   }
-  const left = await client.call(commandsRun, { id: 'acme.tidy', args: { keep } }).catch((error: unknown) => ({ result: String(error) }));
-  console.log(`  took out what the examples added: ${JSON.stringify(left.result)}`);
   await app.quit();
 }
