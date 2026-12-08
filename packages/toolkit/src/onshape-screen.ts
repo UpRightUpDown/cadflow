@@ -183,11 +183,12 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
   const sections = new Map<string, { entries: UiEntry[]; run: (command: string) => void }>();
   const menus = new Map<string, { entries: UiEntry[]; run: (command: string) => void }>();
   let observer: Observer | null = null;
-  const marker = 'data-cadflow-owner';
+  // What cadflow added carries its package's id, as a toolbar section or a menu entry.
+  const toolMark = 'data-cadflow-tool';
+  const menuMark = 'data-cadflow-menu';
   function button(owner: string, entry: UiEntry, run: (command: string) => void): El {
     const tool = doc.createElement('div');
     tool.className = 'tool';
-    tool.setAttribute(marker, owner);
     tool.setAttribute('role', 'button');
     tool.setAttribute('tabindex', '0');
     tool.title = entry.title;
@@ -208,10 +209,10 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     const bar = safely(() => use('toolbar') as El, null);
     if (bar) {
       for (const [owner, { entries, run }] of sections) {
-        if (bar.querySelector(`[${marker}="${owner}"]`)) continue;
+        if (bar.querySelector(`[${toolMark}="${owner}"]`)) continue;
         const section = doc.createElement('div');
         section.className = 'cadflow-tool-section';
-        section.setAttribute(marker, owner);
+        section.setAttribute(toolMark, owner);
         section.style.display = 'inline-flex';
         for (const entry of entries) section.append(button(owner, entry, run));
         bar.append(section);
@@ -219,11 +220,11 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     }
     for (const list of doc.querySelectorAll('ul.context-menu, .context-menu-list')) {
       for (const [owner, { entries, run }] of menus) {
-        if (list.querySelector(`[${marker}="${owner}"]`)) continue;
+        if (list.querySelector(`[${menuMark}="${owner}"]`)) continue;
         for (const entry of entries) {
           const item = doc.createElement('li');
           item.className = 'context-menu-item';
-          item.setAttribute(marker, owner);
+          item.setAttribute(menuMark, owner);
           item.textContent = entry.title;
           item.addEventListener('click', (event) => {
             event.stopPropagation();
@@ -244,8 +245,8 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     observer = new Observer(() => draw());
     observer.observe(doc.body ?? doc.documentElement, { childList: true, subtree: true });
   }
-  const remove = (owner: string) => {
-    for (const element of doc.querySelectorAll(`[${marker}="${owner}"]`)) element.remove();
+  const remove = (mark: string, owner: string) => {
+    for (const element of doc.querySelectorAll(`[${mark}="${owner}"]`)) element.remove();
   };
 
   let room = 0;
@@ -358,7 +359,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
       } catch (error) {
         return { error: { code: 'not-available', message: `Adding to Onshape's toolbar is off: ${(error as Error).message} Onshape itself is fine.` } };
       }
-      remove(owner);
+      remove(toolMark, owner);
       if (entries.length > 0) sections.set(owner, { entries, run });
       else sections.delete(owner);
       observe();
@@ -366,7 +367,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
       return { value: undefined };
     },
     menu(owner, entries, run) {
-      remove(owner);
+      remove(menuMark, owner);
       if (entries.length > 0) menus.set(owner, { entries, run });
       else menus.delete(owner);
       observe();
