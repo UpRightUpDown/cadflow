@@ -977,7 +977,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // Whether the 3D view shows the model as it is now, as after an undo or another's edit.
   const viewCurrent = () => viewShowsAfter('');
 
-  type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder'; id?: string };
+  type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder'; id?: string; assembly?: true };
   async function prepareAssembly(plan: PlannedAssemblyChange[], elementId: string, by: string, known: Map<string, Known>, added: string[]): Promise<Prepared[]> {
     const label = (text: string) => `${text} (${by})`;
     const tree = use('treeController');
@@ -1149,6 +1149,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const { from, part, ref, at, onto } = change.insert;
         const offer = await insertable(from, part);
         const made = keep(ref, 'instance');
+        // Only an Assembly is inserted with no part.
+        if (part === undefined) made.assembly = true;
         prepared.push({
           start: () => {
             const message = make('ui.assembly.GBTUiAssemblyInsertOccurrence', { elementId, startDrag: false, applyFilters: true, filterState: [0], insertables: [offer], configuration: [] });
@@ -1314,7 +1316,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         });
       } else if ('fix' in change || 'hide' in change) {
         const fixing = 'fix' in change;
-        const id = instance(fixing ? change.fix : change.hide);
+        const given = fixing ? change.fix : change.hide;
+        const id = instance(given);
+        // Onshape offers no fix for an instance of an Assembly: it takes the message and an undo
+        // entry, and fixes nothing.
+        if (fixing && (known.has(given) ? known.get(given)!.assembly : assembly().tree.get(pathOf(given) ?? given)?.type === 1)) {
+          throw new RangeError(`${given} is an instance of an Assembly, and Onshape fixes and unfixes only instances of parts.`);
+        }
         const wanted = fixing ? change.fixed : change.hidden;
         const is = () => (occurrence(id()) ?? (() => { throw gone(id()); })())[fixing ? 'isFixed' : 'isHidden'] === wanted;
         prepared.push({

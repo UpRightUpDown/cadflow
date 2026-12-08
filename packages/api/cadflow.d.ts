@@ -306,6 +306,7 @@ export type Connector = { origin: string } | { connector: string };
  * - `folder` makes a folder holding instances and folders, and `unpack` takes a folder away,
  *   leaving what it held where it was.
  * - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three.
+ *   An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one.
  *   Delete a mate and the connectors on an instance before the instance.
  */
 export type AssemblyChange =
