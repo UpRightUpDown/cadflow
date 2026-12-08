@@ -219,6 +219,18 @@ describe('dev mode', () => {
     expect(() => packages.log('acme.nothing', { limit: 10, wait: false })).toThrow(expect.objectContaining({ code: 'package-not-found' }));
   });
 
+  it('starts the log afresh for a package removed and installed again, so following it shows only the new install', async () => {
+    const { folder, packages } = await setUp();
+    await packages.pages.run('acme', 'acme.count', { parts: 1 });
+    await vi.waitFor(async () => expect((await packages.log('acme', { limit: 10, wait: false })).entries.map((e) => e.kind)).toContain('command'), { timeout: 1000 });
+    packages.forget('acme', folder);
+    packages.addFolder(folder);
+    packages.turnOn('acme');
+    // As `cadflow dev --follow` reads a fresh install: from the start of the package's log.
+    const { entries } = await packages.log('acme', { after: -1, limit: 10, wait: false });
+    expect(entries.map((e) => e.kind)).not.toContain('command');
+  });
+
   it("runs code in the package's world for an outside program, and refuses code that does not parse", async () => {
     const { packages } = await setUp();
     await expect(packages.evaluate('acme', 'return [typeof cadflow.commands.handle, 6 * 7];', 1)).resolves.toEqual(['function', 42]);

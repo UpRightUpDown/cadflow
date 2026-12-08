@@ -803,7 +803,11 @@ ${code}
       const first = entry.problems[0];
       next.push({ id, entry, revision: ++this.#revision, signature, removeSettings: null, removeCommands: null, problem: first ?? null });
     }
-    for (const old of this.#installed) if (!next.includes(old)) this.#teardown(old);
+    for (const old of this.#installed) {
+      if (next.includes(old)) continue;
+      this.#teardown(old);
+      if (!next.some((p) => p.id === old.id)) this.pages.packageLog.forget(old.id);
+    }
     this.#installed = next;
 
     for (const p of next) {
