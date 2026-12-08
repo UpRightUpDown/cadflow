@@ -98,7 +98,9 @@ export async function encryptStoredCookies(session: Session, profile: string, pl
   await Promise.all(
     cookies.map(async (cookie) => {
       const details = againDetails(cookie);
-      if (!details || plan.skip.has(keyOf(cookie.domain ?? '', cookie.name, cookie.path ?? '/'))) return;
+      if (!details || plan.skip.has(keyOf(cookie.domain ?? '', cookie.name, details.path!))) return;
+      // A site can store a path such as /app/../, which Electron would write as /, over the cookie there.
+      if (new URL(details.path!, 'https://cadflow.invalid').pathname !== details.path) return;
       // Named, never its value.
       await session.cookies.set(details).catch((error: unknown) => {
         failed = true;

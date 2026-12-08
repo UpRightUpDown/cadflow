@@ -227,6 +227,7 @@ export class Tabs {
       const image = await live.capturePage().catch(() => null);
       // Another tab may have come on screen meanwhile; a picture of this one would be of a hidden page.
       if (live.isDestroyed() || this.#active !== target) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
+      if (this.#window.isMinimized()) throw new OperationError('not-on-screen', 'The window is minimised: restore it first.');
       if (image && !image.isEmpty()) return image;
       if (Date.now() >= end) throw new OperationError('not-on-screen', notDrawn);
       await new Promise((resolve) => setTimeout(resolve, 100));

@@ -96,6 +96,13 @@ describe('encryptStoredCookies', () => {
     expect(s.set.map((d) => d.name)).toEqual(['pref']);
   });
 
+  it('leaves a cookie whose path Electron would write as another path, so it cannot overwrite the cookie there', async () => {
+    const profile = profileWith([]);
+    const s = store([{ ...shared, path: '/app/../' }, { ...shared, path: '/app/./x' }, shared]);
+    await run(profile, s);
+    expect(s.set.map((d) => d.path)).toEqual(['/app']);
+  });
+
   it('does it once per profile, and records that in the profile', async () => {
     const profile = profileWith([]);
     await run(profile, store([session]));
