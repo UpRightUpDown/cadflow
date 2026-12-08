@@ -56,7 +56,7 @@ export interface RunningHost {
 
 export type MainToPage =
   /**
-   * The packages that are on, in the person's order, which is the order of every chain (PRD P12),
+   * The packages that are on, in the person's order, which is the order of every chain,
    * and the packages whose hosts can be called.
    */
   | { type: 'packages'; packages: PagePackage[]; hosts: RunningHost[]; onshape: boolean; toolkit: { fail: string[] } }
@@ -141,7 +141,7 @@ export const pageMessage = z.discriminatedUnion('type', [
     frames: frames.optional(),
     event: z.json().optional(),
   }),
-  // Entries of the package log (PRD V6), a few at a time.
+  // Entries of the package log, a few at a time.
   z.object({ type: z.literal('trace'), entries: z.array(traceEntry).max(200) }),
   // A package's page code calls a host function. The main process checks the call and answers `hostAnswer`.
   z.object({ type: z.literal('hostCall'), call: z.number().int(), package: packageId, function: z.string().max(200), args: z.record(z.string(), z.json()) }),

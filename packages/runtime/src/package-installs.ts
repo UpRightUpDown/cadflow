@@ -12,7 +12,7 @@ import { readZip } from './zip.ts';
 
 type Level = 'info' | 'warn' | 'error';
 
-/** An install or update that waits for the person to agree (PRD D4, D5). */
+/** An install or update that waits for the person to agree. */
 interface Waiting {
   id: string;
   kind: 'install' | 'update';
@@ -37,9 +37,9 @@ const reviewOf = (entry: PackageEntry, release: Release | null, source: PackageS
 const hex = () => randomBytes(6).toString('hex');
 
 /**
- * Gets packages from GitHub releases and from folders, keeps them up to date, and removes them
- * (PRD "Getting and updating packages"). Each install or update finishes whole or changes nothing
- * (D6): a release is downloaded, checked and unpacked into the user folder's `.staging`, then moved
+ * Gets packages from GitHub releases and from folders, keeps them up to date, and removes them.
+ * Each install or update finishes whole or changes nothing:
+ * a release is downloaded, checked and unpacked into the user folder's `.staging`, then moved
  * into the packages folder by renaming, with the version it replaces set aside until the new one
  * is in place. Work runs one piece at a time, so two never move the same folder.
  */
@@ -91,7 +91,7 @@ export class PackageInstalls {
 
   /**
    * Gets a package ready to install from a GitHub repository's latest release or from a folder,
-   * and keeps it waiting for the person (PRD D1, D3, D4). Nothing in the packages folder or
+   * and keeps it waiting for the person. Nothing in the packages folder or
    * packages.json changes until `agree`.
    */
   install(from: string): Promise<PackageInfo> {
@@ -142,7 +142,7 @@ export class PackageInstalls {
     });
   }
 
-  // Installs and turns on as one step (PRD D6): if it cannot be turned on, as when packages.json
+  // Installs and turns on as one step: if it cannot be turned on, as when packages.json
   // has a mistake or a package it requires is missing, the install is taken back and the review waits.
   #installAndTurnOn(waiting: Waiting): void {
     // What can stop it turning on is checked before anything is placed.
@@ -208,7 +208,7 @@ export class PackageInstalls {
 
   /**
    * Removes a package: off, and its folder gone from the packages folder; a folder the person picked
-   * is only forgotten. Its settings' values stay unless `settings` is true (PRD D9).
+   * is only forgotten. Its settings' values stay unless `settings` is true.
    */
   remove(id: string, settings: boolean): Promise<void> {
     return this.#serial(async () => {
@@ -217,7 +217,7 @@ export class PackageInstalls {
       // Only a folder inside the packages folder is cadflow's to delete; any other is only forgotten.
       const ours = entry !== undefined && !entry.inPlace && resolve(dirname(entry.path)) === resolve(this.#packages.folder);
       // Its settings: those it declares, those any version of it declared, and those kept from an
-      // earlier removal, each starting with its own id, as every id it declares must (PRD P4).
+      // earlier removal, each starting with its own id, as every id it declares must.
       const owned = [...new Set([...declared(entry?.manifest?.settings ?? []), ...(entry?.release?.settings ?? []), ...this.#packages.kept(id)])].filter((s) => s.startsWith(`${id}.`));
       // packages.json first, in one save: off, forgotten, and the ids of its settings kept. If that
       // fails, nothing has moved; if the folder then cannot move, the package goes back on. Tabs and
@@ -261,14 +261,14 @@ export class PackageInstalls {
     });
   }
 
-  /** Public repositories marked as cadflow packages (PRD D2), each saying whether its package is installed. */
+  /** Public repositories marked as cadflow packages, each saying whether its package is installed. */
   async search(words: string): Promise<{ repo: string; description: string; stars: number; installed: boolean }[]> {
     const installed = new Set(this.#packages.entries().flatMap(({ entry }) => (entry.release ? [entry.release.repo.toLowerCase()] : [])));
     return (await this.#github.search(words)).map((found) => ({ ...found, installed: installed.has(found.repo.toLowerCase()) }));
   }
 
   /**
-   * Looks for a newer release of every package installed from GitHub (PRD D5). One that asks for
+   * Looks for a newer release of every package installed from GitHub. One that asks for
    * nothing more than the installed version replaces it; one that asks for more waits. A failure
    * leaves that package as it was.
    */

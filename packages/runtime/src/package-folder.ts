@@ -9,7 +9,7 @@ import { JsoncFile } from './jsonc-file.ts';
 import { guardHostCode, hostCodeProblem } from './host-runtime.ts';
 import { guardCode } from './page-runtime.ts';
 
-/** The file cadflow writes into a package it installed from GitHub: where to look for updates (PRD D5). */
+/** The file cadflow writes into a package it installed from GitHub: where to look for updates. */
 export const releaseRecord = 'cadflow-release.json';
 
 const release = z.object({
@@ -34,7 +34,7 @@ export interface PackageEntry {
   path: string;
   /** The GitHub release it was installed from, when cadflow installed it; only those are updated. */
   release?: ReleaseRecord;
-  /** A folder the person picked, loaded where it is and never updated (PRD D8). */
+  /** A folder the person picked, loaded where it is and never updated. */
   inPlace?: boolean;
   /** The id its manifest declares, when the manifest can be read even if the package cannot be used. */
   id?: string;
@@ -47,8 +47,8 @@ export interface PackageEntry {
 }
 
 /**
- * What a package asks for, in plain words, by kind (PRD D4, H5). An update that asks for a kind the
- * installed version does not waits for the person (D5), so each folder, host and program is a kind
+ * What a package asks for, in plain words, by kind. An update that asks for a kind the
+ * installed version does not waits for the person, so each folder, host and program is a kind
  * of its own.
  */
 export function reachesOf(manifest: Manifest): { kind: string; text: string }[] {
@@ -74,8 +74,8 @@ export function reachesOf(manifest: Manifest): { kind: string; text: string }[] 
 const largestCode = 5 * 1024 * 1024;
 
 /**
- * Reads every package folder without running any package code (PRD P2). A mistake becomes a
- * problem naming the file and line, and that package is not used; the others are (B23).
+ * Reads every package folder without running any package code. A mistake becomes a
+ * problem naming the file and line, and that package is not used; the others are.
  */
 export function readPackages(dir: string): PackageEntry[] {
   let names: string[];

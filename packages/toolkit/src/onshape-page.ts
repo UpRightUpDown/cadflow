@@ -1,4 +1,4 @@
-// The toolkit inside an Onshape tab: the only code that names anything in Onshape's page (PRD S1).
+// The toolkit inside an Onshape tab: the only code that names anything in Onshape's page.
 // docs/internals/02_onshape.md says what it relies on and why.
 //
 // `onshapePage` runs in the page's own world, where Onshape's objects are. Electron copies the
@@ -19,7 +19,7 @@ export interface OnshapePage {
   /** Whether a document is open with its tab on screen, so the self-test can run. */
   ready(): boolean;
   /**
-   * Looks for every piece the place on screen uses (PRD S2). With `commit`, a piece not found stays
+   * Looks for every piece the place on screen uses. With `commit`, a piece not found stays
    * off until the page loads again; without it, the test only looks, as while Onshape still loads.
    */
   selfTest(commit?: boolean): ToolkitCheck[];
@@ -45,7 +45,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   const get = (model: unknown, key: string) => (model as { get: (key: string) => unknown }).get(key);
 
   // Each piece is one thing found in Onshape's page, with the shape it must have. A piece that is
-  // not there, or not in that shape, is never guessed at (PRD S5).
+  // not there, or not in that shape, is never guessed at.
   const pieces: Record<string, { places: ToolkitPlace[]; find: () => unknown }> = {
     documentModel: {
       places: ['onshape', 'partStudio', 'assembly'],
@@ -137,7 +137,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     },
   };
 
-  // Pieces the self-test could not find stay off until the page loads again (PRD S3).
+  // Pieces the self-test could not find stay off until the page loads again.
   const off = new Map<string, string>();
 
   function list(getter: string): { models: unknown[]; eventObservable: { subscribe: (fn: () => void) => { unsubscribe: () => void } } } {
@@ -181,7 +181,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   class Refused extends Error {}
 
   // Answers once `done` holds, looking every so often; a change Onshape never makes is an error,
-  // because a write that might not have happened must not look like it did (PRD S5).
+  // because a write that might not have happened must not look like it did.
   function settle<T>(done: () => boolean, value: T, refused: string): Promise<T> {
     const until = Date.now() + 3000;
     return new Promise((resolve, reject) => {

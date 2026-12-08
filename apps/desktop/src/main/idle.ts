@@ -1,6 +1,6 @@
 /**
  * Notices the person going idle, with no input anywhere on the computer for a set time, and
- * coming back (PRD "Events"). It looks every few seconds, and only while a package listens, so
+ * coming back. It looks every few seconds, and only while a package listens, so
  * nothing runs when nobody cares.
  */
 export class IdleWatch {

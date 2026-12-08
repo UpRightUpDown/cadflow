@@ -18,7 +18,7 @@ const scheme = /^[a-z][a-z0-9+.-]*:/i;
 
 /**
  * Maps places in a package's page file to the developer's source through the source map the page
- * file names (PRD V5): inline as a data address, or a file inside the package folder. A map that is
+ * file names: inline as a data address, or a file inside the package folder. A map that is
  * missing, outside the folder or broken leaves the places in the page file. A map is read again when
  * the page code or the map's file changes, as a build can rewrite the map alone.
  */

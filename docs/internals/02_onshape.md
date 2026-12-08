@@ -1,6 +1,15 @@
 # Onshape's page
 
-`packages/toolkit` is the only code that names anything inside Onshape's page. This page holds what it relies on and the traps. Everything else known about the page is in the [Onshape internals research notes](https://claude.ai/artifact/WB4Z7H65bjNMWpNAn5Ddka); read them with a Claude Docs connector before adding to the toolkit.
+`packages/toolkit` is the only code that names anything inside Onshape's page. This page holds how it finds things there, what it relies on and the traps.
+
+## Finding code in the page
+
+Onshape's client is one webpack build. Its chunks are pushed onto `window.webpackChunkNewton`, which is the way in to webpack's own `require`. Export names, local names and parameter names change every build, and module numbers often do. What lasts, best first: message class ids and names, plain-string event names, `btTs` names, AngularJS service names, then string literals and method names.
+
+- **Needles.** `Function.prototype.toString.call(require.m[id])` gives a module's source. A needle is stable text in it, such as a method definition or a string literal. All of a lookup's needles together must match exactly one module, then the export is picked by its method names.
+- **Read before requiring.** Requiring a module runs its code, so match on its source first.
+- **Needles that broke** held minified parameter names, matched an empty mirror module as well (`getOpenDocumentModel(){` alone), or sat in several menus (`case"exit_isolate"`).
+- **`btTs` first, needles behind it.** `btTs` names survive minification, but it exists only once a document loads and Onshape may not keep it, so needles are the fallback.
 
 ## Where the toolkit runs
 
@@ -15,7 +24,7 @@ Each thing the toolkit finds in the page is a piece, with the shape it must have
 - A page where Onshape never gets ready still reports what it found once the wait runs out.
 - `CADFLOW_TOOLKIT_FAIL=<piece,...>` makes the named pieces miss, as an Onshape release might. The `toolkit-off` scenario uses it.
 
-The pieces today come from `btTs`, Onshape's namespace of readable names, filled once a document loads, from the canvas's `data-view-shown` attribute, and, for changing the model, from Onshape's message classes. The events come from three of them: `btTs.selectionMgr`'s selection and preselection lists, each with an `eventObservable` that tells of every change, and the active element's `change:microversionId`, which fires on every edit and every undo, by anyone. None of them sends anything to Onshape. The research notes give the needle searches to fall back on if `btTs` goes.
+The pieces today come from `btTs`, Onshape's namespace of readable names, filled once a document loads, from the canvas's `data-view-shown` attribute, and, for changing the model, from Onshape's message classes. The events come from three of them: `btTs.selectionMgr`'s selection and preselection lists, each with an `eventObservable` that tells of every change, and the active element's `change:microversionId`, which fires on every edit and every undo, by anyone. None of them sends anything to Onshape. If `btTs` goes, the same objects are found by needle.
 
 ## Changing a Part Studio
 

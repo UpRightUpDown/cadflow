@@ -12,7 +12,7 @@ const longestWait = 25_000;
 const dayFile = /^cadflow-(\d{4}-\d{2}-\d{2})\.log$/;
 
 /**
- * cadflow's log (PRD B24): one file a day in `<user folder>/logs/`, deleted after `keepDays`, and
+ * cadflow's log: one file a day in `<user folder>/logs/`, deleted after `keepDays`, and
  * the lines of this run in memory so outside control can read and follow them. Never write a
  * secret to it.
  */

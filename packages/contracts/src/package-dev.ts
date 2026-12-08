@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
 
-// What a developer, or their agent, uses to see a package at work (PRD V5 to V7).
+// What a developer, or their agent, uses to see a package at work.
 
 /** What one entry of a package's log is about. */
 export const packageLogKind = z.enum(['started', 'event', 'command', 'function', 'call', 'sent']);

@@ -28,7 +28,7 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
   // Tabs closed with the mouse shrink out first; several can be on their way out at once.
   const [closing, setClosing] = useState<ReadonlySet<number>>(new Set());
   const [brokenIcons, setBrokenIcons] = useState(new Set<string>());
-  // Tabs opened with the mouse grow in; ones opened by a key appear at once (PRD U14).
+  // Tabs opened with the mouse grow in; ones opened by a key appear at once.
   const [growing, setGrowing] = useState<number | null>(null);
   const opening = useRef(false);
   const known = useRef<Set<number> | null>(null);
@@ -67,7 +67,7 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
   const press = (event: ReactPointerEvent<HTMLDivElement>, tab: Tab) => {
     if (event.button === 1) return event.preventDefault();
     if (event.button !== 0) return;
-    // A tab switches on press, not release (PRD U10).
+    // A tab switches on press, not release.
     if (!tab.active) void call(tabsSwitch, { id: tab.id });
     const centres = [...(list.current?.querySelectorAll<HTMLElement>('[data-tab]') ?? [])].map((el) => {
       const box = el.getBoundingClientRect();

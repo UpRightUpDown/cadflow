@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
 // The shape of a value one package hands another: a function's arguments and answer, or what an
-// event carries (PRD P14, P16). It is a small part of JSON Schema, so an editor understands it,
+// event carries. It is a small part of JSON Schema, so an editor understands it,
 // cadflow can check a value against it where it crosses between packages, and a package's types and
-// docs can be made from it (P17). An object takes only the fields it lists.
+// docs can be made from it. An object takes only the fields it lists.
 
 export type ValueKind = 'string' | 'number' | 'integer' | 'boolean' | 'null' | 'array' | 'object';
 

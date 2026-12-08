@@ -6,8 +6,8 @@ const keepDays = 400;
 /**
  * The details that keep a session cookie, one with no end date, across a restart, or null for a
  * cookie that needs nothing. Chromium drops session cookies when the app quits, and sign-ins
- * such as Onshape's are session cookies, so without this every start asks to sign in again
- * (PRD B8). Browsers that reopen your tabs keep them the same way.
+ * such as Onshape's are session cookies, so without this every start asks to sign in again.
+ * Browsers that reopen your tabs keep them the same way.
  */
 export function keepDetails(cookie: Cookie, now: number): CookiesSetDetails | null {
   if (!cookie.session || cookie.expirationDate !== undefined || !cookie.domain) return null;
@@ -27,7 +27,7 @@ export function keepDetails(cookie: Cookie, now: number): CookiesSetDetails | nu
   return details;
 }
 
-/** Keeps every session cookie across restarts, so a sign-in survives one as in any browser (PRD B8). */
+/** Keeps every session cookie across restarts, so a sign-in survives one as in any browser. */
 export function keepSessionCookies(session: Session, warn: (message: string) => void): void {
   const keep = (cookie: Cookie) => {
     const details = keepDetails(cookie, Date.now());

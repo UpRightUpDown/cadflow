@@ -26,7 +26,7 @@ function onScreen(bounds: Rect, screens: readonly Rect[]): boolean {
 }
 
 /**
- * The tabs and window cadflow had when it last closed (PRD B4), from `session.json` in the profile.
+ * The tabs and window cadflow had when it last closed, from `session.json` in the profile.
  * It sits in the profile, not the user folder, because a window's place belongs to one computer.
  */
 export function readSession(text: string | null, screens: readonly Rect[]): Session | null {

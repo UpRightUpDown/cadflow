@@ -1,7 +1,7 @@
 import type { Binding } from '@cadflow/contracts/shell';
 import { formatKeys, parseKeys, sameChord, typesText, type Chord } from './keys.ts';
 
-/** A binding a command suggests. The person's own bindings always win over it (PRD P5). */
+/** A binding a command suggests. The person's own bindings always win over it. */
 export interface SuggestedBinding {
   command: string;
   keys: string;
@@ -33,7 +33,7 @@ function startsWith(long: Chord[], short: Chord[]): boolean {
 
 /**
  * Every binding, from the commands' suggestions and the person's keys.json, with the clashes
- * between them (PRD B12 to B15). Bindings that clash share a place and either the same keys, or
+ * between them. Bindings that clash share a place and either the same keys, or
  * one starts the other. The list is in the order that settles them: suggestions first, then the
  * person's, so of the same keys a later one wins; a key that starts a longer sequence waits for
  * it. Whether each one runs, outside and inside text boxes, is worked out by dispatching its keys.
@@ -111,7 +111,7 @@ function decide(bindings: readonly Dispatchable[], sequence: Chord[], inText: bo
     .map((binding, index) => ({ binding, index }))
     .filter(({ binding }) => startsWith(binding.chords, sequence) && !(inText && !binding.inText && sequence.some(typesText)));
   if (candidates.length === 0) return { kind: 'none' };
-  // The person's own bindings always win over suggestions (PRD P5), even where a suggested
+  // The person's own bindings always win over suggestions, even where a suggested
   // sequence starts with the person's key.
   const own = candidates.filter(({ binding }) => binding.source === 'you');
   if (own.length > 0) candidates = own;
@@ -124,7 +124,7 @@ const sequencePause = 2000;
 
 /**
  * Turns key presses into commands. A key no binding uses passes through to the page untouched, so
- * Onshape's own keys keep working (PRD B5).
+ * Onshape's own keys keep working.
  */
 export class KeyDispatcher {
   #bindings: Dispatchable[] = [];
@@ -140,7 +140,7 @@ export class KeyDispatcher {
     this.#pending = [];
   }
 
-  /** `inText`: the focus is in a text box, where a key that types text types it (PRD B16). */
+  /** `inText`: the focus is in a text box, where a key that types text types it. */
   /**
    * `usable` leaves out bindings whose command cannot run now, such as a package's outside its
    * place, so their keys fall back to the next binding or reach the page.

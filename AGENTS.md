@@ -9,8 +9,6 @@ The principles that settle arguments, highest first:
 - **Through the page's own channels.** cadflow acts through Onshape's own page code and WebSocket. Nothing fakes a click or calls Onshape's REST API.
 - **Every action has a name.** Anything a person can do is a command that the palette, a key, a package and outside control can all run.
 
-The full requirements are in the [product requirements](https://claude.ai/artifact/Ajjsp234StyDCYjcFv1hMB), and the repository's shape is in [cadflow repository](https://claude.ai/artifact/RFX7pAeBJBk95d1pJazjKn). Read them with a Claude Docs connector, not a web fetch. When a change and the PRD disagree, the PRD wins until someone changes it.
-
 ## Taste
 
 Build the smallest model that makes the right behaviour unsurprising. Do not keep complexity because it exists, and do not add machinery because it looks impressive.

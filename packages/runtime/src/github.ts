@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { OperationError } from './operations.ts';
 
-/** The asset a package's release carries beside its archive: which asset is the archive, and its SHA-512 (PRD X3). */
+/** The asset a package's release carries beside its archive: which asset is the archive, and its SHA-512. */
 export const releaseFile = 'cadflow-package.json';
 
-/** The topic that marks a repository as a cadflow package (PRD D2). */
+/** The topic that marks a repository as a cadflow package. */
 export const topic = 'cadflow-package';
 
 /** A package's latest release, as read from GitHub before anything is downloaded. */
@@ -68,8 +68,8 @@ const githubHost = /^(api\.)?github\.com$|\.githubusercontent\.com$/;
 const loopback = /^(127\.0\.0\.1|localhost|\[::1\])$/;
 
 /**
- * Reads releases and searches repositories on GitHub (PRD D1 to D3), and downloads an archive only
- * when it matches the SHA-512 its release names (X3). Every request goes over HTTPS to GitHub's own
+ * Reads releases and searches repositories on GitHub, and downloads an archive only
+ * when it matches the SHA-512 its release names. Every request goes over HTTPS to GitHub's own
  * hosts, without the person's cookies. `testServer` points a test run at a server on this computer
  * that answers like GitHub; only a loopback address is taken.
  */
@@ -133,7 +133,7 @@ export class GitHub {
     return parsed.data.id;
   }
 
-  /** The release's archive, refused unless it matches the SHA-512 its release names (PRD X3). */
+  /** The release's archive, refused unless it matches the SHA-512 its release names. */
   async download(release: Release): Promise<Buffer> {
     const data = await this.#body(await this.#get(release.url, { long: true, file: true }), largestArchive);
     if (createHash('sha512').update(data).digest('hex') !== release.sha512) {
@@ -142,7 +142,7 @@ export class GitHub {
     return data;
   }
 
-  /** Public repositories with the cadflow-package topic that match the words (PRD D2). */
+  /** Public repositories with the cadflow-package topic that match the words. */
   async search(words: string): Promise<Found[]> {
     const query = `${words.trim()} topic:${topic}`.trim();
     const response = await this.#get(`${this.#api}/search/repositories?${new URLSearchParams({ q: query, per_page: '30' })}`, { api: true });

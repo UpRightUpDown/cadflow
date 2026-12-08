@@ -6,7 +6,7 @@ export function controlFilePath(userFolder: string): string {
   return join(userFolder, controlFileName);
 }
 
-// Written whole or not at all (PRD Q5), and readable only by its owner on macOS and Linux. On
+// Written whole or not at all, and readable only by its owner on macOS and Linux. On
 // Windows the file takes its folder's permissions, which in the home folder are the owner's alone.
 export function writeControlFile(userFolder: string, data: ControlFile): void {
   mkdirSync(userFolder, { recursive: true });

@@ -2,7 +2,7 @@ import { readdirSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /**
- * The user folder (PRD B20): `CADFLOW_USER_FOLDER` when a run names one, else `~/.cadflow`.
+ * The user folder: `CADFLOW_USER_FOLDER` when a run names one, else `~/.cadflow`.
  */
 export function userFolder(env: NodeJS.ProcessEnv, home: string): string {
   return env.CADFLOW_USER_FOLDER ? resolve(env.CADFLOW_USER_FOLDER) : join(home, '.cadflow');

@@ -73,7 +73,7 @@ interface Chain {
   timer: NodeJS.Timeout;
 }
 
-/** Package code runs only in Onshape documents, never on the sign-in page or other sites (PRD X6). */
+/** Package code runs only in Onshape documents, never on the sign-in page or other sites. */
 export function isOnshapeDocument(url: string): boolean {
   return /^https:\/\/([a-z0-9-]+\.)?onshape\.com\/documents\/[0-9a-f]{24}(\/|$)/.test(url);
 }
@@ -109,7 +109,7 @@ export class PackagePages {
   readonly #onChange: () => void;
   readonly #names: (id: string) => string;
   readonly #locate: (pkg: string, frames: Frame[]) => Located[];
-  /** Each package's log (PRD V6). */
+  /** Each package's log. */
   readonly packageLog: PackageLog;
   readonly #hosts: () => RunningHost[];
   readonly #callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
@@ -131,7 +131,7 @@ export class PackagePages {
     log: (level: Level, source: string, message: string) => void;
     onChange: () => void;
     names: (id: string) => string;
-    /** Places in a package's page file, in the developer's source (PRD V5). */
+    /** Places in a package's page file, in the developer's source. */
     locate: (pkg: string, frames: Frame[]) => Located[];
     packageLog: PackageLog;
     /** The packages whose hosts can be called, and how a package's page code calls a host function. */
@@ -191,7 +191,7 @@ export class PackagePages {
 
   /**
    * Runs a command through its chain in the tab on screen, where its packages' handlers are, then
-   * tells that tab it finished (PRD P11). With no handler there, the command just runs.
+   * tells that tab it finished. With no handler there, the command just runs.
    */
   async command(event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>): Promise<Outcome> {
     const page = this.#activePage();
@@ -212,7 +212,7 @@ export class PackagePages {
 
   /**
    * Runs a before-event's chain in a page. A page whose packages do not listen for it, or that
-   * cannot answer, is passed by: what the event is about goes ahead (PRD P13).
+   * cannot answer, is passed by: what the event is about goes ahead.
    */
   before<E extends object>(id: number | null, name: BeforeEvent, event: E, final: (event: E) => Promise<unknown>, accept: (changed: unknown) => E = () => event): Promise<Outcome> {
     const page = id === null ? undefined : this.#pages.get(id);
@@ -451,7 +451,7 @@ export class PackagePages {
         return;
       }
       case 'handlerFailed': {
-        // One plain message naming the package (PRD P13); the log has the event too.
+        // One plain message naming the package; the log has the event too.
         if (current(message.package) === undefined) return;
         if (message.revision !== undefined && message.revision !== current(message.package)) return;
         // Each failure goes in the package's log, with where it was thrown and the event it was given.
@@ -479,7 +479,7 @@ export class PackagePages {
           const entry = this.packageLog.add({ ...rest, ...(error ? { error: this.#error(error, this.#locate(each.package, error.frames ?? [])) } : {}) });
           // A command that failed, with whatever code, and a function that threw something other
           // than an error its manifest lists, go in cadflow's log with one quiet notice naming the
-          // package (PRD V5). A call that got an error back is the package's to handle, and stays in its log.
+          // package. A call that got an error back is the package's to handle, and stays in its log.
           if (error && (each.kind === 'command' || (each.kind === 'function' && error.code === 'failed'))) {
             this.#log('error', each.package, failureLine(entry));
             this.say(`${this.#names(each.package)}: ${error.message}`, 'warning');
@@ -490,7 +490,7 @@ export class PackagePages {
     this.#onChange();
   }
 
-  /** Whether a package's command can run in the tab on screen (PRD P6). */
+  /** Whether a package's command can run in the tab on screen. */
   canRun(pkg: string, places: readonly Place[]): boolean {
     const page = this.#activePage();
     if (!page || !isOnshapeDocument(page.link.url())) return false;
@@ -519,14 +519,14 @@ export class PackagePages {
   }
 
   /**
-   * Calls a package's function in the tab on screen for an outside program (PRD P19), or for a
+   * Calls a package's function in the tab on screen for an outside program, or for a
    * package's host code, named as `caller`, with the page's error codes.
    */
   callFunction(id: string, args: JsonObject, caller?: string): Promise<unknown> {
     return this.#ask(this.activeId(), id, id, true, (call) => ({ type: 'call', call, function: id, args, ...(caller ? { caller } : {}) }));
   }
 
-  /** Runs code in a package's world in a page, or the tab on screen, for an outside program (PRD V7). */
+  /** Runs code in a package's world in a page, or the tab on screen, for an outside program. */
   evaluate(pageId: number | null, pkg: string, code: string): Promise<unknown> {
     const page = pageId === null ? undefined : this.#pages.get(pageId);
     if (!page || !isOnshapeDocument(page.link.url())) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab is not an Onshape document, where packages run.'));
@@ -581,9 +581,9 @@ export class PackagePages {
 
   // Sends a page the packages it should run, and answers whether it did. A package the person
   // turned off, or one left behind as the page leaves the documents, may have code still running
-  // there (timers, listeners) that nothing can stop, so that page loads again instead (PRD P3).
+  // there (timers, listeners) that nothing can stop, so that page loads again instead.
   // A package that is still on but changed or broke, as while a developer rebuilds it, is stopped
-  // or restarted in place, so the document stays open (V4).
+  // or restarted in place, so the document stays open.
   #send(page: PageState): boolean {
     const onshape = isOnshapeDocument(page.link.url());
     const packages = onshape ? this.#source() : [];
@@ -606,7 +606,7 @@ export class PackagePages {
     return true;
   }
 
-  // The same failure in many tabs is said once (PRD S4).
+  // The same failure in many tabs is said once.
   #announce(checks: Check[]): void {
     const failed = checks.filter((check) => !check.ok);
     if (failed.length === 0) return this.#log('info', 'toolkit', `The self-test found everything: ${checks.map((c) => c.piece).join(', ')}.`);

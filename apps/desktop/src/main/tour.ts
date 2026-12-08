@@ -7,7 +7,7 @@ export interface Seen {
 }
 
 /**
- * The first-run tour (PRD B25). Each step is done by the person in the real interface, by mouse,
+ * The first-run tour. Each step is done by the person in the real interface, by mouse,
  * key or outside control alike, so the tour only watches the shell and moves on when it sees the
  * step done. It never acts for the person.
  */

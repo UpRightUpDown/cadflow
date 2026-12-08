@@ -21,7 +21,7 @@ export function sourceText(item: PackageInfo): string | null {
   return null;
 }
 
-/** What a package adds: its commands with their first keys, then how many settings (PRD D4). */
+/** What a package adds: its commands with their first keys, then how many settings. */
 export function Adds({ item, limit = 6, className = 'mt-1.5' }: { item: PackageInfo; limit?: number; className?: string }) {
   const shown = item.commands.slice(0, limit);
   if (shown.length === 0 && item.settings.length === 0) return null;
@@ -50,7 +50,7 @@ function Alert({ text }: { text: string }) {
 
 /**
  * A package waiting to be installed: everything the person needs to decide whether to trust it,
- * before any of it is installed or runs (PRD D4).
+ * before any of it is installed or runs.
  */
 function Review({ item }: { item: PackageInfo }) {
   const [error, setError] = useState<string | null>(null);
@@ -101,7 +101,7 @@ function Review({ item }: { item: PackageInfo }) {
   );
 }
 
-// The shape of a review while the package downloads (PRD U11). It does not move: nothing repaints while waiting.
+// The shape of a review while the package downloads. It does not move: nothing repaints while waiting.
 function ReviewShape() {
   return (
     <div aria-label="Getting the package" aria-busy className="rounded-md border border-border bg-surface px-4 py-3">
@@ -115,7 +115,7 @@ function ReviewShape() {
 }
 
 /**
- * Getting packages (PRD D1, D2): paste a GitHub address or search GitHub, or pick a folder. What
+ * Getting packages: paste a GitHub address or search GitHub, or pick a folder. What
  * comes back waits below for review.
  */
 export function GetPackages({ installs }: { installs: PackageInfo[] }) {

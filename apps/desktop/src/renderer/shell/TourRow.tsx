@@ -15,7 +15,7 @@ const says: Record<TourStep, (key: (id: string) => ReactNode) => ReactNode> = {
 };
 
 /**
- * The first-run tour (PRD B25): one row under the toolbar that says what to do next, while the
+ * The first-run tour: one row under the toolbar that says what to do next, while the
  * person does it in the real interface. The page sits below it, so it never covers Onshape.
  */
 export function TourRow({ state, step }: { state: ShellState; step: TourStep }) {

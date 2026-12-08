@@ -137,7 +137,7 @@ export const appQuit = defineOperation({
   errors: {},
 });
 
-/** The files of the developer docs that ship inside each build (PRD V11). */
+/** The files of the developer docs that ship inside each build. */
 export const docsFiles = ['llms.txt', 'cadflow.d.ts', 'manifest.schema.json'] as const;
 
 export const docsRead = defineOperation({

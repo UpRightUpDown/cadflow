@@ -1,5 +1,5 @@
-// Names that belong to Onshape's page (PRD S1). Only packages/toolkit may say them. The patterns
-// catch Onshape's prefixed classes; the list holds the other internals the research notes name.
+// Names that belong to Onshape's page. Only packages/toolkit may say them. The patterns
+// catch Onshape's prefixed classes; the list holds the other internals the toolkit uses.
 // When the toolkit relies on a new internal name, add it here.
 const known = [
   'webpackChunkNewton',

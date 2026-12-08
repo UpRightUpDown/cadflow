@@ -1,4 +1,4 @@
-// Reads packages/api/cadflow.d.ts, the one source of the package api's reference (PRD V8). The file
+// Reads packages/api/cadflow.d.ts, the one source of the package api's reference. The file
 // keeps a plain shape so this reader stays small: a doc comment, then an item on its own lines.
 // Anything else is refused with its line, so the file cannot drift into a shape that is read wrong.
 
@@ -166,7 +166,7 @@ export const tag = (doc: DocComment | null, name: string) => doc?.tags.filter((t
 export const placesOf = (member: Member) => tag(member.doc, 'places').flatMap((text) => text.split(/\s*,\s*/).filter(Boolean));
 
 /**
- * What the reference would be missing (PRD V8): an item or member with no doc comment, and a
+ * What the reference would be missing: an item or member with no doc comment, and a
  * function with no places, a place that is not a `Place`, or no example.
  */
 export function apiProblems(items: ApiItem[]): string[] {

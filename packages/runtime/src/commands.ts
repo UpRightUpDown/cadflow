@@ -4,7 +4,7 @@ import type { SuggestedBinding } from './bindings.ts';
 import type { Outcome } from './chain.ts';
 import { OperationError } from './operations.ts';
 
-/** A named action (PRD "Every action has a name"). Packages add theirs the same way. */
+/** A named action. Packages add theirs the same way. */
 export interface CommandSpec {
   id: string;
   title: string;
@@ -12,7 +12,7 @@ export interface CommandSpec {
   package?: string;
   /** Suggested keys, such as `Mod+T`, where Mod is Cmd on macOS and Ctrl elsewhere. */
   keys?: string[];
-  /** Whether it can run now. A command that cannot is hidden from the palette (PRD B11). */
+  /** Whether it can run now. A command that cannot is hidden from the palette. */
   available?: () => boolean;
   /**
    * What it acts on, taken when it is asked for, such as the tab on screen. Its chain may take a
@@ -24,12 +24,12 @@ export interface CommandSpec {
 }
 
 /**
- * Runs a command's event through its chain (PRD P11), ending with `final`, which runs the command.
+ * Runs a command's event through its chain, ending with `final`, which runs the command.
  * Packages set it; without one a command just runs.
  */
 export type CommandChain = (event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>) => Promise<Outcome>;
 
-/** The one command system (PRD Q9): the palette, keys, packages and outside control run through it. */
+/** The one command system: the palette, keys, packages and outside control run through it. */
 export class Commands {
   readonly #specs = new Map<string, CommandSpec>();
   #chain: CommandChain = async (event, final) => ({ value: await final(event) });

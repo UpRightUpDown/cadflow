@@ -56,7 +56,7 @@ import { addressFor, type SearchEngine } from './address.ts';
 import { windowPicture } from './screenshot.ts';
 import type { ShellWindow } from './shell-window.ts';
 
-// The browser's operations. The shell's screens call these same ones over IPC (PRD C2).
+// The browser's operations. The shell's screens call these same ones over IPC.
 export function registerBrowserOperations(
   operations: Operations,
   browser: {
@@ -99,7 +99,7 @@ export function registerBrowserOperations(
   operations.handle(packagesList, () => ({ packages: packages.list(), installs: installs.waiting, problems: packages.problems }));
   operations.handle(packagesInstall, async ({ from }, caller) => {
     const review = await installs.install(from);
-    // The person sees what a program asked to install, waiting for them on the Packages screen (PRD D4).
+    // The person sees what a program asked to install, waiting for them on the Packages screen.
     if (caller.via === 'outside') shell().setScreen('packages');
     return { package: review };
   });
@@ -123,7 +123,7 @@ export function registerBrowserOperations(
   operations.handle(packagesReload, ({ id }) => ({ package: packages.reload(id) }));
   operations.handle(packagesMove, ({ id, index }) => ({ packages: packages.move(id, index) }));
   operations.handle(packagesAllowOutside, ({ id, allowed }, caller) => {
-    // The person's own choice (PRD P19): a program may take it back, never give it to itself.
+    // The person's own choice: a program may take it back, never give it to itself.
     if (caller.via === 'outside' && allowed) throw new OperationError('not-allowed', 'Only you can let outside programs call a package, on the Packages screen.');
     return { package: packages.allowOutside(id, allowed) };
   });
@@ -150,7 +150,7 @@ export function registerBrowserOperations(
   });
   operations.handle(settingsList, () => ({ settings: settings.list(), problems: settings.problems }));
   operations.handle(settingsSet, ({ id, value }, caller) => {
-    // A folder setting gives a package's host the files in it (PRD H4).
+    // A folder setting gives a package's host the files in it.
     if (caller.access !== 'full' && settings.list().find((s) => s.id === id)?.type === 'folder') {
       throw new OperationError('not-allowed', 'Setting a folder gives a package its files, so it needs full access.');
     }

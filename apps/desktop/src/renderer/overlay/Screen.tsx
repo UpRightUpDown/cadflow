@@ -9,8 +9,8 @@ import { call } from '../bridge.ts';
 const close = () => void call(shellShow, { screen: null });
 
 /**
- * A full screen over the tabs, below the shell's rows: a title, a search box and a way out
- * (PRD U4). Esc closes it too.
+ * A full screen over the tabs, below the shell's rows: a title, a search box and a way out.
+ * Esc closes it too.
  */
 export function Screen({
   title,

@@ -7,7 +7,7 @@ Outside control is one server in the main process with three clients: JSON-RPC o
 The server listens on 127.0.0.1 only, so another computer cannot reach it. Any program on this computer can reach the port, so the token is what stands between cadflow and other local programs.
 
 - Every request carries the token as `Authorization: Bearer <token>`: the WebSocket upgrade at `/rpc` and every MCP request at `/mcp`. The server compares it in constant time and refuses a missing or wrong token before it reads anything else.
-- The token never goes in an address or a log line (PRD X9). Addresses end up in logs and histories.
+- The token never goes in an address or a log line. Addresses end up in logs and histories.
 - A request with an `Origin` header is refused. Browsers send one on every WebSocket and every POST, so a web page open in any browser on this computer can never act, even with a guessed token.
 - Every call's arguments are checked against the operation's Zod schema before its handler runs, and its answer is checked before it leaves. An error the operation does not document reaches the caller as `internal`, with no detail, because the detail may name files or internals; the detail goes to the log.
 
@@ -19,15 +19,15 @@ Whoever can read the file is treated as the person, so the token grants full acc
 
 ## Access levels
 
-Each operation declares the level it needs: read, act or full (PRD C12). The runtime checks the caller's level on every call. Today every caller holds the file's token, so every caller is full. The levels exist now so that each operation is written with its level from the start.
+Each operation declares the level it needs: read, act or full. The runtime checks the caller's level on every call. Today every caller holds the file's token, so every caller is full. The levels exist now so that each operation is written with its level from the start.
 
 ## Left for pairing
 
 These need the shell's screens and come with them:
 
-- Pairing a client with the person's approval, at a level they choose, with its own token (C11).
-- The quiet mark while a program acts, and the list of paired clients with when each last acted and a way to revoke it (C13).
-- Reaching cadflow from another computer (C14). It is off, and there is no switch for it yet.
+- Pairing a client with the person's approval, at a level they choose, with its own token.
+- The quiet mark while a program acts, and the list of paired clients with when each last acted and a way to revoke it.
+- Reaching cadflow from another computer. It is off, and there is no switch for it yet.
 
 ## Launching
 

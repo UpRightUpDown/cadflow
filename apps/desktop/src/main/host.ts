@@ -1,5 +1,5 @@
-// What a package's host process runs: the host runtime, which runs the package's host code (PRD
-// "Work outside the page"). cadflow starts one of these per package that needs one, as its own
+// What a package's host process runs: the host runtime, which runs the package's host code.
+// cadflow starts one of these per package that needs one, as its own
 // binary in Node mode under Node's permission model (packages/runtime/src/host-process.ts).
 import type { MainToHost } from '@cadflow/contracts/host';
 import { sealHostProcess } from '@cadflow/runtime/host-process';

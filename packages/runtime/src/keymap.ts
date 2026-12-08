@@ -23,7 +23,7 @@ const header = `// Your keys. Each entry binds keys to a command: { "keys": "Ctr
 const fileEntry = z.object({ keys: z.string(), command: z.string(), inText: z.boolean().optional() });
 
 /**
- * Every binding: what the commands suggest, changed by the person's `keys.json` (PRD B12 to B16),
+ * Every binding: what the commands suggest, changed by the person's `keys.json`,
  * and the dispatcher that turns presses into commands.
  */
 export class Keymap {

@@ -155,7 +155,7 @@ const bootstrap = `(() => {
     return answer ? answer.value : undefined;
   };
   const toolkit = (name, args) => Promise.resolve().then(() => raw.toolkit(name, args || {})).then(unwrap);
-  // Files, the network and programs exist only in host code (PRD X5).
+  // Files, the network and programs exist only in host code.
   const hostOnly = (name) => () => Promise.reject(Object.assign(new Error("cadflow." + name + " works in host code, in your package's host, not in page code."), { code: 'not-available' }));
   // A function a package hands cadflow answers instead of throwing, so its error keeps its code.
   const answering = (fn) => (...args) => Promise.resolve().then(() => fn(...args)).then(
@@ -216,7 +216,7 @@ interface Running {
   stops: (() => void)[];
 }
 
-// How long a handler may take of its own time before it is skipped (PRD P13). Waiting on the rest of
+// How long a handler may take of its own time before it is skipped. Waiting on the rest of
 // the chain, such as the command itself, does not count.
 const handlerLimit = 5000;
 // How often a running chain tells the main process it is still at work.
@@ -275,7 +275,7 @@ const settleFor = 10_000;
 
 /**
  * The part of cadflow in each tab. In an Onshape document it starts each package that is on in
- * a world of its own (PRD X4), gives it the toolkit, runs its commands for the main process and
+ * a world of its own, gives it the toolkit, runs its commands for the main process and
  * reports the place on screen and what the self-test found.
  */
 export function startPage(host: PageHost): void {
@@ -530,7 +530,7 @@ export function startPage(host: PageHost): void {
   }
 
   // Whether an event is a before- or an after-event, for a package that listens for it: cadflow's,
-  // or one a package it needs sends (PRD P16). Listening for a needed package that is off does
+  // or one a package it needs sends. Listening for a needed package that is off does
   // nothing: when it comes on, the listening package starts again.
   function kindOf(pkg: PagePackage, name: string): { kind: 'before' | 'after' } | { quiet: true } | { error: { code: string; message: string } } {
     if (Object.hasOwn(eventKinds, name)) return { kind: eventKinds[name as EventName] };
@@ -544,7 +544,7 @@ export function startPage(host: PageHost): void {
     return { error: { code: 'unknown-event', message: `cadflow has no event named ${name}, and no package that ${pkg.id} needs sends it.` } };
   }
 
-  // Sends a package's own event through the same listeners and chain as cadflow's (PRD P16).
+  // Sends a package's own event through the same listeners and chain as cadflow's.
   function emit(pkg: PagePackage, name: string, data: unknown, final?: (event: unknown) => Promise<FunctionAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> {
     if (Object.hasOwn(eventKinds, name)) return { error: { code: 'not-yours', message: `${name} is one of cadflow's events: only cadflow sends it.` } };
     const declared = pkg.events.find((e) => e.id === name);
@@ -582,8 +582,8 @@ export function startPage(host: PageHost): void {
   const starting = new Map<string, Promise<boolean>>();
 
   /**
-   * Starts a package's code, once the packages it needs that this tab was given have started
-   * (PRD P18). The packages come in start order, so the packages it needs are already starting.
+   * Starts a package's code, once the packages it needs that this tab was given have started.
+   * The packages come in start order, so the packages it needs are already starting.
    */
   function start(pkg: PagePackage, given: ReadonlyMap<string, PagePackage>): void {
     let settle!: (ok: boolean) => void;
@@ -663,7 +663,7 @@ export function startPage(host: PageHost): void {
           const begun = now();
           const answer = await fn(args, info);
           // As the caller gets it (functions.ts): only a code the manifest lists keeps its code, and an
-          // answer the manifest does not allow fails (PRD P14).
+          // answer the manifest does not allow fails.
           const declared = pkg.functions.find((f) => f.id === id);
           const value = 'value' in answer ? json(answer.value) : undefined;
           const bad = 'value' in answer && declared?.result ? problemWith(declared.result, value === undefined ? null : value) : null;
@@ -777,7 +777,7 @@ export function startPage(host: PageHost): void {
     host.send({ type: 'result', call, ...(value === undefined ? {} : { value: value as never }) });
   }
 
-  // Code an outside program runs in a package's world (PRD V7). It is the body of an async function,
+  // Code an outside program runs in a package's world. It is the body of an async function,
   // and says what it gave through the world's own link to cadflow, so nothing waits on how the
   // browser hands back a script's value.
   const evaluating = new Map<number, { pkg: string; done: (answer: { json?: string } | { error: { message: string; stack: string } }) => void }>();
@@ -852,7 +852,7 @@ export function startPage(host: PageHost): void {
           waitForDocument(readyEvery, Date.now() + readyFor, () => {
             check();
             if (toolkit?.ready()) return;
-            // Onshape never got ready: what is missing is reported all the same (PRD S4).
+            // Onshape never got ready: what is missing is reported all the same.
             if (tested.size === 0 && document && toolkit) {
               tested.add(place);
               host.send({ type: 'checks', checks: toolkit.selfTest() });

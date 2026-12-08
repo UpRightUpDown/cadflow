@@ -8,7 +8,7 @@ html[data-role="overlay"] body {
   background: transparent;
 }
 
-/* The tour's ring on the real control its step names (PRD B25). It is still: nothing repaints while idle. */
+/* The tour's ring on the real control its step names. It is still: nothing repaints while idle. */
 [data-tour-step="tabs"] [data-tour~="tabs"],
 [data-tour-step="palette"] [data-tour~="palette"],
 [data-tour-step="keys"] [data-tour~="keys"],

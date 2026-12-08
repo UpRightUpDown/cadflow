@@ -188,7 +188,7 @@ describe('Settings', () => {
     default: 'front',
   };
 
-  it("moves the person's value from a setting's old id to its new one, when it fits (PRD D7)", () => {
+  it("moves the person's value from a setting's old id to its new one, when it fits", () => {
     const { settings, path } = settingsIn(`{
   // mine
   "acme.notes.side": "top",
@@ -211,7 +211,7 @@ describe('Settings', () => {
     expect(readFileSync(both.path, 'utf8')).toContain('"acme.notes.side": "top"');
   });
 
-  it("forgets every value of the settings it is given, and only those (PRD D9)", () => {
+  it("forgets every value of the settings it is given, and only those", () => {
     const { settings, path } = settingsIn(`{
   // mine
   "acme.notes.view": "top",

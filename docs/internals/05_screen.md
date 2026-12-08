@@ -1,6 +1,24 @@
 # The screen
 
-cadflow's screens follow the design standards in the product requirements (U1 to U19). This page holds the choices those standards leave open, and the rules for using the tokens and components.
+This page holds the standards every cadflow screen meets, the look chosen within them, and the rules for using the tokens and components.
+
+## Standards
+
+- **Familiar first.** Standard controls behave as the system's do. The look lends cadflow a palette, a type scale, a density and at most one signature detail, never a new way to use a button.
+- **The model is the content.** The shell stays out of the way and gives Onshape the space. Each screen has one accent colour at most.
+- **Every element earns its place.** Detail appears when someone asks for it. A decision offers four choices or fewer.
+- **Every screen says** where you are, what is here, where you can go and how to get out.
+- **Desktop conventions.** On macOS every command is in the menu bar. Standard shortcuts work, windows use the system's controls and resize freely, right-click menus exist where people expect them, and settings sit under the app menu.
+- **Type.** Never below 11 px. Weights are regular, medium and semibold, never light. Numbers in tables and readouts use tabular figures.
+- **Colour.** Tokens are named by role, not by hue. Body text meets 4.5:1 contrast, and large text and controls 3:1. Colour never carries meaning alone.
+- **Every state is designed.** Each control has default, hover, keyboard focus, pressed, disabled, loading and error states, and a comfortable hit area. Focus is always visible.
+- **Respond on press.** Feedback starts on pointer-down, not release, and never waits on a timer.
+- **Loading shows the shape of what is coming.** Skeletons, not spinners. Progress is real or not shown.
+- **Empty states teach.** An empty screen says what goes there and offers one next action.
+- **Interrupt only for what matters.** Status sits next to the thing it describes. A dialog is only for an action that loses work and cannot be undone. Success is confirmed only for large actions; failure is always shown, with what failed and how to recover.
+- **Motion has a job.** It shows where something came from or that something changed. Pressed buttons scale to 0.97. Popovers grow from the control that opened them. Input is never locked while something moves. With reduced motion on, movement becomes a short fade and state feedback stays.
+- **Labels name the action.** A button says a verb and its object ("Insert bolt", not "OK"). Errors say what failed and what to do next. Words come from the [glossary](00_glossary.md).
+- **Never:** gradients or gradient text, glows, purple or cyan on dark, cards inside cards, an icon tile above a heading, a coloured bar down the side of a card, a small capitalised label above a heading, emoji as icons, or a continuously repainting animation. A dropped frame is a bug.
 
 ## The look
 
@@ -29,7 +47,7 @@ The full set is in `packages/ui/src/tokens.css`. Its names follow shadcn/ui, so 
 - A screen picks a component's variant and size. It never restyles the component with its own classes.
 - Icons are Lucide, at one stroke weight (1.75).
 - Controls are 28 px tall by default and never under 20 px. Spacing sits on a 4 px grid.
-- Keyboard-started actions are not animated. A tab opened with the mouse grows in and one closed with the mouse shrinks out; the same tab opened or closed by a key appears or goes at once. Other motion runs 150 to 250 ms with `--ease-out`, on `transform` and `opacity` only.
+- Keyboard-started actions are not animated. A tab opened with the mouse grows in and one closed with the mouse shrinks out; the same tab opened or closed by a key appears or goes at once. Other motion runs 150 to 250 ms with `--ease-out`, on `transform` and `opacity` only: press feedback 100 to 150 ms, overlays up to 300 ms, exits faster than entrances, and no bounce or ease-in.
 - Nothing repaints while idle. A loading page shows a stop button in place of reload, not a spinner.
 
 ## Where things are drawn

@@ -11,8 +11,8 @@ const close = () => void call(shellShow, { screen: null });
 const tourCommands: Record<string, string> = { 'keys.open': 'keys', 'packages.open': 'packages' };
 
 /**
- * Every command that can run now, from cadflow and every package that is on, in one search box
- * (PRD B9 to B11). It opens from a key, so it appears at once (U14).
+ * Every command that can run now, from cadflow and every package that is on, in one search box.
+ * It opens from a key, so it appears at once.
  */
 export function Palette({ state }: { state: ShellState }) {
   const available = state.commands.filter((command) => command.available && command.id !== 'palette.open');

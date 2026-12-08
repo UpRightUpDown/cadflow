@@ -117,7 +117,7 @@ type Editing = { command: string; replacing: Binding | null } | null;
 const rowOf = (binding: Binding) => (binding.entry === undefined ? undefined : { entry: binding.entry, inText: binding.inText });
 
 /**
- * Every binding with its command, keys, place and source (PRD B12 to B15), where any of them can
+ * Every binding with its command, keys, place and source, where any of them can
  * be changed, added or removed.
  */
 export function KeysScreen({ state }: { state: ShellState }) {

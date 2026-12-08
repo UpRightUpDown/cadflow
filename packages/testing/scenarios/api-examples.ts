@@ -1,4 +1,4 @@
-// Every example in the api docs runs on the scratch document (PRD V12). Each ts example becomes the
+// Every example in the api docs runs on the scratch document. Each ts example becomes the
 // body of one command of the made-up package acme, in its page code, or in its host code for an
 // example of host code; the scenario runs it, then runs each command the example handed to
 // cadflow.commands.handle, and fails on the first that throws. Then it changes a

@@ -5,7 +5,7 @@ const afterStart = 30_000;
 const every = 3_600_000;
 
 /**
- * When cadflow looks for an update (PRD B26, B27): 30 seconds after start and every hour when
+ * When cadflow looks for an update: 30 seconds after start and every hour when
  * automatic, once after start when set to check at start, and never by itself otherwise. A change
  * of mode applies at once; the check after start happens at most once a run.
  */

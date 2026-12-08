@@ -886,7 +886,7 @@ describe('Packages with hosts', () => {
     expect(packages.info('initech.reader').host).toBeUndefined();
   });
 
-  it('runs a command in the app place in the host, with no tab open (PRD H6)', async () => {
+  it('runs a command in the app place in the host, with no tab open', async () => {
     const { packages, commands, settings, chosen, made } = withHosts();
     settings.set('acme.parts.folder', chosen);
     expect(commands.available('acme.parts.tally')).toBe(true);
@@ -940,7 +940,7 @@ describe('Packages with hosts', () => {
     expect(packages.info('acme.parts').host).toBeUndefined();
   });
 
-  it('starts the host afresh with the new code when a folder loaded in place rebuilds its host code (PRD V4)', async () => {
+  it('starts the host afresh with the new code when a folder loaded in place rebuilds its host code', async () => {
     const { packages } = withHosts('{ "on": [] }');
     const working = mkdtempSync(join(tmpdir(), 'cadflow-working-'));
     const answer = (n: number) => `cadflow.functions.handle('globex.count.get', () => ${n});`;
