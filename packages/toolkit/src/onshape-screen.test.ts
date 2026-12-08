@@ -6,7 +6,7 @@ function area(width: number) {
   const style: Record<string, string> = { width: `${width}px` };
   return {
     style,
-    getAttribute: (name: string) => (name === 'style' ? `width: ${style.width};` : null),
+    getAttribute: (name: string) => (name === 'style' ? Object.entries(style).map(([key, value]) => `${key}: ${value};`).join(' ') : null),
     getBoundingClientRect: () => ({ left: 0, top: 40, width: Number.parseFloat(style.width ?? '0'), height: 600 }),
   };
 }
@@ -62,5 +62,20 @@ describe('onshapeScreen.makeRoom', () => {
     expect(first.style.width).toBe('1000px');
     // The view is told, so it draws across the whole area again.
     expect(resized).toHaveLength(2);
+  });
+});
+
+describe('onshapeScreen.makeRoom, other styles', () => {
+  it('takes no more room when Onshape writes another property of the area', () => {
+    const { state, screen, changed } = page();
+    const first = state.current!;
+    screen.makeRoom(320);
+    first.style.left = '0px';
+    changed();
+    expect(first.style.width).toBe('680px');
+    // Onshape setting a new width is taken from as before.
+    first.style.width = '1200px';
+    changed();
+    expect(first.style.width).toBe('880px');
   });
 });

@@ -306,6 +306,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
   // whenever the window changes size, and may make the area anew: each time, the room is taken
   // from what it set, and the area cadflow narrowed before gets its room back.
   let room = 0;
+  // The width cadflow last wrote: Onshape writing another property, such as left, is not a new width.
   let written: string | null = null;
   let narrowed: El | null = null;
   let styleWatch: Observer | null = null;
@@ -314,7 +315,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
   const widthOf = (area: El) => Number.parseFloat(area.style.width ?? '') || rectOf(area)?.width || 0;
   function takeRoom(area: El, from: number): void {
     area.style.width = `${Math.max(0, from - room)}px`;
-    written = area.getAttribute('style');
+    written = area.style.width ?? null;
     safely(() => call(viewer(), 'onResize'), undefined);
   }
   function makeRoom(width: number): boolean {
@@ -334,7 +335,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
       takeRoom(kept, widthOf(kept));
       narrowed = kept;
       styleWatch = new Observer(() => {
-        if (kept.getAttribute('style') === written) return;
+        if (kept.style.width === written) return;
         const given = Number.parseFloat(kept.style.width ?? '');
         if (Number.isFinite(given)) takeRoom(kept, given);
       });
