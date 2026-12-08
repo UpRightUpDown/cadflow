@@ -517,6 +517,8 @@ export function startPage(host: PageHost): void {
   // Steps of changes and Onshape's commands and closes go one after another in a tab: each waits
   // on Onshape's server between its own messages, and one started then would land in the other.
   let turn: Promise<unknown> = Promise.resolve();
+  // A package turned off or restarted while its call waited its turn sends nothing.
+  const alive = (pkg: PagePackage) => running.get(pkg.id)?.pkg === pkg && running.get(pkg.id)?.alive === true;
   const inTurn = <T>(fn: () => T | Promise<T>): Promise<T> => {
     const next = turn.then(fn);
     turn = next.catch(() => {});
@@ -533,7 +535,7 @@ export function startPage(host: PageHost): void {
       if (!(pinned instanceof Promise) && 'error' in pinned) return { error: { ...pinned.error, message: pinned.error.message.replaceAll('onshape.pin', name) } };
       const pin = !(pinned instanceof Promise) && 'value' in pinned ? pinned.value : undefined;
       const given = isJsonObject(args) ? args : {};
-      return inTurn(() => toolkit!.call(name, pin === undefined ? given : { ...given, pin }));
+      return inTurn(() => (alive(pkg) ? toolkit!.call(name, pin === undefined ? given : { ...given, pin }) : off(pkg.name)));
     }
     const planner =Object.hasOwn(planners, name) ? planners[name]! : null;
     if (!planner) return toolkit.call(name, args);
@@ -552,7 +554,7 @@ export function startPage(host: PageHost): void {
     // What the toolkit did is the answer, whatever a handler returns after passing the step on.
     let done: ToolkitAnswer | undefined;
     const send = (event: { changes?: unknown }) =>
-      inTurn(() => toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, by: pkg.name })).then((answer) => {
+      inTurn(() => (alive(pkg) ? toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, by: pkg.name }) : off(pkg.name))).then((answer) => {
         done = answer;
         if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
         return answer.value;

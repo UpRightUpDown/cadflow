@@ -766,6 +766,26 @@ describe('startPage', () => {
       expect(calls).toEqual(['onshape.pin']);
     });
 
+    it('sends nothing for a package that was turned off while its run or step waited its turn', async () => {
+      const calls: string[] = [];
+      const page = tab({
+        element: () => 'e1',
+        call: (name: string) => {
+          if (name === 'onshape.pin') return { value: { tab: 'e1', dialog: null } };
+          calls.push(name);
+          return name === 'partStudio.change' ? new Promise((resolve) => setTimeout(() => resolve({ value: { added: [], refs: {} } }), 40)) : { value: { dialog: true } };
+        },
+      });
+      const a = pkg('acme.a', `globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }]);`);
+      const b = pkg('globex.b', `globalThis.out = (async () => { ${codeOf("cadflow.onshape.run('fillet')")} })();`);
+      await page.send(packages([a, b]));
+      // globex.b is turned off while its run waits behind acme.a's step.
+      await page.send(packages([a]));
+      const out = await (page.worlds.find((w) => w.name === 'globex.b')?.context.out as Promise<unknown>);
+      expect(out).toEqual({ code: 'off', message: expect.stringContaining('globex.b') });
+      expect(calls).toEqual(['partStudio.change']);
+    });
+
     it('names the function the package called in any error reading the pin gives', async () => {
       const page = tab({ element: () => 'e1', call: (name: string) => (name === 'onshape.pin' ? { error: { code: 'failed', message: 'Onshape refused onshape.pin: dialog lookup failed' } } : { value: {} }) });
       await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${codeOf('cadflow.onshape.closeDialog()')} })();`)]));
