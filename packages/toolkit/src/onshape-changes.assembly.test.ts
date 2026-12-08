@@ -118,7 +118,7 @@ const inputs: Record<string, () => Message[]> = {
 };
 const typeNames = ['SLIDER', 'CYLINDRICAL', 'REVOLUTE', 'PIN_SLOT', 'PLANAR', 'BALL', 'FASTENED', 'PARALLEL'];
 
-function assembly(options: { refuseConfiguration?: boolean; refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number } = {}) {
+function assembly(options: { without?: string[]; refuseConfiguration?: boolean; refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number } = {}) {
   const sent: string[] = [];
   let state: State = { instances: {}, features: {} };
   const entries: { description: string; after: State }[] = [];
@@ -381,7 +381,7 @@ function assembly(options: { refuseConfiguration?: boolean; refuse?: string[]; m
       setTimeout(() => delete waitingPromises[call], Math.max(options.viewLag ?? 0, options.versionLag ?? 0, options.modelLag ?? 0) + 1);
     },
   };
-  const exported = Object.fromEntries([...classes.values()].map((c, i) => [`x${i}`, c]));
+  const exported = Object.fromEntries([...classes].filter(([name]) => !options.without?.includes(name)).map(([, c], i) => [`x${i}`, c]));
   const require = Object.assign((id: string) => (id === '7' ? exported : {}), { m: { '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') } });
   const chunks: unknown[] = [];
   chunks.push = (chunk: unknown) => {
@@ -784,6 +784,15 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.state().instances[both.value.refs.q!]!.configuration).toEqual({ List_size: 'Large' });
   });
 
+  it("reads an instance's configuration with only its own message, though messages that change a model are missing", async () => {
+    const page = assembly();
+    const made = await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', ref: 'p' } }]);
+    if (!('value' in made)) throw new Error(made.error.message);
+    const reading = assembly({ without: ['ui.GBTUiQuickEditFeature', 'assembly.GBTAlignAxisTransformOccurrences'] });
+    Object.assign(reading.state(), page.state());
+    expect(await onshapeChanges({ fail: [] }, reading.root).call('assembly.configuration', { instance: made.value.refs.p })).toMatchObject({ value: { values: { List_size: 'Small' } } });
+  });
+
   it("refuses a configuration that is not one of the instance's options before sending anything, and takes back a step Onshape refuses", async () => {
     const page = assembly();
     const changing = onshapeChanges({ fail: [] }, page.root);
@@ -805,7 +814,7 @@ describe('onshapeChanges in an Assembly', () => {
   it('inserts from and configures only a Part Studio whose inputs are all lists, as cadflow sets only lists', async () => {
     const page = assembly();
     expect(await step(page, [{ insert: { from: 'Gauges', part: 'Part 1' } }])).toEqual({
-      error: { code: 'invalid-args', message: 'Gauges has a configuration input that is not a list (Length), and cadflow inserts only from Part Studios whose inputs are all lists yet.' },
+      error: { code: 'invalid-args', message: 'Gauges has a configuration input that is not a list (Length), and cadflow inserts only from Part Studios whose inputs are all lists.' },
     });
     expect(page.writes()).toEqual([]);
   });

@@ -107,7 +107,7 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
+function studio(options: { listLag?: number; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
@@ -116,9 +116,18 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   let pending: Feature | null = null;
   const copy = (list: Feature[]) => list.map((f) => ({ ...f, parameters: f.parameters.map((p) => (p as { clone(): Fields }).clone()) }));
   const now = () => (at === 0 ? base : entries[at - 1]!.after);
+  // What the feature list shows, which can trail the undo list by `listLag`.
+  let seen = 0;
+  const shown = () => (seen === 0 ? base : (entries[seen - 1]?.after ?? base));
+  const catchUp = () => {
+    const to = at;
+    if (options.listLag) setTimeout(() => (seen = to), options.listLag);
+    else seen = to;
+  };
   const lists = { undoStrings: [] as string[], redoStrings: [] as string[] };
   // Onshape shows its undo list as its push arrives, which can be after the answer.
   const show = () => {
+    catchUp();
     const [undo, redo] = [entries.slice(0, at).map((e) => e.description).toReversed(), entries.slice(at).map((e) => e.description)];
     const apply = () => Object.assign(lists, { undoStrings: undo, redoStrings: redo });
     if (options.lag) setTimeout(apply, options.lag);
@@ -149,13 +158,13 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   const element = {
     get: (key: string) => ({ elementId: 'e1', elementType: options.elementType ?? 0, idEditingFeature: null })[key],
     get nodes() {
-      const list = now();
+      const list = shown();
       return [defaultNode, ...list.map((f) => node(list, f)), rollbackBar];
     },
     getRollbackBarNodeId: () => 'RB',
     locationBeforeNode: (where: ReturnType<typeof location>, id: string) => where.beforeNode(id),
     getNodeModelFromFeatureId: (id: string) => {
-      const list = now();
+      const list = shown();
       const found = list.find((f) => f.featureId === id);
       return found ? node(list, found) : id === 'Top' ? defaultNode : undefined;
     },
@@ -506,6 +515,32 @@ describe('onshapeChanges', () => {
     page.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression = '50 mm +';
     expect(await run([{ setVariable: 'width', expression: '60 mm +' }])).toEqual({ error: { code: 'rejected', message: 'Onshape could not build the result. Variable 1: Error regenerating.' } });
     expect(page.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression).toBe('50 mm +');
+  });
+
+  it('finds a variable, and checks it builds, only once the feature list shows the changes before', async () => {
+    const page = studio({ listLag: 300 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    const added = (await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }])) as { value: { refs: Record<string, string> } };
+    await settle();
+    await settle();
+    await settle();
+    expect(await run([{ edit: added.value.refs.w, parameters: { name: 'depth' } }, { setVariable: 'depth', expression: '60 mm' }])).toHaveProperty('value');
+    await settle();
+    await settle();
+    await settle();
+    expect(await run([{ setVariable: 'depth', expression: '60 mm +' }])).toMatchObject({ error: { code: 'rejected' } });
+  });
+
+  it('refuses setting a variable to the expression it fails with, though that sends nothing', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ addVariable: { name: 'width', expression: '40 mm' } }])).toHaveProperty('value');
+    page.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression = '50 mm +';
+    page.sent.length = 0;
+    expect(await run([{ setVariable: 'width', expression: '50 mm +' }])).toEqual({ error: { code: 'rejected', message: 'Onshape could not build the result. Variable 1: Error regenerating.' } });
+    expect(page.sent).toEqual([]);
   });
 
   it('deletes a variable by its name', async () => {

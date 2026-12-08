@@ -66,8 +66,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     'bsedit.GBTMParameterEnum',
     'bsedit.GBTMParameterQuantity',
   ];
+  // Every message class in that module, found once; findClasses also checks the ones changing needs.
   let classes: Map<string, new () => Msg> | undefined;
-  function findClasses(): Map<string, new () => Msg> {
+  function allClasses(): Map<string, new () => Msg> {
     if (classes) return classes;
     const chunks = any.webpackChunkNewton as unknown[] | undefined;
     if (!Array.isArray(chunks)) throw new Missing('Not found.');
@@ -87,8 +88,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // Not a message class.
       }
     }
-    if (!needed.every((name) => found.has(name))) throw shapeless();
     return (classes = found);
+  }
+  function findClasses(): Map<string, new () => Msg> {
+    const found = allClasses();
+    if (!needed.every((name) => found.has(name))) throw shapeless();
+    return found;
   }
   // The classes only changing an Assembly needs, in the same module, so a missing one turns off
   // only assembly.change.
@@ -106,7 +111,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     'assembly.GBTMInferenceQueryWithOccurrence',
     'assembly.GBTMFeatureQueryWithOccurrence',
   ];
-  const make = (name: string, fields: Record<string, unknown> = {}) => Object.assign(new (findClasses().get(name)!)(), fields);
+  const make = (name: string, fields: Record<string, unknown> = {}) => {
+    const found = allClasses().get(name);
+    if (!found) throw new Missing(`Onshape's message ${name} was not found.`);
+    return Object.assign(new found(), fields);
+  };
 
   const pieces: Record<string, () => unknown> = {
     messageClasses: findClasses,
@@ -387,6 +396,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     landed(): boolean | Promise<boolean>;
     /** A feature the change leaves that must build, even if it failed before the step. */
     mustBuild?(): string | undefined;
+    /** Whether the change reads the feature list as the changes before it in the step left it. */
+    readsModel?: true;
   }
   type Value = { boolean: boolean } | { text: string } | { geometry: unknown };
 
@@ -537,6 +548,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         },
         landed: () => found!.landed(),
         mustBuild: () => found?.mustBuild?.(),
+        readsModel: true,
       };
     };
 
@@ -746,9 +758,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     });
   // The inputs cadflow sets, each with the parameter that sets it to an option. cadflow sets only
   // lists, so a configuration with any other input is refused whole rather than sent in part.
-  const lists = (owner: string, specs: unknown, doing = 'sets only lists') =>
+  const lists = (owner: string, specs: unknown, doing = 'sets only lists yet') =>
     described(specs).map((input) => {
-      if (input.type !== 'list') throw new RangeError(`${owner} has a configuration input that is not a list (${input.name}), and cadflow ${doing} yet.`);
+      if (input.type !== 'list') throw new RangeError(`${owner} has a configuration input that is not a list (${input.name}), and cadflow ${doing}.`);
       const choose = (value: string) => make('bsedit.GBTMParameterEnum', { parameterId: input.id, enumName: input.spec.enumName, value, namespace: '' });
       return { id: input.id, name: input.name, options: input.options!, default: input.default!, choose };
     });
@@ -1090,7 +1102,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       } else if ('configure' in change) {
         const id = instance(change.configure);
         const update = 'ui.assembly.GBTUiAssemblyUpdateInstanceConfiguration';
-        if (!findClasses().has(update)) throw new Missing("Onshape's message that changes an instance's configuration was not found.");
+        if (!allClasses().has(update)) throw new Missing("Onshape's message that changes an instance's configuration was not found.");
         // The options asked for, with the rest as the instance has them, checked against its inputs.
         const configure = async () => {
           const { specs, values } = await configurationOf(elementId, id());
@@ -1219,12 +1231,24 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const failingBefore = failingNow();
     const sure = !unsure;
     const foreign = () => others !== othersAtStart;
+    // The undo list can show a change before the feature list does, so a change that reads the
+    // feature list, and the check of what the step left failing, first wait a while for the
+    // feature list to show the changes made so far.
+    const shown = async (pending: Prepared) => {
+      try {
+        return await pending.landed();
+      } catch {
+        return false;
+      }
+    };
+    const allShown = async () => (await Promise.all(madeBy.map(shown))).every(Boolean);
     try {
       for (const [index, pending] of prepared.entries()) {
         if (active().get('elementId') !== elementId) throw fail('failed', 'The tab on screen changed during the step.');
         let started: Started | null;
         let versionBefore = '';
         try {
+          if (pending.readsModel) await until(allShown, 2000);
           started = await pending.start();
           // Reading what a change needs can take a while: another edit sent meanwhile stops the step
           // before this one goes or is passed over, as what it read may already be gone.
@@ -1272,7 +1296,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         made.push(started.description);
         madeBy.push(pending);
       }
-      const mustBuild = new Set(madeBy.map((pending) => pending.mustBuild?.()));
+      // A variable set to what it already held sends nothing, and must build all the same.
+      const mustBuild = new Set(prepared.map((pending) => pending.mustBuild?.()).filter((id) => id !== undefined));
+      if (mustBuild.size > 0) await until(allShown, 2000);
       const broken = [...failingNow()].filter((id) => !failingBefore.has(id) || mustBuild.has(id)).map(nameOf);
       if (broken.length > 0) {
         const why = broken.map(([name, message]) => `${name}: ${message || 'it fails to build.'}`).join(' ');
@@ -1314,12 +1340,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // An instance's configuration, read with the same message an Assembly step reads it with.
   async function readConfiguration(args: unknown): Promise<ToolkitAnswer> {
     const name = 'assembly.configuration';
-    const missing = ['messageClasses', 'documentController', 'connection'].find((piece) => off.has(piece) || options.fail.includes(piece));
+    const missing = ['documentController', 'connection'].find((piece) => off.has(piece) || options.fail.includes(piece));
     if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
     if (placeNow() !== 'assembly') return { error: { code: 'wrong-place', message: `${name} works only in an Assembly, and the tab on screen is not one.` } };
     const instanceId = (args as { instance?: unknown } | null)?.instance;
     try {
-      if (!findClasses().has('ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest')) throw new Missing("Onshape's message that reads an instance's definition was not found.");
       if (typeof instanceId !== 'string' || !isInstance(instanceId)) throw new RangeError(`${String(instanceId)} is not an instance at the top of this Assembly.`);
       const { inputs, values } = await configurationOf(String(active().get('elementId')), instanceId);
       return { value: { inputs, values } };
