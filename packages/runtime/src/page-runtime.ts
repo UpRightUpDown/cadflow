@@ -525,7 +525,14 @@ export function startPage(host: PageHost): void {
   function toolkitCall(pkg: PagePackage, name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
     if (name === 'onshape.commit') return commitCommand(pkg, args);
-    if (name === 'onshape.run' || name === 'onshape.closeDialog') return inTurn(() => toolkit!.call(name, args));
+    // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
+    if (name === 'onshape.pin') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    if (name === 'onshape.run' || name === 'onshape.closeDialog') {
+      const pinned = toolkit.call('onshape.pin', {});
+      const pin = !(pinned instanceof Promise) && 'value' in pinned ? pinned.value : undefined;
+      const given = isJsonObject(args) ? args : {};
+      return inTurn(() => toolkit!.call(name, pin === undefined ? given : { ...given, pin }));
+    }
     const planner =Object.hasOwn(planners, name) ? planners[name]! : null;
     if (!planner) return toolkit.call(name, args);
     const { place: where, plan } = planner;

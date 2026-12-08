@@ -920,7 +920,8 @@ export interface OnshapeTools {
   commit(id: string, values?: Parameters): Promise<ChangeResult>;
   /**
    * Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a
-   * sketch's or an operation's. It never changes the model. Answers whether one was open.
+   * sketch's or an operation's. It never changes the model. It closes the dialog open when it was
+   * asked for, and leaves alone one opened after, and answers whether it closed one.
    * @places partStudio, assembly
    * @throws busy Onshape is still answering an earlier call, or the open dialog changed while it waited. Nothing was closed.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or it changed while Onshape answered. Nothing was closed.

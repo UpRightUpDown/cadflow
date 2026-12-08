@@ -672,6 +672,7 @@ describe('startPage', () => {
       const page = tab({
         element: () => 'e1',
         call: (name: string, args: unknown) => {
+          if (name === 'onshape.pin') return { value: { tab: 'e1', dialog: null } };
           calls.push({ name, args });
           return name === 'onshape.commands' ? { value: listed } : name === 'onshape.run' ? { value: { dialog: true } } : { value: { added: ['F1'], refs: {} } };
         },
@@ -685,9 +686,10 @@ describe('startPage', () => {
       expect((await running('cadflow.onshape.commands()')).out).toEqual(listed);
       const ran = await running("cadflow.onshape.run('extrude', { depth: '25 mm' })");
       expect(ran.out).toEqual({ dialog: true });
-      expect(ran.calls).toEqual([{ name: 'onshape.run', args: { id: 'extrude', values: { depth: '25 mm' } } }]);
-      expect((await running("cadflow.functions.call('cadflow.onshape.run', { id: 'extrude' })")).calls).toEqual([{ name: 'onshape.run', args: { id: 'extrude' } }]);
-      expect((await running('cadflow.onshape.closeDialog()')).calls).toEqual([{ name: 'onshape.closeDialog', args: {} }]);
+      const pin = { tab: 'e1', dialog: null };
+      expect(ran.calls).toEqual([{ name: 'onshape.run', args: { id: 'extrude', values: { depth: '25 mm' }, pin } }]);
+      expect((await running("cadflow.functions.call('cadflow.onshape.run', { id: 'extrude' })")).calls).toEqual([{ name: 'onshape.run', args: { id: 'extrude', pin } }]);
+      expect((await running('cadflow.onshape.closeDialog()')).calls).toEqual([{ name: 'onshape.closeDialog', args: { pin } }]);
     });
 
     it('commits a feature as a step of partStudio.change, so it goes through the model.changing chain', async () => {
@@ -717,6 +719,7 @@ describe('startPage', () => {
       const page = tab({
         element: () => 'e1',
         call: (name: string) => {
+          if (name === 'onshape.pin') return { value: { tab: 'e1', dialog: null } };
           calls.push(`start ${name}`);
           return new Promise((resolve) => setTimeout(() => (calls.push(`end ${name}`), resolve({ value: name === 'onshape.run' ? { dialog: true } : { added: [], refs: {} } })), 30));
         },
@@ -725,6 +728,27 @@ describe('startPage', () => {
       await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
       await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
       expect(calls).toEqual(['start partStudio.change', 'end partStudio.change', 'start onshape.run', 'end onshape.run', 'start onshape.closeDialog', 'end onshape.closeDialog']);
+    });
+
+    it('pins a run or close to the tab and dialog on screen when it was asked, even when it waits its turn', async () => {
+      const calls: unknown[] = [];
+      let shown = 'e1';
+      const page = tab({
+        element: () => 'e1',
+        call: (name: string, args: unknown) => {
+          if (name === 'onshape.pin') return { value: { tab: shown, dialog: null } };
+          calls.push({ name, args });
+          if (name === 'partStudio.change') return new Promise((resolve) => setTimeout(() => resolve({ value: { added: [], refs: {} } }), 30));
+          return { value: { dialog: true } };
+        },
+      });
+      setTimeout(() => (shown = 'e2'), 10);
+      const code = `(async () => { const step = cadflow.partStudio.change([{ add: { type: 'extrude' } }]); const ran = cadflow.onshape.run('fillet', { radius: '2 mm' }); await step; await ran; return cadflow.functions.call('cadflow.onshape.pin'); })()`;
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${codeOf(code)} })();`)]));
+      const out = await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
+      expect(calls[1]).toEqual({ name: 'onshape.run', args: { id: 'fillet', values: { radius: '2 mm' }, pin: { tab: 'e1', dialog: null } } });
+      // The pin is cadflow's own: a package cannot ask for it.
+      expect(out).toEqual({ code: 'function-not-found', message: expect.any(String) });
     });
 
     it('commits nothing when the tab on screen changes while it looks the command up', async () => {

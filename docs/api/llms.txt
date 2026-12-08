@@ -1609,7 +1609,7 @@ await cadflow.partStudio.change([{ delete: added[0] }, { delete: refs.square }])
 closeDialog(): Promise<{ closed: boolean }>;
 ```
 
-Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a sketch's or an operation's. It never changes the model. Answers whether one was open.
+Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a sketch's or an operation's. It never changes the model. It closes the dialog open when it was asked for, and leaves alone one opened after, and answers whether it closed one.
 
 **Works in:** a Part Studio, an Assembly.
 

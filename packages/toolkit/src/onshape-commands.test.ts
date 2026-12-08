@@ -43,7 +43,7 @@ function parameter(id: string, kind: 'quantity' | 'enum' | 'boolean', log: strin
   };
 }
 
-function page(options: { place?: number; editable?: boolean; opens?: 'feature' | 'operation' | 'nothing'; opensIn?: number; disabled?: string[]; specsLoadIn?: number; throwsOn?: string } = {}) {
+function page(options: { place?: number; editable?: boolean; opens?: 'feature' | 'operation' | 'nothing'; opensIn?: number; disabled?: string[]; specsLoadIn?: number; throwsOn?: string; keepsFeature?: boolean } = {}) {
   const log: string[] = [];
   // Onshape loads its feature specs a while after the tab shows. Until then its tool search shows
   // only some commands, and a feature's dialog does not open.
@@ -127,7 +127,7 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
           const closed = feature;
           feature = null;
           callFor(30);
-          if (closed.getIsNewFeature()) setTimeout(() => inModel.delete(String(closed.featureModel.get('featureId'))), 40);
+          if (closed.getIsNewFeature() && !options.keepsFeature) setTimeout(() => inModel.delete(String(closed.featureModel.get('featureId'))), 40);
         },
       }),
     },
@@ -233,17 +233,6 @@ describe('onshapeCommands', () => {
     await vi.runAllTimersAsync();
     await expect(line).resolves.toEqual({ value: { dialog: false } });
     expect(sketching.log).toEqual(['run START_SKETCH_TOOL/LINESEGMENT']);
-  });
-
-  it('answers busy to a run or a close while another run is under way, and runs only the first', async () => {
-    const { root, log } = page();
-    const commands = onshapeCommands({ fail: [] }, root);
-    const first = commands.call('onshape.run', { id: 'extrude', values: { depth: '25 mm' } });
-    expect(await commands.call('onshape.run', { id: 'fillet' })).toEqual({ error: { code: 'busy', message: expect.any(String) } });
-    expect(await commands.call('onshape.closeDialog', {})).toEqual({ error: { code: 'busy', message: expect.any(String) } });
-    await expect(first).resolves.toEqual({ value: { dialog: true } });
-    expect(log.filter((line) => line.startsWith('run '))).toEqual(['run CREATE_FEATURE/extrude']);
-    await expect(commands.call('onshape.run', { id: 'fillet' })).resolves.toEqual({ error: { code: 'busy', message: 'A dialog is open in Onshape. Close it, then try again.' } });
   });
 
   it('runs nothing when the tab on screen changes while Onshape loads', async () => {
@@ -365,6 +354,54 @@ describe('onshapeCommands', () => {
     setTimeout(() => disabled.push('fillet'), 20);
     expect(await run(root, { id: 'fillet' })).toEqual({ error: { code: 'rejected', message: expect.stringContaining('turned off Fillet') } });
     expect(log).toEqual([]);
+  });
+
+  it('acts in the tab and on the dialog that were on screen when it was asked, as the page runtime pins them', async () => {
+    // One toolkit per tab, as the page has: it numbers the dialogs it sees.
+    const made = new Map<unknown, ReturnType<typeof onshapeCommands>>();
+    const commands = (root: unknown) => made.get(root) ?? made.set(root, onshapeCommands({ fail: [] }, root)).get(root)!;
+    const moved = page();
+    const pin = commands(moved.root).call('onshape.pin', {}) as { value: { tab: string; dialog: number | null } };
+    expect(pin.value).toEqual({ tab: 'e1', dialog: null });
+    moved.switchTab('e2');
+    expect(await commands(moved.root).call('onshape.run', { id: 'fillet', pin: pin.value })).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('changed') } });
+    expect(await commands(moved.root).call('onshape.closeDialog', { pin: pin.value })).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('changed') } });
+    // Nothing was open when the close was asked, so a dialog opened since is left alone.
+    const later = page();
+    const nothing = (commands(later.root).call('onshape.pin', {}) as { value: unknown }).value;
+    later.open('fillet', false, 'F1');
+    expect(await commands(later.root).call('onshape.closeDialog', { pin: nothing })).toEqual({ value: { closed: false } });
+    expect(later.log).toEqual([]);
+    // The dialog asked about was replaced by another.
+    const replaced = page();
+    replaced.open('fillet');
+    const fillet = (commands(replaced.root).call('onshape.pin', {}) as { value: unknown }).value;
+    replaced.open('extrude', false, 'F1');
+    expect(await commands(replaced.root).call('onshape.closeDialog', { pin: fillet })).toEqual({ error: { code: 'busy', message: expect.stringContaining('changed') } });
+    expect(replaced.log).toEqual([]);
+  });
+
+  it("takes as its own only a new feature's dialog of its command, never an edit or another kind of dialog", async () => {
+    vi.useFakeTimers();
+    const edit = page({ opens: 'nothing' });
+    const answer = run(edit.root, { id: 'extrude', values: { depth: '25 mm' } });
+    setTimeout(() => edit.open('extrude', false, 'F1'), 30);
+    await vi.runAllTimersAsync();
+    await expect(answer).resolves.toEqual({ error: { code: 'rejected', message: expect.stringContaining('did not open Extrude') } });
+    expect(edit.log).toEqual(['run CREATE_FEATURE/extrude']);
+    const operation = page({ opens: 'operation' });
+    const ran = run(operation.root, { id: 'fillet' });
+    await vi.runAllTimersAsync();
+    await expect(ran).resolves.toEqual({ error: { code: 'rejected', message: expect.stringContaining('did not open Fillet') } });
+    expect(operation.log).toEqual(['run CREATE_FEATURE/fillet']);
+  });
+
+  it("says Onshape closed the dialog but kept its feature, when that is what happened", async () => {
+    vi.useFakeTimers();
+    const { root } = page({ keepsFeature: true });
+    const answer = run(root, { id: 'extrude', values: { endBound: 'sideways' } });
+    await vi.runAllTimersAsync();
+    await expect(answer).resolves.toEqual({ error: { code: 'rejected', message: expect.stringContaining('has not yet taken out the feature') } });
   });
 
   it('refuses values for a mode before running it, since a mode opens no dialog', async () => {
