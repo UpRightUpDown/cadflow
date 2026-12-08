@@ -160,9 +160,12 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     const id = (q.path as string[])[0]!;
     return state.instances[id] ? state.instances[id].at : 'Failed to resolve the instance for mate.';
   };
+  // Writes sent while a call of the person's still waited on Onshape.
+  const overlapping: string[] = [];
   const server = (message: Message): unknown => {
     const name = message.getMessageName();
     sent.push(name);
+    if (waitingPromises.person && typeof message.editDescription === 'string') overlapping.push(name);
     if (name === options.viewGoneAfter) setTimeout(() => (viewGone = true), 0);
     if (options.refuse?.includes(name)) return { error: 'Onshape refused this on purpose.' };
     const s = state;
@@ -262,6 +265,8 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     return undefined;
   };
   const listeners = new Map<string, ((message: unknown) => void)[]>();
+  // The calls Onshape has yet to answer, by call id.
+  const waitingPromises: Record<string, unknown> = {};
   const outgoing = new Set<(message: unknown) => void>();
   const tell = (message: unknown) => {
     for (const fn of outgoing) fn({ callId: 1, call: message });
@@ -307,13 +312,17 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
         tell(message);
         void Promise.resolve().then(() => server(message));
       },
-      connection: { waitingPromises: {}, getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
+      connection: { waitingPromises, getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
     },
+    // Onshape's undo is a call, answered only once its new version and display data are in.
     sendUndoRedo: (message: Message) => {
       message.elementId = 'a1';
       for (const fn of listeners.get('beforeSendUndoRedoMessage') ?? []) fn(message);
       tell(message);
+      const call = `undo${++ids}`;
+      waitingPromises[call] = {};
       void Promise.resolve().then(() => server(message));
+      setTimeout(() => delete waitingPromises[call], Math.max(options.viewLag ?? 0, options.versionLag ?? 0, options.modelLag ?? 0) + 1);
     },
   };
   const exported = Object.fromEntries([...classes.values()].map((c, i) => [`x${i}`, c]));
@@ -352,7 +361,15 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     ...Object.values(state.features).map((f) => `${f.name}${f.failing ? ' (failing)' : ''}`),
   ];
   const writes = () => sent.filter((name) => !name.endsWith('Request') && !name.endsWith('QueryInsertablesForConfiguration') && !name.endsWith('AtInstanceOrigin'));
-  return { root, sent, writes, lists, tree, undo, redo, state: () => state };
+  // A call from the tab, such as the person's own edit, that Onshape answers after `ms`.
+  const callPending = (ms: number, description = '') => {
+    if (description) tell({ editDescription: description });
+    waitingPromises.person = {};
+    setTimeout(() => delete waitingPromises.person, ms);
+  };
+  // An edit from another tab or person: the model's version moves, with no call from this tab.
+  const remoteEdit = () => view();
+  return { root, sent, writes, lists, tree, undo, redo, callPending, remoteEdit, overlapping, state: () => state };
 }
 
 const plan = (changes: unknown) => {
@@ -478,6 +495,42 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.a!, to: [5, 0, 0] }], changing)).toMatchObject({ error: { code: 'rejected' } });
     expect(await step(page, [{ move: refs.b!, to: [0, 0, 0] }], changing)).toMatchObject({ value: {} });
     expect(page.state().instances[refs.b!]!.at).toEqual([0, 0, 0]);
+  }, 20_000);
+
+  it("starts after the person's undo has landed, though the model's version and the view are late", async () => {
+    const page = assembly({ viewLag: 300, versionLag: 250 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    await step(page, [{ fix: refs.a! }], changing);
+    page.undo();
+    const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.b!, to: [60, 0, 0] }], changing);
+    expect(answer).toMatchObject({ value: {} });
+    expect(page.state().instances[refs.b!]!.at).toEqual([0.06, 0, 0]);
+  }, 20_000);
+
+  it('starts only when no call waits and the view is current, in the same instant', async () => {
+    const page = assembly({ viewLag: 300 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0]], changing);
+    const id = 'value' in made ? made.value.added[0]! : '';
+    page.remoteEdit();
+    // A call from the person, sent while the view still trails the other edit.
+    setTimeout(() => page.callPending(400), 100);
+    expect(await step(page, [{ fix: id }], changing)).toMatchObject({ value: {} });
+    expect(page.overlapping).toEqual([]);
+  }, 20_000);
+
+  it('stops a step when another edit is sent from the tab during it, rather than guess which version shows it', async () => {
+    const page = assembly({ viewLag: 300 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [pair[0], pair[1]], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    setTimeout(() => page.callPending(10, 'Hide : Part 1 <1>'), 50);
+    const answer = await step(page, [{ fix: refs.a! }], changing);
+    // The fix was made and stays, and the answer says so, as take-back never undoes another's edit.
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not take back the 1 change it made') } });
+    expect(page.state().instances[refs.a!]!.fixed).toBe(true);
   }, 20_000);
 
   it('takes back a change Onshape made when the 3D view goes missing', async () => {

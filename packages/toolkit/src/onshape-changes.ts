@@ -1079,15 +1079,16 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const lists = use('undoList') as { undoStrings: string[] };
     // An edit in flight shows in the undo list only once Onshape answers it, so the step takes the
     // list as it starts in the same instant it sees no call waiting.
+    // An Assembly step reads the 3D view too, so it starts only in an instant the view also shows
+    // the model as it is. Every edit and undo from this tab is a call, and Onshape sends the new
+    // version and display data before it answers, so once none waits the view can catch up.
+    const ready = () => idle() && (kind !== 'assembly' || viewCurrent());
     const giveUp = Date.now() + 5000;
     for (;;) {
-      if (!(await until(idle, Math.max(0, giveUp - Date.now())))) throw fail('busy', 'Onshape is still busy with an earlier change. Try again in a moment.');
+      if (!(await until(ready, Math.max(0, giveUp - Date.now())))) throw fail('busy', 'Onshape is still busy with an earlier change. Try again in a moment.');
       await new Promise((resolve) => setTimeout(resolve, 0));
-      if (idle()) break;
+      if (ready()) break;
     }
-    // An Assembly step reads the 3D view, which can still show the model before an undo or an
-    // edit just made, so it starts only once the view shows the model as it is.
-    if (kind === 'assembly' && !(await until(viewCurrent, 5000))) throw fail('busy', 'Onshape is still showing an earlier change. Try again in a moment.');
     const before = [...lists.undoStrings];
     const othersAtStart = others;
     const failingBefore = failingNow();
@@ -1124,11 +1125,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           // shows but the model never does is the step's to take back, and the step fails.
           // It counts once its own read-back holds and the 3D view shows a version of the model
           // this write made, as a mate moves instances the view shows only once it catches up.
-          if (!(await until(async () => (await looks()) && viewShowsAfter(versionBefore), 5000))) {
-            if (!(await looks()) && !evidence()) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+          // Another edit from this tab moves the model's version too, so then which version shows
+          // this change cannot be told, and the step stops.
+          if (!(await until(async () => foreign() || ((await looks()) && viewShowsAfter(versionBefore)), 5000)) || foreign()) {
+            const other = foreign();
+            // Whether it was made, so what is left is told truly: with another edit about, only the
+            // model can say.
+            const showing = other ? await until(looks, 5000) : (await looks()) || evidence();
+            if (!showing) throw fail(other ? 'failed' : 'rejected', `Change ${index + 1}: ${other ? 'another edit was sent from this tab during the step, and Onshape did not show this change, so cadflow cannot tell whether it was made.' : 'Onshape answered, but did not make the change.'}`);
             made.push(started.description);
             madeBy.push(pending);
-            throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
+            throw fail(other ? 'failed' : 'rejected', `Change ${index + 1}: ${other ? 'another edit was sent from this tab during the step.' : 'Onshape made the change, but did not show it in time.'}`);
           }
         } else if (!(await until(async () => (await looks()) || evidence(), 2000))) {
           throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
@@ -1153,7 +1160,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             return false;
           }
         };
-        await until(async () => (await Promise.all(madeBy.map(shows))).every((shown) => !shown) && (kind !== 'assembly' || viewCurrent()), 3000);
+        await until(async () => (await Promise.all(madeBy.map(shows))).every((shown) => !shown) && idle() && (kind !== 'assembly' || viewCurrent()), 3000);
       } catch (left) {
         // Part of the step stays: the call fails, with what went wrong first and what is left.
         throw fail('failed', `${error instanceof Error ? error.message : String(error)} ${(left as Error).message}`);
