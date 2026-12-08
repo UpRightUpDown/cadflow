@@ -10,7 +10,11 @@ import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts
 export interface OnshapeCommands {
   /** Looks for every piece running commands needs, as `OnshapePage.selfTest` does. */
   selfTest(commit?: boolean): ToolkitCheck[];
-  /** Runs `onshape.commands`, `onshape.run` or `onshape.closeDialog`. Any other name answers `unknown-function`. Never throws. */
+  /**
+   * Runs `onshape.commands`, `onshape.run`, `onshape.closeDialog`, or `onshape.pin`, which only the
+   * page runtime calls, as a run or close is asked for. Any other name answers `unknown-function`.
+   * Never throws.
+   */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
 }
 
@@ -234,7 +238,8 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     const { id, values } = checkRun(args);
     // The command goes to the tab on screen when it was asked for, or nowhere. The page runtime
     // pins it as the run is asked for, since a run waits its turn behind a step.
-    const tab = pinOf(args)?.tab ?? tabNow();
+    const pin = pinOf(args);
+    const tab = pin ? pin.tab : tabNow();
     if (tabNow() !== tab) throw fail('wrong-place', 'The tab on screen changed after the run was asked for, so cadflow ran nothing.');
     await loaded();
     if (tabNow() !== tab) throw fail('wrong-place', `The tab on screen changed while Onshape loaded, so cadflow ran nothing.`);
@@ -259,6 +264,8 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     // Onshape commits an open dialog when another command starts, which would finish the person's
     // work for them. Inside a sketch, only the sketch's own tools and modes leave it open.
     const before = featureDialog();
+    // The dialog open when the run was asked for, such as the sketch a sketch tool is for.
+    if (pin && tokenOf(openDialog()) !== pin.dialog) throw fail('busy', 'The dialog open in Onshape changed after the run was asked for, so cadflow ran nothing.');
     if ((before && before.isSketchFeatureController?.() !== true) || operationDialog()) {
       throw fail('busy', 'A dialog is open in Onshape. Close it, then try again.');
     }

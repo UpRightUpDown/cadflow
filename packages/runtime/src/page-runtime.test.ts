@@ -751,6 +751,21 @@ describe('startPage', () => {
       expect(out).toEqual({ code: 'function-not-found', message: expect.any(String) });
     });
 
+    it('answers a run or close at once, sending nothing, when the tab and dialog on screen cannot be read as it is asked', async () => {
+      const calls: string[] = [];
+      const page = tab({
+        element: () => 'e1',
+        call: (name: string) => {
+          calls.push(name);
+          return name === 'onshape.pin' ? { error: { code: 'wrong-place', message: 'onshape.pin works only in a Part Studio or an Assembly.' } } : { value: { dialog: true } };
+        },
+      });
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${codeOf("cadflow.onshape.run('extrude')")} })();`)]));
+      const out = await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
+      expect(out).toEqual({ code: 'wrong-place', message: expect.stringContaining('Part Studio') });
+      expect(calls).toEqual(['onshape.pin']);
+    });
+
     it('commits nothing when the tab on screen changes while it looks the command up', async () => {
       const calls: unknown[] = [];
       let shown = 'e1';

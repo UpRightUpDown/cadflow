@@ -381,6 +381,16 @@ describe('onshapeCommands', () => {
     expect(replaced.log).toEqual([]);
   });
 
+  it('runs nothing when the dialog open now is not the one open when the run was asked for, such as another sketch', async () => {
+    const { root, log, open } = page();
+    const commands = onshapeCommands({ fail: [] }, root);
+    open('newSketch', true, 'S1');
+    const pin = (commands.call('onshape.pin', {}) as { value: unknown }).value;
+    open('newSketch', true, 'S2');
+    expect(await commands.call('onshape.run', { id: 'LINESEGMENT', pin })).toEqual({ error: { code: 'busy', message: expect.stringContaining('changed') } });
+    expect(log).toEqual([]);
+  });
+
   it("takes as its own only a new feature's dialog of its command, never an edit or another kind of dialog", async () => {
     vi.useFakeTimers();
     const edit = page({ opens: 'nothing' });

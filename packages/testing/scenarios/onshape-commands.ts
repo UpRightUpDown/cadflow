@@ -1,5 +1,5 @@
 // Onshape's own commands on the scratch document, through Acme dialogs. It lists the Part Studio's
-// commands, again after a reload; opens Fillet and an Extrude with a depth filled in and closes each
+// commands, again after a reload; opens Fillet, a sketch with Line in it, and an Extrude with a depth filled in and closes each
 // without a change; checks the errors for an unknown id, a refused value and a parameter that is not
 // there; commits an extrude of the last sketch as one step and deletes it; and opens a fastened
 // mate with its offset on in the Assembly, named by CADFLOW_SCENARIO_ASSEMBLY, and closes it. The run
@@ -59,6 +59,17 @@ try {
   assert.deepEqual(await run('acme.dialogs.close'), { closed: true });
   assert.deepEqual(await names(), before);
   console.log('  opened Fillet and closed it, and the model is as it was');
+
+  // A new sketch, whose own tools then take the list's place, and one of them run inside it.
+  assert.deepEqual(await run('acme.dialogs.run', { id: 'newSketch' }), { dialog: true });
+  const inSketch = (await run('acme.dialogs.list')) as string[];
+  assert.ok(inSketch.includes('LINESEGMENT'), `LINESEGMENT is not in ${inSketch.join(', ')}`);
+  assert.deepEqual(await run('acme.dialogs.run', { id: 'LINESEGMENT' }), { dialog: false });
+  const finishing = (await run('acme.dialogs.run', { id: 'extrude' })) as { code: string };
+  assert.equal(finishing.code, 'busy');
+  assert.deepEqual(await run('acme.dialogs.close'), { closed: true });
+  assert.deepEqual(await names(), before);
+  console.log(`  opened a sketch, ran Line in it, was refused Extrude there, and closed it: ${inSketch.length} commands in a sketch`);
 
   // Extrude with the depth from the package's setting, by its key's command.
   assert.deepEqual(await run('acme.dialogs.extrude'), { dialog: true });
