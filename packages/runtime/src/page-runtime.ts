@@ -2,6 +2,7 @@ import { eventKinds } from '@cadflow/contracts/package';
 import { type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
+import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
 import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
 import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
@@ -16,9 +17,10 @@ import type { IconNode, ScreenRaw } from './screen-types.ts';
 export interface PageHost {
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
-  /** Runs one of the toolkit's functions, `onshapePage` or `onshapeChanges`, in the page's own world and answers it. */
+  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands` or `onshapeScreen`, in the page's own world and answers it. */
   toolkit(make: typeof onshapePage, fail: string[]): OnshapePage;
   toolkit(make: typeof onshapeChanges, fail: string[]): OnshapeChanges;
+  toolkit(make: typeof onshapeCommands, fail: string[]): OnshapeCommands;
   toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
   world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[]): Promise<void>;
@@ -216,6 +218,12 @@ const bootstrap = `(() => {
     partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), change: (changes) => toolkit('partStudio.change', { changes }) }),
     assembly: Object.freeze({ tree: () => toolkit('assembly.tree'), change: (changes) => toolkit('assembly.change', { changes }) }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
+    onshape: Object.freeze({
+      commands: () => toolkit('onshape.commands'),
+      run: (id, values) => toolkit('onshape.run', values === undefined ? { id } : { id, values }),
+      commit: (id, values) => toolkit('onshape.commit', values === undefined ? { id } : { id, values }),
+      closeDialog: () => toolkit('onshape.closeDialog'),
+    }),
     files: Object.freeze({ dataFolder: () => { throw Object.assign(new Error("cadflow.files.dataFolder works in host code, in your package's host, not in page code."), { code: 'not-available' }); }, read: hostOnly('files.read'), write: hostOnly('files.write'), list: hostOnly('files.list'), remove: hostOnly('files.remove') }),
     net: Object.freeze({ fetch: hostOnly('net.fetch') }),
     programs: Object.freeze({ run: hostOnly('programs.run') }),
@@ -539,9 +547,30 @@ export function startPage(host: PageHost): void {
     'partStudio.change': { place: 'partStudio', plan: planChanges },
     'assembly.change': { place: 'assembly', plan: planAssemblyChanges },
   };
+  // Steps of changes and Onshape's commands and closes go one after another in a tab: each waits
+  // on Onshape's server between its own messages, and one started then would land in the other.
+  let turn: Promise<unknown> = Promise.resolve();
+  // A package turned off or restarted while its call waited its turn sends nothing.
+  const alive = (pkg: PagePackage) => running.get(pkg.id)?.pkg === pkg && running.get(pkg.id)?.alive === true;
+  const inTurn = <T>(fn: () => T | Promise<T>): Promise<T> => {
+    const next = turn.then(fn);
+    turn = next.catch(() => {});
+    return next;
+  };
   function toolkitCall(pkg: PagePackage, name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
-    const planner = Object.hasOwn(planners, name) ? planners[name]! : null;
+    if (name === 'onshape.commit') return commitCommand(pkg, args);
+    // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
+    if (name === 'onshape.pin') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    if (name === 'onshape.run' || name === 'onshape.closeDialog') {
+      const pinned = toolkit.call('onshape.pin', {});
+      // What cannot be pinned cannot be acted on safely later. The error names what the package called.
+      if (!(pinned instanceof Promise) && 'error' in pinned) return { error: { ...pinned.error, message: pinned.error.message.replaceAll('onshape.pin', name) } };
+      const pin = !(pinned instanceof Promise) && 'value' in pinned ? pinned.value : undefined;
+      const given = isJsonObject(args) ? args : {};
+      return inTurn(() => (alive(pkg) ? toolkit!.call(name, pin === undefined ? given : { ...given, pin }) : off(pkg.name)));
+    }
+    const planner =Object.hasOwn(planners, name) ? planners[name]! : null;
     if (!planner) return toolkit.call(name, args);
     const { place: where, plan } = planner;
     const changes = json((args as { changes?: unknown } | null)?.changes);
@@ -558,7 +587,7 @@ export function startPage(host: PageHost): void {
     // What the toolkit did is the answer, whatever a handler returns after passing the step on.
     let done: ToolkitAnswer | undefined;
     const send = (event: { changes?: unknown }) =>
-      Promise.resolve(toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, by: pkg.name })).then((answer) => {
+      inTurn(() => (alive(pkg) ? toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, by: pkg.name }) : off(pkg.name))).then((answer) => {
         done = answer;
         if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
         return answer.value;
@@ -568,6 +597,24 @@ export function startPage(host: PageHost): void {
       (outcome) => (done ? sent() : { error: { code: 'cancelled', message: `${outcome.stoppedBy ?? 'A package'} stopped this change.` } }),
       (error: unknown) => (done ? sent() : { error: failureOf(error) }),
     );
+  }
+
+  // Committing one of Onshape's commands makes its feature without a dialog, as a step of
+  // partStudio.change, so it goes through the same chain and one undo as any other step.
+  async function commitCommand(pkg: PagePackage, args: unknown): Promise<ToolkitAnswer> {
+    const { id, values } = isJsonObject(args) ? args : {};
+    if (typeof id !== 'string') return { error: { code: 'invalid-args', message: "Give commit the id of one of Onshape's commands, as onshape.commands() lists it." } };
+    // The feature goes to the tab on screen when it was asked for, or nowhere.
+    const tab = toolkit?.element();
+    const listed = await toolkitCall(pkg, 'onshape.commands', {});
+    if ('error' in listed) return listed;
+    if (toolkit?.element() !== tab) return { error: { code: 'wrong-place', message: 'The tab on screen changed while cadflow looked the command up, so it made nothing.' } };
+    const found = (listed.value as { id: string; label: string; feature?: string }[]).find((c) => c.id === id);
+    if (!found) return { error: { code: 'command-not-found', message: `Onshape offers no command ${id} here. cadflow.onshape.commands() lists the ones it does.` } };
+    if (!found.feature) {
+      return { error: { code: 'invalid-args', message: `${found.label} is not one of Onshape's own Part Studio features, so cadflow can open its dialog with run, but not make it with commit.` } };
+    }
+    return toolkitCall(pkg, 'partStudio.change', { changes: [{ add: { type: found.feature, ...(values === undefined ? {} : { parameters: values }) } }] });
   }
 
   // Whether an event is a before- or an after-event, for a package that listens for it: cadflow's,
@@ -900,7 +947,7 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          const page = withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail));
+          const page = withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail));
           const kit = host.toolkit(onshapeScreen, message.toolkit.fail);
           screenKit = kit;
           toolkit = { ...page, selfTest: (commit) => [...page.selfTest(commit), ...kit.selfTest(commit)] };

@@ -298,7 +298,15 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
     }, ms);
   };
   const slow = (ms: number) => (options.lag = ms);
-  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow };
+  // A dialog Onshape opens from its toolbar: it shows once the call that opens it is answered.
+  const dialogOpensIn = (ms: number) => {
+    waitingPromises['8'] = {};
+    setTimeout(() => {
+      options.editing = true;
+      delete waitingPromises['8'];
+    }, ms);
+  };
+  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow, dialogOpensIn };
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -693,6 +701,13 @@ describe('onshapeChanges', () => {
     expect(await go({ editing: true })).toMatchObject({ error: { code: 'busy' } });
     expect(await go({ canEdit: false })).toMatchObject({ error: { code: 'cannot-edit' } });
     expect(await go({ elementType: 1 })).toMatchObject({ error: { code: 'wrong-place' } });
+  });
+
+  it('refuses a step, sending nothing, when a dialog opens while it waits for Onshape to answer', async () => {
+    const page = studio();
+    page.dialogOpensIn(60);
+    expect(await onshapeChanges({ fail: [] }, page.root).call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'busy' } });
+    expect(page.sent).toEqual([]);
   });
 
   it('turns off only changing when a piece it needs is missing, and says which', async () => {
