@@ -89,7 +89,7 @@ try {
   keep = (await client.call(commandsRun, { id: 'acme.features' })).result as string[];
 
   // The Part Studio's examples first, then the Assembly's in its own tab.
-  const order = [...examples.entries()].sort(([, a], [, b]) => Number(placeOf(a) === 'assembly') - Number(placeOf(b) === 'assembly'));
+  const order = [...examples.entries()].toSorted(([, a], [, b]) => Number(placeOf(a) === 'assembly') - Number(placeOf(b) === 'assembly'));
   for (const [index, example] of order) {
     if (placeOf(example) === 'assembly' && !inAssemblyTab) {
       // The Part Studio is left as it was before the run moves on.
@@ -123,9 +123,9 @@ try {
   console.log(`  picture: ${await app.screenshot('after-examples')}`);
 } finally {
   // Leaves the Assembly and the Part Studio as they were.
-  const tidy = inAssemblyTab ? (keepInAssembly ? { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } } : null) : tidied || !keep ? null : { id: 'acme.tidy', args: { keep } };
-  if (tidy) {
-    const left = await client.call(commandsRun, tidy).catch((error: unknown) => ({ result: String(error) }));
+  const cleanup = inAssemblyTab ? (keepInAssembly ? { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } } : null) : tidied || !keep ? null : { id: 'acme.tidy', args: { keep } };
+  if (cleanup) {
+    const left = await client.call(commandsRun, cleanup).catch((error: unknown) => ({ result: String(error) }));
     console.log(`  took out what the examples added: ${JSON.stringify(left.result)}`);
   }
   await app.quit();
