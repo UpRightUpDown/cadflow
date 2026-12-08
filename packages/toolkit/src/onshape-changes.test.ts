@@ -116,6 +116,8 @@ function studio(options: { partsLag?: number; secondPart?: boolean; canEdit?: bo
     { id: 'JID', name: 'Part 1', material: { id: '' }, appearance: { color: new Uint8Array(), opacity: 255 } },
     ...(options.secondPart ? [{ id: 'JKD', name: 'Part 2', material: { id: 'Steel', name: 'Steel' }, appearance: { color: new Uint8Array(), opacity: 255 } }] : []),
   ];
+  // The tab on screen, which the person can change.
+  let tab = 'e1';
   // The part list as the tab shows it, which can trail the undo list.
   let shownParts: Part[] = baseParts;
   const nowParts = () => (at === 0 ? baseParts : entries[at - 1]!.parts);
@@ -156,7 +158,7 @@ function studio(options: { partsLag?: number; secondPart?: boolean; canEdit?: bo
   const defaultNode = fixed({ featureId: 'Top', name: 'Top', isDefaultFeature: true });
   const rollbackBar = fixed({ featureId: '', isRollbackBar: true, nodeId: 'RB' });
   const element = {
-    get: (key: string) => ({ elementId: 'e1', elementType: options.elementType ?? 0, idEditingFeature: null })[key],
+    get: (key: string) => ({ elementId: tab, elementType: options.elementType ?? 0, idEditingFeature: null })[key],
     get nodes() {
       const list = now();
       return [defaultNode, ...list.map((f) => node(list, f)), rollbackBar];
@@ -364,7 +366,8 @@ function studio(options: { partsLag?: number; secondPart?: boolean; canEdit?: bo
   };
   const slow = (ms: number) => (options.lag = ms);
   const partsNow = () => nowParts().map((p) => ({ name: p.name, material: p.material.name ?? '', color: Array.from(p.appearance.color), opacity: p.appearance.opacity }));
-  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow, partsNow };
+  const switchTab = (to: string) => (tab = to);
+  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow, partsNow, switchTab };
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -840,6 +843,32 @@ describe('onshapeChanges', () => {
     expect(answer).toMatchObject({ value: {} });
     await settle();
     expect(page.partsNow().map((part) => part.material)).toEqual(['Oak', 'Oak']);
+  });
+
+  it("copies the last material a step gave a part, and waits on nothing else of that part's", async () => {
+    const page = studio({ secondPart: true, partsLag: 150 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const step = [
+      { part: 'JKD', name: 'A' },
+      { part: 'JKD', name: 'B' },
+      { part: 'JKD', material: { name: 'Oak', density: 700 } },
+      { part: 'JKD', material: { name: 'Pine', density: 500 } },
+      { part: 'JID', material: { from: 'JKD' } },
+    ];
+    const started = Date.now();
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) })).toMatchObject({ value: {} });
+    expect(Date.now() - started).toBeLessThan(2500);
+    await settle();
+    expect(page.partsNow().map((part) => part.material)).toEqual(['Pine', 'Pine']);
+  });
+
+  it('sends nothing more once the tab on screen changed while a change waited to read the model', async () => {
+    const page = studio({ secondPart: true, partsLag: 300 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    setTimeout(() => page.switchTab('e2'), 100);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JKD', material: { name: 'Oak', density: 700 } }, { part: 'JID', material: { from: 'JKD' } }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('The tab on screen changed during the step') } });
+    expect(page.sent.filter((name) => name === 'ui.GBTUiBatchPartPropertyChange')).toHaveLength(1);
   });
 
   it("copies a part's material as an earlier change in the step left it", async () => {

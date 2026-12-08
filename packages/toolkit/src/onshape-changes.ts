@@ -568,8 +568,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
     // A part's name, material and colour, each the message Onshape's own part list or dialog sends,
     // so each is one entry in its undo list.
-    // What shows each part change this step makes, by part, so a copy of a material can wait to read it.
-    const partShows = new Map<string, (() => boolean)[]>();
+    // What shows the last material this step gives each part, so a copy of it can wait to read it.
+    const materialShows = new Map<string, () => boolean>();
     const partChanges = (change: Extract<PlannedChange, { part: string }>): Prepared[] => {
       const partList = use('partProperties');
       const id = change.part;
@@ -603,14 +603,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // A copy is of the material the other part has when the change is sent, as the changes
         // before it in the step left it: Onshape can show a change in its undo list before its part list.
         let copy = () => wanted;
-        let earlier: (() => boolean)[] = [];
+        let earlier = () => true;
         if ('custom' in given) {
           // As the material dialog's Custom tab makes one: no library, and a density in kg/m^3.
           const rest = { id: 'CustomMaterial', displayName: given.custom.name, libraryName: '', libraryReference: null, properties: [{ name: 'DENS', value: String(given.custom.density), units: 'kg/m^3', displayName: 'Density' }] };
           wanted = (call(use('materialBuilder'), 'convertRESTMaterialToSocketMaterial', rest) as { material: Msg }).material;
         } else {
           if (!partNamed(given.from)) throw new RangeError(`${given.from} is not a part in this Part Studio, so its material cannot be copied.`);
-          earlier = [...(partShows.get(given.from) ?? [])];
+          earlier = materialShows.get(given.from) ?? earlier;
           copy = () => {
             const source = part(given.from);
             if (!source.material?.id) throw fail('rejected', `${source.name} has no material to copy.`);
@@ -618,9 +618,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           };
         }
         const assigned = () => materialKey(part(id).material) === materialKey(wanted);
+        materialShows.set(id, assigned);
         prepared.push({
           async start() {
-            if (!(await until(() => earlier.every((shows) => shows()), 3000))) throw fail('rejected', `Onshape did not show the changes to ${'from' in given ? given.from : id} in time to copy its material.`);
+            if (!(await until(earlier, 3000))) throw fail('rejected', `Onshape did not show the material this step gave ${'from' in given ? given.from : id} in time to copy it.`);
             wanted = copy();
             return assigned() ? null : batch('Assign material', (property) => (property.material = wanted));
           },
@@ -649,7 +650,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           landed: shows,
         });
       }
-      partShows.set(id, [...(partShows.get(id) ?? []), ...prepared.map((each) => () => Boolean(each.landed()))]);
       return prepared;
     };
 
@@ -1532,6 +1532,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         let versionBefore = '';
         try {
           started = await pending.start();
+          // Reading what a change needs can wait on Onshape: the tab on screen may have changed meanwhile.
+          if (active().get('elementId') !== elementId) throw fail('failed', 'The tab on screen changed during the step.');
           // Reading what a change needs can take a while: another edit sent meanwhile stops the step
           // before this one goes or is passed over, as what it read may already be gone.
           if (kind === 'assembly' && foreign()) throw fail('failed', made.length > 0 ? 'cadflow sent nothing more.' : 'Another edit was sent from this tab during the step, so cadflow sent nothing.');
