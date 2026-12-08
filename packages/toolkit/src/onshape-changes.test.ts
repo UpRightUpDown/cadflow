@@ -517,20 +517,41 @@ describe('onshapeChanges', () => {
     expect(page.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression).toBe('50 mm +');
   });
 
-  it('finds a variable, and checks it builds, only once the feature list shows the changes before', async () => {
+  it("finds a variable by the step's own changes, however late the feature list shows them", async () => {
+    const page = studio({ listLag: 2300 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    const added = (await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }, { addVariable: { name: 'height', expression: '5 mm', ref: 'h' } }])) as { value: { refs: Record<string, string> } };
+    const { w, h } = added.value.refs as { w: string; h: string };
+    page.sent.length = 0;
+    // Renamed earlier in the step, width is gone: refused before anything is sent.
+    expect(await run([{ edit: w, parameters: { name: 'depth' } }, { setVariable: 'width', expression: '60 mm' }])).toEqual({ error: { code: 'invalid-args', message: 'No Variable feature in this Part Studio sets #width.' } });
+    expect(page.sent).toEqual([]);
+    expect(await run([{ edit: h, parameters: { name: 'breadth' } }, { edit: w, parameters: { name: 'depth' } }, { edit: h, parameters: { name: 'breadth' } }, { setVariable: 'depth', expression: '60 mm' }])).toHaveProperty('value');
+    const holding = (index: number, id: string) => page.now()[index]!.parameters.find((p) => p.parameterId === id)!;
+    expect([holding(0, 'name').value, holding(0, 'lengthValue').expression, holding(1, 'name').value, holding(1, 'lengthValue').expression]).toEqual(['depth', '60 mm', 'breadth', '5 mm']);
+  }, 60_000);
+
+  it('answers a step once the feature list shows it, so the next step finds what it added', async () => {
     const page = studio({ listLag: 300 });
     const changes = onshapeChanges({ fail: [] }, page.root);
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
-    const added = (await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }])) as { value: { refs: Record<string, string> } };
-    await settle();
-    await settle();
-    await settle();
-    expect(await run([{ edit: added.value.refs.w, parameters: { name: 'depth' } }, { setVariable: 'depth', expression: '60 mm' }])).toHaveProperty('value');
-    await settle();
-    await settle();
-    await settle();
-    expect(await run([{ setVariable: 'depth', expression: '60 mm +' }])).toMatchObject({ error: { code: 'rejected' } });
+    // The rename counts as made on the undo list's word; the step still answers only once it shows.
+    expect(await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }, { edit: 'w', parameters: { name: 'depth' } }])).toHaveProperty('value');
+    expect(await run([{ setVariable: 'depth', expression: '60 mm' }])).toHaveProperty('value');
   });
+
+  it('refuses a variable added or set to an expression that fails, however late the feature list shows it', async () => {
+    for (const listLag of [300, 2300]) {
+      const page = studio({ listLag });
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+      expect(await run([{ addVariable: { name: 'width', expression: '40 mm +' } }])).toMatchObject({ error: { code: 'rejected' } });
+      expect(await run([{ addVariable: { name: 'width', expression: '40 mm' } }])).toHaveProperty('value');
+      expect(await run([{ setVariable: 'width', expression: '60 mm +' }])).toMatchObject({ error: { code: 'rejected' } });
+      expect(page.now().map((f) => f.parameters.find((p) => p.parameterId === 'lengthValue')!.expression)).toEqual(['40 mm']);
+    }
+  }, 60_000);
 
   it('waits only for the newest change to show, so a variable set twice in a step takes no extra wait', async () => {
     const page = studio();

@@ -396,8 +396,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     landed(): boolean | Promise<boolean>;
     /** A feature the change leaves that must build, even if it failed before the step. */
     mustBuild?(): string | undefined;
-    /** Whether the change reads the feature list as the changes before it in the step left it. */
-    readsModel?: true;
+    /** Whether the change counts as made only once the model shows it, not on the undo list's word. */
+    mustShow?: true;
   }
   type Value = { boolean: boolean } | { text: string } | { geometry: unknown };
 
@@ -531,25 +531,21 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       };
     };
 
-    // A change that names a variable finds its Variable feature as it is sent, in the feature list as
-    // the changes before it in the step left it, since they can add, rename or delete one.
-    const byVariable = (variable: string, prepare: (featureId: string, parameters: Msg[]) => Prepared): Prepared => {
-      let found: Prepared | undefined;
-      return {
-        start() {
-          const setting = features()
-            .filter((n) => n.get('featureType') === 'assignVariable')
-            .map((n) => [String(n.get('featureId')), (n.get('featureMsg') as Msg).parameters as Msg[]] as const)
-            .filter(([, parameters]) => parameters.find((p) => p.parameterId === 'name')?.value === variable);
-          if (setting.length === 0) throw new RangeError(`No Variable feature in this Part Studio sets #${variable}.`);
-          if (setting.length > 1) throw new RangeError(`${setting.length} Variable features set #${variable}: ${setting.map(([featureId]) => featureId).join(', ')}. Set the one you mean with edit and its id.`);
-          found = prepare(...setting[0]!);
-          return found.start();
-        },
-        landed: () => found!.landed(),
-        mustBuild: () => found?.mustBuild?.(),
-        readsModel: true,
-      };
+    // The Variable features as the step leaves them change by change, by feature id: those in the
+    // feature list when the step is planned, as the step's own changes add, edit and delete them.
+    // A change that names a variable finds it here, before anything is sent, so what it finds never
+    // waits on Onshape showing the changes before it.
+    const holding = (parameters: Msg[], id: string) => parameters.find((p) => p.parameterId === id)?.value;
+    const variables = new Map<string, { name: unknown; type: unknown; mode: unknown; parameters: Msg[] }>();
+    const keep = (featureId: string, parameters: Msg[]) =>
+      variables.set(featureId, { name: holding(parameters, 'name'), type: holding(parameters, 'variableType'), mode: holding(parameters, 'mode'), parameters });
+    for (const n of features()) if (n.get('featureType') === 'assignVariable') keep(String(n.get('featureId')), (n.get('featureMsg') as Msg).parameters as Msg[]);
+    const variableNamed = (variable: string) => {
+      const setting = [...variables].filter(([, v]) => v.name === variable);
+      if (setting.length === 0) throw new RangeError(`No Variable feature in this Part Studio sets #${variable}.`);
+      if (setting.length > 1) throw new RangeError(`${setting.length} Variable features set #${variable}: ${setting.map(([featureId]) => featureId).join(', ')}. Set the one you mean with edit and its id.`);
+      const [featureId, found] = setting[0]!;
+      return { featureId, ...found };
     };
 
     return plan.flatMap((change): Prepared | Prepared[] => {
@@ -562,6 +558,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         else sketch(feature, change.sketch, geometry);
         const featureId = String(feature.featureId);
         known.set(featureId, { featureId, type });
+        if (type === 'assignVariable') keep(featureId, feature.parameters as Msg[]);
         if (ref) known.set(ref, { featureId, type });
         const adding: Prepared = {
           start: () => ({
@@ -583,24 +580,30 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             },
           }),
           landed: () => nodeOf(featureId) !== undefined,
+          // A new variable's own failure is checked once the feature list shows it.
+          ...(type === 'assignVariable' ? { mustShow: true as const } : {}),
         };
         // Onshape numbers the name a new feature brings, so a name of the package's own is a rename.
         return name ? [adding, renaming(featureId, name)] : [adding];
       }
       if ('edit' in change) {
         const { featureId, type } = target(change.edit);
+        // An edit can rename or retype a Variable feature, which a later change in the step names.
+        const variable = variables.get(featureId);
+        if (variable) {
+          const text = (id: string) => (change.parameters[id] && 'text' in change.parameters[id] ? change.parameters[id].text : undefined);
+          variables.set(featureId, { ...variable, name: text('name') ?? variable.name, type: text('variableType') ?? variable.type, mode: text('mode') ?? variable.mode });
+        }
         return editing(featureId, type, change.parameters);
       }
       if ('variable' in change) {
-        return byVariable(change.variable, (featureId, parameters) => {
-          const holding = (id: string) => parameters.find((p) => p.parameterId === id);
-          if (holding('mode')?.value !== 'ASSIGNED') throw new RangeError(`#${change.variable} is measured or read from a table, so it has no expression to set.`);
-          const value = `${String(holding('variableType')?.value).toLowerCase()}Value`;
-          if (!holding(value)) throw shapeless();
-          // Onshape takes an expression it cannot read and leaves the Variable feature failing, so
-          // one that fails after the step was refused, even if it failed before.
-          return { ...editing(featureId, 'assignVariable', { [value]: { text: change.expression } }), mustBuild: () => featureId };
-        });
+        const { featureId, type, mode, parameters } = variableNamed(change.variable);
+        if (mode !== 'ASSIGNED') throw new RangeError(`#${change.variable} is measured or read from a table, so it has no expression to set.`);
+        const value = `${String(type).toLowerCase()}Value`;
+        if (!parameters.some((p) => p.parameterId === value)) throw shapeless();
+        // Onshape takes an expression it cannot read and leaves the Variable feature failing, so one
+        // that fails after the step was refused, even if it failed before.
+        return { ...editing(featureId, 'assignVariable', { [value]: { text: change.expression } }), mustBuild: () => featureId, mustShow: true };
       }
       if ('rename' in change) return [renaming(target(change.rename).featureId, change.name)];
       if ('move' in change) {
@@ -647,7 +650,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           landed: is,
         };
       }
-      return 'deleteVariable' in change ? byVariable(change.deleteVariable, (featureId) => deleting(featureId)) : deleting(target(change.delete).featureId);
+      const featureId = 'deleteVariable' in change ? variableNamed(change.deleteVariable).featureId : target(change.delete).featureId;
+      variables.delete(featureId);
+      return deleting(featureId);
     });
   }
 
@@ -1239,9 +1244,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         return false;
       }
     };
-    // The undo list can show a change before the feature list does, so a change that reads the
-    // feature list, and the check of what the step left failing, first wait a while for the
-    // feature list to show the newest change made, which it shows after the ones before.
+    // The feature list shows changes in order, so once it shows the newest, it shows the step.
     const newestShown = () => madeBy.length === 0 || shown(madeBy.at(-1)!);
     try {
       for (const [index, pending] of prepared.entries()) {
@@ -1249,7 +1252,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         let started: Started | null;
         let versionBefore = '';
         try {
-          if (pending.readsModel) await until(newestShown, 2000);
           started = await pending.start();
           // Reading what a change needs can take a while: another edit sent meanwhile stops the step
           // before this one goes or is passed over, as what it read may already be gone.
@@ -1285,6 +1287,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             // With another edit about, take-back says why it leaves the step's changes.
             throw fail(other ? 'failed' : 'rejected', other ? `Change ${index + 1} was made.` : `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
           }
+        } else if (pending.mustShow) {
+          // A variable's own failure shows only in the feature list, so it must show the change.
+          if (!(await until(looks, 5000))) {
+            if (!(await until(evidence, 1500))) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+            made.push(started.description);
+            madeBy.push(pending);
+            throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
+          }
         } else if (!(await until(async () => (await looks()) || evidence(), 2000))) {
           throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
         }
@@ -1293,7 +1303,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
       // A variable set to what it already held sends nothing, and must build all the same.
       const mustBuild = new Set(prepared.map((pending) => pending.mustBuild?.()).filter((id) => id !== undefined));
-      if (mustBuild.size > 0) await until(newestShown, 2000);
       const broken = [...failingNow()].filter((id) => !failingBefore.has(id) || mustBuild.has(id)).map(nameOf);
       if (broken.length > 0) {
         const why = broken.map(([name, message]) => `${name}: ${message || 'it fails to build.'}`).join(' ');
@@ -1316,6 +1325,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
       throw error;
     }
+    // The step answers once reading the model shows it, so a read, or the next step's plan, that
+    // follows its answer finds what it made. A change the undo list alone showed may never show
+    // as written, as when Onshape writes a value its own way, so this only waits a while.
+    if (kind === 'partStudio') await until(newestShown, 2000);
     await remember(elementId, made, before, othersAtStart);
     if (kind === 'assembly') {
       return { added, refs: Object.fromEntries([...knownInAssembly].filter(([, value]) => value.id !== undefined).map(([key, value]) => [key, value.id!])) };
