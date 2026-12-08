@@ -770,6 +770,8 @@ describe('onshapeChanges in an Assembly', () => {
     const read = () => changing.call('assembly.configuration', { instance: id });
     const inputs = [{ id: 'List_size', name: 'Size', type: 'list', options: [{ id: 'Small', name: 'Small' }, { id: 'Large', name: 'Large' }], default: 'Small' }];
     expect(await read()).toEqual({ value: { inputs, values: { List_size: 'Small' } } });
+    // Reading needs only its own message, not the ones that change an Assembly.
+    expect(await onshapeChanges({ fail: ['assemblyClasses'] }, page.root).call('assembly.configuration', { instance: id })).toEqual({ value: { inputs, values: { List_size: 'Small' } } });
     expect(await step(page, [{ configure: id, values: { List_size: 'Large' } }], changing)).toHaveProperty('value');
     expect(await read()).toEqual({ value: { inputs, values: { List_size: 'Large' } } });
     expect(page.lists.undoStrings[0]).toBe('Change configuration : Part 1 <1> (Acme)');
@@ -803,7 +805,7 @@ describe('onshapeChanges in an Assembly', () => {
   it('inserts from and configures only a Part Studio whose inputs are all lists, as cadflow sets only lists', async () => {
     const page = assembly();
     expect(await step(page, [{ insert: { from: 'Gauges', part: 'Part 1' } }])).toEqual({
-      error: { code: 'invalid-args', message: 'Gauges has a configuration input that is not a list (Length), and cadflow sets only lists yet.' },
+      error: { code: 'invalid-args', message: 'Gauges has a configuration input that is not a list (Length), and cadflow inserts only from Part Studios whose inputs are all lists yet.' },
     });
     expect(page.writes()).toEqual([]);
   });

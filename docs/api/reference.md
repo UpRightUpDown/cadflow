@@ -317,16 +317,6 @@ const { refs } = await cadflow.partStudio.change([
 await cadflow.partStudio.change([{ edit: refs.block, parameters: { depth: '50 mm' } }, { rename: refs.block, name: 'Tall block' }]);
 cadflow.log(`Added ${refs.sketch} and ${refs.block}.`);
 await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }]);
-
-// A variable the block's depth follows, set first and changed later in the same step.
-const { refs } = await cadflow.partStudio.change([
-  { addVariable: { name: 'blockDepth', expression: '25 mm', ref: 'depth' } },
-  { move: 'depth', after: null },
-  { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [0, 0], to: [40, 20] }] } },
-  { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '#blockDepth' } } },
-  { setVariable: 'blockDepth', expression: '40 mm' },
-]);
-await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }, { deleteVariable: 'blockDepth' }]);
 ```
 
 ### cadflow.assembly.tree
@@ -1163,7 +1153,7 @@ One change to the Assembly. An instance, mate or mate connector is named by its 
 
 - `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset with `edit`. - `connector` makes a mate connector at an instance's origin, moved by `offset`. `on` takes the instance's id or ref. - `edit` sets a mate's or mate connector's parameters, by Onshape's ids for them, such as `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`. A number here is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. - `rename` renames a mate or mate connector. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. Delete a mate and the connectors on an instance before the instance. - `configure` sets the configuration an instance uses: the option for each list input named, by their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow sets only lists, so an instance whose source has another kind of input is refused.
 
-A part from a configured Part Studio is inserted in its default configuration.
+A part from a configured Part Studio is inserted in its default configuration, and only from a Part Studio whose inputs are all lists.
 
 ```ts
 export type AssemblyChange = | { insert: { from: string; part?: string; at?: Point; onto?: Connector; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } } | { connector: { on: string; offset?: Point; name?: string; ref?: string } } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; to: Point } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string } | { configure: string; values: { [input: string]: string } };

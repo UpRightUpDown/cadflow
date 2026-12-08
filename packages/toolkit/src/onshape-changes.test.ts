@@ -131,6 +131,8 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   };
   // An extrude fails when the sketch it extrudes is not before it, or is suppressed.
   const failure = (list: Feature[], f: Feature) => {
+    // A Variable feature fails on an expression Onshape cannot read, here one ending in +.
+    if (f.featureType === 'assignVariable') return f.parameters.some((p) => String(p.expression ?? '').endsWith('+')) ? 'Error regenerating.' : '';
     if (f.featureType !== 'extrude' || f.suppressed) return '';
     const regions = (f.parameters.find((p) => p.parameterId === 'entities')?.queries as Fields[]) ?? [];
     const before = list.slice(0, list.indexOf(f));
@@ -470,8 +472,11 @@ describe('onshapeChanges', () => {
     expect(page.now()[0]!.parameters.find((p) => p.parameterId === 'numberValue')!.expression).toBe('#count + 1');
     page.sent.length = 0;
     expect(await run([{ setVariable: 'width', expression: '1 mm' }])).toEqual({ error: { code: 'invalid-args', message: 'No Variable feature in this Part Studio sets #width.' } });
-    expect(await run([{ deleteVariable: 'count' }, { setVariable: 'count', expression: '1' }])).toEqual({ error: { code: 'invalid-args', message: 'No Variable feature in this Part Studio sets #count.' } });
     expect(page.sent).toEqual([]);
+    // A name is found as the changes before it in the step leave the Part Studio: deleted, it is gone,
+    // and the delete is taken back.
+    expect(await run([{ deleteVariable: 'count' }, { setVariable: 'count', expression: '1' }])).toEqual({ error: { code: 'invalid-args', message: 'No Variable feature in this Part Studio sets #count.' } });
+    expect(page.features()).toEqual(['Variable 1']);
     expect(await run([{ addVariable: { name: 'count', expression: '5', type: 'number' } }])).toHaveProperty('value');
     page.sent.length = 0;
     expect(await run([{ setVariable: 'count', expression: '1' }])).toEqual({
@@ -479,6 +484,28 @@ describe('onshapeChanges', () => {
     });
     expect(await run([{ deleteVariable: 'count' }])).toMatchObject({ error: { code: 'invalid-args' } });
     expect(page.sent).toEqual([]);
+  });
+
+  it('finds a variable by the name an earlier change in the step gave it', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    const added = (await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }])) as { value: { refs: Record<string, string> } };
+    expect(await run([{ edit: added.value.refs.w, parameters: { name: 'depth' } }, { setVariable: 'depth', expression: '60 mm' }])).toHaveProperty('value');
+    expect(page.now()[0]!.parameters.filter((p) => ['name', 'lengthValue'].includes(String(p.parameterId))).map((p) => p.value ?? p.expression)).toEqual(['depth', '60 mm']);
+  });
+
+  it("refuses an expression that leaves its Variable feature failing, though it failed before, and takes it back", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ addVariable: { name: 'width', expression: '40 mm +' } }])).toEqual({ error: { code: 'rejected', message: 'Onshape could not build the result. Variable 1: Error regenerating.' } });
+    expect(page.features()).toEqual([]);
+    expect(await run([{ addVariable: { name: 'width', expression: '40 mm' } }])).toHaveProperty('value');
+    // The person left it failing.
+    page.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression = '50 mm +';
+    expect(await run([{ setVariable: 'width', expression: '60 mm +' }])).toEqual({ error: { code: 'rejected', message: 'Onshape could not build the result. Variable 1: Error regenerating.' } });
+    expect(page.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression).toBe('50 mm +');
   });
 
   it('deletes a variable by its name', async () => {

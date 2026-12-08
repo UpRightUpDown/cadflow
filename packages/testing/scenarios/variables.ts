@@ -2,9 +2,9 @@
 // variables, and its Assembly, named by CADFLOW_SCENARIO_ASSEMBLY, must start empty. Acme variables
 // drives the first extrude's depth from #width as one step, which one Ctrl+Z takes back and one
 // Ctrl+Y puts back; Onshape refuses an expression it cannot read; Globex limits keeps a variable
-// as it is through model.changing. If the Part Studio has a list configuration input, Acme pairs
-// inserts a pair in the Assembly and Acme variables switches one to its next option, which Ctrl+Z
-// takes back. The run leaves both tabs as it found them.
+// as it is through model.changing. The Part Studio must have a list configuration input: Acme pairs
+// inserts a pair from it in the Assembly and Acme variables switches one to its next option, which
+// Ctrl+Z takes back. The run leaves both tabs as it found them.
 // Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { tabsInput, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
@@ -96,24 +96,21 @@ try {
   // The configuration inputs of the Part Studio; switching an instance needs a list among them.
   const { inputs, values } = await listed();
   console.log(`  configuration: ${JSON.stringify({ inputs, values })}`);
-  if (inputs.some((input) => input.type === 'list')) {
-    await client.call(tabsOpen, { url: assemblyUrl });
-    await until(async () => (await client.call(commandsRun, { id: 'acme.pairs.tree' }).catch(() => ({ result: null }))).result, (tree) => Array.isArray(tree), 'Acme pairs starting in the Assembly');
-    assert.deepEqual(await run('acme.pairs.tree'), [], 'The scratch Assembly must start empty.');
-    pair = (await run('acme.pairs.add')) as Record<string, string>;
-    const before = (await run('acme.variables.instances')) as Record<string, string>[];
-    console.log(`  inserted from the configured Part Studio: ${JSON.stringify(before)}`);
-    const switched = (await run('acme.variables.next')) as Record<string, string>;
-    const after = (await run('acme.variables.instances')) as Record<string, string>[];
-    assert.notDeepEqual(after, before);
-    console.log(`  switched ${JSON.stringify(switched)}: ${JSON.stringify(after)}, ${(await run('acme.pairs.tree') as string[]).join(', ')}`);
-    console.log(`  picture: ${await app.screenshot(`configured-${theme}`)}`);
-    await press('z');
-    await until(async () => (await run('acme.variables.instances')) as Record<string, string>[], (now) => JSON.stringify(now) === JSON.stringify(before), 'Ctrl+Z taking back the configuration');
-    console.log('  one Ctrl+Z took the configuration back');
-  } else {
-    console.log('  skipped the Assembly: the Part Studio has no list configuration input');
-  }
+  assert.ok(inputs.some((input) => input.type === 'list'), 'The scratch Part Studio must have a list configuration input.');
+  await client.call(tabsOpen, { url: assemblyUrl });
+  await until(async () => (await client.call(commandsRun, { id: 'acme.pairs.tree' }).catch(() => ({ result: null }))).result, (tree) => Array.isArray(tree), 'Acme pairs starting in the Assembly');
+  assert.deepEqual(await run('acme.pairs.tree'), [], 'The scratch Assembly must start empty.');
+  pair = (await run('acme.pairs.add')) as Record<string, string>;
+  const before = (await run('acme.variables.instances')) as Record<string, string>[];
+  console.log(`  inserted from the configured Part Studio: ${JSON.stringify(before)}`);
+  const switched = (await run('acme.variables.next')) as Record<string, string>;
+  const after = (await run('acme.variables.instances')) as Record<string, string>[];
+  assert.notDeepEqual(after, before);
+  console.log(`  switched ${JSON.stringify(switched)}: ${JSON.stringify(after)}, ${(await run('acme.pairs.tree') as string[]).join(', ')}`);
+  console.log(`  picture: ${await app.screenshot(`configured-${theme}`)}`);
+  await press('z');
+  await until(async () => (await run('acme.variables.instances')) as Record<string, string>[], (now) => JSON.stringify(now) === JSON.stringify(before), 'Ctrl+Z taking back the configuration');
+  console.log('  one Ctrl+Z took the configuration back');
 } finally {
   // Leaves the Assembly empty and the Part Studio with no variables and its extrude as it was:
   // each Ctrl+Z takes back the newest of this run's steps in that tab.

@@ -297,7 +297,8 @@ export type Connector = { origin: string } | { connector: string };
  *   their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow
  *   sets only lists, so an instance whose source has another kind of input is refused.
  *
- * A part from a configured Part Studio is inserted in its default configuration.
+ * A part from a configured Part Studio is inserted in its default configuration, and only from a
+ * Part Studio whose inputs are all lists.
  */
 export type AssemblyChange =
   | { insert: { from: string; part?: string; at?: Point; onto?: Connector; ref?: string } }
@@ -864,16 +865,6 @@ export interface PartStudioTools {
    * await cadflow.partStudio.change([{ edit: refs.block, parameters: { depth: '50 mm' } }, { rename: refs.block, name: 'Tall block' }]);
    * cadflow.log(`Added ${refs.sketch} and ${refs.block}.`);
    * await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }]);
-   * @example
-   * // A variable the block's depth follows, set first and changed later in the same step.
-   * const { refs } = await cadflow.partStudio.change([
-   *   { addVariable: { name: 'blockDepth', expression: '25 mm', ref: 'depth' } },
-   *   { move: 'depth', after: null },
-   *   { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [0, 0], to: [40, 20] }] } },
-   *   { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '#blockDepth' } } },
-   *   { setVariable: 'blockDepth', expression: '40 mm' },
-   * ]);
-   * await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }, { deleteVariable: 'blockDepth' }]);
    */
   change(changes: Change[]): Promise<ChangeResult>;
 }

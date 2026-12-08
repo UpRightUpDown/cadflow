@@ -40,6 +40,7 @@ const id = z.string().min(1).max(200);
 const name = z.string().min(1).max(200);
 const point = z.tuple([z.number().finite(), z.number().finite()]);
 const expression = z.string().min(1).max(500);
+const variableName = name.refine((given) => !given.startsWith('#'), 'name a variable without its #, such as width');
 const geometry = z.union([z.strictObject({ plane: z.enum(['top', 'front', 'right']) }), z.strictObject({ id }), z.strictObject({ sketchRegions: id })]);
 const value = z.union([z.boolean(), z.string().max(2000), z.array(geometry).max(500)]);
 export const parameters = z.record(z.string().min(1).max(200), value).refine((p) => Object.keys(p).length <= 200, 'at most 200 parameters');
@@ -78,9 +79,9 @@ const kinds = {
   suppress: z.strictObject({ suppress: id }),
   unsuppress: z.strictObject({ unsuppress: id }),
   delete: z.strictObject({ delete: id }),
-  addVariable: z.strictObject({ addVariable: z.strictObject({ name, expression, type: z.enum(['length', 'angle', 'number', 'any']).optional(), ref: id.optional() }) }),
-  setVariable: z.strictObject({ setVariable: name, expression }),
-  deleteVariable: z.strictObject({ deleteVariable: name }),
+  addVariable: z.strictObject({ addVariable: z.strictObject({ name: variableName, expression, type: z.enum(['length', 'angle', 'number', 'any']).optional(), ref: id.optional() }) }),
+  setVariable: z.strictObject({ setVariable: variableName, expression }),
+  deleteVariable: z.strictObject({ deleteVariable: variableName }),
 };
 type Kind = keyof typeof kinds;
 const kindNames = Object.keys(kinds) as Kind[];

@@ -167,7 +167,7 @@ An instance can `move` `to` a point, keeping how it is turned, and be fixed, unf
 
 ## Configurations
 
-`cadflow.partStudio.configuration()` reads the Part Studio's configuration inputs and the option each list is set to. In an Assembly, `cadflow.assembly.configuration(instance)` reads the inputs of the tab an instance comes from and the options its configuration sets, and `{ configure: '<instance>', values: { '<input id>': '<option id>' } }` sets them, as a change in a step. A part from a configured Part Studio is inserted in its default configuration. cadflow reads and sets only list inputs. This command switches the first instance to the next option of its first list:
+`cadflow.partStudio.configuration()` reads the Part Studio's configuration inputs and the option each list is set to. In an Assembly, `cadflow.assembly.configuration(instance)` reads the inputs of the tab an instance comes from and the options its configuration sets, and `{ configure: '<instance>', values: { '<input id>': '<option id>' } }` sets them, as a change in a step. A part from a configured Part Studio is inserted in its default configuration. cadflow reads and sets only list inputs, and inserts only from a Part Studio whose inputs are all lists. This command switches the first instance to the next option of its first list:
 
 ```ts
 cadflow.commands.handle('acme.nextOption', async () => {

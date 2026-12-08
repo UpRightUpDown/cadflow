@@ -26,6 +26,7 @@ describe('planChanges', () => {
     });
     expect(failure([{ addVariable: { name: 'width', expression: '40 mm', type: 'size' } }]).message).toMatch(/^Change 1, addVariable\.type:/);
     expect(failure([{ setVariable: 'width' }]).message).toMatch(/^Change 1, expression:/);
+    expect(failure([{ setVariable: '#width', expression: '1 mm' }]).message).toBe('Change 1, setVariable: name a variable without its #, such as width');
   });
 
   it('names the default planes and a picked face by the ids Onshape gives them', () => {

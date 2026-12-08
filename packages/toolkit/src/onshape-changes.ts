@@ -385,6 +385,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   interface Prepared {
     start(): Started | null | Promise<Started | null>;
     landed(): boolean | Promise<boolean>;
+    /** A feature the change leaves that must build, even if it failed before the step. */
+    mustBuild?(): string | undefined;
   }
   type Value = { boolean: boolean } | { text: string } | { geometry: unknown };
 
@@ -503,12 +505,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         landed: matches,
       };
     };
-    // The Variable features earlier changes in the step add and the features they delete, by id.
-    const newVariables = new Map<string, Msg[]>();
-    const deleted = new Set<string>();
     // Onshape's own delete of a feature.
     const deleting = (featureId: string): Prepared => {
-      deleted.add(featureId);
       return {
         start: () => ({
           description: label(`Delete  : ${nameOf(featureId)}`),
@@ -522,21 +520,24 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       };
     };
 
-    // The Variable feature that sets a variable, as the Part Studio is when this change is sent: in
-    // the feature list or added earlier in the step, and not deleted earlier in it.
-    const variableNamed = (variable: string) => {
-      const holding = (parameters: Msg[], id: string) => parameters.find((p) => p.parameterId === id)?.value;
-      const all = [
-        ...features()
-          .filter((n) => n.get('featureType') === 'assignVariable')
-          .map((n) => [String(n.get('featureId')), (n.get('featureMsg') as Msg).parameters as Msg[]] as const),
-        ...newVariables,
-      ].filter(([featureId]) => !deleted.has(featureId));
-      const found = all.filter(([, parameters]) => holding(parameters, 'name') === variable);
-      if (found.length === 0) throw new RangeError(`No Variable feature in this Part Studio sets #${variable}.`);
-      if (found.length > 1) throw new RangeError(`${found.length} Variable features set #${variable}: ${found.map(([featureId]) => featureId).join(', ')}. Set the one you mean with edit and its id.`);
-      const [featureId, parameters] = found[0]!;
-      return { featureId, type: String(holding(parameters, 'variableType')), assigned: holding(parameters, 'mode') === 'ASSIGNED' };
+    // A change that names a variable finds its Variable feature as it is sent, in the feature list as
+    // the changes before it in the step left it, since they can add, rename or delete one.
+    const byVariable = (variable: string, prepare: (featureId: string, parameters: Msg[]) => Prepared): Prepared => {
+      let found: Prepared | undefined;
+      return {
+        start() {
+          const setting = features()
+            .filter((n) => n.get('featureType') === 'assignVariable')
+            .map((n) => [String(n.get('featureId')), (n.get('featureMsg') as Msg).parameters as Msg[]] as const)
+            .filter(([, parameters]) => parameters.find((p) => p.parameterId === 'name')?.value === variable);
+          if (setting.length === 0) throw new RangeError(`No Variable feature in this Part Studio sets #${variable}.`);
+          if (setting.length > 1) throw new RangeError(`${setting.length} Variable features set #${variable}: ${setting.map(([featureId]) => featureId).join(', ')}. Set the one you mean with edit and its id.`);
+          found = prepare(...setting[0]!);
+          return found.start();
+        },
+        landed: () => found!.landed(),
+        mustBuild: () => found?.mustBuild?.(),
+      };
     };
 
     return plan.flatMap((change): Prepared | Prepared[] => {
@@ -549,7 +550,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         else sketch(feature, change.sketch, geometry);
         const featureId = String(feature.featureId);
         known.set(featureId, { featureId, type });
-        if (type === 'assignVariable') newVariables.set(featureId, feature.parameters as Msg[]);
         if (ref) known.set(ref, { featureId, type });
         const adding: Prepared = {
           start: () => ({
@@ -580,9 +580,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         return editing(featureId, type, change.parameters);
       }
       if ('variable' in change) {
-        const { featureId, type, assigned } = variableNamed(change.variable);
-        if (!assigned) throw new RangeError(`#${change.variable} is measured or read from a table, so it has no expression to set.`);
-        return editing(featureId, 'assignVariable', { [`${type.toLowerCase()}Value`]: { text: change.expression } });
+        return byVariable(change.variable, (featureId, parameters) => {
+          const holding = (id: string) => parameters.find((p) => p.parameterId === id);
+          if (holding('mode')?.value !== 'ASSIGNED') throw new RangeError(`#${change.variable} is measured or read from a table, so it has no expression to set.`);
+          const value = `${String(holding('variableType')?.value).toLowerCase()}Value`;
+          if (!holding(value)) throw shapeless();
+          // Onshape takes an expression it cannot read and leaves the Variable feature failing, so
+          // one that fails after the step was refused, even if it failed before.
+          return { ...editing(featureId, 'assignVariable', { [value]: { text: change.expression } }), mustBuild: () => featureId };
+        });
       }
       if ('rename' in change) return [renaming(target(change.rename).featureId, change.name)];
       if ('move' in change) {
@@ -629,7 +635,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           landed: is,
         };
       }
-      return deleting('deleteVariable' in change ? variableNamed(change.deleteVariable).featureId : target(change.delete).featureId);
+      return 'deleteVariable' in change ? byVariable(change.deleteVariable, (featureId) => deleting(featureId)) : deleting(target(change.delete).featureId);
     });
   }
 
@@ -740,9 +746,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     });
   // The inputs cadflow sets, each with the parameter that sets it to an option. cadflow sets only
   // lists, so a configuration with any other input is refused whole rather than sent in part.
-  const lists = (owner: string, specs: unknown) =>
+  const lists = (owner: string, specs: unknown, doing = 'sets only lists') =>
     described(specs).map((input) => {
-      if (input.type !== 'list') throw new RangeError(`${owner} has a configuration input that is not a list (${input.name}), and cadflow sets only lists yet.`);
+      if (input.type !== 'list') throw new RangeError(`${owner} has a configuration input that is not a list (${input.name}), and cadflow ${doing} yet.`);
       const choose = (value: string) => make('bsedit.GBTMParameterEnum', { parameterId: input.id, enumName: input.spec.enumName, value, namespace: '' });
       return { id: input.id, name: input.name, options: input.options!, default: input.default!, choose };
     });
@@ -863,7 +869,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         };
         let offered = await ask([]);
         const studio = offered.find((o) => o.getMessageName() === 'ui.document.GBTUiInsertablePartStudio');
-        const configuration = lists(String(tab.get('name')), studio?.configurationParameters).map((input) => input.choose(input.default));
+        const configuration = lists(String(tab.get('name')), studio?.configurationParameters, 'inserts only from Part Studios whose inputs are all lists').map((input) => input.choose(input.default));
         if (configuration.length > 0) offered = await ask(configuration);
         offers.set(tabId, { offered, configuration });
       }
@@ -1266,7 +1272,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         made.push(started.description);
         madeBy.push(pending);
       }
-      const broken = [...failingNow()].filter((id) => !failingBefore.has(id)).map(nameOf);
+      const mustBuild = new Set(madeBy.map((pending) => pending.mustBuild?.()));
+      const broken = [...failingNow()].filter((id) => !failingBefore.has(id) || mustBuild.has(id)).map(nameOf);
       if (broken.length > 0) {
         const why = broken.map(([name, message]) => `${name}: ${message || 'it fails to build.'}`).join(' ');
         throw fail('rejected', `Onshape could not build the result. ${why}`);
@@ -1307,17 +1314,20 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // An instance's configuration, read with the same message an Assembly step reads it with.
   async function readConfiguration(args: unknown): Promise<ToolkitAnswer> {
     const name = 'assembly.configuration';
-    const missing = ['messageClasses', 'assemblyClasses', 'documentController', 'connection'].find((piece) => off.has(piece) || options.fail.includes(piece));
+    const missing = ['messageClasses', 'documentController', 'connection'].find((piece) => off.has(piece) || options.fail.includes(piece));
     if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
     if (placeNow() !== 'assembly') return { error: { code: 'wrong-place', message: `${name} works only in an Assembly, and the tab on screen is not one.` } };
     const instanceId = (args as { instance?: unknown } | null)?.instance;
     try {
+      if (!findClasses().has('ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest')) throw new Missing("Onshape's message that reads an instance's definition was not found.");
       if (typeof instanceId !== 'string' || !isInstance(instanceId)) throw new RangeError(`${String(instanceId)} is not an instance at the top of this Assembly.`);
       const { inputs, values } = await configurationOf(String(active().get('elementId')), instanceId);
       return { value: { inputs, values } };
     } catch (error) {
       if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
       if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: ${error.message} Onshape itself is fine.` } };
+      // A refusal from send() already says Onshape refused it.
+      if (error instanceof Failure) return { error: { code: 'failed', message: error.message } };
       return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
     }
   }
