@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { onshapeChanges } from './onshape-changes.ts';
 import { planChanges, type PlannedChange } from './part-studio-changes.ts';
 
@@ -311,6 +311,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
 const untilUndoShows = async (page: { lists: { undoStrings: string[] } }, top: string[]) => {
   for (let tries = 0; tries < 20 && top.some((entry, i) => page.lists.undoStrings[i] !== entry); tries++) await settle();
 };
+// Well past the 1.5 s a step waits for Onshape to show it, so a slow machine cannot blur the two.
+const tooSlow = 2500;
 const block = [
   { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [0, 0], to: [40, 20] }], constraints: [{ length: 'r.bottom', value: '40 mm' }] } },
   { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '25 mm' } } },
@@ -355,6 +357,41 @@ describe('onshapeChanges', () => {
     expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
     page.undo();
     await settle();
+    expect(page.features()).toEqual([]);
+  });
+
+  it('widens a redo only while the undo list is as the step left it', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    page.personEdits('Rename : Mine');
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual([]);
+    // The person also takes back their own edit, which now tops the redo list, over the step.
+    page.undo();
+    await settle();
+    page.redo();
+    await settle();
+    expect(page.lists.undoStrings).toEqual(['Rename : Mine']);
+    expect(page.features()).toEqual([]);
+  });
+
+  it('widens a redo only while the step is the newest on the redo list', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    page.personEdits('Rename : Mine');
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    page.undo();
+    await settle();
+    // An edit after the undo takes the step off the redo list; taking that edit back leaves the undo
+    // list as the step left it, with only the edit to redo.
+    page.personEdits('Rename : Later');
+    page.undo();
+    await settle();
+    page.redo();
+    await settle();
+    expect(page.lists.undoStrings).toEqual(['Rename : Later', 'Rename : Mine']);
     expect(page.features()).toEqual([]);
   });
 
@@ -537,7 +574,7 @@ describe('onshapeChanges', () => {
   });
 
   it('takes nothing back after Onshape was too slow to show an earlier step, rather than guess', async () => {
-    const page = studio({ lag: 1600 });
+    const page = studio({ lag: tooSlow });
     const changes = onshapeChanges({ fail: [] }, page.root);
     const { value } = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([block[0]]) })) as { value: { refs: Record<string, string> } };
     const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: value.refs.sketch!, name: 'Outline' }, { delete: 'F404_0'.replace('F404_0', value.refs.sketch!) }, { rename: value.refs.sketch!, name: 'Gone' }]) });
@@ -603,10 +640,11 @@ describe('onshapeChanges', () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
     await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
-    page.slow(1600);
+    page.slow(tooSlow);
     await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ rename: page.now()[1]!.featureId, name: 'Block' }]) });
     page.slow(0);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Onshape shows the rename at last, before the person presses Ctrl+Z.
+    await vi.waitFor(() => expect(page.lists.undoStrings[0]).toBe('Rename : Block (Acme)'), { timeout: tooSlow });
     page.undo();
     await settle();
     page.undo();

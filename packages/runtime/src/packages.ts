@@ -524,7 +524,7 @@ export class Packages {
     refuseLoops(now);
     if ([id, ...adding].every((each) => now.includes(each))) {
       // A hand edit cadflow has not read yet may be what turned it on: apply it before answering.
-      if (now.length !== this.#on.length || now.some((each) => !this.#on.includes(each))) this.load(text);
+      if (now.length !== this.#on.length || now.some((each, index) => each !== this.#on[index])) this.load(text);
       return this.#info(this.#need(id));
     }
     this.#save(({ on }) => {
@@ -803,7 +803,11 @@ ${code}
       const first = entry.problems[0];
       next.push({ id, entry, revision: ++this.#revision, signature, removeSettings: null, removeCommands: null, problem: first ?? null });
     }
-    for (const old of this.#installed) if (!next.includes(old)) this.#teardown(old);
+    for (const old of this.#installed) {
+      if (next.includes(old)) continue;
+      this.#teardown(old);
+      if (!next.some((p) => p.id === old.id)) this.pages.packageLog.forget(old.id);
+    }
     this.#installed = next;
 
     for (const p of next) {
