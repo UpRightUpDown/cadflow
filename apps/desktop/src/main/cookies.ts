@@ -1,5 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Cookie, CookiesSetDetails, Session } from 'electron';
 
 // The longest a browser lets a cookie last.
@@ -49,31 +50,62 @@ export function keepSessionCookies(session: Session, warn: (message: string) => 
   });
 }
 
+const keyOf = (domain: string, name: string, path: string) => JSON.stringify([domain, name, path]);
+
+/**
+ * What encryptStoredCookies needs, read before Chromium opens the cookie store, or null when there
+ * is nothing to do: the build does not encrypt, it was done for this profile, or the store cannot
+ * be read now, which the next start tries again.
+ *
+ * It names the cookies a site keeps apart for each site it is embedded in (partitioned). Electron's
+ * cookie API hides the partition, so setting one again would make an unpartitioned copy, or
+ * overwrite the site's own cookie of the same name. Those, and any cookie that shares their name,
+ * domain and path, are left as they are.
+ */
+export function cookiesToEncrypt(profile: string, encrypting: boolean, warn: (message: string) => void): { skip: Set<string> } | null {
+  if (!encrypting || existsSync(join(profile, encryptedMark))) return null;
+  const file = join(profile, 'Network', 'Cookies');
+  if (!existsSync(file)) return { skip: new Set() };
+  try {
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      const rows = db.prepare("SELECT DISTINCT host_key, name, path FROM cookies WHERE top_frame_site_key != ''").all() as { host_key: string; name: string; path: string }[];
+      return { skip: new Set(rows.map((row) => keyOf(row.host_key, row.name, row.path))) };
+    } finally {
+      db.close();
+    }
+  } catch (error) {
+    warn(`Stored cookies could not be read to encrypt them; cadflow tries again at the next start: ${String(error)}`);
+    return null;
+  }
+}
+
 /**
  * Sets every stored cookie again, once per profile, in a build that encrypts cookies. Chromium
  * reads a cookie stored in plain text before encryption was on, but encrypts it only when it is
  * written again, and a site may not set it again for months. Runs before any page opens, so no
- * page changes a cookie between its read and its write.
+ * page changes a cookie between its read and its write. It counts as done only when every cookie
+ * was set again; otherwise the next start tries again.
  */
-export async function encryptStoredCookies(session: Session, profile: string, encrypting: boolean, warn: (message: string) => void): Promise<void> {
-  const mark = join(profile, encryptedMark);
-  if (!encrypting || existsSync(mark)) return;
+export async function encryptStoredCookies(session: Session, profile: string, plan: { skip: Set<string> }, warn: (message: string) => void): Promise<void> {
   let cookies: Cookie[];
   try {
     cookies = await session.cookies.get({});
   } catch (error) {
     return warn(`Stored cookies could not be read to encrypt them; cadflow tries again at the next start: ${String(error)}`);
   }
+  let failed = false;
   await Promise.all(
     cookies.map(async (cookie) => {
-      // Electron gives no partition key, so a partitioned cookie, if a site set one, gains an
-      // unpartitioned copy. Onshape sets none.
       const details = againDetails(cookie);
-      if (!details) return;
-      // Named, never its value. A cookie Chromium will not set again stays as it was.
-      await session.cookies.set(details).catch((error: unknown) => warn(`The cookie ${cookie.name} for ${cookie.domain} could not be stored encrypted: ${String(error)}`));
+      if (!details || plan.skip.has(keyOf(cookie.domain ?? '', cookie.name, cookie.path ?? '/'))) return;
+      // Named, never its value.
+      await session.cookies.set(details).catch((error: unknown) => {
+        failed = true;
+        warn(`The cookie ${cookie.name} for ${cookie.domain} could not be stored encrypted; cadflow tries again at the next start: ${String(error)}`);
+      });
     }),
   );
   await session.cookies.flushStore();
-  writeFileSync(mark, '');
+  if (!failed) writeFileSync(join(profile, encryptedMark), '');
 }

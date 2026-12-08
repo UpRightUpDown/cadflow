@@ -747,10 +747,13 @@ export function startPage(host: PageHost): void {
 
   async function runCommand(call: number, pkg: string, command: string, args: JsonObject): Promise<void> {
     let run = running.get(pkg);
-    // A command that comes as the package starts, as during a reload, waits until its code has run.
-    if (run && !run.handlers.has(command)) {
+    // A command that comes as the package starts, as during a reload, waits until its code has run,
+    // and for a newer start that replaced it meanwhile.
+    while (run && !run.handlers.has(command)) {
       await run.ready;
-      run = running.get(pkg);
+      const now = running.get(pkg);
+      if (now === run) break;
+      run = now;
     }
     const fn = run?.handlers.get(command);
     if (!run || !fn) {
