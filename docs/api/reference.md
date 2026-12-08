@@ -235,6 +235,55 @@ const failing = features.filter((feature) => feature.state === 'error');
 cadflow.log(`${failing.length} of ${features.length} features failed.`);
 ```
 
+### cadflow.partStudio.parts
+
+```ts
+parts(): Promise<Part[]>;
+```
+
+Answers the parts of the Part Studio on screen, with each one's name, material, colour and opacity, in the order of its parts list.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find the parts list.
+- `failed`: Onshape refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const parts = await cadflow.partStudio.parts();
+const bare = parts.filter((part) => part.material === null);
+cadflow.log(`${bare.length} of ${parts.length} parts have no material.`);
+```
+
+### cadflow.partStudio.folders
+
+```ts
+folders(): Promise<Folder[]>;
+```
+
+Answers the folders of the feature list of the Part Studio on screen, in its order, with what each holds.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find the feature list.
+- `failed`: Onshape refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const folders = await cadflow.partStudio.folders();
+cadflow.log(folders.map((folder) => `${folder.name}: ${folder.holds.length}`).join(', '));
+```
+
 ### cadflow.partStudio.change
 
 ```ts
@@ -277,7 +326,7 @@ await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }
 tree(): Promise<AssemblyTree>;
 ```
 
-Answers what is at the top of the Assembly on screen: its instances, with where each comes from, where it is and whether it is fixed or hidden; its mates, with the instances each joins; and its mate connectors.
+Answers what is at the top of the Assembly on screen: its instances, with where each comes from, where it is, whether it is fixed or hidden and the folder it is in; its mates, with the instances each joins; its mate connectors; and the folders of its instance list.
 
 **Works in:** an Assembly.
 
@@ -1086,13 +1135,68 @@ A sketch to add at the end of the feature list. It goes `on` a default plane or 
 | `entities` | `SketchEntity[]` | Its lines, circles and rectangles. |
 | `constraints` | `SketchConstraint[]` | Its constraints and dimensions. |
 
-### Change
+### Material
 
-One change to the Part Studio. A feature is named by its id, as `partStudio.features` gives it, or by the `ref` an earlier change in the same step gave it. `move` puts a feature after another, or first with `after: null`.
+A part's material: one of your own, by its name and density in kilograms per cubic metre, as Onshape's Custom tab makes one, or a copy of another part's material, such as one from a library, by that part's id.
 
 ```ts
-export type Change = { add: NewFeature } | { sketch: NewSketch } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; after: string | null } | { suppress: string } | { unsuppress: string } | { delete: string };
+export type Material = { name: string; density: number } | { from: string };
 ```
+
+### PartChange
+
+A part's properties to set. Each one given is one entry in Onshape's undo list, and the step's one undo takes them all back. A property left out stays as it is.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `part` | `string` | The part's id, as `partStudio.parts` gives it. |
+| `name` | `string` | Its name in the parts list, without spaces around it, as Onshape keeps it. |
+| `material` | `Material` | Its material. |
+| `color` | `string` | Its colour, as `#rrggbb`. |
+| `opacity` | `number` | How opaque it is, from 0, clear, to 1. |
+
+### NewFolder
+
+A folder in the feature list, around features that sit together in it, and folders in it. Give a `ref` to point at the folder from a later change in the same step.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | `string` | The folder's name. |
+| `holds` | `string[]` | The features and folders it holds, by id or ref. They must sit together in the feature list. |
+| `ref` | `string` | A name later changes in the same step use for this folder, and the answer's `refs` key. |
+
+### Change
+
+One change to the Part Studio. A feature or folder is named by its id, as `partStudio.features` and `partStudio.folders` give it, or by the `ref` an earlier change in the same step gave it.
+
+- `move` puts a feature after another feature or a whole folder, or first with `after: null`, or last `into` a folder. After a feature in a folder is in that folder. - `rename` renames a feature or a folder. - `part` sets a part's name, material, colour and opacity. - `folder` makes a folder, and `unpack` takes a folder away, leaving what it held where it was.
+
+```ts
+export type Change = | { add: NewFeature } | { sketch: NewSketch } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; after: string | null } | { move: string; into: string } | { suppress: string } | { unsuppress: string } | { delete: string } | PartChange | { folder: NewFolder } | { unpack: string };
+```
+
+### Part
+
+A part in the Part Studio on screen.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, which stays the same when it is renamed. |
+| `name` | `string` | The name shown in the parts list, such as `Part 1`. |
+| `material` | `{ name: string; library: string \| null; density: number \| null } \| null` | Its material, or null when it has none. `library` is the library it came from, null for one of your own, and `density` is in kilograms per cubic metre, null when Onshape keeps it in another unit. |
+| `color` | `string \| null` | Its own colour, as `#rrggbb`, or null when Onshape draws it in a colour of its choosing. |
+| `opacity` | `number` | How opaque it is, from 0, clear, to 1. |
+
+### Folder
+
+A folder in the feature list, or in the Assembly's instance list.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, which stays the same when it is renamed. |
+| `name` | `string` | Its name. |
+| `folder` | `string \| null` | The id of the folder it is in, or null at the top. |
+| `holds` | `string[]` | The ids of the features, instances and folders directly in it, in order. |
 
 ### ChangeResult
 
@@ -1100,7 +1204,7 @@ What `partStudio.change` and `assembly.change` answer: what the step added.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `added` | `string[]` | The ids of the features and sketches, or the instances, mates and mate connectors, the step added, in order. |
+| `added` | `string[]` | The ids of the features, sketches and folders, or the instances, mates, mate connectors and folders, the step added, in order. |
 | `refs` | `{ [ref: string]: string }` | The id of each thing the step gave a `ref`, by its ref. |
 
 ### Point
@@ -1131,15 +1235,15 @@ export type Connector = { origin: string } | { connector: string };
 
 One change to the Assembly. An instance, mate or mate connector is named by its id, as `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
 
-- `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset with `edit`. - `connector` makes a mate connector at an instance's origin, moved by `offset`. `on` takes the instance's id or ref. - `edit` sets a mate's or mate connector's parameters, by Onshape's ids for them, such as `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`. A number here is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. - `rename` renames a mate or mate connector. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. Delete a mate and the connectors on an instance before the instance.
+- `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset with `edit`. - `connector` makes a mate connector at an instance's origin, moved by `offset`. `on` takes the instance's id or ref. - `edit` sets a mate's or mate connector's parameters, by Onshape's ids for them, such as `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`. A number here is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. With `into` it puts the instance last in a folder, and with `after` right after another instance or folder, in the same folder as that one. - `folder` makes a folder holding instances and folders, and `unpack` takes a folder away, leaving what it held where it was. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. Delete a mate and the connectors on an instance before the instance.
 
 ```ts
-export type AssemblyChange = | { insert: { from: string; part?: string; at?: Point; onto?: Connector; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } } | { connector: { on: string; offset?: Point; name?: string; ref?: string } } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; to: Point } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string };
+export type AssemblyChange = | { insert: { from: string; part?: string; at?: Point; onto?: Connector; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } } | { connector: { on: string; offset?: Point; name?: string; ref?: string } } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; to: Point } | { move: string; into: string } | { move: string; after: string } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string } | { folder: { name: string; holds: string[]; ref?: string } } | { unpack: string };
 ```
 
 ### Instance
 
-An instance at the top of the Assembly on screen.
+An instance at the top of the Assembly on screen, or in one of its folders.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -1150,6 +1254,7 @@ An instance at the top of the Assembly on screen.
 | `fixed` | `boolean` | Whether it is fixed where it is. |
 | `hidden` | `boolean` | Whether it is hidden in the 3D view. |
 | `suppressed` | `boolean` | Whether it is suppressed. |
+| `folder` | `string \| null` | The id of the folder it is in, or null at the top. |
 
 ### Mate
 
@@ -1185,6 +1290,7 @@ What `assembly.tree` answers: what is at the top of the Assembly.
 | `instances` | `Instance[]` | The instances, in the order of the instance list. |
 | `mates` | `Mate[]` | The mates, in the order of the mate list. |
 | `connectors` | `MateConnector[]` | The mate connectors made in the Assembly itself. |
+| `folders` | `Folder[]` | The folders of the instance list. |
 
 ### ModelChangingEvent
 
@@ -1303,6 +1409,8 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 |---|---|---|
 | `cadflow.document.info` | `{ args: Record<string, never>; result: DocumentInfo }` | The same as `cadflow.document.info()`. |
 | `cadflow.partStudio.features` | `{ args: Record<string, never>; result: Feature[] }` | The same as `cadflow.partStudio.features()`. |
+| `cadflow.partStudio.parts` | `{ args: Record<string, never>; result: Part[] }` | The same as `cadflow.partStudio.parts()`. |
+| `cadflow.partStudio.folders` | `{ args: Record<string, never>; result: Folder[] }` | The same as `cadflow.partStudio.folders()`. |
 | `cadflow.partStudio.change` | `{ args: { changes: Change[] }; result: ChangeResult }` | The same as `cadflow.partStudio.change(changes)`. |
 | `cadflow.assembly.tree` | `{ args: Record<string, never>; result: AssemblyTree }` | The same as `cadflow.assembly.tree()`. |
 | `cadflow.assembly.change` | `{ args: { changes: AssemblyChange[] }; result: ChangeResult }` | The same as `cadflow.assembly.change(changes)`. |

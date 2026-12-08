@@ -14,6 +14,14 @@ interface Feature {
   featureType: string;
   suppressed: boolean;
   parameters: Fields[];
+  // A folder's start or end node, which Onshape keeps in the feature list around what it holds.
+  folder?: 'start' | 'end';
+}
+interface Part {
+  id: string;
+  name: string;
+  material: Fields;
+  appearance: { color: Uint8Array; opacity: number };
 }
 
 let ids = 0;
@@ -36,6 +44,10 @@ const defaults: Record<string, () => Fields> = {
   'diff.GBTTreeEditMove': () => ({ source: { nodeId: '' }, destination: location() }),
   'diff.GBTTreeEditDeletion': () => ({ node: { nodeId: '' } }),
   'bsedit.GBTMParameterQueryList': () => ({ queries: [] }),
+  'ui.GBTUiPartProperty': () => ({ partQuery: { transientId: [] }, name: '', material: { id: '' }, appearance: { color: new Uint8Array(), opacity: 255 } }),
+  'ui.GBTUiBatchPartPropertyChange': () => ({ partPropertyCalls: [] }),
+  'partstudiofolders.GBTUiCreateFolder': () => ({ begin: location(), end: location() }),
+  'partstudiofolders.GBTUiDeleteFolder': () => ({ folderNode: { nodeId: '' } }),
 };
 const names = [
   'ui.GBTUiAddFeatureCall',
@@ -95,11 +107,26 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
+function studio(options: { partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
-  const entries: { description: string; after: Feature[] }[] = [];
+  const entries: { description: string; after: Feature[]; parts: Part[] }[] = [];
+  const baseParts: Part[] = [
+    { id: 'JID', name: 'Part 1', material: { id: '' }, appearance: { color: new Uint8Array(), opacity: 255 } },
+    ...(options.secondPart
+      ? [{ id: 'JKD', name: 'Part 2', material: { id: 'CustomMaterial', name: 'Oak', libraryName: '', properties: { DENS: { name: 'DENS', value: '700', units: 'kg/m^3' } } }, appearance: { color: new Uint8Array(), opacity: 255 } }]
+      : []),
+  ];
+  // The tab on screen, which the person can change.
+  let tab = 'e1';
+  // The part list as the tab shows it, which can trail the undo list, after an undo or redo too.
+  let shownParts: Part[] = baseParts;
+  const publish = (parts: Part[], lag = options.partsLag) => {
+    if (lag) setTimeout(() => (shownParts = parts), lag);
+    else shownParts = parts;
+  };
+  const nowParts = () => (at === 0 ? baseParts : entries[at - 1]!.parts);
   let at = 0;
   let pending: Feature | null = null;
   const copy = (list: Feature[]) => list.map((f) => ({ ...f, parameters: f.parameters.map((p) => (p as { clone(): Fields }).clone()) }));
@@ -112,8 +139,9 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
     if (options.lag) setTimeout(apply, options.lag);
     else apply();
   };
-  const record = (description: string, after: Feature[]) => {
-    entries.splice(at, entries.length - at, { description, after });
+  const record = (description: string, after: Feature[], parts: Part[] = nowParts()) => {
+    entries.splice(at, entries.length - at, { description, after, parts });
+    publish(parts);
     at = entries.length;
     show();
   };
@@ -126,23 +154,27 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   };
   const node = (list: Feature[], f: Feature) => {
     const error = failure(list, f);
-    const attributes: Fields = { ...f, hasRegenError: error ? 3 : 0, regenErrorMsg: error, featureMsg: { parameters: f.parameters }, isFeature: true };
-    return { get: (key: string) => attributes[key] };
+    const attributes: Fields = f.folder
+      ? { featureId: f.nodeId, nodeId: f.nodeId, name: f.name, isFolder: true, hasRegenError: 0 }
+      : { ...f, hasRegenError: error ? 3 : 0, regenErrorMsg: error, featureMsg: { parameters: f.parameters }, isFeature: true };
+    return { get: (key: string) => attributes[key], getNodeMsg: () => ({ isStartFolder: f.folder === 'start', name: f.name }) };
   };
   const fixed = (attributes: Fields) => ({ get: (key: string) => attributes[key] });
   const defaultNode = fixed({ featureId: 'Top', name: 'Top', isDefaultFeature: true });
   const rollbackBar = fixed({ featureId: '', isRollbackBar: true, nodeId: 'RB' });
   const element = {
-    get: (key: string) => ({ elementId: 'e1', elementType: options.elementType ?? 0, idEditingFeature: null })[key],
+    get: (key: string) => ({ elementId: tab, elementType: options.elementType ?? 0, idEditingFeature: null })[key],
     get nodes() {
       const list = now();
       return [defaultNode, ...list.map((f) => node(list, f)), rollbackBar];
     },
     getRollbackBarNodeId: () => 'RB',
     locationBeforeNode: (where: ReturnType<typeof location>, id: string) => where.beforeNode(id),
+    getVisibleBodiesParts: () =>
+      shownParts.map((part) => ({ ...part, isHidden: false, visibility: 2, getFilledInAppearance: () => ({ color: new Uint8Array([153, 153, 153]), opacity: 255 }) })),
     getNodeModelFromFeatureId: (id: string) => {
       const list = now();
-      const found = list.find((f) => f.featureId === id);
+      const found = list.find((f) => f.featureId === id && !f.folder);
       return found ? node(list, found) : id === 'Top' ? defaultNode : undefined;
     },
   };
@@ -186,6 +218,33 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
       case 'ui.GBTUiRenameFeature':
         byNode(message.nodeId)!.name = String(message.newName);
         return record(String(message.editDescription), list);
+      case 'ui.GBTUiPartProperty':
+      case 'ui.GBTUiBatchPartPropertyChange': {
+        const parts = nowParts().map((part) => ({ ...part }));
+        for (const property of name === 'ui.GBTUiPartProperty' ? [message] : (message.partPropertyCalls as Fields[])) {
+          const part = parts.find((p) => p.id === (property.partQuery as { transientId: string[] }).transientId[0]);
+          // Onshape drops a change to a part that is not there, and answers cleanly.
+          if (!part) return;
+          if (property.name) part.name = String(property.name);
+          if ((property.material as Fields).id) part.material = property.material as Fields;
+          const appearance = property.appearance as Part['appearance'];
+          if (appearance.color.length === 3) part.appearance = { color: new Uint8Array(appearance.color), opacity: appearance.opacity };
+        }
+        return record(String(message.editDescription), list, parts);
+      }
+      case 'partstudiofolders.GBTUiCreateFolder': {
+        const [begin, end] = [message.begin, message.end] as ReturnType<typeof location>[];
+        const folderId = `D${++ids}`;
+        list.splice(list.findIndex((f) => f.nodeId === end!.nodeId) + 1, 0, { featureId: '', nodeId: `${folderId}.end`, name: 'End folder', featureType: '', suppressed: false, parameters: [], folder: 'end' });
+        list.splice(list.findIndex((f) => f.nodeId === begin!.nodeId), 0, { featureId: '', nodeId: folderId, name: String(message.folderName), featureType: '', suppressed: false, parameters: [], folder: 'start' });
+        record(String(message.editDescription), list);
+        return { startFolderNodeId: folderId };
+      }
+      case 'partstudiofolders.GBTUiDeleteFolder': {
+        const start = String((message.folderNode as Fields).nodeId);
+        if (!message.keepContents) return;
+        return record(String(message.editDescription), list.filter((f) => f.nodeId !== start && f.nodeId !== `${start}.end`));
+      }
       case 'ui.GBTUiFeatureSuppressionStatus':
         for (const id of message.nodeIds as string[]) byNode(id)!.suppressed = Boolean(message.suppress);
         return record(String(message.editDescription), list);
@@ -202,9 +261,11 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
         return record(String(message.editDescription), list);
       case 'ui.GBTUiUndo':
         at -= Number(message.undoSteps);
+        publish(nowParts(), options.undoPartsLag ?? options.partsLag);
         return show();
       case 'ui.GBTUiRedo':
         at += Number(message.redoSteps);
+        publish(nowParts());
         return show();
     }
   };
@@ -218,7 +279,8 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
   };
   const documentModel = {
     get: (key: string) => ({ canEdit: options.canEdit ?? true })[key],
-    getActiveElement: () => element,
+    // Onshape has no tab of the document on screen for a moment as it changes tabs.
+    getActiveElement: () => (tab === 'none' ? null : element),
     on: (name: string, fn: (message: unknown) => void) => listeners.set(name, [...(listeners.get(name) ?? []), fn]),
   };
   const featureList = {
@@ -252,6 +314,10 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
       connection: { waitingPromises, getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
     },
     getActiveFeatureListController: () => featureList,
+    // As Onshape's part list builds a rename of a part.
+    getActivePartListController: () => ({
+      createRenameMessage: (fields: Fields) => make('ui.GBTUiPartProperty', { name: fields.newName, partQuery: { transientId: [fields.nodeId] }, editDescription: `Rename part : ${String(fields.newName)}` }),
+    }),
     // As Onshape's own undo and redo: its document model hears of the message before it goes.
     sendUndoRedo: (message: Fields & { getMessageName(): string }) => {
       message.elementId = 'e1';
@@ -261,9 +327,18 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
     },
   };
   const exported = Object.fromEntries([...classes.values()].map((c, i) => [`x${i}`, c]));
-  const require = Object.assign((id: string) => (id === '7' ? exported : {}), {
+  // Onshape's material builder, as its material dialog's service: a material from what its library
+  // or Custom tab gives.
+  const materials = {
+    convertRESTMaterialToSocketMaterial: (rest: { id: string; displayName: string; libraryName: string; properties: Fields[] }) => {
+      const material: Fields = { id: rest.id, name: rest.displayName, libraryName: rest.libraryName, properties: Object.fromEntries(rest.properties.map((p) => [p.name, { ...p }])) };
+      material.clone = () => ({ ...material });
+      return { material };
+    },
+  };
+  const require = Object.assign((id: string) => (id === '7' ? exported : id === '9' ? { G: materials } : {}), {
     // Module sources as Onshape's build writes them; a test transform would rewrite a literal's quotes.
-    m: { '3': () => 'nothing here', '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') },
+    m: { '3': () => 'nothing here', '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }'), '9': new Function('return class { static convertRESTMaterialToSocketMaterial(e){ return e } }') },
   });
   const chunks: unknown[] = [];
   chunks.push = (chunk: unknown) => {
@@ -277,7 +352,7 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
       elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: (type: string) => (specs[type] ? { type, getBTFeatureSpec: () => specs[type] } : null) } } } },
     },
   };
-  const features = () => now().map((f) => `${f.name}${f.suppressed ? ' (suppressed)' : ''}${failure(now(), f) ? ' (failing)' : ''}`);
+  const features = () => now().map((f) => (f.folder === 'start' ? `${f.name} {` : f.folder === 'end' ? '}' : `${f.name}${f.suppressed ? ' (suppressed)' : ''}${failure(now(), f) ? ' (failing)' : ''}`));
   // Ctrl+Z and Ctrl+Y, as Onshape sends them.
   const undo = () => controller.sendUndoRedo(make('ui.GBTUiUndo', { undoSteps: 1 }));
   const redo = () => controller.sendUndoRedo(make('ui.GBTUiRedo', { redoSteps: 1 }));
@@ -298,6 +373,9 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
     }, ms);
   };
   const slow = (ms: number) => (options.lag = ms);
+  const partsShown = () => shownParts.map((p) => p.name);
+  const partsNow = () => nowParts().map((p) => ({ name: p.name, material: p.material.name ?? '', color: Array.from(p.appearance.color), opacity: p.appearance.opacity }));
+  const switchTab = (to: string) => (tab = to);
   // A dialog Onshape opens from its toolbar: it shows once the call that opens it is answered.
   const dialogOpensIn = (ms: number) => {
     waitingPromises['8'] = {};
@@ -306,7 +384,7 @@ function studio(options: { canEdit?: boolean; elementType?: number; drop?: strin
       delete waitingPromises['8'];
     }, ms);
   };
-  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow, dialogOpensIn };
+  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn };
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -542,7 +620,10 @@ describe('onshapeChanges', () => {
     const page = studio({ rewrite: (expression) => (expression === '50mm' ? '0.05 m' : expression) });
     const changes = onshapeChanges({ fail: [] }, page.root);
     const { value } = (await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } };
+    const started = Date.now();
     expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ edit: value.refs.block!, parameters: { depth: '50mm' } }]) })).toHaveProperty('value');
+    // A feature edit does not wait for a read-back that will never hold.
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it("does not widen Ctrl+Z over a step when the person sent an edit during it", async () => {
@@ -701,6 +782,243 @@ describe('onshapeChanges', () => {
     expect(await go({ editing: true })).toMatchObject({ error: { code: 'busy' } });
     expect(await go({ canEdit: false })).toMatchObject({ error: { code: 'cannot-edit' } });
     expect(await go({ elementType: 1 })).toMatchObject({ error: { code: 'wrong-place' } });
+  });
+
+  it('renames a part and gives it a material and a colour as one step, which one undo takes back and one redo puts back', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket', material: { name: 'Aluminium 6061', density: 2700 }, color: '#ff0000' }]) });
+    expect(answer).toMatchObject({ value: { added: [] } });
+    expect(page.sent).toEqual(['ui.GBTUiPartProperty', 'ui.GBTUiBatchPartPropertyChange', 'ui.GBTUiBatchPartPropertyChange']);
+    expect(page.partsNow()).toEqual([{ name: 'Bracket', material: 'Aluminium 6061', color: [255, 0, 0], opacity: 255 }]);
+    expect(page.lists.undoStrings).toEqual(['Change part appearance : Bracket (Acme)', 'Assign material : Bracket (Acme)', 'Rename part : Bracket (Acme)']);
+    page.undo();
+    await untilUndoShows(page, []);
+    expect(page.partsNow()).toEqual([{ name: 'Part 1', material: '', color: [], opacity: 255 }]);
+    page.redo();
+    await settle();
+    expect(page.partsNow()).toEqual([{ name: 'Bracket', material: 'Aluminium 6061', color: [255, 0, 0], opacity: 255 }]);
+  });
+
+  it("keeps a part's colour when only its opacity changes, copies a material, and sends nothing for what a part already has", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', opacity: 0.5, material: { name: 'Oak', density: 700 } }]) });
+    expect(page.partsNow()).toEqual([{ name: 'Part 1', material: 'Oak', color: [153, 153, 153], opacity: 128 }]);
+    const sent = page.sent.length;
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', opacity: 0.5, material: { from: 'JID' }, name: 'Part 1' }]) })).toMatchObject({ value: {} });
+    expect(page.sent).toHaveLength(sent);
+  });
+
+  it('refuses a part or a material that is not there, sending nothing', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = (change: unknown) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([change]) });
+    expect(await go({ part: 'JZZ', name: 'Nope' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('JZZ is not a part in this Part Studio') } });
+    expect(await go({ part: 'JID', material: { from: 'JZZ' } })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('JZZ is not a part in this Part Studio, so its material cannot be copied') } });
+    expect(await go({ part: 'JID', material: { from: 'JID' } })).toEqual({ error: { code: 'rejected', message: 'Change 1: Part 1 has no material to copy.' } });
+    expect(page.sent).toEqual([]);
+  });
+
+  it('puts features in a folder, renames it, moves a feature out and back in, and unpacks it, each read back', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = async (changes_: unknown[]) => {
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(changes_) });
+      if ('error' in answer) throw new Error(answer.error.message);
+      return answer.value as { refs: Record<string, string> };
+    };
+    const { refs } = await go(block);
+    const { refs: made } = await go([{ folder: { name: 'Base', holds: [refs.block, refs.sketch], ref: 'base' } }]);
+    expect(page.features()).toEqual(['Base {', 'Sketch 1', 'Extrude 1', '}']);
+    expect(page.lists.undoStrings[0]).toBe('Create folder : Base (Acme)');
+    const base = made.base!;
+    await go([{ rename: base, name: 'Block' }, { move: refs.block, after: base }]);
+    expect(page.features()).toEqual(['Block {', 'Sketch 1', '}', 'Extrude 1']);
+    await go([{ move: refs.block, into: base }]);
+    expect(page.features()).toEqual(['Block {', 'Sketch 1', 'Extrude 1', '}']);
+    await go([{ unpack: base }]);
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+    expect(page.lists.undoStrings[0]).toBe('Unpack folder : Block (Acme)');
+  });
+
+  it('refuses a folder of features that do not sit together, and a feature change to a folder', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = (changes_: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(changes_) });
+    const first = ((await go(block)) as { value: { refs: Record<string, string> } }).value.refs;
+    await go(block);
+    expect(await go([{ folder: { name: 'Gappy', holds: [first.sketch, 'Fx'] } }])).toMatchObject({ error: { code: 'invalid-args' } });
+    const sent = page.sent.length;
+    expect(await go([{ folder: { name: 'Base', holds: [first.sketch!, page.now()[3]!.featureId] } }])).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('must sit together in the feature list') } });
+    expect(page.sent).toHaveLength(sent);
+    const folder = ((await go([{ folder: { name: 'Base', holds: [first.sketch!, first.block!], ref: 'f' } }])) as { value: { refs: Record<string, string> } }).value.refs.f!;
+    expect(await go([{ delete: folder }])).toEqual({ error: { code: 'invalid-args', message: `${folder} is a folder. Name a feature, or unpack the folder.` } });
+  });
+
+  it("copies a part's material once the part list shows an earlier change in the step, though the undo list showed it first", async () => {
+    const page = studio({ secondPart: true, partsLag: 150 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Oak', density: 700 } }, { part: 'JKD', material: { from: 'JID' } }]) });
+    expect(answer).toMatchObject({ value: {} });
+    await settle();
+    expect(page.partsNow().map((part) => part.material)).toEqual(['Oak', 'Oak']);
+  });
+
+  it("copies the last material a step gave a part, and waits on nothing else of that part's", async () => {
+    const page = studio({ secondPart: true, partsLag: 150 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const step = [
+      { part: 'JKD', name: 'A' },
+      { part: 'JKD', name: 'B' },
+      { part: 'JKD', material: { name: 'Oak', density: 700 } },
+      { part: 'JKD', material: { name: 'Pine', density: 500 } },
+      { part: 'JID', material: { from: 'JKD' } },
+    ];
+    const started = Date.now();
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) })).toMatchObject({ value: {} });
+    expect(Date.now() - started).toBeLessThan(2500);
+    await settle();
+    expect(page.partsNow().map((part) => part.material)).toEqual(['Pine', 'Pine']);
+  });
+
+  it("sends a change the lagging part list seems to show already, once the step's earlier change to that part shows", async () => {
+    const page = studio({ secondPart: true, partsLag: 150 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const step = [{ part: 'JKD', material: { name: 'Pine', density: 500 } }, { part: 'JKD', material: { name: 'Oak', density: 700 } }];
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) })).toMatchObject({ value: {} });
+    await settle();
+    expect(page.partsNow()[1]!.material).toBe('Oak');
+  });
+
+  it('answers a step only once the part list shows it, so the next step reads the part as it is', async () => {
+    const page = studio({ secondPart: true, partsLag: 150 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = (material: { name: string; density: number }) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JKD', material }]) });
+    expect(await go({ name: 'Pine', density: 500 })).toMatchObject({ value: {} });
+    expect(await go({ name: 'Oak', density: 700 })).toMatchObject({ value: {} });
+    await settle();
+    expect(page.partsNow()[1]!.material).toBe('Oak');
+    expect(page.sent.filter((name) => name === 'ui.GBTUiBatchPartPropertyChange')).toHaveLength(2);
+  });
+
+  it('answers each step only once the part list shows it, though the list trails by seconds', { timeout: 15_000 }, async () => {
+    const page = studio({ secondPart: true, partsLag: 2500 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = (material: { name: string; density: number }) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JKD', material }]) });
+    expect(await go({ name: 'Pine', density: 500 })).toMatchObject({ value: {} });
+    expect(await go({ name: 'Oak', density: 700 })).toMatchObject({ value: {} });
+    expect(page.sent.filter((name) => name === 'ui.GBTUiBatchPartPropertyChange')).toHaveLength(2);
+  });
+
+  it("says a part change was made when the part list never shows it, though the person's edit came after", { timeout: 15_000 }, async () => {
+    const page = studio({ partsLag: 20_000 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    setTimeout(() => page.personEdits('Rename part : Mine', true), 300);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Onshape made the change, but did not show it in time') } });
+    expect(answer).toMatchObject({ error: { message: expect.stringContaining('did not take back the 1 change') } });
+  });
+
+  it("cannot tell whether a part change was made when the person's edit went out with it and the part list never shows it", { timeout: 15_000 }, async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({ partsLag: 20_000, beforeSend: (name) => name === 'ui.GBTUiPartProperty' && page.personEdits('Rename : Mine', true) });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('cannot tell whether it was made') } });
+  });
+
+  it('answers a taken-back part change the part list never showed only once the list shows it and then its undo, so a retry sends it again', { timeout: 40_000 }, async () => {
+    const page = studio({ partsLag: 5400 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = () => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
+    expect(await go()).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('did not show it in time') } });
+    // The list has shown the late rename and then its undo, and stays so.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(page.partsShown()).toEqual(['Part 1']);
+    await go();
+    expect(page.sent.filter((name) => name === 'ui.GBTUiPartProperty')).toHaveLength(2);
+  });
+
+  it('counts a take-back as shown when the part list showed the change and its undo while the undo was sent', { timeout: 25_000 }, async () => {
+    // The rename shows 150 ms after the step gives up on it, and its undo 100 ms later, both before
+    // the undo list shows the undo.
+    const page = studio({ partsLag: 5150, undoPartsLag: 250, lag: 400 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const started = Date.now();
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
+    expect(answer).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('did not show it in time') } });
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  it('says the tab changed when it does before the part list shows a take-back', { timeout: 20_000 }, async () => {
+    const page = studio({ partsLag: 5400 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    setTimeout(() => page.switchTab('e2'), 5300);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining("The tab on screen changed before Onshape's part list showed the undo") } });
+  });
+
+  it('answers a taken-back part change the part list showed once the list shows the part as it was', { timeout: 20_000 }, async () => {
+    const page = studio({ partsLag: 300, drop: ['partstudiofolders.GBTUiCreateFolder'] });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const { refs } = ((await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } }).value;
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }, { folder: { name: 'Base', holds: [refs.sketch!, refs.block!] } }]) });
+    expect(answer).toMatchObject({ error: { code: 'rejected' } });
+    expect(page.partsShown()).toEqual(['Part 1']);
+  });
+
+  it('says the tab changed when a change cannot read the model because no tab is on screen', async () => {
+    const page = studio({ secondPart: true, partsLag: 300 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    setTimeout(() => page.switchTab('none'), 100);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JKD', material: { name: 'Pine', density: 500 } }, { part: 'JID', material: { from: 'JKD' } }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('The tab on screen changed during the step') } });
+  });
+
+  it('sends nothing more once the tab on screen changed while a change waited to read the model', async () => {
+    const page = studio({ secondPart: true, partsLag: 300 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    setTimeout(() => page.switchTab('e2'), 100);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JKD', material: { name: 'Pine', density: 500 } }, { part: 'JID', material: { from: 'JKD' } }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('The tab on screen changed during the step') } });
+    expect(page.sent.filter((name) => name === 'ui.GBTUiBatchPartPropertyChange')).toHaveLength(1);
+  });
+
+  it("copies a part's material as an earlier change in the step left it", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Oak', density: 700 } }, { part: 'JID', material: { from: 'JID' } }]) });
+    expect(answer).toMatchObject({ value: {} });
+    expect(page.partsNow()[0]!.material).toBe('Oak');
+  });
+
+  it('puts a feature last when it moves into a folder it is already in, and refuses a folder of a folder an earlier change unpacked', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = (changes_: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(changes_) });
+    const { refs } = ((await go(block)) as { value: { refs: Record<string, string> } }).value;
+    const second = ((await go(block)) as { value: { refs: Record<string, string> } }).value.refs;
+    const folder = ((await go([{ folder: { name: 'Base', holds: [refs.sketch!, refs.block!, second.sketch!], ref: 'f' } }])) as { value: { refs: Record<string, string> } }).value.refs.f!;
+    expect(await go([{ move: refs.block!, into: folder }])).toMatchObject({ value: {} });
+    expect(page.features()).toEqual(['Base {', 'Sketch 1', 'Sketch 2', 'Extrude 1', '}', 'Extrude 2']);
+    expect(await go([{ unpack: folder }, { folder: { name: 'Again', holds: [folder] } }])).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('is no longer in the feature list') } });
+    expect(page.features()).toEqual(['Base {', 'Sketch 1', 'Sketch 2', 'Extrude 1', '}', 'Extrude 2']);
+  });
+
+  it('needs the material builder only for a material of the package’s own', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: ['materialBuilder'] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket', color: '#00ff00' }]) })).toMatchObject({ value: {} });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Oak', density: 700 } }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('materialBuilder') } });
+  });
+
+  it('turns off only part changes when the material builder is missing, and keeps the rest', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: ['partProperties'] }, page.root);
+    expect(changes.selfTest()).toContainEqual({ piece: 'partProperties', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('partProperties') } });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })).toMatchObject({ value: {} });
   });
 
   it('refuses a step, sending nothing, when a dialog opens while it waits for Onshape to answer', async () => {

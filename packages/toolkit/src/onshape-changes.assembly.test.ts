@@ -13,6 +13,9 @@ interface Instance {
   at: [number, number, number];
   fixed: boolean;
   hidden: boolean;
+  // The folder it is in, and its place among what is beside it.
+  folder?: string;
+  order: number;
   // An instance of a whole Assembly, which Onshape offers no fix for.
   assembly?: boolean;
 }
@@ -26,6 +29,7 @@ interface Feature {
 interface State {
   instances: Record<string, Instance>;
   features: Record<string, Feature>;
+  folders: Record<string, { name: string; order: number }>;
 }
 
 let ids = 0;
@@ -37,6 +41,8 @@ function classOf(name: string) {
         'ui.assembly.GBTUiAssemblyInsertOccurrence': () => ({ initialTransform: {} }),
         'assembly.GBTAlignAxisTransformOccurrences': () => ({ sourceOrigin: {}, sourceZ: {}, sourceX: {}, targetOrigin: {}, targetZ: {}, targetX: {} }),
         'ui.document.GBTUiQueryInsertablesForConfiguration': () => ({ filter: {} }),
+        'ui.assembly.GBTUiAssemblyRestructure': () => ({ sourceOccurrences: [], targetOccurrence: { path: [] } }),
+        'ui.assembly.GBTUiCreateAssemblyFolder': () => ({ includedNodeIds: [] }),
       };
       Object.assign(this, { nodeId: `N${++ids}` }, defaults[name]?.() ?? {});
     }
@@ -94,6 +100,12 @@ const names = [
   'assembly.GBTMFeatureQueryWithOccurrence',
   'assembly.tree.GBTAssemblyTreeInstance',
   'assembly.tree.GBTAssemblyTreeFolder',
+  'ui.GBTUiBatchPartPropertyChange',
+  'ui.GBTUiPartProperty',
+  'partstudiofolders.GBTUiCreateFolder',
+  'partstudiofolders.GBTUiDeleteFolder',
+  'ui.assembly.GBTUiCreateAssemblyFolder',
+  'ui.assembly.GBTUiAssemblyRestructure',
 ];
 const classes = new Map(names.map((name) => [name, classOf(name)]));
 const make = (name: string, fields: Fields = {}) => Object.assign(new (classes.get(name)!)(), fields) as Message;
@@ -107,11 +119,11 @@ const typeNames = ['SLIDER', 'CYLINDRICAL', 'REVOLUTE', 'PIN_SLOT', 'PLANAR', 'B
 
 function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number } = {}) {
   const sent: string[] = [];
-  let state: State = { instances: {}, features: {} };
+  let state: State = { instances: {}, features: {}, folders: {} };
   const entries: { description: string; after: State }[] = [];
   let at = 0;
   let pending: { node: Message; owner: string } | null = null;
-  const copy = (s: State): State => structuredClone({ instances: s.instances, features: Object.fromEntries(Object.entries(s.features).map(([k, f]) => [k, { ...f, parameters: [] }])) }) as State;
+  const copy = (s: State): State => structuredClone({ instances: s.instances, folders: s.folders, features: Object.fromEntries(Object.entries(s.features).map(([k, f]) => [k, { ...f, parameters: [] }])) }) as State;
   // structuredClone drops classes, so parameters are copied by hand.
   const snapshot = (s: State): State => {
     const c = copy(s);
@@ -147,7 +159,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
   };
   // Onshape shows its undo list before the model it undid.
   const restore = () => {
-    const back = snapshot(at === 0 ? { instances: {}, features: {} } : entries[at - 1]!.after);
+    const back = snapshot(at === 0 ? { instances: {}, features: {}, folders: {} } : entries[at - 1]!.after);
     show();
     const apply = () => {
       state = back;
@@ -195,7 +207,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
         const t = message.initialTransform as Record<string, number>;
         const whole = (message.insertables as Message[])[0]!.getMessageName() === 'ui.document.GBTUiInsertableAssembly';
         const name = `${whole ? 'Assembly 2' : 'Part 1'} <${Object.keys(s.instances).length + 1}>`;
-        s.instances[id] = { name, at: [t.m03!, t.m13!, t.m23!], fixed: false, hidden: false, ...(whole ? { assembly: true } : {}) };
+        s.instances[id] = { name, at: [t.m03!, t.m13!, t.m23!], fixed: false, hidden: false, order: ++ids, ...(whole ? { assembly: true } : {}) };
         record(String(message.editDescription));
         return { error: '', insertedOccurrences: [{ path: [id] }] };
       }
@@ -249,7 +261,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
         return {};
       }
       case 'ui.GBTUiRenameFeature':
-        s.features[String(message.featureId)]!.name = String(message.newName);
+        (s.features[String(message.featureId)] ?? s.folders[String(message.featureId)])!.name = String(message.newName);
         record(String(message.editDescription));
         return {};
       case 'assembly.GBTAlignAxisTransformOccurrences': {
@@ -277,6 +289,36 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
         }
         record(String(message.editDescription));
         return {};
+      case 'ui.assembly.GBTUiCreateAssemblyFolder': {
+        const id = `G${++ids}`;
+        const members = (message.includedNodeIds as string[]).map((member) => s.instances[member]!);
+        s.folders[id] = { name: String(message.userDefinedName), order: Math.min(...members.map((m) => m.order)) };
+        for (const member of members) member.folder = id;
+        // Onshape writes its own words for a new folder in its undo list.
+        record(`Insert folder : ${String(message.userDefinedName)}`);
+        return { error: '' };
+      }
+      case 'ui.assembly.GBTUiAssemblyRestructure': {
+        const moving = s.instances[((message.sourceOccurrences as Fields[])[0]!.path as string[])[0]!]!;
+        const target = ((message.targetOccurrence as Fields).path as string[])[0]!;
+        const into = message.targetOption === 2;
+        if (into && !s.folders[target]) return { error: 'Cannot move into an instance.' };
+        const parent = into ? target : s.instances[target]?.folder;
+        moving.folder = parent;
+        moving.order = into ? ++ids : (s.instances[target] ?? s.folders[target])!.order + 0.5;
+        // Onshape writes Restructure, within one folder too.
+        record(String(message.editDescription));
+        return { error: '' };
+      }
+      case 'partstudiofolders.GBTUiDeleteFolder': {
+        const id = String((message.folderNode as Fields).nodeId);
+        const unpacked = s.folders[id]!.name;
+        for (const i of Object.values(s.instances)) if (i.folder === id) i.folder = undefined;
+        delete s.folders[id];
+        // Onshape writes its own words for an unpack in its undo list, whatever the message says.
+        record(`Unpack folder : ${unpacked}`);
+        return { error: '' };
+      }
       case 'ui.GBTUiUndo':
         at -= Number(message.undoSteps);
         return restore();
@@ -301,12 +343,19 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     get: (key: string) => ({ elementId: 'a1', elementType: 1, idEditingFeature: '', isOperationInProgress: false, microversionId: { theId: modelVersion } })[key],
     get definition() {
       const tree = new Map<string, Message>([['', make('assembly.tree.GBTAssemblyTreeInstance')], ['mateList', make('assembly.tree.GBTAssemblyTreeFolder')]]);
-      for (const [id, instance] of Object.entries(state.instances)) tree.set(id, make('assembly.tree.GBTAssemblyTreeInstance', { displayName: instance.name, type: instance.assembly ? 1 : 0 }));
+      // Each entry's place among what is beside it, as Onshape numbers it.
+      const rank = (folder: string | undefined, order: number) =>
+        [...Object.values(state.instances).filter((i) => i.folder === folder).map((i) => i.order), ...(folder ? [] : Object.values(state.folders).map((f) => f.order))].filter((o) => o < order).length;
+      for (const [id, f] of Object.entries(state.folders)) tree.set(id, make('assembly.tree.GBTAssemblyTreeFolder', { displayName: f.name, indexInParent: rank(undefined, f.order) }));
+      for (const [id, instance] of Object.entries(state.instances)) tree.set(instance.folder ? `${instance.folder}.${id}` : id, make('assembly.tree.GBTAssemblyTreeInstance', { displayName: instance.name, indexInParent: rank(instance.folder, instance.order), type: instance.assembly ? 1 : 0 }));
       for (const id of Object.keys(state.features)) tree.set(`mateList.${id}`, make('assembly.tree.GBTAssemblyTreeFolder'));
       return { assemblyTree: { pathToNodes: tree } };
     },
     getNodeModelFromFeatureId: featureModel,
-    getNodeModelFromNodeId: (id: string) => (state.instances[id] ? { nodeId: id } : featureModel(id)),
+    getNodeModelFromNodeId: (id: string) => (state.instances[id] || state.folders[id] ? { nodeId: id } : featureModel(id)),
+    // Onshape's own unpack or delete of a folder.
+    createDeleteFolderMessage: (node: { nodeId: string }, keepContents: boolean) =>
+      make('partstudiofolders.GBTUiDeleteFolder', { folderNode: { nodeId: node.nodeId }, keepContents, editDescription: `Unpack folder : ${state.folders[node.nodeId]!.name}` }),
     createDeleteNodesMessage: (nodes: { nodeId: string }[]) => make('ui.GBTUiDeleteFeature', { nodeIds: nodes.map((n) => n.nodeId), editDescription: `Delete : ${nodes.map((n) => state.instances[n.nodeId]?.name ?? state.features[n.nodeId]?.name).join(', ')}` }),
   };
   const tabs = [
@@ -380,7 +429,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
   const redo = () => controller.sendUndoRedo(make('ui.GBTUiRedo', { redoSteps: 1 }));
   // What the Assembly holds, as a person would read it.
   const tree = () => [
-    ...Object.values(state.instances).map((i) => `${i.name} at ${i.at.map((v) => Math.round(v * 1000)).join(',')}${i.fixed ? ' fixed' : ''}${i.hidden ? ' hidden' : ''}`),
+    ...Object.values(state.instances).map((i) => `${i.name} at ${i.at.map((v) => Math.round(v * 1000)).join(',')}${i.fixed ? ' fixed' : ''}${i.hidden ? ' hidden' : ''}${i.folder ? ` in ${state.folders[i.folder]!.name}` : ''}`),
     ...Object.values(state.features).map((f) => `${f.name}${f.failing ? ' (failing)' : ''}`),
   ];
   const writes = () => sent.filter((name) => !name.endsWith('Request') && !name.endsWith('QueryInsertablesForConfiguration') && !name.endsWith('AtInstanceOrigin'));
@@ -683,10 +732,53 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Mate connector 1']);
   });
 
+  it('puts two instances in a folder, renames it, moves one out and back in, and unpacks it, each read back', async () => {
+    const page = assembly();
+    const { value } = (await step(page, pair.slice(0, 2))) as { value: { refs: Record<string, string> } };
+    const [a, b] = [value.refs.a!, value.refs.b!];
+    const made = await step(page, [{ folder: { name: 'Pair', holds: [a, b], ref: 'pair' } }]);
+    if (!('value' in made)) throw new Error(made.error.message);
+    const folder = made.value.refs.pair!;
+    expect(made.value.added).toEqual([folder]);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 in Pair', 'Part 1 <2> at 60,0,0 in Pair']);
+    expect(page.lists.undoStrings[0]).toBe('Insert folder : Pair');
+    expect(await step(page, [{ rename: folder, name: 'Blocks' }, { move: b, after: folder }])).toMatchObject({ value: {} });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 in Blocks', 'Part 1 <2> at 60,0,0']);
+    expect(page.lists.undoStrings.slice(0, 2)).toEqual(['Restructure : Part 1 <2> (Acme)', 'Rename : Blocks (Acme)']);
+    expect(await step(page, [{ move: b, into: folder }])).toMatchObject({ value: {} });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 in Blocks', 'Part 1 <2> at 60,0,0 in Blocks']);
+    // An instance in a folder is still found by its id.
+    expect(await step(page, [{ hide: b }, { show: b }])).toMatchObject({ value: {} });
+    expect(await step(page, [{ unpack: folder }])).toMatchObject({ value: {} });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 60,0,0']);
+    // One Ctrl+Z takes the unpack back, and then the step that moved it in.
+    page.undo();
+    await settle();
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 in Blocks', 'Part 1 <2> at 60,0,0 in Blocks']);
+  });
+
+  it('puts an instance last when it moves into the folder it is already in', async () => {
+    const page = assembly();
+    const { value } = (await step(page, [...pair.slice(0, 2), { folder: { name: 'Pair', holds: ['a', 'b'], ref: 'pair' } }])) as { value: { refs: Record<string, string> } };
+    expect(await step(page, [{ move: value.refs.a!, into: value.refs.pair! }])).toMatchObject({ value: {} });
+    expect(page.lists.undoStrings[0]).toBe('Restructure : Part 1 <1> (Acme)');
+    const tree = page.root.btTs.ui.controller.documentcontroller.Controller.getOpenDocumentController().documentModel.getActiveElement().definition.assemblyTree.pathToNodes;
+    expect([value.refs.a!, value.refs.b!].map((id) => (tree.get(`${value.refs.pair!}.${id}`) as unknown as { indexInParent: number }).indexInParent)).toEqual([1, 0]);
+  });
+
+  it('refuses to delete a folder or rename an instance, and a folder of what is not there', async () => {
+    const page = assembly();
+    const { value } = (await step(page, [...pair.slice(0, 2), { folder: { name: 'Pair', holds: ['a', 'b'], ref: 'pair' } }])) as { value: { refs: Record<string, string> } };
+    expect(await step(page, [{ delete: value.refs.pair! }])).toEqual({ error: { code: 'invalid-args', message: `${value.refs.pair!} is a folder. Unpack it, or delete what it holds.` } });
+    expect(await step(page, [{ rename: value.refs.a!, name: 'Left' }])).toEqual({ error: { code: 'invalid-args', message: `Onshape does not rename instances, and ${value.refs.a!} is one. Rename mates, mate connectors and folders.` } });
+    expect(await step(page, [{ folder: { name: 'None', holds: ['Mzz'] } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Mzz is not an instance') } });
+    expect(await step(page, [{ move: value.refs.a!, into: value.refs.b! }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('is not a folder') } });
+  });
+
   it('refuses what is not there before sending anything', async () => {
     const page = assembly();
     expect(await step(page, [{ mate: { type: 'fastened', between: [{ origin: 'a' }, { connector: 'nowhere' }] } }])).toEqual({
-      error: { code: 'invalid-args', message: 'a is not an instance at the top of this Assembly, nor a ref an earlier change in this step gave.' },
+      error: { code: 'invalid-args', message: 'a is not an instance at the top of this Assembly or in one of its folders, nor a ref an earlier change in this step gave.' },
     });
     expect(await step(page, [{ insert: { from: 'Part Studio 1', part: 'Gear' } }])).toEqual({ error: { code: 'invalid-args', message: 'Part Studio 1 has no part named Gear. Its parts are Part 1.' } });
     expect(await step(page, [{ insert: { from: 'Assembly 1' } }])).toEqual({ error: { code: 'invalid-args', message: 'An Assembly cannot be inserted into itself.' } });

@@ -80,6 +80,15 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return nodes;
       },
     },
+    // The Part Studio's parts, as its part list shows them.
+    parts: {
+      places: ['partStudio'],
+      find: () => {
+        const element = use('activeElement');
+        if (!isFunction(element, 'getVisibleBodiesParts')) throw new Missing('Not found.');
+        return element;
+      },
+    },
     // The canvas says which standard view it shows, once a turn has finished.
     shownView: {
       places: ['partStudio', 'assembly'],
@@ -254,6 +263,52 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             state: get(node, 'suppressed') === true ? 'suppressed' : (states[get(node, 'hasRegenError') as number] ?? 'error'),
           })),
     },
+    'partStudio.parts': {
+      places: ['partStudio'],
+      needs: ['activeElement', 'parts'],
+      run: () => {
+        type Part = { id: string; name: string; material?: { id?: string; name?: string; libraryName?: string; properties?: Record<string, { value?: string; units?: string }> }; appearance?: { color?: Uint8Array; opacity?: number } };
+        const hex = (color: Uint8Array) => `#${Array.from(color, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+        return ((use('parts') as { getVisibleBodiesParts: () => Part[] }).getVisibleBodiesParts()).map((part) => {
+          const m = part.material;
+          const density = m?.properties?.DENS;
+          // A colour of the part's own; without one Onshape draws it in a colour of its choosing.
+          const own = part.appearance?.color?.length === 3 ? part.appearance : null;
+          return {
+            id: part.id,
+            name: part.name,
+            material: m?.id ? { name: String(m.name ?? ''), library: m.libraryName || null, density: density?.units === 'kg/m^3' ? Number(density.value) : null } : null,
+            color: own ? hex(own.color!) : null,
+            opacity: own ? Math.round(((own.opacity ?? 255) / 255) * 100) / 100 : 1,
+          };
+        });
+      },
+    },
+    // A folder in the feature list is a start node and an end node around what it holds, known by
+    // its start node's id.
+    'partStudio.folders': {
+      places: ['partStudio'],
+      needs: ['activeElement', 'featureList'],
+      run: () => {
+        const folders: { id: string; name: string; folder: string | null; holds: string[] }[] = [];
+        const open: (typeof folders)[number][] = [];
+        for (const node of use('featureList') as unknown[]) {
+          if (get(node, 'isDefaultFeature') || get(node, 'isRollbackBar')) continue;
+          const id = String(get(node, 'isFolder') ? get(node, 'nodeId') : get(node, 'featureId'));
+          if (get(node, 'isFolder') && !(node as { getNodeMsg: () => { isStartFolder?: boolean } }).getNodeMsg().isStartFolder) {
+            open.pop();
+            continue;
+          }
+          open.at(-1)?.holds.push(id);
+          if (get(node, 'isFolder')) {
+            const folder = { id, name: String(get(node, 'name')), folder: open.at(-1)?.id ?? null, holds: [] };
+            folders.push(folder);
+            open.push(folder);
+          }
+        }
+        return folders;
+      },
+    },
     'assembly.tree': {
       places: ['assembly'],
       needs: ['documentModel', 'activeElement', 'assemblyTree', 'occurrences'],
@@ -264,6 +319,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           status?: { statusType?: number; statusMsg?: string; suppressed?: boolean };
           partOrFeatureId?: string;
           referenceData?: { documentId?: string; elementId?: string };
+          indexInParent?: number;
           mateType?: string;
           mateConnectors?: string[];
           occurrences?: string[];
@@ -272,14 +328,23 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const occurrences = use('occurrences') as Record<string, { occurrenceData?: { transform: Record<string, number>; isFixed: boolean; isHidden: boolean } }>;
         const documentId = String(get(use('documentModel'), 'documentId'));
         const kind = (node: TreeNode | undefined) => node?.getMessageName().replace('assembly.tree.GBTAssemblyTree', '');
+        // An instance or folder at the top sits by its own id; one in a folder by the folder's path,
+        // a dot and its id. Onshape's own lists sit at the top too.
+        const lists = new Set(['', 'Origin', 'itemList', 'loadList', 'mateList']);
+        const inFolders = (path: string) => {
+          const steps = path.split('.');
+          return !lists.has(steps[0]!) && steps.slice(0, -1).every((_, i) => kind(tree.get(steps.slice(0, i + 1).join('.'))) === 'Folder');
+        };
+        const parent = (path: string) => path.split('.').at(-2) ?? null;
         const state = (node: TreeNode) => {
           const message = node.status?.statusMsg;
           return { state: node.status?.suppressed ? 'suppressed' : (states[node.status?.statusType ?? 0] ?? 'error'), ...(message ? { message } : {}) };
         };
         const top = [...tree.entries()];
         const instances = top
-          .filter(([path, node]) => path !== '' && !path.includes('.') && kind(node) === 'Instance')
-          .map(([id, node]) => {
+          .filter(([path, node]) => inFolders(path) && kind(node) === 'Instance')
+          .map(([path, node]) => {
+            const id = path.split('.').at(-1)!;
             const shown = occurrences[id]?.occurrenceData;
             const t = shown?.transform ?? {};
             // Onshape keeps metres; the api speaks millimetres. Rounded to a nanometre, so 60 mm reads as 60.
@@ -292,8 +357,21 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
               fixed: shown?.isFixed === true,
               hidden: shown?.isHidden === true,
               suppressed: node.status?.suppressed === true,
+              folder: parent(path),
             };
           });
+        const folders = top
+          .filter(([path, node]) => inFolders(path) && kind(node) === 'Folder')
+          .map(([path, node]) => ({
+            id: path.split('.').at(-1)!,
+            name: String(node.displayName ?? ''),
+            folder: parent(path),
+            // In the order of the instance list, which Onshape numbers within each folder.
+            holds: top
+              .filter(([inner]) => inFolders(inner) && inner.startsWith(`${path}.`) && inner.split('.').length === path.split('.').length + 1)
+              .toSorted(([, x], [, y]) => (x.indexInParent ?? 0) - (y.indexInParent ?? 0))
+              .map(([inner]) => inner.split('.').at(-1)!),
+          }));
         const features = top.filter(([path]) => /^mateList\.[^.]+$/.test(path)).map(([path, node]) => [path.slice('mateList.'.length), node] as const);
         // Each of a mate's connectors is its own, under it, or one at the top of the Assembly.
         const owner = (mate: string, connector: string) => (tree.get(`mateList.${mate}.${connector}`) ?? tree.get(`mateList.${connector}`))?.occurrences?.[0] ?? null;
@@ -309,7 +387,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             instances: (node.mateConnectors ?? []).map((connector) => owner(id, connector)),
           }));
         const connectors = features.filter(([, node]) => kind(node) === 'MateConnector').map(([id, node]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node) }));
-        return { instances, mates, connectors };
+        return { instances, mates, connectors, folders };
       },
     },
     'view.turnTo': {

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { parameters, planParameters, type PlannedValue } from './part-studio-changes.ts';
+import { formOf, parameters, planParameters, type PlannedValue } from './part-studio-changes.ts';
 
 // The changes a package asks for with `cadflow.assembly.change`, as packages write them (the types
 // are in packages/api/cadflow.d.ts), checked where they enter and planned in Onshape's terms for
@@ -19,9 +19,13 @@ export type PlannedAssemblyChange =
   | { edit: string; parameters: Record<string, PlannedValue> }
   | { rename: string; name: string }
   | { move: string; to: Point }
+  | { move: string; into: string }
+  | { move: string; after: string }
   | { fix: string; fixed: boolean }
   | { hide: string; hidden: boolean }
-  | { delete: string };
+  | { delete: string }
+  | { folder: { name: string; holds: string[]; ref?: string } }
+  | { unpack: string };
 
 const id = z.string().min(1).max(200);
 const name = z.string().min(1).max(200);
@@ -37,12 +41,14 @@ const kinds = {
   connector: z.strictObject({ connector: z.strictObject({ on: id, offset: point.optional(), name: name.optional(), ref: id.optional() }) }),
   edit: z.strictObject({ edit: id, parameters }),
   rename: z.strictObject({ rename: id, name }),
-  move: z.strictObject({ move: id, to: point }),
+  move: z.union([z.strictObject({ move: id, to: point }), z.strictObject({ move: id, into: id }), z.strictObject({ move: id, after: id })]),
   fix: z.strictObject({ fix: id }),
   unfix: z.strictObject({ unfix: id }),
   hide: z.strictObject({ hide: id }),
   show: z.strictObject({ show: id }),
   delete: z.strictObject({ delete: id }),
+  folder: z.strictObject({ folder: z.strictObject({ name, holds: z.array(id).min(1).max(500), ref: id.optional() }) }),
+  unpack: z.strictObject({ unpack: id }),
 };
 type Kind = keyof typeof kinds;
 const kindNames = Object.keys(kinds) as Kind[];
@@ -54,7 +60,7 @@ const metres = (mm: Point): Point => [mm[0] / 1000, mm[1] / 1000, mm[2] / 1000];
 function planOne(change: unknown): PlannedAssemblyChange {
   const present = typeof change === 'object' && change !== null && !Array.isArray(change) ? kindNames.filter((k) => Object.hasOwn(change, k)) : [];
   if (present.length !== 1) throw new Unplannable(` must have one of ${kindNames.slice(0, -1).join(', ')} or ${kindNames.at(-1)}.`);
-  const parsed = kinds[present[0]!].safeParse(change);
+  const parsed = formOf(kinds[present[0]!], change as object).safeParse(change);
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
     throw new Unplannable(`, ${issue.path.join('.')}: ${issue.message}`);
@@ -76,15 +82,18 @@ function planOne(change: unknown): PlannedAssemblyChange {
   }
   if ('edit' in c) return { edit: c.edit, parameters: planParameters(c.parameters) };
   if ('rename' in c) return { rename: c.rename, name: c.name };
-  if ('move' in c) return { move: c.move, to: metres(c.to) };
+  if ('move' in c) return 'to' in c ? { move: c.move, to: metres(c.to) } : 'into' in c ? { move: c.move, into: c.into } : { move: c.move, after: c.after };
   if ('fix' in c) return { fix: c.fix, fixed: true };
   if ('unfix' in c) return { fix: c.unfix, fixed: false };
   if ('hide' in c) return { hide: c.hide, hidden: true };
   if ('show' in c) return { hide: c.show, hidden: false };
+  if ('folder' in c) return { folder: { name: c.folder.name, holds: c.folder.holds, ...(c.folder.ref ? { ref: c.folder.ref } : {}) } };
+  if ('unpack' in c) return { unpack: c.unpack };
   return { delete: c.delete };
 }
 
-const refOf = (change: PlannedAssemblyChange) => ('insert' in change ? change.insert.ref : 'mate' in change ? change.mate.ref : 'connector' in change ? change.connector.ref : undefined);
+const refOf = (change: PlannedAssemblyChange) =>
+  'insert' in change ? change.insert.ref : 'mate' in change ? change.mate.ref : 'connector' in change ? change.connector.ref : 'folder' in change ? change.folder.ref : undefined;
 
 /**
  * Checks a step's changes to an Assembly as a package wrote them and plans them in Onshape's terms.

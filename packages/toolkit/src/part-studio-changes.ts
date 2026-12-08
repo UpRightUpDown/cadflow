@@ -31,8 +31,14 @@ export type PlannedChange =
   | { edit: string; parameters: Record<string, PlannedValue> }
   | { rename: string; name: string }
   | { move: string; after: string | null }
+  | { move: string; into: string }
   | { suppress: string; suppressed: boolean }
-  | { delete: string };
+  | { delete: string }
+  | { part: string; name?: string; material?: PlannedMaterial; color?: [number, number, number]; opacity?: number }
+  | { folder: { name: string; holds: string[]; ref?: string } }
+  | { unpack: string };
+/** A material of the package's own, in kilograms per cubic metre, or one copied from another part. */
+export type PlannedMaterial = { custom: { name: string; density: number } } | { from: string };
 
 const id = z.string().min(1).max(200);
 const name = z.string().min(1).max(200);
@@ -72,10 +78,19 @@ const kinds = {
   }),
   edit: z.strictObject({ edit: id, parameters }),
   rename: z.strictObject({ rename: id, name }),
-  move: z.strictObject({ move: id, after: id.nullable() }),
+  move: z.union([z.strictObject({ move: id, after: id.nullable() }), z.strictObject({ move: id, into: id })]),
   suppress: z.strictObject({ suppress: id }),
   unsuppress: z.strictObject({ unsuppress: id }),
   delete: z.strictObject({ delete: id }),
+  part: z.strictObject({
+    part: id,
+    name: name.optional(),
+    material: z.union([z.strictObject({ name, density: z.number().finite().positive() }), z.strictObject({ from: id })]).optional(),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb, such as #ff0000').optional(),
+    opacity: z.number().min(0).max(1).optional(),
+  }),
+  folder: z.strictObject({ folder: z.strictObject({ name, holds: z.array(id).min(1).max(500), ref: id.optional() }) }),
+  unpack: z.strictObject({ unpack: id }),
 };
 type Kind = keyof typeof kinds;
 const kindNames = Object.keys(kinds) as Kind[];
@@ -106,6 +121,18 @@ function planGeometry(given: z.infer<typeof geometry>): PlannedGeometry {
   if ('plane' in given) return { ids: [planes[given.plane]] };
   if ('id' in given) return { ids: [given.id] };
   return { sketchRegions: given.sketchRegions };
+}
+
+/**
+ * The schema to check a change with: for a kind with several forms, such as a move, the form whose
+ * fields the change has, so a mistake names its field rather than failing every form at once.
+ */
+export function formOf<T extends z.ZodType>(schema: T, change: object): T {
+  if (!(schema instanceof z.ZodUnion)) return schema;
+  const forms = schema.options as z.ZodObject[];
+  const keys = Object.keys(change);
+  const fits = (form: z.ZodObject) => keys.filter((key) => key in form.shape).length;
+  return (forms.find((form) => keys.every((key) => key in form.shape)) ?? forms.reduce((best, form) => (fits(form) > fits(best) ? form : best))) as unknown as T;
 }
 
 export function planParameters(given: z.infer<typeof parameters> | undefined): Record<string, PlannedValue> {
@@ -178,7 +205,7 @@ function planOne(change: unknown): PlannedChange {
   const present = typeof change === 'object' && change !== null && !Array.isArray(change) ? kindNames.filter((k) => Object.hasOwn(change, k)) : [];
   if (present.length !== 1) throw new Unplannable(` must have one of ${kindNames.slice(0, -1).join(', ')} or ${kindNames.at(-1)}.`);
   const kind = present[0]!;
-  const parsed = kinds[kind].safeParse(change);
+  const parsed = formOf(kinds[kind], change as object).safeParse(change);
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
     throw new Unplannable(`, ${issue.path.join('.')}: ${issue.message}`);
@@ -188,10 +215,29 @@ function planOne(change: unknown): PlannedChange {
   if ('sketch' in c) return { sketch: planSketch(c.sketch) };
   if ('edit' in c) return { edit: c.edit, parameters: planParameters(c.parameters) };
   if ('rename' in c) return { rename: c.rename, name: c.name };
-  if ('move' in c) return { move: c.move, after: c.after };
+  if ('move' in c) return 'into' in c ? { move: c.move, into: c.into } : { move: c.move, after: c.after };
   if ('suppress' in c) return { suppress: c.suppress, suppressed: true };
   if ('unsuppress' in c) return { suppress: c.unsuppress, suppressed: false };
+  if ('part' in c) return planPart(c);
+  if ('folder' in c) return { folder: { name: c.folder.name, holds: c.folder.holds, ...(c.folder.ref ? { ref: c.folder.ref } : {}) } };
+  if ('unpack' in c) return { unpack: c.unpack };
   return { delete: c.delete };
+}
+
+// Onshape keeps a colour as three bytes and its opacity as one, from 0 to 255.
+function planPart(c: z.infer<typeof kinds.part>): PlannedChange {
+  const { part, material, color, opacity } = c;
+  // Onshape keeps a part's name without spaces around it.
+  const newName = c.name?.trim();
+  if (newName === '') throw about('give a part a name that is not only spaces.');
+  if (newName === undefined && material === undefined && color === undefined && opacity === undefined) throw about('give a part change at least one of name, material, color or opacity.');
+  return {
+    part,
+    ...(newName !== undefined ? { name: newName } : {}),
+    ...(material ? { material: 'from' in material ? { from: material.from } : { custom: material } } : {}),
+    ...(color ? { color: [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)) as [number, number, number] } : {}),
+    ...(opacity !== undefined ? { opacity: Math.round(opacity * 255) } : {}),
+  };
 }
 
 /**
@@ -209,7 +255,7 @@ export function planChanges(changes: unknown): { plan: PlannedChange[] } | { err
     try {
       const planned = planOne(change);
       plan.push(planned);
-      const ref = 'add' in planned ? planned.add.ref : 'sketch' in planned ? planned.sketch.ref : undefined;
+      const ref = 'add' in planned ? planned.add.ref : 'sketch' in planned ? planned.sketch.ref : 'folder' in planned ? planned.folder.ref : undefined;
       if (ref !== undefined) {
         const earlier = refs.get(ref);
         if (earlier !== undefined) return invalid(`Change ${index + 1} gives the ref ${ref}, which change ${earlier + 1} gave already.`);
