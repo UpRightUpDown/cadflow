@@ -488,6 +488,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     strict?: boolean;
     /** Whether the model shows what it was before the step, for a strict change taken back. */
     restored?(): boolean;
+    /** The Variable feature the change is to, which makes it strict against the feature list. */
+    variableOf?: string;
+    /** A strict change the feature list shows, not the part list. */
+    onFeatureList?: true;
   }
   type Value = { boolean: boolean } | { text: string } | { geometry: unknown };
 
@@ -754,7 +758,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return prepared;
     };
 
-    return plan.flatMap((change): Prepared | Prepared[] => {
+    const planned = plan.flatMap((change): Prepared | Prepared[] => {
       if ('add' in change || 'sketch' in change) {
         const { type, name, ref } = 'add' in change ? change.add : { type: 'newSketch', name: change.sketch.name, ref: change.sketch.ref };
         const spec = specFor(type);
@@ -786,9 +790,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             },
           }),
           landed: () => nodeOf(featureId) !== undefined,
-          // A step plans from the feature list and checks a variable's own failure there, so a
-          // change to a Variable feature counts only once the feature list shows it.
-          ...(type === 'assignVariable' ? { strict: true } : {}),
+          ...(type === 'assignVariable' ? { variableOf: featureId } : {}),
         };
         // Onshape numbers the name a new feature brings, so a name of the package's own is a rename.
         return name ? [adding, renaming(featureId, name)] : [adding];
@@ -812,7 +814,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             return edited.start();
           },
           landed: () => (edited.landed() as boolean) || asked() !== was,
-          strict: true,
+          variableOf: featureId,
         };
       }
       if ('variable' in change) {
@@ -834,7 +836,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           },
           mustBuild: () => featureId,
           landed: () => expression() !== was || (edited.landed() as boolean),
-          strict: true,
+          variableOf: featureId,
         };
       }
       if ('rename' in change && isFolder(change.rename)) {
@@ -879,7 +881,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             };
           },
           landed: there,
-          ...(variables.has(featureId) ? { strict: true } : {}),
+          ...(variables.has(featureId) ? { variableOf: featureId } : {}),
         };
       }
       if ('move' in change) {
@@ -917,7 +919,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
                   },
                 },
           landed: moved,
-          ...(variables.has(featureId) ? { strict: true } : {}),
+          ...(variables.has(featureId) ? { variableOf: featureId } : {}),
         };
       }
       if ('part' in change) return partChanges(change);
@@ -990,12 +992,36 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
                   },
                 },
           landed: is,
-          ...(variables.has(featureId) ? { strict: true } : {}),
+          ...(variables.has(featureId) ? { variableOf: featureId } : {}),
         };
       }
       const featureId = 'deleteVariable' in change ? variableNamed(change.deleteVariable).featureId : target(change.delete).featureId;
       const deleted = deleting(featureId);
-      return variables.delete(featureId) ? { ...deleted, strict: true } : deleted;
+      return variables.delete(featureId) ? { ...deleted, variableOf: featureId } : deleted;
+    });
+    // A step plans from the feature list and checks a variable's own failure there, so a change to
+    // a Variable feature counts only once the feature list shows it, and a refused one counts as
+    // taken back once the feature list shows the feature as it was before the step.
+    const before = new Map<string, string>();
+    const looksNow = (featureId: string) => {
+      const found = nodeOf(featureId);
+      if (!found) return 'gone';
+      const at = features().map((n) => n.get('featureId')).indexOf(featureId);
+      return JSON.stringify([at, found.get('suppressed'), ((found.get('featureMsg') as Msg).parameters as Msg[]).map(holds)]);
+    };
+    return planned.map((pending) => {
+      const featureId = pending.variableOf;
+      if (featureId === undefined) return pending;
+      return {
+        ...pending,
+        start() {
+          if (!before.has(featureId)) before.set(featureId, looksNow(featureId));
+          return pending.start();
+        },
+        strict: true,
+        onFeatureList: true,
+        restored: () => looksNow(featureId) === before.get(featureId),
+      };
     });
   }
 
@@ -1792,7 +1818,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             // With another edit sent from this tab, the undo list cannot say whether it was made.
             if (!listed && foreign()) throw fail('failed', `Change ${index + 1}: another edit was sent from this tab during the step, and Onshape did not show this change, so cadflow cannot tell whether it was made.`);
             // Onshape can show the undo list a moment after the wait above: a bounded look more.
-            if (!listed && !(await until(evidence, 1500))) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+            listed ||= await until(evidence, 1500);
+            if (!listed) {
+              throw foreign()
+                ? fail('failed', `Change ${index + 1}: another edit was sent from this tab during the step, and Onshape did not show this change, so cadflow cannot tell whether it was made.`)
+                : fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
+            }
             made.push(started.description);
             madeBy.push(pending);
             throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
@@ -1836,7 +1867,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         }
         // A strict change taken back counts as undone once the part list, in this tab, has shown it and
         // then the part as it was: one it never showed would look undone before the undo arrives.
-        const parts = strict.some((pending) => pending.restored);
+        const parts = strict.some((pending) => !pending.onFeatureList);
         const [list, what] = parts ? ['part list', 'parts'] : ['feature list', 'features'];
         const restored = () => {
           if (!onTab(elementId)) throw new Error(`The tab on screen changed before Onshape's ${list} showed the undo. Look at the ${what} before you change them again.`);
@@ -1846,9 +1877,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (strict.length > 0 && !(await until(restored, 15_000))) {
           throw new Error(`cadflow sent Onshape's undo for the ${made.length} change${made.length === 1 ? '' : 's'} the step made, but Onshape's ${list} has not shown it yet. Look at the ${what} before you change them again.`);
         }
-        // A change with no look of its own at the model as it was, such as a Variable feature's,
-        // counts as undone once it no longer shows.
-        const loose = madeBy.filter((pending) => !pending.restored);
+        const loose = madeBy.filter((pending) => !pending.strict);
         if (loose.length > 0 && kind === 'partStudio') await until(async () => (await Promise.all(loose.map(shown))).every((shown) => !shown), 3000);
       } catch (left) {
         // Part of the step stays: the call fails, with what went wrong first and what is left.

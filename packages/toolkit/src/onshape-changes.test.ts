@@ -712,6 +712,35 @@ describe('onshapeChanges', () => {
     expect(await run([{ setVariable: 'width', expression: '50 mm' }])).toHaveProperty('value');
   }, 60_000);
 
+  it('answers a refused variable step only once the feature list shows each Variable feature as it was', async () => {
+    const page = studio({ listLag: 3500 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    const made = (await run([{ addVariable: { name: 'width', expression: '40 mm' } }, ...block])) as { value: { refs: Record<string, string> } };
+    await new Promise((resolve) => setTimeout(resolve, 3600));
+    expect(await run([{ edit: made.value.refs.block, parameters: { depth: '#width' } }])).toHaveProperty('value');
+    await new Promise((resolve) => setTimeout(resolve, 3600));
+    expect(await run([{ deleteVariable: 'width' }])).toMatchObject({ error: { code: 'rejected' } });
+    expect(await run([{ setVariable: 'width', expression: '50 mm' }])).toHaveProperty('value');
+    // Two sets of one variable, taken back: answered once it shows as it was, not after a long wait.
+    const fast = studio();
+    const fastChanges = onshapeChanges({ fail: [] }, fast.root);
+    expect(await fastChanges.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ addVariable: { name: 'width', expression: '40 mm' } }]) })).toHaveProperty('value');
+    const started = Date.now();
+    expect(await fastChanges.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ setVariable: 'width', expression: '60 mm' }, { setVariable: 'width', expression: '60 mm +' }]) })).toMatchObject({ error: { code: 'rejected' } });
+    expect(Date.now() - started).toBeLessThan(2500);
+    expect(fast.now()[0]!.parameters.find((p) => p.parameterId === 'lengthValue')!.expression).toBe('40 mm');
+  }, 60_000);
+
+  it('says it cannot tell whether a variable was made when the person edits while cadflow waits for a late undo entry', async () => {
+    const page = studio({ lag: 5350, listLag: 20_000 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    setTimeout(() => page.personEdits('Rename : Mine', true), 5200);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan([{ addVariable: { name: 'width', expression: '40 mm' } }]) })).toMatchObject({
+      error: { code: 'failed', message: expect.stringContaining('cannot tell whether it was made') },
+    });
+  }, 60_000);
+
   it('takes back a variable whose undo entry Onshape shows only after the wait for the feature list', async () => {
     const page = studio({ lag: 5350, listLag: 5800 });
     const changes = onshapeChanges({ fail: [] }, page.root);
