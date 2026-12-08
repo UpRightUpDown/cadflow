@@ -102,7 +102,7 @@ const mateParameters = (type: string) => [
 ];
 const typeNames = ['SLIDER', 'CYLINDRICAL', 'REVOLUTE', 'PIN_SLOT', 'PLANAR', 'BALL', 'FASTENED', 'PARALLEL'];
 
-function assembly(options: { refuse?: string[] } = {}) {
+function assembly(options: { refuse?: string[]; modelLag?: number } = {}) {
   const sent: string[] = [];
   let state: State = { instances: {}, features: {} };
   const entries: { description: string; after: State }[] = [];
@@ -122,9 +122,12 @@ function assembly(options: { refuse?: string[] } = {}) {
     at = entries.length;
     show();
   };
+  // Onshape shows its undo list before the model it undid.
   const restore = () => {
-    state = snapshot(at === 0 ? { instances: {}, features: {} } : entries[at - 1]!.after);
+    const back = snapshot(at === 0 ? { instances: {}, features: {} } : entries[at - 1]!.after);
     show();
+    if (options.modelLag) setTimeout(() => (state = back), options.modelLag);
+    else state = back;
   };
   // Where a mate query points, or why Onshape cannot resolve it.
   const resolve = (q: Fields): [number, number, number] | string => {
@@ -394,6 +397,19 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 fixed']);
   });
 
+  it('answers a refused step only once the model no longer shows what was taken back', async () => {
+    const page = assembly({ modelLag: 300 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const first = await step(page, [pair[0]], changing);
+    const id = 'value' in first ? first.value.added[0]! : '';
+    await step(page, [{ fix: id }], changing);
+    await step(page, [{ unfix: id }], changing);
+    const refs = { a: id };
+    const bad = await step(page, [{ connector: { on: refs.a, ref: 'c' } }, { mate: { type: 'revolute', between: [{ origin: refs.a }, { connector: 'c' }] } }], changing);
+    expect(bad).toMatchObject({ error: { code: 'rejected' } });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0']);
+  });
+
   it('takes back a mate Onshape leaves failing, with its message, and leaves no edit open', async () => {
     const page = assembly();
     const changing = onshapeChanges({ fail: [] }, page.root);
@@ -423,7 +439,8 @@ describe('onshapeChanges in an Assembly', () => {
     expect(typo).toEqual({ error: { code: 'invalid-args', message: 'A mate has no parameter mateTipe. Its parameters are mateType, mateOffsetEnabled, mateOffsetDistanceZ.' } });
     expect(await step(page, [{ edit: refs.pair!, parameters: { mateType: 'WELDED' } }], changing)).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining("mate's mateType takes one of SLIDER") } });
     await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE', mateOffsetDistanceZ: '10 mm' } }, { rename: refs.pair!, name: 'Hinge' }], changing);
-    expect(page.state().features[refs.pair!]!.parameters.map((p) => p.value ?? p.expression)).toEqual(['REVOLUTE', false, '10 mm']);
+    expect(page.state().features[refs.pair!]!.parameters.map((p) => [p.value, p.expression, p.units].filter((v) => v !== undefined))).toEqual([['REVOLUTE'], [false], [10, '10 mm', 'millimeter']]);
+    expect(await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '#gap * 2' } }], changing)).toEqual({ error: { code: 'invalid-args', message: "A mate's mateOffsetDistanceZ takes a number with its unit, such as '10 mm' or '30 deg'." } });
     expect(page.tree()).toContain('Hinge');
     await step(page, [{ delete: refs.pair! }, { delete: refs.b! }, { delete: refs.a! }], changing);
     expect(page.tree()).toEqual([]);

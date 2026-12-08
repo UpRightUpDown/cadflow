@@ -1,5 +1,6 @@
 // Acme pairs, an example package. Insert a fastened pair puts the part from its setting into the
-// Assembly twice and fastens the second to the first, as one step: one Ctrl+Z takes all of it back.
+// Assembly twice and fastens the second on top of the first, 25 mm up, as one step: one Ctrl+Z
+// takes all of it back.
 // The other commands change the last pair it made in this tab.
 
 let last = null;
@@ -15,7 +16,9 @@ cadflow.commands.handle('acme.pairs.add', async () => {
     { insert: { ...source(), ref: 'base' } },
     { insert: { ...source(), ref: 'top', at: [0, 0, 60] } },
     { mate: { type: 'fastened', between: [{ origin: 'top' }, { origin: 'base' }], ref: 'mate', name: 'Acme pair' } },
+    { edit: 'mate', parameters: { mateOffsetEnabled: true, mateOffsetDistanceZ: '25 mm' } },
   ]);
+  await cadflow.view.fit();
   last = refs;
   cadflow.log(`Fastened ${refs.top} to ${refs.base} with ${refs.mate}.`);
   return refs;
@@ -29,12 +32,13 @@ const pair = (args) => {
 };
 const instance = async (id) => (await cadflow.assembly.tree()).instances.find((i) => i.id === id);
 
-// A connector 25 mm above the base, and a third part onto it.
+// A connector 50 mm above the base, and a third part onto it, on top of the pair.
 cadflow.commands.handle('acme.pairs.stack', async (args) => {
   const { refs } = await cadflow.assembly.change([
-    { connector: { on: pair(args).base, offset: [0, 0, 25], ref: 'connector', name: 'Acme stack' } },
+    { connector: { on: pair(args).base, offset: [0, 0, 50], ref: 'connector', name: 'Acme stack' } },
     { insert: { ...source(), ref: 'third', onto: { connector: 'connector' } } },
   ]);
+  await cadflow.view.fit();
   return { ...refs, position: (await instance(refs.third)).position };
 });
 

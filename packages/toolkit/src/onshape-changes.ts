@@ -658,6 +658,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     );
   // Onshape's numbers and names for the kinds of mate.
   const mateNumbers: Record<string, number> = { SLIDER: 0, CYLINDRICAL: 1, REVOLUTE: 2, PLANAR: 4, FASTENED: 6, PARALLEL: 7 };
+  // Onshape's names for the units a quantity in an Assembly can take.
+  const units: Record<string, string> = { mm: 'millimeter', cm: 'centimeter', m: 'meter', in: 'inch', ft: 'foot', deg: 'degree', rad: 'radian' };
   const mm = (metres: number) => `${Number((metres * 1000).toFixed(6))} mm`;
   const near = (a: number[], b: number[]) => a.every((value, i) => Math.abs(value - b[i]!) < 1e-7);
 
@@ -732,6 +734,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const copy = current.clone();
         copy.nodeId = current.nodeId;
         fill(copy, type, spec, value);
+        // An Assembly solves with a quantity's value in its units, not its expression, so a quantity
+        // here is a number with its unit, set in all three.
+        if (copy.getMessageName() === 'bsedit.GBTMParameterQuantity') {
+          const literal = /^\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in|ft|deg|rad)\s*$/.exec(String(copy.expression));
+          if (!literal) throw new RangeError(`A ${type}'s ${id} takes a number with its unit, such as '10 mm' or '30 deg'.`);
+          Object.assign(copy, { value: Number(literal[1]), units: units[literal[2]!] });
+        }
         return copy;
       });
     };
@@ -1035,6 +1044,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return [String(found.get('name')), String(found.get('regenErrorMsg') ?? '')];
     };
     const made: string[] = [];
+    const madeBy: Prepared[] = [];
     const lists = use('undoList') as { undoStrings: string[] };
     // An edit in flight shows in the undo list only once Onshape answers it, so the step takes the
     // list as it starts in the same instant it sees no call waiting.
@@ -1066,6 +1076,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const shown = await until(async () => (await pending.landed()) || (sure && !foreign() && aligned(lists.undoStrings, ahead, before)), 2000);
         if (!shown) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
         made.push(started.description);
+        madeBy.push(pending);
       }
       const broken = [...failingNow()].filter((id) => !failingBefore.has(id)).map(nameOf);
       if (broken.length > 0) {
@@ -1075,6 +1086,16 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     } catch (error) {
       try {
         await takeBack(made, elementId, before, by, foreign, sure, where);
+        // Onshape shows its undo list before the model it undid, so the step answers only once the
+        // model no longer shows what was taken back, or after a while, as nothing is left either way.
+        const shows = async (pending: Prepared) => {
+          try {
+            return await pending.landed();
+          } catch {
+            return false;
+          }
+        };
+        await until(async () => (await Promise.all(madeBy.map(shows))).every((shown) => !shown), 3000);
       } catch (left) {
         // Part of the step stays: the call fails, with what went wrong first and what is left.
         throw fail('failed', `${error instanceof Error ? error.message : String(error)} ${(left as Error).message}`);

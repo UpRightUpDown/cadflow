@@ -1,9 +1,9 @@
 // Changing an Assembly on the scratch document. Its Assembly, named by CADFLOW_SCENARIO_ASSEMBLY,
 // must start empty, and its Part Studio must have Part 1. Acme pairs inserts Part 1 twice and
-// fastens the two as one step, stacks a third part onto a connector, moves, fixes, hides and edits;
-// Onshape refuses a mate that holds a part to itself and a move of a fixed part, and each step is
-// taken back whole; Globex limits lifts an insert and stops a step through model.changing. The run
-// leaves the Assembly empty, as it found it.
+// fastens one on the other as one step, stacks a third part onto a connector, moves, fixes, hides
+// and edits; Onshape refuses a mate that holds a part to itself and a move of a fixed part, and
+// each step is taken back whole; Globex limits lifts an insert and stops a step through
+// model.changing. The run leaves the Assembly empty, as it found it.
 // Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -44,11 +44,12 @@ try {
   // Two instances and a fastened mate, as one step.
   const pair = (await run('acme.pairs.add')) as Pair;
   made.push(pair);
-  assert.deepEqual(await tree(), ['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Acme pair: fastened, ok']);
+  // The mate holds the two 25 mm apart; Onshape solves it by moving the base down.
+  assert.deepEqual(await tree(), ['Part 1 <1> at 0,0,-25', 'Part 1 <2> at 0,0,0', 'Acme pair: fastened, ok']);
   console.log(`  inserted and fastened ${JSON.stringify(pair)}`);
   console.log(`  picture: ${await app.screenshot(`pair-added-${theme}`)}`);
 
-  // A connector 25 mm up the base, and a third part onto it.
+  // A connector 50 mm up the base, and a third part onto it.
   const stacked = (await run('acme.pairs.stack', pair)) as { third: string; connector: string; position: number[] };
   Object.assign(pair, { third: stacked.third, connector: stacked.connector });
   assert.deepEqual(stacked.position, [0, 0, 25]);
@@ -86,7 +87,7 @@ try {
   const lifted = (await run('acme.pairs.add')) as Pair;
   made.push(lifted);
   console.log(`  logged: ${await logLine(client, 'globex.limits: Lifted the parts acme.pairs inserts by 30 mm.', changed)}`);
-  assert.ok((await tree()).includes('Part 1 <4> at 0,0,30'), 'Globex limits lifted the base 30 mm.');
+  assert.ok((await tree()).includes('Part 1 <5> at 0,0,30'), 'Globex limits lifted the new pair 30 mm.');
   console.log(`  lifted: ${(await tree()).join(', ')}`);
   await client.call(settingsSet, { id: 'globex.limits.lift', value: '' });
   await client.call(settingsSet, { id: 'globex.limits.stop', value: true });
