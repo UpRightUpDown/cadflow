@@ -303,16 +303,58 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
   };
 
   // The room taken from the document for cadflow's column. Onshape sets the area's width itself
-  // whenever the window changes size; each time, the room is taken from what it set.
+  // whenever the window changes size, and may make the area anew: each time, the room is taken
+  // from what it set, and the area cadflow narrowed before gets its room back.
   let room = 0;
   let written: string | null = null;
-  let roomWatch: Observer | null = null;
-  // The area cadflow took room from: one Onshape made since is at its full width already.
   let narrowed: El | null = null;
+  let styleWatch: Observer | null = null;
+  let areaWatch: Observer | null = null;
+  let areaQueued = false;
+  const widthOf = (area: El) => Number.parseFloat(area.style.width ?? '') || rectOf(area)?.width || 0;
   function takeRoom(area: El, from: number): void {
     area.style.width = `${Math.max(0, from - room)}px`;
     written = area.getAttribute('style');
     safely(() => call(viewer(), 'onResize'), undefined);
+  }
+  function makeRoom(width: number): boolean {
+    const area = safely(() => use('documentArea') as El, null);
+    if (area && area === narrowed && width === room) return true;
+    if (narrowed) {
+      styleWatch?.disconnect();
+      styleWatch = null;
+      const before = Number.parseFloat(narrowed.style.width ?? '');
+      if (Number.isFinite(before)) narrowed.style.width = `${before + room}px`;
+      narrowed = null;
+    }
+    room = width;
+    if (width > 0 && area) {
+      const kept = area;
+      takeRoom(kept, widthOf(kept));
+      narrowed = kept;
+      styleWatch = new Observer(() => {
+        if (kept.getAttribute('style') === written) return;
+        const given = Number.parseFloat(kept.style.width ?? '');
+        if (Number.isFinite(given)) takeRoom(kept, given);
+      });
+      styleWatch.observe(kept, { attributes: true, attributeFilter: ['style'] });
+    }
+    // While room is taken, an area Onshape makes anew is found and narrowed too, at most once a frame.
+    if (width > 0 && !areaWatch) {
+      areaWatch = new Observer(() => {
+        if (areaQueued) return;
+        areaQueued = true;
+        (any.requestAnimationFrame as (fn: () => void) => void).call(any, () => {
+          areaQueued = false;
+          if (room > 0 && safely(() => use('documentArea') as El, null) !== narrowed) makeRoom(room);
+        });
+      });
+      areaWatch.observe(doc.documentElement, { childList: true, subtree: true });
+    } else if (width === 0) {
+      areaWatch?.disconnect();
+      areaWatch = null;
+    }
+    return area !== null || width === 0;
   }
 
   return {
@@ -426,41 +468,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         return unavailable('Reading the point under the pointer', error);
       }
     },
-    makeRoom(width) {
-      try {
-        const area = use('documentArea') as El;
-        if (width === room && (room === 0 || area === narrowed)) return true;
-        // What Onshape gave the area, before cadflow took any of it.
-        const set = Number.parseFloat(area.style.width ?? '') || rectOf(area)?.width || 0;
-        const full = area === narrowed ? set + room : set;
-        // Onshape made a new area since: the one cadflow narrowed gets its room back, if it is still there.
-        if (narrowed && narrowed !== area) {
-          const before = Number.parseFloat(narrowed.style.width ?? '');
-          if (Number.isFinite(before)) narrowed.style.width = `${before + room}px`;
-          narrowed = null;
-        }
-        room = width;
-        roomWatch?.disconnect();
-        roomWatch = null;
-        if (room === 0 && area !== narrowed) {
-          narrowed = null;
-          return true;
-        }
-        takeRoom(area, full);
-        narrowed = room > 0 ? area : null;
-        if (room > 0) {
-          roomWatch = new Observer(() => {
-            if (area.getAttribute('style') === written) return;
-            const given = Number.parseFloat(area.style.width ?? '');
-            if (Number.isFinite(given)) takeRoom(area, given);
-          });
-          roomWatch.observe(area, { attributes: true, attributeFilter: ['style'] });
-        }
-        return true;
-      } catch {
-        return false;
-      }
-    },
+    makeRoom,
     toolbar(owner, entries, run) {
       if (off.has('toolbar') || options.fail.includes('toolbar')) return unavailable("Adding to Onshape's toolbar", new Missing(off.get('toolbar') ?? 'Not found.'));
       remove(toolMark, owner);

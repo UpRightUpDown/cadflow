@@ -11,26 +11,49 @@ function area(width: number) {
   };
 }
 
+// A page whose document area the test swaps, and whose changes it announces as the page would.
+function page() {
+  const state = { current: area(1000) as ReturnType<typeof area> | null };
+  const watchers: (() => void)[] = [];
+  const root = {
+    document: { querySelector: (selector: string) => (selector.includes('document-content-container') ? state.current : null), querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} },
+    MutationObserver: class {
+      readonly #fn: () => void;
+      constructor(fn: () => void) {
+        this.#fn = fn;
+      }
+      observe() {
+        watchers.push(this.#fn);
+      }
+      disconnect() {
+        watchers.splice(watchers.indexOf(this.#fn), 1);
+      }
+    },
+    requestAnimationFrame: (fn: () => void) => fn(),
+  };
+  return { state, screen: onshapeScreen({ fail: [] }, root), changed: () => [...watchers].forEach((fn) => fn()) };
+}
+
 describe('onshapeScreen.makeRoom', () => {
-  it('gives the room back to the area it took it from, when Onshape made a new one meanwhile', () => {
-    let current = area(1000);
-    const first = current;
-    const root = {
-      document: { querySelector: (selector: string) => (selector.includes('document-content-container') ? current : null), querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} },
-      MutationObserver: class {
-        observe() {}
-        disconnect() {}
-      },
-    };
-    const screen = onshapeScreen({ fail: [] }, root);
+  it('narrows an area Onshape makes anew while a panel is open, and gives the old one its room back', () => {
+    const { state, screen, changed } = page();
+    const first = state.current!;
     expect(screen.makeRoom(320)).toBe(true);
     expect(first.style.width).toBe('680px');
-    // Onshape replaces the area while the panel is open: the new one is narrowed, the old one restored.
-    current = area(1000);
-    screen.makeRoom(320);
-    expect(current.style.width).toBe('680px');
+    state.current = area(1000);
+    changed();
+    expect(state.current.style.width).toBe('680px');
     expect(first.style.width).toBe('1000px');
     screen.makeRoom(0);
-    expect(current.style.width).toBe('1000px');
+    expect(state.current.style.width).toBe('1000px');
+  });
+
+  it('gives the room back when the last panel closes, even with no area on the page then', () => {
+    const { state, screen } = page();
+    const first = state.current!;
+    screen.makeRoom(320);
+    state.current = null;
+    screen.makeRoom(0);
+    expect(first.style.width).toBe('1000px');
   });
 });

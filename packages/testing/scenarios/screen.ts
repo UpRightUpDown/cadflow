@@ -137,7 +137,8 @@ try {
   await logLine(client, 'took the keyboard and pointer', menuMark);
   await input([{ type: 'key', key: 'Escape' }]);
 
-  // Typing in the panel's text box types there: the keys reach neither the page nor Onshape's shortcuts.
+  // Typing in the panel's text box types there: no key bubbles out to the page, and Onshape changes
+  // nothing in the model. A capture listener on the page's window still sees the keys, as it sees any.
   const featuresBefore = await run('acme.blocks.list');
   await evaluate('globex.panel', 'globalThis.seen = []; return null;');
   const panelBox = (await evaluate('acme.measure', "const r = document.querySelector('[data-cadflow-screens] > :first-child > [data-cadflow-screen]').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 62 };")) as { x: number; y: number };
