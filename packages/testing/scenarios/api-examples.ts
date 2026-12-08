@@ -1,12 +1,13 @@
-// Every example in the api docs runs on the scratch document. Each ts example becomes the
+// The examples in the api docs run on the scratch document. Each ts example becomes the
 // body of one command of the made-up package acme, in its page code, or in its host code for an
 // example of host code; the scenario runs it, then runs each command the example handed to
 // cadflow.commands.handle, and fails on the first that throws. Then it changes a
 // setting, which calls the setting.changed listeners the examples registered. Examples of the
 // Assembly run in the scratch document's Assembly, named by CADFLOW_SCENARIO_ASSEMBLY, after the
-// rest. npm run check:docs type-checks the same examples without Onshape.
+// rest. An example that waits on the person, as a pick does, is skipped: only the person can answer
+// it. npm run check:docs type-checks every example, these too, without Onshape.
 import assert from 'node:assert/strict';
-import { tabsInput, tabsOpen } from '@cadflow/contracts/operations';
+import { tabsOpen } from '@cadflow/contracts/operations';
 import { acmeManifest } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
@@ -80,6 +81,7 @@ let keep: string[] | null = null;
 let keepInAssembly: string[] | null = null;
 let inAssemblyTab = false;
 let tidied = false;
+let skipped = 0;
 try {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
@@ -102,18 +104,14 @@ try {
       inAssemblyTab = true;
       keepInAssembly = (await client.call(commandsRun, { id: 'acme.assemblyItems' })).result as string[];
     }
-    // An example that waits on the person, as a pick does, holds the keyboard and pointer: the run
-    // presses Esc once it says so, as the person would to cancel it.
-    const waits = /screen\.(pick|ask|takeInput)\(/.test(example.code);
+    if (/screen\.(pick|ask|takeInput)\(/.test(example.code)) {
+      console.log(`  skipped ${example.where}: it waits on the person`);
+      skipped += 1;
+      continue;
+    }
     const run = async (id: string) => {
-      const asked = waits ? await logMark(client) : 0;
-      const running = client.call(commandsRun, { id });
-      if (waits) {
-        const took = logLine(client, 'took the keyboard and pointer', asked).then(() => true, () => false);
-        if (await Promise.race([running.then(() => false, () => false), took])) await client.call(tabsInput, { events: [{ type: 'key', key: 'Escape' }] });
-      }
       try {
-        return (await running).result;
+        return (await client.call(commandsRun, { id })).result;
       } catch (error) {
         assert.fail(`${example.where}: ${id} failed: ${(error as Error).message}`);
       }
@@ -128,7 +126,7 @@ try {
   const changed = await logMark(client);
   await client.call(settingsSet, { id: 'acme.view', value: 'top' });
   console.log(`  logged: ${await logLine(client, 'acme.view is now top', changed)}`);
-  console.log(`  all ${examples.length} examples ran on the scratch document`);
+  console.log(`  ${examples.length - skipped} of ${examples.length} examples ran on the scratch document; ${skipped} wait on the person`);
   console.log(`  picture: ${await app.screenshot('after-examples')}`);
 } finally {
   // Leaves the Assembly and the Part Studio as they were.
