@@ -660,6 +660,14 @@ describe('Packages calling each other', () => {
     expect(packages.list().filter((p) => p.on).map((p) => p.id)).toEqual(['acme.views', 'initech.report']);
   });
 
+  it('answers with the order packages.json has now when a hand edit only reordered it', () => {
+    const { packages, folder } = setUp({ packagesJson: '{ "on": ["acme.views", "acme.other"] }' });
+    // A hand edit swapped the two, and cadflow has not read it yet.
+    writeFileSync(join(folder, 'packages.json'), '{ "on": ["acme.other", "acme.views"] }');
+    packages.turnOn('acme.views');
+    expect(packages.list().filter((p) => p.on).map((p) => p.id)).toEqual(['acme.other', 'acme.views']);
+  });
+
   it('turns on the packages a package requires first, and refuses one whose required package is missing, naming it', () => {
     const { packages, folder } = setUp({ more });
     packages.turnOn('initech.report');

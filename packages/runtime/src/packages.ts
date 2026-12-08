@@ -524,7 +524,7 @@ export class Packages {
     refuseLoops(now);
     if ([id, ...adding].every((each) => now.includes(each))) {
       // A hand edit cadflow has not read yet may be what turned it on: apply it before answering.
-      if (now.length !== this.#on.length || now.some((each) => !this.#on.includes(each))) this.load(text);
+      if (now.length !== this.#on.length || now.some((each, index) => each !== this.#on[index])) this.load(text);
       return this.#info(this.#need(id));
     }
     this.#save(({ on }) => {
