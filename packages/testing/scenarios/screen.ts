@@ -153,6 +153,11 @@ try {
   await client.call(packagesTurnOff, { id: 'acme.measure' });
   await logLine(client, 'globex.panel: Started in a tab', off);
   await logLine(client, 'toolkit: The self-test found everything', off);
+  // Globex's own toolbar entry shows the toolbar is drawn again; Acme's is not in it.
+  await evaluate(
+    'globex.panel',
+    "await new Promise((done) => { const look = () => { if (document.querySelector('[data-cadflow-tool=\"globex.panel\"]')) { watcher.disconnect(); done(); } }; const watcher = new MutationObserver(look); watcher.observe(document.documentElement, { childList: true, subtree: true }); look(); }); return null;",
+  );
   await drawn('globex.panel');
   assert.equal(await centre('[data-cadflow-tool="acme.measure"]', 'globex.panel'), null);
   console.log(`  picture: ${await app.windowShot('measure-off')}`);

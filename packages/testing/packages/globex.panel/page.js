@@ -29,3 +29,4 @@ cadflow.commands.handle('globex.panel.show', () => {
 });
 cadflow.commands.handle('globex.panel.break', breakIt);
 cadflow.commands.handle('globex.panel.ping', () => ({ running: true }));
+cadflow.screen.toolbar([{ command: 'globex.panel.show', icon: 'panel-bottom' }]);
