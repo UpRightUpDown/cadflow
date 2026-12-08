@@ -1020,6 +1020,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (ref || !isTreeFolder(given)) throw new RangeError(`${given} is not a folder in this Assembly, nor a ref an earlier change in this step gave to one.`);
       return () => given;
     };
+    const instanceOrFolder = (given: string) => (known.get(given)?.kind === 'folder' || (!known.has(given) && isTreeFolder(given)) ? treeFolder(given) : instance(given));
     const folders = () => [...assembly().tree.keys()].map((path) => path.split('.').at(-1)!).filter(isTreeFolder);
     const keep = (ref: string | undefined, kind: Known['kind']) => {
       const entry: Known = { kind };
@@ -1268,7 +1269,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         use('assemblyFolders');
         const id = instance(change.move);
         const into = 'into' in change;
-        const target = into ? treeFolder(change.into) : instance(change.after);
+        const target = into ? treeFolder(change.into) : instanceOrFolder(change.after);
         // Where it goes: into the folder, last, or right after the other instance, in its folder.
         const parent = () => (into ? target() : parentOf(target()));
         const position = (of: string) => Number(assembly().tree.get(pathOf(of) ?? '')?.indexInParent);
@@ -1331,7 +1332,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       } else if ('folder' in change) {
         use('assemblyFolders');
         const { name, holds: held, ref } = change.folder;
-        const members = held.map((given) => (known.get(given)?.kind === 'folder' || (!known.has(given) && isTreeFolder(given)) ? treeFolder(given) : instance(given)));
+        const members = held.map(instanceOrFolder);
         const made = keep(ref, 'folder');
         let before = new Set<string>();
         // Onshape answers with no id for the new folder: it is the folder that was not there before
@@ -1349,8 +1350,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           start() {
             before = new Set(folders());
             const message = make('ui.assembly.GBTUiCreateAssemblyFolder', { elementId, userDefinedName: name, includedNodeIds: members.map((member) => member()) });
-            message.editDescription = label(message.constructEditMessage('Create folder', name));
-            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+            message.editDescription = message.constructEditMessage('Create folder', name);
+            // Onshape's undo list names a new folder of instances in words of its own, without the
+            // package's name, whatever the message says.
+            return { description: message.constructEditMessage('Insert folder', name), send: () => send(message).then(() => {}) };
           },
           landed: find,
         });
@@ -1361,9 +1364,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           start() {
             const node = call(assembly().element, 'getNodeModelFromNodeId', id());
             if (!node || !isTreeFolder(id())) throw gone(id());
-            // Onshape's own unpack, which keeps what the folder holds where it was.
+            // Onshape's own unpack, which keeps what the folder holds where it was. Its undo list
+            // keeps the message's own words, without the package's name.
             const message = call(assembly().element, 'createDeleteFolderMessage', node, true) as Msg;
-            message.editDescription = label(String(message.editDescription));
             return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
           },
           landed: () => !isTreeFolder(id()),

@@ -299,9 +299,11 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
       }
       case 'partstudiofolders.GBTUiDeleteFolder': {
         const id = String((message.folderNode as Fields).nodeId);
+        const unpacked = s.folders[id]!.name;
         for (const i of Object.values(s.instances)) if (i.folder === id) i.folder = undefined;
         delete s.folders[id];
-        record(String(message.editDescription));
+        // Onshape writes its own words for an unpack in its undo list, whatever the message says.
+        record(`Unpack folder : ${unpacked}`);
         return { error: '' };
       }
       case 'ui.GBTUiUndo':
@@ -714,6 +716,40 @@ describe('onshapeChanges in an Assembly', () => {
     const bad = await step(page, [{ mate: { type: 'revolute', between: [{ origin: refs.a! }, { connector: refs.c! }] } }], changing);
     expect(bad).toEqual({ error: { code: 'rejected', message: 'Onshape could not build the result. Revolute 2: Mate cannot resolve mate connectors.' } });
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Mate connector 1']);
+  });
+
+  it('puts two instances in a folder, renames it, moves one out and back in, and unpacks it, each read back', async () => {
+    const page = assembly();
+    const { value } = (await step(page, pair.slice(0, 2))) as { value: { refs: Record<string, string> } };
+    const [a, b] = [value.refs.a!, value.refs.b!];
+    const made = await step(page, [{ folder: { name: 'Pair', holds: [a, b], ref: 'pair' } }]);
+    if (!('value' in made)) throw new Error(made.error.message);
+    const folder = made.value.refs.pair!;
+    expect(made.value.added).toEqual([folder]);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 in Pair', 'Part 1 <2> at 60,0,0 in Pair']);
+    expect(page.lists.undoStrings[0]).toBe('Insert folder : Pair');
+    expect(await step(page, [{ rename: folder, name: 'Blocks' }, { move: b, after: folder }])).toMatchObject({ value: {} });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 in Blocks', 'Part 1 <2> at 60,0,0']);
+    expect(page.lists.undoStrings.slice(0, 2)).toEqual(['Restructure : Part 1 <2> (Acme)', 'Rename : Blocks (Acme)']);
+    expect(await step(page, [{ move: b, into: folder }])).toMatchObject({ value: {} });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 in Blocks', 'Part 1 <2> at 60,0,0 in Blocks']);
+    // An instance in a folder is still found by its id.
+    expect(await step(page, [{ hide: b }, { show: b }])).toMatchObject({ value: {} });
+    expect(await step(page, [{ unpack: folder }])).toMatchObject({ value: {} });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 60,0,0']);
+    // One Ctrl+Z takes the unpack back, and then the step that moved it in.
+    page.undo();
+    await settle();
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 in Blocks', 'Part 1 <2> at 60,0,0 in Blocks']);
+  });
+
+  it('refuses to delete a folder or rename an instance, and a folder of what is not there', async () => {
+    const page = assembly();
+    const { value } = (await step(page, [...pair.slice(0, 2), { folder: { name: 'Pair', holds: ['a', 'b'], ref: 'pair' } }])) as { value: { refs: Record<string, string> } };
+    expect(await step(page, [{ delete: value.refs.pair! }])).toEqual({ error: { code: 'invalid-args', message: `${value.refs.pair!} is a folder. Unpack it, or delete what it holds.` } });
+    expect(await step(page, [{ rename: value.refs.a!, name: 'Left' }])).toEqual({ error: { code: 'invalid-args', message: `Onshape does not rename instances, and ${value.refs.a!} is one. Rename mates, mate connectors and folders.` } });
+    expect(await step(page, [{ folder: { name: 'None', holds: ['Mzz'] } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Mzz is not an instance') } });
+    expect(await step(page, [{ move: value.refs.a!, into: value.refs.b! }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('is not a folder') } });
   });
 
   it('refuses what is not there before sending anything', async () => {
