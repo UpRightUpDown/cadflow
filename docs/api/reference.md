@@ -2115,21 +2115,6 @@ Errors:
 
 - `tab-not-found`: No open tab has that id.
 
-### tabs.input
-
-Send key presses, pointer moves and clicks to the tab on screen, in order, as the person's keyboard and mouse would, through Electron's input path. For trying a package's interface from a scenario or an agent. Access: full.
-
-Arguments:
-
-- `events`: `({ type: "key"; key: string; modifiers?: ("shift" | "control" | "alt" | "meta")[] } | { type: "move"; x: number; y: number } | { type: "click"; x: number; y: number; button?: "left" | "right" | "middle" })[]`.
-
-Answers: `{}`
-
-Errors:
-
-- `no-tab`: No tab is open.
-- `not-on-screen`: The tab is not on screen: switch to it, or show the window.
-
 ### tabs.list
 
 List the open tabs, in order. Access: read.

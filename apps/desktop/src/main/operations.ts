@@ -7,7 +7,6 @@ import {
   tabsNavigate,
   tabsOpen,
   tabsReopen,
-  tabsInput,
   tabsScreenshot,
   tabsSwitch,
 } from '@cadflow/contracts/operations';
@@ -84,10 +83,6 @@ export function registerBrowserOperations(
     tab: tabs().navigate(id, addressFor(to, settings.get('search.engine') as SearchEngine)),
   }));
   operations.handle(tabsScreenshot, ({ id }) => tabs().capture(id));
-  operations.handle(tabsInput, ({ events }) => {
-    tabs().input(events);
-    return {};
-  });
   operations.handle(windowScreenshot, () => windowPicture(shell()));
   operations.handle(logsRead, (args) => log.read(args));
   operations.handle(appQuit, () => {
