@@ -92,6 +92,7 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
     $i18next: { t: (key: string) => key.replace('server:::', '') },
     executeCommand(namespace: string, command: string, details?: string) {
       log.push(`run ${namespace}/${command}${details ? `/${details}` : ''}`);
+      if (Object.keys(waitingPromises).length > 0) log.push('ran while a call waited');
       const opens = options.opens ?? (namespace === '' || namespace === 'START_SKETCH_TOOL' ? 'nothing' : command === 'replaceAssemblyPart' ? 'operation' : 'feature');
       // Onshape asks its server for the feature's settings before its dialog shows.
       setTimeout(() => {
@@ -274,6 +275,49 @@ describe('onshapeCommands', () => {
     expect(await onshapeCommands({ fail: [] }, root).call('onshape.closeDialog', {})).toEqual({ value: { closed: true } });
     expect(log).toEqual(['command:closeAllDialogs 0']);
     expect([...inModel]).toEqual(['F1']);
+  });
+
+  it('touches nothing when the tab on screen changes while a dialog opens or before a close', async () => {
+    const opening = page({ opensIn: 60 });
+    setTimeout(() => opening.switchTab('e2'), 30);
+    expect(await run(opening.root, { id: 'extrude', values: { depth: '25 mm' } })).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('changed') } });
+    expect(opening.log).toEqual(['run CREATE_FEATURE/extrude']);
+    const closing = page();
+    closing.open('fillet');
+    closing.pending(60);
+    setTimeout(() => closing.switchTab('e2'), 30);
+    expect(await onshapeCommands({ fail: [] }, closing.root).call('onshape.closeDialog', {})).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('changed') } });
+    expect(closing.log).toEqual([]);
+  });
+
+  it('cancels nothing, and answers busy, while a call Onshape has not answered still waits', async () => {
+    vi.useFakeTimers();
+    const { root, log, open, pending } = page();
+    open('fillet');
+    pending(60_000);
+    const answer = onshapeCommands({ fail: [] }, root).call('onshape.closeDialog', {});
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(answer).resolves.toEqual({ error: { code: 'busy', message: expect.any(String) } });
+    expect(log).toEqual([]);
+  });
+
+  it('starts a command only once no call waits, and gives a dialog that is to take values as long as a step', async () => {
+    const waited = page();
+    waited.pending(50);
+    await expect(run(waited.root, { id: 'fillet' })).resolves.toEqual({ value: { dialog: true } });
+    expect(waited.log).toEqual(['run CREATE_FEATURE/fillet']);
+    vi.useFakeTimers();
+    const mate = page({ place: 1, opensIn: 2500 });
+    const answer = run(mate.root, { id: 'mate:FASTENED', values: { oppositeDirection: true } });
+    await vi.runAllTimersAsync();
+    await expect(answer).resolves.toEqual({ value: { dialog: true } });
+  });
+
+  it('refuses values for a sketch tool before running it, since it opens no dialog', async () => {
+    const { root, log, open } = page();
+    open('newSketch', true);
+    expect(await run(root, { id: 'LINESEGMENT', values: { length: '5 mm' } })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('Line opens no dialog') } });
+    expect(log).toEqual([]);
   });
 
   it('refuses values for a mode before running it, since a mode opens no dialog', async () => {

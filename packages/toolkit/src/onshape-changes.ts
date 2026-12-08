@@ -1052,17 +1052,22 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // The step was asked for in the tab that was on screen then.
     if (el.get('elementId') !== target) throw fail('failed', `The ${where} on screen changed before the step was sent, so nothing was changed.`);
     const elementId = String(el.get('elementId'));
-    if (kind === 'partStudio') {
-      if (call(use('featureListController'), 'getActiveFeatureController') || el.get('idEditingFeature')) {
+    // A dialog open in Onshape would take the step's changes into its own edit.
+    const editOpen = () => {
+      if (kind === 'partStudio' && (call(use('featureListController'), 'getActiveFeatureController') || el.get('idEditingFeature'))) {
         throw fail('busy', 'A feature or sketch is open for editing in Onshape. Close it, then try again.');
       }
+      if (kind === 'assembly' && (el.get('idEditingFeature') || el.get('isOperationInProgress'))) {
+        throw fail('busy', 'A mate or other feature is open for editing in Onshape. Close it, then try again.');
+      }
+    };
+    editOpen();
+    if (kind === 'partStudio') {
       // Onshape loads its feature specs a while after the Part Studio shows.
       const specs = use('featureSpecs');
       if (has(specs, 'getAreFeatureSpecsLoadedForCurrentElement') && !(await until(() => call(specs, 'getAreFeatureSpecsLoadedForCurrentElement') === true, 15_000))) {
         throw fail('busy', 'Onshape is still loading the Part Studio. Try again in a moment.');
       }
-    } else if (el.get('idEditingFeature') || el.get('isOperationInProgress')) {
-      throw fail('busy', 'A mate or other feature is open for editing in Onshape. Close it, then try again.');
     }
     const known = new Map<string, { featureId: string; type: string }>();
     const knownInAssembly = new Map<string, Known>();
@@ -1094,6 +1099,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (ready()) break;
     }
+    // A dialog Onshape opened while the step waited, such as from its toolbar, shows by now.
+    editOpen();
     const before = [...lists.undoStrings];
     const othersAtStart = others;
     const failingBefore = failingNow();
