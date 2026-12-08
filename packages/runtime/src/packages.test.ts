@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { MainToPage } from '@cadflow/contracts/page';
 import { Commands } from './commands.ts';
+import { FakeHostProcess } from './host-fake.ts';
 import { Keymap } from './keymap.ts';
 import { Packages } from './packages.ts';
 import { Settings } from './settings.ts';
@@ -802,5 +803,168 @@ describe('Packages calling each other', () => {
     packages.load();
     expect(packages.list()[0]?.outside).toBe(false);
     await expect(packages.callFunction('acme.views.count', {})).rejects.toMatchObject({ code: 'not-allowed' });
+  });
+});
+
+describe('Packages with hosts', () => {
+  const parts = {
+    id: 'acme.parts',
+    name: 'Acme parts',
+    version: '1.0.0',
+    developer: 'Acme',
+    page: 'page.js',
+    host: 'host.js',
+    asks: { data: true },
+    commands: [{ id: 'acme.parts.tally', title: 'Tally the parts', places: ['app'] }],
+    functions: [
+      {
+        id: 'acme.parts.read',
+        description: 'Reads a file in the parts folder.',
+        host: true,
+        args: { type: 'object', properties: { file: { type: 'string' } }, required: ['file'] },
+        result: { type: 'string' },
+        errors: { 'no-file': 'There is no such file.' },
+      },
+      { id: 'acme.parts.stock', description: 'Asks acme.stock.', host: true },
+    ],
+    settings: [{ id: 'acme.parts.folder', title: 'Parts folder', type: 'folder' }],
+    needs: [{ id: 'acme.stock' }],
+  };
+  const partsHost = `
+    const folder = () => cadflow.settings.get('acme.parts.folder');
+    cadflow.functions.handle('acme.parts.read', async (args) => {
+      if (args.file === 'number') return 5;
+      if (args.file === 'none' || args.file === 'odd') { const e = new Error('Not there.'); e.code = args.file === 'none' ? 'no-file' : 'odd'; throw e; }
+      return cadflow.files.read(folder() + '/' + args.file);
+    });
+    cadflow.functions.handle('acme.parts.stock', () => cadflow.functions.call('acme.stock.count'));
+    cadflow.commands.handle('acme.parts.tally', async () => (await cadflow.files.list(folder())).length);`;
+  const stock = { id: 'acme.stock', name: 'Acme stock', version: '1.0.0', developer: 'Acme', page: 'page.js', host: 'host.js', functions: [{ id: 'acme.stock.count', description: 'Counts.', host: true }] };
+  const reader = { id: 'initech.reader', name: 'Initech reader', version: '1.0.0', developer: 'Initech', page: 'page.js', needs: [{ id: 'acme.parts' }] };
+
+  function withHosts(packagesJson = '{ "on": ["acme.stock", "acme.parts", "initech.reader"] }') {
+    const folder = mkdtempSync(join(tmpdir(), 'cadflow-user-'));
+    for (const [name, manifest, host] of [['parts', parts, partsHost], ['stock', stock, "cadflow.functions.handle('acme.stock.count', () => 12);"], ['reader', reader, '']] as const) {
+      mkdirSync(join(folder, 'packages', name), { recursive: true });
+      writeFileSync(join(folder, 'packages', name, 'manifest.json'), JSON.stringify(manifest));
+      writeFileSync(join(folder, 'packages', name, 'page.js'), '');
+      writeFileSync(join(folder, 'packages', name, 'host.js'), host);
+    }
+    writeFileSync(join(folder, 'packages.json'), packagesJson);
+    const chosen = mkdtempSync(join(tmpdir(), 'cadflow-parts-'));
+    writeFileSync(join(chosen, 'bolts.csv'), 'bolt,4');
+    const commands = new Commands();
+    const settings = new Settings([], join(folder, 'settings.json'));
+    settings.load();
+    const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
+    keymap.load();
+    const made: FakeHostProcess[] = [];
+    const packages = new Packages({
+      userFolder: folder,
+      commands,
+      settings,
+      keymap,
+      log: () => {},
+      onChange: () => {},
+      toolkitFail: [],
+      hosts: {
+        spawn: () => {
+          const fake = new FakeHostProcess();
+          made.push(fake);
+          return fake;
+        },
+      },
+    });
+    packages.load();
+    return { folder, chosen, commands, settings, packages, made };
+  }
+
+  it('lists what a host asks for, and its host, which waits until something needs it', () => {
+    const { packages } = withHosts('{ "on": ["acme.stock", "acme.parts"] }');
+    expect(packages.info('acme.parts').reaches).toEqual([expect.stringContaining('Onshape document tabs'), expect.stringContaining('A process of its own'), expect.stringContaining('data/acme.parts'), expect.stringContaining('Parts folder')]);
+    expect(packages.info('acme.parts').host).toEqual({ state: 'stopped' });
+    expect(packages.info('initech.reader').host).toBeUndefined();
+  });
+
+  it('runs a command in the app place in the host, with no tab open (PRD H6)', async () => {
+    const { packages, commands, settings, chosen, made } = withHosts();
+    settings.set('acme.parts.folder', chosen);
+    expect(commands.available('acme.parts.tally')).toBe(true);
+    expect(await commands.run('acme.parts.tally', { source: 'outside' })).toEqual({ value: 1 });
+    expect(packages.info('acme.parts').host).toEqual({ state: 'running', pid: made[0]!.pid });
+  });
+
+  it('answers a host function to page code in a tab, checked as a call between packages', async () => {
+    const { packages, settings, chosen } = withHosts();
+    settings.set('acme.parts.folder', chosen);
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    expect(tab.last('packages')?.hosts.map((h) => h.id)).toEqual(['acme.stock', 'acme.parts']);
+    const ask = (call: number, from: string, file: string) => {
+      packages.pages.receive(1, { type: 'hostCall', call, package: from, function: 'acme.parts.read', args: { file } });
+      return vi.waitUntil(() => tab.sent.find((m) => m.type === 'hostAnswer' && m.call === call));
+    };
+    expect(await ask(1, 'initech.reader', 'bolts.csv')).toEqual({ type: 'hostAnswer', call: 1, value: 'bolt,4' });
+    expect(await ask(2, 'acme.parts', 'none')).toEqual({ type: 'hostAnswer', call: 2, error: { code: 'no-file', message: 'Not there.' } });
+    expect(await ask(3, 'initech.reader', 'odd')).toEqual({ type: 'hostAnswer', call: 3, error: { code: 'failed', message: 'Not there.' } });
+    expect(await ask(4, 'initech.reader', 'number')).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('manifest does not allow') } });
+    expect(await ask(5, 'acme.stock', 'bolts.csv')).toMatchObject({ error: { code: 'not-needed' } });
+    packages.pages.receive(1, { type: 'hostCall', call: 6, package: 'initech.reader', function: 'acme.parts.read', args: {} });
+    expect(await vi.waitUntil(() => tab.sent.find((m) => m.type === 'hostAnswer' && m.call === 6))).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it("calls a host function of a package it needs from host code", async () => {
+    const { packages } = withHosts();
+    packages.allowOutside('acme.parts', true);
+    expect(await packages.callFunction('acme.parts.stock', {})).toEqual({ result: 12 });
+  });
+
+  it('lets an outside program call a host function with no tab open, once the person allows it', async () => {
+    const { packages, settings, chosen } = withHosts();
+    settings.set('acme.parts.folder', chosen);
+    await expect(packages.callFunction('acme.parts.read', { file: 'bolts.csv' })).rejects.toMatchObject({ code: 'not-allowed' });
+    packages.allowOutside('acme.parts', true);
+    expect(await packages.callFunction('acme.parts.read', { file: 'bolts.csv' })).toEqual({ result: 'bolt,4' });
+    expect(await packages.callFunction('acme.parts.read', { file: 'none' })).toEqual({ error: { code: 'no-file', message: 'Not there.' } });
+  });
+
+  it('grants the folder the person chose, starts afresh when it changes, and stops the host when the package is turned off', async () => {
+    const { packages, settings, chosen, made } = withHosts();
+    packages.allowOutside('acme.parts', true);
+    await expect(packages.callFunction('acme.parts.read', { file: 'bolts.csv' })).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('outside the folders it was given') });
+    settings.set('acme.parts.folder', chosen);
+    expect(made[0]!.alive).toBe(false);
+    expect(await packages.callFunction('acme.parts.read', { file: 'bolts.csv' })).toEqual({ result: 'bolt,4' });
+    packages.turnOff('acme.parts');
+    expect(made[1]!.alive).toBe(false);
+    expect(packages.info('acme.parts').host).toBeUndefined();
+  });
+
+  it('starts the host afresh with the new code when a folder loaded in place rebuilds its host code (PRD V4)', async () => {
+    const { packages } = withHosts('{ "on": [] }');
+    const working = mkdtempSync(join(tmpdir(), 'cadflow-working-'));
+    const answer = (n: number) => `cadflow.functions.handle('globex.count.get', () => ${n});`;
+    writeFileSync(join(working, 'manifest.json'), JSON.stringify({ id: 'globex.count', name: 'Globex count', version: '1.0.0', developer: 'Globex', host: 'host.js', functions: [{ id: 'globex.count.get', description: 'Answers a number.', host: true }] }));
+    writeFileSync(join(working, 'host.js'), answer(1));
+    packages.addFolder(working);
+    packages.turnOn('globex.count');
+    packages.allowOutside('globex.count', true);
+    expect(await packages.callFunction('globex.count.get', {})).toEqual({ result: 1 });
+    packages.watch(() => {});
+    try {
+      writeFileSync(join(working, 'host.js'), `${answer(2)}
+`);
+      await vi.waitFor(async () => expect(await packages.callFunction('globex.count.get', {})).toEqual({ result: 2 }), { timeout: 2000 });
+    } finally {
+      packages.closeWatchers();
+    }
+  });
+
+  it('refuses a chosen folder that holds the user folder, or is inside its packages or data', () => {
+    const { settings, folder } = withHosts();
+    for (const path of [folder, dirname(folder), join(folder, 'packages', 'parts'), join(folder, 'data')]) {
+      expect(() => settings.set('acme.parts.folder', path)).toThrow(expect.objectContaining({ code: 'invalid-value' }));
+    }
+    settings.set('acme.parts.folder', join(folder, 'parts'));
   });
 });

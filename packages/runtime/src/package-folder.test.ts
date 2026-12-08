@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { readPackages } from './package-folder.ts';
+import { manifest } from '@cadflow/contracts/package';
+import { reachesOf, readPackages } from './package-folder.ts';
 
 function folderWith(packages: Record<string, Record<string, string>>): string {
   const root = mkdtempSync(join(tmpdir(), 'cadflow-packages-'));
@@ -87,5 +88,58 @@ describe('readPackages', () => {
 
   it('answers no packages when the folder does not exist', () => {
     expect(readPackages(join(tmpdir(), 'cadflow-no-such-folder-x'))).toEqual([]);
+  });
+});
+
+describe('a package with host code', () => {
+  const hosted = good.replace('"page": "page.js",', '"page": "page.js", "host": "host.js", "asks": { "data": true },');
+
+  it('reads the host code beside the page code', () => {
+    const [entry] = readPackages(folderWith({ views: { 'manifest.json': hosted, 'page.js': '', 'host.js': 'cadflow.log("host");' } }));
+    expect(entry?.problems).toEqual([]);
+    expect(entry?.hostCode).toBe('cadflow.log("host");');
+  });
+
+  it('names a missing host file, and a syntax mistake in host code with its line', () => {
+    const [missing] = readPackages(folderWith({ views: { 'manifest.json': hosted, 'page.js': '' } }));
+    expect(missing).toMatchObject({ manifest: null, problems: [{ message: 'host.js is not in the package folder.' }] });
+    const [broken] = readPackages(folderWith({ views: { 'manifest.json': hosted, 'page.js': '', 'host.js': '\n\nconst = 1;' } }));
+    expect(broken).toMatchObject({ manifest: null, problems: [{ file: 'packages/views/host.js', line: 3 }] });
+  });
+
+  it('refuses host code that holds an import(), naming its line', () => {
+    const [entry] = readPackages(folderWith({ views: { 'manifest.json': hosted, 'page.js': '', 'host.js': 'const a = 1;\nimport("node:fs");' } }));
+    expect(entry).toMatchObject({ manifest: null, problems: [{ file: 'packages/views/host.js', line: 2, message: expect.stringContaining('import()') }] });
+  });
+});
+
+describe('reachesOf', () => {
+  const base = { id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme' };
+
+  it('names each thing a host asks for as a kind of its own, so an update that adds one waits', () => {
+    const m = manifest.parse({
+      ...base,
+      host: 'host.js',
+      asks: { data: true, network: ['api.acme.example', 'parts.acme.example'], programs: ['git'] },
+      settings: [
+        { id: 'acme.parts', title: 'Parts folder', type: 'folder' },
+        { id: 'acme.out', title: 'Export folder', type: 'folder', write: true },
+      ],
+    });
+    expect(reachesOf(m).map((reach) => reach.kind)).toEqual(['host', 'data', 'folder:acme.parts', 'folder-write:acme.out', 'network:api.acme.example', 'network:parts.acme.example', 'program:git']);
+    expect(reachesOf(m).map((reach) => reach.text)).toEqual([
+      expect.stringContaining('A process of its own'),
+      expect.stringContaining('data/acme'),
+      expect.stringContaining('Parts folder'),
+      expect.stringContaining('Export folder'),
+      expect.stringContaining('api.acme.example'),
+      expect.stringContaining('parts.acme.example'),
+      expect.stringContaining('git'),
+    ]);
+  });
+
+  it('asks for no folder when there is no host to read it', () => {
+    const m = manifest.parse({ ...base, page: 'page.js', settings: [{ id: 'acme.parts', title: 'Parts folder', type: 'folder' }] });
+    expect(reachesOf(m).map((reach) => reach.kind)).toEqual(['pages']);
   });
 });

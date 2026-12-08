@@ -36,7 +36,7 @@ The `layer-imports` lint rule fails any import that reaches up a layer or past i
 | Main | Electron's main process: windows, the user folder, outside control, hosts | Full |
 | Shell | cadflow's own screens: the window's page and the overlay above the tabs. They reach cadflow only through operations | Sandboxed, context isolated |
 | Tab | One page, usually Onshape | Sandboxed, context isolated. Each package's page code runs in its own isolated world |
-| Host | One utility process per package that asked for one | Only the files, network and programs its manifest asked for |
+| Host | One process per package that asked for one: the app's own executable run as Node | Only the files, network and programs its manifest asked for, under Node's permission model |
 
 ## The profile and the user folder
 
@@ -88,7 +88,25 @@ An install or update finishes whole or changes nothing. A release is unpacked in
 
 Installing turns the package on in the same step. What could stop that is checked before anything moves, and a renamed setting carries its value only once the install stands, so taking an install back touches neither `settings.json` nor anything but cadflow's own edit to `packages.json`. What the person agrees to is named by a review value made from where the package comes from and what it holds, so a release or folder that changed after the review is refused.
 
-What a package asks for is made from its manifest by one function, `reachesOf`. An update applies by itself only when it asks for no kind the installed version did not; that function is the one place to grow as hosts bring files, network and programs. A folder the person picked is loaded in place and listed in `packages.json`, never copied, so cadflow neither updates nor deletes it.
+What a package asks for is made from its manifest by one function, `reachesOf`. An update applies by itself only when it asks for no kind the installed version did not, and each data folder, chosen folder, network host and program is a kind of its own. A folder the person picked is loaded in place and listed in `packages.json`, never copied, so cadflow neither updates nor deletes it.
 
 A setting's value is kept under its id in `settings.json`, so it survives an update without help. A value for a package that is not installed is kept quietly, because removing a package keeps its settings by default.
 
+## Hosts
+
+A package with host code gets a host: a process of its own, started by the main process when something first needs it and stopped when it has been idle a while, when its package stops running or changes, or when what it was granted changes. Host functions and commands in the app place run there. Every call to a host goes through the main process, which checks the caller against its manifest's `needs` and the arguments, answer and error codes against the owner's manifest, as the page runtime does for calls in a tab. So page code, other hosts and outside programs reach a host the same way, and none of them needs a tab to.
+
+A host is where a package gets files, the network and programs (PRD X5), so what limits them is here, in two walls.
+
+The outer wall is the process. A host is the app's own executable run as Node (`ELECTRON_RUN_AS_NODE`), forked with an IPC channel, under Node's permission model. Its flags come from the grant: it may read its own code (the build's `out/main`, or the packaged app's `app.asar`), read and write its data folder, read each chosen folder and write the ones its setting allows, and start programs only when it named one. Addons, worker threads, WASI and the inspector stay off. It gets only the environment variables programs need, and its V8 heap is capped at its memory limit. Electron's utility process ignores the permission model, which is why a host is not one. This depends on Electron's RunAsNode fuse staying on, which `scripts/check-fuses.ts` checks in every packaged build. Node 24 in Electron keeps three doors the permission model does not check. `node:sqlite` opens database files anywhere, so a host runs with it turned off. `process._linkedBinding` reaches Electron's own native code, which can write a shortcut or trash a file anywhere, and `process._debugProcess` starts the inspector in another Node process. The host closes those two before any package code runs (`sealHostProcess`), and `host-process.test.ts` tries all three. A new Electron could add another such door; that test is where it would show. What this wall does not cover:
+
+- **The network.** Node 24 has no flag for it, so the inner wall is the only check on addresses, and on local sockets and named pipes.
+- **Signals.** Code that got past the inner wall could stop any process the person owns, cadflow's among them, or change its priority. It could not read anything that way.
+- **Which programs.** Node allows any program or none. A host that names a program may start any, so code that got past the inner wall could start one that reads anything. A program grant is trust in the package either way.
+- **Links already in a chosen folder.** Node follows them. A host cannot make one, since that is refused, but the person's own links lead where they lead.
+
+The inner wall is the host runtime. It runs the package's code in a `vm` context that holds JavaScript and `cadflow`, nothing of Node or the web, and `cadflow.files`, `cadflow.net` and `cadflow.programs` check each path, address and program against the grant before acting: a path by its real path, so a link cannot lead out; an address at every redirect; a program by its name, found by the main process in the folders the PATH names and never in one the host can write to, and run without a shell. Nothing made outside the context crosses into it, because any such object leads back out through its constructor: the two sides pass strings of JSON through one function the package's code cannot reach. Node answers an `import()` in a context with an error of its own realm, which leads out, so the context makes no code from text and host code that holds an `import()` is refused before it runs. Node says `vm` is not a security mechanism, which is why it is the inner wall and not the only one.
+
+The main process watches what neither wall does: a host that stops answering, or whose process grows past its memory as the host runtime reports it at each ping, is stopped, as one that quits is. A second fault before it went idle leaves it off, so a host that crashes as it works cannot restart forever. A host exits when its IPC channel closes, so it never outlives cadflow.
+
+A chosen folder is checked twice: as a setting's value, and again when the host starts, by its real path. Neither the user folder, whose `control.json` holds outside control's token, nor the profile, which holds the Onshape sign-in, can be inside one.

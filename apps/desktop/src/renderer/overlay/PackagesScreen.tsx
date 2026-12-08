@@ -68,6 +68,12 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
             </Button>
           </div>
         )}
+        {item.host?.state === 'off' && (
+          <p role="status" className="mt-1 flex max-w-[60ch] items-start gap-1.5 text-xs text-warning">
+            <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" strokeWidth={1.75} />
+            <span>{item.host.problem}</span>
+          </p>
+        )}
         {item.refused && (
           <p role="status" className="mt-1 flex max-w-[60ch] items-start gap-1.5 text-xs text-warning">
             <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" strokeWidth={1.75} />

@@ -1,5 +1,5 @@
-// The types of cadflow's package api: the global `cadflow` that a package's page code uses. Save
-// this file beside your page code, and your editor and TypeScript check every call.
+// The types of cadflow's package api: the global `cadflow` that a package's page code and host code
+// use. Save this file beside your code, and your editor and TypeScript check every call.
 //
 // In cadflow's repository, `npm run docs` makes the reference from these doc comments, and
 // scripts/api-declarations.ts reads them: keep each item a doc comment and then one line, and give
@@ -7,9 +7,10 @@
 
 /**
  * A place a function or command works in. `onshape` is any Onshape document. `partStudio` and
- * `assembly` are the kind of tab the document shows.
+ * `assembly` are the kind of tab the document shows. `app` is your host code, which runs in your
+ * package's host with or without a document open: a command in the app place runs there.
  */
-export type Place = 'onshape' | 'partStudio' | 'assembly';
+export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly';
 
 /** A setting's value: `true` or `false` for an on/off setting, and text for the rest. */
 export type SettingValue = boolean | string;
@@ -36,6 +37,46 @@ export type StandardView = 'isometric' | 'dimetric' | 'trimetric' | 'top' | 'fro
 export interface CadflowError extends Error {
   /** Such as `wrong-place` or `not-available`. */
   code: string;
+}
+
+/** A file or folder inside a folder, as `files.list` answers it. */
+export interface FileEntry {
+  /** Its name, such as `parts.csv`. */
+  name: string;
+  /** Whether it is a folder. */
+  folder: boolean;
+}
+
+/** What a request answered, as `net.fetch` gives it. */
+export interface FetchAnswer {
+  /** The status, such as 200. */
+  status: number;
+  /** Whether the status is from 200 to 299. */
+  ok: boolean;
+  /** The headers, by lowercase name. */
+  headers: { [name: string]: string };
+  /** The body, read as UTF-8 text. */
+  text: string;
+}
+
+/** What a request sends, beside its address. */
+export interface FetchOptions {
+  /** Such as `POST`. Without it, `GET`. */
+  method?: string;
+  /** The headers to send, by name. */
+  headers?: { [name: string]: string };
+  /** The body, as text. Send JSON with `JSON.stringify`. */
+  body?: string;
+}
+
+/** What a program did, as `programs.run` answers it. */
+export interface ProgramAnswer {
+  /** Its exit code, or null when it was stopped. */
+  code: number | null;
+  /** What it wrote to its output, read as UTF-8 text. */
+  stdout: string;
+  /** What it wrote to its error output. */
+  stderr: string;
 }
 
 /** The document open in the tab, and the tab of it on screen. */
@@ -169,7 +210,7 @@ export interface Commands {
    * the command's answer to outside control. If it throws, the command fails with the error's
    * message. Handing over the same id again replaces the code. A command that is not in the
    * manifest never runs.
-   * @places onshape
+   * @places onshape, app
    * @throws not-yours The id does not start with your package's id.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -193,7 +234,7 @@ export interface Settings {
   /**
    * Answers a setting's value now: the person's value, or the manifest's default. A package sees
    * only its own settings.
-   * @places onshape
+   * @places onshape, app
    * @throws setting-not-found Your manifest declares no setting with that id.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -403,7 +444,7 @@ export interface Functions {
    * the answer, and must fit the manifest. To fail on purpose, throw an error whose `code` is one of
    * the function's errors in the manifest: the caller gets that code. Any other error reaches the
    * caller as `failed`. Handing over the same id again replaces the code.
-   * @places onshape
+   * @places onshape, app
    * @throws not-yours The id does not start with your package's id.
    * @throws function-not-found Your manifest declares no function with that id.
    * @throws invalid-args `run` is not a function.
@@ -422,7 +463,7 @@ export interface Functions {
    * such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in
    * `needs`. cadflow checks the arguments against that package's manifest before its code runs.
    * The function runs in this tab, in that package's code.
-   * @places onshape
+   * @places onshape, app
    * @throws package-off The package is off, missing or broken, or has not started in this tab.
    * @throws not-needed Your manifest does not list the package in `needs`.
    * @throws function-not-found The package, or cadflow, offers no function with that id.
@@ -438,6 +479,109 @@ export interface Functions {
    * cadflow.notify(`${info.elementName} is open.`);
    */
   call<F extends string>(id: F, ...args: {} extends ArgsOf<F> ? [args?: ArgsOf<F>] : [args: ArgsOf<F>]): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
+}
+
+/**
+ * Files, in host code (PRD H4). Your host code reaches only its own data folder, when your
+ * manifest's `asks` has `data`, and the folders the person chose in your folder settings, with
+ * changes only where the setting has `write`. A full path reaches those folders; any other path is
+ * read inside the data folder. A link that leads out of them is refused as if it were outside.
+ */
+export interface Files {
+  /**
+   * Answers the full path of your data folder, `data/<your id>` in the user folder, or null when
+   * your manifest does not ask for `data`. The folder stays when your package updates.
+   * @places app
+   * @throws not-available Page code called it: files exist only in host code.
+   * @example
+   * cadflow.log(`Acme keeps its files in ${cadflow.files.dataFolder()}.`);
+   */
+  dataFolder(): string | null;
+  /**
+   * Reads a text file and answers its text.
+   * @places app
+   * @throws not-allowed The file is outside your data folder and the folders the person chose.
+   * @throws not-found There is no such file.
+   * @throws too-large The file is larger than 50 MB.
+   * @throws not-available Page code called it: files exist only in host code.
+   * @example
+   * const folder = cadflow.settings.get('acme.folder');
+   * if (folder) {
+   *   const text = await cadflow.files.read(`${folder}/parts.csv`);
+   *   cadflow.log(`parts.csv has ${text.split('\n').length} lines.`);
+   * }
+   */
+  read(path: string): Promise<string>;
+  /**
+   * Writes a text file, replacing one that is there and making the folders it needs.
+   * @places app
+   * @throws not-allowed The file is outside your data folder and the folders the person chose, or in a folder you may only read.
+   * @throws not-available Page code called it: files exist only in host code.
+   * @example
+   * await cadflow.files.write('counts/today.json', JSON.stringify({ parts: 12 }));
+   */
+  write(path: string, text: string): Promise<void>;
+  /**
+   * Lists the files and folders in a folder: your data folder, without a path.
+   * @places app
+   * @throws not-allowed The folder is outside your data folder and the folders the person chose.
+   * @throws not-found There is no such folder.
+   * @throws not-available Page code called it: files exist only in host code.
+   * @example
+   * const entries = await cadflow.files.list();
+   * cadflow.log(`The data folder holds ${entries.filter((entry) => !entry.folder).length} files.`);
+   */
+  list(path?: string): Promise<FileEntry[]>;
+  /**
+   * Removes a file, or a folder and everything in it. The folders you were given cannot themselves
+   * be removed.
+   * @places app
+   * @throws not-allowed The file is outside your data folder and the folders the person chose, or in a folder you may only read.
+   * @throws not-found There is no such file.
+   * @throws not-available Page code called it: files exist only in host code.
+   * @example
+   * await cadflow.files.write('old.txt', 'Made to be removed.');
+   * await cadflow.files.remove('old.txt');
+   */
+  remove(path: string): Promise<void>;
+}
+
+/** The network, in host code (PRD H4). Your host code reaches only the hosts your manifest's `asks` names in `network`. */
+export interface Network {
+  /**
+   * Sends a request over http or https to a host your manifest names, and answers what came back.
+   * A redirect is followed only to a host your manifest names. It carries no cookies: the person's
+   * Onshape session never leaves their tabs.
+   * @places app
+   * @throws not-allowed Your manifest does not name the address's host, or the address is not http or https.
+   * @throws invalid-args The address cannot be read.
+   * @throws too-large The answer is larger than 50 MB.
+   * @throws failed The request could not be sent, or got no answer within a minute.
+   * @throws not-available Page code called it: the network exists only in host code.
+   * @example
+   * const answer = await cadflow.net.fetch('https://example.com/');
+   * cadflow.log(`example.com answered ${answer.status} with ${answer.text.length} characters.`);
+   */
+  fetch(url: string, options?: FetchOptions): Promise<FetchAnswer>;
+}
+
+/** Programs, in host code (PRD H4). Your host code runs only the programs your manifest's `asks` names in `programs`. */
+export interface Programs {
+  /**
+   * Runs a program on the person's computer by its name, as their command line finds it, with the
+   * arguments as given and no shell, and answers once it ends. It runs in your data folder, or the
+   * person's home folder. A program that runs for ten minutes is stopped.
+   * @places app
+   * @throws not-allowed Your manifest does not name the program.
+   * @throws not-found The program is not installed, or not in a folder the PATH names.
+   * @throws invalid-args The arguments are not a list of texts.
+   * @throws failed The program could not start.
+   * @throws not-available Page code called it: programs exist only in host code.
+   * @example
+   * const git = await cadflow.programs.run('git', ['--version']);
+   * cadflow.log(git.code === 0 ? git.stdout.trim() : `git failed: ${git.stderr}`);
+   */
+  run(name: string, args?: string[], options?: { input?: string }): Promise<ProgramAnswer>;
 }
 
 /** The document open in the tab. Part of the toolkit. */
@@ -537,9 +681,11 @@ export interface ViewTools {
 }
 
 /**
- * What a package's page code gets as the global `cadflow`. Page code runs in every Onshape
- * document tab while its package is on, each package apart from Onshape's code and every other
- * package's, and reaches cadflow only through this object.
+ * What a package's code gets as the global `cadflow`. Page code runs in every Onshape document tab
+ * while its package is on, each package apart from Onshape's code and every other package's. Host
+ * code runs in the package's host, a process of its own, with files, the network and programs as
+ * far as its manifest asks. Each reaches cadflow only through this object, and a function that does
+ * not work where it is called throws `not-available`.
  */
 export interface Cadflow {
   /** Hand cadflow the code for the commands your manifest declares. */
@@ -556,10 +702,16 @@ export interface Cadflow {
   readonly partStudio: PartStudioTools;
   /** Turn and fit the 3D view. */
   readonly view: ViewTools;
+  /** Read and write files, in host code. */
+  readonly files: Files;
+  /** Send requests to the hosts your manifest names, in host code. */
+  readonly net: Network;
+  /** Run the programs your manifest names, in host code. */
+  readonly programs: Programs;
   /**
    * Shows the person a short notice in cadflow's shell, after your package's name. Text past 300
    * characters is cut.
-   * @places onshape
+   * @places onshape, app
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * cadflow.notify('Acme is ready.');
@@ -568,7 +720,7 @@ export interface Cadflow {
   /**
    * Writes a line to cadflow's log under your package's id, with the parts joined by spaces. The
    * person never sees it. A developer reads it through outside control, with `cadflow logs`.
-   * @places onshape
+   * @places onshape, app
    * @example
    * cadflow.log('acme counted', 12, 'features');
    */
@@ -576,7 +728,7 @@ export interface Cadflow {
 }
 
 declare global {
-  /** The api, in a package's page code. */
+  /** The api, in a package's page code and host code. */
   const cadflow: Cadflow;
   // Filled by the types of other packages that `packages.docs` makes, saved beside your code.
   interface PackageFunctions {}

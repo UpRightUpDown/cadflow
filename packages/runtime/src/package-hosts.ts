@@ -1,0 +1,55 @@
+import { realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import type { HostGrants } from '@cadflow/contracts/host';
+import type { Manifest } from '@cadflow/contracts/package';
+import type { SettingValue } from '@cadflow/contracts/shell';
+import { within } from './host-runtime.ts';
+
+/** What no host may be given: cadflow's own folders. */
+export interface Guarded {
+  userFolder: string;
+  /** Chromium's profile, which holds the Onshape sign-in. */
+  profileFolder?: string;
+}
+
+/** A package's own folder for its host's files (PRD P24), apart from its code, so an update keeps it. */
+export const dataFolder = (userFolder: string, id: string) => join(userFolder, 'data', id);
+
+// The real path, through any link, or the path as written when it does not exist yet.
+const real = (path: string) => {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return resolve(path);
+  }
+};
+
+/**
+ * Why a folder the person chose cannot be given to a host, or null. It may not hold the user folder,
+ * where control.json gives an outside program full access, nor the profile, which holds the Onshape
+ * sign-in (PRD X5, X9), nor lie inside cadflow's own package folders.
+ */
+export function chosenFolderProblem(path: string, guarded: Guarded): string | null {
+  const chosen = real(path);
+  const user = real(guarded.userFolder);
+  if (within(chosen, user)) return 'It holds your user folder, where cadflow keeps its settings and the key outside programs use.';
+  if (guarded.profileFolder) {
+    const profile = real(guarded.profileFolder);
+    if (within(chosen, profile) || within(profile, chosen)) return "It holds cadflow's browser profile, where your Onshape sign-in is kept.";
+  }
+  if (['packages', 'data', '.staging'].some((name) => within(real(join(guarded.userFolder, name)), chosen))) return "It is inside cadflow's own packages or their data.";
+  return null;
+}
+
+/** What a package's host may reach: what its manifest asked for, and the folders the person chose for it (PRD H4). */
+export function grantsOf(manifest: Manifest, value: (id: string) => SettingValue, guarded: Guarded): HostGrants {
+  const asks = manifest.asks ?? { data: false, network: [], programs: [] };
+  const folders = manifest.settings.flatMap((s) => {
+    if (s.type !== 'folder') return [];
+    const path = value(s.id);
+    // Checked again here: the folder may have become a link since the person chose it.
+    if (typeof path !== 'string' || path === '' || chosenFolderProblem(path, guarded)) return [];
+    return [{ setting: s.id, path, write: s.write }];
+  });
+  return { data: asks.data ? dataFolder(guarded.userFolder, manifest.id) : null, folders, network: asks.network, programs: asks.programs };
+}

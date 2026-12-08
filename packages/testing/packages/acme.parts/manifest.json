@@ -1,0 +1,38 @@
+{
+  // An example package with host code. Its host reads a parts list from a folder you choose and
+  // keeps the last count in its own data folder; its page code shows the list in a document tab.
+  // It also asks for one address and one program, so a scenario can show what it is refused.
+  "id": "acme.parts",
+  "name": "Acme parts",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "description": "Reads a parts list from a folder you choose, and shows it in the document on screen.",
+  "page": "page.js",
+  "host": "host.js",
+  "asks": { "data": true, "network": ["example.com"], "programs": ["whoami"] },
+  "commands": [
+    { "id": "acme.parts.count", "title": "Count the parts in the parts list", "places": ["app"], "keys": ["Alt+Shift+P"] },
+    { "id": "acme.parts.show", "title": "Show the parts list", "places": ["onshape"] }
+  ],
+  "settings": [
+    { "id": "acme.parts.folder", "title": "Parts folder", "description": "The folder that holds parts.csv, one part and its count on each line.", "type": "folder" }
+  ],
+  "functions": [
+    {
+      "id": "acme.parts.list",
+      "description": "Answers the parts in parts.csv, in the parts folder.",
+      "host": true,
+      "result": {
+        "type": "array",
+        "items": { "type": "object", "properties": { "name": { "type": "string" }, "count": { "type": "integer" } }, "required": ["name", "count"] }
+      },
+      "errors": { "no-folder": "No parts folder is chosen.", "no-list": "There is no parts.csv in the parts folder." }
+    },
+    {
+      "id": "acme.parts.reach",
+      "description": "Tries to read a file, fetch an address or run a program, and answers what happened.",
+      "host": true,
+      "args": { "type": "object", "properties": { "file": { "type": "string" }, "url": { "type": "string" }, "program": { "type": "string" } } }
+    }
+  ]
+}

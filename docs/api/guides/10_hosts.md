@@ -1,0 +1,88 @@
+# Work outside the page
+
+Page code runs inside Onshape's page, beside the person's session, so it has no files, no network and no programs. Work that needs them goes in host code: reading a parts list from disk, asking a supplier's site for a price, running a program the person has installed. Host code runs in your package's host, a process of its own that cadflow starts for your package alone. It gets only what your manifest asks for, and the person sees each thing before they turn your package on.
+
+## Ask for what the host needs
+
+Name the host code in `host`, and what it may reach in `asks`:
+
+```json manifest
+{
+  "id": "acme",
+  "name": "Acme",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "page": "page.js",
+  "host": "host.js",
+  "asks": { "data": true, "network": ["example.com"], "programs": ["git"] },
+  "commands": [{ "id": "acme.tally", "title": "Tally the parts list", "places": ["app"] }],
+  "settings": [{ "id": "acme.folder", "title": "Parts folder", "description": "The folder that holds parts.csv.", "type": "folder" }],
+  "functions": [
+    {
+      "id": "acme.parts",
+      "description": "Answers the lines of parts.csv, in the parts folder.",
+      "host": true,
+      "result": { "type": "array", "items": { "type": "string" } },
+      "errors": { "no-folder": "No parts folder is chosen." }
+    }
+  ]
+}
+```
+
+- `data` gives your host a folder of its own, `data/acme` in the user folder. It stays when your package updates.
+- A `folder` setting lets the person choose a folder on the **Settings** screen. Your host may read the files in it, and change them when the setting has `"write": true`.
+- `network` names each host your code may send requests to, exactly: `example.com` does not let it reach `www.example.com`.
+- `programs` names each program your code may run, by name.
+
+Ask for nothing you do not use. Each is a line on the review, and an update that asks for one more waits for the person to agree.
+
+## Write host code
+
+Host code is written the way page code is: a script that hands cadflow its code. A command in the `app` place runs in the host, so it works with no document open:
+
+```ts host
+cadflow.commands.handle('acme.tally', async () => {
+  const folder = cadflow.settings.get('acme.folder');
+  if (!folder) return { parts: 0 };
+  const lines = (await cadflow.files.read(`${folder}/parts.csv`)).split('\n').filter(Boolean);
+  await cadflow.files.write('last-tally.json', JSON.stringify({ parts: lines.length }));
+  cadflow.notify(`The parts list has ${lines.length} parts.`);
+  return { parts: lines.length };
+});
+```
+
+A host function is handed over with `cadflow.functions.handle`, as in page code:
+
+```ts host
+cadflow.functions.handle('acme.parts', async () => {
+  const folder = cadflow.settings.get('acme.folder');
+  if (!folder) throw Object.assign(new Error('Choose a parts folder in Settings.'), { code: 'no-folder' });
+  return (await cadflow.files.read(`${folder}/parts.csv`)).split('\n').filter(Boolean);
+});
+```
+
+Your page code calls it the way it calls any function, and needs no entry in `needs` for its own package. Another package lists yours in `needs`, as for any of your functions:
+
+```ts
+try {
+  const parts = await cadflow.functions.call('acme.parts');
+  cadflow.notify(`${parts.length} parts.`);
+} catch (error) {
+  cadflow.notify(`No parts list: ${(error instanceof Error && error.message) || error}`);
+}
+```
+
+In host code, `cadflow` has `files`, `net` and `programs`, and the parts that need no page: commands, functions, settings, `notify` and `log`. The toolkit and events work only in page code, and throw `not-available` in the host; files, the network and programs throw it in page code. Host code calls its own page functions, and those of the packages it needs, in the tab on screen.
+
+Host code is plain JavaScript with nothing else in scope: no `require`, `process` or `fetch`. It cannot make code from text with `eval` or `new Function`, and cadflow refuses host code that holds an `import()`, even in a string. Bundle what it uses into the one file, and use `cadflow` for anything outside its own memory. A path, an address or a program outside what your manifest asks for is refused with `not-allowed`.
+
+The process your host runs in is held to the same grant by Node's permission model: it can read and write only its data folder and the folders the person chose, and cannot load addons or start workers. It can start programs only when your manifest names one.
+
+## How a host lives
+
+- It starts the first time something needs it: a command in the app place, or a call to a host function.
+- It stops after five minutes with nothing to do, when your package is turned off or changes, and when the person chooses another folder. In dev mode, a rebuild of your host file is a change: the next call runs the new code. Keep what must last in your data folder, not in memory.
+- It may use 512 MB of memory, and must answer cadflow within 30 seconds. Long work that waits on the network or a program is fine; a loop that holds the process for that long is not.
+- If it stops for any other reason, the calls it was answering fail with `host-stopped`, the person sees one notice naming your package, and the next call starts it again. If it stops a second time before it went idle, cadflow leaves it off, and calls fail with `host-off` until the package changes or the person turns it off and on.
+
+The `functions.call` operation reaches a host function with no tab open, once the person lets outside programs call your package. `packages.list` gives your host's `state` and process id, and `cadflow logs --grep acme` shows when it started and stopped.

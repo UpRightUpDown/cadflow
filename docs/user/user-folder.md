@@ -47,6 +47,10 @@ One folder for each package. A package cadflow installed from GitHub holds `cadf
 
 `.staging` holds packages while cadflow checks them, before they are installed or after they are removed. cadflow empties it when it starts.
 
+## data
+
+One folder for each package whose host keeps files of its own, named for the package. A package's host reaches only its own. Removing a package leaves its folder; delete it by hand if you no longer want what is in it.
+
 ## logs
 
 One file a day, deleted after some days. cadflow has no log screen; outside control reads the logs.

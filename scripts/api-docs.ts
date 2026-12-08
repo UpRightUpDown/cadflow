@@ -98,7 +98,7 @@ export function manifestProblems(schema: Schema): string[] {
   return problems;
 }
 
-const placeNames: Record<string, string> = { onshape: 'any Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly' };
+const placeNames: Record<string, string> = { app: 'host code', onshape: 'any Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly' };
 const fence = (lang: string, code: string) => `\`\`\`${lang}\n${code}\n\`\`\``;
 const cell = (text: string) => text.replaceAll('|', '\\|');
 
@@ -316,12 +316,17 @@ export interface Example {
   /** The mark after the language in its fence, such as `manifest` in ```json manifest. */
   schema?: string;
   code: string;
+  /** Whether it runs in host code: a function that works only in `app`, or a block marked ```ts host. */
+  host?: boolean;
 }
 
 /** Every example in the docs: the api's @example tags, and every code block in the guides. */
 export function examplesOf(sources: Sources): Example[] {
   const items = readDeclarations(sources.declarations);
-  const fromApi = apiFunctions(items).flatMap(({ path, member }) => tag(member.doc, 'example').map((code) => ({ where: path, lang: 'ts' as const, code })));
+  const fromApi = apiFunctions(items).flatMap(({ path, member }) => {
+    const host = placesOf(member).every((place) => place === 'app');
+    return tag(member.doc, 'example').map((code) => ({ where: path, lang: 'ts' as const, code, ...(host ? { host } : {}) }));
+  });
   const fromGuides = sources.guides.flatMap(({ file, text }) => {
     const found: Example[] = [];
     const lines = text.split('\n');
@@ -335,7 +340,7 @@ export function examplesOf(sources: Sources): Example[] {
       const start = i;
       while (++i < lines.length && lines[i]!.trimEnd() !== `${indent}\`\`\``);
       const code = lines.slice(start + 1, i).map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line));
-      found.push({ where: `docs/api/guides/${file}, line ${start + 1}`, lang, ...(schema ? { schema } : {}), code: code.join('\n') });
+      found.push({ where: `docs/api/guides/${file}, line ${start + 1}`, lang, ...(schema ? { schema } : {}), ...(lang === 'ts' && schema === 'host' ? { host: true } : {}), code: code.join('\n') });
     }
     return found;
   });

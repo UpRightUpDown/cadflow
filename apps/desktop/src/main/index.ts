@@ -6,6 +6,7 @@ import type { ShellState } from '@cadflow/contracts/shell';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
 import { GitHub } from '@cadflow/runtime/github';
+import { forkHost } from '@cadflow/runtime/host-process';
 import { watchFiles, writeWhole } from '@cadflow/runtime/jsonc-file';
 import { Keymap } from '@cadflow/runtime/keymap';
 import { Log } from '@cadflow/runtime/log';
@@ -78,6 +79,14 @@ const packages = new Packages({
   },
   // A test run can make the toolkit miss a piece of Onshape's page, as an Onshape release might.
   toolkitFail: (process.env.CADFLOW_TOOLKIT_FAIL ?? '').split(',').filter(Boolean),
+  hosts: {
+    // A package's host: this app's own binary run as Node, a process of its own (PRD H1), which
+    // runs the host runtime in host.js under Node's permission model.
+    spawn: (spec) => forkHost(spec.grants, { entry: join(import.meta.dirname, 'host.js'), execPath: process.execPath }),
+    profileFolder: app.getPath('userData'),
+    // A test run can make hosts stop sooner when idle, in seconds.
+    ...(Number(process.env.CADFLOW_HOST_IDLE) > 0 ? { limits: { idle: Number(process.env.CADFLOW_HOST_IDLE) * 1000 } } : {}),
+  },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
 const installs = new PackageInstalls({
@@ -248,9 +257,9 @@ const browser = {
   installs,
   checkAll,
   tour,
-  chooseFolder: async () => {
+  chooseFolder: async (title = 'Choose a package folder') => {
     const window = (shell ?? openWindow()).window;
-    const picked = await dialog.showOpenDialog(window, { title: 'Choose a package folder', properties: ['openDirectory'] });
+    const picked = await dialog.showOpenDialog(window, { title, properties: ['openDirectory'] });
     return picked.canceled ? null : (picked.filePaths[0] ?? null);
   },
 };
@@ -352,6 +361,7 @@ app.on('will-quit', (event) => {
   watcher?.close();
   packageWatcher?.close();
   packages.closeWatchers();
+  packages.hosts.stopAll();
   void Promise.allSettled([control?.close(), session.defaultSession.cookies.flushStore()]).then(async () => {
     await log.close();
     closed = true;

@@ -64,8 +64,8 @@ function exampleProblems(examples: Example[]): string[] {
     if (!languages.includes(example.lang)) {
       const named = example.lang === '' ? 'This block names no language' : `"${example.lang}" is not a language the check knows`;
       problems.push(`${example.where}: ${named}. Name the block ts, json, jsonc or sh.`);
-    } else if (example.schema !== undefined && (!isJson(example) || !marks.includes(example.schema))) {
-      problems.push(`${example.where}: "${example.schema}" is not a mark the check knows. Mark a json block manifest, command or setting, or leave the mark out.`);
+    } else if (example.schema !== undefined && !(isJson(example) && marks.includes(example.schema)) && !(example.lang === 'ts' && example.schema === 'host')) {
+      problems.push(`${example.where}: "${example.schema}" is not a mark the check knows. Mark a json block manifest, command or setting, a ts block host, or leave the mark out.`);
     }
   }
   const code = examples.filter((e) => e.lang === 'ts');
