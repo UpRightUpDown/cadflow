@@ -18,13 +18,14 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
   type Any = Record<string, unknown>;
   type Tool = { namespace?: string; command: string; commandDetails?: string | null; name: string; ignoreNamespace?: boolean };
   type Parameter = { getParameterId(): string; getIsAQuantity?(): boolean; getIsValidatingExpression?(): boolean; getParameterError?(): string | null; setEditableValueUsingDataString(text: string): string | null };
-  type FeatureDialog = { featureModel?: { parameters?: Parameter[]; getParameter(id: string): Parameter | null }; isSketchFeatureController?(): boolean };
+  type FeatureDialog = { featureModel?: { parameters?: Parameter[]; getParameter(id: string): Parameter | null; get(key: string): unknown }; isSketchFeatureController?(): boolean; getIsNewFeature?(): boolean };
   const any = root as Any;
   class Missing extends Error {}
   class Failure extends Error {}
   const fail = (code: string, message: string) => Object.assign(new Failure(message), { code });
+  // An object, or a class such as Onshape's Model, whose methods are static.
   const has = (value: unknown, ...names: string[]) =>
-    typeof value === 'object' && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
+    (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
   const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
   const btTs = () => any.btTs as Any | undefined;
   const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
@@ -35,6 +36,10 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
   // settings first), and how long Onshape may take to check the values put in it.
   const opensWithin = 2000;
   const checksWithin = 5000;
+  // How long Onshape may take to take a new feature out again once its dialog closes without it.
+  const removesWithin = 5000;
+  // How long Onshape may take to load its feature specs after the tab shows.
+  const loadsWithin = 15_000;
 
   const pieces: Record<string, () => unknown> = {
     // The service behind Onshape's toolbar and its tool search.
@@ -52,12 +57,29 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
       if (!has(controller, 'getActiveFeatureController', 'getActiveOperationDialogController')) throw shapeless();
       return controller;
     },
+    // The connection the document's dialogs send their calls over. A dialog's own calls are still
+    // on their way a moment after it shows, and an answer that comes after the dialog closed can
+    // put back in the feature list what closing it took out.
+    connection: () => {
+      const raw = ((use('dialogs') as Any).elementConnection as Any | undefined)?.connection as Any | undefined;
+      if (raw == null) throw new Missing('Not found.');
+      if (typeof raw.waitingPromises !== 'object' || raw.waitingPromises === null) throw shapeless();
+      return raw;
+    },
     // Onshape's command bus, which carries its own event to close every dialog.
     commandBus: () => {
       const dispatcher = has(btTs(), 'getCommandDispatcher') ? call(btTs(), 'getCommandDispatcher') : undefined;
       if (dispatcher == null) throw new Missing('Not found.');
       if (!has(dispatcher, 'trigger')) throw shapeless();
       return dispatcher;
+    },
+    // Onshape loads its feature specs a while after the tab shows. Until then its tool search
+    // offers only some commands, and a feature's dialog does not open.
+    featureSpecs: () => {
+      const specs = (((btTs()?.elements as Any | undefined)?.featureSpecs as Any | undefined)?.FeatureSpecManager as Any | undefined)?.instance;
+      if (specs == null) throw new Missing('Not found.');
+      if (!has(specs, 'getAreFeatureSpecsLoadedForCurrentElement')) throw shapeless();
+      return specs;
     },
     workspace: () => {
       const model = (((btTs()?.ui as Any | undefined)?.model as Any | undefined)?.document as Any | undefined)?.Model;
@@ -100,16 +122,36 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
       .filter(({ id }) => !seen.has(id) && Boolean(seen.add(id)));
   }
 
+  async function loaded(): Promise<void> {
+    if (!(await until(() => (call(use('featureSpecs'), 'getAreFeatureSpecsLoadedForCurrentElement') === true ? true : null), loadsWithin))) {
+      throw fail('busy', 'Onshape is still loading the tab. Try again in a moment.');
+    }
+  }
+
+  // Whether no call waits on Onshape's server, so the dialog shows all Onshape has done.
+  const idle = () => Object.keys((use('connection') as { waitingPromises: object }).waitingPromises).length === 0;
+
   const featureDialog = () => call(use('dialogs'), 'getActiveFeatureController') as FeatureDialog | null;
   const operationDialog = () => call(use('dialogs'), 'getActiveOperationDialogController') as { onDialogClosed(result: number): void } | null;
   // Closes what is open without its changes, as each dialog's own cancel does: a feature's or a
   // sketch's through Onshape's event to close every dialog, an operation's through its controller.
-  function closeDialog(): boolean {
+  // A new feature's dialog put the feature in the model, and Onshape takes it out once its server
+  // answers, so this answers then: when it answers, the model is as it was.
+  async function closeDialog(): Promise<boolean> {
     const operation = operationDialog();
     const feature = featureDialog();
     if (operation) operation.onDialogClosed(cancel);
-    if (feature) call(use('commandBus'), 'trigger', 'command:closeAllDialogs', cancel);
-    return Boolean(operation || feature);
+    if (!feature) return Boolean(operation);
+    const added = feature.getIsNewFeature?.() === true ? feature.featureModel?.get('featureId') : undefined;
+    call(use('commandBus'), 'trigger', 'command:closeAllDialogs', cancel);
+    if (typeof added !== 'string') {
+      await until(() => (idle() ? true : null), removesWithin);
+      return true;
+    }
+    const element = () => call(call(use('workspace'), 'getOpenDocumentModel'), 'getActiveElement') as { getNodeModelFromFeatureId?(id: string): unknown } | null;
+    const gone = await until(() => (idle() && !element()?.getNodeModelFromFeatureId?.(added) ? true : null), removesWithin);
+    if (!gone) throw fail('failed', `Onshape closed the dialog but has not yet taken out the feature it started. Check the feature list.`);
+    return true;
   }
 
   type Values = Record<string, string | boolean>;
@@ -142,6 +184,7 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
 
   async function run(args: Any): Promise<{ dialog: boolean }> {
     const { id, values } = checkRun(args);
+    await loaded();
     const found = tools().find((t) => t.id === id);
     if (!found) throw fail('command-not-found', `Onshape offers no command ${id} here. cadflow.onshape.commands() lists the ones it does.`);
     const { tool, label } = found;
@@ -170,10 +213,14 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
       if (values) throw fail('invalid-args', `${label} opens no dialog cadflow can fill in.`);
       return { dialog: false };
     }
+    if (!(await until(() => (idle() ? true : null), opensWithin))) {
+      await closeDialog();
+      throw fail('failed', `Onshape did not finish opening ${label}, so cadflow closed it. Try again.`);
+    }
     if (!values) return { dialog: true };
     const model = opened.feature?.featureModel;
     if (!model) {
-      closeDialog();
+      await closeDialog();
       throw fail('invalid-args', `${label} opens no dialog cadflow can fill in.`);
     }
     await fill(label, model, values);
@@ -189,30 +236,36 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     const unknown = parameters.find((p) => p.parameter === null);
     if (unknown) {
       const ids = (model.parameters ?? []).map((p) => p.getParameterId());
-      closeDialog();
+      await closeDialog();
       throw fail('invalid-args', `${label} has no parameter ${unknown.key}. Its parameters are ${ids.join(', ')}.`);
     }
     const ordered = parameters.toSorted((a, b) => Number(a.parameter!.getIsAQuantity?.() === true) - Number(b.parameter!.getIsAQuantity?.() === true));
     for (const { key, parameter } of ordered) {
       const refused = parameter!.setEditableValueUsingDataString(String(values[key]));
       if (typeof refused === 'string' && refused) {
-        closeDialog();
+        await closeDialog();
         throw fail('rejected', `Onshape refused ${key}: ${refused}`);
       }
     }
-    const checked = await until(() => (ordered.some(({ parameter }) => parameter!.getIsValidatingExpression?.() === true) ? null : true), checksWithin);
+    const checked = await until(() => (idle() && !ordered.some(({ parameter }) => parameter!.getIsValidatingExpression?.() === true) ? true : null), checksWithin);
     const wrong = ordered.map(({ key, parameter }) => ({ key, error: parameter!.getParameterError?.() ?? null })).find(({ error }) => error);
     if (!checked || wrong) {
-      closeDialog();
+      await closeDialog();
       if (wrong) throw fail('rejected', `Onshape refused ${wrong.key}: ${wrong.error}`);
       throw fail('failed', `Onshape did not finish checking the values for ${label}, so cadflow closed its dialog. Try again.`);
     }
   }
 
   const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {
-    'onshape.commands': { needs: ['toolbar'], run: () => tools().map(({ tool, id, label }) => ({ id, label, ...(tool.namespace === 'CREATE_FEATURE' && !tool.commandDetails ? { feature: tool.command } : {}) })) },
-    'onshape.run': { needs: ['toolbar', 'dialogs', 'commandBus', 'workspace'], run },
-    'onshape.closeDialog': { needs: ['dialogs', 'commandBus'], run: () => ({ closed: closeDialog() }) },
+    'onshape.commands': {
+      needs: ['toolbar', 'featureSpecs'],
+      run: async () => {
+        await loaded();
+        return tools().map(({ tool, id, label }) => ({ id, label, ...(tool.namespace === 'CREATE_FEATURE' && !tool.commandDetails ? { feature: tool.command } : {}) }));
+      },
+    },
+    'onshape.run': { needs: ['toolbar', 'featureSpecs', 'dialogs', 'connection', 'commandBus', 'workspace'], run },
+    'onshape.closeDialog': { needs: ['dialogs', 'connection', 'commandBus', 'workspace'], run: async () => ({ closed: await closeDialog() }) },
   };
 
   return {

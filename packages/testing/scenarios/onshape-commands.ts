@@ -1,7 +1,7 @@
 // Onshape's own commands on the scratch document, through Acme dialogs. It lists the Part Studio's
 // commands, again after a reload; opens Fillet and an Extrude with a depth filled in and closes each
 // without a change; checks the errors for an unknown id, a refused value and a parameter that is not
-// there; commits an extrude of the first sketch as one step and deletes it; and opens a fastened
+// there; commits an extrude of the last sketch as one step and deletes it; and opens a fastened
 // mate with its offset on in the Assembly, named by CADFLOW_SCENARIO_ASSEMBLY, and closes it. The run
 // leaves the document as it found it. Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
@@ -81,8 +81,8 @@ try {
   console.log(`  no such parameter: ${missing.code}: ${missing.message}`);
   assert.deepEqual(await names(), before);
 
-  // A committed extrude of the first sketch: one step, which the run then deletes.
-  const sketch = (await features()).find((feature) => feature.type === 'newSketch');
+  // A committed extrude of the last sketch, which has regions: one step, which the run then deletes.
+  const sketch = (await features()).findLast((feature) => feature.type === 'newSketch');
   assert.ok(sketch, 'The scratch Part Studio needs a sketch.');
   const committed = (await run('acme.dialogs.commit', { id: 'extrude', values: { entities: [{ sketchRegions: sketch.id }], depth: '5 mm', operationType: 'NEW' } })) as { added?: string[]; code?: string; message?: string };
   assert.ok(committed.added, `commit failed: ${committed.code}: ${committed.message}`);

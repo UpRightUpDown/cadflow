@@ -42,8 +42,12 @@ function parameter(id: string, kind: 'quantity' | 'enum' | 'boolean', log: strin
   };
 }
 
-function page(options: { place?: number; editable?: boolean; opens?: 'feature' | 'operation' | 'nothing'; disabled?: string[] } = {}) {
+function page(options: { place?: number; editable?: boolean; opens?: 'feature' | 'operation' | 'nothing'; disabled?: string[]; specsLoadIn?: number } = {}) {
   const log: string[] = [];
+  // Onshape loads its feature specs a while after the tab shows. Until then its tool search shows
+  // only some commands, and a feature's dialog does not open.
+  let specsLoaded = options.specsLoadIn === undefined;
+  if (options.specsLoadIn !== undefined && Number.isFinite(options.specsLoadIn)) setTimeout(() => (specsLoaded = true), options.specsLoadIn);
   const tools: Tool[] = [
     { namespace: 'CREATE_FEATURE', command: 'newSketch', commandDetails: null, name: 'server:::Sketch' },
     { namespace: 'CREATE_FEATURE', command: 'extrude', commandDetails: null, name: 'server:::Extrude' },
@@ -55,18 +59,33 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
     { namespace: 'START_ASSEMBLY_TOOL', command: 'replaceAssemblyPart', commandDetails: null, name: 'server:::Replace instance' },
     { namespace: '', command: 'TOGGLE_ASSEMBLY_SNAP_MODE', commandDetails: null, name: 'server:::Snap mode' },
   ];
-  let feature: { featureModel: { parameters: ReturnType<typeof parameter>[]; get: (key: string) => unknown; getParameter: (id: string) => unknown }; isSketchFeatureController: () => boolean } | null = null;
-  let operation: { onDialogClosed: (result: number) => void } | null = null;
-  const dialog = (type: string, sketch = false) => {
-    const parameters = [parameter('endBound', 'enum', log), parameter('oppositeDirection', 'boolean', log), parameter('depth', 'quantity', log)];
-    return {
-      featureModel: { parameters, get: (key: string) => (key === 'featureType' ? type : undefined), getParameter: (id: string) => parameters.find((p) => p.getParameterId() === id) ?? null },
-      isSketchFeatureController: () => sketch,
-    };
+  let feature: ReturnType<typeof dialog> | null = null;
+  // The features in the model. A new feature's dialog adds one at once; Onshape takes it out again
+  // a moment after its dialog closes without it, once its server answers.
+  const inModel = new Set<string>(['F1']);
+  // The calls waiting on Onshape's server. A dialog's own calls are still on their way for a while
+  // after it shows, and closing one sends more.
+  const waitingPromises: Record<string, unknown> = {};
+  let calls = 0;
+  const callFor = (ms: number) => {
+    const id = String(++calls);
+    waitingPromises[id] = {};
+    setTimeout(() => delete waitingPromises[id], ms);
   };
+  let operation: { onDialogClosed: (result: number) => void } | null = null;
+  function dialog(type: string, sketch = false, editing?: string) {
+    const parameters = [parameter('endBound', 'enum', log), parameter('oppositeDirection', 'boolean', log), parameter('depth', 'quantity', log)];
+    const featureId = editing ?? `F-${type}`;
+    inModel.add(featureId);
+    return {
+      featureModel: { parameters, get: (key: string) => (key === 'featureType' ? type : key === 'featureId' ? featureId : undefined), getParameter: (id: string) => parameters.find((p) => p.getParameterId() === id) ?? null },
+      isSketchFeatureController: () => sketch,
+      getIsNewFeature: () => editing === undefined,
+    };
+  }
   const toolbar = {
     getSearchableTools: () => tools,
-    shouldShowTool: (tool: Tool) => !tool.hidden,
+    shouldShowTool: (tool: Tool) => !tool.hidden && (specsLoaded || tool.command === 'newSketch'),
     getDisabledCommands: () => Object.fromEntries((options.disabled ?? []).map((command) => [command, true])),
     $i18next: { t: (key: string) => key.replace('server:::', '') },
     executeCommand(namespace: string, command: string, details?: string) {
@@ -74,29 +93,41 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
       const opens = options.opens ?? (namespace === '' ? 'nothing' : command === 'replaceAssemblyPart' ? 'operation' : 'feature');
       // Onshape asks its server for the feature's settings before its dialog shows.
       setTimeout(() => {
-        if (opens === 'feature') feature = dialog(command === 'newSketch' ? 'newSketch' : command, command === 'newSketch');
+        if (opens === 'feature') {
+          feature = dialog(command === 'newSketch' ? 'newSketch' : command, command === 'newSketch');
+          callFor(50);
+        }
         if (opens === 'operation') operation = { onDialogClosed: (result) => (log.push(`operation closed ${result}`), (operation = null)) };
       }, 20);
     },
   };
-  const controller = { getActiveFeatureController: () => feature, getActiveOperationDialogController: () => operation };
-  const element = { get: (key: string) => (key === 'elementType' ? (options.place ?? 0) : key === 'elementId' ? 'e1' : undefined) };
+  const controller = { getActiveFeatureController: () => feature, getActiveOperationDialogController: () => operation, elementConnection: { connection: { waitingPromises } } };
+  const element = {
+    get: (key: string) => (key === 'elementType' ? (options.place ?? 0) : key === 'elementId' ? 'e1' : undefined),
+    getNodeModelFromFeatureId: (id: string) => (inModel.has(id) ? { id } : null),
+  };
   const root = {
     btTs: {
       injector: { ElementToolbarService: toolbar },
+      elements: { featureSpecs: { FeatureSpecManager: { instance: { getAreFeatureSpecsLoadedForCurrentElement: () => specsLoaded } } } },
       ui: {
         controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } },
-        model: { document: { Model: { getOpenDocumentModel: () => ({ getActiveElement: () => element }), getIsInEditableWorkspace: () => options.editable ?? true } } },
+        // Onshape's Model is a class, with these as its static methods.
+        model: { document: { Model: Object.assign(class Model {}, { getOpenDocumentModel: () => ({ getActiveElement: () => element }), getIsInEditableWorkspace: () => options.editable ?? true }) } },
       },
       getCommandDispatcher: () => ({
         trigger: (name: string, result: unknown) => {
           log.push(`${name} ${String(result)}`);
-          if (name === 'command:closeAllDialogs') feature = null;
+          if (name !== 'command:closeAllDialogs' || !feature) return;
+          const closed = feature;
+          feature = null;
+          callFor(30);
+          if (closed.getIsNewFeature()) setTimeout(() => inModel.delete(String(closed.featureModel.get('featureId'))), 40);
         },
       }),
     },
   };
-  return { root, log, open: (type: string, sketch = false) => (feature = dialog(type, sketch)), shown: () => ({ feature, operation }) };
+  return { root, log, inModel, waiting: () => Object.keys(waitingPromises).length, open: (type: string, sketch = false, editing?: string) => (feature = dialog(type, sketch, editing)), shown: () => ({ feature, operation }) };
 }
 
 const run = (root: unknown, args: unknown, fail: string[] = []) => onshapeCommands({ fail }, root).call('onshape.run', args);
@@ -106,9 +137,9 @@ afterEach(() => {
 });
 
 describe('onshapeCommands', () => {
-  it("lists the commands Onshape's own tool search offers here, each by an id that is its own", () => {
+  it("lists the commands Onshape's own tool search offers here, each by an id that is its own", async () => {
     const { root } = page();
-    const answer = onshapeCommands({ fail: [] }, root).call('onshape.commands', {});
+    const answer = await onshapeCommands({ fail: [] }, root).call('onshape.commands', {});
     expect(answer).toEqual({
       value: [
         { id: 'newSketch', label: 'Sketch', feature: 'newSketch' },
@@ -124,10 +155,28 @@ describe('onshapeCommands', () => {
     });
   });
 
+  it('waits for Onshape to load its feature specs, before which it lists only some commands', async () => {
+    const { root } = page({ specsLoadIn: 60 });
+    const answer = (await onshapeCommands({ fail: [] }, root).call('onshape.commands', {})) as { value: { id: string }[] };
+    expect(answer.value.map((c) => c.id)).toContain('fillet');
+    const loaded = page({ specsLoadIn: 60 });
+    await expect(run(loaded.root, { id: 'fillet' })).resolves.toEqual({ value: { dialog: true } });
+    vi.useFakeTimers();
+    const never = page({ specsLoadIn: Infinity });
+    const listed = onshapeCommands({ fail: [] }, never.root).call('onshape.commands', {});
+    const ran = run(never.root, { id: 'fillet' });
+    await vi.runAllTimersAsync();
+    await expect(listed).resolves.toEqual({ error: { code: 'busy', message: 'Onshape is still loading the tab. Try again in a moment.' } });
+    await expect(ran).resolves.toEqual({ error: { code: 'busy', message: 'Onshape is still loading the tab. Try again in a moment.' } });
+    expect(never.log).toEqual([]);
+  });
+
   it('runs a command through the call its toolbar button makes, and answers once its dialog shows', async () => {
-    const { root, log, shown } = page();
+    const { root, log, shown, waiting } = page();
     await expect(run(root, { id: 'fillet' })).resolves.toEqual({ value: { dialog: true } });
     expect(log).toEqual(['run CREATE_FEATURE/fillet']);
+    // Only once Onshape has answered the calls that open it, so closing it at once is safe.
+    expect(waiting()).toBe(0);
     expect(shown().feature?.featureModel.get('featureType')).toBe('fillet');
     const assembly = page({ place: 1 });
     await expect(run(assembly.root, { id: 'mate:FASTENED' })).resolves.toEqual({ value: { dialog: true } });
@@ -187,6 +236,7 @@ describe('onshapeCommands', () => {
     expect(await run(refused.root, { id: 'extrude', values: { endBound: 'sideways' } })).toEqual({ error: { code: 'rejected', message: 'Onshape refused endBound: Incompatible data for list box type: sideways' } });
     expect(refused.shown().feature).toBeNull();
     expect(refused.log).toContain('command:closeAllDialogs 0');
+    expect([...refused.inModel]).toEqual(['F1']);
     // An expression Onshape checks a moment later.
     const later = page();
     expect(await run(later.root, { id: 'extrude', values: { depth: 'deep' } })).toEqual({ error: { code: 'rejected', message: 'Onshape refused depth: Enter a valid expression.' } });
@@ -225,16 +275,23 @@ describe('onshapeCommands', () => {
   });
 
   it("closes a feature or operation dialog without committing it, as its own cancel does", async () => {
-    const { root, log, open, shown } = page({ place: 1 });
+    const { root, log, open, shown, inModel, waiting } = page({ place: 1 });
     const commands = onshapeCommands({ fail: [] }, root);
-    expect(commands.call('onshape.closeDialog', {})).toEqual({ value: { closed: false } });
+    expect(await commands.call('onshape.closeDialog', {})).toEqual({ value: { closed: false } });
     open('fillet');
-    expect(commands.call('onshape.closeDialog', {})).toEqual({ value: { closed: true } });
+    // It answers once the new feature its dialog added is out of the model again, and no call waits.
+    expect(await commands.call('onshape.closeDialog', {})).toEqual({ value: { closed: true } });
     expect(shown().feature).toBeNull();
+    expect([...inModel]).toEqual(['F1']);
+    expect(waiting()).toBe(0);
+    // Closing the dialog of a feature being edited keeps the feature.
+    open('extrude', false, 'F1');
+    expect(await commands.call('onshape.closeDialog', {})).toEqual({ value: { closed: true } });
+    expect([...inModel]).toEqual(['F1']);
     await run(root, { id: 'replaceAssemblyPart' });
-    expect(commands.call('onshape.closeDialog', {})).toEqual({ value: { closed: true } });
+    expect(await commands.call('onshape.closeDialog', {})).toEqual({ value: { closed: true } });
     expect(shown().operation).toBeNull();
-    expect(log).toEqual(['command:closeAllDialogs 0', 'run START_ASSEMBLY_TOOL/replaceAssemblyPart', 'operation closed 0']);
+    expect(log).toEqual(['command:closeAllDialogs 0', 'command:closeAllDialogs 0', 'run START_ASSEMBLY_TOOL/replaceAssemblyPart', 'operation closed 0']);
   });
 
   it('turns off only its own functions when a piece it needs is missing, and works only in a Part Studio or an Assembly', async () => {
