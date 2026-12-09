@@ -464,7 +464,7 @@ export interface BillOfMaterialsRow {
  * - `mirror` copies instances across a plane through a face of an instance.
  *
  * A pattern or mirror is known by its id, which the step answers in `added` and under its
- * `ref`; `delete` and `suppress` take it.
+ * `ref`, and `assembly.tree` lists in `patterns`; `delete` and `suppress` take it.
  *
  * A part from a configured Part Studio is inserted in the `configuration` asked for, by each input's
  * id or name and an option's id or name; inputs left out take their defaults. cadflow inserts only
@@ -554,6 +554,20 @@ export interface AssemblyTree {
   connectors: MateConnector[];
   /** The folders of the instance list. */
   folders: Folder[];
+  /** The patterns, mirrors and replicates, which `suppress`, `unsuppress` and `delete` take by their ids. */
+  patterns: AssemblyPattern[];
+}
+
+/** A pattern, mirror or replicate in an Assembly. */
+export interface AssemblyPattern {
+  /** Its id. */
+  id: string;
+  /** Its name, such as `Linear pattern 1`. */
+  name: string;
+  /** Whether it builds, is suppressed or fails. */
+  state: 'ok' | 'info' | 'warning' | 'error' | 'suppressed';
+  /** Onshape's message when it has one. */
+  message?: string;
 }
 
 /**

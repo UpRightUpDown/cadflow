@@ -136,8 +136,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     ],
     featureFolders: ['partstudiofolders.GBTUiCreateFolder', 'partstudiofolders.GBTUiDeleteFolder'],
     assemblyFolders: ['ui.assembly.GBTUiCreateAssemblyFolder', 'ui.assembly.GBTUiAssemblyRestructure'],
+    assemblySuppression: ['ui.GBTUiFeatureSuppressionStatus'],
     assemblyFeatures: [
-      'ui.GBTUiFeatureSuppressionStatus',
       'assembly.GBTMMateGroup',
       'assembly.GBTAssemblyPattern',
       'assembly.GBTMAssemblyPatternFeature',
@@ -240,12 +240,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!has(service, 'getElementConfiguration', 'getElementConfigurationPlainObject', 'createEnumGbtConfigurationParameter', 'getCurrentConfigurationParameter')) throw shapeless();
       return service;
     },
+    // Suppression in an Assembly, built by the Assembly itself as its tree builds it.
+    assemblySuppression: () => {
+      classesFor('assemblySuppression');
+      if (!has(active(), 'createToggleSuppressionMessage')) throw shapeless();
+    },
     // An Assembly's own features beyond mates and connectors, each built from its spec as Onshape's
-    // assembly toolbar builds it, and its suppression, built by the Assembly itself.
+    // assembly toolbar builds it.
     assemblyFeatures: () => {
       classesFor('assemblyFeatures');
       const set = (use('featureSpecs') as { assemblyFeatureSpecSet?: { specs?: unknown } }).assemblyFeatureSpecSet;
-      if (!Array.isArray(set?.specs) || !has(active(), 'createToggleSuppressionMessage')) throw shapeless();
+      if (!Array.isArray(set?.specs)) throw shapeless();
       return set.specs as { gbtSpec?: { featureType: string; featureTypeName: string; parameters: { getDefaultValueWithUniqueId(): Msg }[] } }[];
     },
     assemblyFolders: () => {
@@ -1415,14 +1420,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // step makes gets its id only once Onshape makes it.
     const instance = (given: string): (() => string) => {
       const ref = known.get(given);
-      if (ref && ref.kind !== 'instance') throw new RangeError(`${given} is a ${ref.kind === 'folder' ? 'folder' : 'mate or mate connector'}, not an instance.`);
+      if (ref && ref.kind !== 'instance') throw new RangeError(`${given} is a ${ref.kind === 'folder' ? 'folder' : ref.kind === 'parametric' ? 'pattern or mirror' : 'mate or mate connector'}, not an instance.`);
       if (ref) return () => ref.id!;
       if (!isInstance(given)) throw new RangeError(`${given} is not an instance at the top of this Assembly or in one of its folders, nor a ref an earlier change in this step gave.`);
       return () => given;
     };
     const feature = (given: string, connectorOnly = false): (() => string) => {
       const ref = known.get(given);
-      if (ref?.kind === 'instance' || ref?.kind === 'folder') throw new RangeError(`${given} is ${ref.kind === 'folder' ? 'a folder' : 'an instance'}, not a mate or mate connector.`);
+      if (ref?.kind === 'instance' || ref?.kind === 'folder' || ref?.kind === 'parametric') throw new RangeError(`${given} is ${ref.kind === 'folder' ? 'a folder' : ref.kind === 'parametric' ? 'a pattern or mirror' : 'an instance'}, not a mate or mate connector.`);
+      if (!ref && isParametric(given)) throw new RangeError(`${given} is a pattern or mirror, not a mate or mate connector.`);
       if (ref?.kind === 'mate' && connectorOnly) throw new RangeError(`${given} is a mate, not a mate connector.`);
       if (ref) return () => ref.id!;
       const found = featureNode(given);
@@ -1631,7 +1637,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       } else if ('mate' in change) {
         prepared.push(...mating(change.mate.type, change.mate.between, change.mate.name, change.mate.ref));
       } else if ('suppress' in change) {
-        use('assemblyFeatures');
+        use('assemblySuppression');
         const target = anything(change.suppress);
         const node = () => {
           const found = target.kind === 'feature' ? featureOf(target.id()) : call(assembly().element, 'getNodeModelFromNodeId', target.id());
@@ -2329,13 +2335,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations'], assembly: ['assemblyFolders', 'assemblyFeatures'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
     if (kind === 'assembly') {
-      const features = changes.some((c) => ['suppress', 'group', 'pattern', 'mirror'].some((k) => k in c));
-      return [...(folders ? ['assemblyFolders'] : []), ...(features ? ['assemblyFeatures'] : [])];
+      const features = changes.some((c) => ['group', 'pattern', 'mirror'].some((k) => k in c));
+      const suppression = changes.some((c) => 'suppress' in c);
+      return [...(folders ? ['assemblyFolders'] : []), ...(features ? ['assemblyFeatures'] : []), ...(suppression ? ['assemblySuppression'] : [])];
     }
     const parts = changes.filter((c) => 'part' in c);
     const custom = parts.some((c) => typeof c.material === 'object' && c.material !== null && 'custom' in c.material);

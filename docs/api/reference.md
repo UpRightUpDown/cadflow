@@ -1586,7 +1586,7 @@ One change to the Assembly. An instance, mate or mate connector is named by its 
 
 - `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset with `edit`. - `connector` makes a mate connector at an instance's origin, moved by `offset`. `on` takes the instance's id or ref. - `edit` sets a mate's or mate connector's parameters, by Onshape's ids for them, such as `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`. A number here is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. With `into` it puts the instance last in a folder, and with `after` right after another instance or folder, in the same folder as that one. - `folder` makes a folder holding instances and folders, and `unpack` takes a folder away, leaving what it held where it was. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. Delete a mate and the connectors on an instance before the instance. - `configure` sets the configuration an instance uses: the option for each list input named, by their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow sets only lists, so an instance whose source has another kind of input is refused. - `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror. - `group` makes the instances it holds move as one, as Onshape's Group does. - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an instance, `distance` apart, or `circular` round an edge, over `angle`, a full turn if left out. - `mirror` copies instances across a plane through a face of an instance.
 
-A pattern or mirror is known by its id, which the step answers in `added` and under its `ref`; `delete` and `suppress` take it.
+A pattern or mirror is known by its id, which the step answers in `added` and under its `ref`, and `assembly.tree` lists in `patterns`; `delete` and `suppress` take it.
 
 A part from a configured Part Studio is inserted in the `configuration` asked for, by each input's id or name and an option's id or name; inputs left out take their defaults. cadflow inserts only from a Part Studio whose inputs are all lists.
 
@@ -1644,6 +1644,18 @@ What `assembly.tree` answers: what is at the top of the Assembly.
 | `mates` | `Mate[]` | The mates, in the order of the mate list. |
 | `connectors` | `MateConnector[]` | The mate connectors made in the Assembly itself. |
 | `folders` | `Folder[]` | The folders of the instance list. |
+| `patterns` | `AssemblyPattern[]` | The patterns, mirrors and replicates, which `suppress`, `unsuppress` and `delete` take by their ids. |
+
+### AssemblyPattern
+
+A pattern, mirror or replicate in an Assembly.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id. |
+| `name` | `string` | Its name, such as `Linear pattern 1`. |
+| `state` | `'ok' \| 'info' \| 'warning' \| 'error' \| 'suppressed'` | Whether it builds, is suppressed or fails. |
+| `message` | `string` | Onshape's message when it has one. |
 
 ### ModelChangingEvent
 

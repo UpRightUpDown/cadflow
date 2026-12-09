@@ -409,6 +409,8 @@ describe('onshapePage', () => {
       ['G1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Pair' })],
       ['G1.Mc', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <2>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
       ['Mb.Md', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Inside a subassembly' })],
+      ['P1', node('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: 'Linear pattern 1', status: { statusType: 0, suppressed: true } })],
+      ['P1.I1', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <3>' })],
     ]);
     Object.assign(element, { definition: { assemblyTree: { pathToNodes: tree } } });
     const transform = (x: number) => ({ m03: x, m13: 0.02, m23: -0.0125 });
@@ -428,6 +430,7 @@ describe('onshapePage', () => {
         folders: [{ id: 'G1', name: 'Pair', folder: null, holds: ['Mc'] }],
         mates: [{ id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'] }],
         connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok' }],
+        patterns: [{ id: 'P1', name: 'Linear pattern 1', state: 'suppressed' }],
       },
     });
     expect(onshapePage({ fail: [] }, page(0).root).call('assembly.tree', {})).toEqual({ error: { code: 'wrong-place', message: 'assembly.tree works only in an Assembly, and the tab on screen is a Part Studio.' } });

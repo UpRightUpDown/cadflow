@@ -495,7 +495,11 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             instances: (node.mateConnectors ?? []).map((connector) => owner(id, connector)),
           }));
         const connectors = features.filter(([, node]) => kind(node) === 'MateConnector').map(([id, node]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node) }));
-        return { instances, mates, connectors, folders };
+        // Patterns, mirrors and replicates sit at the top by their own ids, with what they make under them.
+        const patterns = top
+          .filter(([path, node]) => !path.includes('.') && kind(node) === 'ParametricInstance')
+          .map(([path, node]) => ({ id: path, name: String(node.displayName ?? ''), ...state(node) }));
+        return { instances, mates, connectors, folders, patterns };
       },
     },
     'view.turnTo': {

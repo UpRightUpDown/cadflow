@@ -34,6 +34,8 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   // How long Onshape may take to send the document back with its new units, and to open a workspace.
   const showsWithin = 10_000;
+  // How long Onshape may take to answer one call.
+  const answerWithin = 20_000;
 
   // Onshape's number for each kind of quantity its units dialog sets, and the units it offers.
   const kinds = { length: 3, angle: 4, mass: 5 } as const;
@@ -234,14 +236,26 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     return { workspaceId: workspace };
   }
 
-  // The Bill of Materials of the Assembly on screen, as the server last pushed it. Once asked for, a
-  // tab's table stays subscribed, as while its pane is open: the server pushes it again after every
-  // change, and taking the subscription back would stop a pane the person has open.
+  // The Bill of Materials of the Assembly on screen. Each read asks for it again, as the pane does
+  // when it opens, and waits for the table the server pushes for that: the person closing the pane
+  // takes the subscription back, so a table kept from before may be stale. cadflow never takes it
+  // back itself, which would stop a pane the person has open.
   type Table = { nodeId: string; tableRows: Row[] };
   type Row = { Id: string; name?: string; metadataUpdateHref?: string; columnIdToCell?: Record<string, Any & { clone(): Any & { parameter: Any } }> };
   const partNumber = '57f3fb8efa3416c06701d60f';
   const tables = new Map<string, Table>();
+  // How many tables each tab has been pushed, so a read waits for one after it asked.
+  const pushes = new Map<string, number>();
   const subscribed = new WeakMap<object, Set<string>>();
+  // One call to Onshape, bounded: an unanswered call would hold every later step in the tab.
+  const ask = (connection: unknown, message: unknown, what: string): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(fail('failed', `Onshape did not answer in time. ${what}`)), answerWithin);
+      (call(connection, 'callAndPromise', message) as Promise<unknown>).then(
+        (value) => (clearTimeout(timer), resolve(value)),
+        (error: unknown) => (clearTimeout(timer), reject(fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))),
+      );
+    });
   const assemblyId = () => {
     const tab = (use('documentModel') as Model).getActiveElement() as { get(key: string): unknown } | null;
     if (!tab || tab.get('elementType') !== 1) throw new RangeError('This works only in an Assembly, and the tab on screen is not one.');
@@ -256,16 +270,19 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       call(observable, 'subscribe', (message: { elementId?: unknown; billOfMaterialsTable?: Table }) => {
         // Runs inside Onshape's message handling: never throws.
         try {
-          if (message?.billOfMaterialsTable && (message.elementId === undefined || message.elementId === elementId)) tables.set(elementId, message.billOfMaterialsTable);
+          if (message?.billOfMaterialsTable && (message.elementId === undefined || message.elementId === elementId)) {
+            tables.set(elementId, message.billOfMaterialsTable);
+            pushes.set(elementId, (pushes.get(elementId) ?? 0) + 1);
+          }
         } catch {
           // Not a table this tab asked for.
         }
       });
-      tables.delete(elementId);
-      await (call(connection, 'callAndPromise', Object.assign(new (messageClass('ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall'))(), { elementId, subscribe: true })) as Promise<unknown>);
       done.add(elementId);
     }
-    if (!(await until(() => tables.has(elementId), showsWithin))) throw fail('failed', 'Onshape did not send the Bill of Materials in time.');
+    const before = pushes.get(elementId) ?? 0;
+    await ask(connection, Object.assign(new (messageClass('ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall'))(), { elementId, subscribe: true }), 'Read the Bill of Materials again.');
+    if (!(await until(() => (pushes.get(elementId) ?? 0) > before, showsWithin))) throw fail('failed', 'Onshape did not send the Bill of Materials in time.');
     return tables.get(elementId)!;
   }
   // A row's part, from the address Onshape keeps its metadata at: its tab, its id and its configuration.
@@ -293,6 +310,15 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const find = (t: Table) => t.tableRows.find((r) => r.Id === rowId);
     const row = find(await table(elementId));
     if (!row) throw new RangeError(`The Bill of Materials has no row ${rowId}. Read the rows with assembly.billOfMaterials().`);
+    // Reading the table waited on Onshape: the edit goes only to the Assembly and workspace asked for.
+    const here = () => {
+      try {
+        return (use('documentModel') as Model).get('workspaceId') === workspaceId && assemblyId() === elementId;
+      } catch {
+        return false;
+      }
+    };
+    if (!here()) throw fail('failed', 'Another tab or workspace opened before the part number was sent, so nothing was changed.');
     if (rowOf(row).partNumber === value) return rowOf(row);
     const cell = row.columnIdToCell?.[partNumber];
     if (!cell || typeof cell.clone !== 'function') throw new RangeError(`${String(row.name)} has no part number Onshape lets you set here.`);
@@ -302,11 +328,11 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const edit = Object.assign(new (messageClass('ui.billofmaterials.GBTUiBillOfMaterialsTableEdit'))(), { elementId });
     edit.edits = [Object.assign(new (messageClass('ui.GBTUiTableChangeCell'))(), { tableNodeId: tables.get(elementId)!.nodeId, rowId, columnId: partNumber, cell: changed })];
     edit.editDescription = (edit as unknown as { constructEditMessage(what: string, detail: string): string }).constructEditMessage('Edit table', '');
-    const answer = (await (call(use('billOfMaterials'), 'callAndPromise', edit) as Promise<{ metadataUpdateStatus?: unknown } | null>)) ?? {};
+    const answer = ((await ask(use('billOfMaterials'), edit, 'The part number may still change: read it again with assembly.billOfMaterials.')) ?? {}) as { metadataUpdateStatus?: unknown };
     if (answer.metadataUpdateStatus !== 1) throw fail('rejected', 'Onshape did not set the part number.');
     // The server pushes the table again with the new number.
     const shows = () => {
-      if (model !== (use('documentModel') as Model) && (use('documentModel') as Model).get('workspaceId') !== workspaceId) throw fail('failed', 'Another workspace opened in this tab before Onshape showed the part number. Read it again with assembly.billOfMaterials.');
+      if (!here()) throw fail('failed', 'Another tab or workspace opened before Onshape showed the part number, so cadflow cannot tell whether it changed. Read it again with assembly.billOfMaterials.');
       const now = tables.get(elementId) && find(tables.get(elementId)!);
       return now !== undefined && rowOf(now).partNumber === value;
     };

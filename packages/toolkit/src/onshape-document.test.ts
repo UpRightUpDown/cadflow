@@ -207,7 +207,8 @@ describe('document.switchWorkspace', () => {
 
 // An Assembly's Bill of Materials, as its pane gets it: a subscription the server answers by pushing
 // the table, and an edit of a cell, which the server applies and pushes the table again for.
-function bomPage(options: { setTo?: (value: string) => string; status?: number; elementType?: number } = {}) {
+function bomPage(options: { setTo?: (value: string) => string; status?: number; elementType?: number; silent?: boolean; switchesOnRead?: boolean } = {}) {
+  let workspace = 'w1';
   const sent: { name: string; fields: Record<string, unknown> }[] = [];
   const message = (name: string) =>
     class {
@@ -236,6 +237,10 @@ function bomPage(options: { setTo?: (value: string) => string; status?: number; 
     getObservableForMessageType: (type: unknown) => ({ subscribe: (fn: (m: unknown) => void) => (type === Data ? listeners.push(fn) : 0) }),
     callAndPromise: async (m: Record<string, unknown> & { getMessageName(): string }) => {
       sent.push({ name: m.getMessageName(), fields: { ...m } });
+      // An Onshape that never answers.
+      if (options.silent) return new Promise(() => {});
+      // Another workspace, whose Assembly has the same id, opens while the table is read.
+      if (m instanceof Subscribe! && options.switchesOnRead) workspace = 'w2';
       if (m instanceof Subscribe!) push();
       if (m instanceof Edit!) {
         const [change] = m.edits as { rowId: string; cell: { parameter: { value: string } } }[];
@@ -248,16 +253,18 @@ function bomPage(options: { setTo?: (value: string) => string; status?: number; 
   };
   const exports = { a: AddFeature, b: Subscribe, c: Data, d: Edit, e: Change };
   const require = Object.assign(() => exports, { m: { m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') } });
-  const model = { get: (key: string) => ({ workspaceId: 'w1', documentId: 'd1', canEdit: true })[key], getActiveElement: () => ({ get: (key: string) => ({ elementId: 'a1', elementType: options.elementType ?? 1 })[key] }) };
+  const model = { get: (key: string) => ({ workspaceId: workspace, documentId: 'd1', canEdit: true })[key], getActiveElement: () => ({ get: (key: string) => ({ elementId: 'a1', elementType: options.elementType ?? 1 })[key] }) };
   const root = {
     webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
     btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ connection: { send() {} }, elementConnection }) } } } } },
   };
-  return { root, sent };
+  // The person types a number in the pane, then closes it, which takes the subscription back.
+  const personSets = (row: string, value: string) => (numbers[row] = value);
+  return { root, sent, personSets };
 }
 
 describe("an Assembly's Bill of Materials", () => {
-  it('reads each part in each configuration with its part number, subscribing once as the pane does', async () => {
+  it('reads each part in each configuration with its part number, asking for the table each time as the pane does when it opens', async () => {
     const { root, sent } = bomPage();
     const kit = onshapeDocument({ fail: [] }, root);
     const rows = [
@@ -266,7 +273,35 @@ describe("an Assembly's Bill of Materials", () => {
     ];
     expect(await kit.call('assembly.billOfMaterials', {})).toEqual({ value: rows });
     expect(await kit.call('assembly.billOfMaterials', {})).toEqual({ value: rows });
-    expect(sent.map((s) => [s.name, s.fields.subscribe])).toEqual([['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', true]]);
+    expect(sent.map((s) => [s.name, s.fields.subscribe])).toEqual([
+      ['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', true],
+      ['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', true],
+    ]);
+  });
+
+  it('reads a number the person set since, though no table was pushed for it', async () => {
+    const { root, personSets } = bomPage();
+    const kit = onshapeDocument({ fail: [] }, root);
+    await kit.call('assembly.billOfMaterials', {});
+    personSets('r1', 'CF-009');
+    expect(await kit.call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ id: 'r1', partNumber: 'CF-009' }, { id: 'r2' }] });
+  });
+
+  it('sends no edit when another workspace opened while the table was read', async () => {
+    const { root, sent } = bomPage({ switchesOnRead: true });
+    expect(await onshapeDocument({ fail: [] }, root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1' })).toMatchObject({ error: { code: 'failed' } });
+    expect(sent.filter((s) => s.name.endsWith('TableEdit'))).toEqual([]);
+  });
+
+  it('fails in time when Onshape never answers, rather than hold the tab', async () => {
+    vi.useFakeTimers();
+    try {
+      const answer = onshapeDocument({ fail: [] }, bomPage({ silent: true }).root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1' });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("sets one row's part number with the table's own cell edit and answers once the table shows it", async () => {

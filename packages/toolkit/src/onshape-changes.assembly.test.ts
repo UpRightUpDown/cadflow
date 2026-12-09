@@ -443,7 +443,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
     for (const fn of outgoing) fn({ callId: 1, call: message });
   };
   // A pattern or mirror fails, as Onshape's does, once a seed it copies is gone.
-  const parametricFailing = (f: Parametric) => f.failing || (f.seeds.some((id) => !state.instances[id]) ? 'Pattern cannot be computed.' : '');
+  const parametricFailing = (f: Parametric) => f.failing || (f.seeds.some((id) => !state.instances[id] || state.instances[id].suppressed) ? 'Pattern cannot be computed.' : '');
   const featureModel = (id: string) => {
     const f = state.features[id];
     return f && { name_: f.name, nodeId: id, featureType: f.featureType, hasRegenError: f.failing ? 3 : 0, regenErrorMsg: f.failing, suppressed: f.suppressed === true };
@@ -600,12 +600,12 @@ describe('onshapeChanges in an Assembly', () => {
       { pattern: { type: 'linear', seeds: ['a'], direction: { instance: 'a', id: 'JHl' }, distance: '30 mm', count: 3, ref: 'row' } },
       { mirror: { seeds: ['b'], plane: { instance: 'b', id: 'JHK' }, ref: 'm' } },
       { suppress: 'row' },
-      { suppress: 'b' },
+      { suppress: 'g' },
     ]);
     if (!('value' in answer)) throw new Error(answer.error.message);
     const { refs } = answer.value;
     expect(answer.value.added).toEqual(expect.arrayContaining([refs.g, refs.row, refs.m]));
-    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 60,0,0 suppressed', 'Pair', 'Linear pattern 1 (suppressed)', 'Mirror 2']);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 60,0,0', 'Pair (suppressed)', 'Linear pattern 1 (suppressed)', 'Mirror 2']);
     // The pattern's node holds what was asked, as its dialog fills it.
     const pattern = page.state().parametric[refs.row!]!.parameters;
     const value = (id: string) => pattern.find((p) => p.parameterId === id)!;
@@ -615,7 +615,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect([value('distance').expression, value('distance').value, value('distance').units, value('instanceCount').value]).toEqual(['30 mm', 30, 'millimeter', 3]);
     // A mirror's plane is the mate connector Onshape makes for the open feature, before its commit.
     expect(page.writes().filter((name) => /AddNode|CreateMateConnector$|Commit/.test(name)).slice(-3)).toEqual(['ui.assembly.GBTUiAssemblyAddNode', 'ui.assembly.GBTUiCreateMateConnector', 'ui.GBTUiCommit']);
-    expect(page.lists.undoStrings.slice(0, 2)).toEqual(['Suppress : Part 1 <2> (Acme)', 'Suppress : Linear pattern 1 (Acme)']);
+    expect(page.lists.undoStrings.slice(0, 2)).toEqual(['Suppress : Pair (Acme)', 'Suppress : Linear pattern 1 (Acme)']);
     page.undo();
     await settle();
     expect(page.tree()).toEqual([]);
@@ -632,6 +632,15 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ pattern: { type: 'linear', seeds: [a!], direction: { instance: a!, id: 'JHl' }, distance: '30 deg', count: 2 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('distance') } });
     expect(await step(page, [{ mirror: { seeds: ['nothing'], plane: { instance: a!, id: 'JHK' } } }])).toMatchObject({ error: { code: 'invalid-args' } });
     expect(page.writes()).toEqual([]);
+  });
+
+  it("refuses and takes back suppressing the seed of a pattern made before, which leaves it failing", async () => {
+    const page = assembly();
+    const made = await step(page, [...pair.slice(0, 1), { pattern: { type: 'linear', seeds: ['a'], direction: { instance: 'a', id: 'JHl' }, distance: '30 mm', count: 2, ref: 'row' } }]);
+    if (!('value' in made)) throw new Error(made.error.message);
+    expect(await step(page, [{ suppress: made.value.refs.a! }])).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Linear pattern 1: Pattern cannot be computed.') } });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Linear pattern 1']);
+    expect(await step(page, [{ rename: made.value.refs.row!, name: 'Row' }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('a pattern or mirror, not a mate') } });
   });
 
   it('inserts a configured part in the configuration asked for, by input and option names, and refuses an option it has not', async () => {
