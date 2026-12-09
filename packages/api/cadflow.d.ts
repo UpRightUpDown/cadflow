@@ -95,6 +95,19 @@ export interface DocumentInfo {
   canEdit: boolean;
 }
 
+/**
+ * The units a workspace shows and takes values in, by the names Onshape gives them, as its Workspace
+ * units dialog sets them.
+ */
+export interface Units {
+  /** The unit of length. */
+  length: 'millimeter' | 'centimeter' | 'meter' | 'inch' | 'foot' | 'yard';
+  /** The unit of angle. */
+  angle: 'degree' | 'radian';
+  /** The unit of mass. */
+  mass: 'kilogram' | 'gram' | 'pound' | 'ounce';
+}
+
 /** One feature in a Part Studio's feature list. */
 export interface Feature {
   /** The feature's id, which stays the same when it is renamed. */
@@ -679,6 +692,12 @@ export interface Events {
 export interface FunctionMap extends PackageFunctions {
   /** The same as `cadflow.document.info()`. */
   'cadflow.document.info': { args: Record<string, never>; result: DocumentInfo };
+  /** The same as `cadflow.document.units()`. */
+  'cadflow.document.units': { args: Record<string, never>; result: Units };
+  /** The same as `cadflow.document.setUnits(units)`. */
+  'cadflow.document.setUnits': { args: { units: Partial<Units> }; result: Units };
+  /** The same as `cadflow.document.switchWorkspace(workspace)`. */
+  'cadflow.document.switchWorkspace': { args: { workspace: string }; result: { workspaceId: string } };
   /** The same as `cadflow.partStudio.features()`. */
   'cadflow.partStudio.features': { args: Record<string, never>; result: Feature[] };
   /** The same as `cadflow.partStudio.parts()`. */
@@ -888,6 +907,49 @@ export interface DocumentTools {
    * cadflow.notify(`${info.elementName} is open${info.canEdit ? '' : ', read only'}.`);
    */
   info(): Promise<DocumentInfo>;
+  /**
+   * Answers the units of the open workspace: the ones its parts and features show, and an
+   * expression without a unit takes.
+   * @places onshape
+   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot find its units.
+   * @throws failed Onshape refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const units = await cadflow.document.units();
+   * cadflow.log(`Lengths are in ${units.length}.`);
+   */
+  units(): Promise<Units>;
+  /**
+   * Sets the units of the open workspace, as Onshape's Workspace units dialog does, and answers
+   * them once Onshape shows them. Units left out stay as they are. Onshape works out the units of
+   * area and volume from the length. The change is not a step: it has no entry in Onshape's undo
+   * list, so set the units back to take it back.
+   * @places onshape
+   * @throws invalid-args A unit is not one Onshape offers, or a kind is not length, angle or mass. The message lists what fits.
+   * @throws cannot-edit The person can only view this document.
+   * @throws failed Onshape did not show the new units in time, or refused the call. The message says why.
+   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot find its units.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const before = await cadflow.document.units();
+   * await cadflow.document.setUnits({ length: 'millimeter' });
+   * await cadflow.document.setUnits({ length: before.length });
+   */
+  setUnits(units: Partial<Units>): Promise<Units>;
+  /**
+   * Opens another workspace of the open document in this tab, by its id, as Onshape's Versions and
+   * history panel does, and answers once Onshape shows one of its tabs. Onshape also makes it the
+   * workspace the document opens in next time.
+   * @places onshape
+   * @throws invalid-args `workspace` is not a workspace id, 24 letters and digits as in the address after `/w/`.
+   * @throws failed The document has no such workspace that the person can open, so Onshape opened another, or Onshape did not open it in time. The message names the workspace that is open.
+   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot open workspaces.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { workspaceId } = await cadflow.document.info();
+   * await cadflow.document.switchWorkspace(workspaceId);
+   */
+  switchWorkspace(workspace: string): Promise<{ workspaceId: string }>;
 }
 
 /** The Part Studio on screen. Part of the toolkit. Reading never changes the model. */

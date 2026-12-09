@@ -1,0 +1,177 @@
+import { describe, expect, it, vi } from 'vitest';
+import { onshapeDocument } from './onshape-document.ts';
+
+// A stand-in for the parts of Onshape's page that the document's own settings use: its units model,
+// its units message, its connection and its way to open a workspace. It tests the toolkit's own
+// rules. Whether Onshape's page has these shapes is checked by the document scenario.
+
+const workspaces = ['4775484f57937ba8942e9b6f', 'e92963ac762de8cd0e8c40cf'];
+
+function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: string; noUnits?: boolean } = {}) {
+  const sent: Record<string, unknown>[] = [];
+  const visits: string[] = [];
+  // Onshape's units, by its number for each kind of quantity.
+  let units: Record<number, string> = { 3: 'inch', 4: 'degree', 5: 'pound', 6: 'second', 17: 'squareInch', 18: 'cubicInch' };
+  const settings = {
+    getAsGBTModelSettings: () => ({ defaultUnits: { units: { ...units } } }),
+    getLengthUnits: () => units[3],
+    getAngleUnits: () => units[4],
+    getMassUnits: () => units[5],
+    getWorkspaceUnitsDisplayPrecision: () => ({ inch: 3 }),
+  };
+  class ChangeUnits {
+    editDescription = '';
+    defaultUnits = { units: {} as Record<number, string> };
+    unitsDisplayDecimalPlaces = {};
+    getMessageName() {
+      return 'ui.document.GBTUiChangeUnits';
+    }
+    constructEditMessage(what: string, detail: string) {
+      return `${what} : ${detail}`;
+    }
+  }
+  class AddFeature {
+    getMessageName() {
+      return 'ui.GBTUiAddFeatureCall';
+    }
+  }
+  // Each module's source holds what the toolkit looks for: Onshape's messages, and its units model.
+  const modules: Record<string, unknown> = {
+    m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }'),
+    m2: new Function('return class { getAsGBTModelSettings(){} }'),
+  };
+  const exports: Record<string, Record<string, unknown>> = { m1: { a: AddFeature, b: ChangeUnits }, m2: { Z: () => settings } };
+  const require = Object.assign((id: string) => exports[id]!, { m: options.noUnits ? { m1: modules.m1 } : modules });
+  const model = (workspaceId: string, tab: boolean) => ({
+    get: (key: string) => ({ workspaceId, documentId: 'd1', canEdit: options.canEdit ?? true })[key],
+    getActiveElement: () => (tab ? { get: (key: string) => (key === 'elementId' ? 'e1' : 0) } : null),
+  });
+  let open = model(workspaces[0]!, true);
+  const root = {
+    webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
+    btTs: {
+      ui: {
+        model: { document: { Model: { getOpenDocumentModel: () => open } } },
+        controller: {
+          documentcontroller: {
+            Controller: {
+              getOpenDocumentController: () => ({
+                connection: {
+                  send(message: ChangeUnits) {
+                    sent.push({ name: message.getMessageName(), editDescription: message.editDescription, units: message.defaultUnits.units, places: message.unitsDisplayDecimalPlaces });
+                    // Onshape sends the new units back with the document a moment later.
+                    if (options.unitsShowIn !== Infinity) setTimeout(() => (units = { ...message.defaultUnits.units }), options.unitsShowIn ?? 20);
+                  },
+                },
+              }),
+            },
+          },
+        },
+      },
+      injector: {
+        StateService: {
+          goToDocumentWorkspace(documentId: string, workspaceId: string) {
+            visits.push(`${documentId}/${workspaceId}`);
+            // Onshape makes a new document model, then opens a tab in it. An id it does not know
+            // opens the document's default workspace.
+            const landed = options.landsIn ?? workspaceId;
+            setTimeout(() => (open = model(landed, false)), 10);
+            setTimeout(() => (open = model(landed, true)), 30);
+            return Promise.resolve();
+          },
+        },
+      },
+    },
+  };
+  return { root, sent, visits, units: () => units };
+}
+
+const call = (root: unknown, name: string, args: unknown = {}) => onshapeDocument({ fail: [] }, root).call(name, args);
+
+describe('document.units', () => {
+  it("reads the workspace's length, angle and mass units", async () => {
+    const { root } = page();
+    expect(await call(root, 'document.units')).toEqual({ value: { length: 'inch', angle: 'degree', mass: 'pound' } });
+  });
+});
+
+describe('document.setUnits', () => {
+  it('sends the whole map with what is asked changed, as the units dialog does, and answers once the page shows it', async () => {
+    const { root, sent } = page();
+    expect(await call(root, 'document.setUnits', { units: { length: 'millimeter' } })).toEqual({ value: { length: 'millimeter', angle: 'degree', mass: 'pound' } });
+    expect(sent).toEqual([
+      {
+        name: 'ui.document.GBTUiChangeUnits',
+        editDescription: 'Change : Document units',
+        units: { 3: 'millimeter', 4: 'degree', 5: 'pound', 6: 'second', 17: 'squareInch', 18: 'cubicInch' },
+        places: { inch: 3 },
+      },
+    ]);
+  });
+
+  it('sends nothing when the units already are as asked', async () => {
+    const { root, sent } = page();
+    expect(await call(root, 'document.setUnits', { units: { length: 'inch' } })).toEqual({ value: { length: 'inch', angle: 'degree', mass: 'pound' } });
+    expect(sent).toEqual([]);
+  });
+
+  it('refuses a unit Onshape does not offer, and an empty change, before sending', async () => {
+    const { root, sent } = page();
+    expect(await call(root, 'document.setUnits', { units: { length: 'furlong' } })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('millimeter') } });
+    expect(await call(root, 'document.setUnits', { units: { area: 'squareMeter' } })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await call(root, 'document.setUnits', { units: {} })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(sent).toEqual([]);
+  });
+
+  it('refuses in a document the person can only view', async () => {
+    const { root, sent } = page({ canEdit: false });
+    expect(await call(root, 'document.setUnits', { units: { length: 'millimeter' } })).toMatchObject({ error: { code: 'cannot-edit' } });
+    expect(sent).toEqual([]);
+  });
+
+  it('fails when Onshape never shows the new units', async () => {
+    vi.useFakeTimers();
+    try {
+      const { root } = page({ unitsShowIn: Infinity });
+      const answer = call(root, 'document.setUnits', { units: { mass: 'kilogram' } });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await answer).toMatchObject({ error: { code: 'failed' } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is off when the units model cannot be found, and reading still names it', async () => {
+    const { root } = page({ noUnits: true });
+    const kit = onshapeDocument({ fail: [] }, root);
+    expect(kit.selfTest().find((check) => check.piece === 'units')).toMatchObject({ ok: false });
+    expect(await kit.call('document.units', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('units') } });
+  });
+});
+
+describe('document.switchWorkspace', () => {
+  it("opens the workspace with Onshape's own navigation and answers once it shows a tab", async () => {
+    const { root, visits } = page();
+    expect(await call(root, 'document.switchWorkspace', { workspace: workspaces[1] })).toEqual({ value: { workspaceId: workspaces[1] } });
+    expect(visits).toEqual([`d1/${workspaces[1]}`]);
+  });
+
+  it('does nothing for the workspace already open', async () => {
+    const { root, visits } = page();
+    expect(await call(root, 'document.switchWorkspace', { workspace: workspaces[0] })).toEqual({ value: { workspaceId: workspaces[0] } });
+    expect(visits).toEqual([]);
+  });
+
+  it('refuses what is not a workspace id before going anywhere', async () => {
+    const { root, visits } = page();
+    expect(await call(root, 'document.switchWorkspace', { workspace: 'Main' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(visits).toEqual([]);
+  });
+
+  it('fails, naming where it went, when Onshape opens another workspace instead', async () => {
+    const { root } = page({ landsIn: workspaces[0] });
+    expect(await call(root, 'document.switchWorkspace', { workspace: 'aaaaaaaaaaaaaaaaaaaaaaaa' })).toMatchObject({
+      error: { code: 'failed', message: expect.stringContaining(workspaces[0]!) },
+    });
+  });
+});
