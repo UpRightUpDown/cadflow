@@ -909,19 +909,25 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // table's Insert Variable Studio adds it: it shows as a table of its own, by the studio's name.
     const usingStudio = (given: string): Prepared => {
       use('variableStudios');
-      const studios = (call(documentModel(), 'getElements') as Node[]).filter((tab) => tab.get('elementType') === 8);
-      const named = studios.filter((tab) => tab.get('elementId') === given || tab.get('name') === given);
-      if (named.length === 0) throw new RangeError(`This document has no Variable Studio named ${given}.`);
-      const studio = named[0]!;
-      // The Part Studio's tables name a studio only by its name.
-      const twins = studios.filter((tab) => tab.get('name') === studio.get('name')).length;
-      if (twins > 1) throw new RangeError(`This document has ${twins} Variable Studios named ${String(studio.get('name'))}: rename one so cadflow can tell them apart.`);
+      const studiosNow = () => (call(documentModel(), 'getElements') as Node[]).filter((tab) => tab.get('elementType') === 8);
+      // An id first, then a name.
+      const studio = studiosNow().find((tab) => tab.get('elementId') === given) ?? studiosNow().find((tab) => tab.get('name') === given);
+      if (!studio) throw new RangeError(`This document has no Variable Studio named ${given}.`);
+      // The Part Studio's tables name a studio only by its name, so it must be the only one with it,
+      // checked again after each wait on Onshape.
+      const alone = () => {
+        const twins = studiosNow().filter((tab) => tab.get('name') === studio.get('name')).length;
+        if (twins > 1) throw new RangeError(`This document has ${twins} Variable Studios named ${String(studio.get('name'))}: rename one so cadflow can tell them apart.`);
+      };
+      alone();
       const name = () => String(studio.get('name'));
       // The Part Studio's own table is titled with its own name, which a studio's name may match.
       const used = async (fresh = false) => (await variableTables(elementId, fresh)).some((t) => t.tableId !== 'localVariableTable' && t.title === name());
       return {
         async start() {
-          if (await used(true)) return null;
+          const already = await used(true);
+          alone();
+          if (already) return null;
           const version = (studio.get('microversionId') as { theId?: unknown } | undefined)?.theId;
           if (typeof version !== 'string') throw shapeless();
           const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';

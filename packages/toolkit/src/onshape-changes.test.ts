@@ -153,7 +153,7 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
@@ -404,7 +404,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     for (const fn of outgoing) fn({ callId: 1, call: message });
   };
   // The document's tabs: this Part Studio and one Variable Studio.
-  const studios = [{ elementId: 'v1', name: 'Variable Studio 1', microversion: 'm9' }, ...(options.twin ? [{ elementId: 'v2', name: 'Variable Studio 1', microversion: 'm8' }] : [])];
+  const studios = [{ elementId: 'v1', name: 'Variable Studio 1', microversion: 'm9' }, ...(options.twin || options.second ? [{ elementId: 'v2', name: options.second ?? 'Variable Studio 1', microversion: 'm8' }] : [])];
   const documentModel = {
     getElements: () => [{ get: (key: string) => ({ elementId: 'e1', elementType: 0, name: 'Part Studio 1' })[key] }, ...studios.map((v) => ({ get: (key: string) => ({ elementId: v.elementId, elementType: 8, name: v.name, microversionId: { theId: v.microversion } })[key] }))],
     get: (key: string) => ({ canEdit: options.canEdit ?? true, workspaceId: 'w1' })[key],
@@ -531,7 +531,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   // A checkbox input, which has no options, as the person might have made it.
   const addCheckbox = (name: string) => nowConfig().inputs.push({ id: 'Box_hollow', name, options: undefined as unknown as [], defaultValue: 'false' });
   const configuration = () => ({ inputs: nowConfig().inputs.map((i) => `${i.name}: ${i.options.map((o) => (o.option === i.defaultValue ? `${o.optionName}*` : o.optionName)).join(', ')}`), current: nowConfig().current });
-  return { root, sent, features, lists, undo, redo, now, configuration, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn };
+  return { root, sent, features, lists, undo, redo, now, configuration, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios };
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -666,6 +666,19 @@ describe('onshapeChanges', () => {
     const page = studio({ twin: true });
     const changes = onshapeChanges({ fail: [] }, page.root);
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ useVariableStudio: 'v1' }]) })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('rename one') } });
+    expect(page.sent.filter((name) => name.includes('Reference'))).toEqual([]);
+  });
+
+  it("takes a studio's id before another studio's name, and refuses a name shared since the step was asked for", async () => {
+    let page = studio({ second: 'v1' });
+    let changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ useVariableStudio: 'v1' }])).toHaveProperty('value');
+    expect(page.lists.undoStrings).toEqual(['Insert Variable Studio 1 (Acme)']);
+    // The person renames another studio to this one's name while its tables are read.
+    page = studio({ second: 'Variable Studio 2', beforeSend: (name) => name.endsWith('SubscriptionCall') && (page.studios[1]!.name = 'Variable Studio 1') });
+    changes = onshapeChanges({ fail: [] }, page.root);
+    expect(await run([{ useVariableStudio: 'v1' }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('rename one') } });
     expect(page.sent.filter((name) => name.includes('Reference'))).toEqual([]);
   });
 
