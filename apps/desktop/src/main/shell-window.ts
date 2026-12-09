@@ -193,12 +193,11 @@ export class ShellWindow {
   }
 
   push(state: ShellState): void {
-    // Each step of the tour over the page takes the focus, even from a tab its own step opened,
-    // so its keys reach it.
-    if (state.tour !== this.#tour) {
-      this.#tour = state.tour;
-      if (this.#screen === null) this.#showOverlay();
-    }
+    // The tour takes the focus as it starts. A step the person does keeps the focus where they
+    // put it, such as the address bar of a tab they opened; Esc reaches the tour from the shell too.
+    const was = this.#tour;
+    this.#tour = state.tour;
+    if ((was === null) !== (state.tour === null) && this.#screen === null) this.#showOverlay();
     for (const contents of [this.window.webContents, this.#overlay.webContents]) {
       if (!contents.isDestroyed()) contents.send(channels.state, state);
     }

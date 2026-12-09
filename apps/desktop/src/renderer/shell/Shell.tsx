@@ -10,6 +10,7 @@ import { Toolbar } from './Toolbar.tsx';
 export function Shell() {
   const state = useShellState();
   useTourAnchor(state);
+  useTourEscape(state);
   if (!state) return <div className="h-9 bg-chrome" />;
   const tab = state.tabs.find((each) => each.active);
   const newTabKeys = state.commands.find((command) => command.id === 'tabs.new')?.keys[0];
@@ -59,4 +60,20 @@ function useTourAnchor(state: ShellState | null): void {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, [step]);
+}
+
+// Esc ends the tour over the page from the shell's rows too, once the focus is out of a text box,
+// as after the tabs step leaves it in the address bar. The overlay's card handles its own keys.
+function useTourEscape(state: ShellState | null): void {
+  const touring = state !== null && state.tour !== null && state.screen === null;
+  useEffect(() => {
+    if (!touring) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.key !== 'Escape' || event.defaultPrevented || target?.closest('input, textarea, [contenteditable]')) return;
+      run('tour.end');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [touring]);
 }

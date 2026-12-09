@@ -124,10 +124,15 @@ function Pointer({ anchor, step, children }: { anchor: TourAnchor; step: TourSte
   );
 }
 
-// Not keyed by step: the button that moved the tour keeps the focus, so Esc still reaches the screen.
+// A button pressed here hands the focus back to the screen's search, so Esc and typing reach the
+// screen as before.
+const refocusScreen = () =>
+  requestAnimationFrame(() => document.querySelector<HTMLElement>('[cmdk-input], [data-screen-column] input')?.focus());
+
 function Dock({ children }: { children: ReactNode }) {
   return (
     <div
+      onClickCapture={refocusScreen}
       role="dialog"
       aria-labelledby="tour-title"
       // In the corner, beside the palette and the screens, which sit in the middle.
