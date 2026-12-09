@@ -101,8 +101,6 @@ try {
   try {
     if (pair) await run('acme.pairs.remove', pair).catch((error: unknown) => console.log(`  could not delete the pair: ${String(error)}`));
     if (partStudioChanged && partStudio !== null) {
-      // A run that stopped while Globex limits kept variables would have it stop this change too.
-      await client.call(settingsSet, { id: 'globex.limits.variables', value: false }).catch(() => {});
       await client.call(tabsSwitch, { id: partStudio });
       // A #width left behind fails every later run, so failing to delete it fails this one.
       const left = await until(
