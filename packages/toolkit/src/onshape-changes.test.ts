@@ -87,6 +87,9 @@ const names = [
   'ui.configuration.GBTUiRenameConfigurationParameters',
   'ui.configuration.GBTUiDeleteConfigurationParameters',
   'ui.configuration.GBTUiChangeCurrentConfiguration',
+  'ui.GBTUiVariableTableSubscriptionCall',
+  'ui.GBTUiVariableTableData',
+  'partstudio.GBTUiVariableTableVariableStudioReference',
   ...Object.keys(defaults),
 ];
 function classOf(name: string) {
@@ -171,13 +174,21 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   };
   const nowParts = () => (at === 0 ? baseParts : entries[at - 1]!.parts);
   // The configuration inputs, each with its options, and the option each list shows.
-  type Config = { inputs: { id: string; name: string; options: { option: string; optionName: string }[]; defaultValue: string }[]; current: Record<string, string> };
+  // The Variable Studios the Part Studio uses, by name, are kept with its configuration.
+  type Config = { inputs: { id: string; name: string; options: { option: string; optionName: string }[]; defaultValue: string }[]; current: Record<string, string>; studios?: string[] };
   const baseConfig: Config = { inputs: [], current: {} };
   const nowConfig = () => (at === 0 ? baseConfig : entries[at - 1]!.config);
   // What the configuration panel's service shows, which can trail the undo list by `configLag`.
   let configShown = 0;
   const shownConfig = () => (configShown === 0 ? baseConfig : (entries[configShown - 1]?.config ?? baseConfig));
-  const copyConfig = (c: Config): Config => ({ inputs: c.inputs.map((i) => ({ ...i, options: i.options.map((o) => ({ ...o })) })), current: { ...c.current } });
+  const copyConfig = (c: Config): Config => ({ inputs: c.inputs.map((i) => ({ ...i, options: i.options?.map((o) => ({ ...o })) })), current: { ...c.current }, studios: [...(c.studios ?? [])] });
+  // The variable tables the server pushes after a subscription: one per Variable Studio used, by its name.
+  const tableListeners: ((m: unknown) => void)[] = [];
+  const pushTables = () =>
+    setTimeout(() => {
+      const tables = [...(nowConfig().studios ?? []).map((title) => ({ tableId: `T${title}`, title })), { tableId: 'localVariableTable', title: 'Part Studio 1' }];
+      for (const fn of tableListeners) fn({ elementId: 'e1', tables });
+    }, 5);
   let at = 0;
   let pending: Feature | null = null;
   const copy = (list: Feature[]) => list.map((f) => ({ ...f, parameters: f.parameters.map((p) => (p as { clone(): Fields }).clone()) }));
@@ -357,6 +368,18 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
         config.inputs = config.inputs.filter((i) => !(message.configurationParameterIds as string[]).includes(i.id));
         return record('Delete configuration input', list, undefined, config);
       }
+      case 'ui.GBTUiVariableTableSubscriptionCall':
+        pushTables();
+        return {};
+      case 'partstudio.GBTUiVariableTableVariableStudioReference': {
+        const config = copyConfig(nowConfig());
+        const studio = studios.find((tab) => message.namespace === `e${tab.elementId}::m${tab.microversion}`);
+        if (!studio) return { message: 'Could not find the Variable Studio.', allEditsFailed: true };
+        config.studios!.push(studio.name);
+        record(String(message.editDescription), list, undefined, config);
+        pushTables();
+        return { message: '', allEditsFailed: false };
+      }
       case 'ui.configuration.GBTUiChangeCurrentConfiguration': {
         const config = copyConfig(nowConfig());
         for (const [id, value] of Object.entries(message.parameterIdToValue as Record<string, { value: string }>)) config.current[id] = value.value;
@@ -380,7 +403,10 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   const tell = (message: unknown) => {
     for (const fn of outgoing) fn({ callId: 1, call: message });
   };
+  // The document's tabs: this Part Studio and one Variable Studio.
+  const studios = [{ elementId: 'v1', name: 'Variable Studio 1', microversion: 'm9' }];
   const documentModel = {
+    getElements: () => [{ get: (key: string) => ({ elementId: 'e1', elementType: 0, name: 'Part Studio 1' })[key] }, ...studios.map((v) => ({ get: (key: string) => ({ elementId: v.elementId, elementType: 8, name: v.name, microversionId: { theId: v.microversion } })[key] }))],
     get: (key: string) => ({ canEdit: options.canEdit ?? true, workspaceId: 'w1' })[key],
     // Onshape has no tab of the document on screen for a moment as it changes tabs.
     getActiveElement: () => (tab === 'none' ? null : element),
@@ -415,6 +441,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
         void Promise.resolve().then(() => server(message));
       },
       connection: { waitingPromises, getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
+      getObservableForMessageType: (type: unknown) => ({ subscribe: (fn: (m: unknown) => void) => (type === classes.get('ui.GBTUiVariableTableData') ? tableListeners.push(fn) : 0) }),
     },
     getActiveFeatureListController: () => featureList,
     // As Onshape's part list builds a rename of a part.
@@ -619,6 +646,18 @@ describe('onshapeChanges', () => {
       error: { code: 'invalid-args', message: expect.stringContaining('a list of geometry') },
     });
     expect(page.sent).toEqual([]);
+  });
+
+  it('uses a Variable Studio of the document by its name as one change, sending nothing when it is used already', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ useVariableStudio: 'Variable Studio 1' }])).toHaveProperty('value');
+    expect(page.lists.undoStrings).toEqual(['Insert Variable Studio 1 (Acme)']);
+    page.sent.length = 0;
+    expect(await run([{ useVariableStudio: 'v1' }])).toHaveProperty('value');
+    expect(page.sent.filter((name) => name.includes('Reference'))).toEqual([]);
+    expect(await run([{ useVariableStudio: 'Variable Studio 9' }])).toMatchObject({ error: { code: 'invalid-args', message: 'This document has no Variable Studio named Variable Studio 9.' } });
   });
 
   it('renames and deletes an input, and shows an option by its name or id, sending nothing for what already is so', async () => {

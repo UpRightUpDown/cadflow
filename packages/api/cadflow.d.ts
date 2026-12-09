@@ -334,6 +334,9 @@ export interface NewFolder {
  * name. An input is named by its id, as `partStudio.configuration` gives it, or by the `ref` of the
  * `addInput` that made it. Onshape makes an option's id from its name, such as `Extra_large`.
  *
+ * `useVariableStudio` makes the Part Studio use every variable of a Variable Studio of this document,
+ * by the tab's name or id, as the variable table's Insert Variable Studio does.
+ *
  * A variable is named without its `#`. `addVariable` adds a Variable feature; `setVariable` sets the
  * expression and `deleteVariable` deletes the Variable feature that sets it, as the Part Studio is
  * when the change is sent. A name that no Variable feature, or more than one, sets is refused: set
@@ -359,7 +362,8 @@ export type Change =
   | { addOption: string; name: string }
   | { renameInput: string; name: string }
   | { deleteInput: string }
-  | { configuration: { [input: string]: string } };
+  | { configuration: { [input: string]: string } }
+  | { useVariableStudio: string };
 
 /** A part in the Part Studio on screen. */
 export interface Part {
@@ -796,6 +800,12 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.document.setUnits': { args: { units: Partial<Units> }; result: Units };
   /** The same as `cadflow.document.switchWorkspace(workspace)`. */
   'cadflow.document.switchWorkspace': { args: { workspace: string }; result: { workspaceId: string } };
+  /** The same as `cadflow.document.addVariableStudio()`. */
+  'cadflow.document.addVariableStudio': { args: Record<string, never>; result: { elementId: string; name: string } };
+  /** The same as `cadflow.variableStudio.variables()`. */
+  'cadflow.variableStudio.variables': { args: Record<string, never>; result: StudioVariable[] };
+  /** The same as `cadflow.variableStudio.setVariable(name, expression)`. */
+  'cadflow.variableStudio.setVariable': { args: { name: string; expression: string }; result: StudioVariable };
   /** The same as `cadflow.partStudio.features()`. */
   'cadflow.partStudio.features': { args: Record<string, never>; result: Feature[] };
   /** The same as `cadflow.partStudio.parts()`. */
@@ -1055,6 +1065,66 @@ export interface DocumentTools {
    * await cadflow.document.switchWorkspace(workspaceId);
    */
   switchWorkspace(workspace: string): Promise<{ workspaceId: string }>;
+  /**
+   * Adds a Variable Studio to the document, as the tab bar's Variable Studio button does, keeping
+   * the tab on screen, and answers its id and name. Adding a tab has no entry in Onshape's undo list.
+   * @places onshape
+   * @throws cannot-edit The person can only view this document.
+   * @throws wrong-place No workspace was open when you asked.
+   * @throws rejected Onshape made no Variable Studio.
+   * @throws failed Another workspace opened in the tab, Onshape did not show the new tab in time, or Onshape refused the call. The message says why.
+   * @throws not-available Onshape's page has changed and cadflow cannot add tabs.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const studio = await cadflow.document.addVariableStudio();
+   * cadflow.log(`Made ${studio.name}.`);
+   */
+  addVariableStudio(): Promise<{ elementId: string; name: string }>;
+}
+
+/** A variable of a Variable Studio, as its table lists it. */
+export interface StudioVariable {
+  /** Its name, without the `#`. */
+  name: string;
+  /** What it holds, such as `length`, `angle`, `number` or `any`. */
+  type: string;
+  /** Its expression, as Onshape keeps it, such as `'40 mm'`. */
+  expression: string;
+  /** Its description, or `''`. */
+  description: string;
+}
+
+/** Read and set the variables of the Variable Studio on screen. */
+export interface VariableStudioTools {
+  /**
+   * Answers the variables of the Variable Studio on screen, as its table lists them.
+   * @places onshape
+   * @throws invalid-args The tab on screen is not a Variable Studio.
+   * @throws failed Onshape did not send the variables in time, or refused the call. The message says why.
+   * @throws not-available Onshape's page has changed and cadflow cannot read the variable table.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const variables = await cadflow.variableStudio.variables();
+   * cadflow.log(variables.map((v) => `#${v.name} = ${v.expression}`).join(', ') || 'No variables.');
+   */
+  variables(): Promise<StudioVariable[]>;
+  /**
+   * Sets a variable of the Variable Studio on screen to an expression, as typing in its table
+   * does, and answers it once Onshape shows it. It is one entry in Onshape's undo list, named by
+   * Onshape, so the person's Ctrl+Z takes it back.
+   * @places onshape
+   * @throws invalid-args The tab on screen is not a Variable Studio, it has no such variable, or the expression is empty.
+   * @throws cannot-edit The person can only view this document.
+   * @throws rejected Onshape refused the expression. The message is Onshape's own.
+   * @throws wrong-place No workspace was open when you asked.
+   * @throws failed Onshape did not show the new expression in time, or another workspace opened in the tab. The message says why.
+   * @throws not-available Onshape's page has changed and cadflow cannot reach the variable table.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const [first] = await cadflow.variableStudio.variables();
+   * if (first) await cadflow.variableStudio.setVariable(first.name, first.expression);
+   */
+  setVariable(name: string, expression: string): Promise<StudioVariable>;
 }
 
 /** The Part Studio on screen. Part of the toolkit. Reading never changes the model. */
@@ -1778,6 +1848,8 @@ export interface Cadflow {
   readonly partStudio: PartStudioTools;
   /** Read and change the Assembly on screen. */
   readonly assembly: AssemblyTools;
+  /** Read and set the variables of the Variable Studio on screen. */
+  readonly variableStudio: VariableStudioTools;
   /** Turn and fit the 3D view. */
   readonly view: ViewTools;
   /** Run Onshape's own commands and fill in their dialogs. */

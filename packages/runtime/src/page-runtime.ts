@@ -221,7 +221,9 @@ const bootstrap = `(() => {
       units: () => toolkit('document.units'),
       setUnits: (units) => toolkit('document.setUnits', { units }),
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
+      addVariableStudio: () => toolkit('document.addVariableStudio'),
     }),
+    variableStudio: Object.freeze({ variables: () => toolkit('variableStudio.variables'), setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }) }),
     partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), change: (changes) => toolkit('partStudio.change', { changes }) }),
     assembly: Object.freeze({
       tree: () => toolkit('assembly.tree'),
@@ -578,8 +580,8 @@ export function startPage(host: PageHost): void {
     // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
     if (name === 'onshape.pin') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     // A change of units or workspace waits for any step before it, and the next waits for it.
-    // Units and part numbers go to the workspace open when they were asked for, or nowhere.
-    if (name === 'document.setUnits' || name === 'document.switchWorkspace' || name === 'assembly.setPartNumber') {
+    // Units, part numbers, variables and new tabs go to the workspace open when they were asked for, or nowhere.
+    if (['document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'assembly.setPartNumber', 'variableStudio.setVariable'].includes(name)) {
       const given = {
         ...(isJsonObject(args) ? args : {}),
         ...(name === 'document.switchWorkspace' ? {} : { workspaceId: workspaceNow() }),

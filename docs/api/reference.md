@@ -284,6 +284,32 @@ const { workspaceId } = await cadflow.document.info();
 await cadflow.document.switchWorkspace(workspaceId);
 ```
 
+### cadflow.document.addVariableStudio
+
+```ts
+addVariableStudio(): Promise<{ elementId: string; name: string }>;
+```
+
+Adds a Variable Studio to the document, as the tab bar's Variable Studio button does, keeping the tab on screen, and answers its id and name. Adding a tab has no entry in Onshape's undo list.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: No workspace was open when you asked.
+- `rejected`: Onshape made no Variable Studio.
+- `failed`: Another workspace opened in the tab, Onshape did not show the new tab in time, or Onshape refused the call. The message says why.
+- `not-available`: Onshape's page has changed and cadflow cannot add tabs.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const studio = await cadflow.document.addVariableStudio();
+cadflow.log(`Made ${studio.name}.`);
+```
+
 ### cadflow.partStudio.features
 
 ```ts
@@ -604,6 +630,57 @@ const { refs } = await cadflow.assembly.change([
 await cadflow.assembly.change([{ edit: refs.joint, parameters: { mateOffsetEnabled: true, mateOffsetDistanceZ: '25 mm' } }]);
 cadflow.log(`Fastened ${refs.lid} to ${refs.base}.`);
 await cadflow.assembly.change([{ delete: refs.joint }, { delete: refs.lid }, { delete: refs.base }]);
+```
+
+### cadflow.variableStudio.variables
+
+```ts
+variables(): Promise<StudioVariable[]>;
+```
+
+Answers the variables of the Variable Studio on screen, as its table lists them.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The tab on screen is not a Variable Studio.
+- `failed`: Onshape did not send the variables in time, or refused the call. The message says why.
+- `not-available`: Onshape's page has changed and cadflow cannot read the variable table.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const variables = await cadflow.variableStudio.variables();
+cadflow.log(variables.map((v) => `#${v.name} = ${v.expression}`).join(', ') || 'No variables.');
+```
+
+### cadflow.variableStudio.setVariable
+
+```ts
+setVariable(name: string, expression: string): Promise<StudioVariable>;
+```
+
+Sets a variable of the Variable Studio on screen to an expression, as typing in its table does, and answers it once Onshape shows it. It is one entry in Onshape's undo list, named by Onshape, so the person's Ctrl+Z takes it back.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The tab on screen is not a Variable Studio, it has no such variable, or the expression is empty.
+- `cannot-edit`: The person can only view this document.
+- `rejected`: Onshape refused the expression. The message is Onshape's own.
+- `wrong-place`: No workspace was open when you asked.
+- `failed`: Onshape did not show the new expression in time, or another workspace opened in the tab. The message says why.
+- `not-available`: Onshape's page has changed and cadflow cannot reach the variable table.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [first] = await cadflow.variableStudio.variables();
+if (first) await cadflow.variableStudio.setVariable(first.name, first.expression);
 ```
 
 ### cadflow.view.turnTo
@@ -1498,10 +1575,12 @@ One change to the Part Studio. A feature or folder is named by its id, as `partS
 
 A Part Studio's configuration: `addInput` adds a list input with its options, the first its default; `addOption` adds an option to an input; `renameInput` and `deleteInput` rename and delete one; `configuration` shows the Part Studio in an option of each input named, by the option's id or name. An input is named by its id, as `partStudio.configuration` gives it, or by the `ref` of the `addInput` that made it. Onshape makes an option's id from its name, such as `Extra_large`.
 
+`useVariableStudio` makes the Part Studio use every variable of a Variable Studio of this document, by the tab's name or id, as the variable table's Insert Variable Studio does.
+
 A variable is named without its `#`. `addVariable` adds a Variable feature; `setVariable` sets the expression and `deleteVariable` deletes the Variable feature that sets it, as the Part Studio is when the change is sent. A name that no Variable feature, or more than one, sets is refused: set one of several with `edit` and its feature's id.
 
 ```ts
-export type Change = | { add: NewFeature } | { sketch: NewSketch } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; after: string | null } | { move: string; into: string } | { suppress: string } | { unsuppress: string } | { delete: string } | PartChange | { folder: NewFolder } | { unpack: string } | { addVariable: NewVariable } | { setVariable: string; expression: string } | { deleteVariable: string } | { addInput: { name: string; options: string[]; ref?: string } } | { addOption: string; name: string } | { renameInput: string; name: string } | { deleteInput: string } | { configuration: { [input: string]: string } };
+export type Change = | { add: NewFeature } | { sketch: NewSketch } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; after: string | null } | { move: string; into: string } | { suppress: string } | { unsuppress: string } | { delete: string } | PartChange | { folder: NewFolder } | { unpack: string } | { addVariable: NewVariable } | { setVariable: string; expression: string } | { deleteVariable: string } | { addInput: { name: string; options: string[]; ref?: string } } | { addOption: string; name: string } | { renameInput: string; name: string } | { deleteInput: string } | { configuration: { [input: string]: string } } | { useVariableStudio: string };
 ```
 
 ### Part
@@ -1776,6 +1855,9 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.document.units` | `{ args: Record<string, never>; result: Units }` | The same as `cadflow.document.units()`. |
 | `cadflow.document.setUnits` | `{ args: { units: Partial<Units> }; result: Units }` | The same as `cadflow.document.setUnits(units)`. |
 | `cadflow.document.switchWorkspace` | `{ args: { workspace: string }; result: { workspaceId: string } }` | The same as `cadflow.document.switchWorkspace(workspace)`. |
+| `cadflow.document.addVariableStudio` | `{ args: Record<string, never>; result: { elementId: string; name: string } }` | The same as `cadflow.document.addVariableStudio()`. |
+| `cadflow.variableStudio.variables` | `{ args: Record<string, never>; result: StudioVariable[] }` | The same as `cadflow.variableStudio.variables()`. |
+| `cadflow.variableStudio.setVariable` | `{ args: { name: string; expression: string }; result: StudioVariable }` | The same as `cadflow.variableStudio.setVariable(name, expression)`. |
 | `cadflow.partStudio.features` | `{ args: Record<string, never>; result: Feature[] }` | The same as `cadflow.partStudio.features()`. |
 | `cadflow.partStudio.parts` | `{ args: Record<string, never>; result: Part[] }` | The same as `cadflow.partStudio.parts()`. |
 | `cadflow.partStudio.folders` | `{ args: Record<string, never>; result: Folder[] }` | The same as `cadflow.partStudio.folders()`. |
@@ -1810,6 +1892,17 @@ Who called one of your functions: a package's id, or `outside` for an outside pr
 | Field | Type | Meaning |
 |---|---|---|
 | `caller` | `string` | The calling package's id, such as `initech.report`, or `outside`. |
+
+### StudioVariable
+
+A variable of a Variable Studio, as its table lists it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | `string` | Its name, without the `#`. |
+| `type` | `string` | What it holds, such as `length`, `angle`, `number` or `any`. |
+| `expression` | `string` | Its expression, as Onshape keeps it, such as `'40 mm'`. |
+| `description` | `string` | Its description, or `''`. |
 
 ### OnshapeCommand
 

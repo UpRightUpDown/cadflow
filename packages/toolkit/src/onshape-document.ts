@@ -1,5 +1,5 @@
-// The document's own settings: its units and which of its workspaces is open, and an Assembly's
-// Bill of Materials. The toolkit's code for them, so it names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
+// The document's own settings: its units and which of its workspaces is open, its Variable Studios,
+// and an Assembly's Bill of Materials. The toolkit's code for them, so it names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
 //
 // Like `onshapePage`, `onshapeDocument` runs in the page's own world, copied there as text: it must
 // use nothing from outside its own body. It is a function of its own so that a piece only it needs
@@ -12,6 +12,7 @@ export interface OnshapeDocument {
   selfTest(commit?: boolean): ToolkitCheck[];
   /**
    * Runs `document.units`, `document.setUnits`, `document.switchWorkspace`,
+   * `document.addVariableStudio`, `variableStudio.variables`, `variableStudio.setVariable`,
    * `assembly.billOfMaterials` or `assembly.setPartNumber`. Any other name answers `unknown-function`.
    * Never throws.
    */
@@ -88,6 +89,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     'ui.billofmaterials.GBTUiBillOfMaterialsTableEdit',
     'ui.GBTUiTableChangeCell',
   ];
+  const variableMessages = ['ui.GBTUiVariableTableSubscriptionCall', 'ui.GBTUiVariableTableData', 'partstudio.GBTUiVariableTableEditCells', 'ui.GBTUiTableChangeCell'];
   const pieces: Record<string, () => unknown> = {
     documentModel: () => {
       const found = (((btTs()?.ui as Any | undefined)?.model as Any | undefined)?.document as Any | undefined)?.Model;
@@ -118,11 +120,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     // answers by pushing the table, and an edit of a cell. Only an Assembly's tab has it.
     billOfMaterials: () => {
       for (const name of bomMessages) messageClass(name);
-      const found = (((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller;
-      const controller = has(found, 'getOpenDocumentController') ? (call(found, 'getOpenDocumentController') as Any | null) : null;
-      if (controller == null) throw new Missing('Not found.');
-      if (!has(controller.elementConnection, 'callAndPromise', 'getObservableForMessageType')) throw shapeless();
-      return controller.elementConnection;
+      return elementConnection();
     },
     // The document's own connection, which the units dialog sends on.
     connection: () => {
@@ -132,6 +130,19 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       if (!has(controller.connection, 'send')) throw shapeless();
       return controller.connection;
     },
+    // A Variable Studio's table of variables, as its table gets and edits it, as the Bill of Materials is.
+    variableTable: () => {
+      for (const name of variableMessages) messageClass(name);
+      return elementConnection();
+    },
+    // Onshape's own new tab, which its tab bar's Variable Studio button makes.
+    newTab: () => {
+      const found = (((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller;
+      const controller = has(found, 'getOpenDocumentController') ? (call(found, 'getOpenDocumentController') as Any | null) : null;
+      if (controller == null) throw new Missing('Not found.');
+      if (!has(controller, 'insertNewVariableStudio')) throw shapeless();
+      return controller;
+    },
     // Onshape's own navigation, which its Versions and history panel uses to open a workspace.
     navigation: () => {
       const found = (btTs()?.injector as Any | undefined)?.StateService;
@@ -140,6 +151,14 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       return found;
     },
   };
+  // The connection of the tab on screen, which its tables subscribe and edit on.
+  function elementConnection(): unknown {
+    const found = (((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller;
+    const controller = has(found, 'getOpenDocumentController') ? (call(found, 'getOpenDocumentController') as Any | null) : null;
+    if (controller == null) throw new Missing('Not found.');
+    if (!has(controller.elementConnection, 'callAndPromise', 'getObservableForMessageType')) throw shapeless();
+    return controller.elementConnection;
+  }
   const off = new Map<string, string>();
   // The piece a lookup last failed on, so an answer can name it.
   let lastMissing = '';
@@ -355,12 +374,112 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     return rowOf(find(tables.get(elementId)!)!);
   }
 
+  // A Variable Studio's own table of its variables, as the server last pushed it, kept subscribed
+  // as the Bill of Materials is. Each row is a variable by its name.
+  type VariableTable = { tableId: string; title?: string; tableRows: Row[] };
+  const variableTables = new Map<string, VariableTable>();
+  const studioId = () => {
+    const tab = (use('documentModel') as Model).getActiveElement() as { get(key: string): unknown } | null;
+    if (!tab || tab.get('elementType') !== 8) throw new RangeError('This works only in a Variable Studio, and the tab on screen is not one.');
+    return { elementId: String(tab.get('elementId')), name: String(tab.get('name')) };
+  };
+  const subscribedVariables = new WeakMap<object, Set<string>>();
+  async function variableTable(elementId: string): Promise<VariableTable> {
+    const connection = use('variableTable') as Any;
+    const done = subscribedVariables.get(connection) ?? new Set<string>();
+    subscribedVariables.set(connection, done);
+    if (!done.has(elementId)) {
+      const observable = call(connection, 'getObservableForMessageType', messageClass('ui.GBTUiVariableTableData'));
+      call(observable, 'subscribe', (message: { elementId?: unknown; tables?: VariableTable[] }) => {
+        // Runs inside Onshape's message handling: never throws.
+        try {
+          // The studio's own variables are its local table.
+          const local = message?.tables?.find((t) => t.tableId === 'localVariableTable');
+          if (local && (message.elementId === undefined || message.elementId === elementId)) variableTables.set(elementId, local);
+        } catch {
+          // Not a table this tab asked for.
+        }
+      });
+      variableTables.delete(elementId);
+      await (call(connection, 'callAndPromise', Object.assign(new (messageClass('ui.GBTUiVariableTableSubscriptionCall'))(), { elementId, unsubscribe: false })) as Promise<unknown>);
+      done.add(elementId);
+    }
+    if (!(await until(() => variableTables.has(elementId), showsWithin))) throw fail('failed', "Onshape did not send the Variable Studio's variables in time.");
+    return variableTables.get(elementId)!;
+  }
+  const cellText = (row: Row, column: string) => {
+    const parameter = (row.columnIdToCell?.[column] as { parameter?: { expression?: unknown; value?: unknown } } | undefined)?.parameter;
+    return String(parameter?.expression ?? parameter?.value ?? '');
+  };
+  const variableOf = (row: Row) => ({ name: row.Id, type: cellText(row, 'variableType').toLowerCase(), expression: cellText(row, 'value'), description: cellText(row, 'description') });
+  async function setVariable(args: Any): Promise<unknown> {
+    const { name, expression, workspaceId } = args;
+    if (typeof name !== 'string' || !name || name.startsWith('#')) throw new RangeError('Give setVariable the name of a variable without its #, such as width.');
+    if (typeof expression !== 'string' || !expression.trim() || expression.length > 500) throw new RangeError("Give setVariable the variable's expression, such as '40 mm'.");
+    const model = use('documentModel') as Model;
+    if (typeof workspaceId !== 'string') throw fail('wrong-place', 'No workspace was open when the variable was asked for, so nothing was changed.');
+    if (model.get('workspaceId') !== workspaceId) throw fail('failed', 'Another workspace opened in this tab before the variable was sent, so nothing was changed.');
+    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its variables.');
+    const { elementId, name: tabName } = studioId();
+    const find = (t: VariableTable) => t.tableRows.find((r) => r.Id === name);
+    const table = await variableTable(elementId);
+    const row = find(table);
+    if (!row) throw new RangeError(`${tabName} has no variable ${name}. Its variables are ${table.tableRows.map((r) => r.Id).join(', ') || 'none'}.`);
+    if (cellText(row, 'value') === expression.trim()) return variableOf(row);
+    const cell = row.columnIdToCell?.value;
+    if (!cell || typeof cell.clone !== 'function') throw new RangeError(`#${name} is measured or read from a table, so it has no expression to set.`);
+    const was = cellText(row, 'value');
+    // The row's own cell with an expression, as the table sends a typed cell.
+    const sendExpression = async (text: string) => {
+      const changed = cell.clone();
+      changed.parameter.expression = text;
+      const edit = Object.assign(new (messageClass('partstudio.GBTUiVariableTableEditCells'))(), { elementId, referenceId: 'localVariableTable', edit: null });
+      edit.edits = [Object.assign(new (messageClass('ui.GBTUiTableChangeCell'))(), { tableNodeId: (table as unknown as { nodeId?: string }).nodeId ?? 'variableTable', rowId: name, columnId: 'value', cell: changed })];
+      edit.editDescription = `Edit table: ${tabName}`;
+      const answer = ((await (call(use('variableTable'), 'callAndPromise', edit) as Promise<{ message?: unknown; allEditsFailed?: unknown } | null>)) ?? {}) as { message?: unknown; allEditsFailed?: unknown };
+      if (answer.allEditsFailed === true || (typeof answer.message === 'string' && answer.message)) throw fail('rejected', `Onshape refused it: ${String(answer.message || 'the expression was not set')}`);
+      const shows = () => {
+        const now = variableTables.get(elementId) && find(variableTables.get(elementId)!);
+        return now !== undefined && cellText(now, 'value') === text;
+      };
+      if (!(await until(shows, showsWithin))) throw fail('failed', 'Onshape did not show the new expression in time. Read it again with variableStudio.variables.');
+    };
+    await sendExpression(expression.trim());
+    // Onshape takes an expression it cannot read and leaves the variable's feature failing: that one
+    // is set back to what it was and refused.
+    const feature = () =>
+      (((use('documentModel') as Model).getActiveElement() as { nodes?: { get(key: string): unknown }[] } | null)?.nodes ?? []).find(
+        (n) => n.get('featureType') === 'assignVariable' && ((n.get('featureMsg') as { parameters?: { parameterId?: string; value?: unknown }[] } | undefined)?.parameters ?? []).some((p) => p.parameterId === 'name' && p.value === name),
+      );
+    if (feature()?.get('hasRegenError') === 3) {
+      const why = String(feature()?.get('regenErrorMsg') || 'it fails to build').replace(/\.+$/, '');
+      await sendExpression(was);
+      throw fail('rejected', `Onshape could not use ${expression.trim()} for #${name}: ${why}. It is ${was} again.`);
+    }
+    return variableOf(find(variableTables.get(elementId)!)!);
+  }
+  async function addVariableStudio(args: Any): Promise<unknown> {
+    const model = use('documentModel') as Model & { getElements(): { get(key: string): unknown }[] };
+    if (typeof args.workspaceId !== 'string') throw fail('wrong-place', 'No workspace was open when the Variable Studio was asked for, so nothing was made.');
+    if (model.get('workspaceId') !== args.workspaceId) throw fail('failed', 'Another workspace opened in this tab before the Variable Studio was made, so nothing was made.');
+    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot add a tab to it.');
+    // Onshape's own new Variable Studio, keeping the tab on screen, as its Part Studio's variable table makes one.
+    const elementId = await (call(use('newTab'), 'insertNewVariableStudio', true) as Promise<unknown>);
+    if (typeof elementId !== 'string') throw fail('rejected', 'Onshape made no Variable Studio.');
+    const made = () => model.getElements().find((tab) => tab.get('elementId') === elementId);
+    if (!(await until(() => made() !== undefined, showsWithin))) throw fail('failed', 'Onshape made a Variable Studio but did not show its tab in time.');
+    return { elementId, name: String(made()!.get('name')) };
+  }
+
   const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
     'document.setUnits': { needs: ['documentModel', 'units', 'unitsMessage', 'connection'], run: setUnits },
     'document.switchWorkspace': { needs: ['documentModel', 'navigation'], run: switchWorkspace },
     'assembly.billOfMaterials': { needs: ['documentModel', 'billOfMaterials'], run: async () => (await table(assemblyId())).table.tableRows.map(rowOf) },
     'assembly.setPartNumber': { needs: ['documentModel', 'billOfMaterials'], run: setPartNumber },
+    'variableStudio.variables': { needs: ['documentModel', 'variableTable'], run: async () => (await variableTable(studioId().elementId)).tableRows.map(variableOf) },
+    'variableStudio.setVariable': { needs: ['documentModel', 'variableTable'], run: setVariable },
+    'document.addVariableStudio': { needs: ['documentModel', 'newTab'], run: addVariableStudio },
   };
 
   return {
@@ -406,6 +525,9 @@ export function withDocument(page: OnshapePage, document: OnshapeDocument): Onsh
     workspace: () => page.workspace(),
     watch: (kind, fn) => page.watch(kind, fn),
     selfTest: (commit) => [...page.selfTest(commit), ...document.selfTest(commit)],
-    call: (name, args) => (['document.units', 'document.setUnits', 'document.switchWorkspace', 'assembly.billOfMaterials', 'assembly.setPartNumber'].includes(name) ? document.call(name, args) : page.call(name, args)),
+    call: (name, args) =>
+      ['document.units', 'document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'variableStudio.variables', 'variableStudio.setVariable', 'assembly.billOfMaterials', 'assembly.setPartNumber'].includes(name)
+        ? document.call(name, args)
+        : page.call(name, args),
   };
 }
