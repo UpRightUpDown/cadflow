@@ -150,7 +150,7 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
@@ -174,6 +174,9 @@ function studio(options: { listLag?: number; partsLag?: number; undoPartsLag?: n
   type Config = { inputs: { id: string; name: string; options: { option: string; optionName: string }[]; defaultValue: string }[]; current: Record<string, string> };
   const baseConfig: Config = { inputs: [], current: {} };
   const nowConfig = () => (at === 0 ? baseConfig : entries[at - 1]!.config);
+  // What the configuration panel's service shows, which can trail the undo list by `configLag`.
+  let configShown = 0;
+  const shownConfig = () => (configShown === 0 ? baseConfig : (entries[configShown - 1]?.config ?? baseConfig));
   const copyConfig = (c: Config): Config => ({ inputs: c.inputs.map((i) => ({ ...i, options: i.options.map((o) => ({ ...o })) })), current: { ...c.current } });
   let at = 0;
   let pending: Feature | null = null;
@@ -184,6 +187,8 @@ function studio(options: { listLag?: number; partsLag?: number; undoPartsLag?: n
   const shown = () => (seen === 0 ? base : (entries[seen - 1]?.after ?? base));
   const catchUp = () => {
     const to = at;
+    if (options.configLag) setTimeout(() => (configShown = to), options.configLag);
+    else configShown = to;
     if (options.listLag) setTimeout(() => (seen = to), options.listLag);
     else seen = to;
   };
@@ -453,13 +458,13 @@ function studio(options: { listLag?: number; partsLag?: number; undoPartsLag?: n
         ConfigurationsService: {
           getElementConfiguration: () => ({
             getConfigurationParameters: () =>
-              nowConfig().inputs.map((i) => ({ getParameterId: () => i.id, getDisplayName: () => i.name, gbtConfigurationParameter: { options: i.options, defaultValue: i.defaultValue } })),
+              shownConfig().inputs.map((i) => ({ getParameterId: () => i.id, getDisplayName: () => i.name, gbtConfigurationParameter: { options: i.options, defaultValue: i.defaultValue } })),
           }),
-          getElementConfigurationPlainObject: () => nowConfig().current,
+          getElementConfigurationPlainObject: () => shownConfig().current,
           createEnumGbtConfigurationParameter: (parameterName: string, parameterId: string) =>
             make('bsedit.GBTMConfigurationParameterEnum', { parameterId, parameterName, options: [{ option: 'Default', optionName: 'Default' }], defaultValue: 'Default' }),
           getCurrentConfigurationParameter: (parameterId: string) =>
-            nowConfig().inputs.some((i) => i.id === parameterId) ? { buildGbtParameterWithValue: (value: string) => make('bsedit.GBTMParameterEnum', { parameterId, value }) } : null,
+            shownConfig().inputs.some((i) => i.id === parameterId) ? { buildGbtParameterWithValue: (value: string) => make('bsedit.GBTMParameterEnum', { parameterId, value }) } : null,
         },
       },
     },
@@ -496,8 +501,10 @@ function studio(options: { listLag?: number; partsLag?: number; undoPartsLag?: n
       delete waitingPromises['8'];
     }, ms);
   };
+  // A checkbox input, which has no options, as the person might have made it.
+  const addCheckbox = (name: string) => nowConfig().inputs.push({ id: 'Box_hollow', name, options: undefined as unknown as [], defaultValue: 'false' });
   const configuration = () => ({ inputs: nowConfig().inputs.map((i) => `${i.name}: ${i.options.map((o) => (o.option === i.defaultValue ? `${o.optionName}*` : o.optionName)).join(', ')}`), current: nowConfig().current });
-  return { root, sent, features, lists, undo, redo, now, configuration, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn };
+  return { root, sent, features, lists, undo, redo, now, configuration, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn };
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -556,10 +563,48 @@ describe('onshapeChanges', () => {
     expect(answer.value.refs.size).toMatch(/^List_[A-Za-z0-9]{14}$/);
     // Onshape's panel makes an input with one option, Default; the asked options replace it.
     expect(page.configuration()).toEqual({ inputs: ['Size: Small*, Extra large, Huge'], current: { [answer.value.refs.size!]: 'Extra_large' } });
-    expect(page.lists.undoStrings).toEqual(['Change current configuration (Acme)', 'Add configuration', 'Delete configuration(s)', 'Add configuration', 'Add configuration parameter : Size (Acme)']);
+    expect(page.lists.undoStrings).toEqual(['Change current configuration (Acme)', 'Add configuration', 'Add configuration', 'Delete configuration(s)', 'Add configuration', 'Add configuration parameter : Size (Acme)']);
     page.undo();
     await settle();
     expect(page.configuration()).toEqual({ inputs: [], current: {} });
+  });
+
+  it('makes each configuration change wait until the configuration shows the one before it', async () => {
+    const page = studio({ configLag: 200 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addInput: { name: 'Size', options: ['Small', 'Large'], ref: 'size' } }, { configuration: { size: 'Large' } }]) });
+    expect(answer).toHaveProperty('value');
+    expect(Object.values(page.configuration().current)).toEqual(['Large']);
+  });
+
+  it('keeps the options of a new input in the order asked, with the first the default, wherever Default is', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addInput: { name: 'Size', options: ['Small', 'Default', 'Large'] } }]) });
+    expect(page.configuration().inputs).toEqual(['Size: Small*, Default, Large']);
+  });
+
+  it('refuses before sending anything an input named as a feature, an option the input lacks, and an option of an input that is not a list', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ addInput: { name: 'Size', options: ['A'], ref: 's' } }, { delete: 's' }])).toMatchObject({ error: { code: 'invalid-args', message: 's is a configuration input, not a feature.' } });
+    expect(await run([{ addInput: { name: 'Size', options: ['A'], ref: 's' } }, { add: { type: 'linearPattern', parameters: { instanceFunction: [{ feature: 's' }] } } }])).toMatchObject({ error: { code: 'invalid-args' } });
+    const made = (await run([{ addInput: { name: 'Size', options: ['A', 'B'], ref: 's' } }])) as { value: { refs: Record<string, string> } };
+    page.sent.length = 0;
+    expect(await run([...block, { configuration: { [made.value.refs.s!]: 'Nope' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('has no option Nope') } });
+    page.addCheckbox('Hollow');
+    expect(await run([{ addOption: 'Box_hollow', name: 'Yes' }])).toMatchObject({ error: { code: 'invalid-args', message: 'Hollow is not a list input, so it has no options.' } });
+    expect(page.sent).toEqual([]);
+  });
+
+  it('refuses a misspelt plane as a value of the wrong kind before sending anything', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ add: { type: 'extrude', parameters: { entities: [{ plane: 'side' }] } } }]) })).toMatchObject({
+      error: { code: 'invalid-args', message: expect.stringContaining('a list of geometry') },
+    });
+    expect(page.sent).toEqual([]);
   });
 
   it('renames and deletes an input, and shows an option by its name or id, sending nothing for what already is so', async () => {

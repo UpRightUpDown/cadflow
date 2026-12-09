@@ -168,13 +168,15 @@ export function formOf<T extends z.ZodType>(schema: T, change: object): T {
   return (forms.find((form) => keys.every((key) => key in form.shape)) ?? forms.reduce((best, form) => (fits(form) > fits(best) ? form : best))) as unknown as T;
 }
 
-// A list is geometry or features when every entry is one, and an array's items otherwise.
-const isGeometry = (entry: object): entry is z.infer<typeof geometry> | { feature: string } => ['plane', 'id', 'sketchRegions', 'feature'].some((k) => k in entry) && Object.keys(entry).length === 1;
+// A list is geometry or features when it is a valid list of them, and an array's items otherwise:
+// a misspelt plane is then an item, which a selection refuses before anything is sent.
+const geometryList = z.array(z.union([geometry, z.strictObject({ feature: id })]));
 function planValue(v: z.infer<typeof value>): PlannedValue {
   if (typeof v === 'boolean') return { boolean: v };
   if (typeof v === 'string') return { text: v };
   if (!Array.isArray(v)) return { lookup: v };
-  if ((v as object[]).every(isGeometry)) return { geometry: (v as (z.infer<typeof geometry> | { feature: string })[]).map(planGeometry) };
+  const list = geometryList.safeParse(v);
+  if (list.success) return { geometry: list.data.map(planGeometry) };
   return { items: (v as Record<string, z.infer<typeof plain>>[]).map((item) => Object.fromEntries(Object.entries(item).map(([k, inner]) => [k, planValue(inner)]))) };
 }
 

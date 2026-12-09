@@ -514,6 +514,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     variableOf?: string;
     /** A strict change the feature list shows, not the part list. */
     onFeatureList?: true;
+    /** Counts only once Onshape's configuration panel shows it: the next change reads the inputs there. */
+    showsFirst?: true;
   }
   type Value = { boolean: boolean } | { text: string } | { geometry: unknown[] } | { lookup: Record<string, string> } | { items: Record<string, Value>[] };
   // A parameter's spec, from a feature's spec or from an array's spec for its items.
@@ -550,8 +552,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       parameter.featureIds = features(value.geometry);
     } else if (kind === 'bsedit.GBTMParameterLookupTablePath') {
       if (!('lookup' in value)) throw wrong("its choices by name, such as { holeType: 'Tapped', size: '#8' }");
-      // Its own choices, as its dialog's dropdowns set them; Onshape checks them as it builds.
-      parameter.value = { ...value.lookup };
+      // The choices given over the ones it holds, as its dialog's dropdowns set them one by one;
+      // Onshape checks them as it builds.
+      parameter.value = { ...((parameter.value as Record<string, string> | null) ?? {}), ...value.lookup };
     } else if (kind === 'bsedit.GBTMParameterArray' && geometry) {
       const itemSpecs = specs.find((p) => p.parameterId === id)?.parameters ?? [];
       const empty = 'geometry' in value && value.geometry.length === 0;
@@ -590,6 +593,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const target = (given: string) => {
       if (isFolder(given)) throw new RangeError(`${given} is a folder. Name a feature, or unpack the folder.`);
       const ref = known.get(given);
+      if (ref?.type === 'input') throw new RangeError(`${given} is a configuration input, not a feature.`);
       if (ref) return ref;
       const node = nodeOf(given);
       if (!node || node.get('isDefaultFeature')) throw new RangeError(`${given} is not a feature in this Part Studio, nor a ref an earlier change in this step gave.`);
@@ -690,10 +694,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const inputNow = (id: string) => inputs().find((i) => i.getParameterId() === id);
     const optionsNow = (id: string) => inputNow(id)?.gbtConfigurationParameter.options ?? [];
     // An input by its id, or by the ref an earlier change in the step gave the input it added.
-    const input = (given: string): string => {
+    const input = (given: string, list = false): string => {
       const ref = known.get(given);
+      // An input this step adds is a list.
       if (ref?.type === 'input') return ref.featureId;
-      if (ref || !inputNow(given)) throw new RangeError(`${given} is not a configuration input of this Part Studio, nor a ref an earlier change in this step gave to one. Read the inputs with partStudio.configuration().`);
+      const found = inputNow(given);
+      if (ref || !found) throw new RangeError(`${given} is not a configuration input of this Part Studio, nor a ref an earlier change in this step gave to one. Read the inputs with partStudio.configuration().`);
+      if (list && !Array.isArray(found.gbtConfigurationParameter.options)) throw new RangeError(`${found.getDisplayName()} is not a list input, so it has no options.`);
       return given;
     };
     const configuring = (change: Extract<PlannedChange, { addInput: unknown } | { addOption: string } | { renameInput: string } | { deleteInput: string } | { configuration: unknown }>): Prepared[] => {
@@ -721,8 +728,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const id = `List_${Array.from({ length: 14 }, () => letters[Math.floor(Math.random() * letters.length)]).join('')}`;
         known.set(id, { featureId: id, type: 'input' });
         if (ref) known.set(ref, { featureId: id, type: 'input' });
-        // Onshape's panel makes a new input with one option, Default. Any other first option is
-        // added after it, and then Default is deleted, which makes the next option the default.
+        // Onshape's panel makes a new input with one option, Default. Unless that is the first asked
+        // for, the first is added, Default deleted, which makes the first the default, and the rest
+        // added after it, so the options stand in the order asked.
         const first = 'Default';
         const creating: Prepared = {
           start() {
@@ -733,9 +741,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           },
           landed: () => inputNow(id) !== undefined,
         };
-        const rest = options.filter((o) => o !== first);
-        const steps = [creating, ...(rest.length > 0 ? [adding(id, rest)] : [])];
-        if (!options.includes(first)) {
+        const keepsDefault = options[0] === first;
+        const steps = [creating, ...(keepsDefault ? [] : [adding(id, [options[0]!])])];
+        if (!keepsDefault) {
           steps.push({
             start() {
               if (!optionsNow(id).some((o) => o.option === first)) return null;
@@ -746,14 +754,16 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             landed: () => !optionsNow(id).some((o) => o.option === first),
           });
         }
-        return steps;
+        if (options.length > 1) steps.push(adding(id, options.slice(1)));
+        return steps.map((s) => ({ ...s, showsFirst: true as const }));
       }
-      if ('addOption' in change) return [adding(input(change.addOption), [change.name])];
+      if ('addOption' in change) return [{ ...adding(input(change.addOption, true), [change.name]), showsFirst: true }];
       if ('renameInput' in change) {
         const id = input(change.renameInput);
         const named = () => (inputNow(id) ?? (() => { throw gone(id); })()).getDisplayName() === change.name;
         return [
           {
+            showsFirst: true,
             start() {
               if (named()) return null;
               const message = make('ui.configuration.GBTUiRenameConfigurationParameters', { elementId });
@@ -769,6 +779,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const id = input(change.deleteInput);
         return [
           {
+            showsFirst: true,
             start() {
               if (!inputNow(id)) throw gone(id);
               const message = make('ui.configuration.GBTUiDeleteConfigurationParameters', { elementId, configurationParameterIds: [id] });
@@ -780,7 +791,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         ];
       }
       // The configuration the Part Studio shows: an option by its id, or by its name.
-      const asked = Object.entries(change.configuration).map(([given, option]) => [input(given), option] as const);
+      const asked = Object.entries(change.configuration).map(([given, option]) => [input(given, true), option] as const);
       const wanted = () =>
         asked.map(([id, option]) => {
           const options = optionsNow(id);
@@ -793,8 +804,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const set = (call(service, 'getElementConfigurationPlainObject', elementId) ?? {}) as Record<string, unknown>;
         return wanted().every(([id, option]) => (set[id] ?? inputNow(id)?.gbtConfigurationParameter.defaultValue) === option);
       };
+      // An option of an input that is already there is checked now, before anything is sent.
+      if (Object.keys(change.configuration).every((given) => known.get(given)?.type !== 'input')) wanted();
       return [
         {
+          showsFirst: true,
           start() {
             if (shown()) return null;
             const message = make('ui.configuration.GBTUiChangeCurrentConfiguration', { elementId, usage: 0, messageId: `cadflow${Date.now()}${Math.floor(Math.random() * 1e6)}` });
@@ -1831,7 +1845,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (made.length === 0) return;
     const lists = use('undoList') as { undoStrings: string[] };
     const what = `${made.length} change${made.length === 1 ? '' : 's'}`;
-    const where = `Each ends with (${by}) in Onshape's undo list, but for a new or unpacked folder of instances, which Onshape names in its own words.`;
+    const where = `Each ends with (${by}) in Onshape's undo list, but for a new or unpacked folder of instances and a configuration option or input added, deleted or renamed, which Onshape names in its own words.`;
     // Another edit is the reason to name first: an Assembly step stops on it.
     if (foreign()) throw new Error(`Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the ${what} it made, to keep from undoing it. ${where}`);
     if (!sure) throw new Error(`Onshape did not show an earlier step in its undo list in time, so cadflow did not take back the ${what} this step made, to keep from undoing anything else. ${where}`);
@@ -2003,6 +2017,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
                 ? fail('failed', `Change ${index + 1}: another edit was sent from this tab during the step, and Onshape did not show this change, so cadflow cannot tell whether it was made.`)
                 : fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
             }
+            made.push(started.description);
+            madeBy.push(pending);
+            throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);
+          }
+        } else if (pending.showsFirst) {
+          // Counts once the configuration shows it, so the change after it reads it there. One the undo
+          // list shows but the configuration never does is the step's to take back.
+          if (!(await until(looks, 5000))) {
+            if (!evidence()) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
             made.push(started.description);
             madeBy.push(pending);
             throw fail('rejected', `Change ${index + 1}: Onshape made the change, but did not show it in time.`);

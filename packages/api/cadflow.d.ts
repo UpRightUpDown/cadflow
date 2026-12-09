@@ -138,7 +138,7 @@ export type FeatureReference = { feature: string };
  * - `geometry`: a list of geometry.
  * - `features`: a list of features, such as `[{ feature: 'F1' }]`.
  * - `lookup`: the choices of a lookup table by name, as its dialog's dropdowns set them, such as a
- *   hole's `{ holeType: 'Tapped', size: '#8' }`. Choices left out are Onshape's defaults.
+ *   hole's `{ holeType: 'Tapped', size: '#8' }`. Choices left out keep what the parameter holds.
  * - `list`: the items of an array, each with its own parameters, such as a fillet's points on edges
  *   `[{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]`. Each item's parameters left out keep
  *   their defaults; an empty list has no items.

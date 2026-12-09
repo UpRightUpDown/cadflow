@@ -835,7 +835,7 @@ cadflow.commands.handle('acme.block', async () => {
 });
 ```
 
-In Onshape's undo list, each change a step makes ends with your package's name in brackets, such as `Insert feature : Sketch (Acme)`, so the person can see what your package did.
+In Onshape's undo list, each change a step makes ends with your package's name in brackets, such as `Insert feature : Sketch (Acme)`, so the person can see what your package did. Onshape names a few in its own words: a new or unpacked folder of instances, and a configuration option or input added, deleted or renamed.
 
 A `ref` names a feature the step adds, so a later change in the same step can point at it. The answer gives the id Onshape gave each feature, by its ref, and `added` lists every feature the step added.
 
@@ -2631,7 +2631,7 @@ export type FeatureReference = { feature: string };
 
 #### ParameterValue
 
-A feature parameter's value, by the kind `partStudio.featureTypes` gives the parameter: - `boolean`: `true` or `false`. - `choice`: the option's id, such as `'THROUGH_ALL'`. - `text`, and `quantity`: an expression with its unit, such as `'25 mm'`, `'30 deg'` or `'#depth * 2'`. - `geometry`: a list of geometry. - `features`: a list of features, such as `[{ feature: 'F1' }]`. - `lookup`: the choices of a lookup table by name, as its dialog's dropdowns set them, such as a hole's `{ holeType: 'Tapped', size: '#8' }`. Choices left out are Onshape's defaults. - `list`: the items of an array, each with its own parameters, such as a fillet's points on edges `[{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]`. Each item's parameters left out keep their defaults; an empty list has no items.
+A feature parameter's value, by the kind `partStudio.featureTypes` gives the parameter: - `boolean`: `true` or `false`. - `choice`: the option's id, such as `'THROUGH_ALL'`. - `text`, and `quantity`: an expression with its unit, such as `'25 mm'`, `'30 deg'` or `'#depth * 2'`. - `geometry`: a list of geometry. - `features`: a list of features, such as `[{ feature: 'F1' }]`. - `lookup`: the choices of a lookup table by name, as its dialog's dropdowns set them, such as a hole's `{ holeType: 'Tapped', size: '#8' }`. Choices left out keep what the parameter holds. - `list`: the items of an array, each with its own parameters, such as a fillet's points on edges `[{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]`. Each item's parameters left out keep their defaults; an empty list has no items.
 
 ```ts
 export type ParameterValue = ItemValue | { [id: string]: ItemValue }[];
