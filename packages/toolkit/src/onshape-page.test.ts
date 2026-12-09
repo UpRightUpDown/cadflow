@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { onshapePage } from './onshape-page.ts';
 
 // Plain objects with the shapes the toolkit looks for. These test the toolkit's own rules: what it
@@ -184,7 +184,7 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, { ...root, angular: undefined }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
-  it("lists Onshape's own kinds of feature with each parameter's kind, an array's items and a choice's options", () => {
+  it("lists Onshape's own kinds of feature with each parameter's kind, an array's items and a choice's options", async () => {
     const { root } = page();
     const spec = (kind: string, fields: Record<string, unknown>) => ({ getMessageName: () => `bsedit.GBTParameterSpec${kind}`, ...fields });
     const specs = [
@@ -204,7 +204,7 @@ describe('onshapePage', () => {
       { gbtSpec: { featureType: 'gear', featureTypeName: 'Gear', namespace: 'd1::v2::e3::m4', parameters: [] } },
     ];
     const withSpecs = { ...root, btTs: { ...(root as { btTs: object }).btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } } } } } } } };
-    expect(onshapePage({ fail: [] }, withSpecs).call('partStudio.featureTypes', {})).toEqual({
+    expect(await onshapePage({ fail: [] }, withSpecs).call('partStudio.featureTypes', {})).toEqual({
       value: [
         {
           type: 'fillet',
@@ -218,8 +218,18 @@ describe('onshapePage', () => {
         { type: 'linearPattern', name: 'Linear pattern', parameters: [{ id: 'instanceFunction', name: 'Features to pattern', kind: 'features' }] },
       ],
     });
-    // Until Onshape loads them, there are none to list.
-    expect(onshapePage({ fail: [] }, root).call('partStudio.featureTypes', {})).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('still loading') } });
+  });
+
+  it('waits for Onshape to load what a Part Studio offers, and says so when it never does', async () => {
+    vi.useFakeTimers();
+    try {
+      const { root } = page();
+      const answer = onshapePage({ fail: [] }, root).call('partStudio.featureTypes', {});
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not load') } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reads the folders of the feature list and what each holds', () => {

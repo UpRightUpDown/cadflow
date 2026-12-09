@@ -244,8 +244,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
 
   // Answers once `done` holds, looking every so often; a change Onshape never makes is an error,
   // because a write that might not have happened must not look like it did.
-  function settle<T>(done: () => boolean, value: T, refused: string): Promise<T> {
-    const until = Date.now() + 3000;
+  function settle<T>(done: () => boolean, value: T, refused: string, within = 3000): Promise<T> {
+    const until = Date.now() + within;
     return new Promise((resolve, reject) => {
       const look = () => {
         try {
@@ -356,14 +356,17 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             ...(kind === 'list' ? { items: (p.parameters ?? []).map(parameter) } : {}),
           };
         };
-        const set = (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; parameters: Spec[] } }[] } | undefined> })
-          .partStudioElementIdToFeatureSpecSet[String(get(use('activeElement'), 'elementId'))];
-        if (!Array.isArray(set?.specs)) throw new Refused('Onshape is still loading what this Part Studio offers. Try again in a moment.');
-        // Only Onshape's own: partStudio.change adds those, and a custom feature's comes from its Feature Studio.
-        return set.specs
-          .map((s) => s.gbtSpec!)
-          .filter((g) => g && g.namespace === '')
-          .map((g) => ({ type: g.featureType, name: g.featureTypeName, parameters: g.parameters.map(parameter) }));
+        type Specs = { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; parameters: Spec[] } }[];
+        const elementId = String(get(use('activeElement'), 'elementId'));
+        const specs = () => (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: Specs } | undefined> }).partStudioElementIdToFeatureSpecSet[elementId]?.specs;
+        // Onshape loads the specs a while after the Part Studio shows.
+        return settle(() => Array.isArray(specs()), null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(() =>
+          // Only Onshape's own: partStudio.change adds those, and a custom feature's comes from its Feature Studio.
+          specs()!
+            .map((s) => s.gbtSpec!)
+            .filter((g) => g && g.namespace === '')
+            .map((g) => ({ type: g.featureType, name: g.featureTypeName, parameters: g.parameters.map(parameter) })),
+        );
       },
     },
     'partStudio.parts': {
