@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { examplesOf, manifestProblems, manifestSchema, renderFull, renderLlms, renderReference, typeOf, type Sources } from './api-docs.ts';
@@ -86,8 +86,9 @@ describe('renderLlms', () => {
   });
 
   it('links only to files the docs are made into, or guides', () => {
-    const links = [...llms.matchAll(/\]\((?!https?:)([^)#]+)/g)].map((m) => m[1]);
-    expect(new Set(links)).toEqual(new Set(['guides/01_first.md', 'reference.md', 'llms-full.txt']));
+    const links = [...llms.matchAll(/\]\((?!https?:)([^)#]+)/g)].map((m) => m[1]!);
+    expect(links).toEqual(expect.arrayContaining(['guides/01_first.md', 'reference.md', 'llms-full.txt']));
+    for (const link of links.filter((l) => l !== 'llms-full.txt')) expect(link === 'guides/01_first.md' || existsSync(join(root, 'docs/api', link)), link).toBe(true);
   });
 });
 

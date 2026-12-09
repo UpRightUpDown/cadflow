@@ -306,10 +306,10 @@ const start = [
   '',
   '## Build a package',
   '',
-  '- A package is a folder with two files cadflow uses: `manifest.json`, which says what the package adds, and the page code, which runs in every Onshape document tab and gets one object, `cadflow`.',
+  '- A package is a folder with a `manifest.json`, which says what the package adds, and its code. Page code runs in every Onshape document tab and gets one object, `cadflow`. Host code does what needs files, the network or programs.',
   "- Save the api's types and the manifest's schema of the cadflow you run beside your code: `cadflow docs cadflow.d.ts > cadflow.d.ts` and `cadflow docs manifest.schema.json > manifest.schema.json`. In cadflow's repository they are in `packages/api`.",
-  "- Load your working folder with `cadflow dev <folder>`, run a command with `cadflow call commands.run '{\"id\":\"<command>\"}'`, and read what happened with `cadflow call packages.log '{\"id\":\"<package>\"}'`.",
-  '- Build your first package goes from an empty folder to a command with a key. Change and check a package is the loop an agent runs.',
+  '- [Build your first package](guides/01_first-package.md) goes from an empty folder to a command with a key.',
+  '- [Change and check a package](guides/05_the-loop.md) is the loop an agent runs: `cadflow dev <folder>` loads your working folder, the `commands.run` operation runs a command, and `packages.log` says what happened.',
   '',
 ];
 

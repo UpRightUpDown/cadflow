@@ -22,7 +22,7 @@ const files = new Map<string, string>([
 export function registerDocs(operations: Operations, version: string): void {
   operations.handle(docsRead, ({ file }) => {
     const text = files.get(file);
-    if (text === undefined) throw new OperationError('no-file', `The docs have no ${file}. llms.txt links to every file they have.`);
+    if (text === undefined) throw new OperationError('no-file', `The docs have no ${file}. llms.txt links to every file they have; a guide's path starts with guides/.`);
     return { version, file, text };
   });
 }

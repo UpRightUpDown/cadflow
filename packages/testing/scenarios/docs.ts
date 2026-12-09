@@ -29,8 +29,8 @@ try {
     assert.equal(answer.text, read(path));
     console.log(`  docs.read ${file}: ${answer.text.length} characters, version ${answer.version}`);
   }
-  await assert.rejects(app.client.call(docsRead, { file: 'nothing.md' }), /llms\.txt/);
-  console.log('  docs.read nothing.md: refused, pointing to llms.txt');
+  await assert.rejects(app.client.call(docsRead, { file: '01_first-package.md' }), { code: 'no-file', message: /guides\// });
+  console.log('  docs.read 01_first-package.md: refused with no-file, pointing to guides/');
 
   // The command line prints llms.txt as it is, and any file it links to.
   let printed = '';
