@@ -36,8 +36,8 @@ const edge = 12;
 
 /**
  * The first-run tour, drawn in the overlay. With no screen open it dims the page and points at the
- * control in the shell's rows above; with a screen open it waits as a card at the bottom, out of
- * the screen's way. Every button runs the tour's commands, as a key or outside control would.
+ * control in the shell's rows above; with a screen open it waits as a card in the bottom
+ * corner, out of the screen's way. Every button runs the tour's commands, as a key or outside control would.
  */
 export function TourCoach({ state, step }: { state: ShellState; step: TourStep }) {
   const docked = state.screen !== null;
@@ -58,14 +58,14 @@ export function TourCoach({ state, step }: { state: ShellState; step: TourStep }
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') run('tour.end');
       else if (event.key === 'ArrowRight') run('tour.next');
-      else if (event.key === 'ArrowLeft') run('tour.back');
+      else if (event.key === 'ArrowLeft' && step !== 'welcome') run('tour.back');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [docked]);
+  }, [docked, step]);
 
   if (step === 'welcome' || step === 'done') {
-    const card = step === 'welcome' ? <Welcome /> : <Done docked={docked} />;
+    const card = step === 'welcome' ? <Welcome docked={docked} /> : <Done docked={docked} />;
     return docked ? <Dock step={step}>{card}</Dock> : <Scrim>{card}</Scrim>;
   }
 
@@ -79,9 +79,12 @@ export function TourCoach({ state, step }: { state: ShellState; step: TourStep }
   if (docked) return <Dock step={step}>{content}</Dock>;
   return (
     <div className="fixed inset-0 animate-scrim-in bg-scrim">
-      <Pointer anchor={state.tourAnchor} step={step}>
-        {content}
-      </Pointer>
+      {/* A new step waits for its own control's place, so its card never grows from the last one's. */}
+      {state.tourAnchor?.step === step && (
+        <Pointer anchor={state.tourAnchor} step={step}>
+          {content}
+        </Pointer>
+      )}
     </div>
   );
 }
@@ -97,14 +100,14 @@ function Scrim({ children }: { children: ReactNode }) {
 }
 
 // Grows from the control it points at, below the shell's rows, with its arrow on the control's centre.
-function Pointer({ anchor, step, children }: { anchor: TourAnchor | null; step: TourStep; children: ReactNode }) {
+function Pointer({ anchor, step, children }: { anchor: TourAnchor; step: TourStep; children: ReactNode }) {
   const [width, setWidth] = useState(window.innerWidth);
   useEffect(() => {
     const onResize = () => setWidth(window.innerWidth);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
-  const centre = anchor ? anchor.x + anchor.width / 2 : width / 2;
+  const centre = anchor.x + anchor.width / 2;
   const left = Math.min(Math.max(edge, centre - popoverWidth / 2), width - edge - popoverWidth);
   const arrow = Math.min(Math.max(16, centre - left), popoverWidth - 16);
   return (
@@ -127,14 +130,15 @@ function Dock({ step, children }: { step: TourStep; children: ReactNode }) {
       key={step}
       role="dialog"
       aria-labelledby="tour-title"
-      className="fixed bottom-4 left-1/2 w-[min(360px,calc(100%-32px))] -translate-x-1/2 animate-dock-in rounded-lg border border-border bg-surface p-4 shadow-overlay"
+      // In the corner, beside the palette and the screens, which sit in the middle.
+      className="fixed right-4 bottom-4 w-[min(340px,calc(100%-32px))] animate-dock-in rounded-lg border border-border bg-surface p-4 shadow-overlay"
     >
       {children}
     </div>
   );
 }
 
-function Welcome() {
+function Welcome({ docked }: { docked: boolean }) {
   return (
     <>
       <h2 id="tour-title" className="text-lg font-semibold tracking-[-0.02em] text-foreground">
@@ -147,7 +151,7 @@ function Welcome() {
         <Button variant="ghost" onClick={() => run('tour.end')}>
           Not now
         </Button>
-        <Button autoFocus onClick={() => run('tour.next')}>
+        <Button autoFocus={!docked} onClick={() => run('tour.next')}>
           Show me around
         </Button>
       </div>

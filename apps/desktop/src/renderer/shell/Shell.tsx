@@ -41,10 +41,14 @@ export function Shell() {
 }
 
 // Tells the overlay where the control the tour's step points at sits, after each render and resize.
-// The main process passes on only a change.
+// Only a change is sent.
+let sentAnchor = 'null';
 function sendTourAnchor(step: string | null): void {
   const rect = step ? document.querySelector(`[data-tour~="${step}"]`)?.getBoundingClientRect() : undefined;
-  window.cadflow.setTourAnchor(rect ? { x: rect.left, width: rect.width } : null);
+  const anchor = step && rect ? { step, x: rect.left, width: rect.width } : null;
+  if (JSON.stringify(anchor) === sentAnchor) return;
+  sentAnchor = JSON.stringify(anchor);
+  window.cadflow.setTourAnchor(anchor);
 }
 
 function useTourAnchor(state: ShellState | null): void {

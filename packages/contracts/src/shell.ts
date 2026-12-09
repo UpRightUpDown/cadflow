@@ -62,8 +62,8 @@ export const tourSteps = ['welcome', 'tabs', 'palette', 'keys', 'packages', 'don
 export const tourStep = z.enum(tourSteps);
 export type TourStep = z.infer<typeof tourStep>;
 
-/** Where the control the tour's step points at sits across the window, in the shell's pixels. */
-export const tourAnchor = z.object({ x: z.number(), width: z.number() });
+/** Where the control a tour step points at sits across the window, in the shell's pixels. */
+export const tourAnchor = z.object({ step: tourStep, x: z.number(), width: z.number() });
 export type TourAnchor = z.infer<typeof tourAnchor>;
 
 export const updateState = z.object({
