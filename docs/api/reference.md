@@ -247,7 +247,8 @@ Sets the units of the open workspace, as Onshape's Workspace units dialog does, 
 
 - `invalid-args`: A unit is not one Onshape offers, or a kind is not length, angle or mass. The message lists what fits.
 - `cannot-edit`: The person can only view this document.
-- `failed`: Onshape did not show the new units in time, or refused the call. The message says why.
+- `wrong-place`: No workspace was open when you asked.
+- `failed`: Onshape did not show the new units in time, another workspace opened in the tab before they were sent or shown, or Onshape refused the call. The message says why.
 - `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot find its units.
 - `off`: Your package was turned off or stopped while its code still ran.
 

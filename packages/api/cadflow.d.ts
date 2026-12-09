@@ -927,7 +927,8 @@ export interface DocumentTools {
    * @places onshape
    * @throws invalid-args A unit is not one Onshape offers, or a kind is not length, angle or mass. The message lists what fits.
    * @throws cannot-edit The person can only view this document.
-   * @throws failed Onshape did not show the new units in time, or refused the call. The message says why.
+   * @throws wrong-place No workspace was open when you asked.
+   * @throws failed Onshape did not show the new units in time, another workspace opened in the tab before they were sent or shown, or Onshape refused the call. The message says why.
    * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot find its units.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example

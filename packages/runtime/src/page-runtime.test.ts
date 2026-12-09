@@ -784,7 +784,8 @@ describe('startPage', () => {
       const sent: unknown[] = [];
       const page = tab({
         element: () => 'e1',
-        workspace: () => 'w1',
+        // Another workspace opens while the step runs; what was asked before then stays bound to w1.
+        workspace: () => (calls.length > 0 ? 'w2' : 'w1'),
         call: (name: string, args: unknown) => {
           calls.push(`start ${name}`);
           sent.push(args);

@@ -83,10 +83,13 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
       },
     },
   };
-  return { root, sent, visits, units: () => units };
+  // Another workspace opening in the tab, as by the person or another package.
+  const openWorkspace = (workspaceId: string) => (open = model(workspaceId, true));
+  return { root, sent, visits, units: () => units, open: openWorkspace };
 }
 
-const call = (root: unknown, name: string, args: unknown = {}) => onshapeDocument({ fail: [] }, root).call(name, args);
+// Units are asked for in the workspace open then, as the page runtime asks for them.
+const call = (root: unknown, name: string, args: Record<string, unknown> = {}) => onshapeDocument({ fail: [] }, root).call(name, name === 'document.setUnits' ? { workspaceId: workspaces[0], ...args } : args);
 
 describe('document.units', () => {
   it("reads the workspace's length, angle and mass units", async () => {
@@ -121,6 +124,19 @@ describe('document.setUnits', () => {
     expect(await call(root, 'document.setUnits', { units: { area: 'squareMeter' } })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await call(root, 'document.setUnits', { units: {} })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(sent).toEqual([]);
+  });
+
+  it('sends nothing when no workspace was open as the units were asked for', async () => {
+    const { root, sent } = page();
+    expect(await call(root, 'document.setUnits', { units: { length: 'millimeter' }, workspaceId: undefined })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(sent).toEqual([]);
+  });
+
+  it('fails rather than read the units of another workspace that opened before Onshape showed them', async () => {
+    const { root, open } = page({ unitsShowIn: Infinity });
+    const answer = call(root, 'document.setUnits', { units: { length: 'millimeter' } });
+    open(workspaces[1]!);
+    expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('cannot tell') } });
   });
 
   it('sends nothing when another workspace opened after the units were asked for', async () => {

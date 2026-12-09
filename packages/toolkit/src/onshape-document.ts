@@ -77,7 +77,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       // The module's getter of the units model, told from its other exports by what it answers.
       const answers = (value: unknown) => {
         try {
-          return has((value as () => unknown)(), 'getAsGBTModelSettings');
+          return has((value as () => unknown)(), 'getAsGBTModelSettings', 'getWorkspaceUnitsDisplayPrecision');
         } catch {
           return false;
         }
@@ -156,11 +156,19 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       if (typeof unit !== 'string' || !choices.includes(unit)) throw new RangeError(`Onshape's ${kind} units are ${choices.join(', ')}.`);
     }
     const model = use('documentModel') as Model;
-    // Asked for in one workspace, sent to no other.
-    if (typeof args.workspaceId === 'string' && model.get('workspaceId') !== args.workspaceId) throw fail('failed', 'Another workspace opened in this tab before the units were sent, so nothing was changed.');
+    // Asked for in one workspace, sent to no other, and read back only from it.
+    const workspace = args.workspaceId;
+    if (typeof workspace !== 'string') throw fail('wrong-place', 'No workspace was open when the units were asked for, so nothing was changed.');
+    if (model.get('workspaceId') !== workspace) throw fail('failed', 'Another workspace opened in this tab before the units were sent, so nothing was changed.');
     if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its units.');
     const wanted = { ...unitsNow(), ...(asked as Record<string, string>) };
-    const shows = () => JSON.stringify(unitsNow()) === JSON.stringify(wanted);
+    let sent = false;
+    const shows = () => {
+      if ((use('documentModel') as Model).get('workspaceId') !== workspace) {
+        throw fail('failed', sent ? 'Another workspace opened in this tab before Onshape showed the new units, so cadflow cannot tell whether they changed. Read them in that workspace with document.units.' : 'Another workspace opened in this tab before the units were sent, so nothing was changed.');
+      }
+      return JSON.stringify(unitsNow()) === JSON.stringify(wanted);
+    };
     if (shows()) return wanted;
     const units = use('units') as Units;
     // The whole map, as the dialog sends it: Onshape takes every unit from the message, and works
@@ -173,6 +181,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (typeof places === 'object' && places !== null && Object.keys(places).length > 0) message.unitsDisplayDecimalPlaces = places;
     // Onshape answers nothing: the document comes back with the new units, and the model shows them.
     call(use('connection'), 'send', message);
+    sent = true;
     if (!(await until(shows, showsWithin))) throw fail('failed', 'Onshape did not show the new units in time. They may still change: read them again with document.units.');
     return wanted;
   }

@@ -1967,9 +1967,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const { plan, elementId, by, workspaceId } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown };
       // The step belongs to the tab on screen when it was asked for; without it, it goes nowhere.
       if (typeof elementId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and none was on screen when it was asked for.` } };
+      // And to the workspace open then: another workspace has its tabs by the same ids.
+      if (typeof workspaceId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in an open workspace, and none was open when it was asked for.` } };
       const run = queue.then(async () => {
         running = true;
-        stepWorkspace = typeof workspaceId === 'string' ? workspaceId : undefined;
+        stepWorkspace = workspaceId;
         try {
           return await runStep(kind, plan, elementId, typeof by === 'string' ? by : 'cadflow');
         } finally {
