@@ -186,6 +186,11 @@ export class ShellWindow {
     this.#changed();
   }
 
+  /** Moves the focus to the tour while it shows over the page. */
+  focusTour(): void {
+    if (this.#tour !== null && this.#screen === null && this.#overlayShowing()) this.#overlay.webContents.focus();
+  }
+
   focusAddress(): void {
     this.setScreen(null);
     this.window.webContents.focus();

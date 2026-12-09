@@ -127,7 +127,7 @@ function Pointer({ anchor, step, children }: { anchor: TourAnchor; step: TourSte
 // A button pressed here hands the focus back to the screen's search, so Esc and typing reach the
 // screen as before.
 const refocusScreen = () =>
-  requestAnimationFrame(() => document.querySelector<HTMLElement>('[cmdk-input], [data-screen-column] input')?.focus());
+  requestAnimationFrame(() => document.querySelector<HTMLElement>('[cmdk-input], [data-screen-column] input')?.focus({ preventScroll: true }));
 
 function Dock({ children }: { children: ReactNode }) {
   return (
