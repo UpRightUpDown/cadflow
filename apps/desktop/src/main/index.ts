@@ -216,7 +216,13 @@ function openWindow(): ShellWindow {
       const id = contents.id;
       // A tab under the tour's dimmed page gives the focus to the tour, as after an address typed
       // in the tabs step, so the tour's keys keep working and nothing types into a page out of sight.
-      contents.on('focus', () => shell?.focusTour());
+      // A turn later, once the tab has finished taking the focus, and only if it still holds it:
+      // the address bar may have taken it since.
+      contents.on('focus', () => {
+        setImmediate(() => {
+          if (!contents.isDestroyed() && contents.isFocused()) shell?.focusTour();
+        });
+      });
       // A reload that stops a package's code must happen: a page asking to stay is not asked.
       let reloading = false;
       packages.pages.attach({
