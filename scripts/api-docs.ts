@@ -1,6 +1,7 @@
-// Makes the package api's docs from their sources: docs/api/reference.md from the
-// doc comments in packages/api/cadflow.d.ts, the manifest's schema and the operations, and
-// docs/api/llms.txt from every guide and that reference. scripts/docs.ts writes or checks them.
+// Makes the package api's docs from their sources: docs/api/reference.md from the doc comments in
+// packages/api/cadflow.d.ts, the manifest's schema and the operations; docs/api/llms.txt, a map of
+// the guides and that reference; and docs/api/llms-full.txt, all of them in one file.
+// scripts/docs.ts writes or checks them.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OperationDefinition } from '@cadflow/contracts/operation';
@@ -278,12 +279,81 @@ function demote(markdown: string): string {
 /** Links between guides and to the reference, which mean nothing inside one file, become plain text. */
 const unlink = (markdown: string) => markdown.replaceAll(/\[([^\]]+)\]\((?!https?:)[^)]*\)/g, '$1');
 
-/** llms.txt: every guide, then the reference, as one Markdown file for an agent's context. */
+/** The text of each Markdown heading at these levels, outside code. */
+function headings(markdown: string, ...levels: number[]): string[] {
+  let code = false;
+  const found: string[] = [];
+  for (const line of markdown.split('\n')) {
+    if (line.startsWith('```')) code = !code;
+    const heading = code ? null : /^(#+) (.*)$/.exec(line);
+    if (heading && levels.includes(heading[1]!.length)) found.push(heading[2]!.trim());
+  }
+  return found;
+}
+
+const firstSentence = (text: string) => {
+  const flat = text.replaceAll(/\s+/g, ' ').trim();
+  return /^.*?[.!?](?= |$)/.exec(flat)?.[0] ?? flat;
+};
+
+const summary =
+  '> cadflow is a desktop browser for Onshape that people build their own CAD workflow on. A package adds commands, keys and settings, and its page code uses the toolkit to read and change the model and control the 3D view. Outside programs drive cadflow through a command line, JSON-RPC and MCP.';
+
+// What an agent needs before it opens a guide. The guides and the reference hold the rest, so this
+// stays a few lines.
+const start = [
+  "This file says where each part of the docs is, for one version of cadflow. Each link is a path beside this file, in `docs/api` of cadflow's repository. The running cadflow serves the same files for its own version: `cadflow docs <path>` prints one, and so does the `docs.read` operation over JSON-RPC and MCP. [llms-full.txt](llms-full.txt) holds every guide and the whole reference in one file.",
+  '',
+  '## Build a package',
+  '',
+  '- A package is a folder with two files cadflow uses: `manifest.json`, which says what the package adds, and the page code, which runs in every Onshape document tab and gets one object, `cadflow`.',
+  "- Save the api's types and the manifest's schema of the cadflow you run beside your code: `cadflow docs cadflow.d.ts > cadflow.d.ts` and `cadflow docs manifest.schema.json > manifest.schema.json`. In cadflow's repository they are in `packages/api`.",
+  "- Load your working folder with `cadflow dev <folder>`, run a command with `cadflow call commands.run '{\"id\":\"<command>\"}'`, and read what happened with `cadflow call packages.log '{\"id\":\"<package>\"}'`.",
+  '- Build your first package goes from an empty folder to a command with a key. Change and check a package is the loop an agent runs.',
+  '',
+];
+
+/** llms.txt: where each part of the docs is, small enough for an agent to read whole first. */
 export function renderLlms(sources: Sources, reference: string): string {
+  const sentences = new Map(apiFunctions(readDeclarations(sources.declarations)).map(({ path, member }) => [path, firstSentence(member.doc?.text ?? '')]));
+  const guides = sources.guides.map((guide) => `- [${headings(guide.text, 1)[0] ?? guide.file}](guides/${guide.file}): ${headings(guide.text, 2).join('; ')}.`);
+  // Each section of the reference by its headings. A function also gets its first sentence, since
+  // its name alone seldom says which one to read.
+  const sections = reference
+    .split(/\n(?=## )/)
+    .slice(1)
+    .flatMap((section) => {
+      const names = headings(section, 3, 4);
+      const lines = names.every((name) => sentences.has(name)) ? names.map((name) => `- \`${name}\`: ${sentences.get(name)}`) : [names.map((name) => `\`${name}\``).join(', ')];
+      return [`### ${headings(section, 2)[0]}`, '', ...lines, ''];
+    });
   return [
     '# cadflow',
     '',
-    '> cadflow is a desktop browser for Onshape that people build their own CAD workflow on. A package adds commands, keys and settings, and its page code uses the toolkit to read the model and control the 3D view. Outside programs drive cadflow through a command line, JSON-RPC and MCP. This file holds every guide and the whole api reference for one version of cadflow.',
+    summary,
+    '',
+    ...start,
+    '## Guides',
+    '',
+    ...guides,
+    '',
+    '## Reference',
+    '',
+    '[reference.md](reference.md) has every function, type, manifest field and operation, each under a heading named as below.',
+    '',
+    ...sections,
+  ]
+    .join('\n')
+    .trimEnd()
+    .concat('\n');
+}
+
+/** llms-full.txt: every guide, then the reference, as one Markdown file for an agent's context. */
+export function renderFull(sources: Sources, reference: string): string {
+  return [
+    '# cadflow',
+    '',
+    `${summary} This file holds every guide and the whole api reference for one version of cadflow.`,
     '',
     ...sources.guides.map((guide) => unlink(demote(guide.text.trimEnd())) + '\n'),
     unlink(demote(reference.trimEnd())),
@@ -296,6 +366,7 @@ export function renderAll(sources: Sources): Record<string, string> {
   return {
     'docs/api/reference.md': `${generated}\n\n${reference}`,
     'docs/api/llms.txt': renderLlms(sources, reference),
+    'docs/api/llms-full.txt': renderFull(sources, reference),
     'packages/api/manifest.schema.json': `${JSON.stringify(manifestSchema(), null, 2)}\n`,
   };
 }

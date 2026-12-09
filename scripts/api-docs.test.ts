@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { examplesOf, manifestProblems, manifestSchema, renderLlms, renderReference, typeOf, type Sources } from './api-docs.ts';
+import { examplesOf, manifestProblems, manifestSchema, renderFull, renderLlms, renderReference, typeOf, type Sources } from './api-docs.ts';
 import { root } from './run.ts';
 
 const declarations = readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8');
@@ -70,8 +70,30 @@ const sources: Sources = {
 };
 
 describe('renderLlms', () => {
+  const reference = renderReference(declarations);
+  const llms = renderLlms(sources, reference);
+
+  it('links each guide with the names of its sections, and copies none of its text', () => {
+    expect(llms.startsWith('# cadflow\n\n> ')).toBe(true);
+    expect(llms).toContain('- [First](guides/01_first.md): Build it.');
+    expect(llms).not.toContain('cadflow.log(1)');
+  });
+
+  it("names every heading of the reference, with each function's first sentence", () => {
+    expect(llms).toContain("- `cadflow.view.fit`: Zooms the view so the whole model fits, as Onshape's own zoom to fit does.");
+    for (const name of ['StandardView', 'choice', 'Value types', 'docs.read', 'packages.reload']) expect(llms).toContain(`\`${name}\``);
+    expect(llms).not.toContain('```');
+  });
+
+  it('links only to files the docs are made into, or guides', () => {
+    const links = [...llms.matchAll(/\]\((?!https?:)([^)#]+)/g)].map((m) => m[1]);
+    expect(new Set(links)).toEqual(new Set(['guides/01_first.md', 'reference.md', 'llms-full.txt']));
+  });
+});
+
+describe('renderFull', () => {
   it('puts every guide and the reference under one title, a level down, with no links between files', () => {
-    const llms = renderLlms(sources, '# cadflow api reference\n\n## Page code\n');
+    const llms = renderFull(sources, '# cadflow api reference\n\n## Page code\n');
     expect(llms.startsWith('# cadflow\n\n> ')).toBe(true);
     expect(llms).toContain('## First\n\nSee the reference and [Onshape](https://onshape.com).\n\n### Build it');
     expect(llms).toContain('## cadflow api reference\n\n### Page code');
