@@ -298,8 +298,8 @@ Adds a Variable Studio to the document, as the tab bar's Variable Studio button 
 
 - `cannot-edit`: The person can only view this document.
 - `wrong-place`: No workspace was open when you asked.
-- `rejected`: Onshape made no Variable Studio.
-- `failed`: Another workspace opened in the tab, Onshape did not show the new tab in time, or Onshape refused the call. The message says why.
+- `rejected`: Onshape refused the call or made no Variable Studio.
+- `failed`: Another workspace opened in the tab, or Onshape did not answer or show the new tab in time. The message says why.
 - `not-available`: Onshape's page has changed and cadflow cannot add tabs.
 - `off`: Your package was turned off or stopped while its code still ran.
 
@@ -670,7 +670,7 @@ Sets a variable of the Variable Studio on screen to an expression, as typing in 
 
 - `invalid-args`: The tab on screen is not a Variable Studio, it has no such variable, or the expression is empty.
 - `cannot-edit`: The person can only view this document.
-- `rejected`: Onshape refused the expression, or could not build with it and it was set back. The message says which.
+- `rejected`: Onshape refused the expression, could not build with it and it was set back, or the variable holds it already and it cannot be built. The message says which.
 - `wrong-place`: No Variable Studio was open when you asked.
 - `failed`: Onshape did not answer or show the new expression in time, or another tab or workspace opened before it was sent. The message says why.
 - `not-available`: Onshape's page has changed and cadflow cannot reach the variable table.

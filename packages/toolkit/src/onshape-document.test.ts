@@ -384,7 +384,7 @@ describe("an Assembly's Bill of Materials", () => {
 
 // A Variable Studio's table of variables, as its table gets it: a subscription the server answers by
 // pushing the tables, and an edit of a cell, which the server applies and pushes the tables again for.
-function studioPage(options: { elementType?: number; failsOn?: string; silent?: boolean; switchesOnRead?: boolean; featureLag?: number } = {}) {
+function studioPage(options: { elementType?: number; failsOn?: string; silent?: boolean; switchesOnRead?: boolean; featureLag?: number; width?: string; canEdit?: boolean; newStudio?: () => Promise<unknown> } = {}) {
   let workspace = 'w1';
   const sent: { name: string; fields: Record<string, unknown> }[] = [];
   const message = (name: string) =>
@@ -395,7 +395,7 @@ function studioPage(options: { elementType?: number; failsOn?: string; silent?: 
       }
     };
   const [Subscribe, Data, Edit, Change, AddFeature] = ['ui.GBTUiVariableTableSubscriptionCall', 'ui.GBTUiVariableTableData', 'partstudio.GBTUiVariableTableEditCells', 'ui.GBTUiTableChangeCell', 'ui.GBTUiAddFeatureCall'].map(message);
-  const expressions: Record<string, string> = { width: '40 mm' };
+  const expressions: Record<string, string> = { width: options.width ?? '40 mm' };
   // What each Variable feature was last built with.
   const built: Record<string, string> = { ...expressions };
   const cell = (text: string) => ({ parameter: { expression: text }, clone: () => ({ parameter: { expression: text } }) });
@@ -431,10 +431,14 @@ function studioPage(options: { elementType?: number; failsOn?: string; silent?: 
   // A Variable feature fails on an expression Onshape cannot read.
   const nodes = () => Object.entries(built).map(([n, text]) => ({ get: (key: string) => ({ featureType: 'assignVariable', hasRegenError: text === options.failsOn ? 3 : 0, regenErrorMsg: 'Error regenerating.', featureMsg: { parameters: [{ parameterId: 'variableType', value: 'LENGTH' }, { parameterId: 'name', value: n }, { parameterId: 'anyValue', expression: '0' }, { parameterId: 'lengthValue', expression: text }] } })[key] }));
   const tab = { get: (key: string) => ({ elementId: 'v1', elementType: options.elementType ?? 8, name: 'Variable Studio 1' })[key], get nodes() { return nodes(); } };
-  const model = { get: (key: string) => ({ workspaceId: workspace, documentId: 'd1', canEdit: true })[key], getActiveElement: () => tab, getElements: () => [tab] };
+  const made = { get: (key: string) => ({ elementId: 'v9', elementType: 8, name: 'Variable Studio 2' })[key] };
+  let madeOne = false;
+  const model = { get: (key: string) => ({ workspaceId: workspace, documentId: 'd1', canEdit: options.canEdit ?? true })[key], getActiveElement: () => tab, getElements: () => (madeOne ? [tab, made] : [tab]) };
+  // Onshape's own new Variable Studio, as its variable table makes one.
+  const insertNewVariableStudio = options.newStudio ?? (async () => ((madeOne = true), 'v9'));
   const root = {
     webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
-    btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ connection: { send() {} }, elementConnection }) } } } } },
+    btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ connection: { send() {} }, elementConnection, insertNewVariableStudio }) } } } } },
   };
   return { root, sent, expressions };
 }
@@ -486,6 +490,29 @@ describe("a Variable Studio's variables", () => {
     vi.useFakeTimers();
     try {
       const answer = onshapeDocument({ fail: [] }, studioPage({ silent: true }).root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1', elementId: 'v1' });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses an expression the variable holds already when Onshape cannot build it', async () => {
+    const { root, sent } = studioPage({ width: '40 mm +', failsOn: '40 mm +' });
+    expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.setVariable', { name: 'width', expression: '40 mm +', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('cannot build') } });
+    expect(sent.filter((m) => m.name.endsWith('EditCells'))).toEqual([]);
+  });
+
+  it('adds a Variable Studio, answering once its tab shows, and refuses where it cannot', async () => {
+    const add = (options = {}, args: Record<string, unknown> = { workspaceId: 'w1' }) => onshapeDocument({ fail: [] }, studioPage(options).root).call('document.addVariableStudio', args);
+    expect(await add()).toEqual({ value: { elementId: 'v9', name: 'Variable Studio 2' } });
+    expect(await add({}, {})).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await add({}, { workspaceId: 'w2' })).toMatchObject({ error: { code: 'failed' } });
+    expect(await add({ canEdit: false })).toMatchObject({ error: { code: 'cannot-edit' } });
+    expect(await add({ newStudio: async () => undefined })).toMatchObject({ error: { code: 'rejected' } });
+    vi.useFakeTimers();
+    try {
+      const answer = add({ newStudio: () => new Promise(() => {}) });
       await vi.advanceTimersByTimeAsync(60_000);
       expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
     } finally {

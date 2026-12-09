@@ -274,12 +274,12 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     return found;
   };
   // One call to Onshape, bounded: an unanswered call would hold every later step in the tab.
-  const ask = (connection: unknown, message: unknown, what: string): Promise<unknown> =>
+  const bounded = (start: () => unknown, what: string): Promise<unknown> =>
     new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(fail('failed', `Onshape did not answer in time. ${what}`)), answerWithin);
       let answer: Promise<unknown>;
       try {
-        answer = Promise.resolve(call(connection, 'callAndPromise', message));
+        answer = Promise.resolve(start());
       } catch (error) {
         clearTimeout(timer);
         return reject(fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`));
@@ -289,6 +289,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
         (error: unknown) => (clearTimeout(timer), reject(fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))),
       );
     });
+  const ask = (connection: unknown, message: unknown, what: string): Promise<unknown> => bounded(() => call(connection, 'callAndPromise', message), what);
   const assemblyId = () => {
     const tab = (use('documentModel') as Model).getActiveElement() as { get(key: string): unknown } | null;
     if (!tab || tab.get('elementType') !== 1) throw new RangeError('This works only in an Assembly, and the tab on screen is not one.');
@@ -432,11 +433,6 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     };
     const row = find(read.table);
     if (!row) throw new RangeError(`${tabName} has no variable ${name}. Its variables are ${read.table.tableRows.map((r) => r.Id).join(', ') || 'none'}.`);
-    if (cellText(row, 'value') === expression.trim()) return variableOf(row);
-    const cell = row.columnIdToCell?.value;
-    if (!cell || typeof cell.clone !== 'function') throw new RangeError(`#${name} is measured or read from a table, so it has no expression to set.`);
-    if (typeof read.table.nodeId !== 'string') throw shapeless();
-    const was = cellText(row, 'value');
     // The Variable feature that defines it, once it was built with `text`: Onshape pushes the table
     // before the feature rebuilds.
     const built = (text: string) =>
@@ -446,6 +442,17 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
         const typed = `${String(parameters.find((p) => p.parameterId === 'variableType')?.value).toLowerCase()}Value`;
         return n.get('featureType') === 'assignVariable' && parameters.some((p) => p.parameterId === 'name' && p.value === name) && parameters.some((p) => p.parameterId === typed && p.expression === text);
       });
+    const why = (feature: { get(key: string): unknown }) => String(feature.get('regenErrorMsg') || 'it fails to build').replace(/\.+$/, '');
+    if (cellText(row, 'value') === expression.trim()) {
+      // Already so: nothing is sent, but an expression Onshape cannot build is no success.
+      const feature = built(expression.trim());
+      if (feature?.get('hasRegenError') === 3) throw fail('rejected', `#${name} is ${expression.trim()} already, and Onshape cannot build it: ${why(feature)}.`);
+      return variableOf(row);
+    }
+    const cell = row.columnIdToCell?.value;
+    if (!cell || typeof cell.clone !== 'function') throw new RangeError(`#${name} is measured or read from a table, so it has no expression to set.`);
+    if (typeof read.table.nodeId !== 'string') throw shapeless();
+    const was = cellText(row, 'value');
     // The row's own cell with an expression, as the table sends a typed cell. Answers the feature it built.
     const sendExpression = async (text: string, after: string) => {
       if (!here()) throw fail('failed', `Another tab or workspace opened ${after}, so nothing more was changed.`);
@@ -468,10 +475,9 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     // is set back to what it was and refused. The setting back is a second entry in the undo list.
     const feature = await sendExpression(expression.trim(), 'before the variable was sent');
     if (feature.get('hasRegenError') === 3) {
-      const why = String(feature.get('regenErrorMsg') || 'it fails to build').replace(/\.+$/, '');
       const back = await sendExpression(was, `before #${name} was set back to ${was}`);
-      const still = back.get('hasRegenError') === 3 ? ` It still fails: ${String(back.get('regenErrorMsg') || 'it fails to build').replace(/\.+$/, '')}.` : '';
-      throw fail('rejected', `Onshape could not use ${expression.trim()} for #${name}: ${why}. It is ${was} again.${still}`);
+      const still = back.get('hasRegenError') === 3 ? ` It still fails: ${why(back)}.` : '';
+      throw fail('rejected', `Onshape could not use ${expression.trim()} for #${name}: ${why(feature)}. It is ${was} again.${still}`);
     }
     return variableOf(find(latest())!);
   }
@@ -481,7 +487,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (model.get('workspaceId') !== args.workspaceId) throw fail('failed', 'Another workspace opened in this tab before the Variable Studio was made, so nothing was made.');
     if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot add a tab to it.');
     // Onshape's own new Variable Studio, keeping the tab on screen, as its Part Studio's variable table makes one.
-    const elementId = await (call(use('newTab'), 'insertNewVariableStudio', true) as Promise<unknown>);
+    const elementId = await bounded(() => call(use('newTab'), 'insertNewVariableStudio', true), 'A Variable Studio may still be added: look at the tabs.');
     if (typeof elementId !== 'string') throw fail('rejected', 'Onshape made no Variable Studio.');
     const made = () => model.getElements().find((tab) => tab.get('elementId') === elementId);
     if (!(await until(() => made() !== undefined, showsWithin))) throw fail('failed', 'Onshape made a Variable Studio but did not show its tab in time.');

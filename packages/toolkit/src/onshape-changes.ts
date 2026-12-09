@@ -334,7 +334,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const observable = call(connection, 'getObservableForMessageType', findClasses().get('ui.GBTUiVariableTableData'));
       call(observable, 'subscribe', (message: { elementId?: unknown; tables?: VariableTableMsg[] }) => {
         try {
-          if (Array.isArray(message?.tables) && (message.elementId === undefined || message.elementId === elementId)) {
+          // Every push names its tab.
+          if (Array.isArray(message?.tables) && message.elementId === elementId) {
             found.tables.set(elementId, message.tables);
             found.pushes.set(elementId, (found.pushes.get(elementId) ?? 0) + 1);
           }

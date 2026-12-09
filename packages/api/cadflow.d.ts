@@ -1071,8 +1071,8 @@ export interface DocumentTools {
    * @places onshape
    * @throws cannot-edit The person can only view this document.
    * @throws wrong-place No workspace was open when you asked.
-   * @throws rejected Onshape made no Variable Studio.
-   * @throws failed Another workspace opened in the tab, Onshape did not show the new tab in time, or Onshape refused the call. The message says why.
+   * @throws rejected Onshape refused the call or made no Variable Studio.
+   * @throws failed Another workspace opened in the tab, or Onshape did not answer or show the new tab in time. The message says why.
    * @throws not-available Onshape's page has changed and cadflow cannot add tabs.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -1116,7 +1116,7 @@ export interface VariableStudioTools {
    * @places onshape
    * @throws invalid-args The tab on screen is not a Variable Studio, it has no such variable, or the expression is empty.
    * @throws cannot-edit The person can only view this document.
-   * @throws rejected Onshape refused the expression, or could not build with it and it was set back. The message says which.
+   * @throws rejected Onshape refused the expression, could not build with it and it was set back, or the variable holds it already and it cannot be built. The message says which.
    * @throws wrong-place No Variable Studio was open when you asked.
    * @throws failed Onshape did not answer or show the new expression in time, or another tab or workspace opened before it was sent. The message says why.
    * @throws not-available Onshape's page has changed and cadflow cannot reach the variable table.
