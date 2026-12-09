@@ -585,8 +585,8 @@ export function startPage(host: PageHost): void {
       const given = {
         ...(isJsonObject(args) ? args : {}),
         ...(name === 'document.switchWorkspace' ? {} : { workspaceId: workspaceNow() }),
-        // A part number also goes only to the Assembly on screen when it was asked for.
-        ...(name === 'assembly.setPartNumber' ? { elementId: toolkit.element() } : {}),
+        // A part number or variable also goes only to the tab on screen when it was asked for.
+        ...(name === 'assembly.setPartNumber' || name === 'variableStudio.setVariable' ? { elementId: toolkit.element() } : {}),
       };
       return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }

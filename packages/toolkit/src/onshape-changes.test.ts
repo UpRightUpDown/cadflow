@@ -153,7 +153,7 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
@@ -186,7 +186,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   const tableListeners: ((m: unknown) => void)[] = [];
   const pushTables = () =>
     setTimeout(() => {
-      const tables = [...(nowConfig().studios ?? []).map((title) => ({ tableId: `T${title}`, title })), { tableId: 'localVariableTable', title: 'Part Studio 1' }];
+      const tables = [...(nowConfig().studios ?? []).map((title) => ({ tableId: `T${title}`, title })), { tableId: 'localVariableTable', title: options.ownTitle ?? 'Part Studio 1' }];
       for (const fn of tableListeners) fn({ elementId: 'e1', tables });
     }, 5);
   let at = 0;
@@ -657,7 +657,16 @@ describe('onshapeChanges', () => {
     page.sent.length = 0;
     expect(await run([{ useVariableStudio: 'v1' }])).toHaveProperty('value');
     expect(page.sent.filter((name) => name.includes('Reference'))).toEqual([]);
+    // Whether it is used is asked afresh, as the pane does when it opens.
+    expect(page.sent.filter((name) => name.includes('SubscriptionCall'))).toHaveLength(1);
     expect(await run([{ useVariableStudio: 'Variable Studio 9' }])).toMatchObject({ error: { code: 'invalid-args', message: 'This document has no Variable Studio named Variable Studio 9.' } });
+  });
+
+  it("does not take the Part Studio's own table, titled with a name a studio may share, for the studio", async () => {
+    const page = studio({ ownTitle: 'Variable Studio 1' });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ useVariableStudio: 'v1' }]) })).toHaveProperty('value');
+    expect(page.sent.filter((name) => name.includes('Reference'))).toHaveLength(1);
   });
 
   it('renames and deletes an input, and shows an option by its name or id, sending nothing for what already is so', async () => {

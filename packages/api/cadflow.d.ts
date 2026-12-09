@@ -1110,14 +1110,15 @@ export interface VariableStudioTools {
   variables(): Promise<StudioVariable[]>;
   /**
    * Sets a variable of the Variable Studio on screen to an expression, as typing in its table
-   * does, and answers it once Onshape shows it. It is one entry in Onshape's undo list, named by
-   * Onshape, so the person's Ctrl+Z takes it back.
+   * does, and answers it once Onshape shows it and its Variable feature is built with it. It is one
+   * entry in Onshape's undo list, named by Onshape, so the person's Ctrl+Z takes it back. An
+   * expression Onshape cannot build is set back and refused, which leaves two entries.
    * @places onshape
    * @throws invalid-args The tab on screen is not a Variable Studio, it has no such variable, or the expression is empty.
    * @throws cannot-edit The person can only view this document.
-   * @throws rejected Onshape refused the expression. The message is Onshape's own.
-   * @throws wrong-place No workspace was open when you asked.
-   * @throws failed Onshape did not show the new expression in time, or another workspace opened in the tab. The message says why.
+   * @throws rejected Onshape refused the expression, or could not build with it and it was set back. The message says which.
+   * @throws wrong-place No Variable Studio was open when you asked.
+   * @throws failed Onshape did not answer or show the new expression in time, or another tab or workspace opened before it was sent. The message says why.
    * @throws not-available Onshape's page has changed and cadflow cannot reach the variable table.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example

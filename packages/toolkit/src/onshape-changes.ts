@@ -319,31 +319,38 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // Onshape's promise has no time limit of its own.
   // The messages steps sent, so an edit anything else sends while a step runs is told apart.
   const sending = new WeakSet<object>();
-  // The variable tables of each Part Studio, as the server last pushed them: its own, and one per
-  // Variable Studio it uses, by the studio's name. Once asked for, a tab's tables stay subscribed,
-  // as while its variable table pane is open.
+  // The variable tables of each Part Studio, as the server pushes them: its own, and one per
+  // Variable Studio it uses, by the studio's name. A fresh read asks again, as the variable table
+  // pane does when it opens, and waits for a push after that; the person closing the pane takes the
+  // subscription back. Kept per connection, so a late push on the workspace before answers nothing.
   type VariableTableMsg = { tableId?: string; title?: string };
-  const tablesByTab = new Map<string, VariableTableMsg[]>();
-  const tablesAsked = new WeakMap<object, Set<string>>();
-  async function variableTables(elementId: string): Promise<VariableTableMsg[]> {
+  type Pushed = { tables: Map<string, VariableTableMsg[]>; pushes: Map<string, number>; subscribed: Set<string> };
+  const pushedOn = new WeakMap<object, Pushed>();
+  async function variableTables(elementId: string, fresh: boolean): Promise<VariableTableMsg[]> {
     const connection = use('connection') as Any;
-    const done = tablesAsked.get(connection) ?? new Set<string>();
-    tablesAsked.set(connection, done);
-    if (!done.has(elementId)) {
+    const found = pushedOn.get(connection) ?? { tables: new Map(), pushes: new Map(), subscribed: new Set<string>() };
+    pushedOn.set(connection, found);
+    if (!found.subscribed.has(elementId)) {
       const observable = call(connection, 'getObservableForMessageType', findClasses().get('ui.GBTUiVariableTableData'));
       call(observable, 'subscribe', (message: { elementId?: unknown; tables?: VariableTableMsg[] }) => {
         try {
-          if (Array.isArray(message?.tables) && (message.elementId === undefined || message.elementId === elementId)) tablesByTab.set(elementId, message.tables);
+          if (Array.isArray(message?.tables) && (message.elementId === undefined || message.elementId === elementId)) {
+            found.tables.set(elementId, message.tables);
+            found.pushes.set(elementId, (found.pushes.get(elementId) ?? 0) + 1);
+          }
         } catch {
           // Not a table this tab asked for.
         }
       });
-      tablesByTab.delete(elementId);
-      await send(make('ui.GBTUiVariableTableSubscriptionCall', { elementId, unsubscribe: false }));
-      done.add(elementId);
+      found.subscribed.add(elementId);
+      fresh = true;
     }
-    if (!(await until(() => tablesByTab.has(elementId), 10_000))) throw fail('failed', "Onshape did not send the Part Studio's variable tables in time.");
-    return tablesByTab.get(elementId)!;
+    if (fresh) {
+      const before = found.pushes.get(elementId) ?? 0;
+      await send(make('ui.GBTUiVariableTableSubscriptionCall', { elementId, unsubscribe: false }));
+      if (!(await until(() => (found.pushes.get(elementId) ?? 0) > before, 10_000))) throw fail('failed', "Onshape did not send the Part Studio's variable tables in time.");
+    }
+    return found.tables.get(elementId) ?? [];
   }
   function send(message: Msg): Promise<unknown> {
     sending.add(message);
@@ -906,10 +913,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (named.length !== 1) throw new RangeError(named.length === 0 ? `This document has no Variable Studio named ${given}.` : `This document has ${named.length} Variable Studios named ${given}: give its id.`);
       const studio = named[0]!;
       const name = () => String(studio.get('name'));
-      const used = async () => (await variableTables(elementId)).some((t) => t.title === name());
+      // The Part Studio's own table is titled with its own name, which a studio's name may match.
+      const used = async (fresh = false) => (await variableTables(elementId, fresh)).some((t) => t.tableId !== 'localVariableTable' && t.title === name());
       return {
         async start() {
-          if (await used()) return null;
+          if (await used(true)) return null;
           const version = (studio.get('microversionId') as { theId?: unknown } | undefined)?.theId;
           if (typeof version !== 'string') throw shapeless();
           const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -932,7 +940,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             },
           };
         },
-        landed: used,
+        landed: () => used(),
         // The next change and step read the Part Studio's variable tables.
         showsFirst: true,
       };
