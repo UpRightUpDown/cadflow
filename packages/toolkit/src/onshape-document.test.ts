@@ -234,7 +234,7 @@ function bomPage(options: { setTo?: (value: string) => string; status?: number; 
   // Each workspace the tab opens has its own connection, with its own listeners.
   const connect = () => {
     const listeners: ((m: unknown) => void)[] = [];
-    const push = () => setTimeout(() => listeners.forEach((fn) => fn(Object.assign(new Data!(), { elementId: 'a1', billOfMaterialsTable: table() }))), 10);
+    const push = (elementId = 'a1') => setTimeout(() => listeners.forEach((fn) => fn(Object.assign(new Data!(), { elementId, billOfMaterialsTable: table() }))), 10);
     const connection = {
       push,
       quiet: false,
@@ -326,6 +326,22 @@ describe("an Assembly's Bill of Materials", () => {
       const read = kit.call('assembly.billOfMaterials', {});
       await vi.advanceTimersByTimeAsync(5);
       old.push();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await read).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not send the Bill of Materials') } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("takes no table pushed for another Assembly on the same connection", async () => {
+    vi.useFakeTimers();
+    try {
+      const { root, reopen } = bomPage();
+      const { now } = reopen();
+      now.quiet = true;
+      const read = onshapeDocument({ fail: [] }, root).call('assembly.billOfMaterials', {});
+      await vi.advanceTimersByTimeAsync(5);
+      now.push('a2');
       await vi.advanceTimersByTimeAsync(60_000);
       expect(await read).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not send the Bill of Materials') } });
     } finally {

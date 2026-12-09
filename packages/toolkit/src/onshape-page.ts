@@ -443,10 +443,11 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           return !lists.has(steps[0]!) && steps.slice(0, -1).every((_, i) => kind(tree.get(steps.slice(0, i + 1).join('.'))) === 'Folder');
         };
         const parent = (path: string) => path.split('.').at(-2) ?? null;
-        const state = (node: TreeNode) => {
+        // An instance's or pattern's suppression is the first of the tree node's common flags; its
+        // status.suppressed stays false.
+        const flagged = (node: TreeNode) => node.status?.suppressed === true || ((node.commonFlags ?? 0) & 1) === 1;
+        const state = (node: TreeNode, suppressed = node.status?.suppressed === true) => {
           const message = node.status?.statusMsg;
-          // Onshape marks a suppressed node in commonFlags' first bit and may leave status.suppressed false.
-          const suppressed = node.status?.suppressed === true || ((node.commonFlags ?? 0) & 1) === 1;
           return { state: suppressed ? 'suppressed' : (states[node.status?.statusType ?? 0] ?? 'error'), ...(message ? { message } : {}) };
         };
         const top = [...tree.entries()];
@@ -465,8 +466,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
               position: [mm(t.m03), mm(t.m13), mm(t.m23)],
               fixed: shown?.isFixed === true,
               hidden: shown?.isHidden === true,
-              // An instance's suppression is the first of the tree node's common flags; its status says nothing of it.
-              suppressed: node.status?.suppressed === true || ((node.commonFlags ?? 0) & 1) === 1,
+              suppressed: flagged(node),
               folder: parent(path),
             };
           });
@@ -500,7 +500,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         // Patterns, mirrors and replicates sit at the top by their own ids, with what they make under them.
         const patterns = top
           .filter(([path, node]) => !path.includes('.') && kind(node) === 'ParametricInstance')
-          .map(([path, node]) => ({ id: path, name: String(node.displayName ?? ''), ...state(node) }));
+          .map(([path, node]) => ({ id: path, name: String(node.displayName ?? ''), ...state(node, flagged(node)) }));
         return { instances, mates, connectors, folders, patterns };
       },
     },
