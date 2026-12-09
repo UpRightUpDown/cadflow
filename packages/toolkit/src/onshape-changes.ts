@@ -554,7 +554,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!('lookup' in value)) throw wrong("its choices by name, such as { holeType: 'Tapped', size: '#8' }");
       // The choices given over the ones it holds, as its dialog's dropdowns set them one by one;
       // Onshape checks them as it builds.
-      parameter.value = { ...((parameter.value as Record<string, string> | null) ?? {}), ...value.lookup };
+      parameter.value = { ...(parameter.value as Record<string, string> | null), ...value.lookup };
     } else if (kind === 'bsedit.GBTMParameterArray' && geometry) {
       const itemSpecs = specs.find((p) => p.parameterId === id)?.parameters ?? [];
       const empty = 'geometry' in value && value.geometry.length === 0;
