@@ -556,6 +556,7 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges({ fail: [] }, page.root);
     const answer = (await changes.call('partStudio.change', {
       elementId: 'e1',
+      workspaceId: 'w1',
       by: 'Acme',
       plan: plan([{ addInput: { name: 'Size', options: ['Small', 'Extra large'], ref: 'size' } }, { addOption: 'size', name: 'Huge' }, { configuration: { size: 'Extra large' } }]),
     })) as { value: { added: string[]; refs: Record<string, string> } };
@@ -610,7 +611,7 @@ describe('onshapeChanges', () => {
   it('renames and deletes an input, and shows an option by its name or id, sending nothing for what already is so', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
-    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
     const made = (await run([{ addInput: { name: 'Size', options: ['Default', 'Large'], ref: 'size' } }])) as { value: { refs: Record<string, string> } };
     const id = made.value.refs.size!;
     // An input whose first option is Default keeps Onshape's own.
@@ -630,7 +631,7 @@ describe('onshapeChanges', () => {
   it('sets a feature list, a lookup table and an array, each with its own kind of value', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
-    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
     const answer = (await run([
       ...block,
       { add: { type: 'linearPattern', ref: 'pattern', parameters: { instanceFunction: [{ feature: 'block' }] } } },
@@ -656,7 +657,7 @@ describe('onshapeChanges', () => {
   it('refuses a value of the wrong kind for a feature list, a lookup table, an array or geometry', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
-    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
     expect(await run([{ add: { type: 'linearPattern', parameters: { instanceFunction: [{ id: 'JHl' }] } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('a list of features') } });
     expect(await run([{ add: { type: 'extrude', parameters: { entities: [{ feature: 'F1' }] } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('a list of geometry') } });
     expect(await run([{ add: { type: 'hole', parameters: { ansiHoleTableEx: '#8' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('its choices by name') } });
