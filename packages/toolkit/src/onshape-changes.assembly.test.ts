@@ -18,6 +18,9 @@ interface Instance {
   order: number;
   // An instance of a whole Assembly, which Onshape offers no fix for.
   assembly?: boolean;
+  // The tab it comes from, and the options its configuration sets that are not the defaults.
+  source?: string;
+  configuration?: Record<string, string>;
 }
 interface Feature {
   featureType: 'mate' | 'mateConnector';
@@ -87,6 +90,10 @@ const names = [
   'ui.document.GBTUiQueryInsertablesForConfiguration',
   'ui.document.GBTUiInsertablePart',
   'ui.document.GBTUiInsertableAssembly',
+  'ui.document.GBTUiInsertablePartStudio',
+  'ui.assembly.GBTUiAssemblyUpdateInstanceConfiguration',
+  'bsedit.GBTMConfigurationParameterEnum',
+  'bsedit.GBTMConfigurationParameterQuantity',
   'ui.assembly.GBTUiAssemblyInsertOccurrence',
   'ui.assembly.GBTUiCreateInferencedMate',
   'ui.assembly.GBTUiCreateMateConnectorAtInstanceOrigin',
@@ -115,9 +122,15 @@ const mateParameters = (type: string) => [
   make('bsedit.GBTMParameterBoolean', { parameterId: 'mateOffsetEnabled', value: false }),
   make('bsedit.GBTMParameterQuantity', { parameterId: 'mateOffsetDistanceZ', expression: '0 mm' }),
 ];
+// The configuration inputs of each Part Studio that has any: Sizes has a list, Gauges a list and a quantity.
+const size = () => make('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_size', parameterName: 'Size', enumName: 'List_size_conf', defaultValue: 'Small', options: [{ option: 'Small', optionName: 'Small' }, { option: 'Large', optionName: 'Large' }] });
+const inputs: Record<string, () => Message[]> = {
+  p3: () => [size()],
+  p4: () => [size(), make('bsedit.GBTMConfigurationParameterQuantity', { parameterId: 'length', parameterName: 'Length' })],
+};
 const typeNames = ['SLIDER', 'CYLINDRICAL', 'REVOLUTE', 'PIN_SLOT', 'PLANAR', 'BALL', 'FASTENED', 'PARALLEL'];
 
-function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number } = {}) {
+function assembly(options: { without?: string[]; refuseConfiguration?: boolean; refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number } = {}) {
   const sent: string[] = [];
   let state: State = { instances: {}, features: {}, folders: {} };
   const entries: { description: string; after: State }[] = [];
@@ -193,21 +206,26 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     }
     const s = state;
     switch (name) {
-      case 'ui.document.GBTUiQueryInsertablesForConfiguration':
+      case 'ui.document.GBTUiQueryInsertablesForConfiguration': {
+        const from = String(message.sourceElementId);
+        const studio = make('ui.document.GBTUiInsertablePartStudio', { configurationParameters: inputs[from]?.() ?? [] });
+        // A configured Part Studio offers its parts only for a configuration that sets every input, as Onshape's does.
+        const configured = (message.configuration as Fields[]).length === (inputs[from]?.().length ?? 0);
         return {
-          contents:
-            message.sourceElementId === 'p1'
-              ? [make('ui.document.GBTUiInsertablePart', { deterministicId: 'JID', partName: 'Part 1', getInsertableName: () => 'Part 1' })]
-              : message.sourceElementId === 'a2'
-                ? [make('ui.document.GBTUiInsertableAssembly', { getInsertableName: () => 'Assembly 2' })]
-                : [],
+          contents: [
+            ...((message.filter as Fields).includePartStudios && from.startsWith('p') ? [studio] : []),
+            ...(['p1', 'p3', 'p4'].includes(from) && configured ? [make('ui.document.GBTUiInsertablePart', { deterministicId: 'JID', partName: 'Part 1', source: from, getInsertableName: () => 'Part 1' })] : []),
+            ...(from === 'a2' ? [make('ui.document.GBTUiInsertableAssembly', { getInsertableName: () => 'Assembly 2' })] : []),
+          ],
         };
+      }
       case 'ui.assembly.GBTUiAssemblyInsertOccurrence': {
         const id = `M${++ids}`;
         const t = message.initialTransform as Record<string, number>;
         const whole = (message.insertables as Message[])[0]!.getMessageName() === 'ui.document.GBTUiInsertableAssembly';
         const name = `${whole ? 'Assembly 2' : 'Part 1'} <${Object.keys(s.instances).length + 1}>`;
-        s.instances[id] = { name, at: [t.m03!, t.m13!, t.m23!], fixed: false, hidden: false, order: ++ids, ...(whole ? { assembly: true } : {}) };
+        const configuration = Object.fromEntries((message.configuration as Fields[]).filter((p) => p.value !== 'Small').map((p) => [String(p.parameterId), String(p.value)]));
+        s.instances[id] = { name, at: [t.m03!, t.m13!, t.m23!], fixed: false, hidden: false, order: ++ids, ...(whole ? { assembly: true } : {}), source: String((message.insertables as Fields[])[0]!.source ?? 'p1'), configuration };
         record(String(message.editDescription));
         return { error: '', insertedOccurrences: [{ path: [id] }] };
       }
@@ -246,6 +264,12 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
       case 'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest': {
         options.onRead?.(++reads);
         if (options.unreadable && entries.some((e) => e.description.startsWith('Edit'))) return { error: 'Onshape could not read it.' };
+        // An instance's definition carries its source's inputs and the options its configuration sets.
+        const instance = s.instances[String(message.nodeId)];
+        if (instance) {
+          const values = Object.fromEntries(Object.entries(instance.configuration ?? {}).map(([id, value]) => [id, { typeTag: `${id}_conf`, value }]));
+          return { node: {}, computedData: { configurationParameters: inputs[instance.source ?? '']?.() ?? [], elementReference: { fullElementId: { microversionIdAndConfiguration: { configurationParameterIdToValue: values } } } } };
+        }
         const f = s.features[String(message.nodeId)]!;
         return { node: { featureType: f.featureType, parameters: f.parameters.map((p) => (p as { clone(): Fields }).clone()) } };
       }
@@ -260,6 +284,13 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
         record(String(message.editDescription));
         return {};
       }
+      case 'ui.assembly.GBTUiAssemblyUpdateInstanceConfiguration':
+        if (options.refuseConfiguration) return { error: 'Onshape could not build this configuration.' };
+        for (const id of message.instanceNodeIds as string[]) {
+          s.instances[id]!.configuration = Object.fromEntries((message.configuration as Fields[]).filter((p) => p.value !== 'Small').map((p) => [String(p.parameterId), String(p.value)]));
+        }
+        record(String(message.editDescription));
+        return { error: '' };
       case 'ui.GBTUiRenameFeature':
         (s.features[String(message.featureId)] ?? s.folders[String(message.featureId)])!.name = String(message.newName);
         record(String(message.editDescription));
@@ -362,6 +393,8 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
     { elementId: 'p1', name: 'Part Studio 1', elementType: 0 },
     { elementId: 'a1', name: 'Assembly 1', elementType: 1 },
     { elementId: 'a2', name: 'Assembly 2', elementType: 1 },
+    { elementId: 'p3', name: 'Sizes', elementType: 0 },
+    { elementId: 'p4', name: 'Gauges', elementType: 0 },
   ].map((tab) => ({ get: (key: string) => (tab as Fields)[key] }));
   const documentModel = {
     get: (key: string) => ({ canEdit: true })[key],
@@ -397,7 +430,7 @@ function assembly(options: { refuse?: string[]; modelLag?: number; viewLag?: num
       setTimeout(() => delete waitingPromises[call], Math.max(options.viewLag ?? 0, options.versionLag ?? 0, options.modelLag ?? 0) + 1);
     },
   };
-  const exported = Object.fromEntries([...classes.values()].map((c, i) => [`x${i}`, c]));
+  const exported = Object.fromEntries([...classes].filter(([name]) => !options.without?.includes(name)).map(([, c], i) => [`x${i}`, c]));
   const require = Object.assign((id: string) => (id === '7' ? exported : {}), { m: { '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') } });
   const chunks: unknown[] = [];
   chunks.push = (chunk: unknown) => {
@@ -818,6 +851,64 @@ describe('onshapeChanges in an Assembly', () => {
     await step(page, [{ delete: refs.pair! }, { delete: refs.b! }, { delete: refs.a! }], changing);
     expect(page.tree()).toEqual([]);
     expect(await step(page, [{ rename: 'nothing', name: 'x' }], changing)).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('nothing is not an instance, mate or mate connector') } });
+  });
+
+  it("inserts from a configured Part Studio in its default configuration, and switches an instance's configuration as one step that one undo takes back", async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', ref: 'p' } }], changing);
+    if (!('value' in made)) throw new Error(made.error.message);
+    const id = made.value.refs.p!;
+    const read = () => changing.call('assembly.configuration', { instance: id });
+    const inputs = [{ id: 'List_size', name: 'Size', type: 'list', options: [{ id: 'Small', name: 'Small' }, { id: 'Large', name: 'Large' }], default: 'Small' }];
+    expect(await read()).toEqual({ value: { inputs, values: { List_size: 'Small' } } });
+    // Reading needs only its own message, not the ones that change an Assembly.
+    expect(await onshapeChanges({ fail: ['assemblyClasses'] }, page.root).call('assembly.configuration', { instance: id })).toEqual({ value: { inputs, values: { List_size: 'Small' } } });
+    expect(await step(page, [{ configure: id, values: { List_size: 'Large' } }], changing)).toHaveProperty('value');
+    expect(await read()).toEqual({ value: { inputs, values: { List_size: 'Large' } } });
+    expect(page.lists.undoStrings[0]).toBe('Change configuration : Part 1 <1> (Acme)');
+    page.undo();
+    await settle();
+    expect(await read()).toEqual({ value: { inputs, values: { List_size: 'Small' } } });
+    // In the same step as its insert.
+    const both = await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', ref: 'q' } }, { configure: 'q', values: { List_size: 'Large' } }], changing);
+    if (!('value' in both)) throw new Error(both.error.message);
+    expect(page.state().instances[both.value.refs.q!]!.configuration).toEqual({ List_size: 'Large' });
+  });
+
+  it("reads an instance's configuration with only its own message, though messages that change a model are missing", async () => {
+    const page = assembly();
+    const made = await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', ref: 'p' } }]);
+    if (!('value' in made)) throw new Error(made.error.message);
+    const reading = assembly({ without: ['ui.GBTUiQuickEditFeature', 'assembly.GBTAlignAxisTransformOccurrences'] });
+    Object.assign(reading.state(), page.state());
+    expect(await onshapeChanges({ fail: [] }, reading.root).call('assembly.configuration', { instance: made.value.refs.p })).toMatchObject({ value: { values: { List_size: 'Small' } } });
+  });
+
+  it("refuses a configuration that is not one of the instance's options before sending anything, and takes back a step Onshape refuses", async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', ref: 'p' } }, { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'plain' } }], changing);
+    if (!('value' in made)) throw new Error(made.error.message);
+    const { p, plain } = made.value.refs as { p: string; plain: string };
+    const before = page.writes().length;
+    expect(await step(page, [{ configure: p, values: { List_size: 'Huge' } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'Size has no option Huge. Its options are Small, Large.' } });
+    expect(await step(page, [{ configure: p, values: { List_colour: 'Red' } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'Part 1 <1> has no configuration input List_colour. Its inputs are List_size.' } });
+    expect(await step(page, [{ configure: plain, values: { List_size: 'Large' } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'Part 1 <2> has no configuration input List_size. Its inputs are none.' } });
+    expect(page.writes().length).toBe(before);
+    const refusing = assembly({ refuseConfiguration: true });
+    const refusingChanges = onshapeChanges({ fail: [] }, refusing.root);
+    const answer = await step(refusing, [{ insert: { from: 'Sizes', part: 'Part 1', ref: 'p' } }, { configure: 'p', values: { List_size: 'Large' } }], refusingChanges);
+    expect(answer).toEqual({ error: { code: 'rejected', message: 'Change 2: Onshape refused it: Onshape could not build this configuration.' } });
+    expect(refusing.tree()).toEqual([]);
+  });
+
+  it('inserts from and configures only a Part Studio whose inputs are all lists, as cadflow sets only lists', async () => {
+    const page = assembly();
+    expect(await step(page, [{ insert: { from: 'Gauges', part: 'Part 1' } }])).toEqual({
+      error: { code: 'invalid-args', message: 'Gauges has a configuration input that is not a list (Length), and cadflow inserts only from Part Studios whose inputs are all lists.' },
+    });
+    expect(page.writes()).toEqual([]);
   });
 
   it('turns off only changing an Assembly when an Assembly piece is missing, and works only in an Assembly', async () => {

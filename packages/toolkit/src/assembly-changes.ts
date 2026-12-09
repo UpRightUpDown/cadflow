@@ -24,6 +24,7 @@ export type PlannedAssemblyChange =
   | { fix: string; fixed: boolean }
   | { hide: string; hidden: boolean }
   | { delete: string }
+  | { configure: string; values: Record<string, string> }
   | { folder: { name: string; holds: string[]; ref?: string } }
   | { unpack: string };
 
@@ -49,6 +50,7 @@ const kinds = {
   delete: z.strictObject({ delete: id }),
   folder: z.strictObject({ folder: z.strictObject({ name, holds: z.array(id).min(1).max(500), ref: id.optional() }) }),
   unpack: z.strictObject({ unpack: id }),
+  configure: z.strictObject({ configure: id, values: z.record(id, name).refine((v) => Object.keys(v).length > 0, 'give at least one input and the option to set it to.') }),
 };
 type Kind = keyof typeof kinds;
 const kindNames = Object.keys(kinds) as Kind[];
@@ -89,6 +91,7 @@ function planOne(change: unknown): PlannedAssemblyChange {
   if ('show' in c) return { hide: c.show, hidden: false };
   if ('folder' in c) return { folder: { name: c.folder.name, holds: c.folder.holds, ...(c.folder.ref ? { ref: c.folder.ref } : {}) } };
   if ('unpack' in c) return { unpack: c.unpack };
+  if ('configure' in c) return { configure: c.configure, values: c.values };
   return { delete: c.delete };
 }
 

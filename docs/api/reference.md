@@ -284,6 +284,54 @@ const folders = await cadflow.partStudio.folders();
 cadflow.log(folders.map((folder) => `${folder.name}: ${folder.holds.length}`).join(', '));
 ```
 
+### cadflow.partStudio.variables
+
+```ts
+variables(): Promise<Variable[]>;
+```
+
+Answers the variables the Variable features of the Part Studio on screen set with an expression, in the order of the feature list. A Variable feature that measures or reads a table is left out.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find the feature list.
+- `failed`: Onshape refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const variables = await cadflow.partStudio.variables();
+cadflow.log(variables.map((v) => `#${v.name} = ${v.expression}`).join(', ') || 'No variables.');
+```
+
+### cadflow.partStudio.configuration
+
+```ts
+configuration(): Promise<Configuration>;
+```
+
+Answers the configuration inputs of the Part Studio on screen, and the option each list is set to in the configuration it shows. A Part Studio with no inputs answers none.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find its configurations.
+- `failed`: Onshape refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { inputs, values } = await cadflow.partStudio.configuration();
+for (const input of inputs) cadflow.log(`${input.name}: ${values[input.id] ?? input.type}`);
+```
+
 ### cadflow.partStudio.change
 
 ```ts
@@ -343,6 +391,34 @@ Answers what is at the top of the Assembly on screen: its instances, with where 
 const tree = await cadflow.assembly.tree();
 const failing = tree.mates.filter((mate) => mate.state === 'error');
 cadflow.log(`${tree.instances.length} instances, ${failing.length} failing mates.`);
+```
+
+### cadflow.assembly.configuration
+
+```ts
+configuration(instance: string): Promise<Configuration>;
+```
+
+Answers the configuration an instance at the top of the Assembly on screen uses: the configuration inputs of the tab it comes from, and the option each list is set to.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `instance` is not the id of an instance at the top of the Assembly.
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot read the Assembly.
+- `failed`: Onshape refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const tree = await cadflow.assembly.tree();
+for (const instance of tree.instances) {
+  const { values } = await cadflow.assembly.configuration(instance.id);
+  cadflow.log(`${instance.name}: ${JSON.stringify(values)}`);
+}
 ```
 
 ### cadflow.assembly.change
@@ -1107,6 +1183,57 @@ A feature to add at the end of the feature list, before the rollback bar. `type`
 | `ref` | `string` | A name later changes in the same step use for this feature, and the answer's `refs` key. |
 | `parameters` | `Parameters` | The parameters to set. |
 
+### VariableType
+
+What a variable holds: a length, an angle, a plain number, or any value FeatureScript allows.
+
+```ts
+export type VariableType = 'length' | 'angle' | 'number' | 'any';
+```
+
+### NewVariable
+
+A variable to add with a Variable feature at the end of the feature list, as Onshape's Variable tool adds one. A feature uses it only if the Variable feature comes before it: put it first with `{ move: ref, after: null }` in the same step.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | `string` | Its name, without the `#`, such as `width`. Features use it as `#width`. |
+| `expression` | `string` | Its expression, such as `'40 mm'` or `'#width / 2'`. |
+| `type` | `VariableType` | What it holds. Left out, a length, as Onshape's Variable tool starts with. |
+| `ref` | `string` | A name later changes in the same step use for its Variable feature, and the answer's `refs` key. |
+
+### Variable
+
+A variable a Variable feature in the Part Studio on screen sets with an expression.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | `string` | Its name, without the `#`. |
+| `type` | `VariableType` | What it holds. |
+| `expression` | `string` | Its expression, as Onshape keeps it, such as `'40 mm'`. |
+| `feature` | `string` | The id of the Variable feature that sets it. |
+
+### ConfigurationInput
+
+A configuration input of a Part Studio, as its configuration panel lists it: a list, a checkbox, a quantity or text. A list gives its options and its default. cadflow reads and sets only lists.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, which configurations name it by. |
+| `name` | `string` | The name shown in the configuration panel, such as `Size`. |
+| `type` | `'list' \| 'checkbox' \| 'quantity' \| 'text'` | What kind of input it is. |
+| `options` | `{ id: string; name: string }[]` | A list's options, by the id that sets it and the name shown. |
+| `default` | `string` | The id of a list's default option. |
+
+### Configuration
+
+A configuration: the inputs, and the option each list is set to, by the input's id.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `inputs` | `ConfigurationInput[]` | The inputs, in the order of the configuration panel. |
+| `values` | `{ [input: string]: string }` | The id of the option each list input is set to, by the input's id. |
+
 ### SketchEntity
 
 A line, circle or rectangle in a sketch. Positions are millimetres in the sketch's own plane. Each entity has an `id` that constraints use, and its points are named after it: `<id>.start` and `<id>.end` for a line, `<id>.center` for a circle. A rectangle is four lines, `<id>.bottom`, `<id>.right`, `<id>.top` and `<id>.left`, joined at the corners, two level and two upright.
@@ -1171,8 +1298,10 @@ One change to the Part Studio. A feature or folder is named by its id, as `partS
 
 - `move` puts a feature after another feature or a whole folder, or first with `after: null`, or last `into` a folder. After a feature in a folder is in that folder. - `rename` renames a feature or a folder. - `part` sets a part's name, material, colour and opacity. - `folder` makes a folder, and `unpack` takes a folder away, leaving what it held where it was.
 
+A variable is named without its `#`. `addVariable` adds a Variable feature; `setVariable` sets the expression and `deleteVariable` deletes the Variable feature that sets it, as the Part Studio is when the change is sent. A name that no Variable feature, or more than one, sets is refused: set one of several with `edit` and its feature's id.
+
 ```ts
-export type Change = | { add: NewFeature } | { sketch: NewSketch } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; after: string | null } | { move: string; into: string } | { suppress: string } | { unsuppress: string } | { delete: string } | PartChange | { folder: NewFolder } | { unpack: string };
+export type Change = | { add: NewFeature } | { sketch: NewSketch } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; after: string | null } | { move: string; into: string } | { suppress: string } | { unsuppress: string } | { delete: string } | PartChange | { folder: NewFolder } | { unpack: string } | { addVariable: NewVariable } | { setVariable: string; expression: string } | { deleteVariable: string };
 ```
 
 ### Part
@@ -1235,10 +1364,12 @@ export type Connector = { origin: string } | { connector: string };
 
 One change to the Assembly. An instance, mate or mate connector is named by its id, as `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
 
-- `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset with `edit`. - `connector` makes a mate connector at an instance's origin, moved by `offset`. `on` takes the instance's id or ref. - `edit` sets a mate's or mate connector's parameters, by Onshape's ids for them, such as `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`. A number here is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. With `into` it puts the instance last in a folder, and with `after` right after another instance or folder, in the same folder as that one. - `folder` makes a folder holding instances and folders, and `unpack` takes a folder away, leaving what it held where it was. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. Delete a mate and the connectors on an instance before the instance.
+- `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset with `edit`. - `connector` makes a mate connector at an instance's origin, moved by `offset`. `on` takes the instance's id or ref. - `edit` sets a mate's or mate connector's parameters, by Onshape's ids for them, such as `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`. A number here is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. With `into` it puts the instance last in a folder, and with `after` right after another instance or folder, in the same folder as that one. - `folder` makes a folder holding instances and folders, and `unpack` takes a folder away, leaving what it held where it was. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. Delete a mate and the connectors on an instance before the instance. - `configure` sets the configuration an instance uses: the option for each list input named, by their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow sets only lists, so an instance whose source has another kind of input is refused.
+
+A part from a configured Part Studio is inserted in its default configuration, and only from a Part Studio whose inputs are all lists.
 
 ```ts
-export type AssemblyChange = | { insert: { from: string; part?: string; at?: Point; onto?: Connector; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } } | { connector: { on: string; offset?: Point; name?: string; ref?: string } } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; to: Point } | { move: string; into: string } | { move: string; after: string } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string } | { folder: { name: string; holds: string[]; ref?: string } } | { unpack: string };
+export type AssemblyChange = | { insert: { from: string; part?: string; at?: Point; onto?: Connector; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } } | { connector: { on: string; offset?: Point; name?: string; ref?: string } } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; to: Point } | { move: string; into: string } | { move: string; after: string } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string } | { configure: string; values: { [input: string]: string } } | { folder: { name: string; holds: string[]; ref?: string } } | { unpack: string };
 ```
 
 ### Instance
@@ -1411,8 +1542,11 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.partStudio.features` | `{ args: Record<string, never>; result: Feature[] }` | The same as `cadflow.partStudio.features()`. |
 | `cadflow.partStudio.parts` | `{ args: Record<string, never>; result: Part[] }` | The same as `cadflow.partStudio.parts()`. |
 | `cadflow.partStudio.folders` | `{ args: Record<string, never>; result: Folder[] }` | The same as `cadflow.partStudio.folders()`. |
+| `cadflow.partStudio.variables` | `{ args: Record<string, never>; result: Variable[] }` | The same as `cadflow.partStudio.variables()`. |
+| `cadflow.partStudio.configuration` | `{ args: Record<string, never>; result: Configuration }` | The same as `cadflow.partStudio.configuration()`. |
 | `cadflow.partStudio.change` | `{ args: { changes: Change[] }; result: ChangeResult }` | The same as `cadflow.partStudio.change(changes)`. |
 | `cadflow.assembly.tree` | `{ args: Record<string, never>; result: AssemblyTree }` | The same as `cadflow.assembly.tree()`. |
+| `cadflow.assembly.configuration` | `{ args: { instance: string }; result: Configuration }` | The same as `cadflow.assembly.configuration(instance)`. |
 | `cadflow.assembly.change` | `{ args: { changes: AssemblyChange[] }; result: ChangeResult }` | The same as `cadflow.assembly.change(changes)`. |
 | `cadflow.view.turnTo` | `{ args: { view: StandardView }; result: { view: StandardView } }` | The same as `cadflow.view.turnTo(view)`. |
 | `cadflow.view.fit` | `{ args: Record<string, never>; result: Record<string, never> }` | The same as `cadflow.view.fit()`. |

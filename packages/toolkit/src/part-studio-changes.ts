@@ -34,6 +34,8 @@ export type PlannedChange =
   | { move: string; into: string }
   | { suppress: string; suppressed: boolean }
   | { delete: string }
+  | { variable: string; expression: string }
+  | { deleteVariable: string }
   | { part: string; name?: string; material?: PlannedMaterial; color?: [number, number, number]; opacity?: number }
   | { folder: { name: string; holds: string[]; ref?: string } }
   | { unpack: string };
@@ -44,6 +46,7 @@ const id = z.string().min(1).max(200);
 const name = z.string().min(1).max(200);
 const point = z.tuple([z.number().finite(), z.number().finite()]);
 const expression = z.string().min(1).max(500);
+const variableName = name.refine((given) => !given.startsWith('#'), 'name a variable without its #, such as width');
 const geometry = z.union([z.strictObject({ plane: z.enum(['top', 'front', 'right']) }), z.strictObject({ id }), z.strictObject({ sketchRegions: id })]);
 const value = z.union([z.boolean(), z.string().max(2000), z.array(geometry).max(500)]);
 export const parameters = z.record(z.string().min(1).max(200), value).refine((p) => Object.keys(p).length <= 200, 'at most 200 parameters');
@@ -91,6 +94,9 @@ const kinds = {
   }),
   folder: z.strictObject({ folder: z.strictObject({ name, holds: z.array(id).min(1).max(500), ref: id.optional() }) }),
   unpack: z.strictObject({ unpack: id }),
+  addVariable: z.strictObject({ addVariable: z.strictObject({ name: variableName, expression, type: z.enum(['length', 'angle', 'number', 'any']).optional(), ref: id.optional() }) }),
+  setVariable: z.strictObject({ setVariable: variableName, expression }),
+  deleteVariable: z.strictObject({ deleteVariable: variableName }),
 };
 type Kind = keyof typeof kinds;
 const kindNames = Object.keys(kinds) as Kind[];
@@ -221,6 +227,13 @@ function planOne(change: unknown): PlannedChange {
   if ('part' in c) return planPart(c);
   if ('folder' in c) return { folder: { name: c.folder.name, holds: c.folder.holds, ...(c.folder.ref ? { ref: c.folder.ref } : {}) } };
   if ('unpack' in c) return { unpack: c.unpack };
+  // A variable is a Variable feature: its type picks the parameter that holds its expression.
+  if ('addVariable' in c) {
+    const { name: variable, expression: text, type = 'length', ref } = c.addVariable;
+    return { add: { type: 'assignVariable', ...(ref ? { ref } : {}), parameters: { variableType: { text: type.toUpperCase() }, name: { text: variable }, [`${type}Value`]: { text } } } };
+  }
+  if ('setVariable' in c) return { variable: c.setVariable, expression: c.expression };
+  if ('deleteVariable' in c) return { deleteVariable: c.deleteVariable };
   return { delete: c.delete };
 }
 

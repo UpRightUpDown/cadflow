@@ -40,6 +40,7 @@ try {
       ['selection', true],
       ['pointer', true],
       ['modelVersion', true],
+      ['configurations', true],
       ['standardViews', false],
       ['zoomFit', false],
       ['messageClasses', false],

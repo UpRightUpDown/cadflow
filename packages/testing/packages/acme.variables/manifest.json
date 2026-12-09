@@ -1,0 +1,18 @@
+{
+  // An example package that uses variables and configurations. Its code names nothing inside
+  // Onshape: it uses only `cadflow`.
+  "id": "acme.variables",
+  "name": "Acme variables",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "description": "Drives the first extrude's depth from a #width variable, sets and lists variables, and switches an instance in an Assembly to its next configuration.",
+  "page": "page.js",
+  "commands": [
+    { "id": "acme.variables.width", "title": "Drive the first extrude's depth from #width", "places": ["partStudio"], "keys": ["Alt+Shift+W"] },
+    { "id": "acme.variables.set", "title": "Set #width", "places": ["partStudio"] },
+    { "id": "acme.variables.typo", "title": "Set #width to an expression Onshape cannot read", "places": ["partStudio"] },
+    { "id": "acme.variables.list", "title": "List the variables and configuration inputs", "places": ["partStudio"] },
+    { "id": "acme.variables.next", "title": "Switch the first configured instance to its next option", "places": ["assembly"], "keys": ["Alt+Shift+N"] },
+    { "id": "acme.variables.instances", "title": "List each instance's configuration", "places": ["assembly"] }
+  ]
+}

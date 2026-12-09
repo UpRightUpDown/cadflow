@@ -83,6 +83,25 @@ cadflow.commands.handle('acme.blockTwice', async () => {
 
 A change the model already shows, such as a rename to the name a feature has, sends nothing.
 
+## Variables
+
+`addVariable` adds a Variable feature at the end of the feature list, a length unless you give another `type`. A feature uses a variable only if its Variable feature comes before it, so move a new one first in the same step. `setVariable` sets a variable's expression and `deleteVariable` deletes its Variable feature, each by the variable's name without the `#`. `cadflow.partStudio.variables()` reads them. This command adds a block whose depth follows `#boxDepth`, then makes it deeper by setting the variable:
+
+```ts
+cadflow.commands.handle('acme.drivenBlock', async () => {
+  const { refs } = await cadflow.partStudio.change([
+    { addVariable: { name: 'boxDepth', expression: '10 mm', ref: 'depth' } },
+    { move: 'depth', after: null },
+    { sketch: { on: { plane: 'top' }, ref: 'outline', entities: [{ rectangle: 'r', from: [0, 0], to: [10, 10] }] } },
+    { add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'outline' }], depth: '#boxDepth' } } },
+  ]);
+  await cadflow.partStudio.change([{ setVariable: 'boxDepth', expression: '25 mm' }]);
+  return refs;
+});
+```
+
+An expression Onshape cannot read leaves a feature failing, so the step is refused, as the next sections say.
+
 ## Build on the face the person picked
 
 `selection.changed` tells your code what the person selects. Keep the face they picked, and sketch on it when the command runs:
@@ -145,6 +164,25 @@ cadflow.commands.handle('acme.pair', async () => {
 A mate joins two connectors: an instance's own origin, `{ origin: '<instance>' }`, or a mate connector, `{ connector: '<connector>' }`. Onshape moves instances to solve a mate, so the fastened mate above brings the second part down onto the first, whatever its `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset. `{ connector: { on: '<instance>', offset: [0, 0, 25], ref: 'top' } }` makes one at an instance's origin, 25 mm up. The kinds of mate are `fastened`, `revolute`, `slider`, `cylindrical`, `planar` and `parallel`. `edit` sets a mate's parameters by Onshape's ids, such as `{ edit: '<mate>', parameters: { mateType: 'REVOLUTE' } }`. In an Assembly a number is a number with its unit, such as `'25 mm'` or `'30 deg'`, not an expression with variables.
 
 An instance can `move` `to` a point, keeping how it is turned, and be fixed, unfixed, hidden and shown: `{ fix: '<instance>' }`, `{ unfix }`, `{ hide }`, `{ show }`. An instance of an Assembly cannot be fixed or unfixed, as Onshape offers no fix for one. `delete` takes out an instance, mate or connector: delete a mate and the connectors on an instance before the instance. A move that mates or fixing hold is refused, with Onshape's message. `cadflow.assembly.tree()` reads the instances, mates and connectors at the top of the Assembly, with their ids.
+
+## Configurations
+
+`cadflow.partStudio.configuration()` reads the Part Studio's configuration inputs and the option each list is set to. In an Assembly, `cadflow.assembly.configuration(instance)` reads the inputs of the tab an instance comes from and the options its configuration sets, and `{ configure: '<instance>', values: { '<input id>': '<option id>' } }` sets them, as a change in a step. A part from a configured Part Studio is inserted in its default configuration. cadflow reads and sets only list inputs, and inserts only from a Part Studio whose inputs are all lists. This command switches the first instance to the next option of its first list:
+
+```ts
+cadflow.commands.handle('acme.nextOption', async () => {
+  const [instance] = (await cadflow.assembly.tree()).instances;
+  if (!instance) return null;
+  const { inputs, values } = await cadflow.assembly.configuration(instance.id);
+  const list = inputs.find((input) => input.type === 'list');
+  if (!list?.options) return null;
+  const at = list.options.findIndex((option) => option.id === values[list.id]);
+  const next = list.options[(at + 1) % list.options.length];
+  if (!next) return null;
+  await cadflow.assembly.change([{ configure: instance.id, values: { [list.id]: next.id } }]);
+  return next.id;
+});
+```
 
 ## Parts: names, materials and colours
 
