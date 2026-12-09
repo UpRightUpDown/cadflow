@@ -1575,7 +1575,7 @@ One change to the Part Studio. A feature or folder is named by its id, as `partS
 
 A Part Studio's configuration: `addInput` adds a list input with its options, the first its default; `addOption` adds an option to an input; `renameInput` and `deleteInput` rename and delete one; `configuration` shows the Part Studio in an option of each input named, by the option's id or name. An input is named by its id, as `partStudio.configuration` gives it, or by the `ref` of the `addInput` that made it. Onshape makes an option's id from its name, such as `Extra_large`.
 
-`useVariableStudio` makes the Part Studio use every variable of a Variable Studio of this document, by the tab's name or id, as the variable table's Insert Variable Studio does.
+`useVariableStudio` makes the Part Studio use every variable of a Variable Studio of this document, by the tab's name or id, as the variable table's Insert Variable Studio does. Two Variable Studios with the same name are refused: the Part Studio tells them apart only by name.
 
 A variable is named without its `#`. `addVariable` adds a Variable feature; `setVariable` sets the expression and `deleteVariable` deletes the Variable feature that sets it, as the Part Studio is when the change is sent. A name that no Variable feature, or more than one, sets is refused: set one of several with `edit` and its feature's id.
 

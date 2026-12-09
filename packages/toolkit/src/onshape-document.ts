@@ -444,9 +444,15 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       });
     const why = (feature: { get(key: string): unknown }) => String(feature.get('regenErrorMsg') || 'it fails to build').replace(/\.+$/, '');
     if (cellText(row, 'value') === expression.trim()) {
-      // Already so: nothing is sent, but an expression Onshape cannot build is no success.
-      const feature = built(expression.trim());
-      if (feature?.get('hasRegenError') === 3) throw fail('rejected', `#${name} is ${expression.trim()} already, and Onshape cannot build it: ${why(feature)}.`);
+      // Already so: nothing is sent, but an expression Onshape cannot build is no success. The
+      // feature may still be rebuilding with what the table shows.
+      const rebuilt = () => {
+        if (!here()) throw fail('failed', `Another tab or workspace opened while #${name} was read, so cadflow cannot tell whether it builds.`);
+        return built(expression.trim()) !== undefined;
+      };
+      if (!(await until(rebuilt, showsWithin))) throw fail('failed', `Onshape did not build #${name} with ${expression.trim()} in time. Read it again with variableStudio.variables.`);
+      const feature = built(expression.trim())!;
+      if (feature.get('hasRegenError') === 3) throw fail('rejected', `#${name} is ${expression.trim()} already, and Onshape cannot build it: ${why(feature)}.`);
       return variableOf(row);
     }
     const cell = row.columnIdToCell?.value;
@@ -475,9 +481,11 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     // is set back to what it was and refused. The setting back is a second entry in the undo list.
     const feature = await sendExpression(expression.trim(), 'before the variable was sent');
     if (feature.get('hasRegenError') === 3) {
+      // Onshape's reason, read before the setting back rebuilds the feature.
+      const reason = why(feature);
       const back = await sendExpression(was, `before #${name} was set back to ${was}`);
       const still = back.get('hasRegenError') === 3 ? ` It still fails: ${why(back)}.` : '';
-      throw fail('rejected', `Onshape could not use ${expression.trim()} for #${name}: ${why(feature)}. It is ${was} again.${still}`);
+      throw fail('rejected', `Onshape could not use ${expression.trim()} for #${name}: ${reason}. It is ${was} again.${still}`);
     }
     return variableOf(find(latest())!);
   }

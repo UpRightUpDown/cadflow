@@ -153,7 +153,7 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
@@ -404,7 +404,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     for (const fn of outgoing) fn({ callId: 1, call: message });
   };
   // The document's tabs: this Part Studio and one Variable Studio.
-  const studios = [{ elementId: 'v1', name: 'Variable Studio 1', microversion: 'm9' }];
+  const studios = [{ elementId: 'v1', name: 'Variable Studio 1', microversion: 'm9' }, ...(options.twin ? [{ elementId: 'v2', name: 'Variable Studio 1', microversion: 'm8' }] : [])];
   const documentModel = {
     getElements: () => [{ get: (key: string) => ({ elementId: 'e1', elementType: 0, name: 'Part Studio 1' })[key] }, ...studios.map((v) => ({ get: (key: string) => ({ elementId: v.elementId, elementType: 8, name: v.name, microversionId: { theId: v.microversion } })[key] }))],
     get: (key: string) => ({ canEdit: options.canEdit ?? true, workspaceId: 'w1' })[key],
@@ -660,6 +660,13 @@ describe('onshapeChanges', () => {
     // Whether it is used is asked afresh, as the pane does when it opens.
     expect(page.sent.filter((name) => name.includes('SubscriptionCall'))).toHaveLength(1);
     expect(await run([{ useVariableStudio: 'Variable Studio 9' }])).toMatchObject({ error: { code: 'invalid-args', message: 'This document has no Variable Studio named Variable Studio 9.' } });
+  });
+
+  it('refuses a studio by id whose name another studio shares, since their tables are told apart only by name', async () => {
+    const page = studio({ twin: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ useVariableStudio: 'v1' }]) })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('rename one') } });
+    expect(page.sent.filter((name) => name.includes('Reference'))).toEqual([]);
   });
 
   it("does not take the Part Studio's own table, titled with a name a studio may share, for the studio", async () => {

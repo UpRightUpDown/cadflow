@@ -911,8 +911,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       use('variableStudios');
       const studios = (call(documentModel(), 'getElements') as Node[]).filter((tab) => tab.get('elementType') === 8);
       const named = studios.filter((tab) => tab.get('elementId') === given || tab.get('name') === given);
-      if (named.length !== 1) throw new RangeError(named.length === 0 ? `This document has no Variable Studio named ${given}.` : `This document has ${named.length} Variable Studios named ${given}: give its id.`);
+      if (named.length === 0) throw new RangeError(`This document has no Variable Studio named ${given}.`);
       const studio = named[0]!;
+      // The Part Studio's tables name a studio only by its name.
+      const twins = studios.filter((tab) => tab.get('name') === studio.get('name')).length;
+      if (twins > 1) throw new RangeError(`This document has ${twins} Variable Studios named ${String(studio.get('name'))}: rename one so cadflow can tell them apart.`);
       const name = () => String(studio.get('name'));
       // The Part Studio's own table is titled with its own name, which a studio's name may match.
       const used = async (fresh = false) => (await variableTables(elementId, fresh)).some((t) => t.tableId !== 'localVariableTable' && t.title === name());

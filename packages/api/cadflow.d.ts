@@ -335,7 +335,8 @@ export interface NewFolder {
  * `addInput` that made it. Onshape makes an option's id from its name, such as `Extra_large`.
  *
  * `useVariableStudio` makes the Part Studio use every variable of a Variable Studio of this document,
- * by the tab's name or id, as the variable table's Insert Variable Studio does.
+ * by the tab's name or id, as the variable table's Insert Variable Studio does. Two Variable Studios
+ * with the same name are refused: the Part Studio tells them apart only by name.
  *
  * A variable is named without its `#`. `addVariable` adds a Variable feature; `setVariable` sets the
  * expression and `deleteVariable` deletes the Variable feature that sets it, as the Part Studio is

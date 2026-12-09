@@ -384,7 +384,7 @@ describe("an Assembly's Bill of Materials", () => {
 
 // A Variable Studio's table of variables, as its table gets it: a subscription the server answers by
 // pushing the tables, and an edit of a cell, which the server applies and pushes the tables again for.
-function studioPage(options: { elementType?: number; failsOn?: string; silent?: boolean; switchesOnRead?: boolean; featureLag?: number; width?: string; canEdit?: boolean; newStudio?: () => Promise<unknown> } = {}) {
+function studioPage(options: { elementType?: number; failsOn?: string; silent?: boolean; switchesOnRead?: boolean; featureLag?: number; width?: string; builtWidth?: string; stray?: boolean; canEdit?: boolean; newStudio?: () => Promise<unknown> } = {}) {
   let workspace = 'w1';
   const sent: { name: string; fields: Record<string, unknown> }[] = [];
   const message = (name: string) =>
@@ -397,7 +397,9 @@ function studioPage(options: { elementType?: number; failsOn?: string; silent?: 
   const [Subscribe, Data, Edit, Change, AddFeature] = ['ui.GBTUiVariableTableSubscriptionCall', 'ui.GBTUiVariableTableData', 'partstudio.GBTUiVariableTableEditCells', 'ui.GBTUiTableChangeCell', 'ui.GBTUiAddFeatureCall'].map(message);
   const expressions: Record<string, string> = { width: options.width ?? '40 mm' };
   // What each Variable feature was last built with.
-  const built: Record<string, string> = { ...expressions };
+  const built: Record<string, string> = { ...expressions, ...(options.builtWidth ? { width: options.builtWidth } : {}) };
+  // A feature still being rebuilt with what the table shows.
+  if (options.builtWidth) setTimeout(() => (built.width = expressions.width!), 200);
   const cell = (text: string) => ({ parameter: { expression: text }, clone: () => ({ parameter: { expression: text } }) });
   const local = () => ({
     tableId: 'localVariableTable',
@@ -405,7 +407,11 @@ function studioPage(options: { elementType?: number; failsOn?: string; silent?: 
     tableRows: Object.entries(expressions).map(([Id, text]) => ({ Id, columnIdToCell: { value: cell(text), variableType: { parameter: { value: 'LENGTH' } } } })),
   });
   const listeners: ((m: unknown) => void)[] = [];
-  const push = () => setTimeout(() => listeners.forEach((fn) => fn(Object.assign(new Data!(), { elementId: 'v1', tables: [local()] }))), 10);
+  const push = () => {
+    // Another studio's table, and one naming no tab, arrive first when asked.
+    if (options.stray) for (const elementId of ['v2', undefined]) setTimeout(() => listeners.forEach((fn) => fn(Object.assign(new Data!(), { elementId, tables: [{ ...local(), tableRows: [] }] }))), 2);
+    setTimeout(() => listeners.forEach((fn) => fn(Object.assign(new Data!(), { elementId: 'v1', tables: [local()] }))), options.stray ? 300 : 10);
+  };
   const elementConnection = {
     getObservableForMessageType: (type: unknown) => ({ subscribe: (fn: (m: unknown) => void) => (type === Data ? listeners.push(fn) : 0) }),
     callAndPromise: async (m: Record<string, unknown> & { getMessageName(): string }) => {
@@ -495,6 +501,19 @@ describe("a Variable Studio's variables", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('waits for the Variable feature to build an expression the variable holds already before answering', async () => {
+    const { root } = studioPage({ width: '40 mm +', builtWidth: '30 mm', failsOn: '40 mm +' });
+    const page = onshapeDocument({ fail: [] }, root);
+    // The feature is rebuilt with what the table shows a little after the read.
+    const answer = page.call('variableStudio.setVariable', { name: 'width', expression: '40 mm +', workspaceId: 'w1', elementId: 'v1' });
+    expect(await answer).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('cannot build') } });
+  });
+
+  it('reads only the table pushed for its own studio', async () => {
+    const { root } = studioPage({ stray: true });
+    expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.variables', {})).toMatchObject({ value: [{ name: 'width', expression: '40 mm' }] });
   });
 
   it('refuses an expression the variable holds already when Onshape cannot build it', async () => {
