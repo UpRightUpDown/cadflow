@@ -6,7 +6,7 @@ import llms from '../../../../docs/api/llms.txt?raw';
 import full from '../../../../docs/api/llms-full.txt?raw';
 import reference from '../../../../docs/api/reference.md?raw';
 
-const guides = import.meta.glob('../../../../docs/api/guides/*.md', { query: '?raw', import: 'default', eager: true });
+const guides = import.meta.glob<string>('../../../../docs/api/guides/*.md', { query: '?raw', import: 'default', eager: true });
 
 // The developer docs are built into the app, so outside control serves exactly the docs of the
 // version running. Each file is served by the path llms.txt links to it with.
