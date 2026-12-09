@@ -35,6 +35,7 @@ export class ShellWindow {
   #search = '';
   #hidden: boolean;
   #tour: TourStep | null = null;
+  #overlayOff = false;
   #normal: Rectangle;
 
   constructor(options: ShellWindowOptions) {
@@ -79,8 +80,19 @@ export class ShellWindow {
     this.window.contentView.addChildView(this.#overlay);
     this.#load(this.window.webContents, '');
     this.#load(this.#overlay.webContents, 'overlay');
-    // The overlay can cover the page, so a crashed one loads again rather than leave the page covered.
-    this.#overlay.webContents.on('render-process-gone', () => this.#overlay.webContents.reload());
+    // The overlay can cover the page, so a crashed one loads again rather than leave the page
+    // covered. One that keeps crashing turns itself off, and Onshape carries on without it.
+    let crashes = 0;
+    this.#overlay.webContents.on('render-process-gone', (_event, details) => {
+      if (details.reason === 'clean-exit' || this.#overlay.webContents.isDestroyed()) return;
+      if (++crashes > 2) {
+        this.#overlayOff = true;
+        this.#overlay.setVisible(false);
+        (this.tabs.activeContents() ?? this.window.webContents).focus();
+        return;
+      }
+      this.#overlay.webContents.reload();
+    });
     options.onContents(this.window.webContents);
     options.onContents(this.#overlay.webContents);
 
@@ -147,8 +159,12 @@ export class ShellWindow {
   }
 
   /** The overlay shows for a screen, and for the tour while the shell's rows it points at show. */
+  #overlayShowing(): boolean {
+    return !this.#overlayOff && (this.#screen !== null || (this.#tour !== null && !this.#hidden));
+  }
+
   #showOverlay(): void {
-    const showing = this.#screen !== null || (this.#tour !== null && !this.#hidden);
+    const showing = this.#overlayShowing();
     this.#overlay.setVisible(showing);
     if (showing) {
       // On top of the tabs, which are added after it.
@@ -208,7 +224,7 @@ export class ShellWindow {
           .catch(() => {}),
         new Promise((resolve) => setTimeout(resolve, 500)),
       ]);
-    const overlayShown = this.#screen !== null || (this.#tour !== null && !this.#hidden);
+    const overlayShown = this.#overlayShowing();
     await Promise.all([drawn(this.window.webContents), ...(overlayShown ? [drawn(this.#overlay.webContents)] : [])]);
     const shell = await this.window.webContents.capturePage();
     // A tab that cannot be pictured fails the whole picture: a window with an empty page in it

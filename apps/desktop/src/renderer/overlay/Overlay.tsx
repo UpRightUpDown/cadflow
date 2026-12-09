@@ -12,7 +12,10 @@ export function Overlay() {
   if (!state) return null;
   return (
     <>
-      <OnScreen state={state} />
+      {/* A screen under the docked tour scrolls its last rows clear of it (styles.css). */}
+      <div className="contents" data-tour-docked={state.tour && !state.hidden ? '' : undefined}>
+        <OnScreen state={state} />
+      </div>
       {state.tour && !state.hidden && <TourCoach state={state} step={state.tour} />}
     </>
   );

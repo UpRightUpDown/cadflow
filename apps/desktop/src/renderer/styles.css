@@ -17,6 +17,11 @@ html[data-role="overlay"] body {
   outline-offset: 1px;
 }
 
+/* Room below a screen's last rows for the tour's card docked in the corner. */
+[data-tour-docked] [data-screen-column] {
+  padding-bottom: 12rem;
+}
+
 /* Inside the palette's list, which clips what is drawn outside an item. */
 [data-tour-step] [cmdk-item][data-tour] {
   outline-offset: -2px;

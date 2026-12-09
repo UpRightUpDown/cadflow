@@ -66,7 +66,7 @@ export function TourCoach({ state, step }: { state: ShellState; step: TourStep }
 
   if (step === 'welcome' || step === 'done') {
     const card = step === 'welcome' ? <Welcome docked={docked} /> : <Done docked={docked} />;
-    return docked ? <Dock step={step}>{card}</Dock> : <Scrim>{card}</Scrim>;
+    return docked ? <Dock>{card}</Dock> : <Scrim>{card}</Scrim>;
   }
 
   const content = (
@@ -76,7 +76,7 @@ export function TourCoach({ state, step }: { state: ShellState; step: TourStep }
       <Footer step={step} docked={docked} />
     </>
   );
-  if (docked) return <Dock step={step}>{content}</Dock>;
+  if (docked) return <Dock>{content}</Dock>;
   return (
     <div className="fixed inset-0 animate-scrim-in bg-scrim">
       {/* A new step waits for its own control's place, so its card never grows from the last one's. */}
@@ -124,10 +124,10 @@ function Pointer({ anchor, step, children }: { anchor: TourAnchor; step: TourSte
   );
 }
 
-function Dock({ step, children }: { step: TourStep; children: ReactNode }) {
+// Not keyed by step: the button that moved the tour keeps the focus, so Esc still reaches the screen.
+function Dock({ children }: { children: ReactNode }) {
   return (
     <div
-      key={step}
       role="dialog"
       aria-labelledby="tour-title"
       // In the corner, beside the palette and the screens, which sit in the middle.
