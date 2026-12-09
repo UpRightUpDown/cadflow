@@ -8,6 +8,52 @@ const failure = (changes: unknown) => {
 };
 
 describe('planChanges', () => {
+  it('plans feature lists, lookup tables and arrays by the shape of their values', () => {
+    expect(
+      planChanges([
+        { add: { type: 'linearPattern', ref: 'p', parameters: { instanceFunction: [{ feature: 'F1' }, { feature: 'e' }] } } },
+        { add: { type: 'hole', parameters: { ansiHoleTableEx: { holeType: 'Tapped', size: '#8' } } } },
+        { add: { type: 'fillet', parameters: { pointOnEdgeSettings: [{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm', pointOnEdgeFlipAsymmetric: true }] } } },
+      ]),
+    ).toEqual({
+      plan: [
+        { add: { type: 'linearPattern', ref: 'p', parameters: { instanceFunction: { geometry: [{ feature: 'F1' }, { feature: 'e' }] } } } },
+        { add: { type: 'hole', parameters: { ansiHoleTableEx: { lookup: { holeType: 'Tapped', size: '#8' } } } } },
+        {
+          add: {
+            type: 'fillet',
+            parameters: { pointOnEdgeSettings: { items: [{ edge: { geometry: [{ ids: ['JHl'] }] }, pointOnEdgeRadius: { text: '2 mm' }, pointOnEdgeFlipAsymmetric: { boolean: true } }] } },
+          },
+        },
+      ],
+    });
+    expect(failure([{ add: { type: 'fillet', parameters: { pointOnEdgeSettings: [{ inner: [{ deeper: '1' }] }] } } }]).message).toMatch(/^Change 1, add\.parameters\.pointOnEdgeSettings/);
+  });
+
+  it('plans configuration inputs, their options and the configuration shown', () => {
+    expect(
+      planChanges([
+        { addInput: { name: 'Size', options: ['Small', 'Large'], ref: 'size' } },
+        { addOption: 'size', name: 'Huge' },
+        { renameInput: 'size', name: 'Length' },
+        { configuration: { size: 'Huge' } },
+        { deleteInput: 'List_abc' },
+      ]),
+    ).toEqual({
+      plan: [
+        { addInput: { name: 'Size', options: ['Small', 'Large'], ref: 'size' } },
+        { addOption: 'size', name: 'Huge' },
+        { renameInput: 'size', name: 'Length' },
+        { configuration: { size: 'Huge' } },
+        { deleteInput: 'List_abc' },
+      ],
+    });
+    expect(failure([{ addInput: { name: 'Size', options: [] } }]).message).toMatch(/^Change 1, addInput\.options:/);
+    expect(failure([{ addInput: { name: 'Size', options: ['A', 'A'] } }]).message).toBe('Change 1: the input Size has two options named A.');
+    expect(failure([{ configuration: {} }]).message).toBe('Change 1, configuration: name at least one input and its option');
+    expect(failure([{ addInput: { name: 'Size', options: ['A'], ref: 'x' } }, { add: { type: 'extrude', ref: 'x' } }]).message).toBe('Change 2 gives the ref x, which change 1 gave already.');
+  });
+
   it('plans a new variable as a Variable feature of its type, a length when no type is given', () => {
     expect(
       planChanges([
@@ -162,8 +208,8 @@ describe('planChanges', () => {
   it('refuses what it cannot plan, naming the change and the field', () => {
     expect(failure('extrude')).toEqual({ code: 'invalid-args', message: 'Give partStudio.change a list of changes, such as [{ add: { type: "extrude" } }].' });
     expect(failure([])).toMatchObject({ message: 'Give partStudio.change at least one change.' });
-    expect(failure([{ make: 'extrude' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress, delete, part, folder, unpack, addVariable, setVariable or deleteVariable.');
-    expect(failure([{ add: { type: 'extrude' }, delete: 'F1' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress, delete, part, folder, unpack, addVariable, setVariable or deleteVariable.');
+    expect(failure([{ make: 'extrude' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress, delete, part, folder, unpack, addVariable, setVariable, deleteVariable, addInput, addOption, renameInput, deleteInput or configuration.');
+    expect(failure([{ add: { type: 'extrude' }, delete: 'F1' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress, delete, part, folder, unpack, addVariable, setVariable, deleteVariable, addInput, addOption, renameInput, deleteInput or configuration.');
     expect(failure([{ folder: { name: 'A', holds: ['F1'], ref: 'a' } }, { add: { type: 'extrude', ref: 'a' } }]).message).toBe('Change 2 gives the ref a, which change 1 gave already.');
     expect(failure([{ add: { type: 'extrude', parameters: { depth: 25 } } }]).message).toMatch(/^Change 1, add\.parameters\.depth: /);
     expect(failure([{ add: { type: 'extrude', ref: 'a' } }, { add: { type: 'extrude', ref: 'a' } }]).message).toBe('Change 2 gives the ref a, which change 1 gave already.');

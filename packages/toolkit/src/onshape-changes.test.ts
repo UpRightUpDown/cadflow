@@ -48,6 +48,8 @@ const defaults: Record<string, () => Fields> = {
   'ui.GBTUiBatchPartPropertyChange': () => ({ partPropertyCalls: [] }),
   'partstudiofolders.GBTUiCreateFolder': () => ({ begin: location(), end: location() }),
   'partstudiofolders.GBTUiDeleteFolder': () => ({ folderNode: { nodeId: '' } }),
+  'ui.configuration.GBTUiRenameConfigurationParameters': () => ({ configurationParameterIdToName: {} }),
+  'ui.configuration.GBTUiChangeCurrentConfiguration': () => ({ parameterIdToValue: {} }),
 };
 const names = [
   'ui.GBTUiAddFeatureCall',
@@ -74,6 +76,17 @@ const names = [
   'bsedit.GBTMParameterQueryList',
   'bsedit.GBTMFeature',
   'bsedit.GBTMSketch',
+  'bsedit.GBTMParameterFeatureList',
+  'bsedit.GBTMParameterLookupTablePath',
+  'bsedit.GBTMParameterArray',
+  'bsedit.GBTMArrayParameterItem',
+  'bsedit.GBTMConfigurationParameterEnum',
+  'ui.configuration.GBTUiAddConfigurationParameter',
+  'ui.configuration.GBTUiAddConfigurationEnumOption',
+  'ui.configuration.GBTUiDeleteConfigurationEnumOptions',
+  'ui.configuration.GBTUiRenameConfigurationParameters',
+  'ui.configuration.GBTUiDeleteConfigurationParameters',
+  'ui.configuration.GBTUiChangeCurrentConfiguration',
   ...Object.keys(defaults),
 ];
 function classOf(name: string) {
@@ -117,13 +130,31 @@ const specs: Record<string, { parameters: Fields[] }> = {
       { parameterId: 'anyValue', kind: 'bsedit.GBTMParameterQuantity', expression: '0' },
     ],
   },
+  // A feature pattern names the features it copies; a hole's size comes from a lookup table.
+  linearPattern: { parameters: [{ parameterId: 'instanceFunction', kind: 'bsedit.GBTMParameterFeatureList', featureIds: [] }] },
+  hole: { parameters: [{ parameterId: 'ansiHoleTableEx', kind: 'bsedit.GBTMParameterLookupTablePath', value: { holeType: 'Drilled', size: '1/4' } }] },
+  // An array starts with no items; each item it gets starts from its own parameters' defaults.
+  fillet: {
+    parameters: [
+      { parameterId: 'entities', kind: 'bsedit.GBTMParameterQueryList' },
+      {
+        parameterId: 'pointOnEdgeSettings',
+        kind: 'bsedit.GBTMParameterArray',
+        items: [],
+        parameters: [
+          { parameterId: 'edge', getDefaultValueWithUniqueId: () => make('bsedit.GBTMParameterQueryList', { parameterId: 'edge', queries: [] }) },
+          { parameterId: 'pointOnEdgeRadius', getDefaultValueWithUniqueId: () => make('bsedit.GBTMParameterQuantity', { parameterId: 'pointOnEdgeRadius', expression: '0.1 in' }) },
+        ],
+      },
+    ],
+  },
 };
 
 function studio(options: { listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
-  const entries: { description: string; after: Feature[]; parts: Part[] }[] = [];
+  const entries: { description: string; after: Feature[]; parts: Part[]; config: Config }[] = [];
   const baseParts: Part[] = [
     { id: 'JID', name: 'Part 1', material: { id: '' }, appearance: { color: new Uint8Array(), opacity: 255 } },
     ...(options.secondPart
@@ -139,6 +170,11 @@ function studio(options: { listLag?: number; partsLag?: number; undoPartsLag?: n
     else shownParts = parts;
   };
   const nowParts = () => (at === 0 ? baseParts : entries[at - 1]!.parts);
+  // The configuration inputs, each with its options, and the option each list shows.
+  type Config = { inputs: { id: string; name: string; options: { option: string; optionName: string }[]; defaultValue: string }[]; current: Record<string, string> };
+  const baseConfig: Config = { inputs: [], current: {} };
+  const nowConfig = () => (at === 0 ? baseConfig : entries[at - 1]!.config);
+  const copyConfig = (c: Config): Config => ({ inputs: c.inputs.map((i) => ({ ...i, options: i.options.map((o) => ({ ...o })) })), current: { ...c.current } });
   let at = 0;
   let pending: Feature | null = null;
   const copy = (list: Feature[]) => list.map((f) => ({ ...f, parameters: f.parameters.map((p) => (p as { clone(): Fields }).clone()) }));
@@ -160,8 +196,8 @@ function studio(options: { listLag?: number; partsLag?: number; undoPartsLag?: n
     if (options.lag) setTimeout(apply, options.lag);
     else apply();
   };
-  const record = (description: string, after: Feature[], parts: Part[] = nowParts()) => {
-    entries.splice(at, entries.length - at, { description, after, parts });
+  const record = (description: string, after: Feature[], parts: Part[] = nowParts(), config: Config = nowConfig()) => {
+    entries.splice(at, entries.length - at, { description, after, parts, config });
     publish(parts);
     at = entries.length;
     show();
@@ -286,6 +322,41 @@ function studio(options: { listLag?: number; partsLag?: number; undoPartsLag?: n
       case 'ui.GBTUiDeleteFeature':
         for (const edit of (message.featureDeletion as Fields).edits as { node: { nodeId: string } }[]) list.splice(list.indexOf(byNode(edit.node.nodeId)!), 1);
         return record(String(message.editDescription), list);
+      // Onshape names most configuration entries in its own words, whatever the message says.
+      case 'ui.configuration.GBTUiAddConfigurationParameter': {
+        const config = copyConfig(nowConfig());
+        const parameter = message.parameter as Fields;
+        config.inputs.push({ id: String(parameter.parameterId), name: String(parameter.parameterName), options: (parameter.options as { option: string; optionName: string }[]).map((o) => ({ ...o })), defaultValue: String(parameter.defaultValue) });
+        return record(String(message.editDescription), list, undefined, config);
+      }
+      case 'ui.configuration.GBTUiAddConfigurationEnumOption': {
+        const config = copyConfig(nowConfig());
+        const input = config.inputs.find((i) => i.id === message.configurationParameterId)!;
+        for (const optionName of message.optionNames as string[]) input.options.push({ option: optionName.replace(/\W/g, '_').replace(/^(\d)/, '_$1'), optionName });
+        return record('Add configuration', list, undefined, config);
+      }
+      case 'ui.configuration.GBTUiDeleteConfigurationEnumOptions': {
+        const config = copyConfig(nowConfig());
+        const input = config.inputs.find((i) => i.id === message.configurationParameterId)!;
+        input.options = input.options.filter((o) => !(message.optionsToDelete as string[]).includes(o.option));
+        if (!input.options.some((o) => o.option === input.defaultValue)) input.defaultValue = input.options[0]!.option;
+        return record('Delete configuration(s)', list, undefined, config);
+      }
+      case 'ui.configuration.GBTUiRenameConfigurationParameters': {
+        const config = copyConfig(nowConfig());
+        for (const [id, newName] of Object.entries(message.configurationParameterIdToName as Record<string, string>)) config.inputs.find((i) => i.id === id)!.name = newName;
+        return record('Rename configuration input', list, undefined, config);
+      }
+      case 'ui.configuration.GBTUiDeleteConfigurationParameters': {
+        const config = copyConfig(nowConfig());
+        config.inputs = config.inputs.filter((i) => !(message.configurationParameterIds as string[]).includes(i.id));
+        return record('Delete configuration input', list, undefined, config);
+      }
+      case 'ui.configuration.GBTUiChangeCurrentConfiguration': {
+        const config = copyConfig(nowConfig());
+        for (const [id, value] of Object.entries(message.parameterIdToValue as Record<string, { value: string }>)) config.current[id] = value.value;
+        return record(String(message.editDescription), list, undefined, config);
+      }
       case 'ui.GBTUiUndo':
         at -= Number(message.undoSteps);
         publish(nowParts(), options.undoPartsLag ?? options.partsLag);
@@ -316,9 +387,9 @@ function studio(options: { listLag?: number; partsLag?: number; undoPartsLag?: n
       return make(spec.type === 'newSketch' ? 'bsedit.GBTMSketch' : 'bsedit.GBTMFeature', {
         featureType: spec.type,
         featureId: `F${n}_0`,
-        name: spec.type === 'newSketch' ? 'Sketch' : spec.type === 'assignVariable' ? 'Variable' : 'Extrude',
+        name: spec.type === 'newSketch' ? 'Sketch' : spec.type === 'assignVariable' ? 'Variable' : spec.type === 'extrude' ? 'Extrude' : spec.type,
         suppressed: false,
-        parameters: specs[spec.type]!.parameters.map(({ kind, options: _options, ...p }) => make(String(kind), { ...p })),
+        parameters: specs[spec.type]!.parameters.map(({ kind, options: _options, parameters: _items, ...p }) => make(String(kind), { ...p })),
       });
     },
     createRenameMessage: (fields: Fields) => make('ui.GBTUiRenameFeature', { ...fields, editDescription: `Rename : ${String(fields.newName)}` }),
@@ -377,6 +448,20 @@ function studio(options: { listLag?: number; partsLag?: number; undoPartsLag?: n
     btTs: {
       ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
       elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: (type: string) => (specs[type] ? { type, getBTFeatureSpec: () => specs[type] } : null) } } } },
+      // Onshape's configuration panel's service, which keeps the inputs as the tab shows them.
+      injector: {
+        ConfigurationsService: {
+          getElementConfiguration: () => ({
+            getConfigurationParameters: () =>
+              nowConfig().inputs.map((i) => ({ getParameterId: () => i.id, getDisplayName: () => i.name, gbtConfigurationParameter: { options: i.options, defaultValue: i.defaultValue } })),
+          }),
+          getElementConfigurationPlainObject: () => nowConfig().current,
+          createEnumGbtConfigurationParameter: (parameterName: string, parameterId: string) =>
+            make('bsedit.GBTMConfigurationParameterEnum', { parameterId, parameterName, options: [{ option: 'Default', optionName: 'Default' }], defaultValue: 'Default' }),
+          getCurrentConfigurationParameter: (parameterId: string) =>
+            nowConfig().inputs.some((i) => i.id === parameterId) ? { buildGbtParameterWithValue: (value: string) => make('bsedit.GBTMParameterEnum', { parameterId, value }) } : null,
+        },
+      },
     },
   };
   const features = () => now().map((f) => (f.folder === 'start' ? `${f.name} {` : f.folder === 'end' ? '}' : `${f.name}${f.suppressed ? ' (suppressed)' : ''}${failure(now(), f) ? ' (failing)' : ''}`));
@@ -411,7 +496,8 @@ function studio(options: { listLag?: number; partsLag?: number; undoPartsLag?: n
       delete waitingPromises['8'];
     }, ms);
   };
-  return { root, sent, features, lists, undo, redo, now, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn };
+  const configuration = () => ({ inputs: nowConfig().inputs.map((i) => `${i.name}: ${i.options.map((o) => (o.option === i.defaultValue ? `${o.optionName}*` : o.optionName)).join(', ')}`), current: nowConfig().current });
+  return { root, sent, features, lists, undo, redo, now, configuration, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn };
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -456,6 +542,84 @@ describe('onshapeChanges', () => {
     expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('none was open') } });
     expect(page.sent).toEqual([]);
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
+  });
+
+  it('adds a configuration input with its options, adds one more, and shows one, as one step that one undo takes back', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = (await changes.call('partStudio.change', {
+      elementId: 'e1',
+      by: 'Acme',
+      plan: plan([{ addInput: { name: 'Size', options: ['Small', 'Extra large'], ref: 'size' } }, { addOption: 'size', name: 'Huge' }, { configuration: { size: 'Extra large' } }]),
+    })) as { value: { added: string[]; refs: Record<string, string> } };
+    expect(answer.value.added).toEqual([]);
+    expect(answer.value.refs.size).toMatch(/^List_[A-Za-z0-9]{14}$/);
+    // Onshape's panel makes an input with one option, Default; the asked options replace it.
+    expect(page.configuration()).toEqual({ inputs: ['Size: Small*, Extra large, Huge'], current: { [answer.value.refs.size!]: 'Extra_large' } });
+    expect(page.lists.undoStrings).toEqual(['Change current configuration (Acme)', 'Add configuration', 'Delete configuration(s)', 'Add configuration', 'Add configuration parameter : Size (Acme)']);
+    page.undo();
+    await settle();
+    expect(page.configuration()).toEqual({ inputs: [], current: {} });
+  });
+
+  it('renames and deletes an input, and shows an option by its name or id, sending nothing for what already is so', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    const made = (await run([{ addInput: { name: 'Size', options: ['Default', 'Large'], ref: 'size' } }])) as { value: { refs: Record<string, string> } };
+    const id = made.value.refs.size!;
+    // An input whose first option is Default keeps Onshape's own.
+    expect(page.configuration().inputs).toEqual(['Size: Default*, Large']);
+    page.sent.length = 0;
+    expect(await run([{ configuration: { [id]: 'Default' } }])).toMatchObject({ value: {} });
+    expect(page.sent).toEqual([]);
+    await run([{ renameInput: id, name: 'Length' }, { configuration: { [id]: 'Large' } }]);
+    expect(page.configuration()).toEqual({ inputs: ['Length: Default*, Large'], current: { [id]: 'Large' } });
+    expect(await run([{ configuration: { [id]: 'Huge' } }])).toMatchObject({ error: { code: 'invalid-args', message: 'Length has no option Huge. Its options are Default, Large.' } });
+    expect(await run([{ deleteInput: 'List_none' }])).toMatchObject({ error: { code: 'invalid-args' } });
+    await run([{ deleteInput: id }]);
+    expect(page.configuration().inputs).toEqual([]);
+    expect(page.lists.undoStrings.slice(0, 3)).toEqual(['Delete configuration input', 'Change current configuration (Acme)', 'Rename configuration input']);
+  });
+
+  it('sets a feature list, a lookup table and an array, each with its own kind of value', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    const answer = (await run([
+      ...block,
+      { add: { type: 'linearPattern', ref: 'pattern', parameters: { instanceFunction: [{ feature: 'block' }] } } },
+      { add: { type: 'hole', ref: 'hole', parameters: { ansiHoleTableEx: { holeType: 'Tapped', size: '#8' } } } },
+      { add: { type: 'fillet', ref: 'fillet', parameters: { pointOnEdgeSettings: [{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }, { edge: [{ id: 'JHp' }] }] } } },
+    ])) as { value: { refs: Record<string, string> } };
+    const { refs } = answer.value;
+    const parameter = (feature: string, id: string) => page.now().find((f) => f.featureId === refs[feature])!.parameters.find((p) => p.parameterId === id)!;
+    expect(parameter('pattern', 'instanceFunction').featureIds).toEqual([refs.block]);
+    expect(parameter('hole', 'ansiHoleTableEx').value).toEqual({ holeType: 'Tapped', size: '#8' });
+    const items = parameter('fillet', 'pointOnEdgeSettings').items as { parameters: Fields[] }[];
+    expect(items.map((item) => item.parameters.map((p) => [p.parameterId, (p.queries as Fields[] | undefined)?.map((q) => q.deterministicIds) ?? p.expression]))).toEqual([
+      [['edge', [['JHl']]], ['pointOnEdgeRadius', '2 mm']],
+      [['edge', [['JHp']]], ['pointOnEdgeRadius', '0.1 in']],
+    ]);
+    // An edit of a feature list is told apart from the list as it is.
+    page.sent.length = 0;
+    await run([{ edit: refs.pattern, parameters: { instanceFunction: [{ feature: refs.sketch }] } }]);
+    expect(page.sent).toEqual(['ui.GBTUiQuickEditFeature']);
+    expect(parameter('pattern', 'instanceFunction').featureIds).toEqual([refs.sketch]);
+  });
+
+  it('refuses a value of the wrong kind for a feature list, a lookup table, an array or geometry', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ add: { type: 'linearPattern', parameters: { instanceFunction: [{ id: 'JHl' }] } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('a list of features') } });
+    expect(await run([{ add: { type: 'extrude', parameters: { entities: [{ feature: 'F1' }] } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('a list of geometry') } });
+    expect(await run([{ add: { type: 'hole', parameters: { ansiHoleTableEx: '#8' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('its choices by name') } });
+    expect(await run([{ add: { type: 'fillet', parameters: { pointOnEdgeSettings: [{ radius: '2 mm' }] } } }])).toMatchObject({
+      error: { code: 'invalid-args', message: expect.stringContaining('has no parameter radius') },
+    });
+    expect(await run([{ add: { type: 'linearPattern', parameters: { instanceFunction: [{ feature: 'nothing' }] } } }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(page.sent).toEqual([]);
   });
 
   it('gives a new feature the name the package chose, in the same step', async () => {

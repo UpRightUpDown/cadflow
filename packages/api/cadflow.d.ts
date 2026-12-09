@@ -127,12 +127,50 @@ export interface Feature {
  */
 export type Geometry = { plane: 'top' | 'front' | 'right' } | { id: string } | { sketchRegions: string };
 
+/** A feature in a feature list, such as the features a pattern copies: its id, or a `ref` from the same step. */
+export type FeatureReference = { feature: string };
+
 /**
- * A feature parameter's value. `true` or `false` for a check box. Text for a choice, such as
- * `'THROUGH_ALL'`, for a name, or for a number as an expression with its unit, such as `'25 mm'`,
- * `'30 deg'` or `'#depth * 2'`. A list of geometry for a parameter that takes a selection.
+ * A feature parameter's value, by the kind `partStudio.featureTypes` gives the parameter:
+ * - `boolean`: `true` or `false`.
+ * - `choice`: the option's id, such as `'THROUGH_ALL'`.
+ * - `text`, and `quantity`: an expression with its unit, such as `'25 mm'`, `'30 deg'` or `'#depth * 2'`.
+ * - `geometry`: a list of geometry.
+ * - `features`: a list of features, such as `[{ feature: 'F1' }]`.
+ * - `lookup`: the choices of a lookup table by name, as its dialog's dropdowns set them, such as a
+ *   hole's `{ holeType: 'Tapped', size: '#8' }`. Choices left out are Onshape's defaults.
+ * - `list`: the items of an array, each with its own parameters, such as a fillet's points on edges
+ *   `[{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]`. Each item's parameters left out keep
+ *   their defaults; an empty list has no items.
  */
-export type ParameterValue = boolean | string | Geometry[];
+export type ParameterValue = ItemValue | { [id: string]: ItemValue }[];
+
+/** A value an array's item holds in one of its parameters: any value but another list of items. */
+export type ItemValue = boolean | string | (Geometry | FeatureReference)[] | { [choice: string]: string };
+
+/** A parameter of a kind of feature, as `partStudio.featureTypes` lists it. */
+export interface FeatureTypeParameter {
+  /** The id a change sets it by. */
+  id: string;
+  /** The name Onshape's dialog shows. */
+  name: string;
+  /** The kind of value it takes. cadflow cannot set an `other` one. */
+  kind: 'boolean' | 'choice' | 'quantity' | 'text' | 'geometry' | 'features' | 'lookup' | 'list' | 'other';
+  /** A choice's options, by the id that sets it and the name Onshape shows. */
+  options?: { id: string; name: string }[];
+  /** A list's parameters, which each of its items has. */
+  items?: FeatureTypeParameter[];
+}
+
+/** A kind of feature a Part Studio offers, as its toolbar and dialogs know it. */
+export interface FeatureType {
+  /** The type a change adds it by, such as `extrude`. */
+  type: string;
+  /** The name Onshape shows, such as `Extrude`. */
+  name: string;
+  /** Its parameters, in the order of its dialog. */
+  parameters: FeatureTypeParameter[];
+}
 
 /** A feature's parameters, by the ids Onshape's FeatureScript gives them, such as `depth` for an extrude. */
 export type Parameters = { [id: string]: ParameterValue };
@@ -290,6 +328,12 @@ export interface NewFolder {
  * - `part` sets a part's name, material, colour and opacity.
  * - `folder` makes a folder, and `unpack` takes a folder away, leaving what it held where it was.
  *
+ * A Part Studio's configuration: `addInput` adds a list input with its options, the first its
+ * default; `addOption` adds an option to an input; `renameInput` and `deleteInput` rename and delete
+ * one; `configuration` shows the Part Studio in an option of each input named, by the option's id or
+ * name. An input is named by its id, as `partStudio.configuration` gives it, or by the `ref` of the
+ * `addInput` that made it. Onshape makes an option's id from its name, such as `Extra_large`.
+ *
  * A variable is named without its `#`. `addVariable` adds a Variable feature; `setVariable` sets the
  * expression and `deleteVariable` deletes the Variable feature that sets it, as the Part Studio is
  * when the change is sent. A name that no Variable feature, or more than one, sets is refused: set
@@ -310,7 +354,12 @@ export type Change =
   | { unpack: string }
   | { addVariable: NewVariable }
   | { setVariable: string; expression: string }
-  | { deleteVariable: string };
+  | { deleteVariable: string }
+  | { addInput: { name: string; options: string[]; ref?: string } }
+  | { addOption: string; name: string }
+  | { renameInput: string; name: string }
+  | { deleteInput: string }
+  | { configuration: { [input: string]: string } };
 
 /** A part in the Part Studio on screen. */
 export interface Part {
@@ -708,6 +757,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.partStudio.variables': { args: Record<string, never>; result: Variable[] };
   /** The same as `cadflow.partStudio.configuration()`. */
   'cadflow.partStudio.configuration': { args: Record<string, never>; result: Configuration };
+  /** The same as `cadflow.partStudio.featureTypes()`. */
+  'cadflow.partStudio.featureTypes': { args: Record<string, never>; result: FeatureType[] };
   /** The same as `cadflow.partStudio.change(changes)`. */
   'cadflow.partStudio.change': { args: { changes: Change[] }; result: ChangeResult };
   /** The same as `cadflow.assembly.tree()`. */
@@ -1023,6 +1074,20 @@ export interface PartStudioTools {
    * for (const input of inputs) cadflow.log(`${input.name}: ${values[input.id] ?? input.type}`);
    */
   configuration(): Promise<Configuration>;
+  /**
+   * Answers the kinds of feature the Part Studio on screen offers, Onshape's own, with each one's
+   * parameters and the kind of value each takes in a change.
+   * @places partStudio
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws not-available Onshape's page has changed and cadflow cannot find what the Part Studio offers.
+   * @throws failed Onshape is still loading what the Part Studio offers, or refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const types = await cadflow.partStudio.featureTypes();
+   * const fillet = types.find((t) => t.type === 'fillet');
+   * cadflow.log(fillet ? fillet.parameters.map((p) => `${p.id} (${p.kind})`).join(', ') : 'No fillet here.');
+   */
+  featureTypes(): Promise<FeatureType[]>;
   /**
    * Changes the Part Studio on screen with one step: the changes, in order. One Ctrl+Z takes the
    * whole step back and one Ctrl+Y puts it back, while nothing else was changed since. Each change

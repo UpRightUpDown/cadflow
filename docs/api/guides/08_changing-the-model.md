@@ -48,7 +48,7 @@ Constraints hold entities and points: `coincident`, `parallel`, `perpendicular`,
 
 ## Features and their parameters
 
-`add` takes Onshape's name for a kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, and the parameters to set, by the ids Onshape's FeatureScript gives them. The [FeatureScript standard library](https://cad.onshape.com/FsDoc/library.html) lists each feature's parameters. Parameters you leave out keep the defaults Onshape's own dialog starts with.
+`add` takes Onshape's name for a kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, and the parameters to set, by the ids Onshape's FeatureScript gives them. `cadflow.partStudio.featureTypes()` lists the kinds of feature the Part Studio offers, with each parameter's id and kind. Parameters you leave out keep the defaults Onshape's own dialog starts with.
 
 A parameter's value depends on its kind:
 
@@ -58,6 +58,9 @@ A parameter's value depends on its kind:
 | A choice | the choice's name | `endBound: 'THROUGH_ALL'` |
 | A check box | `true` or `false` | `oppositeDirection: true` |
 | A selection | a list of geometry | `entities: [{ sketchRegions: 'outline' }]` |
+| A list of features | a list of features, by id or ref | `instanceFunction: [{ feature: 'boss' }]` |
+| A lookup table | its dropdowns' choices by name | `ansiHoleTableEx: { holeType: 'Tapped', size: '#8' }` |
+| An array | its items, each with its own parameters | `pointOnEdgeSettings: [{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]` |
 
 Geometry is `{ plane: 'top' }`, an item by Onshape's id, `{ id: 'JHK' }`, or every region of a sketch, `{ sketchRegions: '<feature id or ref>' }`. The ids are the ones `selection.changed` gives.
 
@@ -181,6 +184,18 @@ cadflow.commands.handle('acme.nextOption', async () => {
   if (!next) return null;
   await cadflow.assembly.change([{ configure: instance.id, values: { [list.id]: next.id } }]);
   return next.id;
+});
+```
+
+In a Part Studio, `addInput` adds a list input with its options, `addOption` adds an option, `renameInput` and `deleteInput` rename and delete an input, and `configuration` shows the Part Studio in another option, by its id or name. Each is a change in a step, so one Ctrl+Z takes it back. This command adds a Size input and shows its Large option:
+
+```ts
+cadflow.commands.handle('acme.addSize', async () => {
+  const { refs } = await cadflow.partStudio.change([
+    { addInput: { name: 'Size', options: ['Small', 'Large'], ref: 'size' } },
+    { configuration: { size: 'Large' } },
+  ]);
+  return refs.size;
 });
 ```
 

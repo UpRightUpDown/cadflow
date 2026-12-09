@@ -152,6 +152,17 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return found;
       },
     },
+    // What a Part Studio offers to add, as its feature list's specs describe each kind of feature.
+    featureSpecs: {
+      places: ['partStudio'],
+      find: () => {
+        const manager = (((any.btTs as Any | undefined)?.elements as Any | undefined)?.featureSpecs as Any | undefined)?.FeatureSpecManager as Any | undefined;
+        const found = manager?.instance as { partStudioElementIdToFeatureSpecSet?: unknown } | undefined;
+        if (found == null) throw new Missing('Not found.');
+        if (typeof found.partStudioElementIdToFeatureSpecSet !== 'object' || found.partStudioElementIdToFeatureSpecSet === null) throw new Missing('Found, but not in the shape cadflow expects.');
+        return found;
+      },
+    },
     // The configurations of the document's tabs, as Onshape's AngularJS service keeps them.
     configurations: {
       places: ['partStudio'],
@@ -326,6 +337,33 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const set = service.getElementConfigurationPlainObject(elementId) ?? {};
         const values = Object.fromEntries(inputs.filter((i) => i.type === 'list').map((i) => [i.id, typeof set[i.id] === 'string' ? set[i.id] : i.default]));
         return { inputs, values };
+      },
+    },
+    // Onshape's own kinds of feature, with the parameters a change sets and the kind of value each takes.
+    'partStudio.featureTypes': {
+      places: ['partStudio'],
+      needs: ['activeElement', 'featureSpecs'],
+      run: () => {
+        type Spec = { getMessageName(): string; parameterId: string; parameterName?: string; options?: string[]; optionNames?: string[]; parameters?: Spec[] };
+        const kinds: Record<string, string> = { Boolean: 'boolean', Enum: 'choice', Quantity: 'quantity', String: 'text', Query: 'geometry', FeatureList: 'features', LookupTablePath: 'lookup', Array: 'list' };
+        const parameter = (p: Spec): Record<string, unknown> => {
+          const kind = kinds[p.getMessageName().replace('bsedit.GBTParameterSpec', '')] ?? 'other';
+          return {
+            id: p.parameterId,
+            name: String(p.parameterName ?? p.parameterId),
+            kind,
+            ...(kind === 'choice' ? { options: (p.options ?? []).map((id, i) => ({ id, name: String(p.optionNames?.[i] ?? id) })) } : {}),
+            ...(kind === 'list' ? { items: (p.parameters ?? []).map(parameter) } : {}),
+          };
+        };
+        const set = (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; parameters: Spec[] } }[] } | undefined> })
+          .partStudioElementIdToFeatureSpecSet[String(get(use('activeElement'), 'elementId'))];
+        if (!Array.isArray(set?.specs)) throw new Refused('Onshape is still loading what this Part Studio offers. Try again in a moment.');
+        // Only Onshape's own: partStudio.change adds those, and a custom feature's comes from its Feature Studio.
+        return set.specs
+          .map((s) => s.gbtSpec!)
+          .filter((g) => g && g.namespace === '')
+          .map((g) => ({ type: g.featureType, name: g.featureTypeName, parameters: g.parameters.map(parameter) }));
       },
     },
     'partStudio.parts': {
