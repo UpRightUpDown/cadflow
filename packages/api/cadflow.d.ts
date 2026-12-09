@@ -1042,7 +1042,7 @@ export interface PartStudioTools {
    * @throws busy A feature or sketch is open for editing in Onshape. Close it and try again.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
-   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws wrong-place The tab on screen is not a Part Studio, or no workspace was open when you asked.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
    * @throws failed Onshape did not answer in time, the Part Studio on screen changed, or cadflow could not take back a failed step without undoing something else. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -1104,7 +1104,7 @@ export interface AssemblyTools {
    * @throws busy A mate or other feature is open for editing in Onshape. Close it and try again.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
-   * @throws wrong-place The tab on screen is not an Assembly.
+   * @throws wrong-place The tab on screen is not an Assembly, or no workspace was open when you asked.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
    * @throws failed Onshape did not answer in time, the Assembly on screen changed, or cadflow could not take back a failed step without undoing something else. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.

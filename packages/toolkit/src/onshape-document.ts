@@ -162,11 +162,15 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (model.get('workspaceId') !== workspace) throw fail('failed', 'Another workspace opened in this tab before the units were sent, so nothing was changed.');
     if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its units.');
     const wanted = { ...unitsNow(), ...(asked as Record<string, string>) };
-    let sent = false;
+    // Read back only from the workspace they were sent to. A tab between workspaces has no model.
     const shows = () => {
-      if ((use('documentModel') as Model).get('workspaceId') !== workspace) {
-        throw fail('failed', sent ? 'Another workspace opened in this tab before Onshape showed the new units, so cadflow cannot tell whether they changed. Read them in that workspace with document.units.' : 'Another workspace opened in this tab before the units were sent, so nothing was changed.');
+      let now: unknown;
+      try {
+        now = (use('documentModel') as Model).get('workspaceId');
+      } catch (error) {
+        if (!(error instanceof Missing)) throw error;
       }
+      if (now !== workspace) throw fail('failed', 'Another workspace opened in this tab before Onshape showed the new units, so cadflow cannot tell whether they changed. Read them in that workspace with document.units.');
       return JSON.stringify(unitsNow()) === JSON.stringify(wanted);
     };
     if (shows()) return wanted;
@@ -181,7 +185,6 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (typeof places === 'object' && places !== null && Object.keys(places).length > 0) message.unitsDisplayDecimalPlaces = places;
     // Onshape answers nothing: the document comes back with the new units, and the model shows them.
     call(use('connection'), 'send', message);
-    sent = true;
     if (!(await until(shows, showsWithin))) throw fail('failed', 'Onshape did not show the new units in time. They may still change: read them again with document.units.');
     return wanted;
   }

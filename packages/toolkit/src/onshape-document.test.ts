@@ -84,7 +84,7 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
     },
   };
   // Another workspace opening in the tab, as by the person or another package.
-  const openWorkspace = (workspaceId: string) => (open = model(workspaceId, true));
+  const openWorkspace = (workspaceId: string | null) => (open = workspaceId === null ? (null as unknown as typeof open) : model(workspaceId, true));
   return { root, sent, visits, units: () => units, open: openWorkspace };
 }
 
@@ -136,6 +136,13 @@ describe('document.setUnits', () => {
     const { root, open } = page({ unitsShowIn: Infinity });
     const answer = call(root, 'document.setUnits', { units: { length: 'millimeter' } });
     open(workspaces[1]!);
+    expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('cannot tell') } });
+  });
+
+  it('fails rather than say it is off when the tab has no document for a moment after the units were sent', async () => {
+    const { root, open } = page({ unitsShowIn: Infinity });
+    const answer = call(root, 'document.setUnits', { units: { length: 'millimeter' } });
+    open(null);
     expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('cannot tell') } });
   });
 

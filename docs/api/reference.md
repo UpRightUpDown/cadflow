@@ -425,7 +425,7 @@ If Onshape refuses a change, or the step leaves a feature failing that did not f
 - `busy`: A feature or sketch is open for editing in Onshape. Close it and try again.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
-- `wrong-place`: The tab on screen is not a Part Studio.
+- `wrong-place`: The tab on screen is not a Part Studio, or no workspace was open when you asked.
 - `not-available`: Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
 - `failed`: Onshape did not answer in time, the Part Studio on screen changed, or cadflow could not take back a failed step without undoing something else. The message says what to undo.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -512,7 +512,7 @@ Changes the Assembly on screen with one step: the changes, in order. It works as
 - `busy`: A mate or other feature is open for editing in Onshape. Close it and try again.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
-- `wrong-place`: The tab on screen is not an Assembly.
+- `wrong-place`: The tab on screen is not an Assembly, or no workspace was open when you asked.
 - `not-available`: Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
 - `failed`: Onshape did not answer in time, the Assembly on screen changed, or cadflow could not take back a failed step without undoing something else. The message says what to undo.
 - `off`: Your package was turned off or stopped while its code still ran.
