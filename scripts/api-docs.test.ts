@@ -88,7 +88,8 @@ describe('renderLlms', () => {
   it('links only to files the docs are made into, or guides', () => {
     const links = [...llms.matchAll(/\]\((?!https?:)([^)#]+)/g)].map((m) => m[1]!);
     expect(links).toEqual(expect.arrayContaining(['guides/01_first.md', 'reference.md', 'llms-full.txt']));
-    for (const link of links.filter((l) => l !== 'llms-full.txt')) expect(link === 'guides/01_first.md' || existsSync(join(root, 'docs/api', link)), link).toBe(true);
+    const missing = links.filter((link) => link !== 'llms-full.txt' && link !== 'guides/01_first.md' && !existsSync(join(root, 'docs/api', link)));
+    expect(missing).toEqual([]);
   });
 });
 
