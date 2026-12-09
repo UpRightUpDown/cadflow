@@ -1,13 +1,15 @@
 import { Plus } from 'lucide-react';
+import { useEffect, useLayoutEffect } from 'react';
+import type { ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { run, useShellState } from '../bridge.ts';
 import { TabStrip } from './TabStrip.tsx';
 import { Toolbar } from './Toolbar.tsx';
-import { TourRow } from './TourRow.tsx';
 
 /** The window's own page: the two rows above the tabs, and what shows when no tab is open. */
 export function Shell() {
   const state = useShellState();
+  useTourAnchor(state);
   if (!state) return <div className="h-9 bg-chrome" />;
   const tab = state.tabs.find((each) => each.active);
   const newTabKeys = state.commands.find((command) => command.id === 'tabs.new')?.keys[0];
@@ -21,7 +23,6 @@ export function Shell() {
         <>
           <TabStrip tabs={state.tabs} newTabKeys={newTabKeys} />
           <Toolbar state={state} tab={tab} />
-          {state.tour && <TourRow state={state} step={state.tour} />}
         </>
       )}
       {state.tabs.length === 0 && (
@@ -37,4 +38,21 @@ export function Shell() {
       )}
     </div>
   );
+}
+
+// Tells the overlay where the control the tour's step points at sits, after each render and resize.
+// The main process passes on only a change.
+function sendTourAnchor(step: string | null): void {
+  const rect = step ? document.querySelector(`[data-tour~="${step}"]`)?.getBoundingClientRect() : undefined;
+  window.cadflow.setTourAnchor(rect ? { x: rect.left, width: rect.width } : null);
+}
+
+function useTourAnchor(state: ShellState | null): void {
+  const step = state?.tour ?? null;
+  useLayoutEffect(() => sendTourAnchor(step));
+  useEffect(() => {
+    const onResize = () => sendTourAnchor(step);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [step]);
 }

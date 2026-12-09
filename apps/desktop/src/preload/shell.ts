@@ -33,6 +33,7 @@ const bridge = {
     return () => eventListeners.delete(each);
   },
   setRecording: (recording: boolean) => ipcRenderer.send(channels.recording, recording),
+  setTourAnchor: (anchor: { x: number; width: number } | null) => ipcRenderer.send(channels.tourAnchor, anchor),
 };
 export type ShellBridge = typeof bridge;
 
