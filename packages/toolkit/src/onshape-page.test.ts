@@ -409,7 +409,7 @@ describe('onshapePage', () => {
       ['G1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Pair' })],
       ['G1.Mc', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <2>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
       ['Mb.Md', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Inside a subassembly' })],
-      ['P1', node('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: 'Linear pattern 1', status: { statusType: 0, suppressed: true } })],
+      ['P1', node('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: 'Linear pattern 1', status: { statusType: 0, suppressed: false }, commonFlags: 1 })],
       ['P1.I1', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <3>' })],
     ]);
     Object.assign(element, { definition: { assemblyTree: { pathToNodes: tree } } });

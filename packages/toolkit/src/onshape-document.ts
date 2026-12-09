@@ -282,7 +282,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       call(observable, 'subscribe', (message: { elementId?: unknown; billOfMaterialsTable?: Table }) => {
         // Runs inside Onshape's message handling: never throws.
         try {
-          if (message?.billOfMaterialsTable && (message.elementId === undefined || message.elementId === elementId)) {
+          if (message?.billOfMaterialsTable && message.elementId === elementId) {
             tables.set(elementId, message.billOfMaterialsTable);
             pushes.set(elementId, (pushes.get(elementId) ?? 0) + 1);
           }

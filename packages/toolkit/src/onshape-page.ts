@@ -445,7 +445,9 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const parent = (path: string) => path.split('.').at(-2) ?? null;
         const state = (node: TreeNode) => {
           const message = node.status?.statusMsg;
-          return { state: node.status?.suppressed ? 'suppressed' : (states[node.status?.statusType ?? 0] ?? 'error'), ...(message ? { message } : {}) };
+          // Onshape marks a suppressed node in commonFlags' first bit and may leave status.suppressed false.
+          const suppressed = node.status?.suppressed === true || ((node.commonFlags ?? 0) & 1) === 1;
+          return { state: suppressed ? 'suppressed' : (states[node.status?.statusType ?? 0] ?? 'error'), ...(message ? { message } : {}) };
         };
         const top = [...tree.entries()];
         const instances = top
