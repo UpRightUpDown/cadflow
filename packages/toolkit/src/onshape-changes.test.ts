@@ -599,6 +599,19 @@ describe('onshapeChanges', () => {
     expect(page.sent).toEqual([]);
   });
 
+  it('adds an option to an input that is there and shows it in the same step, and checks each input of a configuration before sending', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    const made = (await run([{ addInput: { name: 'Size', options: ['Small', 'Large'], ref: 's' } }])) as { value: { refs: Record<string, string> } };
+    const size = made.value.refs.s!;
+    expect(await run([{ addOption: size, name: 'Huge' }, { configuration: { [size]: 'Huge' } }])).toHaveProperty('value');
+    expect(page.configuration().current).toEqual({ [size]: 'Huge' });
+    page.sent.length = 0;
+    expect(await run([{ addInput: { name: 'Finish', options: ['Matte'], ref: 'f' } }, { configuration: { f: 'Matte', [size]: 'Nope' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Size has no option Nope') } });
+    expect(page.sent).toEqual([]);
+  });
+
   it('refuses a misspelt plane as a value of the wrong kind before sending anything', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);

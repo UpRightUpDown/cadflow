@@ -703,6 +703,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (list && !Array.isArray(found.gbtConfigurationParameter.options)) throw new RangeError(`${found.getDisplayName()} is not a list input, so it has no options.`);
       return given;
     };
+    // The option names each input gains from the step's earlier changes, by the input's id, so a
+    // later change can name them before Onshape has made them.
+    const plannedOptions = new Map<string, string[]>();
+    const addsTo = (id: string, names: string[]) => plannedOptions.set(id, [...(plannedOptions.get(id) ?? []), ...names]);
     const configuring = (change: Extract<PlannedChange, { addInput: unknown } | { addOption: string } | { renameInput: string } | { deleteInput: string } | { configuration: unknown }>): Prepared[] => {
       const service = use('configurations');
       const gone = (id: string) => fail('rejected', `${id} is no longer a configuration input of this Part Studio.`);
@@ -741,6 +745,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           },
           landed: () => inputNow(id) !== undefined,
         };
+        addsTo(id, options);
         const keepsDefault = options[0] === first;
         const steps = [creating, ...(keepsDefault ? [] : [adding(id, [options[0]!])])];
         if (!keepsDefault) {
@@ -757,7 +762,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (options.length > 1) steps.push(adding(id, options.slice(1)));
         return steps.map((s) => ({ ...s, showsFirst: true as const }));
       }
-      if ('addOption' in change) return [{ ...adding(input(change.addOption, true), [change.name]), showsFirst: true }];
+      if ('addOption' in change) {
+        const id = input(change.addOption, true);
+        addsTo(id, [change.name]);
+        return [{ ...adding(id, [change.name]), showsFirst: true }];
+      }
       if ('renameInput' in change) {
         const id = input(change.renameInput);
         const named = () => (inputNow(id) ?? (() => { throw gone(id); })()).getDisplayName() === change.name;
@@ -804,8 +813,16 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const set = (call(service, 'getElementConfigurationPlainObject', elementId) ?? {}) as Record<string, unknown>;
         return wanted().every(([id, option]) => (set[id] ?? inputNow(id)?.gbtConfigurationParameter.defaultValue) === option);
       };
-      // An option of an input that is already there is checked now, before anything is sent.
-      if (Object.keys(change.configuration).every((given) => known.get(given)?.type !== 'input')) wanted();
+      // Each option is checked now, before anything is sent, against the input's options and the
+      // ones the step's earlier changes add to it. Onshape makes an option's id when it adds it, so
+      // a new one is named by its name.
+      for (const [id, option] of asked) {
+        const added = plannedOptions.get(id) ?? [];
+        const options = known.get(id)?.type === 'input' ? [] : optionsNow(id);
+        if (added.includes(option) || options.some((o) => o.option === option || o.optionName === option)) continue;
+        const name = inputNow(id)?.getDisplayName() ?? id;
+        throw new RangeError(`${name} has no option ${option}. Its options are ${[...options.map((o) => o.optionName), ...added].join(', ')}.`);
+      }
       return [
         {
           showsFirst: true,
@@ -1845,7 +1862,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (made.length === 0) return;
     const lists = use('undoList') as { undoStrings: string[] };
     const what = `${made.length} change${made.length === 1 ? '' : 's'}`;
-    const where = `Each ends with (${by}) in Onshape's undo list, but for a new or unpacked folder of instances and a configuration option or input added, deleted or renamed, which Onshape names in its own words.`;
+    const where = `Each ends with (${by}) in Onshape's undo list, but for a new or unpacked folder of instances, a configuration option added or deleted, and a configuration input renamed or deleted, which Onshape names in its own words.`;
     // Another edit is the reason to name first: an Assembly step stops on it.
     if (foreign()) throw new Error(`Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the ${what} it made, to keep from undoing it. ${where}`);
     if (!sure) throw new Error(`Onshape did not show an earlier step in its undo list in time, so cadflow did not take back the ${what} this step made, to keep from undoing anything else. ${where}`);
@@ -2025,6 +2042,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           // Counts once the configuration shows it, so the change after it reads it there. One the undo
           // list shows but the configuration never does is the step's to take back.
           if (!(await until(looks, 5000))) {
+            // With another edit sent from this tab, the undo list cannot say whether it was made.
+            if (foreign()) throw fail('failed', `Change ${index + 1}: another edit was sent from this tab during the step, and Onshape did not show this change, so cadflow cannot tell whether it was made.`);
             if (!evidence()) throw fail('rejected', `Change ${index + 1}: Onshape answered, but did not make the change.`);
             made.push(started.description);
             madeBy.push(pending);

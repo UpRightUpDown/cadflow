@@ -835,7 +835,7 @@ cadflow.commands.handle('acme.block', async () => {
 });
 ```
 
-In Onshape's undo list, each change a step makes ends with your package's name in brackets, such as `Insert feature : Sketch (Acme)`, so the person can see what your package did. Onshape names a few in its own words: a new or unpacked folder of instances, and a configuration option or input added, deleted or renamed.
+In Onshape's undo list, each change a step makes ends with your package's name in brackets, such as `Insert feature : Sketch (Acme)`, so the person can see what your package did. Onshape names a few in its own words: a new or unpacked folder of instances, a configuration option added or deleted, and a configuration input renamed or deleted.
 
 A `ref` names a feature the step adds, so a later change in the same step can point at it. The answer gives the id Onshape gave each feature, by its ref, and `added` lists every feature the step added.
 
