@@ -444,6 +444,7 @@ export function withCommands(page: OnshapePage, commands: OnshapeCommands): Onsh
     ready: () => page.ready(),
     place: () => page.place(),
     element: () => page.element(),
+    workspace: () => page.workspace(),
     watch: (kind, fn) => page.watch(kind, fn),
     selfTest: (commit) => [...page.selfTest(commit), ...commands.selfTest(commit)],
     call: (name, args) => (name.startsWith('onshape.') ? commands.call(name, args) : page.call(name, args)),

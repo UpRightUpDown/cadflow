@@ -305,7 +305,7 @@ function studio(options: { listLag?: number; partsLag?: number; undoPartsLag?: n
     for (const fn of outgoing) fn({ callId: 1, call: message });
   };
   const documentModel = {
-    get: (key: string) => ({ canEdit: options.canEdit ?? true })[key],
+    get: (key: string) => ({ canEdit: options.canEdit ?? true, workspaceId: 'w1' })[key],
     // Onshape has no tab of the document on screen for a moment as it changes tabs.
     getActiveElement: () => (tab === 'none' ? null : element),
     on: (name: string, fn: (message: unknown) => void) => listeners.set(name, [...(listeners.get(name) ?? []), fn]),
@@ -447,6 +447,14 @@ describe('onshapeChanges', () => {
     page.redo();
     await settle();
     expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  it('sends nothing when another workspace opened in the tab after the step was asked for, though its tab has the same id', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w-other', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'failed' } });
+    expect(page.sent).toEqual([]);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
   });
 
   it('gives a new feature the name the package chose, in the same step', async () => {

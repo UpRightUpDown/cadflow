@@ -564,13 +564,19 @@ export function startPage(host: PageHost): void {
     turn = next.catch(() => {});
     return next;
   };
+  // The workspace open in the tab now. A tab of another workspace of the document can have the same id.
+  const workspaceNow = () => toolkit?.workspace() ?? undefined;
   function toolkitCall(pkg: PagePackage, name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
     if (name === 'onshape.commit') return commitCommand(pkg, args);
     // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
     if (name === 'onshape.pin') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     // A change of units or workspace waits for any step before it, and the next waits for it.
-    if (name === 'document.setUnits' || name === 'document.switchWorkspace') return inTurn(() => (alive(pkg) ? toolkit!.call(name, args) : off(pkg.name)));
+    // Units go to the workspace open when they were asked for, or nowhere.
+    if (name === 'document.setUnits' || name === 'document.switchWorkspace') {
+      const given = { ...(isJsonObject(args) ? args : {}), ...(name === 'document.setUnits' ? { workspaceId: workspaceNow() } : {}) };
+      return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
+    }
     if (name === 'onshape.run' || name === 'onshape.closeDialog') {
       const pinned = toolkit.call('onshape.pin', {});
       // What cannot be pinned cannot be acted on safely later. The error names what the package called.
@@ -593,10 +599,11 @@ export function startPage(host: PageHost): void {
     };
     // The step goes to the tab on screen now, even if a handler takes its time.
     const elementId = toolkit.element();
+    const workspaceId = workspaceNow();
     // What the toolkit did is the answer, whatever a handler returns after passing the step on.
     let done: ToolkitAnswer | undefined;
     const send = (event: { changes?: unknown }) =>
-      inTurn(() => (alive(pkg) ? toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, by: pkg.name }) : off(pkg.name))).then((answer) => {
+      inTurn(() => (alive(pkg) ? toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, workspaceId, by: pkg.name }) : off(pkg.name))).then((answer) => {
         done = answer;
         if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
         return answer.value;

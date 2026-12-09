@@ -123,6 +123,12 @@ describe('document.setUnits', () => {
     expect(sent).toEqual([]);
   });
 
+  it('sends nothing when another workspace opened after the units were asked for', async () => {
+    const { root, sent } = page();
+    expect(await call(root, 'document.setUnits', { units: { length: 'millimeter' }, workspaceId: workspaces[1] })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Another workspace') } });
+    expect(sent).toEqual([]);
+  });
+
   it('refuses in a document the person can only view', async () => {
     const { root, sent } = page({ canEdit: false });
     expect(await call(root, 'document.setUnits', { units: { length: 'millimeter' } })).toMatchObject({ error: { code: 'cannot-edit' } });

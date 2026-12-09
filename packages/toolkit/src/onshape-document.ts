@@ -74,7 +74,15 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     // The workspace's units, as Onshape's units dialog reads and shows them. Onshape keeps one for
     // the open document and updates it when the server sends the document's units.
     units: () => {
-      unitsGetter ??= Object.values(moduleWith('getAsGBTModelSettings(){')).find((value) => typeof value === 'function') as (() => unknown) | undefined;
+      // The module's getter of the units model, told from its other exports by what it answers.
+      const answers = (value: unknown) => {
+        try {
+          return has((value as () => unknown)(), 'getAsGBTModelSettings');
+        } catch {
+          return false;
+        }
+      };
+      unitsGetter ??= Object.values(moduleWith('getAsGBTModelSettings(){')).find((value) => typeof value === 'function' && answers(value)) as (() => unknown) | undefined;
       const model = unitsGetter?.();
       if (!has(model, 'getAsGBTModelSettings', 'getWorkspaceUnitsDisplayPrecision')) throw shapeless();
       return model;
@@ -148,6 +156,8 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       if (typeof unit !== 'string' || !choices.includes(unit)) throw new RangeError(`Onshape's ${kind} units are ${choices.join(', ')}.`);
     }
     const model = use('documentModel') as Model;
+    // Asked for in one workspace, sent to no other.
+    if (typeof args.workspaceId === 'string' && model.get('workspaceId') !== args.workspaceId) throw fail('failed', 'Another workspace opened in this tab before the units were sent, so nothing was changed.');
     if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its units.');
     const wanted = { ...unitsNow(), ...(asked as Record<string, string>) };
     const shows = () => JSON.stringify(unitsNow()) === JSON.stringify(wanted);
@@ -173,7 +183,8 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const before = use('documentModel') as Model;
     if (before.get('workspaceId') === workspace) return { workspaceId: workspace };
     const navigation = use('navigation');
-    call(navigation, 'goToDocumentWorkspace', before.get('documentId'), workspace);
+    // What it answers is not waited on: the workspace it opens is checked below.
+    Promise.resolve(call(navigation, 'goToDocumentWorkspace', before.get('documentId'), workspace)).catch(() => {});
     // Onshape makes a new document model for the workspace, then opens one of its tabs.
     const opened = () => {
       try {
@@ -236,6 +247,7 @@ export function withDocument(page: OnshapePage, document: OnshapeDocument): Onsh
     ready: () => page.ready(),
     place: () => page.place(),
     element: () => page.element(),
+    workspace: () => page.workspace(),
     watch: (kind, fn) => page.watch(kind, fn),
     selfTest: (commit) => [...page.selfTest(commit), ...document.selfTest(commit)],
     call: (name, args) => (name === 'document.units' || name === 'document.setUnits' || name === 'document.switchWorkspace' ? document.call(name, args) : page.call(name, args)),
