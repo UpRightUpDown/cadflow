@@ -634,6 +634,16 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.writes()).toEqual([]);
   });
 
+  it('suppresses an instance and unsuppresses it in a later step, and the tree shows each', async () => {
+    const page = assembly();
+    const made = await step(page, [...pair.slice(0, 1), { suppress: 'a' }]);
+    if (!('value' in made)) throw new Error(made.error.message);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 suppressed']);
+    expect(await step(page, [{ unsuppress: made.value.refs.a! }])).toHaveProperty('value');
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0']);
+    expect(page.lists.undoStrings[0]).toBe('Unsuppress : Part 1 <1> (Acme)');
+  });
+
   it("refuses and takes back suppressing the seed of a pattern made before, which leaves it failing", async () => {
     const page = assembly();
     const made = await step(page, [...pair.slice(0, 1), { pattern: { type: 'linear', seeds: ['a'], direction: { instance: 'a', id: 'JHl' }, distance: '30 mm', count: 2, ref: 'row' } }]);

@@ -243,15 +243,28 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   type Table = { nodeId: string; tableRows: Row[] };
   type Row = { Id: string; name?: string; metadataUpdateHref?: string; columnIdToCell?: Record<string, Any & { clone(): Any & { parameter: Any } }> };
   const partNumber = '57f3fb8efa3416c06701d60f';
-  const tables = new Map<string, Table>();
-  // How many tables each tab has been pushed, so a read waits for one after it asked.
-  const pushes = new Map<string, number>();
-  const subscribed = new WeakMap<object, Set<string>>();
+  // Kept per connection: each workspace the tab opens has its own, and a table the one before
+  // pushes late must not answer a read in this one. `pushes` counts the tables each Assembly has
+  // been pushed, so a read waits for one after it asked.
+  type Kept = { tables: Map<string, Table>; pushes: Map<string, number>; subscribed: Set<string> };
+  const kept = new WeakMap<object, Kept>();
+  const keptFor = (connection: object): Kept => {
+    const found = kept.get(connection) ?? { tables: new Map(), pushes: new Map(), subscribed: new Set() };
+    kept.set(connection, found);
+    return found;
+  };
   // One call to Onshape, bounded: an unanswered call would hold every later step in the tab.
   const ask = (connection: unknown, message: unknown, what: string): Promise<unknown> =>
     new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(fail('failed', `Onshape did not answer in time. ${what}`)), answerWithin);
-      (call(connection, 'callAndPromise', message) as Promise<unknown>).then(
+      let answer: Promise<unknown>;
+      try {
+        answer = Promise.resolve(call(connection, 'callAndPromise', message));
+      } catch (error) {
+        clearTimeout(timer);
+        return reject(fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`));
+      }
+      answer.then(
         (value) => (clearTimeout(timer), resolve(value)),
         (error: unknown) => (clearTimeout(timer), reject(fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))),
       );
@@ -261,11 +274,10 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (!tab || tab.get('elementType') !== 1) throw new RangeError('This works only in an Assembly, and the tab on screen is not one.');
     return String(tab.get('elementId'));
   };
-  async function table(elementId: string): Promise<Table> {
+  async function table(elementId: string): Promise<{ table: Table; kept: Kept }> {
     const connection = use('billOfMaterials') as Any;
-    const done = subscribed.get(connection) ?? new Set<string>();
-    subscribed.set(connection, done);
-    if (!done.has(elementId)) {
+    const { tables, pushes, subscribed } = keptFor(connection);
+    if (!subscribed.has(elementId)) {
       const observable = call(connection, 'getObservableForMessageType', messageClass('ui.billofmaterials.GBTUiBillOfMaterialsTableData'));
       call(observable, 'subscribe', (message: { elementId?: unknown; billOfMaterialsTable?: Table }) => {
         // Runs inside Onshape's message handling: never throws.
@@ -278,12 +290,12 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
           // Not a table this tab asked for.
         }
       });
-      done.add(elementId);
+      subscribed.add(elementId);
     }
     const before = pushes.get(elementId) ?? 0;
     await ask(connection, Object.assign(new (messageClass('ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall'))(), { elementId, subscribe: true }), 'Read the Bill of Materials again.');
     if (!(await until(() => (pushes.get(elementId) ?? 0) > before, showsWithin))) throw fail('failed', 'Onshape did not send the Bill of Materials in time.');
-    return tables.get(elementId)!;
+    return { table: tables.get(elementId)!, kept: keptFor(connection) };
   }
   // A row's part, from the address Onshape keeps its metadata at: its tab, its id and its configuration.
   const rowOf = (row: Row) => {
@@ -299,16 +311,19 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     };
   };
   async function setPartNumber(args: Any): Promise<unknown> {
-    const { row: rowId, partNumber: value, workspaceId } = args;
+    const { row: rowId, partNumber: value, workspaceId, elementId: asked } = args;
     if (typeof rowId !== 'string' || !rowId) throw new RangeError("Give setPartNumber a row's id, as billOfMaterials gives it.");
     if (typeof value !== 'string' || value.length > 200) throw new RangeError('Give setPartNumber the part number as text of at most 200 characters.');
     const model = use('documentModel') as Model;
-    if (typeof workspaceId !== 'string') throw fail('wrong-place', 'No workspace was open when the part number was asked for, so nothing was changed.');
+    if (typeof workspaceId !== 'string' || typeof asked !== 'string') throw fail('wrong-place', 'No Assembly was open when the part number was asked for, so nothing was changed.');
     if (model.get('workspaceId') !== workspaceId) throw fail('failed', 'Another workspace opened in this tab before the part number was sent, so nothing was changed.');
     if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its part numbers.');
     const elementId = assemblyId();
+    if (elementId !== asked) throw fail('failed', 'Another tab opened before the part number was sent, so nothing was changed.');
     const find = (t: Table) => t.tableRows.find((r) => r.Id === rowId);
-    const row = find(await table(elementId));
+    const read = await table(elementId);
+    const { tables } = read.kept;
+    const row = find(read.table);
     if (!row) throw new RangeError(`The Bill of Materials has no row ${rowId}. Read the rows with assembly.billOfMaterials().`);
     // Reading the table waited on Onshape: the edit goes only to the Assembly and workspace asked for.
     const here = () => {
@@ -318,7 +333,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
         return false;
       }
     };
-    if (!here()) throw fail('failed', 'Another tab or workspace opened before the part number was sent, so nothing was changed.');
+    if (!here() || keptFor(use('billOfMaterials') as object) !== read.kept) throw fail('failed', 'Another tab or workspace opened before the part number was sent, so nothing was changed.');
     if (rowOf(row).partNumber === value) return rowOf(row);
     const cell = row.columnIdToCell?.[partNumber];
     if (!cell || typeof cell.clone !== 'function') throw new RangeError(`${String(row.name)} has no part number Onshape lets you set here.`);
@@ -344,7 +359,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
     'document.setUnits': { needs: ['documentModel', 'units', 'unitsMessage', 'connection'], run: setUnits },
     'document.switchWorkspace': { needs: ['documentModel', 'navigation'], run: switchWorkspace },
-    'assembly.billOfMaterials': { needs: ['documentModel', 'billOfMaterials'], run: async () => (await table(assemblyId())).tableRows.map(rowOf) },
+    'assembly.billOfMaterials': { needs: ['documentModel', 'billOfMaterials'], run: async () => (await table(assemblyId())).table.tableRows.map(rowOf) },
     'assembly.setPartNumber': { needs: ['documentModel', 'billOfMaterials'], run: setPartNumber },
   };
 

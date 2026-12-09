@@ -580,7 +580,12 @@ export function startPage(host: PageHost): void {
     // A change of units or workspace waits for any step before it, and the next waits for it.
     // Units and part numbers go to the workspace open when they were asked for, or nowhere.
     if (name === 'document.setUnits' || name === 'document.switchWorkspace' || name === 'assembly.setPartNumber') {
-      const given = { ...(isJsonObject(args) ? args : {}), ...(name === 'document.switchWorkspace' ? {} : { workspaceId: workspaceNow() }) };
+      const given = {
+        ...(isJsonObject(args) ? args : {}),
+        ...(name === 'document.switchWorkspace' ? {} : { workspaceId: workspaceNow() }),
+        // A part number also goes only to the Assembly on screen when it was asked for.
+        ...(name === 'assembly.setPartNumber' ? { elementId: toolkit.element() } : {}),
+      };
       return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
     if (name === 'onshape.run' || name === 'onshape.closeDialog') {
