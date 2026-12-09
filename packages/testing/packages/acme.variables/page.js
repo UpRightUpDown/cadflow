@@ -18,13 +18,13 @@ cadflow.commands.handle('acme.variables.width', async () => {
   return { extrude: extrude.id, variable: refs.width, variables: await cadflow.partStudio.variables() };
 });
 
-// The first extrude stops following #width, and #width goes, as one step. The depth becomes the one
-// an outside program gives, or #width's value.
+// The first extrude stops following #width, taking the depth an outside program gives, and #width
+// goes, as one step.
 cadflow.commands.handle('acme.variables.unwidth', async (args) => {
+  if (typeof args.depth !== 'string') throw Object.assign(new Error('Give the depth to put back, such as "25 mm".'), { code: 'invalid-args' });
   const extrude = (await cadflow.partStudio.features()).find((feature) => feature.type === 'extrude');
   const width = (await cadflow.partStudio.variables()).find((variable) => variable.name === 'width');
-  const depth = typeof args.depth === 'string' ? args.depth : width?.expression;
-  if (extrude && width) await cadflow.partStudio.change([{ edit: extrude.id, parameters: { depth } }, { deleteVariable: 'width' }]);
+  if (extrude && width) await cadflow.partStudio.change([{ edit: extrude.id, parameters: { depth: args.depth } }, { deleteVariable: 'width' }]);
   return { variables: await cadflow.partStudio.variables() };
 });
 

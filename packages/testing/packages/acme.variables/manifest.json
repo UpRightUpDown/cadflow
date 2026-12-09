@@ -9,7 +9,7 @@
   "page": "page.js",
   "commands": [
     { "id": "acme.variables.width", "title": "Drive the first extrude's depth from #width", "places": ["partStudio"], "keys": ["Alt+Shift+W"] },
-    { "id": "acme.variables.unwidth", "title": "Stop the first extrude following #width, and delete #width", "places": ["partStudio"] },
+    { "id": "acme.variables.unwidth", "title": "Put the first extrude's depth back and delete #width", "places": ["partStudio"] },
     { "id": "acme.variables.set", "title": "Set #width", "places": ["partStudio"] },
     { "id": "acme.variables.typo", "title": "Set #width to an expression Onshape cannot read", "places": ["partStudio"] },
     { "id": "acme.variables.list", "title": "List the variables and configuration inputs", "places": ["partStudio"] },

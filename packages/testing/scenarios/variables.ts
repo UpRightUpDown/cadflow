@@ -1,5 +1,5 @@
-// Variables and configurations on the scratch document. Its Part Studio must have an extrude 25 mm
-// deep and no variables, and its Assembly, named by CADFLOW_SCENARIO_ASSEMBLY, must start empty. Acme variables
+// Variables and configurations on the scratch document. Its Part Studio's first extrude must have
+// the depth `25 mm`, and no variables; its Assembly, named by CADFLOW_SCENARIO_ASSEMBLY, must start empty. Acme variables
 // drives the first extrude's depth from #width as one step; Onshape refuses an expression it cannot
 // read; Globex limits keeps a variable as it is through model.changing. The Part Studio must have a
 // list configuration input: Acme pairs inserts a pair from it in the Assembly and Acme variables
@@ -98,12 +98,21 @@ try {
   console.log(`  switched ${JSON.stringify(switched)}: ${JSON.stringify(after)}, ${(await run('acme.pairs.tree') as string[]).join(', ')}`);
   console.log(`  picture: ${await app.screenshot(`configured-${theme}`)}`);
 } finally {
-  if (pair) await run('acme.pairs.remove', pair).catch((error: unknown) => console.log(`  could not delete the pair: ${String(error)}`));
-  if (partStudioChanged && partStudio !== null) {
-    await client.call(tabsSwitch, { id: partStudio });
-    await until(async () => (await run('acme.variables.unwidth', { depth: '25 mm' }).catch(() => null)) as { variables: Variable[] } | null, (left) => left !== null, 'Acme variables deleting #width')
-      .then((left) => console.log(`  left: ${JSON.stringify(left?.variables)}`))
-      .catch((error: unknown) => console.log(`  could not delete #width: ${String(error)}`));
+  try {
+    if (pair) await run('acme.pairs.remove', pair).catch((error: unknown) => console.log(`  could not delete the pair: ${String(error)}`));
+    if (partStudioChanged && partStudio !== null) {
+      // A run that stopped while Globex limits kept variables would have it stop this change too.
+      await client.call(settingsSet, { id: 'globex.limits.variables', value: false }).catch(() => {});
+      await client.call(tabsSwitch, { id: partStudio });
+      // A #width left behind fails every later run, so failing to delete it fails this one.
+      const left = await until(
+        async () => (await run('acme.variables.unwidth', { depth: '25 mm' }).catch(() => null)) as { variables: Variable[] } | null,
+        (now) => now !== null && now.variables.length === 0,
+        'Acme variables deleting #width',
+      );
+      console.log(`  left: ${JSON.stringify(left?.variables)}`);
+    }
+  } finally {
+    await app.quit();
   }
-  await app.quit();
 }
