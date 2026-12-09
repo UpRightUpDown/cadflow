@@ -1,13 +1,14 @@
-// Variables and configurations on the scratch document. Its Part Studio must have an extrude and no
-// variables, and its Assembly, named by CADFLOW_SCENARIO_ASSEMBLY, must start empty. Acme variables
-// drives the first extrude's depth from #width as one step, which one Ctrl+Z takes back and one
-// Ctrl+Y puts back; Onshape refuses an expression it cannot read; Globex limits keeps a variable
-// as it is through model.changing. The Part Studio must have a list configuration input: Acme pairs
-// inserts a pair from it in the Assembly and Acme variables switches one to its next option, which
-// Ctrl+Z takes back. The run leaves both tabs as it found them.
+// Variables and configurations on the scratch document. Its Part Studio must have an extrude 25 mm
+// deep and no variables, and its Assembly, named by CADFLOW_SCENARIO_ASSEMBLY, must start empty. Acme variables
+// drives the first extrude's depth from #width as one step; Onshape refuses an expression it cannot
+// read; Globex limits keeps a variable as it is through model.changing. The Part Studio must have a
+// list configuration input: Acme pairs inserts a pair from it in the Assembly and Acme variables
+// switches one to its next option. Outside control sends no keys, so Ctrl+Z taking back each of
+// those steps whole, and Ctrl+Y putting one back, is left to the person. Without them, the run puts the
+// extrude back to 25 mm and deletes #width, leaving both tabs as it found them.
 // Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
-import { tabsInput, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
+import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { launchApp, onshapeScratch } from '../src/launcher.ts';
@@ -34,9 +35,7 @@ type Listed = { variables: Variable[]; inputs: { id: string; type: string; optio
 const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
 const listed = async () => (await run('acme.variables.list')) as Listed;
 const expressions = async () => (await listed()).variables.map((v) => `#${v.name} = ${v.expression}`);
-// Ctrl+Z and Ctrl+Y as the person's keyboard sends them, through Electron's input path.
-const press = (key: string) => client.call(tabsInput, { events: [{ type: 'key', key, modifiers: ['control'] }] });
-// Onshape shows an undo a moment after the key: wait for the model to show it.
+// Waits for something Onshape shows a moment after it is asked.
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, what: string): Promise<T> {
   const end = Date.now() + 15_000;
   for (;;) {
@@ -46,7 +45,7 @@ async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, wha
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
 }
-// The Part Studio's tab, whose undo list holds the run's steps there.
+// The Part Studio's tab, where the run's variable is.
 let partStudio: number | null = null;
 let partStudioChanged = false;
 let pair: Record<string, string> | null = null;
@@ -65,16 +64,6 @@ try {
   assert.deepEqual(driven.variables.map((v) => [v.name, v.type, v.expression]), [['width', 'length', '60 mm']]);
   console.log(`  driven: ${JSON.stringify(driven)}`);
   console.log(`  picture: ${await app.screenshot(`width-60-${theme}`)}`);
-
-  // One Ctrl+Z takes the whole step back; one Ctrl+Y puts it back.
-  await press('z');
-  await until(expressions, (now) => now.length === 0, 'Ctrl+Z taking back the step');
-  console.log(`  after one Ctrl+Z: ${JSON.stringify(await expressions())}`);
-  console.log(`  picture: ${await app.screenshot(`after-ctrl-z-${theme}`)}`);
-  await press('y');
-  await until(expressions, (now) => now.join() === '#width = 60 mm', 'Ctrl+Y putting back the step');
-  console.log(`  after one Ctrl+Y: ${JSON.stringify(await expressions())}`);
-  console.log(`  picture: ${await app.screenshot(`after-ctrl-y-${theme}`)}`);
 
   // An expression Onshape cannot read is refused with its own message, and nothing changes.
   const typo = (await run('acme.variables.typo')) as { code: string; message: string };
@@ -108,20 +97,13 @@ try {
   assert.notDeepEqual(after, before);
   console.log(`  switched ${JSON.stringify(switched)}: ${JSON.stringify(after)}, ${(await run('acme.pairs.tree') as string[]).join(', ')}`);
   console.log(`  picture: ${await app.screenshot(`configured-${theme}`)}`);
-  await press('z');
-  await until(async () => (await run('acme.variables.instances')) as Record<string, string>[], (now) => JSON.stringify(now) === JSON.stringify(before), 'Ctrl+Z taking back the configuration');
-  console.log('  one Ctrl+Z took the configuration back');
 } finally {
-  // Leaves the Assembly empty and the Part Studio with no variables and its extrude as it was:
-  // each Ctrl+Z takes back the newest of this run's steps in that tab.
   if (pair) await run('acme.pairs.remove', pair).catch((error: unknown) => console.log(`  could not delete the pair: ${String(error)}`));
   if (partStudioChanged && partStudio !== null) {
     await client.call(tabsSwitch, { id: partStudio });
-    for (let presses = 0; presses < 8 && (await expressions().catch(() => [])).length > 0; presses++) {
-      await press('z');
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-    }
-    console.log(`  left: ${JSON.stringify(await expressions().catch(() => 'unknown'))}`);
+    await until(async () => (await run('acme.variables.unwidth', { depth: '25 mm' }).catch(() => null)) as { variables: Variable[] } | null, (left) => left !== null, 'Acme variables deleting #width')
+      .then((left) => console.log(`  left: ${JSON.stringify(left?.variables)}`))
+      .catch((error: unknown) => console.log(`  could not delete #width: ${String(error)}`));
   }
   await app.quit();
 }
