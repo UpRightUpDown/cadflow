@@ -423,6 +423,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           getMessageName(): string;
           displayName?: string;
           status?: { statusType?: number; statusMsg?: string; suppressed?: boolean };
+          commonFlags?: number;
           partOrFeatureId?: string;
           referenceData?: { documentId?: string; elementId?: string };
           indexInParent?: number;
@@ -462,7 +463,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
               position: [mm(t.m03), mm(t.m13), mm(t.m23)],
               fixed: shown?.isFixed === true,
               hidden: shown?.isHidden === true,
-              suppressed: node.status?.suppressed === true,
+              // An instance's suppression is the first of the tree node's common flags; its status says nothing of it.
+              suppressed: node.status?.suppressed === true || ((node.commonFlags ?? 0) & 1) === 1,
               folder: parent(path),
             };
           });

@@ -136,6 +136,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     ],
     featureFolders: ['partstudiofolders.GBTUiCreateFolder', 'partstudiofolders.GBTUiDeleteFolder'],
     assemblyFolders: ['ui.assembly.GBTUiCreateAssemblyFolder', 'ui.assembly.GBTUiAssemblyRestructure'],
+    assemblyFeatures: [
+      'ui.GBTUiFeatureSuppressionStatus',
+      'assembly.GBTMMateGroup',
+      'assembly.GBTAssemblyPattern',
+      'assembly.GBTMAssemblyPatternFeature',
+      'assembly.mirror.GBTAssemblyMirror',
+      'assembly.mirror.GBTMAssemblyMirrorFeature',
+      'assembly.GBTMIndividualOccurrenceQuery',
+      'assembly.GBTMIndividualQueryWithOccurrence',
+      'ui.assembly.GBTUiCreateMateConnector',
+    ],
   };
   const classesFor = (piece: string) => {
     const found = findClasses();
@@ -228,6 +239,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (service == null) throw new Missing('Not found.');
       if (!has(service, 'getElementConfiguration', 'getElementConfigurationPlainObject', 'createEnumGbtConfigurationParameter', 'getCurrentConfigurationParameter')) throw shapeless();
       return service;
+    },
+    // An Assembly's own features beyond mates and connectors, each built from its spec as Onshape's
+    // assembly toolbar builds it, and its suppression, built by the Assembly itself.
+    assemblyFeatures: () => {
+      classesFor('assemblyFeatures');
+      const set = (use('featureSpecs') as { assemblyFeatureSpecSet?: { specs?: unknown } }).assemblyFeatureSpecSet;
+      if (!Array.isArray(set?.specs) || !has(active(), 'createToggleSuppressionMessage')) throw shapeless();
+      return set.specs as { gbtSpec?: { featureType: string; featureTypeName: string; parameters: { getDefaultValueWithUniqueId(): Msg }[] } }[];
     },
     assemblyFolders: () => {
       classesFor('assemblyFolders');
@@ -1310,16 +1329,21 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   const featureNode = (featureId: string) =>
     assembly().tree.has(`mateList.${featureId}`) ? ((call(assembly().element, 'getNodeModelFromFeatureId', featureId) as TreeNode | null) ?? undefined) : undefined;
   const occurrence = (id: string) => (use('assemblyView') as { occurrences: Record<string, { occurrenceData?: { transform: Record<string, number>; isFixed: boolean; isHidden: boolean } }> }).occurrences[id]?.occurrenceData;
+  // A pattern, mirror or replicate sits at the top of the tree by its own id, with what it makes under it.
+  const isParametric = (id: string) => kindIn(assembly().tree, id) === 'ParametricInstance';
   const failingInAssembly = () =>
-    new Set(
-      [...assembly().tree.keys()]
+    new Set([
+      ...[...assembly().tree.keys()]
         .filter((path) => /^mateList\.[^.]+$/.test(path))
         .map((path) => path.slice('mateList.'.length))
         .filter((featureId) => {
           const found = featureNode(featureId);
           return found?.hasRegenError === 3 && found.suppressed !== true;
         }),
-    );
+      ...[...assembly().tree.entries()]
+        .filter(([path, node]) => isParametric(path) && (node.status as { statusType?: number; suppressed?: boolean } | undefined)?.statusType === 3 && !(node.status as { suppressed?: boolean }).suppressed)
+        .map(([path]) => path),
+    ]);
   // Onshape's numbers and names for the kinds of mate.
   const mateNumbers: Record<string, number> = { SLIDER: 0, CYLINDRICAL: 1, REVOLUTE: 2, PLANAR: 4, FASTENED: 6, PARALLEL: 7 };
   // Onshape's names for the units a quantity in an Assembly can take.
@@ -1382,7 +1406,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return { specs: answer?.computedData?.configurationParameters, inputs: inputs.map(({ spec: _spec, ...input }) => input), values };
   }
 
-  type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder'; id?: string; assembly?: true };
+  type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder' | 'parametric'; id?: string; assembly?: true };
   async function prepareAssembly(plan: PlannedAssemblyChange[], elementId: string, by: string, known: Map<string, Known>, added: string[]): Promise<Prepared[]> {
     const label = (text: string) => `${text} (${by})`;
     const tree = use('treeController');
@@ -1409,6 +1433,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const ref = known.get(given);
       if (ref?.kind === 'folder' || (!ref && isTreeFolder(given))) throw new RangeError(`${given} is a folder. Unpack it, or delete what it holds.`);
       if (ref?.kind === 'instance' || (!ref && isInstance(given))) return { kind: 'instance' as const, id: instance(given) };
+      if (ref?.kind === 'parametric') return { kind: 'parametric' as const, id: () => ref.id! };
+      if (!ref && isParametric(given)) return { kind: 'parametric' as const, id: () => given };
       if (ref || featureNode(given)) return { kind: 'feature' as const, id: feature(given) };
       throw new RangeError(`${given} is not an instance, mate or mate connector in this Assembly, nor a ref an earlier change in this step gave.`);
     };
@@ -1478,7 +1504,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // with the configuration they are offered in: a configured Part Studio offers its parts only for
     // a configuration, so its parts are asked for in its default one.
     const offers = new Map<string, { offered: Msg[]; configuration: Msg[] }>();
-    const insertable = async (from: string, part: string | undefined) => {
+    const insertable = async (from: string, part: string | undefined, asked: Record<string, string> = {}) => {
       const tabs = (call(documentModel(), 'getElements') as Node[]).filter((tab) => [0, 1].includes(tab.get('elementType') as number));
       const named = tabs.filter((tab) => tab.get('elementId') === from || tab.get('name') === from);
       if (named.length !== 1) throw new RangeError(named.length === 0 ? `This document has no Part Studio or Assembly named ${from}.` : `This document has ${named.length} tabs named ${from}: give its id.`);
@@ -1488,7 +1514,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const isStudio = tab.get('elementType') === 0;
       if (isStudio && part === undefined) throw new RangeError(`Name the part to insert from ${String(tab.get('name'))}, such as part: "Part 1".`);
       if (!isStudio && part !== undefined) throw new RangeError(`${String(tab.get('name'))} is an Assembly: it is inserted whole, with no part.`);
-      if (!offers.has(tabId)) {
+      // An input by its id or name, and an option by its id or name; the rest at their defaults.
+      const key = `${tabId} ${JSON.stringify(Object.entries(asked).toSorted())}`;
+      if (!offers.has(key)) {
         const ask = async (configuration: Msg[]) => {
           const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceElementId: tabId, configuration });
           Object.assign(query.filter as object, { includeParts: true, includeAssemblies: true, includePartStudios: isStudio });
@@ -1497,11 +1525,23 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         };
         let offered = await ask([]);
         const studio = offered.find((o) => o.getMessageName() === 'ui.document.GBTUiInsertablePartStudio');
-        const configuration = lists(String(tab.get('name')), studio?.configurationParameters, 'inserts only from Part Studios whose inputs are all lists').map((input) => input.choose(input.default));
+        const inputs = lists(String(tab.get('name')), studio?.configurationParameters, 'inserts only from Part Studios whose inputs are all lists');
+        for (const given of Object.keys(asked)) {
+          if (!inputs.some((input) => input.id === given || input.name === given)) {
+            throw new RangeError(`${String(tab.get('name'))} has no configuration input ${given}. Its inputs are ${inputs.map((input) => input.name).join(', ') || 'none'}.`);
+          }
+        }
+        const configuration = inputs.map((input) => {
+          const given = asked[input.id] ?? asked[input.name];
+          if (given === undefined) return input.choose(input.default);
+          const option = input.options.find((o) => o.id === given) ?? input.options.find((o) => o.name === given);
+          if (!option) throw new RangeError(`${input.name} has no option ${given}. Its options are ${input.options.map((o) => o.name).join(', ')}.`);
+          return input.choose(option.id);
+        });
         if (configuration.length > 0) offered = await ask(configuration);
-        offers.set(tabId, { offered, configuration });
+        offers.set(key, { offered, configuration });
       }
-      const { offered, configuration } = offers.get(tabId)!;
+      const { offered, configuration } = offers.get(key)!;
       if (!isStudio) {
         const whole = offered.find((o) => o.getMessageName() === 'ui.document.GBTUiInsertableAssembly');
         if (!whole) throw new RangeError(`Onshape does not offer ${String(tab.get('name'))} to insert.`);
@@ -1561,7 +1601,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     for (const change of plan) {
       if ('insert' in change) {
         const { from, part, ref, at, onto } = change.insert;
-        const { offer, configuration } = await insertable(from, part);
+        const { offer, configuration } = await insertable(from, part, change.insert.configuration);
         const made = keep(ref, 'instance');
         // Only an Assembly is inserted with no part.
         if (part === undefined) made.assembly = true;
@@ -1590,6 +1630,142 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         }
       } else if ('mate' in change) {
         prepared.push(...mating(change.mate.type, change.mate.between, change.mate.name, change.mate.ref));
+      } else if ('suppress' in change) {
+        use('assemblyFeatures');
+        const target = anything(change.suppress);
+        const node = () => {
+          const found = target.kind === 'feature' ? featureOf(target.id()) : call(assembly().element, 'getNodeModelFromNodeId', target.id());
+          return found ?? (() => { throw gone(target.id()); })();
+        };
+        // As the Assembly's own node shows it; the tree's status says nothing of an instance's.
+        const shown = () => (node() as { suppressed?: unknown }).suppressed === true;
+        prepared.push({
+          start() {
+            if (shown() === change.suppressed) return null;
+            // Onshape's own suppression, as its tree builds it.
+            const message = call(assembly().element, 'createToggleSuppressionMessage', [node()], change.suppressed) as Msg;
+            message.editDescription = label(String(message.editDescription));
+            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+          },
+          landed: () => shown() === change.suppressed,
+        });
+      } else if ('group' in change || 'pattern' in change || 'mirror' in change) {
+        const specsFor = use('assemblyFeatures') as { gbtSpec?: { featureType: string; featureTypeName: string; parameters: { getDefaultValueWithUniqueId(): Msg }[] } }[];
+        const spec = (type: string) => specsFor.map((s) => s.gbtSpec).find((g) => g?.featureType === type) ?? (() => { throw shapeless(); })();
+        // A feature as Onshape's assembly toolbar starts one: each parameter at its default.
+        const feature = (className: string, type: string) => {
+          const found = spec(type);
+          const made = make(className, { featureType: type, name: found.featureTypeName, suppressed: false, parameters: found.parameters.map((p) => p.getDefaultValueWithUniqueId()) });
+          made.featureId = made.nodeId;
+          return made;
+        };
+        const parameter = (f: Msg, id: string) => (f.parameters as Msg[]).find((p) => p.parameterId === id) ?? (() => { throw shapeless(); })();
+        const seedsOf = (ids: string[]) => ids.map(instance);
+        const occurrences = (ids: (() => string)[]) => ids.map((id) => make('assembly.GBTMIndividualOccurrenceQuery', { path: [id()] }));
+        const onInstance = (given: { instance: string; id: string }) => {
+          const owner = instance(given.instance);
+          return () => make('assembly.GBTMIndividualQueryWithOccurrence', { path: [owner()], deterministicIds: [given.id], entityQuery: '' });
+        };
+        const quantity = (text: string, kind: 'distance' | 'angle') => {
+          const literal = /^\s*(\d+(?:\.\d+)?)\s*(mm|cm|m|in|ft|deg|rad)\s*$/.exec(text);
+          const ok = literal && (kind === 'angle' ? ['deg', 'rad'] : ['mm', 'cm', 'm', 'in', 'ft']).includes(literal[2]!);
+          if (!ok) throw new RangeError(`A pattern's ${kind} takes a number with its unit, such as ${kind === 'angle' ? "'360 deg'" : "'25 mm'"}.`);
+          return { expression: text.trim(), value: Number(literal![1]), units: units[literal![2]!] };
+        };
+        let build: () => { node: Msg; feature: Msg; plane?: () => Msg };
+        let ref: string | undefined;
+        let kind: Known['kind'];
+        let what: string;
+        if ('group' in change) {
+          const members = seedsOf(change.group.holds);
+          ({ ref } = change.group);
+          kind = 'mate';
+          what = 'Group';
+          build = () => {
+            const f = feature('assembly.GBTMMateGroup', 'mateGroup');
+            parameter(f, 'occurrencesQuery').queries = occurrences(members);
+            return { node: f, feature: f };
+          };
+        } else if ('pattern' in change) {
+          const p = change.pattern;
+          const seeds = seedsOf(p.seeds);
+          const along = onInstance('direction' in p ? p.direction : p.axis);
+          const amount = 'distance' in p ? quantity(p.distance, 'distance') : quantity(p.angle, 'angle');
+          ({ ref } = p);
+          kind = 'parametric';
+          what = p.type === 'LINEAR' ? 'Linear pattern' : 'Circular pattern';
+          build = () => {
+            const f = feature('assembly.GBTMAssemblyPatternFeature', 'pattern');
+            // Named by its kind, as Onshape's own pattern tools name it.
+            f.name = what;
+            parameter(f, 'patternType').value = p.type;
+            parameter(f, 'seeds').queries = occurrences(seeds);
+            parameter(f, p.type === 'LINEAR' ? 'direction' : 'axis').queries = [along()];
+            Object.assign(parameter(f, p.type === 'LINEAR' ? 'distance' : 'angle'), amount);
+            Object.assign(parameter(f, 'instanceCount'), { expression: String(p.count), value: p.count });
+            return { node: make('assembly.GBTAssemblyPattern', { patternFeature: f }), feature: f };
+          };
+        } else {
+          const seeds = seedsOf(change.mirror.seeds);
+          const face = change.mirror.plane;
+          const owner = instance(face.instance);
+          ({ ref } = change.mirror);
+          kind = 'parametric';
+          what = 'Mirror';
+          build = () => {
+            const f = feature('assembly.mirror.GBTMAssemblyMirrorFeature', 'assemblyMirror');
+            parameter(f, 'seedInstances').queries = occurrences(seeds);
+            // The plane is a mate connector Onshape makes on the face, as its dialog does.
+            const plane = () => make('assembly.GBTMInferenceQueryWithOccurrence', { path: [owner()], deterministicIds: [face.id], inferenceType: 2 });
+            return { node: make('assembly.mirror.GBTAssemblyMirror', { mirrorFeature: f }), feature: f, plane };
+          };
+        }
+        const made = keep(ref, kind);
+        let before = new Set<string>();
+        // A group is a mate by its feature id; a pattern or mirror is the new node at the
+        // top of the tree, which Onshape answers no id for.
+        let featureId = '';
+        const find = () => {
+          if (made.id === undefined) {
+            if (kind === 'mate') {
+              if (!featureNode(featureId)) return false;
+              made.id = featureId;
+            } else {
+              const found = [...assembly().tree.keys()].find((path) => isParametric(path) && !before.has(path));
+              if (found === undefined) return false;
+              made.id = found;
+            }
+            added.push(made.id);
+          }
+          return kind === 'mate' ? featureNode(made.id) !== undefined : isParametric(made.id);
+        };
+        prepared.push({
+          start() {
+            const { node, feature: f, plane } = build();
+            featureId = String(f.featureId);
+            const commit = make('ui.GBTUiCommit', { elementId, featureNodeId: f.nodeId });
+            commit.editDescription = label(commit.constructEditMessage('Insert feature', what));
+            return {
+              description: String(commit.editDescription),
+              async send() {
+                before = new Set([...assembly().tree.keys()].filter(isParametric));
+                // As Onshape's own toolbar does: the new node opens an edit, which its commit closes.
+                const add = make('ui.assembly.GBTUiAssemblyAddNode', { elementId, node });
+                add.editDescription = add.constructEditMessage('Insert feature', what);
+                post(add);
+                try {
+                  if (plane) await send(make('ui.assembly.GBTUiCreateMateConnector', { elementId, inferenceQuery: plane(), parameterId: 'mirrorPlane', editDescription: 'Create mate connector' }));
+                  await send(commit);
+                } catch (error) {
+                  await send(make('ui.GBTUiCancel', { elementId, featureNodeId: f.nodeId })).catch(() => {});
+                  throw error;
+                }
+              },
+            };
+          },
+          landed: find,
+        });
+        if ('group' in change && change.group.name) prepared.push(renaming(() => made.id!, change.group.name));
       } else if ('connector' in change) {
         const { on, offset, name, ref } = change.connector;
         const owner = instance(on);
@@ -1837,10 +2013,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         });
       } else {
         const target = anything(change.delete);
-        const there = () => (target.kind === 'instance' ? isInstance(target.id()) : featureNode(target.id()) !== undefined);
+        const there = () => (target.kind === 'instance' ? isInstance(target.id()) : target.kind === 'parametric' ? isParametric(target.id()) : featureNode(target.id()) !== undefined);
         prepared.push({
           start() {
-            const node = target.kind === 'instance' ? call(assembly().element, 'getNodeModelFromNodeId', target.id()) : featureOf(target.id());
+            const node = target.kind === 'feature' ? featureOf(target.id()) : call(assembly().element, 'getNodeModelFromNodeId', target.id());
             if (!node) throw gone(target.id());
             // Onshape's own delete, as its assembly tree builds it.
             const message = call(assembly().element, 'createDeleteNodesMessage', [node]) as Msg;
@@ -1920,7 +2096,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const nameOf = (id: string) => {
       if (kind === 'assembly') {
         const found = featureNode(id);
-        return [String(found?.name_ ?? id), String(found?.regenErrorMsg ?? '')];
+        if (found) return [String(found.name_ ?? id), String(found.regenErrorMsg ?? '')];
+        // A pattern or mirror, by the tree's own name and message for it.
+        const node = assembly().tree.get(id) as { displayName?: unknown; status?: { statusMsg?: unknown } } | undefined;
+        return [String(node?.displayName ?? id), String(node?.status?.statusMsg ?? '')];
       }
       const found = nodeOf(id)!;
       return [shownName(found), String(found.get('regenErrorMsg') ?? '')];
@@ -2150,11 +2329,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations'], assembly: ['assemblyFolders'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations'], assembly: ['assemblyFolders', 'assemblyFeatures'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
-    if (kind === 'assembly') return folders ? ['assemblyFolders'] : [];
+    if (kind === 'assembly') {
+      const features = changes.some((c) => ['suppress', 'group', 'pattern', 'mirror'].some((k) => k in c));
+      return [...(folders ? ['assemblyFolders'] : []), ...(features ? ['assemblyFeatures'] : [])];
+    }
     const parts = changes.filter((c) => 'part' in c);
     const custom = parts.some((c) => typeof c.material === 'object' && c.material !== null && 'custom' in c.material);
     const configured = changes.some((c) => ['addInput', 'addOption', 'renameInput', 'deleteInput', 'configuration'].some((k) => k in c));

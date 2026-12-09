@@ -204,3 +204,88 @@ describe('document.switchWorkspace', () => {
     });
   });
 });
+
+// An Assembly's Bill of Materials, as its pane gets it: a subscription the server answers by pushing
+// the table, and an edit of a cell, which the server applies and pushes the table again for.
+function bomPage(options: { setTo?: (value: string) => string; status?: number; elementType?: number } = {}) {
+  const sent: { name: string; fields: Record<string, unknown> }[] = [];
+  const message = (name: string) =>
+    class {
+      [key: string]: unknown;
+      getMessageName() {
+        return name;
+      }
+      constructEditMessage(what: string, detail: string) {
+        return `${what}: ${detail}`;
+      }
+    };
+  const [Subscribe, Data, Edit, Change, AddFeature] = ['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', 'ui.billofmaterials.GBTUiBillOfMaterialsTableData', 'ui.billofmaterials.GBTUiBillOfMaterialsTableEdit', 'ui.GBTUiTableChangeCell', 'ui.GBTUiAddFeatureCall'].map(message);
+  const numbers: Record<string, string> = { r1: 'CF-001', r2: '' };
+  const cell = (row: string) => ({ parameter: { value: numbers[row] }, clone: () => ({ parameter: { value: numbers[row] } }) });
+  const href = (configuration: string) => `https://cad.onshape.com/api/metadata/d/d1/w/w1/e/p1/p/JHD?configuration=${configuration}&linkDocumentId=d1`;
+  const table = () => ({
+    nodeId: 'bomTable',
+    tableRows: [
+      { Id: 'r1', name: 'Part 1', metadataUpdateHref: href('default'), columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r1') } },
+      { Id: 'r2', name: 'Part 1', metadataUpdateHref: href('List_size%3DLarge'), columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r2') } },
+    ],
+  });
+  const listeners: ((m: unknown) => void)[] = [];
+  const push = () => setTimeout(() => listeners.forEach((fn) => fn(Object.assign(new Data!(), { elementId: 'a1', billOfMaterialsTable: table() }))), 10);
+  const elementConnection = {
+    getObservableForMessageType: (type: unknown) => ({ subscribe: (fn: (m: unknown) => void) => (type === Data ? listeners.push(fn) : 0) }),
+    callAndPromise: async (m: Record<string, unknown> & { getMessageName(): string }) => {
+      sent.push({ name: m.getMessageName(), fields: { ...m } });
+      if (m instanceof Subscribe!) push();
+      if (m instanceof Edit!) {
+        const [change] = m.edits as { rowId: string; cell: { parameter: { value: string } } }[];
+        numbers[change!.rowId] = options.setTo ? options.setTo(change!.cell.parameter.value) : change!.cell.parameter.value;
+        push();
+        return { metadataUpdateStatus: options.status ?? 1 };
+      }
+      return {};
+    },
+  };
+  const exports = { a: AddFeature, b: Subscribe, c: Data, d: Edit, e: Change };
+  const require = Object.assign(() => exports, { m: { m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') } });
+  const model = { get: (key: string) => ({ workspaceId: 'w1', documentId: 'd1', canEdit: true })[key], getActiveElement: () => ({ get: (key: string) => ({ elementId: 'a1', elementType: options.elementType ?? 1 })[key] }) };
+  const root = {
+    webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
+    btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ connection: { send() {} }, elementConnection }) } } } } },
+  };
+  return { root, sent };
+}
+
+describe("an Assembly's Bill of Materials", () => {
+  it('reads each part in each configuration with its part number, subscribing once as the pane does', async () => {
+    const { root, sent } = bomPage();
+    const kit = onshapeDocument({ fail: [] }, root);
+    const rows = [
+      { id: 'r1', name: 'Part 1', partNumber: 'CF-001', source: { elementId: 'p1', partId: 'JHD', configuration: '' } },
+      { id: 'r2', name: 'Part 1', partNumber: '', source: { elementId: 'p1', partId: 'JHD', configuration: 'List_size=Large' } },
+    ];
+    expect(await kit.call('assembly.billOfMaterials', {})).toEqual({ value: rows });
+    expect(await kit.call('assembly.billOfMaterials', {})).toEqual({ value: rows });
+    expect(sent.map((s) => [s.name, s.fields.subscribe])).toEqual([['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', true]]);
+  });
+
+  it("sets one row's part number with the table's own cell edit and answers once the table shows it", async () => {
+    const { root, sent } = bomPage();
+    const kit = onshapeDocument({ fail: [] }, root);
+    expect(await kit.call('assembly.setPartNumber', { row: 'r2', partNumber: 'CF-0001', workspaceId: 'w1' })).toMatchObject({ value: { id: 'r2', partNumber: 'CF-0001' } });
+    const edit = sent.find((s) => s.name === 'ui.billofmaterials.GBTUiBillOfMaterialsTableEdit')!;
+    expect((edit.fields.edits as Record<string, unknown>[]).map((e) => [e.tableNodeId, e.rowId, e.columnId, (e.cell as { parameter: { value: string } }).parameter.value])).toEqual([['bomTable', 'r2', '57f3fb8efa3416c06701d60f', 'CF-0001']]);
+    // Already so: nothing more is sent.
+    expect(await kit.call('assembly.setPartNumber', { row: 'r2', partNumber: 'CF-0001', workspaceId: 'w1' })).toHaveProperty('value');
+    expect(sent.filter((s) => s.name.endsWith('TableEdit'))).toHaveLength(1);
+  });
+
+  it('refuses a row that is not there, another workspace, and a tab that is not an Assembly, and fails when Onshape does not set it', async () => {
+    const kit = (options = {}) => onshapeDocument({ fail: [] }, bomPage(options).root);
+    expect(await kit().call('assembly.setPartNumber', { row: 'r9', partNumber: 'X', workspaceId: 'w1' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w2' })).toMatchObject({ error: { code: 'failed' } });
+    expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await kit({ elementType: 0 }).call('assembly.billOfMaterials', {})).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Assembly') } });
+    expect(await kit({ status: 0 }).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1' })).toMatchObject({ error: { code: 'rejected' } });
+  });
+});

@@ -1,5 +1,5 @@
-// The document's own settings: its units and which of its workspaces is open. The toolkit's code
-// for them, so it names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
+// The document's own settings: its units and which of its workspaces is open, and an Assembly's
+// Bill of Materials. The toolkit's code for them, so it names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
 //
 // Like `onshapePage`, `onshapeDocument` runs in the page's own world, copied there as text: it must
 // use nothing from outside its own body. It is a function of its own so that a piece only it needs
@@ -11,8 +11,9 @@ export interface OnshapeDocument {
   /** Looks for every piece the document's settings need, as `OnshapePage.selfTest` does. */
   selfTest(commit?: boolean): ToolkitCheck[];
   /**
-   * Runs `document.units`, `document.setUnits` or `document.switchWorkspace`. Any other name answers
-   * `unknown-function`. Never throws.
+   * Runs `document.units`, `document.setUnits`, `document.switchWorkspace`,
+   * `assembly.billOfMaterials` or `assembly.setPartNumber`. Any other name answers `unknown-function`.
+   * Never throws.
    */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
 }
@@ -62,7 +63,29 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   };
 
   let unitsGetter: (() => unknown) | undefined;
-  let changeUnits: (new () => Any) | undefined;
+  // Onshape's message classes by name, from the module that holds them all.
+  const messageClasses = new Map<string, new () => Any>();
+  const messageClass = (name: string) => {
+    const cached = messageClasses.get(name);
+    if (cached) return cached;
+    const found = Object.values(moduleWith('getMessageName(){return"ui.GBTUiAddFeatureCall"}')).find((value) => {
+      const proto = (value as { prototype?: { getMessageName?: unknown } } | null)?.prototype;
+      try {
+        return typeof proto?.getMessageName === 'function' && (proto.getMessageName as () => string).call(Object.create(proto as object)) === name;
+      } catch {
+        return false;
+      }
+    });
+    if (typeof found !== 'function') throw new Missing('Not found.');
+    messageClasses.set(name, found as new () => Any);
+    return found as new () => Any;
+  };
+  const bomMessages = [
+    'ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall',
+    'ui.billofmaterials.GBTUiBillOfMaterialsTableData',
+    'ui.billofmaterials.GBTUiBillOfMaterialsTableEdit',
+    'ui.GBTUiTableChangeCell',
+  ];
   const pieces: Record<string, () => unknown> = {
     documentModel: () => {
       const found = (((btTs()?.ui as Any | undefined)?.model as Any | undefined)?.document as Any | undefined)?.Model;
@@ -88,18 +111,16 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       return model;
     },
     // The message the units dialog sends, from the module that holds all of Onshape's messages.
-    unitsMessage: () => {
-      if (changeUnits) return changeUnits;
-      const found = Object.values(moduleWith('getMessageName(){return"ui.GBTUiAddFeatureCall"}')).find((value) => {
-        const proto = (value as { prototype?: { getMessageName?: unknown } } | null)?.prototype;
-        try {
-          return typeof proto?.getMessageName === 'function' && (proto.getMessageName as () => string).call(Object.create(proto as object)) === 'ui.document.GBTUiChangeUnits';
-        } catch {
-          return false;
-        }
-      });
-      if (typeof found !== 'function') throw new Missing('Not found.');
-      return (changeUnits = found as new () => Any);
+    unitsMessage: () => messageClass('ui.document.GBTUiChangeUnits'),
+    // An Assembly's Bill of Materials, as its pane gets and edits it: a subscription the server
+    // answers by pushing the table, and an edit of a cell. Only an Assembly's tab has it.
+    billOfMaterials: () => {
+      for (const name of bomMessages) messageClass(name);
+      const found = (((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller;
+      const controller = has(found, 'getOpenDocumentController') ? (call(found, 'getOpenDocumentController') as Any | null) : null;
+      if (controller == null) throw new Missing('Not found.');
+      if (!has(controller.elementConnection, 'callAndPromise', 'getObservableForMessageType')) throw shapeless();
+      return controller.elementConnection;
     },
     // The document's own connection, which the units dialog sends on.
     connection: () => {
@@ -213,10 +234,92 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     return { workspaceId: workspace };
   }
 
+  // The Bill of Materials of the Assembly on screen, as the server last pushed it. Once asked for, a
+  // tab's table stays subscribed, as while its pane is open: the server pushes it again after every
+  // change, and taking the subscription back would stop a pane the person has open.
+  type Table = { nodeId: string; tableRows: Row[] };
+  type Row = { Id: string; name?: string; metadataUpdateHref?: string; columnIdToCell?: Record<string, Any & { clone(): Any & { parameter: Any } }> };
+  const partNumber = '57f3fb8efa3416c06701d60f';
+  const tables = new Map<string, Table>();
+  const subscribed = new WeakMap<object, Set<string>>();
+  const assemblyId = () => {
+    const tab = (use('documentModel') as Model).getActiveElement() as { get(key: string): unknown } | null;
+    if (!tab || tab.get('elementType') !== 1) throw new RangeError('This works only in an Assembly, and the tab on screen is not one.');
+    return String(tab.get('elementId'));
+  };
+  async function table(elementId: string): Promise<Table> {
+    const connection = use('billOfMaterials') as Any;
+    const done = subscribed.get(connection) ?? new Set<string>();
+    subscribed.set(connection, done);
+    if (!done.has(elementId)) {
+      const observable = call(connection, 'getObservableForMessageType', messageClass('ui.billofmaterials.GBTUiBillOfMaterialsTableData'));
+      call(observable, 'subscribe', (message: { elementId?: unknown; billOfMaterialsTable?: Table }) => {
+        // Runs inside Onshape's message handling: never throws.
+        try {
+          if (message?.billOfMaterialsTable && (message.elementId === undefined || message.elementId === elementId)) tables.set(elementId, message.billOfMaterialsTable);
+        } catch {
+          // Not a table this tab asked for.
+        }
+      });
+      tables.delete(elementId);
+      await (call(connection, 'callAndPromise', Object.assign(new (messageClass('ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall'))(), { elementId, subscribe: true })) as Promise<unknown>);
+      done.add(elementId);
+    }
+    if (!(await until(() => tables.has(elementId), showsWithin))) throw fail('failed', 'Onshape did not send the Bill of Materials in time.');
+    return tables.get(elementId)!;
+  }
+  // A row's part, from the address Onshape keeps its metadata at: its tab, its id and its configuration.
+  const rowOf = (row: Row) => {
+    const href = String(row.metadataUpdateHref ?? '');
+    const [, elementId = '', partId = ''] = /\/e\/([^/]+)\/p\/([^/?]+)/.exec(href) ?? [];
+    const configuration = new URL(href, 'https://onshape').searchParams.get('configuration') ?? '';
+    const cell = row.columnIdToCell?.[partNumber] as { parameter?: { value?: unknown } } | undefined;
+    return {
+      id: row.Id,
+      name: String(row.name ?? ''),
+      partNumber: typeof cell?.parameter?.value === 'string' ? cell.parameter.value : '',
+      source: { elementId, partId: decodeURIComponent(partId), configuration: configuration === 'default' ? '' : configuration },
+    };
+  };
+  async function setPartNumber(args: Any): Promise<unknown> {
+    const { row: rowId, partNumber: value, workspaceId } = args;
+    if (typeof rowId !== 'string' || !rowId) throw new RangeError("Give setPartNumber a row's id, as billOfMaterials gives it.");
+    if (typeof value !== 'string' || value.length > 200) throw new RangeError('Give setPartNumber the part number as text of at most 200 characters.');
+    const model = use('documentModel') as Model;
+    if (typeof workspaceId !== 'string') throw fail('wrong-place', 'No workspace was open when the part number was asked for, so nothing was changed.');
+    if (model.get('workspaceId') !== workspaceId) throw fail('failed', 'Another workspace opened in this tab before the part number was sent, so nothing was changed.');
+    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its part numbers.');
+    const elementId = assemblyId();
+    const find = (t: Table) => t.tableRows.find((r) => r.Id === rowId);
+    const row = find(await table(elementId));
+    if (!row) throw new RangeError(`The Bill of Materials has no row ${rowId}. Read the rows with assembly.billOfMaterials().`);
+    if (rowOf(row).partNumber === value) return rowOf(row);
+    const cell = row.columnIdToCell?.[partNumber];
+    if (!cell || typeof cell.clone !== 'function') throw new RangeError(`${String(row.name)} has no part number Onshape lets you set here.`);
+    // The row's own cell with the new value, as the table sends a typed cell.
+    const changed = cell.clone();
+    changed.parameter.value = value;
+    const edit = Object.assign(new (messageClass('ui.billofmaterials.GBTUiBillOfMaterialsTableEdit'))(), { elementId });
+    edit.edits = [Object.assign(new (messageClass('ui.GBTUiTableChangeCell'))(), { tableNodeId: tables.get(elementId)!.nodeId, rowId, columnId: partNumber, cell: changed })];
+    edit.editDescription = (edit as unknown as { constructEditMessage(what: string, detail: string): string }).constructEditMessage('Edit table', '');
+    const answer = (await (call(use('billOfMaterials'), 'callAndPromise', edit) as Promise<{ metadataUpdateStatus?: unknown } | null>)) ?? {};
+    if (answer.metadataUpdateStatus !== 1) throw fail('rejected', 'Onshape did not set the part number.');
+    // The server pushes the table again with the new number.
+    const shows = () => {
+      if (model !== (use('documentModel') as Model) && (use('documentModel') as Model).get('workspaceId') !== workspaceId) throw fail('failed', 'Another workspace opened in this tab before Onshape showed the part number. Read it again with assembly.billOfMaterials.');
+      const now = tables.get(elementId) && find(tables.get(elementId)!);
+      return now !== undefined && rowOf(now).partNumber === value;
+    };
+    if (!(await until(shows, showsWithin))) throw fail('failed', 'Onshape set the part number but did not show it in time. Read it again with assembly.billOfMaterials.');
+    return rowOf(find(tables.get(elementId)!)!);
+  }
+
   const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
     'document.setUnits': { needs: ['documentModel', 'units', 'unitsMessage', 'connection'], run: setUnits },
     'document.switchWorkspace': { needs: ['documentModel', 'navigation'], run: switchWorkspace },
+    'assembly.billOfMaterials': { needs: ['documentModel', 'billOfMaterials'], run: async () => (await table(assemblyId())).tableRows.map(rowOf) },
+    'assembly.setPartNumber': { needs: ['documentModel', 'billOfMaterials'], run: setPartNumber },
   };
 
   return {
@@ -262,6 +365,6 @@ export function withDocument(page: OnshapePage, document: OnshapeDocument): Onsh
     workspace: () => page.workspace(),
     watch: (kind, fn) => page.watch(kind, fn),
     selfTest: (commit) => [...page.selfTest(commit), ...document.selfTest(commit)],
-    call: (name, args) => (name === 'document.units' || name === 'document.setUnits' || name === 'document.switchWorkspace' ? document.call(name, args) : page.call(name, args)),
+    call: (name, args) => (['document.units', 'document.setUnits', 'document.switchWorkspace', 'assembly.billOfMaterials', 'assembly.setPartNumber'].includes(name) ? document.call(name, args) : page.call(name, args)),
   };
 }

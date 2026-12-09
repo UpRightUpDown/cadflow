@@ -56,12 +56,39 @@ describe('planAssemblyChanges', () => {
     });
   });
 
+  it('plans suppression, groups, patterns and mirrors, and inserts in a configuration', () => {
+    expect(
+      planAssemblyChanges([
+        { insert: { from: 'Sizes', part: 'Part 1', configuration: { Size: 'Large' }, ref: 'a' } },
+        { suppress: 'a' },
+        { unsuppress: 'a' },
+        { group: { holds: ['a', 'b'], ref: 'g' } },
+        { pattern: { type: 'linear', seeds: ['a'], direction: { instance: 'a', id: 'JHl' }, distance: '30 mm', count: 3 } },
+        { pattern: { type: 'circular', seeds: ['a'], axis: { instance: 'a', id: 'JHl' }, count: 4, ref: 'ring' } },
+        { mirror: { seeds: ['a'], plane: { instance: 'a', id: 'JHK' } } },
+      ]),
+    ).toEqual({
+      plan: [
+        { insert: { from: 'Sizes', part: 'Part 1', configuration: { Size: 'Large' }, ref: 'a', at: [0, 0, 0] } },
+        { suppress: 'a', suppressed: true },
+        { suppress: 'a', suppressed: false },
+        { group: { holds: ['a', 'b'], ref: 'g' } },
+        { pattern: { type: 'LINEAR', seeds: ['a'], direction: { instance: 'a', id: 'JHl' }, distance: '30 mm', count: 3 } },
+        { pattern: { type: 'CIRCULAR', seeds: ['a'], axis: { instance: 'a', id: 'JHl' }, angle: '360 deg', count: 4, ref: 'ring' } },
+        { mirror: { seeds: ['a'], plane: { instance: 'a', id: 'JHK' } } },
+      ],
+    });
+    expect(failure([{ group: { holds: ['a'] } }]).message).toMatch(/^Change 1, group\.holds: /);
+    expect(failure([{ pattern: { type: 'linear', seeds: ['a'], direction: { instance: 'a', id: 'JHl' }, distance: '30 mm', count: 1 } }]).message).toMatch(/^Change 1, pattern/);
+    expect(failure([{ pattern: { type: 'linear', seeds: ['a'], axis: { instance: 'a', id: 'JHl' }, count: 3 } }]).message).toMatch(/^Change 1, pattern/);
+  });
+
   it('names the change and the field of a mistake', () => {
     expect(failure([{ move: 'a', to: [0, 0, 0], into: 'f' }]).message).toMatch(/^Change 1/);
     expect(failure([{ folder: { name: 'A', holds: [] } }]).message).toMatch(/^Change 1, folder\.holds: /);
     expect(failure({ insert: {} })).toEqual({ code: 'invalid-args', message: expect.stringContaining('a list of changes') });
     expect(failure([])).toEqual({ code: 'invalid-args', message: 'Give assembly.change at least one change.' });
-    expect(failure([{ fix: 'a' }, { glue: 'a' }]).message).toBe('Change 2 must have one of insert, mate, connector, edit, rename, move, fix, unfix, hide, show, delete, folder, unpack or configure.');
+    expect(failure([{ fix: 'a' }, { glue: 'a' }]).message).toBe('Change 2 must have one of insert, suppress, unsuppress, group, pattern, mirror, mate, connector, edit, rename, move, fix, unfix, hide, show, delete, folder, unpack or configure.');
     expect(failure([{ mate: { type: 'welded', between: [{ origin: 'a' }, { origin: 'b' }] } }]).message).toMatch(/^Change 1, mate\.type: /);
     expect(failure([{ insert: { from: 'Part Studio 1', at: [0, 0, 0], onto: { origin: 'a' } } }]).message).toBe('Change 1: give an insert at or onto, not both.');
     expect(failure([{ mate: { type: 'fastened', between: [{ origin: 'a' }, { origin: 'a' }] } }]).message).toBe('Change 1: a mate joins two different connectors.');

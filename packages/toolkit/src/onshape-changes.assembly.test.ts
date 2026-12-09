@@ -21,18 +21,29 @@ interface Instance {
   // The tab it comes from, and the options its configuration sets that are not the defaults.
   source?: string;
   configuration?: Record<string, string>;
+  suppressed?: boolean;
 }
 interface Feature {
-  featureType: 'mate' | 'mateConnector';
+  featureType: 'mate' | 'mateConnector' | 'mateGroup';
+  suppressed?: boolean;
   name: string;
   failing: string;
   parameters: Fields[];
   owner?: string;
 }
+// A pattern or mirror: the node at the top of the tree, with the parameters it was made with.
+interface Parametric {
+  name: string;
+  parameters: Fields[];
+  failing: string;
+  seeds: string[];
+  suppressed?: boolean;
+}
 interface State {
   instances: Record<string, Instance>;
   features: Record<string, Feature>;
   folders: Record<string, { name: string; order: number }>;
+  parametric: Record<string, Parametric>;
 }
 
 let ids = 0;
@@ -113,6 +124,16 @@ const names = [
   'partstudiofolders.GBTUiDeleteFolder',
   'ui.assembly.GBTUiCreateAssemblyFolder',
   'ui.assembly.GBTUiAssemblyRestructure',
+  'assembly.GBTMMateGroup',
+  'assembly.GBTAssemblyPattern',
+  'assembly.GBTMAssemblyPatternFeature',
+  'assembly.mirror.GBTAssemblyMirror',
+  'assembly.mirror.GBTMAssemblyMirrorFeature',
+  'assembly.GBTMIndividualOccurrenceQuery',
+  'assembly.GBTMIndividualQueryWithOccurrence',
+  'assembly.GBTMParameterQueryWithOccurrenceList',
+  'ui.assembly.GBTUiCreateMateConnector',
+  'assembly.tree.GBTAssemblyTreeParametricInstance',
 ];
 const classes = new Map(names.map((name) => [name, classOf(name)]));
 const make = (name: string, fields: Fields = {}) => Object.assign(new (classes.get(name)!)(), fields) as Message;
@@ -129,18 +150,44 @@ const inputs: Record<string, () => Message[]> = {
   p4: () => [size(), make('bsedit.GBTMConfigurationParameterQuantity', { parameterId: 'length', parameterName: 'Length' })],
 };
 const typeNames = ['SLIDER', 'CYLINDRICAL', 'REVOLUTE', 'PIN_SLOT', 'PLANAR', 'BALL', 'FASTENED', 'PARALLEL'];
+// An Assembly's own features, as their specs describe them: each parameter makes its own default.
+const queries = (parameterId: string) => ({ parameterId, getDefaultValueWithUniqueId: () => make('assembly.GBTMParameterQueryWithOccurrenceList', { parameterId, queries: [] }) });
+const assemblySpecs = [
+  { featureType: 'mateGroup', featureTypeName: 'Group', parameters: [queries('occurrencesQuery')] },
+  {
+    featureType: 'pattern',
+    featureTypeName: 'Pattern',
+    parameters: [
+      { parameterId: 'patternType', getDefaultValueWithUniqueId: () => make('bsedit.GBTMParameterEnum', { parameterId: 'patternType', value: 'LINEAR' }) },
+      queries('seeds'),
+      queries('direction'),
+      queries('axis'),
+      { parameterId: 'distance', getDefaultValueWithUniqueId: () => make('bsedit.GBTMParameterQuantity', { parameterId: 'distance', expression: '25 mm', value: 25, units: 'millimeter' }) },
+      { parameterId: 'angle', getDefaultValueWithUniqueId: () => make('bsedit.GBTMParameterQuantity', { parameterId: 'angle', expression: '360 deg', value: 360, units: 'degree' }) },
+      { parameterId: 'instanceCount', getDefaultValueWithUniqueId: () => make('bsedit.GBTMParameterQuantity', { parameterId: 'instanceCount', expression: '2', value: 2 }) },
+    ],
+  },
+  { featureType: 'assemblyMirror', featureTypeName: 'Mirror', parameters: [queries('seedInstances'), queries('mirrorPlane')] },
+].map((gbtSpec) => ({ gbtSpec }));
 
 function assembly(options: { without?: string[]; refuseConfiguration?: boolean; refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number } = {}) {
   const sent: string[] = [];
-  let state: State = { instances: {}, features: {}, folders: {} };
+  let state: State = { instances: {}, features: {}, folders: {}, parametric: {} };
   const entries: { description: string; after: State }[] = [];
   let at = 0;
   let pending: { node: Message; owner: string } | null = null;
-  const copy = (s: State): State => structuredClone({ instances: s.instances, folders: s.folders, features: Object.fromEntries(Object.entries(s.features).map(([k, f]) => [k, { ...f, parameters: [] }])) }) as State;
+  const copy = (s: State): State =>
+    structuredClone({
+      instances: s.instances,
+      folders: s.folders,
+      features: Object.fromEntries(Object.entries(s.features).map(([k, f]) => [k, { ...f, parameters: [] }])),
+      parametric: Object.fromEntries(Object.entries(s.parametric).map(([k, f]) => [k, { ...f, parameters: [] }])),
+    }) as State;
   // structuredClone drops classes, so parameters are copied by hand.
   const snapshot = (s: State): State => {
     const c = copy(s);
     for (const [k, f] of Object.entries(s.features)) c.features[k]!.parameters = f.parameters.map((p) => (p as { clone(): Fields }).clone());
+    for (const [k, f] of Object.entries(s.parametric)) c.parametric[k]!.parameters = f.parameters;
     return c;
   };
   const lists = { undoStrings: [] as string[], redoStrings: [] as string[] };
@@ -172,7 +219,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
   };
   // Onshape shows its undo list before the model it undid.
   const restore = () => {
-    const back = snapshot(at === 0 ? { instances: {}, features: {}, folders: {} } : entries[at - 1]!.after);
+    const back = snapshot(at === 0 ? { instances: {}, features: {}, folders: {}, parametric: {} } : entries[at - 1]!.after);
     show();
     const apply = () => {
       state = back;
@@ -252,9 +299,37 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         pending = { node: message.node as Message, owner: String((message.node as Fields).owner) };
         return undefined;
       case 'ui.GBTUiCommit': {
-        if (!pending || pending.node.nodeId !== message.featureNodeId) return undefined;
-        s.features[String(pending.node.featureId)] = { featureType: 'mateConnector', name: `Mate connector ${Object.keys(s.features).length + 1}`, failing: '', parameters: pending.node.parameters as Fields[], owner: pending.owner };
+        const node = pending?.node;
+        // A pattern's or mirror's own feature is inside the node that was added.
+        const inner = (node?.patternFeature ?? node?.mirrorFeature) as Message | undefined;
+        if (!node || (inner ?? node).nodeId !== message.featureNodeId) return undefined;
+        const parameters = ((inner ?? node).parameters as Fields[]) ?? [];
+        const named = (id: string) => parameters.find((p) => p.parameterId === id);
+        const paths = (id: string) => ((named(id)?.queries as Fields[] | undefined) ?? []).map((q) => (q.path as string[])[0]!);
+        if (inner) {
+          // A pattern fails on a seed that is not there; a mirror on a plane it never got.
+          const seeds = paths(inner.getMessageName().includes('Mirror') ? 'seedInstances' : 'seeds');
+          const failing = inner.getMessageName().includes('Mirror') && !named('mirrorPlane')?.filled ? 'Mirror plane is missing.' : '';
+          s.parametric[`P${++ids}`] = { name: `${String(inner.name)} ${Object.keys(s.parametric).length + 1}`, parameters, failing, seeds };
+        } else if (node.getMessageName() === 'assembly.GBTMMateGroup') {
+          s.features[String(node.featureId)] = { featureType: 'mateGroup', name: `Group ${Object.keys(s.features).length + 1}`, failing: paths('occurrencesQuery').length < 2 ? 'A group needs two instances.' : '', parameters };
+        } else {
+          s.features[String(node.featureId)] = { featureType: 'mateConnector', name: `Mate connector ${Object.keys(s.features).length + 1}`, failing: '', parameters, owner: pending!.owner };
+        }
         pending = null;
+        record(String(message.editDescription));
+        return {};
+      }
+      // A plane for the feature open for editing: Onshape makes a hidden mate connector and fills the parameter.
+      case 'ui.assembly.GBTUiCreateMateConnector': {
+        const inner = (pending?.node.mirrorFeature ?? pending?.node.patternFeature) as Fields | undefined;
+        const parameter = (inner?.parameters as Fields[] | undefined)?.find((p) => p.parameterId === message.parameterId);
+        if (!parameter) return { error: 'No feature is open for editing.' };
+        parameter.filled = true;
+        return { newFeatureId: `F${++ids}` };
+      }
+      case 'ui.GBTUiFeatureSuppressionStatus': {
+        for (const id of message.nodeIds as string[]) (s.instances[id] ?? s.features[id] ?? s.parametric[id])!.suppressed = Boolean(message.suppress);
         record(String(message.editDescription));
         return {};
       }
@@ -317,6 +392,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         for (const id of message.nodeIds as string[]) {
           delete s.instances[id];
           delete s.features[id];
+          delete s.parametric[id];
         }
         record(String(message.editDescription));
         return {};
@@ -366,9 +442,11 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
   const tell = (message: unknown) => {
     for (const fn of outgoing) fn({ callId: 1, call: message });
   };
+  // A pattern or mirror fails, as Onshape's does, once a seed it copies is gone.
+  const parametricFailing = (f: Parametric) => f.failing || (f.seeds.some((id) => !state.instances[id]) ? 'Pattern cannot be computed.' : '');
   const featureModel = (id: string) => {
     const f = state.features[id];
-    return f && { name_: f.name, nodeId: id, featureType: f.featureType, hasRegenError: f.failing ? 3 : 0, regenErrorMsg: f.failing, suppressed: false };
+    return f && { name_: f.name, nodeId: id, featureType: f.featureType, hasRegenError: f.failing ? 3 : 0, regenErrorMsg: f.failing, suppressed: f.suppressed === true };
   };
   const element = {
     get: (key: string) => ({ elementId: 'a1', elementType: 1, idEditingFeature: '', isOperationInProgress: false, microversionId: { theId: modelVersion } })[key],
@@ -380,10 +458,21 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
       for (const [id, f] of Object.entries(state.folders)) tree.set(id, make('assembly.tree.GBTAssemblyTreeFolder', { displayName: f.name, indexInParent: rank(undefined, f.order) }));
       for (const [id, instance] of Object.entries(state.instances)) tree.set(instance.folder ? `${instance.folder}.${id}` : id, make('assembly.tree.GBTAssemblyTreeInstance', { displayName: instance.name, indexInParent: rank(instance.folder, instance.order), type: instance.assembly ? 1 : 0 }));
       for (const id of Object.keys(state.features)) tree.set(`mateList.${id}`, make('assembly.tree.GBTAssemblyTreeFolder'));
+      for (const [id, f] of Object.entries(state.parametric)) {
+        const failing = parametricFailing(f);
+        tree.set(id, make('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: f.name, status: { statusType: failing ? 3 : 0, statusMsg: failing, suppressed: f.suppressed === true } }));
+      }
       return { assemblyTree: { pathToNodes: tree } };
     },
     getNodeModelFromFeatureId: featureModel,
-    getNodeModelFromNodeId: (id: string) => (state.instances[id] || state.folders[id] ? { nodeId: id } : featureModel(id)),
+    getNodeModelFromNodeId: (id: string) => (state.instances[id] || state.folders[id] || state.parametric[id] ? { nodeId: id, suppressed: (state.instances[id] ?? state.parametric[id])?.suppressed === true } : featureModel(id)),
+    // Onshape's own suppression, as its tree builds it.
+    createToggleSuppressionMessage: (nodes: { nodeId: string }[], suppress: boolean) =>
+      make('ui.GBTUiFeatureSuppressionStatus', {
+        nodeIds: nodes.map((n) => n.nodeId),
+        suppress,
+        editDescription: `${suppress ? 'Suppress' : 'Unsuppress'} : ${nodes.map((n) => (state.instances[n.nodeId] ?? state.features[n.nodeId] ?? state.parametric[n.nodeId])!.name).join(', ')}`,
+      }),
     // Onshape's own unpack or delete of a folder.
     createDeleteFolderMessage: (node: { nodeId: string }, keepContents: boolean) =>
       make('partstudiofolders.GBTUiDeleteFolder', { folderNode: { nodeId: node.nodeId }, keepContents, editDescription: `Unpack folder : ${state.folders[node.nodeId]!.name}` }),
@@ -454,7 +543,16 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
     webpackChunkNewton: chunks,
     btTs: {
       ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
-      elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: (type: string) => (type === 'mate' ? { getBTFeatureSpec: () => mateSpec } : type === 'mateConnector' ? { getBTFeatureSpec: () => ({ parameters: [] }) } : null) } } } },
+      elements: {
+        featureSpecs: {
+          FeatureSpecManager: {
+            instance: {
+              getFeatureSpec: (type: string) => (type === 'mate' ? { getBTFeatureSpec: () => mateSpec } : type === 'mateConnector' ? { getBTFeatureSpec: () => ({ parameters: [] }) } : null),
+              assemblyFeatureSpecSet: { specs: assemblySpecs },
+            },
+          },
+        },
+      },
       graphics: { viewer: { getActiveViewer: () => ({ getModelViewManagers: () => ({ getManager: () => ({ assemblies: viewGone ? {} : { a1: assembly1 } }) }) }) } },
     },
   };
@@ -462,8 +560,9 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
   const redo = () => controller.sendUndoRedo(make('ui.GBTUiRedo', { redoSteps: 1 }));
   // What the Assembly holds, as a person would read it.
   const tree = () => [
-    ...Object.values(state.instances).map((i) => `${i.name} at ${i.at.map((v) => Math.round(v * 1000)).join(',')}${i.fixed ? ' fixed' : ''}${i.hidden ? ' hidden' : ''}${i.folder ? ` in ${state.folders[i.folder]!.name}` : ''}`),
-    ...Object.values(state.features).map((f) => `${f.name}${f.failing ? ' (failing)' : ''}`),
+    ...Object.values(state.instances).map((i) => `${i.name} at ${i.at.map((v) => Math.round(v * 1000)).join(',')}${i.fixed ? ' fixed' : ''}${i.hidden ? ' hidden' : ''}${i.suppressed ? ' suppressed' : ''}${i.folder ? ` in ${state.folders[i.folder]!.name}` : ''}`),
+    ...Object.values(state.features).map((f) => `${f.name}${f.failing ? ' (failing)' : ''}${f.suppressed ? ' (suppressed)' : ''}`),
+    ...Object.values(state.parametric).map((f) => `${f.name}${parametricFailing(f) ? ' (failing)' : ''}${f.suppressed ? ' (suppressed)' : ''}`),
   ];
   const writes = () => sent.filter((name) => !name.endsWith('Request') && !name.endsWith('QueryInsertablesForConfiguration') && !name.endsWith('AtInstanceOrigin'));
   // A call from the tab, such as the person's own edit, that Onshape answers after `ms`.
@@ -493,6 +592,57 @@ const step = async (page: ReturnType<typeof assembly>, changes: unknown, changin
   (await changing.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan(changes) })) as Answer;
 
 describe('onshapeChanges in an Assembly', () => {
+  it('groups, patterns and mirrors instances, and suppresses them, as one step that one undo takes back', async () => {
+    const page = assembly();
+    const answer = await step(page, [
+      ...pair.slice(0, 2),
+      { group: { holds: ['a', 'b'], name: 'Pair', ref: 'g' } },
+      { pattern: { type: 'linear', seeds: ['a'], direction: { instance: 'a', id: 'JHl' }, distance: '30 mm', count: 3, ref: 'row' } },
+      { mirror: { seeds: ['b'], plane: { instance: 'b', id: 'JHK' }, ref: 'm' } },
+      { suppress: 'row' },
+      { suppress: 'b' },
+    ]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    const { refs } = answer.value;
+    expect(answer.value.added).toEqual(expect.arrayContaining([refs.g, refs.row, refs.m]));
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 60,0,0 suppressed', 'Pair', 'Linear pattern 1 (suppressed)', 'Mirror 2']);
+    // The pattern's node holds what was asked, as its dialog fills it.
+    const pattern = page.state().parametric[refs.row!]!.parameters;
+    const value = (id: string) => pattern.find((p) => p.parameterId === id)!;
+    expect(value('patternType').value).toBe('LINEAR');
+    expect((value('seeds').queries as Fields[]).map((q) => q.path)).toEqual([[refs.a]]);
+    expect((value('direction').queries as Fields[]).map((q) => [q.path, q.deterministicIds])).toEqual([[[refs.a], ['JHl']]]);
+    expect([value('distance').expression, value('distance').value, value('distance').units, value('instanceCount').value]).toEqual(['30 mm', 30, 'millimeter', 3]);
+    // A mirror's plane is the mate connector Onshape makes for the open feature, before its commit.
+    expect(page.writes().filter((name) => /AddNode|CreateMateConnector$|Commit/.test(name)).slice(-3)).toEqual(['ui.assembly.GBTUiAssemblyAddNode', 'ui.assembly.GBTUiCreateMateConnector', 'ui.GBTUiCommit']);
+    expect(page.lists.undoStrings.slice(0, 2)).toEqual(['Suppress : Part 1 <2> (Acme)', 'Suppress : Linear pattern 1 (Acme)']);
+    page.undo();
+    await settle();
+    expect(page.tree()).toEqual([]);
+  });
+
+  it('takes back a pattern Onshape cannot compute, and refuses what it cannot plan before sending', async () => {
+    const page = assembly();
+    await step(page, pair.slice(0, 1));
+    const [a] = Object.keys(page.state().instances);
+    const refused = await step(page, [{ pattern: { type: 'circular', seeds: [a!], axis: { instance: a!, id: 'JHl' }, count: 4 } }, { delete: a! }]);
+    expect(refused).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Pattern cannot be computed.') } });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0']);
+    page.sent.length = 0;
+    expect(await step(page, [{ pattern: { type: 'linear', seeds: [a!], direction: { instance: a!, id: 'JHl' }, distance: '30 deg', count: 2 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('distance') } });
+    expect(await step(page, [{ mirror: { seeds: ['nothing'], plane: { instance: a!, id: 'JHK' } } }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(page.writes()).toEqual([]);
+  });
+
+  it('inserts a configured part in the configuration asked for, by input and option names, and refuses an option it has not', async () => {
+    const page = assembly();
+    const answer = await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', configuration: { Size: 'Large' }, ref: 'big' } }]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(page.state().instances[answer.value.refs.big!]!.configuration).toEqual({ List_size: 'Large' });
+    expect(await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', configuration: { Size: 'Huge' } } }])).toMatchObject({ error: { code: 'invalid-args', message: 'Size has no option Huge. Its options are Small, Large.' } });
+    expect(await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', configuration: { Colour: 'Red' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('no configuration input Colour') } });
+  });
+
   it('inserts a part twice and fastens the two as one step, which one undo takes back and one redo puts back', async () => {
     const page = assembly();
     const changing = onshapeChanges({ fail: [] }, page.root);

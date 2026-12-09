@@ -410,6 +410,26 @@ export type MateType = 'fastened' | 'revolute' | 'slider' | 'cylindrical' | 'pla
  */
 export type Connector = { origin: string } | { connector: string };
 
+/** A face or edge of an instance, by the instance's id or ref and Onshape's id of the face or edge, as `selection.changed` gives it. */
+export interface InstanceEntity {
+  /** The instance's id, or the ref an earlier change in the step gave it. */
+  instance: string;
+  /** Onshape's id of the face or edge on the instance. */
+  id: string;
+}
+
+/** A row of an Assembly's Bill of Materials: a part in one configuration. */
+export interface BillOfMaterialsRow {
+  /** The row's id, which `setPartNumber` takes. */
+  id: string;
+  /** The part's name. */
+  name: string;
+  /** Its part number in this row's configuration, or `''` when it has none. */
+  partNumber: string;
+  /** The part: its Part Studio's id, the part's id, and the configuration, `''` for the default one. */
+  source: { elementId: string; partId: string; configuration: string };
+}
+
 /**
  * One change to the Assembly. An instance, mate or mate connector is named by its id, as
  * `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
@@ -437,12 +457,27 @@ export type Connector = { origin: string } | { connector: string };
  * - `configure` sets the configuration an instance uses: the option for each list input named, by
  *   their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow
  *   sets only lists, so an instance whose source has another kind of input is refused.
+ * - `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror.
+ * - `group` makes the instances it holds move as one, as Onshape's Group does.
+ * - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an
+ *   instance, `distance` apart, or `circular` round an edge, over `angle`, a full turn if left out.
+ * - `mirror` copies instances across a plane through a face of an instance.
  *
- * A part from a configured Part Studio is inserted in its default configuration, and only from a
- * Part Studio whose inputs are all lists.
+ * A pattern or mirror is known by its id, which the step answers in `added` and under its
+ * `ref`; `delete` and `suppress` take it.
+ *
+ * A part from a configured Part Studio is inserted in the `configuration` asked for, by each input's
+ * id or name and an option's id or name; inputs left out take their defaults. cadflow inserts only
+ * from a Part Studio whose inputs are all lists.
  */
 export type AssemblyChange =
-  | { insert: { from: string; part?: string; at?: Point; onto?: Connector; ref?: string } }
+  | { insert: { from: string; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: string }; ref?: string } }
+  | { suppress: string }
+  | { unsuppress: string }
+  | { group: { holds: string[]; name?: string; ref?: string } }
+  | { pattern: { type: 'linear'; seeds: string[]; direction: InstanceEntity; distance: string; count: number; ref?: string } }
+  | { pattern: { type: 'circular'; seeds: string[]; axis: InstanceEntity; angle?: string; count: number; ref?: string } }
+  | { mirror: { seeds: string[]; plane: InstanceEntity; ref?: string } }
   | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } }
   | { connector: { on: string; offset?: Point; name?: string; ref?: string } }
   | { edit: string; parameters: Parameters }
@@ -765,6 +800,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.assembly.tree': { args: Record<string, never>; result: AssemblyTree };
   /** The same as `cadflow.assembly.configuration(instance)`. */
   'cadflow.assembly.configuration': { args: { instance: string }; result: Configuration };
+  /** The same as `cadflow.assembly.billOfMaterials()`. */
+  'cadflow.assembly.billOfMaterials': { args: Record<string, never>; result: BillOfMaterialsRow[] };
+  /** The same as `cadflow.assembly.setPartNumber(row, partNumber)`. */
+  'cadflow.assembly.setPartNumber': { args: { row: string; partNumber: string }; result: BillOfMaterialsRow };
   /** The same as `cadflow.assembly.change(changes)`. */
   'cadflow.assembly.change': { args: { changes: AssemblyChange[] }; result: ChangeResult };
   /** The same as `cadflow.view.turnTo(view)`. */
@@ -1157,6 +1196,36 @@ export interface AssemblyTools {
    * }
    */
   configuration(instance: string): Promise<Configuration>;
+  /**
+   * Answers the rows of the Assembly's Bill of Materials, as its pane lists them: each part in each
+   * configuration it is used in, with its part number.
+   * @places assembly
+   * @throws invalid-args The tab on screen is not an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot read the Bill of Materials.
+   * @throws failed Onshape did not send the Bill of Materials in time, or refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const rows = await cadflow.assembly.billOfMaterials();
+   * cadflow.log(rows.map((row) => `${row.name}: ${row.partNumber || 'no number'}`).join(', '));
+   */
+  billOfMaterials(): Promise<BillOfMaterialsRow[]>;
+  /**
+   * Sets the part number of one row of the Bill of Materials, which is that part's number in that
+   * row's configuration, as typing in the pane does, and answers the row once Onshape shows it. It
+   * is not a step: it has no entry in Onshape's undo list, so set the number back to take it back.
+   * @places assembly
+   * @throws invalid-args The tab on screen is not an Assembly, the row is not there, or the number is not text of at most 200 characters.
+   * @throws cannot-edit The person can only view this document.
+   * @throws rejected Onshape did not set the part number.
+   * @throws wrong-place No workspace was open when you asked.
+   * @throws failed Onshape did not show the new number in time, or another workspace opened in the tab. The message says why.
+   * @throws not-available Onshape's page has changed and cadflow cannot reach the Bill of Materials.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const [row] = await cadflow.assembly.billOfMaterials();
+   * if (row) await cadflow.assembly.setPartNumber(row.id, row.partNumber);
+   */
+  setPartNumber(row: string, partNumber: string): Promise<BillOfMaterialsRow>;
   /**
    * Changes the Assembly on screen with one step: the changes, in order. It works as
    * `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back,

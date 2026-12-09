@@ -223,7 +223,13 @@ const bootstrap = `(() => {
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
     }),
     partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), change: (changes) => toolkit('partStudio.change', { changes }) }),
-    assembly: Object.freeze({ tree: () => toolkit('assembly.tree'), configuration: (instance) => toolkit('assembly.configuration', { instance }), change: (changes) => toolkit('assembly.change', { changes }) }),
+    assembly: Object.freeze({
+      tree: () => toolkit('assembly.tree'),
+      configuration: (instance) => toolkit('assembly.configuration', { instance }),
+      billOfMaterials: () => toolkit('assembly.billOfMaterials'),
+      setPartNumber: (row, partNumber) => toolkit('assembly.setPartNumber', { row, partNumber }),
+      change: (changes) => toolkit('assembly.change', { changes }),
+    }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
     onshape: Object.freeze({
       commands: () => toolkit('onshape.commands'),
@@ -572,9 +578,9 @@ export function startPage(host: PageHost): void {
     // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
     if (name === 'onshape.pin') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     // A change of units or workspace waits for any step before it, and the next waits for it.
-    // Units go to the workspace open when they were asked for, or nowhere.
-    if (name === 'document.setUnits' || name === 'document.switchWorkspace') {
-      const given = { ...(isJsonObject(args) ? args : {}), ...(name === 'document.setUnits' ? { workspaceId: workspaceNow() } : {}) };
+    // Units and part numbers go to the workspace open when they were asked for, or nowhere.
+    if (name === 'document.setUnits' || name === 'document.switchWorkspace' || name === 'assembly.setPartNumber') {
+      const given = { ...(isJsonObject(args) ? args : {}), ...(name === 'document.switchWorkspace' ? {} : { workspaceId: workspaceNow() }) };
       return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
     if (name === 'onshape.run' || name === 'onshape.closeDialog') {
