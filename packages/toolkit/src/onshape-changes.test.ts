@@ -773,12 +773,20 @@ describe('onshapeChanges', () => {
     expect(page.sent.filter((name) => name === 'ui.GBTUiUndo' || name === 'ui.GBTUiRedo')).toEqual(['ui.GBTUiUndo', 'ui.GBTUiRedo']);
   });
 
-  it('undoes one entry that is not a step, as Ctrl+Z does', async () => {
+  it('undoes one entry that is not a step with the message Ctrl+Z sends', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
     await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
     page.personEdits('Rename : Mine');
+    const controller = (page.root as { btTs: { ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController(): { sendUndoRedo(message: object, feedback: string): void } } } } } } }).btTs.ui.controller.documentcontroller.Controller.getOpenDocumentController();
+    const send = controller.sendUndoRedo;
+    const sends: unknown[] = [];
+    controller.sendUndoRedo = (message, feedback) => {
+      sends.push([{ ...message }, feedback]);
+      send(message, feedback);
+    };
     expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ value: { entries: ['Rename : Mine'] } });
+    expect(sends).toEqual([[expect.objectContaining({ undoSteps: 1, editDescription: 'Undo : 1 step' }), 'Undoing change']]);
     expect(page.lists.undoStrings).toEqual(['Insert feature : Extrude (Acme)', 'Insert feature : Sketch (Acme)']);
   });
 

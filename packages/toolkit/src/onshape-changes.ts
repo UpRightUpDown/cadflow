@@ -2166,8 +2166,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   }
 
-  // Onshape's own undo or redo of one entry, sent through `sendUndoRedo` so a step on top is
-  // widened to the whole step just as Ctrl+Z and Ctrl+Y are. Answers the entries taken back or put back,
+  // Onshape's own undo or redo of one entry, the message its Ctrl+Z and Ctrl+Y send, so a step on
+  // top is widened to the whole step just as theirs is. Answers the entries taken back or put back,
   // newest first, as the undo list shows them.
   async function undoOrRedo(which: 'undo' | 'redo', kind: Kind, target: string): Promise<{ entries: string[] }> {
     const where = tabName[kind];
@@ -2192,7 +2192,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if ((which === 'undo' ? lists.undoStrings : lists.redoStrings).length === 0) throw fail('rejected', `There is nothing to ${which} in this ${where}.`);
     const [undoBefore, redoBefore] = [[...lists.undoStrings], [...lists.redoStrings]];
     const message = which === 'undo' ? make('ui.GBTUiUndo', { undoSteps: 1 }) : make('ui.GBTUiRedo', { redoSteps: 1 });
-    call(use('documentController'), 'sendUndoRedo', message, which === 'undo' ? 'Undoing changes' : 'Redoing changes');
+    message.editDescription = message.constructEditMessage(which === 'undo' ? 'Undo' : 'Redo', '1 step');
+    call(use('documentController'), 'sendUndoRedo', message, which === 'undo' ? 'Undoing change' : 'Redoing change');
     // The widening, if any, ran inside the send.
     const steps = Number(which === 'undo' ? message.undoSteps : message.redoSteps);
     const entries = which === 'undo' ? undoBefore.slice(0, steps) : redoBefore.slice(0, steps).toReversed();
