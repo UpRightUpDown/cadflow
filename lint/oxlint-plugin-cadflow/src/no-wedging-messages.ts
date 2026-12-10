@@ -18,7 +18,7 @@ interface Key {
 
 // A computed key is a name only when it is a string: `[measureDuringDragCall]` reads a variable.
 function isMeasure(key: Key, computed: boolean): boolean {
-  const name = key.type === 'Literal' ? key.value : computed ? undefined : key.name;
+  const name = key.type === 'Literal' ? key.value : !computed && key.type === 'Identifier' ? key.name : undefined;
   return name === 'measureDuringDragCall';
 }
 

@@ -14,3 +14,5 @@ message.measureDuringDragCall = measure;
 export const asserted = { measureDuringDragCall: null! };
 export const satisfied = { measureDuringDragCall: null satisfies null };
 export const angled = { measureDuringDragCall: <never>null };
+const indexed: Record<string, null> = {};
+indexed[measureDuringDragCall] = null;

@@ -83,7 +83,7 @@ Use the template in `.github/pull_request_template.md`. One problem per PR, with
 | Tests and scenarios | [docs/internals/06_testing.md](docs/internals/06_testing.md) |
 | Releases and updates | [docs/internals/07_release.md](docs/internals/07_release.md) |
 
-Before changing a package, check its folder for an `AGENTS.md` and read it.
+Before changing code under `packages/` or `apps/`, check that folder for an `AGENTS.md` and read it.
 
 ## Code
 
