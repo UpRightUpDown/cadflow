@@ -160,7 +160,7 @@ function planGeometry(given: z.infer<typeof geometry> | { feature: string }): Pl
  * The schema to check a change with: for a kind with several forms, such as a move, the form whose
  * fields the change has, so a mistake names its field rather than failing every form at once.
  */
-export function formOf<T extends z.ZodType>(schema: T, change: object): T {
+function formOf<T extends z.ZodType>(schema: T, change: object): T {
   if (!(schema instanceof z.ZodUnion)) return schema;
   const forms = schema.options as z.ZodObject[];
   const keys = Object.keys(change);
