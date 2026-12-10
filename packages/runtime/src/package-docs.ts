@@ -1,4 +1,4 @@
-import type { Manifest } from '@cadflow/contracts/package';
+import { functionsCall, type Manifest } from '@cadflow/contracts/package';
 import { typeScriptOf, type ValueType } from '@cadflow/contracts/value-type';
 
 // A package's docs and types, made from its manifest the way cadflow's are made from its own
@@ -18,10 +18,7 @@ const callErrors = [
   ['failed', 'The function failed, or answered something its manifest does not allow.'],
 ];
 /** The errors a call to a host function can also end with. */
-const hostCallErrors = [
-  ['host-stopped', "The package's host stopped while it answered. The next call starts it again."],
-  ['host-off', "The package's host stopped twice, so cadflow left it off until the package changes or is turned off and on."],
-];
+const hostCallErrors = (['host-stopped', 'host-off'] as const).map((code) => [code, functionsCall.errors[code]]);
 
 /** The TypeScript a developer saves beside their page code, next to cadflow.d.ts. */
 export function packageTypes(m: Manifest): string {

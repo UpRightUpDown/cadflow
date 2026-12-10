@@ -899,7 +899,8 @@ export interface Functions {
    * @throws no-handler The package runs, but its code has not handed cadflow the function.
    * @throws failed The function failed, or answered something its manifest does not allow.
    * @throws host-stopped The function is in the package's host code, and its host stopped while it answered. The next call starts it again.
-   * @throws host-off The function is in the package's host code, and its host stopped twice, so cadflow left it off until the package changes or is turned off and on.
+   * @throws host-off The function is in the package's host code, and its host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
+   * @throws not-available Host code called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { features } = await cadflow.functions.call('acme.features', { failing: true });
@@ -1405,6 +1406,7 @@ export interface OnshapeTools {
    * an Assembly's tools, or a sketch's tools while one is open.
    * @places partStudio, assembly
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws busy Onshape is still loading the tab.
    * @throws not-available Onshape's page has changed and cadflow cannot find its commands.
    * @throws failed Onshape refused the call. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.

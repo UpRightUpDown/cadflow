@@ -176,7 +176,8 @@ Calls a function by id, and answers what it answered. A function of `cadflow` is
 - `no-handler`: The package runs, but its code has not handed cadflow the function.
 - `failed`: The function failed, or answered something its manifest does not allow.
 - `host-stopped`: The function is in the package's host code, and its host stopped while it answered. The next call starts it again.
-- `host-off`: The function is in the package's host code, and its host stopped twice, so cadflow left it off until the package changes or is turned off and on.
+- `host-off`: The function is in the package's host code, and its host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
+- `not-available`: Host code called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -746,6 +747,7 @@ Lists the commands Onshape's tool search offers in the tab on screen: a Part Stu
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `busy`: Onshape is still loading the tab.
 - `not-available`: Onshape's page has changed and cadflow cannot find its commands.
 - `failed`: Onshape refused the call. The message says why.
 - `off`: Your package was turned off or stopped while its code still ran.
