@@ -16,3 +16,18 @@ describe('theme.css scrollbars', () => {
     expect(theme).toMatch(/::-webkit-scrollbar-button[^{]*\{[^}]*display:\s*none/);
   });
 });
+
+describe('theme.css hover-fade', () => {
+  const rule = /@utility hover-fade\s*\{([\s\S]*?)\n\}/.exec(theme)?.[1] ?? '';
+  const durations = (block: string) => /transition-duration:\s*([^;]+);/.exec(block)?.[1]?.split(',').map((d) => d.trim());
+
+  it('fades colours out over 150 ms and keeps the press timing for transform', () => {
+    expect(rule).toMatch(/transition-property:\s*background-color,\s*border-color,\s*color,\s*opacity,\s*transform;/);
+    expect(durations(rule)).toEqual(['150ms', '150ms', '150ms', '150ms', 'var(--duration-press)']);
+  });
+
+  it('shows a hover background and colour at once', () => {
+    const hover = /&:hover\s*\{([^}]*)\}/.exec(rule)?.[1] ?? '';
+    expect(durations(hover)).toEqual(['0s', '0s', '0s', '150ms', 'var(--duration-press)']);
+  });
+});
