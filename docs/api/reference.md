@@ -1839,7 +1839,7 @@ The events, by name, with what each carries: cadflow's, and those of the package
 | `person.active` | `Record<string, never>` | After: input came again after the person was idle. |
 | `selection.changed` | `{ ids: string[] }` | After: what is selected in the Part Studio or Assembly on screen changed. `ids` are Onshape's ids of what is selected. |
 | `pointer.moved` | `{ over: string \| null }` | After: what is under the pointer in the 3D view changed, at most once a frame. `over` is Onshape's id of it, or null. |
-| `model.changing` | `ModelChangingEvent` | Before: a package is about to change the Part Studio or Assembly on screen, with `partStudio.change` or `assembly.change`; `place` says which. Pass on changed `changes`, or stop the step, which then fails with `cancelled`. |
+| `model.changing` | `ModelChangingEvent` | Before: a package, or an outside program as the package `outside`, is about to change the Part Studio or Assembly on screen, with `partStudio.change` or `assembly.change`; `place` says which. Pass on changed `changes`, or stop the step, which then fails with `cancelled`. |
 | `model.changed` | `{ elementId: string }` | After: the model changed, by an edit or an undo, by anyone. |
 
 ### EventName
@@ -2906,12 +2906,13 @@ Errors:
 
 ### functions.call
 
-Call a package's function, as another package would, and answer what it gave back: a page function in the tab on screen, a host function in the package's host, with no tab needed. The person must first allow outside programs to call that package's functions, on the Packages screen. Access: act.
+Call a package's function, as another package would, or one of the toolkit's by its name in cadflow.d.ts, such as cadflow.document.info, and answer what it gave back: a page function or the toolkit's in the tab on screen, a host function in the package's host, with no tab needed. The person must first allow outside programs to call a package's functions, on the Packages screen; the toolkit's need no allowing. Access: act.
 
 Arguments:
 
 - `id`: `string`. The function's id, such as acme.features.
 - `args` (optional): `{ [key: string]: JSON }`. Its arguments, which must fit its manifest.
+- `tab` (optional): `number`. The tab you mean, from tabs.list, which must be the tab on screen. Without it, the tab on screen.
 
 Answers: `{ result?: JSON; error?: { code: string; message: string } }`
 
@@ -2919,7 +2920,9 @@ Errors:
 
 - `package-not-found`: No package in the user folder has that id.
 - `not-allowed`: The person has not let outside programs call this package's functions.
-- `function-not-found`: The package offers no function with that id.
+- `tab-not-found`: No open tab has that id.
+- `not-on-screen`: The tab you named is not on screen: switch to it first.
+- `function-not-found`: The package, or cadflow, offers no function with that id.
 - `package-off`: The package is off, or not running in the tab on screen.
 - `no-handler`: The package runs, but its code did not hand cadflow the function.
 - `invalid-args`: The arguments do not fit the function's manifest. The message names the field.

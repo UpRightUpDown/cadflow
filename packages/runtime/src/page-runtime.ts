@@ -309,6 +309,10 @@ function failureOf(error: unknown): { code: string; message: string } {
 }
 
 const off = (name: string) => ({ error: { code: 'off', message: `${name} is turned off.` } });
+// Who reaches the toolkit: a package, or an outside program, which a function's caller and a step's
+// package name `outside`, an id no package may take.
+type ToolkitCaller = Pick<PagePackage, 'id' | 'name'>;
+const outside: ToolkitCaller = { id: 'outside', name: 'outside control' };
 // How often, and how long, a page waits for Onshape to open its document before the self-test.
 const readyEvery = 500;
 const readyFor = 60_000;
@@ -568,7 +572,7 @@ export function startPage(host: PageHost): void {
   // on Onshape's server between its own messages, and one started then would land in the other.
   let turn: Promise<unknown> = Promise.resolve();
   // A package turned off or restarted while its call waited its turn sends nothing.
-  const alive = (pkg: PagePackage) => running.get(pkg.id)?.pkg === pkg && running.get(pkg.id)?.alive === true;
+  const alive = (pkg: ToolkitCaller) => pkg === outside || (running.get(pkg.id)?.pkg === pkg && running.get(pkg.id)?.alive === true);
   const inTurn = <T>(fn: () => T | Promise<T>): Promise<T> => {
     const next = turn.then(fn);
     turn = next.catch(() => {});
@@ -576,7 +580,7 @@ export function startPage(host: PageHost): void {
   };
   // The workspace open in the tab now. A tab of another workspace of the document can have the same id.
   const workspaceNow = () => toolkit?.workspace() ?? undefined;
-  function toolkitCall(pkg: PagePackage, name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
+  function toolkitCall(pkg: ToolkitCaller, name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
     if (name === 'onshape.commit') return commitCommand(pkg, args);
     // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
@@ -637,7 +641,7 @@ export function startPage(host: PageHost): void {
 
   // Committing one of Onshape's commands makes its feature without a dialog, as a step of
   // partStudio.change, so it goes through the same chain and one undo as any other step.
-  async function commitCommand(pkg: PagePackage, args: unknown): Promise<ToolkitAnswer> {
+  async function commitCommand(pkg: ToolkitCaller, args: unknown): Promise<ToolkitAnswer> {
     const { id, values } = isJsonObject(args) ? args : {};
     if (typeof id !== 'string') return { error: { code: 'invalid-args', message: "Give commit the id of one of Onshape's commands, as onshape.commands() lists it." } };
     // The feature goes to the tab on screen when it was asked for, or nowhere.
@@ -1020,8 +1024,16 @@ export function startPage(host: PageHost): void {
         break;
       }
       case 'call':
-        // callFunction gives only a package's page code cadflow's own functions, so this is never called.
-        void Promise.resolve(callFunction({ id: message.function, args: message.args, caller: message.caller ? { host: message.caller } : 'outside', running: offerings, toolkit: () => ({ error: { code: 'not-allowed', message: "Only page code calls cadflow's own functions." } }) })).then((answer) => {
+        void Promise.resolve(
+          callFunction({
+            id: message.function,
+            args: message.args,
+            caller: message.caller ? { host: message.caller } : 'outside',
+            running: offerings,
+            // callFunction never gives host code cadflow's own functions, so only an outside program gets here.
+            toolkit: (name, a) => toolkitCall(outside, name, a),
+          }),
+        ).then((answer) => {
           if ('error' in answer) return host.send({ type: 'error', call: message.call, ...answer.error });
           const value = json(answer.value);
           host.send({ type: 'result', call: message.call, ...(value === undefined ? {} : { value: value as never }) });
