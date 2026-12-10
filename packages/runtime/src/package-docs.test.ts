@@ -34,7 +34,8 @@ const views = manifest.parse({
 });
 
 // Type-checks each piece of page code, with cadflow.d.ts and the package's types beside it. All
-// pieces go through one run of tsc, because each start of tsc takes most of a second.
+// pieces go through one run of tsc, because each start of tsc costs a few hundred milliseconds,
+// and more on a busy machine.
 function typeCheck(codes: string[]): string[] {
   const dir = mkdtempSync(join(tmpdir(), 'cadflow-package-types-'));
   try {
