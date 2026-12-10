@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { appQuit, docsFiles, docsRead, logsRead, tabsClose, tabsList, tabsOpen, tabsScreenshot, tabsSwitch, type LogLine, type Tab } from '@cadflow/contracts/operations';
+import { appQuit, docsRead, logsRead, tabsClose, tabsList, tabsOpen, tabsScreenshot, tabsSwitch, type LogLine, type Tab } from '@cadflow/contracts/operations';
 import { packagesList, packagesReload, packagesTurnOn, type PackageInfo } from '@cadflow/contracts/package';
 import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-dev';
 import { packagesAgree, packagesInstall } from '@cadflow/contracts/package-install';
@@ -28,8 +28,8 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
   screenshot --out <file> --window        or of the whole window
   logs [--follow] [--grep <text>]         Read cadflow's log
   quit                                    Close cadflow by its windows
-  docs [llms.txt|cadflow.d.ts|manifest.schema.json]
-                                          Print the running cadflow's developer docs
+  docs [file]                             Print the running cadflow's developer docs: llms.txt,
+                                          or a file it names
   install <owner/repo | folder>           Get a package ready to install from its latest
                                           GitHub release, or from a folder (./ for a relative
                                           path). It waits for you on cadflow's Packages screen
@@ -173,8 +173,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       print({}, 'cadflow closed.\n');
     } else if (command === 'docs') {
       const file = sub ?? 'llms.txt';
-      if (!docsFiles.includes(file as never)) throw new UsageError(`cadflow docs prints llms.txt, cadflow.d.ts or manifest.schema.json, not ${file}.`);
-      const answer = await (await connect()).call(docsRead, { file: file as (typeof docsFiles)[number] });
+      const answer = await (await connect()).call(docsRead, { file });
       print(answer, answer.text);
     } else if (command === 'install' && sub) {
       // A folder is a full path, or one starting with a dot; anything else names a repository.
