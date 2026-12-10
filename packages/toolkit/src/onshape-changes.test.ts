@@ -790,6 +790,24 @@ describe('onshapeChanges', () => {
     expect(page.sent).toEqual([]);
   });
 
+  it('refuses an undo when a dialog opens, or the list empties, while it waits for an edit in flight, and sends nothing', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    page.personEdits('Rename : Mine');
+    page.personEditsLater('Rename : Later', 100);
+    page.dialogOpensIn(50);
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toMatchObject({ error: { code: 'busy' } });
+    expect(page.sent).toEqual([]);
+    const other = studio();
+    const changing = onshapeChanges({ fail: [] }, other.root);
+    other.personEdits('Rename : Mine');
+    other.undo();
+    await settle();
+    other.personEditsLater('Rename : New', 100);
+    expect(await changing.call('onshape.redo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ error: { code: 'rejected', message: 'There is nothing to redo in this Part Studio.' } });
+    expect(other.sent.filter((name) => name === 'ui.GBTUiRedo')).toEqual([]);
+  });
+
   it('refuses an undo while a dialog is open, or once the tab on screen changed', async () => {
     const page = studio({ editing: true });
     const changes = onshapeChanges({ fail: [] }, page.root);

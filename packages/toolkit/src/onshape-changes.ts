@@ -50,7 +50,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     'ui.GBTUiReorderFeatures',
     'ui.GBTUiDeleteFeature',
     'ui.GBTUiUndo',
-    'ui.GBTUiRedo',
     'diff.GBTTreeEditList',
     'diff.GBTTreeEditInsertion',
     'diff.GBTTreeEditChange',
@@ -2175,12 +2174,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const done = which === 'undo' ? 'undone' : 'redone';
     if (!onTab(target)) throw fail('wrong-place', `The ${where} on screen changed before the ${which} was sent, so nothing was ${done}.`);
     if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', `You can only view this document, so cadflow cannot ${which} in it.`);
+    // As a step does: an undo sent while an edit is in flight would take back what the list does not
+    // show yet, and in an Assembly the view must show the model first. Everything else is checked in
+    // the instant it goes, since a dialog or an edit can come while it waits.
+    const ready = () => idle() && (kind !== 'assembly' || viewCurrent());
+    if (!(await until(ready, 5000))) throw fail('busy', 'Onshape is still busy with an earlier change. Try again in a moment.');
+    if (!onTab(target)) throw fail('wrong-place', `The ${where} on screen changed before the ${which} was sent, so nothing was ${done}.`);
     refuseOpenEdit(kind, active());
     const lists = use('undoList') as { undoStrings: string[]; redoStrings: string[] };
     if ((which === 'undo' ? lists.undoStrings : lists.redoStrings).length === 0) throw fail('rejected', `There is nothing to ${which} in this ${where}.`);
-    // As a step does: an undo sent while an edit is in flight would take back what the list does not show yet.
-    if (!(await until(idle, 5000))) throw fail('busy', 'Onshape is still busy with an earlier change. Try again in a moment.');
-    if (!onTab(target)) throw fail('wrong-place', `The ${where} on screen changed before the ${which} was sent, so nothing was ${done}.`);
     const [undoBefore, redoBefore] = [[...lists.undoStrings], [...lists.redoStrings]];
     const message = which === 'undo' ? make('ui.GBTUiUndo', { undoSteps: 1 }) : make('ui.GBTUiRedo', { redoSteps: 1 });
     call(use('documentController'), 'sendUndoRedo', message, which === 'undo' ? 'Undoing changes' : 'Redoing changes');
@@ -2188,7 +2190,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const steps = Number(which === 'undo' ? message.undoSteps : message.redoSteps);
     const entries = which === 'undo' ? undoBefore.slice(0, steps) : redoBefore.slice(0, steps).toReversed();
     const after = which === 'undo' ? undoBefore.slice(steps) : [...entries, ...undoBefore];
-    if (!(await until(() => sameList(lists.undoStrings, after) && lists.undoStrings.length === after.length, 10_000))) {
+    // Onshape shows its undo list before it answers, and before the view shows the model it left.
+    if (!(await until(() => sameList(lists.undoStrings, after) && lists.undoStrings.length === after.length && ready(), 10_000))) {
       throw fail('failed', `Onshape did not show the ${which} in its undo list in time. Look at the model before you try again.`);
     }
     return { entries };
@@ -2486,7 +2489,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   function undoCall(name: 'onshape.undo' | 'onshape.redo', args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
     const kind = placeNow();
     if (!kind) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and the tab on screen is not one.` } };
-    const missing = needs[kind].find((piece) => off.has(piece) || options.fail.includes(piece));
+    // Only the pieces an undo uses: a broken one elsewhere leaves it working.
+    const uses = ['messageClasses', 'documentController', 'connection', 'undoList', kind === 'partStudio' ? 'featureListController' : 'assemblyView'];
+    const missing = uses.find((piece) => off.has(piece) || options.fail.includes(piece));
     if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
     const { elementId, workspaceId } = (args ?? {}) as { elementId?: unknown; workspaceId?: unknown };
     if (typeof elementId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and none was on screen when it was asked for.` } };

@@ -673,6 +673,15 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair']);
   });
 
+  it('answers an undo only once Onshape answered it and the 3D view shows the model it left', async () => {
+    const page = assembly({ viewLag: 300 });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    await step(page, [pair[0]], changing);
+    const connection = page.root.btTs.ui.controller.documentcontroller.Controller.getOpenDocumentController().elementConnection as { connection: { waitingPromises: object } };
+    expect(await changing.call('onshape.undo', { elementId: 'a1', workspaceId: 'w1' })).toEqual({ value: { entries: ['Insert : Part 1 (Acme)'] } });
+    expect(Object.keys(connection.connection.waitingPromises)).toEqual([]);
+  });
+
   it('inserts a part twice and fastens the two as one step, which one undo takes back and one redo puts back', async () => {
     const page = assembly();
     const changing = onshapeChanges({ fail: [] }, page.root);
