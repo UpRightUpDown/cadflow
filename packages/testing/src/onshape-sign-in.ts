@@ -203,11 +203,12 @@ async function signIn(page: Page, profile: string): Promise<void> {
       // Onshape's sign-in page has said nothing new and still shows the button. Anything Onshape says,
       // or leaving the page, ends the retries.
       let presses = 1;
+      let quiet = true;
       let pressedAt = Date.now();
       const asked = await waitFor('the password field', async () => {
         const seen = await page.read<Seen>(look);
         if (seen.onshape && seen.path.startsWith('/signin') && seen.password) return true;
-        const quiet = seen.onshape && seen.path.startsWith('/signin') && seen.lines.every((line) => before.lines.includes(line));
+        quiet &&= seen.onshape && seen.path.startsWith('/signin') && seen.lines.every((line) => before.lines.includes(line));
         if (quiet && presses < 3 && Date.now() - pressedAt > 6_000) {
           presses++;
           pressedAt = Date.now();
