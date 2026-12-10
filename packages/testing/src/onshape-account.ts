@@ -3,8 +3,8 @@ import { z } from 'zod';
 
 /**
  * The Onshape account that test profiles sign in with. It lives in Windows Credential Manager, so
- * Windows encrypts it to the person's Windows account and it never sits in a repository, a log or
- * a file an agent could copy. Store it once with
+ * Windows encrypts it to the person's Windows account (and syncs it to their other Windows devices
+ * if they sync passwords) and it never sits in a repository, a log or a file an agent could copy. Store it once with
  * `node packages/testing/src/onshape-sign-in.ts --store <email file> <password file>`.
  */
 export interface OnshapeAccount {
