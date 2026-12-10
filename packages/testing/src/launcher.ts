@@ -37,13 +37,6 @@ export function onshapeScratch(): { profile: string; document: string } {
   return { profile, document };
 }
 
-/** The address of the scratch document's Assembly, named by CADFLOW_SCENARIO_ASSEMBLY. */
-export function scratchAssembly(): string {
-  const assembly = process.env.CADFLOW_SCENARIO_ASSEMBLY;
-  if (!assembly) throw new Error('This scenario needs CADFLOW_SCENARIO_ASSEMBLY: the address of the scratch document’s Assembly.');
-  return assembly;
-}
-
 /**
  * Starts the built app on a fresh user folder and profile in the system's temp folder, never the
  * person's, and answers once outside control does. Given the `run` folder of an earlier launch, it
