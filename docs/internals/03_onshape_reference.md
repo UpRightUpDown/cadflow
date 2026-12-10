@@ -36,8 +36,8 @@ One socket, `bt.model.main`, carries every edit, the display data, collaboration
 
 ### The connection
 
-- `BTMessageConnection.currentConnections['bt.model.main']` is the raw connection. Read it fresh each time. Within one document a socket reconnect keeps the object but replaces its socket, `allSerializableMessagesObservable` and the subject behind `getMessagesToServerObservable()`, so a subscription to either has to be made again; `getObservableOfSerializableMessages()` and `getObservableForMessageType(Cls)` last. Never call `getConnection` with another name: that adds a stray entry that never connects.
-- The document controller's `elementConnection` wraps it for the element on screen, and is what Onshape's dialogs send through. The toolkit sends through it and watches the raw connection under it. A send through the wrapper of an element no longer on screen is lost, and a new workspace or a reconnect brings a new wrapper.
+- `BTMessageConnection.currentConnections['bt.model.main']` is the raw connection. Read it fresh each time. A socket reconnect replaces only the socket: the object, `allSerializableMessagesObservable` and the subject behind `getMessagesToServerObservable()` stay, and their subscriptions keep hearing. A move to another workspace or version keeps the object but closes it, which completes that subject and puts a new one in its place, so a subscriber has to subscribe again once its stream completes; `getObservableOfSerializableMessages()` and `getObservableForMessageType(Cls)` last. Never call `getConnection` with another name: that adds a stray entry that never connects.
+- The document controller's `elementConnection` wraps it for the element on screen, and is what Onshape's dialogs send through. The toolkit sends through it and watches the raw connection under it. A send through the wrapper of an element no longer on screen is lost. A new workspace or version brings a new wrapper; a reconnect keeps it.
 - On connect, Onshape sends `GBTClientFunctionality` and `ui.document.GBTUiDocumentReconnected`, and the server pushes `GBTConnectionInfo`, `GBTRandomSeed`, `ui.collaboration.GBTUiClientList` and `ui.document.GBTUiDocumentContentsMessage`, then the shown element is registered with `ui.document.GBTUiElementChangeRegistration`. Pings are `GBTPingCall`, answered by `GBTPingResponse`.
 - `ui.document.GBTUiDocumentContentsMessage` comes on every connect and after every change of units or elements. Its `container` lists each element as a `document.GBTDocumentElement` with its `elementId`, `microversion`, `type` and `name`, where a Part Studio is 0 and an Assembly 1, and it carries the document's `defaultUnits` and `globalVariableStudioIds`.
 - When the socket closes, every waiting promise rejects with a plain object, `{data: {message: 'Element session ended'}}`, not an `Error`, so `String(e)` gives `[object Object]`. The server may still finish those writes: read the state again before trying one again. A message written while the socket is closed is lost (`send`) or never answered (`callAndPromise`), so check `isClosed()` first.
@@ -57,7 +57,7 @@ One socket, `bt.model.main`, carries every edit, the display data, collaboration
 
 ### Listening
 
-- `allSerializableMessagesObservable` carries every message that comes in except answers. Onshape replaces it on every connect and every document switch, so a subscriber has to notice and subscribe again. `getObservableOfSerializableMessages()` and `getObservableForMessageType(Cls)` last across reconnects.
+- `allSerializableMessagesObservable` carries every message that comes in except answers. Onshape replaces it on every move to another document, workspace or version, so a subscriber has to notice and subscribe again; a socket reconnect keeps it. `getObservableOfSerializableMessages()` and `getObservableForMessageType(Cls)` last across reconnects.
 - Pushes are handled inside the socket's `onmessage`, Onshape's own subscribers first, so a later subscriber sees Onshape's models already updated.
 - Onshape offers taps that need no patching: `addConnectionHook({getName, messageSent, callSent, responseReceived, messageReceived})`, `getCallsToServerObservable()`, `getMessagesToServerObservable()` (a call's item carries the message in `.call`), `addSerializableMessageHandler(id, Cls, fn)` and `getDisconnectObservable()`.
 - A hook runs with no `try` around it: a throw in `messageSent` stops the message, and a throw in `responseReceived` leaves its caller waiting for ever.
@@ -289,7 +289,7 @@ Onshape draws its toolbar, tree and menus again as the person works, and builds 
 
 ## More traps
 
-- **Observables are replaced.** A subscriber on `allSerializableMessagesObservable` that misses a reconnect or a document switch stops hearing anything, with no error.
+- **Observables are replaced.** A subscriber on `allSerializableMessagesObservable` or `getMessagesToServerObservable()` that misses a move to another workspace or version stops hearing anything, with no error.
 - **A message built from scratch can be wrong where a fresh one is right.** Compare a new message field by field with one Onshape sent before relying on it.
 - **Wrap every callback that runs inside Onshape's code**: push subscribers, `CANVAS_CLICK`, draw events, connection hooks. On the first throw, turn that feature off for the tab and put back anything of Onshape's that was changed.
 - **A patch to Onshape's code must be undoable**, such as a faster `markHighlightedAssemblyTreeItems`, which the instance tree runs on every Assembly update.
