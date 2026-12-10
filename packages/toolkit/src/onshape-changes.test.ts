@@ -590,7 +590,7 @@ describe('onshapeChanges', () => {
   it('sends nothing when another workspace opened in the tab after the step was asked for, though its tab has the same id', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w-other', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'failed' } });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w-other', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('none was open') } });
     expect(page.sent).toEqual([]);
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
@@ -1432,7 +1432,7 @@ describe('onshapeChanges', () => {
   it('sends nothing when the Part Studio on screen is not the one the step was asked for in', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
-    expect(await changes.call('partStudio.change', { elementId: 'e2', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('changed before the step was sent') } });
+    expect(await changes.call('partStudio.change', { elementId: 'e2', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('changed before the step was sent') } });
     expect(page.sent).toEqual([]);
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
   });

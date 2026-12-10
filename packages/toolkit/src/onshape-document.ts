@@ -201,7 +201,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     // Asked for in one workspace, sent to no other, and read back only from it.
     const workspace = args.workspaceId;
     if (typeof workspace !== 'string') throw fail('wrong-place', 'No workspace was open when the units were asked for, so nothing was changed.');
-    if (model.get('workspaceId') !== workspace) throw fail('failed', 'Another workspace opened in this tab before the units were sent, so nothing was changed.');
+    if (model.get('workspaceId') !== workspace) throw fail('wrong-place', 'Another workspace opened in this tab before the units were sent, so nothing was changed.');
     if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its units.');
     const wanted = { ...unitsNow(), ...(asked as Record<string, string>) };
     // Read back only from the workspace they were sent to. A tab between workspaces has no model.
@@ -349,10 +349,10 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (typeof value !== 'string' || value.length > 200) throw new RangeError('Give setPartNumber the part number as text of at most 200 characters.');
     const model = use('documentModel') as Model;
     if (typeof workspaceId !== 'string' || typeof asked !== 'string') throw fail('wrong-place', 'No Assembly was open when the part number was asked for, so nothing was changed.');
-    if (model.get('workspaceId') !== workspaceId) throw fail('failed', 'Another workspace opened in this tab before the part number was sent, so nothing was changed.');
+    if (model.get('workspaceId') !== workspaceId) throw fail('wrong-place', 'Another workspace opened in this tab before the part number was sent, so nothing was changed.');
     if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its part numbers.');
     const elementId = assemblyId();
-    if (elementId !== asked) throw fail('failed', 'Another tab opened before the part number was sent, so nothing was changed.');
+    if (elementId !== asked) throw fail('wrong-place', 'Another tab opened before the part number was sent, so nothing was changed.');
     const find = (t: Table) => t.tableRows.find((r) => r.Id === rowId);
     const read = await table(elementId);
     // The table as the server last pushed it on the connection read from.
@@ -367,7 +367,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
         return false;
       }
     };
-    if (!here() || keptFor(use('billOfMaterials') as object) !== read.kept) throw fail('failed', 'Another tab or workspace opened before the part number was sent, so nothing was changed.');
+    if (!here() || keptFor(use('billOfMaterials') as object) !== read.kept) throw fail('wrong-place', 'Another tab or workspace opened before the part number was sent, so nothing was changed.');
     if (rowOf(row).partNumber === value) return rowOf(row);
     const cell = row.columnIdToCell?.[partNumber];
     if (!cell || typeof cell.clone !== 'function') throw new RangeError(`${String(row.name)} has no part number Onshape lets you set here.`);
@@ -415,10 +415,10 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (typeof expression !== 'string' || !expression.trim() || expression.length > 500) throw new RangeError("Give setVariable the variable's expression, such as '40 mm'.");
     const model = use('documentModel') as Model;
     if (typeof workspaceId !== 'string' || typeof asked !== 'string') throw fail('wrong-place', 'No Variable Studio was open when the variable was asked for, so nothing was changed.');
-    if (model.get('workspaceId') !== workspaceId) throw fail('failed', 'Another workspace opened in this tab before the variable was sent, so nothing was changed.');
+    if (model.get('workspaceId') !== workspaceId) throw fail('wrong-place', 'Another workspace opened in this tab before the variable was sent, so nothing was changed.');
     if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its variables.');
     const { elementId, name: tabName } = studioId();
-    if (elementId !== asked) throw fail('failed', 'Another tab opened before the variable was sent, so nothing was changed.');
+    if (elementId !== asked) throw fail('wrong-place', 'Another tab opened before the variable was sent, so nothing was changed.');
     const find = (t: Table) => t.tableRows.find((r) => r.Id === name);
     const read = await pushed(variableTable, elementId);
     const latest = () => read.kept.tables.get(`${variableTable.data} ${elementId}`)!;
@@ -460,8 +460,8 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (typeof read.table.nodeId !== 'string') throw shapeless();
     const was = cellText(row, 'value');
     // The row's own cell with an expression, as the table sends a typed cell. Answers the feature it built.
-    const sendExpression = async (text: string, after: string) => {
-      if (!here()) throw fail('failed', `Another tab or workspace opened ${after}, so nothing more was changed.`);
+    const sendExpression = async (text: string, after: string, code: 'wrong-place' | 'failed') => {
+      if (!here()) throw fail(code, `Another tab or workspace opened ${after}, so nothing more was changed.`);
       const changed = cell.clone();
       changed.parameter.expression = text;
       const edit = Object.assign(new (messageClass('partstudio.GBTUiVariableTableEditCells'))(), { elementId, referenceId: 'localVariableTable', edit: null });
@@ -479,11 +479,11 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     };
     // Onshape takes an expression it cannot read and leaves the variable's feature failing: that one
     // is set back to what it was and refused. The setting back is a second entry in the undo list.
-    const feature = await sendExpression(expression.trim(), 'before the variable was sent');
+    const feature = await sendExpression(expression.trim(), 'before the variable was sent', 'wrong-place');
     if (feature.get('hasRegenError') === 3) {
       // Onshape's reason, read before the setting back rebuilds the feature.
       const reason = why(feature);
-      const back = await sendExpression(was, `before #${name} was set back to ${was}`);
+      const back = await sendExpression(was, `before #${name} was set back to ${was}`, 'failed');
       const still = back.get('hasRegenError') === 3 ? ` It still fails: ${why(back)}.` : '';
       throw fail('rejected', `Onshape could not use ${expression.trim()} for #${name}: ${reason}. It is ${was} again.${still}`);
     }
@@ -492,7 +492,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   async function addVariableStudio(args: Any): Promise<unknown> {
     const model = use('documentModel') as Model & { getElements(): { get(key: string): unknown }[] };
     if (typeof args.workspaceId !== 'string') throw fail('wrong-place', 'No workspace was open when the Variable Studio was asked for, so nothing was made.');
-    if (model.get('workspaceId') !== args.workspaceId) throw fail('failed', 'Another workspace opened in this tab before the Variable Studio was made, so nothing was made.');
+    if (model.get('workspaceId') !== args.workspaceId) throw fail('wrong-place', 'Another workspace opened in this tab before the Variable Studio was made, so nothing was made.');
     if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot add a tab to it.');
     // Onshape's own new Variable Studio, keeping the tab on screen, as its Part Studio's variable table makes one.
     const elementId = await bounded(() => call(use('newTab'), 'insertNewVariableStudio', true), 'A Variable Studio may still be added: look at the tabs.');

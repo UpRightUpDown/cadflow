@@ -148,7 +148,7 @@ describe('document.setUnits', () => {
 
   it('sends nothing when another workspace opened after the units were asked for', async () => {
     const { root, sent } = page();
-    expect(await call(root, 'document.setUnits', { units: { length: 'millimeter' }, workspaceId: workspaces[1] })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Another workspace') } });
+    expect(await call(root, 'document.setUnits', { units: { length: 'millimeter' }, workspaceId: workspaces[1] })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Another workspace') } });
     expect(sent).toEqual([]);
   });
 
@@ -303,13 +303,13 @@ describe("an Assembly's Bill of Materials", () => {
 
   it('sends no edit when another workspace opened while the table was read', async () => {
     const { root, sent } = bomPage({ switchesOnRead: true });
-    expect(await onshapeDocument({ fail: [] }, root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'failed' } });
+    expect(await onshapeDocument({ fail: [] }, root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(sent.filter((s) => s.name.endsWith('TableEdit'))).toEqual([]);
   });
 
   it('sends no edit when another Assembly opened after the part number was asked for', async () => {
     const { root, sent } = bomPage();
-    expect(await onshapeDocument({ fail: [] }, root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a0' })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Another tab') } });
+    expect(await onshapeDocument({ fail: [] }, root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a0' })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Another tab') } });
     expect(sent).toEqual([]);
   });
 
@@ -374,7 +374,7 @@ describe("an Assembly's Bill of Materials", () => {
   it('refuses a row that is not there, another workspace, and a tab that is not an Assembly, and fails when Onshape does not set it', async () => {
     const kit = (options = {}) => onshapeDocument({ fail: [] }, bomPage(options).root);
     expect(await kit().call('assembly.setPartNumber', { row: 'r9', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w2', elementId: 'a1' })).toMatchObject({ error: { code: 'failed' } });
+    expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w2', elementId: 'a1' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await kit({ elementType: 0 }).call('assembly.billOfMaterials', {})).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Assembly') } });
@@ -487,10 +487,10 @@ describe("a Variable Studio's variables", () => {
   it('sends no edit when another workspace or tab opened, and fails in time when Onshape never answers', async () => {
     const edits = (page: ReturnType<typeof studioPage>) => page.sent.filter((m) => m.name.endsWith('EditCells'));
     const switched = studioPage({ switchesOnRead: true });
-    expect(await onshapeDocument({ fail: [] }, switched.root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'failed' } });
+    expect(await onshapeDocument({ fail: [] }, switched.root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(edits(switched)).toEqual([]);
     const other = studioPage();
-    expect(await onshapeDocument({ fail: [] }, other.root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1', elementId: 'v0' })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Another tab') } });
+    expect(await onshapeDocument({ fail: [] }, other.root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1', elementId: 'v0' })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Another tab') } });
     expect(other.sent).toEqual([]);
     expect(await onshapeDocument({ fail: [] }, studioPage().root).call('variableStudio.setVariable', { name: 'width', expression: '88 mm', workspaceId: 'w1' })).toMatchObject({ error: { code: 'wrong-place' } });
     vi.useFakeTimers();
@@ -531,7 +531,7 @@ describe("a Variable Studio's variables", () => {
     const add = (options = {}, args: Record<string, unknown> = { workspaceId: 'w1' }) => onshapeDocument({ fail: [] }, studioPage(options).root).call('document.addVariableStudio', args);
     expect(await add()).toEqual({ value: { elementId: 'v9', name: 'Variable Studio 2' } });
     expect(await add({}, {})).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(await add({}, { workspaceId: 'w2' })).toMatchObject({ error: { code: 'failed' } });
+    expect(await add({}, { workspaceId: 'w2' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await add({ canEdit: false })).toMatchObject({ error: { code: 'cannot-edit' } });
     expect(await add({ newStudio: async () => undefined })).toMatchObject({ error: { code: 'rejected' } });
     vi.useFakeTimers();

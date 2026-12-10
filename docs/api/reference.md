@@ -247,8 +247,8 @@ Sets the units of the open workspace, as Onshape's Workspace units dialog does, 
 
 - `invalid-args`: A unit is not one Onshape offers, or a kind is not length, angle or mass. The message lists what fits.
 - `cannot-edit`: The person can only view this document.
-- `wrong-place`: No workspace was open when you asked.
-- `failed`: Onshape did not show the new units in time, another workspace opened in the tab before they were sent or shown, or Onshape refused the call. The message says why.
+- `wrong-place`: No workspace was open when you asked, or another workspace opened in the tab before the units were sent. Nothing was changed.
+- `failed`: Onshape did not show the new units in time, another workspace opened in the tab before they were shown, or Onshape refused the call. The message says why.
 - `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot find its units.
 - `off`: Your package was turned off or stopped while its code still ran.
 
@@ -297,9 +297,9 @@ Adds a Variable Studio to the document, as the tab bar's Variable Studio button 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `cannot-edit`: The person can only view this document.
-- `wrong-place`: No workspace was open when you asked.
+- `wrong-place`: No workspace was open when you asked, or another workspace opened in the tab before the Variable Studio was made. Nothing was made.
 - `rejected`: Onshape refused the call or made no Variable Studio.
-- `failed`: Another workspace opened in the tab, or Onshape did not answer or show the new tab in time. The message says why.
+- `failed`: Onshape did not answer or show the new tab in time. The message says why.
 - `not-available`: Onshape's page has changed and cadflow cannot add tabs.
 - `off`: Your package was turned off or stopped while its code still ran.
 
@@ -476,9 +476,9 @@ If Onshape refuses a change, or the step leaves a feature failing that did not f
 - `busy`: A feature or sketch is open for editing in Onshape. Close it and try again.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
-- `wrong-place`: The tab on screen is not a Part Studio, or no workspace was open when you asked.
+- `wrong-place`: The tab on screen is not a Part Studio, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
 - `not-available`: Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-- `failed`: Onshape did not answer in time, the Part Studio on screen changed, or cadflow could not take back a failed step without undoing something else. The message says what to undo.
+- `failed`: Onshape did not answer in time, or cadflow could not take back a failed step, such as when the tab on screen changed after a change was made. The message says what to undo.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -585,8 +585,8 @@ Sets the part number of one row of the Bill of Materials, which is that part's n
 - `invalid-args`: The tab on screen is not an Assembly, the row is not there, or the number is not text of at most 200 characters.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape did not set the part number.
-- `wrong-place`: No workspace was open when you asked.
-- `failed`: Onshape did not show the new number in time, or another workspace opened in the tab. The message says why.
+- `wrong-place`: No workspace was open when you asked, or another tab or workspace opened before the number was sent. Nothing was changed.
+- `failed`: Onshape did not show the new number in time, or another tab or workspace opened before it was shown. The message says why.
 - `not-available`: Onshape's page has changed and cadflow cannot reach the Bill of Materials.
 - `off`: Your package was turned off or stopped while its code still ran.
 
@@ -614,9 +614,9 @@ Changes the Assembly on screen with one step: the changes, in order. It works as
 - `busy`: A mate or other feature is open for editing in Onshape. Close it and try again.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
-- `wrong-place`: The tab on screen is not an Assembly, or no workspace was open when you asked.
+- `wrong-place`: The tab on screen is not an Assembly, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
 - `not-available`: Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-- `failed`: Onshape did not answer in time, the Assembly on screen changed, or cadflow could not take back a failed step without undoing something else. The message says what to undo.
+- `failed`: Onshape did not answer in time, or cadflow could not take back a failed step, such as when the tab on screen changed after a change was made. The message says what to undo.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -671,8 +671,8 @@ Sets a variable of the Variable Studio on screen to an expression, as typing in 
 - `invalid-args`: The tab on screen is not a Variable Studio, it has no such variable, or the expression is empty.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused the expression, could not build with it and it was set back, or the variable holds it already and it cannot be built. The message says which.
-- `wrong-place`: No Variable Studio was open when you asked.
-- `failed`: Onshape did not answer or show the new expression in time, or another tab or workspace opened before it was sent. The message says why.
+- `wrong-place`: No Variable Studio was open when you asked, or another tab or workspace opened before the expression was sent. Nothing was changed.
+- `failed`: Onshape did not answer or show the new expression in time, or another tab or workspace opened after it was sent. The message says why.
 - `not-available`: Onshape's page has changed and cadflow cannot reach the variable table.
 - `off`: Your package was turned off or stopped while its code still ran.
 
@@ -802,9 +802,9 @@ Makes the feature one of Onshape's own Part Studio feature commands makes, with 
 - `busy`: A feature or sketch is open for editing in Onshape.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused the feature or left it failing. Nothing of it is left. The message is Onshape's own.
-- `wrong-place`: The tab on screen is not a Part Studio, or it changed while cadflow looked the command up.
+- `wrong-place`: The tab on screen is not a Part Studio, or it changed while cadflow looked the command up or during the step and nothing of it is left.
 - `not-available`: Onshape's page has changed and cadflow cannot find its commands or what changing needs.
-- `failed`: Onshape did not answer in time. The message says what to do.
+- `failed`: Onshape did not answer in time, or cadflow could not take back a failed step. The message says what to do.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**

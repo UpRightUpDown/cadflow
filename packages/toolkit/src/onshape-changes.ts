@@ -676,7 +676,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (ref || !layout().names.has(given)) throw new RangeError(`${given} is not a folder in this Part Studio, nor a ref an earlier change in this step gave to one.`);
       return () => given;
     };
-    // Where a feature or folder sits now, by its node id: a folder by its start node.
     // Where a feature or folder sits when a change is sent, by its node id: a folder by its start
     // node. Checked as the step is planned, when a feature an earlier change adds is not there yet.
     const locate = (given: string): (() => string) => {
@@ -2214,7 +2213,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
     const where = tabName[kind];
     // The step was asked for in the tab that was on screen then; a step that waited its turn may find another, or none.
-    if (!onTab(target)) throw fail('failed', `The ${where} on screen changed before the step was sent, so nothing was changed.`);
+    if (!onTab(target)) throw fail('wrong-place', `The ${where} on screen changed before the step was sent, so nothing was changed.`);
     const el = active();
     const elementId = String(el.get('elementId'));
     // A dialog open in Onshape would take the step's changes into its own edit.
@@ -2282,7 +2281,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     };
     try {
       for (const [index, pending] of prepared.entries()) {
-        if (!onTab(elementId)) throw fail('failed', 'The tab on screen changed during the step.');
+        if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
         let started: Started | null;
         let versionBefore = '';
         try {
@@ -2290,11 +2289,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             started = await pending.start();
           } catch (error) {
             // What a change read may be gone because the tab on screen changed while it read.
-            if (!onTab(elementId)) throw fail('failed', 'The tab on screen changed during the step.');
+            if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
             throw error;
           }
           // Reading what a change needs can wait on Onshape: the tab on screen may have changed meanwhile.
-          if (!onTab(elementId)) throw fail('failed', 'The tab on screen changed during the step.');
+          if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
           // Reading what a change needs can take a while: another edit sent meanwhile stops the step
           // before this one goes or is passed over, as what it read may already be gone.
           if (kind === 'assembly' && foreign()) throw fail('failed', made.length > 0 ? 'cadflow sent nothing more.' : 'Another edit was sent from this tab during the step, so cadflow sent nothing.');
@@ -2343,7 +2342,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               made.push(started.description);
               madeBy.push(pending);
             }
-            throw fail('failed', 'The tab on screen changed during the step.');
+            throw fail('wrong-place', 'The tab on screen changed during the step.');
           }
           if (shows) seen.add(pending);
           if (!shows) {

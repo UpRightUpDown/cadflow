@@ -1046,8 +1046,8 @@ export interface DocumentTools {
    * @places onshape
    * @throws invalid-args A unit is not one Onshape offers, or a kind is not length, angle or mass. The message lists what fits.
    * @throws cannot-edit The person can only view this document.
-   * @throws wrong-place No workspace was open when you asked.
-   * @throws failed Onshape did not show the new units in time, another workspace opened in the tab before they were sent or shown, or Onshape refused the call. The message says why.
+   * @throws wrong-place No workspace was open when you asked, or another workspace opened in the tab before the units were sent. Nothing was changed.
+   * @throws failed Onshape did not show the new units in time, another workspace opened in the tab before they were shown, or Onshape refused the call. The message says why.
    * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot find its units.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -1075,9 +1075,9 @@ export interface DocumentTools {
    * the tab on screen, and answers its id and name. Adding a tab has no entry in Onshape's undo list.
    * @places onshape
    * @throws cannot-edit The person can only view this document.
-   * @throws wrong-place No workspace was open when you asked.
+   * @throws wrong-place No workspace was open when you asked, or another workspace opened in the tab before the Variable Studio was made. Nothing was made.
    * @throws rejected Onshape refused the call or made no Variable Studio.
-   * @throws failed Another workspace opened in the tab, or Onshape did not answer or show the new tab in time. The message says why.
+   * @throws failed Onshape did not answer or show the new tab in time. The message says why.
    * @throws not-available Onshape's page has changed and cadflow cannot add tabs.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -1122,8 +1122,8 @@ export interface VariableStudioTools {
    * @throws invalid-args The tab on screen is not a Variable Studio, it has no such variable, or the expression is empty.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused the expression, could not build with it and it was set back, or the variable holds it already and it cannot be built. The message says which.
-   * @throws wrong-place No Variable Studio was open when you asked.
-   * @throws failed Onshape did not answer or show the new expression in time, or another tab or workspace opened before it was sent. The message says why.
+   * @throws wrong-place No Variable Studio was open when you asked, or another tab or workspace opened before the expression was sent. Nothing was changed.
+   * @throws failed Onshape did not answer or show the new expression in time, or another tab or workspace opened after it was sent. The message says why.
    * @throws not-available Onshape's page has changed and cadflow cannot reach the variable table.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -1236,9 +1236,9 @@ export interface PartStudioTools {
    * @throws busy A feature or sketch is open for editing in Onshape. Close it and try again.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
-   * @throws wrong-place The tab on screen is not a Part Studio, or no workspace was open when you asked.
+   * @throws wrong-place The tab on screen is not a Part Studio, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-   * @throws failed Onshape did not answer in time, the Part Studio on screen changed, or cadflow could not take back a failed step without undoing something else. The message says what to undo.
+   * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step, such as when the tab on screen changed after a change was made. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { refs } = await cadflow.partStudio.change([
@@ -1307,8 +1307,8 @@ export interface AssemblyTools {
    * @throws invalid-args The tab on screen is not an Assembly, the row is not there, or the number is not text of at most 200 characters.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape did not set the part number.
-   * @throws wrong-place No workspace was open when you asked.
-   * @throws failed Onshape did not show the new number in time, or another workspace opened in the tab. The message says why.
+   * @throws wrong-place No workspace was open when you asked, or another tab or workspace opened before the number was sent. Nothing was changed.
+   * @throws failed Onshape did not show the new number in time, or another tab or workspace opened before it was shown. The message says why.
    * @throws not-available Onshape's page has changed and cadflow cannot reach the Bill of Materials.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -1328,9 +1328,9 @@ export interface AssemblyTools {
    * @throws busy A mate or other feature is open for editing in Onshape. Close it and try again.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
-   * @throws wrong-place The tab on screen is not an Assembly, or no workspace was open when you asked.
+   * @throws wrong-place The tab on screen is not an Assembly, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-   * @throws failed Onshape did not answer in time, the Assembly on screen changed, or cadflow could not take back a failed step without undoing something else. The message says what to undo.
+   * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step, such as when the tab on screen changed after a change was made. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { refs } = await cadflow.assembly.change([
@@ -1443,9 +1443,9 @@ export interface OnshapeTools {
    * @throws busy A feature or sketch is open for editing in Onshape.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused the feature or left it failing. Nothing of it is left. The message is Onshape's own.
-   * @throws wrong-place The tab on screen is not a Part Studio, or it changed while cadflow looked the command up.
+   * @throws wrong-place The tab on screen is not a Part Studio, or it changed while cadflow looked the command up or during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find its commands or what changing needs.
-   * @throws failed Onshape did not answer in time. The message says what to do.
+   * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step. The message says what to do.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { refs } = await cadflow.partStudio.change([{ sketch: { on: { plane: 'top' }, ref: 'square', entities: [{ rectangle: 'r', from: [0, 0], to: [10, 10] }] } }]);
