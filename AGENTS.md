@@ -23,7 +23,6 @@ Use one word for one thing, from [docs/internals/00_glossary.md](docs/internals/
 - Live checks against Onshape use the scratch document only.
 - Close the app by its window, never by killing the process, or the session is lost.
 - Never stash, check out or reset in a shared checkout. Work in your own worktree.
-- Never send a message that wedges an Onshape element (see [docs/internals/02_onshape.md](docs/internals/02_onshape.md)).
 
 ## Hit every surface
 
@@ -82,10 +81,11 @@ A package imports only from the layer below it and from `contracts` and `ui`. Th
 | Before changing | Read |
 |---|---|
 | How the layers and processes fit | [docs/internals/01_architecture.md](docs/internals/01_architecture.md) |
-| `packages/toolkit` | [docs/internals/02_onshape.md](docs/internals/02_onshape.md) |
 | Anything on screen, `packages/ui` | [docs/internals/05_screen.md](docs/internals/05_screen.md) |
-| Tests, scenarios, `packages/control` | [06_testing.md](docs/internals/06_testing.md), [04_control.md](docs/internals/04_control.md) |
+| Tests and scenarios | [docs/internals/06_testing.md](docs/internals/06_testing.md) |
 | Releases and updates | [docs/internals/07_release.md](docs/internals/07_release.md) |
+
+A package with rules of its own keeps them in an `AGENTS.md` in its folder. Read it before changing that package.
 
 ## Code
 
