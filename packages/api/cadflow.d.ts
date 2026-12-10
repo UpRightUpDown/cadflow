@@ -898,6 +898,9 @@ export interface Functions {
    * @throws invalid-args The arguments do not fit the function's manifest. The message names the field.
    * @throws no-handler The package runs, but its code has not handed cadflow the function.
    * @throws failed The function failed, or answered something its manifest does not allow.
+   * @throws host-stopped The function is in the package's host code, and its host stopped while it answered. The next call starts it again.
+   * @throws host-off The function is in the package's host code, and its host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
+   * @throws not-available Host code called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { features } = await cadflow.functions.call('acme.features', { failing: true });
@@ -931,6 +934,7 @@ export interface Files {
    * @throws not-allowed The file is outside your data folder and the folders the person chose.
    * @throws not-found There is no such file.
    * @throws too-large The file is larger than 50 MB.
+   * @throws invalid-args The path is not text.
    * @throws not-available Page code called it: files exist only in host code.
    * @example
    * const folder = cadflow.settings.get('acme.folder');
@@ -944,6 +948,7 @@ export interface Files {
    * Writes a text file, replacing one that is there and making the folders it needs.
    * @places app
    * @throws not-allowed The file is outside your data folder and the folders the person chose, or in a folder you may only read.
+   * @throws invalid-args The path is not text.
    * @throws not-available Page code called it: files exist only in host code.
    * @example
    * await cadflow.files.write('counts/today.json', JSON.stringify({ parts: 12 }));
@@ -954,6 +959,7 @@ export interface Files {
    * @places app
    * @throws not-allowed The folder is outside your data folder and the folders the person chose.
    * @throws not-found There is no such folder.
+   * @throws invalid-args The path is not text.
    * @throws not-available Page code called it: files exist only in host code.
    * @example
    * const entries = await cadflow.files.list();
@@ -966,6 +972,7 @@ export interface Files {
    * @places app
    * @throws not-allowed The file is outside your data folder and the folders the person chose, or in a folder you may only read.
    * @throws not-found There is no such file.
+   * @throws invalid-args The path is not text.
    * @throws not-available Page code called it: files exist only in host code.
    * @example
    * await cadflow.files.write('old.txt', 'Made to be removed.');
@@ -1233,7 +1240,7 @@ export interface PartStudioTools {
    * @places partStudio
    * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, or a name points at no feature. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
-   * @throws busy A feature or sketch is open for editing in Onshape. Close it and try again.
+   * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. Close it, or try again in a moment.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place The tab on screen is not a Part Studio, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
@@ -1325,7 +1332,7 @@ export interface AssemblyTools {
    * @places assembly
    * @throws invalid-args A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, or a parameter does not exist or a value does not fit it. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
-   * @throws busy A mate or other feature is open for editing in Onshape. Close it and try again.
+   * @throws busy A mate or other feature is open for editing in Onshape, or Onshape is still busy with an earlier change. Close it, or try again in a moment.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place The tab on screen is not an Assembly, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
@@ -1399,7 +1406,9 @@ export interface OnshapeTools {
    * an Assembly's tools, or a sketch's tools while one is open.
    * @places partStudio, assembly
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws busy Onshape is still loading the tab.
    * @throws not-available Onshape's page has changed and cadflow cannot find its commands.
+   * @throws failed Onshape refused the call. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const commands = await cadflow.onshape.commands();
@@ -1440,7 +1449,7 @@ export interface OnshapeTools {
    * @throws command-not-found Onshape offers no command with that id in the tab on screen.
    * @throws invalid-args The command is not one of Onshape's own Part Studio features, or a value does not fit. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step.
-   * @throws busy A feature or sketch is open for editing in Onshape.
+   * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused the feature or left it failing. Nothing of it is left. The message is Onshape's own.
    * @throws wrong-place The tab on screen is not a Part Studio, or it changed while cadflow looked the command up or during the step and nothing of it is left.
@@ -1460,8 +1469,8 @@ export interface OnshapeTools {
    * @places partStudio, assembly
    * @throws busy Onshape is still answering an earlier call, or the open dialog changed while it waited. Nothing was closed.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or it changed while Onshape answered. Nothing was closed.
-   * @throws failed cadflow sent Onshape the cancel, but Onshape did not answer it, or take out the feature the dialog started, in time. The message says what to check.
    * @throws not-available Onshape's page has changed and cadflow cannot find its dialogs.
+   * @throws failed cadflow sent Onshape the cancel, but Onshape did not answer it, or take out the feature the dialog started, in time. The message says what to check.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { closed } = await cadflow.onshape.closeDialog();
@@ -1755,6 +1764,7 @@ export interface ScreenTools {
    * @places onshape
    * @throws invalid-args `text` is not text, or `onCancel` is not a function.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * let stopped = false;
    * const note = cadflow.screen.progress('Checking 3 parts', { onCancel: () => (stopped = true) });
@@ -1773,6 +1783,7 @@ export interface ScreenTools {
    * @throws invalid-args There is no question, or not one to four different choices.
    * @throws busy Another package holds the keyboard and pointer.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const choice = await cadflow.screen.ask('Replace the 3 bolts?', ['Replace bolts', 'Keep them']);
    * cadflow.log(choice === null ? 'The person pressed Esc.' : `The person chose ${choice}.`);
@@ -1790,6 +1801,7 @@ export interface ScreenTools {
    * @throws busy Another package holds the keyboard and pointer.
    * @throws wrong-place There is no 3D view on screen.
    * @throws screen-off Your interface was turned off in this tab, before or during the pick, after one of its components threw.
+   * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * try {
    *   const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a round face', filter: (item) => item.surface === 'cylinder' });
@@ -1810,6 +1822,7 @@ export interface ScreenTools {
    * @throws busy Another package, or yours, already holds the keyboard and pointer.
    * @throws wrong-place There is no 3D view on screen.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * await new Promise((done) => {
    *   const release = cadflow.screen.takeInput({
@@ -1831,6 +1844,7 @@ export interface ScreenTools {
    * @places onshape
    * @throws invalid-args The text is empty or longer than 40 characters, the icon is not one of Lucide's, or the command is not yours.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const features = await cadflow.partStudio.features();
    * cadflow.screen.topRow({ text: `${features.length} features`, icon: 'list', command: 'acme.count', title: 'Count the features' });
@@ -1846,6 +1860,7 @@ export interface ScreenTools {
    * @places onshape
    * @throws invalid-args An entry's command is not yours, its icon is not one of Lucide's or is missing, or there are more than eight.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * cadflow.screen.toolbar([{ command: 'acme.count', icon: 'list' }, { command: 'acme.turn', icon: 'rotate-3d' }]);
    * cadflow.screen.toolbar([]);
@@ -1858,6 +1873,7 @@ export interface ScreenTools {
    * @places onshape
    * @throws invalid-args An entry's command is not yours, its icon is not one of Lucide's, or there are more than eight.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * cadflow.screen.menu([{ command: 'acme.count' }]);
    * cadflow.screen.menu([]);

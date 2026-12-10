@@ -175,6 +175,9 @@ Calls a function by id, and answers what it answered. A function of `cadflow` is
 - `invalid-args`: The arguments do not fit the function's manifest. The message names the field.
 - `no-handler`: The package runs, but its code has not handed cadflow the function.
 - `failed`: The function failed, or answered something its manifest does not allow.
+- `host-stopped`: The function is in the package's host code, and its host stopped while it answered. The next call starts it again.
+- `host-off`: The function is in the package's host code, and its host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
+- `not-available`: Host code called a function of `cadflow`, which runs only in page code, or a page code function while the tab on screen is not an Onshape document.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -473,7 +476,7 @@ If Onshape refuses a change, or the step leaves a feature failing that did not f
 
 - `invalid-args`: A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, or a name points at no feature. The message names it.
 - `cancelled`: A package's `model.changing` handler stopped the step. The message names it.
-- `busy`: A feature or sketch is open for editing in Onshape. Close it and try again.
+- `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. Close it, or try again in a moment.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
 - `wrong-place`: The tab on screen is not a Part Studio, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
@@ -611,7 +614,7 @@ Changes the Assembly on screen with one step: the changes, in order. It works as
 
 - `invalid-args`: A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, or a parameter does not exist or a value does not fit it. The message names it.
 - `cancelled`: A package's `model.changing` handler stopped the step. The message names it.
-- `busy`: A mate or other feature is open for editing in Onshape. Close it and try again.
+- `busy`: A mate or other feature is open for editing in Onshape, or Onshape is still busy with an earlier change. Close it, or try again in a moment.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
 - `wrong-place`: The tab on screen is not an Assembly, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
@@ -744,7 +747,9 @@ Lists the commands Onshape's tool search offers in the tab on screen: a Part Stu
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `busy`: Onshape is still loading the tab.
 - `not-available`: Onshape's page has changed and cadflow cannot find its commands.
+- `failed`: Onshape refused the call. The message says why.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -799,7 +804,7 @@ Makes the feature one of Onshape's own Part Studio feature commands makes, with 
 - `command-not-found`: Onshape offers no command with that id in the tab on screen.
 - `invalid-args`: The command is not one of Onshape's own Part Studio features, or a value does not fit. The message names it.
 - `cancelled`: A package's `model.changing` handler stopped the step.
-- `busy`: A feature or sketch is open for editing in Onshape.
+- `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused the feature or left it failing. Nothing of it is left. The message is Onshape's own.
 - `wrong-place`: The tab on screen is not a Part Studio, or it changed while cadflow looked the command up or during the step and nothing of it is left.
@@ -829,8 +834,8 @@ Closes the dialog open in Onshape without its changes, as its own Cancel does: a
 
 - `busy`: Onshape is still answering an earlier call, or the open dialog changed while it waited. Nothing was closed.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or it changed while Onshape answered. Nothing was closed.
-- `failed`: cadflow sent Onshape the cancel, but Onshape did not answer it, or take out the feature the dialog started, in time. The message says what to check.
 - `not-available`: Onshape's page has changed and cadflow cannot find its dialogs.
+- `failed`: cadflow sent Onshape the cancel, but Onshape did not answer it, or take out the feature the dialog started, in time. The message says what to check.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -937,6 +942,7 @@ Shows a progress note at the bottom of the 3D view, with a Cancel button when yo
 
 - `invalid-args`: `text` is not text, or `onCancel` is not a function.
 - `screen-off`: Your interface was turned off in this tab after one of its components threw.
+- `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
 
@@ -965,6 +971,7 @@ Asks the person a question with one to four choices, each a label that names its
 - `invalid-args`: There is no question, or not one to four different choices.
 - `busy`: Another package holds the keyboard and pointer.
 - `screen-off`: Your interface was turned off in this tab after one of its components threw.
+- `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
 
@@ -990,6 +997,7 @@ Asks the person to pick an item of a kind in the 3D view, and answers it, typed,
 - `busy`: Another package holds the keyboard and pointer.
 - `wrong-place`: There is no 3D view on screen.
 - `screen-off`: Your interface was turned off in this tab, before or during the pick, after one of its components threw.
+- `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
 
@@ -1018,6 +1026,7 @@ Takes the keyboard, and presses, drags and clicks of the left button over the 3D
 - `busy`: Another package, or yours, already holds the keyboard and pointer.
 - `wrong-place`: There is no 3D view on screen.
 - `screen-off`: Your interface was turned off in this tab after one of its components threw.
+- `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
 
@@ -1050,6 +1059,7 @@ Puts a button or readout in the shell's top row, beside the address bar, while t
 
 - `invalid-args`: The text is empty or longer than 40 characters, the icon is not one of Lucide's, or the command is not yours.
 - `screen-off`: Your interface was turned off in this tab after one of its components threw.
+- `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
 
@@ -1073,6 +1083,7 @@ Adds a section of your commands to Onshape's toolbar, in place of the one you ad
 
 - `invalid-args`: An entry's command is not yours, its icon is not one of Lucide's or is missing, or there are more than eight.
 - `screen-off`: Your interface was turned off in this tab after one of its components threw.
+- `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
 
@@ -1095,6 +1106,7 @@ Adds your commands to the 3D view's right-click menu, in place of those you adde
 
 - `invalid-args`: An entry's command is not yours, its icon is not one of Lucide's, or there are more than eight.
 - `screen-off`: Your interface was turned off in this tab after one of its components threw.
+- `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
 
@@ -1138,6 +1150,7 @@ Reads a text file and answers its text.
 - `not-allowed`: The file is outside your data folder and the folders the person chose.
 - `not-found`: There is no such file.
 - `too-large`: The file is larger than 50 MB.
+- `invalid-args`: The path is not text.
 - `not-available`: Page code called it: files exist only in host code.
 
 **Example:**
@@ -1163,6 +1176,7 @@ Writes a text file, replacing one that is there and making the folders it needs.
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-allowed`: The file is outside your data folder and the folders the person chose, or in a folder you may only read.
+- `invalid-args`: The path is not text.
 - `not-available`: Page code called it: files exist only in host code.
 
 **Example:**
@@ -1185,6 +1199,7 @@ Lists the files and folders in a folder: your data folder, without a path.
 
 - `not-allowed`: The folder is outside your data folder and the folders the person chose.
 - `not-found`: There is no such folder.
+- `invalid-args`: The path is not text.
 - `not-available`: Page code called it: files exist only in host code.
 
 **Example:**
@@ -1208,6 +1223,7 @@ Removes a file, or a folder and everything in it. The folders you were given can
 
 - `not-allowed`: The file is outside your data folder and the folders the person chose, or in a folder you may only read.
 - `not-found`: There is no such file.
+- `invalid-args`: The path is not text.
 - `not-available`: Page code called it: files exist only in host code.
 
 **Example:**
