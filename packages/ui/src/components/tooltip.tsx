@@ -1,5 +1,5 @@
 import { Tooltip as TooltipPrimitive } from 'radix-ui';
-import type { ReactElement, ReactNode } from 'react';
+import type { FocusEvent, ReactElement, ReactNode } from 'react';
 import { Kbd } from './kbd.tsx';
 
 /**
@@ -15,6 +15,12 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// Focus opens a tooltip only when it came from the keyboard. Focus that a click left behind comes back
+// with the window, and focus moving to a control inside the trigger is that control's to show.
+const keyboardFocusOnly = (event: FocusEvent<HTMLElement>) => {
+  if (!event.currentTarget.matches(':focus-visible')) event.preventDefault();
+};
+
 /**
  * A control's name, and its keys as key caps, shown beside it. For a control that shows only an
  * icon, or text cut short. Opening after the delay fades in; opening at once does not. `hidden` keeps
@@ -29,20 +35,22 @@ export function Tooltip({
 }: {
   label: string;
   keys?: string | undefined;
-  side?: 'top' | 'bottom';
+  side?: 'top' | 'bottom' | 'left';
   hidden?: boolean;
   children: ReactElement;
 }) {
   return (
     <TooltipPrimitive.Root>
-      <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
+      <TooltipPrimitive.Trigger asChild onFocus={keyboardFocusOnly}>
+        {children}
+      </TooltipPrimitive.Trigger>
       {!hidden && (
         <TooltipPrimitive.Portal>
           <TooltipPrimitive.Content
             side={side}
             sideOffset={4}
             collisionPadding={4}
-            className="pointer-events-none z-50 flex max-w-80 origin-(--radix-tooltip-content-transform-origin) items-center gap-2 rounded-md border border-border bg-surface px-2 py-1 text-xs text-surface-foreground shadow-overlay select-none data-[state=delayed-open]:animate-tooltip-in"
+            className="pointer-events-none z-50 flex max-w-[calc(100vw-8px)] origin-(--radix-tooltip-content-transform-origin) items-center gap-2 rounded-md border border-border bg-surface px-2 py-1 text-xs text-surface-foreground shadow-overlay select-none data-[state=delayed-open]:animate-tooltip-in"
           >
             <span className="truncate">{label}</span>
             {keys && <Kbd keys={keys} />}

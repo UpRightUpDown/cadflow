@@ -118,7 +118,8 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
         </Button>
       )}
       <TopRow items={state.topRow} />
-      <Tooltip side="top" label="Show all commands" keys={keysOf(state, 'palette.open')}>
+      {/* Leftward: above it, the system draws the window's buttons over the tab strip. */}
+      <Tooltip side="left" label="Show all commands" keys={keysOf(state, 'palette.open')}>
         <Button variant="ghost" size="icon" aria-label="Show all commands" data-tour="palette keys packages" onClick={() => run('palette.open')}>
           <Menu {...icon} />
         </Button>
