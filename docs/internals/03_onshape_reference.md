@@ -74,7 +74,6 @@ Frames are binary with permessage-deflate, in the `v1.chunked.onshape.com` subpr
 | `nodeId` | 16 or 17 characters of letters, digits, `+` and `/` |
 | Feature id | `F`, 14 letters and digits, then `_1`; Onshape's own are 15 characters, `_` and the feature list's largest cycle index plus one |
 | Sketch entity id | 12 characters, chosen by the client |
-| Standard planes | Top `JDC`, Front `JCC`, Right `JEC` |
 
 Any unique id of the right shape works.
 
