@@ -1,5 +1,5 @@
-// Quit and start again: the tabs, the window's size and place, and a sign-in cookie come back.
-// The run works off screen, so the place saved before it must be the place kept after it.
+// Quit and start again: the tabs and a sign-in cookie come back, and the window's saved size and
+// place are kept. The run works off screen, so the place saved before it is the place after it.
 // The cookie is a session cookie, the kind Onshape's sign-in uses, which Chromium drops at quit.
 // With "Reopen tabs at start" off, the tabs stay closed and the sign-in is still kept.
 import assert from 'node:assert/strict';
