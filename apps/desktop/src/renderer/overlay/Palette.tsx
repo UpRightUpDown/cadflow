@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { commandsRun, shellShow, type ShellState } from '@cadflow/contracts/shell';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@cadflow/ui/components/command';
 import { Kbd } from '@cadflow/ui/components/kbd';
-import { call } from '../bridge.ts';
+import { call, run } from '../bridge.ts';
 
-const close = () => void call(shellShow, { screen: null });
+const close = () => run('screen.close');
 
 // The commands the tour's steps name, which it rings in the palette.
 const tourCommands: Record<string, string> = { 'keys.open': 'keys', 'packages.open': 'packages' };
@@ -14,7 +14,7 @@ const tourCommands: Record<string, string> = { 'keys.open': 'keys', 'packages.op
  * It opens from a key, so it appears at once.
  */
 export function Palette({ state }: { state: ShellState }) {
-  const available = state.commands.filter((command) => command.available && command.id !== 'palette.open');
+  const available = state.commands.filter((command) => command.available && command.id !== 'palette.open' && command.id !== 'screen.close');
   const [query, setQuery] = useState(state.search);
   // The command the tour rings starts selected, so the list scrolls to it and Enter runs it.
   const ringed = Object.keys(tourCommands).find((id) => tourCommands[id] === state.tour);

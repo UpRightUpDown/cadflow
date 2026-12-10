@@ -75,6 +75,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({ id: 'keys.open', title: 'Open keys', run: () => shell().setScreen('keys') });
   add({ id: 'settings.open', title: 'Open settings', keys: ['Mod+,'], run: () => shell().setScreen('settings') });
   add({ id: 'packages.open', title: 'Open packages', run: () => shell().setScreen('packages') });
+  add({ id: 'screen.close', title: 'Close the palette or screen', available: () => shell().screen !== null, run: () => shell().setScreen(null) });
   add({
     id: 'packages.addFolder',
     title: 'Add a package from a folder',
