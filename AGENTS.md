@@ -74,8 +74,6 @@ Use the template in `.github/pull_request_template.md`. One problem per PR, with
 - `lint/oxlint-plugin-cadflow`: cadflow's own lint rules, each with a test.
 - `scripts`: build, release and check scripts, in TypeScript.
 
-A package imports only from the layer below it and from `contracts` and `ui`. The `layer-imports` lint rule enforces the order.
-
 ## Read first
 
 | Before changing | Read |

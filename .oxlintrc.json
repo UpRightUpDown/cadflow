@@ -45,7 +45,8 @@
         "lint/**"
       ],
       "rules": {
-        "cadflow/onshape-only-in-toolkit": "off"
+        "cadflow/onshape-only-in-toolkit": "off",
+        "cadflow/no-wedging-messages": "off"
       }
     }
   ]

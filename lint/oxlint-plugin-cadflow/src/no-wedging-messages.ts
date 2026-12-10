@@ -17,7 +17,12 @@ export const noWedgingMessages: Rule = {
       Literal: (node: { value: unknown }) => check(node, node.value),
       TemplateElement: (node: { value: { cooked?: string | null } }) => check(node, node.value.cooked),
       // A drag that starts with no measuring call never ends: its GBTUiAssemblyDragEnd is never answered.
-      Property: (node: { key: { type: string; name?: string; value?: unknown }; value: { type: string; value?: unknown } }) => {
+      Property: (node: {
+        computed: boolean;
+        key: { type: string; name?: string; value?: unknown };
+        value: { type: string; value?: unknown };
+      }) => {
+        if (node.computed) return;
         const key = node.key.type === 'Identifier' ? node.key.name : node.key.value;
         if (key === 'measureDuringDragCall' && node.value.type === 'Literal' && node.value.value === null) {
           context.report({ node, message: 'A drag with measureDuringDragCall: null wedges the element; pass a call' });
