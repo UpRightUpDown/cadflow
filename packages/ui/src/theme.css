@@ -57,9 +57,24 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
-  * {
-    scrollbar-color: var(--input) transparent;
-    scrollbar-width: thin;
+  /* A thin thumb with no arrow buttons. The standard scrollbar-color and scrollbar-width would bring
+     back Windows' classic bar, so the thumb is drawn with these instead. */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: var(--scrollbar) padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-hover);
+  }
+  ::-webkit-scrollbar-button,
+  ::-webkit-scrollbar-corner {
+    display: none;
   }
   ::selection {
     background: var(--accent);

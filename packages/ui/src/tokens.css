@@ -29,6 +29,8 @@
   --hover: rgb(27 31 36 / 0.07);
   --pressed: rgb(27 31 36 / 0.12);
   --scrim: rgb(15 17 21 / 0.18);
+  --scrollbar: rgb(27 31 36 / 0.3);
+  --scrollbar-hover: rgb(27 31 36 / 0.5);
   --shadow-overlay: 0 8px 28px rgb(15 17 21 / 0.18), 0 1px 3px rgb(15 17 21 / 0.12);
 
   --radius: 6px;
@@ -78,6 +80,8 @@
     --hover: rgb(232 234 237 / 0.08);
     --pressed: rgb(232 234 237 / 0.13);
     --scrim: rgb(0 0 0 / 0.32);
+    --scrollbar: rgb(232 234 237 / 0.28);
+    --scrollbar-hover: rgb(232 234 237 / 0.45);
     --shadow-overlay: 0 10px 32px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
   }
 }

@@ -26,7 +26,8 @@ export function Screen({
 }) {
   return (
     <div
-      className="h-full overflow-y-auto bg-background"
+      // Room for the scrollbar on both sides, scrolling or not, so the column never shifts between screens.
+      className="h-full overflow-y-auto bg-background [scrollbar-gutter:stable_both-edges]"
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !event.defaultPrevented) close();
       }}
