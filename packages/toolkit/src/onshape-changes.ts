@@ -2488,9 +2488,18 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (!kind) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and the tab on screen is not one.` } };
     const missing = needs[kind].find((piece) => off.has(piece) || options.fail.includes(piece));
     if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
-    const elementId = (args as { elementId?: unknown } | null)?.elementId;
+    const { elementId, workspaceId } = (args ?? {}) as { elementId?: unknown; workspaceId?: unknown };
     if (typeof elementId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and none was on screen when it was asked for.` } };
-    const run = queue.then(() => undoOrRedo(name === 'onshape.undo' ? 'undo' : 'redo', kind, elementId));
+    // As a step: another workspace has its tabs by the same ids.
+    if (typeof workspaceId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in an open workspace, and none was open when it was asked for.` } };
+    const run = queue.then(async () => {
+      stepWorkspace = workspaceId;
+      try {
+        return await undoOrRedo(name === 'onshape.undo' ? 'undo' : 'redo', kind, elementId);
+      } finally {
+        stepWorkspace = undefined;
+      }
+    });
     queue = run.catch(() => {});
     return answerOf(name, run);
   }

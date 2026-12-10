@@ -602,8 +602,8 @@ export function startPage(host: PageHost): void {
     }
     // An undo or redo goes to the tab on screen now, though it waits its turn. It is not a step, so no chain.
     if (name === 'onshape.undo' || name === 'onshape.redo') {
-      const elementId = toolkit.element();
-      return inTurn(() => (alive(pkg) ? toolkit!.call(name, { elementId }) : off(pkg.name)));
+      const given = { elementId: toolkit.element(), workspaceId: workspaceNow() };
+      return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
     const planner = Object.hasOwn(planners, name) ? planners[name]! : null;
     if (!planner) return toolkit.call(name, args);

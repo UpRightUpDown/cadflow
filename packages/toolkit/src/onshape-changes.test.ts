@@ -764,11 +764,11 @@ describe('onshapeChanges', () => {
   it("undoes a whole step and redoes it with Onshape's own undo and redo, as Ctrl+Z and Ctrl+Y do", async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
-    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
-    expect(await changes.call('onshape.undo', { elementId: 'e1' })).toEqual({ value: { entries: ['Insert feature : Extrude (Acme)', 'Insert feature : Sketch (Acme)'] } });
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ value: { entries: ['Insert feature : Extrude (Acme)', 'Insert feature : Sketch (Acme)'] } });
     expect(page.features()).toEqual([]);
     expect(page.lists.redoStrings).toEqual(['Insert feature : Sketch (Acme)', 'Insert feature : Extrude (Acme)']);
-    expect(await changes.call('onshape.redo', { elementId: 'e1' })).toEqual({ value: { entries: ['Insert feature : Extrude (Acme)', 'Insert feature : Sketch (Acme)'] } });
+    expect(await changes.call('onshape.redo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ value: { entries: ['Insert feature : Extrude (Acme)', 'Insert feature : Sketch (Acme)'] } });
     expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
     expect(page.sent.filter((name) => name === 'ui.GBTUiUndo' || name === 'ui.GBTUiRedo')).toEqual(['ui.GBTUiUndo', 'ui.GBTUiRedo']);
   });
@@ -776,17 +776,17 @@ describe('onshapeChanges', () => {
   it('undoes one entry that is not a step, as Ctrl+Z does', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
-    await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) });
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
     page.personEdits('Rename : Mine');
-    expect(await changes.call('onshape.undo', { elementId: 'e1' })).toEqual({ value: { entries: ['Rename : Mine'] } });
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ value: { entries: ['Rename : Mine'] } });
     expect(page.lists.undoStrings).toEqual(['Insert feature : Extrude (Acme)', 'Insert feature : Sketch (Acme)']);
   });
 
   it('refuses an undo or redo with nothing to take back or put back, and sends nothing', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
-    expect(await changes.call('onshape.undo', { elementId: 'e1' })).toEqual({ error: { code: 'rejected', message: 'There is nothing to undo in this Part Studio.' } });
-    expect(await changes.call('onshape.redo', { elementId: 'e1' })).toEqual({ error: { code: 'rejected', message: 'There is nothing to redo in this Part Studio.' } });
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ error: { code: 'rejected', message: 'There is nothing to undo in this Part Studio.' } });
+    expect(await changes.call('onshape.redo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ error: { code: 'rejected', message: 'There is nothing to redo in this Part Studio.' } });
     expect(page.sent).toEqual([]);
   });
 
@@ -794,8 +794,9 @@ describe('onshapeChanges', () => {
     const page = studio({ editing: true });
     const changes = onshapeChanges({ fail: [] }, page.root);
     page.personEdits('Rename : Mine');
-    expect(await changes.call('onshape.undo', { elementId: 'e1' })).toEqual({ error: { code: 'busy', message: 'A feature or sketch is open for editing in Onshape. Close it, then try again.' } });
-    expect(await changes.call('onshape.undo', { elementId: 'other' })).toEqual({ error: { code: 'wrong-place', message: 'The Part Studio on screen changed before the undo was sent, so nothing was undone.' } });
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ error: { code: 'busy', message: 'A feature or sketch is open for editing in Onshape. Close it, then try again.' } });
+    expect(await changes.call('onshape.undo', { elementId: 'other', workspaceId: 'w1' })).toEqual({ error: { code: 'wrong-place', message: 'The Part Studio on screen changed before the undo was sent, so nothing was undone.' } });
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w-other' })).toEqual({ error: { code: 'wrong-place', message: 'The Part Studio on screen changed before the undo was sent, so nothing was undone.' } });
     expect(page.sent).toEqual([]);
   });
 

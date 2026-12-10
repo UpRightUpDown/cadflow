@@ -667,9 +667,9 @@ describe('onshapeChanges in an Assembly', () => {
     const changing = onshapeChanges({ fail: [] }, page.root);
     await step(page, pair, changing);
     const entries = ['Rename : Pair (Acme)', 'Insert feature : Fastened (Acme)', 'Insert : Part 1 (Acme)', 'Insert : Part 1 (Acme)'];
-    expect(await changing.call('onshape.undo', { elementId: 'a1' })).toEqual({ value: { entries } });
+    expect(await changing.call('onshape.undo', { elementId: 'a1', workspaceId: 'w1' })).toEqual({ value: { entries } });
     expect(page.tree()).toEqual([]);
-    expect(await changing.call('onshape.redo', { elementId: 'a1' })).toEqual({ value: { entries } });
+    expect(await changing.call('onshape.redo', { elementId: 'a1', workspaceId: 'w1' })).toEqual({ value: { entries } });
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair']);
   });
 
