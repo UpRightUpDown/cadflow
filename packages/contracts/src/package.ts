@@ -7,7 +7,7 @@ import { valueType } from './value-type.ts';
 // list, turn on, turn off and reload them.
 
 /** The first words of ids that belong to cadflow itself, so no package can take one of its names. */
-export const reservedIds = ['address', 'app', 'bars', 'cadflow', 'commands', 'keys', 'logs', 'outside', 'packages', 'page', 'palette', 'search', 'settings', 'shell', 'tabs', 'toolkit', 'tour', 'updates', 'window'];
+export const reservedIds = ['address', 'app', 'bars', 'cadflow', 'commands', 'keys', 'logs', 'outside', 'packages', 'page', 'palette', 'screen', 'search', 'settings', 'shell', 'tabs', 'toolkit', 'tour', 'updates', 'window'];
 
 /**
  * cadflow's events, by name: a before-event runs through its listeners as a chain
