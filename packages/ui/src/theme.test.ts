@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const theme = readFileSync(new URL('./theme.css', import.meta.url), 'utf8');
+// Comments are dropped so a rule's own explanation can name the properties it avoids.
+const theme = readFileSync(new URL('./theme.css', import.meta.url), 'utf8').replaceAll(/\/\*[\s\S]*?\*\//g, '');
 
 describe('theme.css scrollbars', () => {
   // Chromium draws Windows' classic scrollbar, arrow buttons and all, for any element that sets
