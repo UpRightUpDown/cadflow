@@ -155,11 +155,11 @@ export function KeysScreen({ state }: { state: ShellState }) {
           const bindings = state.bindings.filter((b) => b.command === command.id);
           const adding = editing?.command === command.id && editing.replacing === null;
           return (
-            <div key={command.id} className="group grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_88px_72px] items-start gap-x-4 py-2">
+            <div key={command.id} className="group grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_88px_72px] items-start gap-x-4 py-0.5">
               <span className="pt-1 text-sm text-foreground" title={command.id}>
                 {command.title}
               </span>
-              <div className="col-span-3 flex flex-col gap-2">
+              <div className="col-span-3 flex flex-col gap-0.5">
                 {bindings.map((binding, index) => (
                   <div key={idOf(binding)} className="grid grid-cols-[minmax(0,1.4fr)_88px_72px] items-start gap-x-4">
                     {editing?.replacing && idOf(editing.replacing) === idOf(binding) ? (
@@ -206,10 +206,13 @@ export function KeysScreen({ state }: { state: ShellState }) {
                   </div>
                 )}
                 {bindings.length === 0 && !adding && (
-                  <Button variant="quiet" size="sm" className="self-start" onClick={() => setEditing({ command: command.id, replacing: null })}>
-                    <Plus className="size-3.5" strokeWidth={1.75} />
-                    Add keys
-                  </Button>
+                  // On the same 28 px line as a binding's key caps, so every row is 32 px.
+                  <div className="flex h-7 items-center">
+                    <Button variant="quiet" size="sm" onClick={() => setEditing({ command: command.id, replacing: null })}>
+                      <Plus className="size-3.5" strokeWidth={1.75} />
+                      Add keys
+                    </Button>
+                  </div>
                 )}
               </div>
             </div>
