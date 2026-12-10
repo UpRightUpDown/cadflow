@@ -1,6 +1,6 @@
 # Api changes
 
-Each release lists every change to the package api, and what a package must do about it. The release notes carry the section for their version. Before a release, rename **Unreleased** to the version.
+There is one version of the api, the current one: cadflow keeps no old behaviour for old packages. Each release lists every change to the package api, and what a package must do about it. The release notes carry the section for their version. Before a release, rename **Unreleased** to the version.
 
 ## Unreleased
 

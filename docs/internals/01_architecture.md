@@ -29,6 +29,14 @@ packages/api holds the types developers write packages against.
 
 The `layer-imports` lint rule fails any import that reaches up a layer or past its neighbour, and any relative import into another package.
 
+## What cadflow holds and what a package holds
+
+cadflow holds how things are done; a package holds what to do. When a package needs something the toolkit cannot do, the toolkit gains a primitive that any package could use, never a feature for that one package. A primitive has no default key, shows nothing until a package asks, and knows nothing of any field of work.
+
+The toolkit never guesses. If it is not sure it understands Onshape's page, it does not write to the model: a read that might be wrong is an error, and a write that might be wrong is not sent.
+
+Left out on purpose: a package template or scaffold, editor plugins, a log screen or console, telemetry or a server of cadflow's own, and going back to an earlier version of a package.
+
 ## Processes
 
 | Process | Runs | Trust |
@@ -106,7 +114,7 @@ A setting's value is kept under its id in `settings.json`, so it survives an upd
 
 ## Hosts
 
-A package with host code gets a host: a process of its own, started by the main process when something first needs it and stopped when it has been idle a while, when its package stops running or changes, or when what it was granted changes. Host functions and commands in the app place run there. Every call to a host goes through the main process, which checks the caller against its manifest's `needs` and the arguments, answer and error codes against the owner's manifest, as the page runtime does for calls in a tab. So page code, other hosts and outside programs reach a host the same way, and none of them needs a tab to.
+A package with host code gets a host: a process of its own, started by the main process when something first needs it and stopped when it has been idle a while, when its package stops running or changes, or when what it was granted changes. Host functions and commands in the app place run there. Every call to a host goes through the main process, which checks the caller against its manifest's `needs` and the arguments, answer and error codes against the owner's manifest, as the page runtime does for calls in a tab. So page code, other hosts and outside programs reach a host the same way, and none of them needs a tab to. One host shared by every package would use less memory, but would lose each package's own permissions, a clean stop of one package, and a crash that stays in its package.
 
 A host is where a package gets files, the network and programs, so what limits them is here, in two walls.
 
