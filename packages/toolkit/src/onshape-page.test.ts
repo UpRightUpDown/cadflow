@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { onshapePage } from './onshape-page.ts';
 
 // Plain objects with the shapes the toolkit looks for. These test the toolkit's own rules: what it
@@ -65,6 +65,7 @@ function page(elementType = 0) {
       ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } } },
       graphics: { viewer: { getActiveViewer: () => viewer } },
       selectionMgr: { getSelectionList: () => selected, getPreselectionList: () => hovered },
+      elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: {} } } } },
     },
     document: { body: {}, querySelector: (selector: string) => (selector === 'canvas#canvas' ? canvas : null) },
     // AngularJS, whose services the page keeps, among them its configurations of each tab.
@@ -183,6 +184,54 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, { ...root, angular: undefined }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
+  it("lists Onshape's own kinds of feature with each parameter's kind, an array's items and a choice's options", async () => {
+    const { root } = page();
+    const spec = (kind: string, fields: Record<string, unknown>) => ({ getMessageName: () => `bsedit.GBTParameterSpec${kind}`, ...fields });
+    const specs = [
+      {
+        gbtSpec: {
+          featureType: 'fillet',
+          featureTypeName: 'Fillet',
+          namespace: '',
+          parameters: [
+            spec('Enum', { parameterId: 'filletType', parameterName: 'Fillet type', options: ['EDGE', 'FULL_ROUND'], optionNames: ['Edge', 'Full round'] }),
+            spec('Array', { parameterId: 'pointOnEdgeSettings', parameterName: 'Points on edges', parameters: [spec('Query', { parameterId: 'edge', parameterName: 'Edge' })] }),
+            spec('ReferenceImage', { parameterId: 'image', parameterName: 'Image' }),
+          ],
+        },
+      },
+      { gbtSpec: { featureType: 'linearPattern', featureTypeName: 'Linear pattern', namespace: '', parameters: [spec('FeatureList', { parameterId: 'instanceFunction', parameterName: 'Features to pattern' })] } },
+      { gbtSpec: { featureType: 'gear', featureTypeName: 'Gear', namespace: 'd1::v2::e3::m4', parameters: [] } },
+    ];
+    const withSpecs = { ...root, btTs: { ...(root as { btTs: object }).btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } } } } } } } };
+    expect(await onshapePage({ fail: [] }, withSpecs).call('partStudio.featureTypes', {})).toEqual({
+      value: [
+        {
+          type: 'fillet',
+          name: 'Fillet',
+          parameters: [
+            { id: 'filletType', name: 'Fillet type', kind: 'choice', options: [{ id: 'EDGE', name: 'Edge' }, { id: 'FULL_ROUND', name: 'Full round' }] },
+            { id: 'pointOnEdgeSettings', name: 'Points on edges', kind: 'list', items: [{ id: 'edge', name: 'Edge', kind: 'geometry' }] },
+            { id: 'image', name: 'Image', kind: 'other' },
+          ],
+        },
+        { type: 'linearPattern', name: 'Linear pattern', parameters: [{ id: 'instanceFunction', name: 'Features to pattern', kind: 'features' }] },
+      ],
+    });
+  });
+
+  it('waits for Onshape to load what a Part Studio offers, and says so when it never does', async () => {
+    vi.useFakeTimers();
+    try {
+      const { root } = page();
+      const answer = onshapePage({ fail: [] }, root).call('partStudio.featureTypes', {});
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not load') } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reads the folders of the feature list and what each holds', () => {
     const { root, element } = page();
     const folder = (nodeId: string, name: string, isStartFolder: boolean) => ({ ...backbone({ featureId: nodeId, nodeId, name, isFolder: true, hasRegenError: 0 }), getNodeMsg: () => ({ isStartFolder }) });
@@ -242,6 +291,7 @@ describe('onshapePage', () => {
       { piece: 'selection', ok: true },
       { piece: 'pointer', ok: true },
       { piece: 'modelVersion', ok: true },
+      { piece: 'featureSpecs', ok: true },
       { piece: 'configurations', ok: true },
       { piece: 'standardViews', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'zoomFit', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },

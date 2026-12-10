@@ -8,10 +8,17 @@ import { z } from 'zod';
 /** Onshape's ids of the default planes. */
 const planes = { top: 'JDC', front: 'JCC', right: 'JEC' } as const;
 
-/** Geometry, as a plan names it: Onshape's ids, or every region of a sketch by its feature id or ref. */
-export type PlannedGeometry = { ids: string[] } | { sketchRegions: string };
-/** A parameter's value before the page knows the parameter's kind: a check box, text, or geometry. */
-export type PlannedValue = { boolean: boolean } | { text: string } | { geometry: PlannedGeometry[] };
+/**
+ * Geometry, as a plan names it: Onshape's ids, or every region of a sketch by its feature id or ref.
+ * A feature, by its id or ref, goes in a feature list such as a pattern's.
+ */
+export type PlannedGeometry = { ids: string[] } | { sketchRegions: string } | { feature: string };
+/**
+ * A parameter's value before the page knows the parameter's kind: a check box, text, a list of
+ * geometry or features, a lookup table's choices such as a hole's size, or an array's items, each
+ * with its own parameters.
+ */
+export type PlannedValue = { boolean: boolean } | { text: string } | { geometry: PlannedGeometry[] } | { lookup: Record<string, string> } | { items: Record<string, PlannedValue>[] };
 export type PlannedEntity =
   | { line: string; x: number; y: number; dx: number; dy: number; length: number; construction: boolean }
   | { circle: string; x: number; y: number; radius: number; construction: boolean };
@@ -38,7 +45,12 @@ export type PlannedChange =
   | { deleteVariable: string }
   | { part: string; name?: string; material?: PlannedMaterial; color?: [number, number, number]; opacity?: number }
   | { folder: { name: string; holds: string[]; ref?: string } }
-  | { unpack: string };
+  | { unpack: string }
+  | { addInput: { name: string; options: string[]; ref?: string } }
+  | { addOption: string; name: string }
+  | { renameInput: string; name: string }
+  | { deleteInput: string }
+  | { configuration: Record<string, string> };
 /** A material of the package's own, in kilograms per cubic metre, or one copied from another part. */
 export type PlannedMaterial = { custom: { name: string; density: number } } | { from: string };
 
@@ -48,8 +60,17 @@ const point = z.tuple([z.number().finite(), z.number().finite()]);
 const expression = z.string().min(1).max(500);
 const variableName = name.refine((given) => !given.startsWith('#'), 'name a variable without its #, such as width');
 const geometry = z.union([z.strictObject({ plane: z.enum(['top', 'front', 'right']) }), z.strictObject({ id }), z.strictObject({ sketchRegions: id })]);
-const value = z.union([z.boolean(), z.string().max(2000), z.array(geometry).max(500)]);
-export const parameters = z.record(z.string().min(1).max(200), value).refine((p) => Object.keys(p).length <= 200, 'at most 200 parameters');
+const key = z.string().min(1).max(200);
+// A value with no items in it: what an array's item holds in each of its parameters.
+const plain = z.union([
+  z.boolean(),
+  z.string().max(2000),
+  z.array(z.union([geometry, z.strictObject({ feature: id })])).max(500),
+  z.record(key, z.string().max(200)).refine((choices) => Object.keys(choices).length <= 50, 'at most 50 choices'),
+]);
+const fewer = (most: number) => (record: object) => Object.keys(record).length <= most;
+const value = z.union([plain, z.array(z.record(key, plain).refine(fewer(200), 'at most 200 parameters in an item')).max(500)]);
+export const parameters = z.record(key, value).refine(fewer(200), 'at most 200 parameters');
 
 const entity = z.union([
   z.strictObject({ line: id, from: point, to: point, construction: z.boolean().optional() }),
@@ -97,6 +118,11 @@ const kinds = {
   addVariable: z.strictObject({ addVariable: z.strictObject({ name: variableName, expression, type: z.enum(['length', 'angle', 'number', 'any']).optional(), ref: id.optional() }) }),
   setVariable: z.strictObject({ setVariable: variableName, expression }),
   deleteVariable: z.strictObject({ deleteVariable: variableName }),
+  addInput: z.strictObject({ addInput: z.strictObject({ name, options: z.array(name).min(1).max(100), ref: id.optional() }) }),
+  addOption: z.strictObject({ addOption: id, name }),
+  renameInput: z.strictObject({ renameInput: id, name }),
+  deleteInput: z.strictObject({ deleteInput: id }),
+  configuration: z.strictObject({ configuration: z.record(id, id).refine((values) => Object.keys(values).length > 0, 'name at least one input and its option') }),
 };
 type Kind = keyof typeof kinds;
 const kindNames = Object.keys(kinds) as Kind[];
@@ -123,7 +149,8 @@ const constraintTypes = {
   distance: 'DISTANCE',
 } as const satisfies Record<string, ConstraintType>;
 
-function planGeometry(given: z.infer<typeof geometry>): PlannedGeometry {
+function planGeometry(given: z.infer<typeof geometry> | { feature: string }): PlannedGeometry {
+  if ('feature' in given) return { feature: given.feature };
   if ('plane' in given) return { ids: [planes[given.plane]] };
   if ('id' in given) return { ids: [given.id] };
   return { sketchRegions: given.sketchRegions };
@@ -141,10 +168,20 @@ export function formOf<T extends z.ZodType>(schema: T, change: object): T {
   return (forms.find((form) => keys.every((key) => key in form.shape)) ?? forms.reduce((best, form) => (fits(form) > fits(best) ? form : best))) as unknown as T;
 }
 
+// A list is geometry or features when it is a valid list of them, and an array's items otherwise:
+// a misspelt plane is then an item, which a selection refuses before anything is sent.
+const geometryList = z.array(z.union([geometry, z.strictObject({ feature: id })]));
+function planValue(v: z.infer<typeof value>): PlannedValue {
+  if (typeof v === 'boolean') return { boolean: v };
+  if (typeof v === 'string') return { text: v };
+  if (!Array.isArray(v)) return { lookup: v };
+  const list = geometryList.safeParse(v);
+  if (list.success) return { geometry: list.data.map(planGeometry) };
+  return { items: (v as Record<string, z.infer<typeof plain>>[]).map((item) => Object.fromEntries(Object.entries(item).map(([k, inner]) => [k, planValue(inner)]))) };
+}
+
 export function planParameters(given: z.infer<typeof parameters> | undefined): Record<string, PlannedValue> {
-  const planned: Record<string, PlannedValue> = {};
-  for (const [key, v] of Object.entries(given ?? {})) planned[key] = typeof v === 'boolean' ? { boolean: v } : typeof v === 'string' ? { text: v } : { geometry: v.map(planGeometry) };
-  return planned;
+  return Object.fromEntries(Object.entries(given ?? {}).map(([k, v]) => [k, planValue(v)]));
 }
 
 function line(lineId: string, from: [number, number], to: [number, number], construction: boolean): PlannedEntity {
@@ -234,6 +271,16 @@ function planOne(change: unknown): PlannedChange {
   }
   if ('setVariable' in c) return { variable: c.setVariable, expression: c.expression };
   if ('deleteVariable' in c) return { deleteVariable: c.deleteVariable };
+  if ('addInput' in c) {
+    const { name: input, options, ref } = c.addInput;
+    const doubled = options.find((option, i) => options.indexOf(option) !== i);
+    if (doubled !== undefined) throw about(`the input ${input} has two options named ${doubled}.`);
+    return { addInput: { name: input, options, ...(ref ? { ref } : {}) } };
+  }
+  if ('addOption' in c) return { addOption: c.addOption, name: c.name };
+  if ('renameInput' in c) return { renameInput: c.renameInput, name: c.name };
+  if ('deleteInput' in c) return { deleteInput: c.deleteInput };
+  if ('configuration' in c) return { configuration: c.configuration };
   return { delete: c.delete };
 }
 
@@ -268,7 +315,7 @@ export function planChanges(changes: unknown): { plan: PlannedChange[] } | { err
     try {
       const planned = planOne(change);
       plan.push(planned);
-      const ref = 'add' in planned ? planned.add.ref : 'sketch' in planned ? planned.sketch.ref : 'folder' in planned ? planned.folder.ref : undefined;
+      const ref = 'add' in planned ? planned.add.ref : 'sketch' in planned ? planned.sketch.ref : 'folder' in planned ? planned.folder.ref : 'addInput' in planned ? planned.addInput.ref : undefined;
       if (ref !== undefined) {
         const earlier = refs.get(ref);
         if (earlier !== undefined) return invalid(`Change ${index + 1} gives the ref ${ref}, which change ${earlier + 1} gave already.`);

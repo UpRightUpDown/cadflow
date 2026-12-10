@@ -406,6 +406,31 @@ const { inputs, values } = await cadflow.partStudio.configuration();
 for (const input of inputs) cadflow.log(`${input.name}: ${values[input.id] ?? input.type}`);
 ```
 
+### cadflow.partStudio.featureTypes
+
+```ts
+featureTypes(): Promise<FeatureType[]>;
+```
+
+Answers the kinds of feature the Part Studio on screen offers, Onshape's own, with each one's parameters and the kind of value each takes in a change.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find what the Part Studio offers.
+- `failed`: Onshape is still loading what the Part Studio offers, or refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const types = await cadflow.partStudio.featureTypes();
+const fillet = types.find((t) => t.type === 'fillet');
+cadflow.log(fillet ? fillet.parameters.map((p) => `${p.id} (${p.kind})`).join(', ') : 'No fillet here.');
+```
+
 ### cadflow.partStudio.change
 
 ```ts
@@ -1240,13 +1265,51 @@ Geometry a change points at: one of the default planes, an item by Onshape's id 
 export type Geometry = { plane: 'top' | 'front' | 'right' } | { id: string } | { sketchRegions: string };
 ```
 
-### ParameterValue
+### FeatureReference
 
-A feature parameter's value. `true` or `false` for a check box. Text for a choice, such as `'THROUGH_ALL'`, for a name, or for a number as an expression with its unit, such as `'25 mm'`, `'30 deg'` or `'#depth * 2'`. A list of geometry for a parameter that takes a selection.
+A feature in a feature list, such as the features a pattern copies: its id, or a `ref` from the same step.
 
 ```ts
-export type ParameterValue = boolean | string | Geometry[];
+export type FeatureReference = { feature: string };
 ```
+
+### ParameterValue
+
+A feature parameter's value, by the kind `partStudio.featureTypes` gives the parameter: - `boolean`: `true` or `false`. - `choice`: the option's id, such as `'THROUGH_ALL'`. - `text`, and `quantity`: an expression with its unit, such as `'25 mm'`, `'30 deg'` or `'#depth * 2'`. - `geometry`: a list of geometry. - `features`: a list of features, such as `[{ feature: 'F1' }]`. - `lookup`: the choices of a lookup table by name, as its dialog's dropdowns set them, such as a hole's `{ holeType: 'Tapped', size: '#8' }`. Choices left out keep what the parameter holds. - `list`: the items of an array, each with its own parameters, such as a fillet's points on edges `[{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]`. Each item's parameters left out keep their defaults; an empty list has no items.
+
+```ts
+export type ParameterValue = ItemValue | { [id: string]: ItemValue }[];
+```
+
+### ItemValue
+
+A value an array's item holds in one of its parameters: any value but another list of items.
+
+```ts
+export type ItemValue = boolean | string | (Geometry | FeatureReference)[] | { [choice: string]: string };
+```
+
+### FeatureTypeParameter
+
+A parameter of a kind of feature, as `partStudio.featureTypes` lists it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | The id a change sets it by. |
+| `name` | `string` | The name Onshape's dialog shows. |
+| `kind` | `'boolean' \| 'choice' \| 'quantity' \| 'text' \| 'geometry' \| 'features' \| 'lookup' \| 'list' \| 'other'` | The kind of value it takes. cadflow cannot set an `other` one. |
+| `options` | `{ id: string; name: string }[]` | A choice's options, by the id that sets it and the name Onshape shows. |
+| `items` | `FeatureTypeParameter[]` | A list's parameters, which each of its items has. |
+
+### FeatureType
+
+A kind of feature a Part Studio offers, as its toolbar and dialogs know it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `type` | `string` | The type a change adds it by, such as `extrude`. |
+| `name` | `string` | The name Onshape shows, such as `Extrude`. |
+| `parameters` | `FeatureTypeParameter[]` | Its parameters, in the order of its dialog. |
 
 ### Parameters
 
@@ -1382,10 +1445,12 @@ One change to the Part Studio. A feature or folder is named by its id, as `partS
 
 - `move` puts a feature after another feature or a whole folder, or first with `after: null`, or last `into` a folder. After a feature in a folder is in that folder. - `rename` renames a feature or a folder. - `part` sets a part's name, material, colour and opacity. - `folder` makes a folder, and `unpack` takes a folder away, leaving what it held where it was.
 
+A Part Studio's configuration: `addInput` adds a list input with its options, the first its default; `addOption` adds an option to an input; `renameInput` and `deleteInput` rename and delete one; `configuration` shows the Part Studio in an option of each input named, by the option's id or name. An input is named by its id, as `partStudio.configuration` gives it, or by the `ref` of the `addInput` that made it. Onshape makes an option's id from its name, such as `Extra_large`.
+
 A variable is named without its `#`. `addVariable` adds a Variable feature; `setVariable` sets the expression and `deleteVariable` deletes the Variable feature that sets it, as the Part Studio is when the change is sent. A name that no Variable feature, or more than one, sets is refused: set one of several with `edit` and its feature's id.
 
 ```ts
-export type Change = | { add: NewFeature } | { sketch: NewSketch } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; after: string | null } | { move: string; into: string } | { suppress: string } | { unsuppress: string } | { delete: string } | PartChange | { folder: NewFolder } | { unpack: string } | { addVariable: NewVariable } | { setVariable: string; expression: string } | { deleteVariable: string };
+export type Change = | { add: NewFeature } | { sketch: NewSketch } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; after: string | null } | { move: string; into: string } | { suppress: string } | { unsuppress: string } | { delete: string } | PartChange | { folder: NewFolder } | { unpack: string } | { addVariable: NewVariable } | { setVariable: string; expression: string } | { deleteVariable: string } | { addInput: { name: string; options: string[]; ref?: string } } | { addOption: string; name: string } | { renameInput: string; name: string } | { deleteInput: string } | { configuration: { [input: string]: string } };
 ```
 
 ### Part
@@ -1631,6 +1696,7 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.partStudio.folders` | `{ args: Record<string, never>; result: Folder[] }` | The same as `cadflow.partStudio.folders()`. |
 | `cadflow.partStudio.variables` | `{ args: Record<string, never>; result: Variable[] }` | The same as `cadflow.partStudio.variables()`. |
 | `cadflow.partStudio.configuration` | `{ args: Record<string, never>; result: Configuration }` | The same as `cadflow.partStudio.configuration()`. |
+| `cadflow.partStudio.featureTypes` | `{ args: Record<string, never>; result: FeatureType[] }` | The same as `cadflow.partStudio.featureTypes()`. |
 | `cadflow.partStudio.change` | `{ args: { changes: Change[] }; result: ChangeResult }` | The same as `cadflow.partStudio.change(changes)`. |
 | `cadflow.assembly.tree` | `{ args: Record<string, never>; result: AssemblyTree }` | The same as `cadflow.assembly.tree()`. |
 | `cadflow.assembly.configuration` | `{ args: { instance: string }; result: Configuration }` | The same as `cadflow.assembly.configuration(instance)`. |

@@ -222,7 +222,7 @@ const bootstrap = `(() => {
       setUnits: (units) => toolkit('document.setUnits', { units }),
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
     }),
-    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), change: (changes) => toolkit('partStudio.change', { changes }) }),
+    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), change: (changes) => toolkit('partStudio.change', { changes }) }),
     assembly: Object.freeze({ tree: () => toolkit('assembly.tree'), configuration: (instance) => toolkit('assembly.configuration', { instance }), change: (changes) => toolkit('assembly.change', { changes }) }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
     onshape: Object.freeze({

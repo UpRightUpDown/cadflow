@@ -152,6 +152,17 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return found;
       },
     },
+    // What a Part Studio offers to add, as its feature list's specs describe each kind of feature.
+    featureSpecs: {
+      places: ['partStudio'],
+      find: () => {
+        const manager = (((any.btTs as Any | undefined)?.elements as Any | undefined)?.featureSpecs as Any | undefined)?.FeatureSpecManager as Any | undefined;
+        const found = manager?.instance as { partStudioElementIdToFeatureSpecSet?: unknown } | undefined;
+        if (found == null) throw new Missing('Not found.');
+        if (typeof found.partStudioElementIdToFeatureSpecSet !== 'object' || found.partStudioElementIdToFeatureSpecSet === null) throw new Missing('Found, but not in the shape cadflow expects.');
+        return found;
+      },
+    },
     // The configurations of the document's tabs, as Onshape's AngularJS service keeps them.
     configurations: {
       places: ['partStudio'],
@@ -233,8 +244,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
 
   // Answers once `done` holds, looking every so often; a change Onshape never makes is an error,
   // because a write that might not have happened must not look like it did.
-  function settle<T>(done: () => boolean, value: T, refused: string): Promise<T> {
-    const until = Date.now() + 3000;
+  function settle<T>(done: () => boolean, value: T, refused: string, within = 3000): Promise<T> {
+    const until = Date.now() + within;
     return new Promise((resolve, reject) => {
       const look = () => {
         try {
@@ -326,6 +337,36 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const set = service.getElementConfigurationPlainObject(elementId) ?? {};
         const values = Object.fromEntries(inputs.filter((i) => i.type === 'list').map((i) => [i.id, typeof set[i.id] === 'string' ? set[i.id] : i.default]));
         return { inputs, values };
+      },
+    },
+    // Onshape's own kinds of feature, with the parameters a change sets and the kind of value each takes.
+    'partStudio.featureTypes': {
+      places: ['partStudio'],
+      needs: ['activeElement', 'featureSpecs'],
+      run: () => {
+        type Spec = { getMessageName(): string; parameterId: string; parameterName?: string; options?: string[]; optionNames?: string[]; parameters?: Spec[] };
+        const kinds: Record<string, string> = { Boolean: 'boolean', Enum: 'choice', Quantity: 'quantity', String: 'text', Query: 'geometry', FeatureList: 'features', LookupTablePath: 'lookup', Array: 'list' };
+        const parameter = (p: Spec): Record<string, unknown> => {
+          const kind = kinds[p.getMessageName().replace('bsedit.GBTParameterSpec', '')] ?? 'other';
+          return {
+            id: p.parameterId,
+            name: String(p.parameterName ?? p.parameterId),
+            kind,
+            ...(kind === 'choice' ? { options: (p.options ?? []).map((id, i) => ({ id, name: String(p.optionNames?.[i] ?? id) })) } : {}),
+            ...(kind === 'list' ? { items: (p.parameters ?? []).map(parameter) } : {}),
+          };
+        };
+        type Specs = { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; parameters: Spec[] } }[];
+        const elementId = String(get(use('activeElement'), 'elementId'));
+        const specs = () => (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: Specs } | undefined> }).partStudioElementIdToFeatureSpecSet[elementId]?.specs;
+        // Onshape loads the specs a while after the Part Studio shows.
+        return settle(() => Array.isArray(specs()), null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(() =>
+          // Only Onshape's own: partStudio.change adds those, and a custom feature's comes from its Feature Studio.
+          specs()!
+            .map((s) => s.gbtSpec!)
+            .filter((g) => g && g.namespace === '')
+            .map((g) => ({ type: g.featureType, name: g.featureTypeName, parameters: g.parameters.map(parameter) })),
+        );
       },
     },
     'partStudio.parts': {
