@@ -32,7 +32,7 @@ Change `page.ts` and build it again. Within a second, cadflow starts the package
 cadflow --user-folder /tmp/acme-run call packages.reload '{"id":"acme"}'
 ```
 
-A change to `manifest.json` applies the same way: new commands, keys and settings appear, and ones you removed go.
+A change to `manifest.json` applies the same way: new commands, bindings and settings appear, and ones you removed go.
 
 ## Run the command and read the answer
 

@@ -1,6 +1,6 @@
 # Packages
 
-A package adds commands, keys and settings to cadflow. Its code runs inside your Onshape document tabs while it is on. cadflow adds nothing to Onshape by itself, so everything that changes how you model comes from a package you turned on.
+A package adds commands, bindings and settings to cadflow. Its code runs inside your Onshape document tabs while it is on. cadflow adds nothing to Onshape by itself, so everything that changes how you model comes from a package you turned on.
 
 ## Get a package
 
@@ -34,7 +34,7 @@ Choose the bin beside the package on the **Packages** screen. **Remove** takes t
 
 Before you turn a package on, read what it adds and what it asks for on the **Packages** screen. To turn it on, turn on its switch. Its commands show in the palette with their keys, its settings show on the **Settings** screen under its name, and its code starts in every Onshape document tab.
 
-To turn it off, turn off its switch. Its commands, keys and settings go at once, with no restart. Each Onshape tab its code ran in loads again, because that is the only way to stop code already running in a page. Onshape saves each change as you make it, so the document comes back as you left it, though a dialog you had open closes. The values you set for its settings stay in `settings.json`, ready for when you turn it on again.
+To turn it off, turn off its switch. Its commands, bindings and settings go at once, with no restart. Each Onshape tab its code ran in loads again, because that is the only way to stop code already running in a page. Onshape saves each change as you make it, so the document comes back as you left it, though a dialog you had open closes. The values you set for its settings stay in `settings.json`, ready for when you turn it on again.
 
 A package whose code stops with an error is turned off in that tab, and the shell names it with its file and line. A package that fails, or takes too long, while acting before a command is passed over for that once: the command runs, and the shell names the package. Onshape keeps working.
 

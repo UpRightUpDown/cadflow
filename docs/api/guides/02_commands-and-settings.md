@@ -25,7 +25,7 @@ The command shows in the palette with its title and key while the package is on.
 
 ## Keys
 
-The keys in the manifest are suggestions. They apply only where the person has not bound the same keys, and the person can change or remove them on the **Keys** screen or in `keys.json`. Write keys as the **Keys** screen shows them, such as `Alt+Shift+C`.
+The keys in the manifest are suggested bindings. Each applies only where the person has no binding with the same keys, and the person can change or remove them on the **Keys** screen or in `keys.json`. Write keys as the **Keys** screen shows them, such as `Alt+Shift+C`.
 
 ## What a command answers
 
@@ -81,4 +81,4 @@ A change on the **Settings** screen or a saved edit to `settings.json` reaches t
 
 ## When the package stops
 
-When the person turns the package off, its commands, keys and settings go at once, and every tab its code ran in loads again to stop that code. When the package's files change, as after a rebuild, its code stops and starts again in each tab, and the document stays open. cadflow ends the timers, animation frames, event listeners and mutation observers your page code started when it stops, so you need not clean them up.
+When the person turns the package off, its commands, bindings and settings go at once, and every tab its code ran in loads again to stop that code. When the package's files change, as after a rebuild, its code stops and starts again in each tab, and the document stays open. cadflow ends the timers, animation frames, event listeners and mutation observers your page code started when it stops, so you need not clean them up.

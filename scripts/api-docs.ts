@@ -281,7 +281,7 @@ const firstSentence = (text: string) => {
 };
 
 const summary =
-  '> cadflow is a desktop browser for Onshape that people build their own CAD workflow on. A package adds commands, keys and settings, and its page code uses the toolkit to read and change the model and control the 3D view. Outside programs drive cadflow through a command line, JSON-RPC and MCP.';
+  '> cadflow is a desktop browser for Onshape that people build their own CAD workflow on. A package adds commands, bindings and settings; its page code uses the toolkit to read and change the model and the 3D view. Outside programs drive cadflow through a command line, JSON-RPC and MCP.';
 
 // What an agent needs before it opens a guide. The guides and the reference hold the rest, so this
 // stays a few lines.
