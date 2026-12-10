@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { formOf, parameters, planParameters, type PlannedValue } from './part-studio-changes.ts';
+import { parameters, parseChange, planParameters, planStep, Unplannable, type PlannedValue } from './part-studio-changes.ts';
 
 // The changes a package asks for with `cadflow.assembly.change`, as packages write them (the types
 // are in packages/api/cadflow.d.ts), checked where they enter and planned in Onshape's terms for
@@ -75,22 +75,10 @@ const kinds = {
   unpack: z.strictObject({ unpack: id }),
   configure: z.strictObject({ configure: id, values: z.record(id, name).refine((v) => Object.keys(v).length > 0, 'give at least one input and the option to set it to.') }),
 };
-type Kind = keyof typeof kinds;
-const kindNames = Object.keys(kinds) as Kind[];
-const mostChanges = 100;
-
-class Unplannable extends Error {}
 const metres = (mm: Point): Point => [mm[0] / 1000, mm[1] / 1000, mm[2] / 1000];
 
 function planOne(change: unknown): PlannedAssemblyChange {
-  const present = typeof change === 'object' && change !== null && !Array.isArray(change) ? kindNames.filter((k) => Object.hasOwn(change, k)) : [];
-  if (present.length !== 1) throw new Unplannable(` must have one of ${kindNames.slice(0, -1).join(', ')} or ${kindNames.at(-1)}.`);
-  const parsed = formOf(kinds[present[0]!], change as object).safeParse(change);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0]!;
-    throw new Unplannable(`, ${issue.path.join('.')}: ${issue.message}`);
-  }
-  const c = parsed.data;
+  const c = parseChange(kinds, change);
   if ('insert' in c) {
     const { at, onto, ...rest } = c.insert;
     if (at && onto) throw new Unplannable(': give an insert at or onto, not both.');
@@ -151,26 +139,5 @@ const refOf = (change: PlannedAssemblyChange) =>
  * A mistake answers `invalid-args`, naming the change by its place in the list and the field.
  */
 export function planAssemblyChanges(changes: unknown): { plan: PlannedAssemblyChange[] } | { error: { code: 'invalid-args'; message: string } } {
-  const invalid = (message: string) => ({ error: { code: 'invalid-args' as const, message } });
-  if (!Array.isArray(changes)) return invalid('Give assembly.change a list of changes, such as [{ insert: { from: "Part Studio 1", part: "Part 1" } }].');
-  if (changes.length === 0) return invalid('Give assembly.change at least one change.');
-  if (changes.length > mostChanges) return invalid(`Give assembly.change at most ${mostChanges} changes at once.`);
-  const plan: PlannedAssemblyChange[] = [];
-  const refs = new Map<string, number>();
-  for (const [index, change] of changes.entries()) {
-    try {
-      const planned = planOne(change);
-      plan.push(planned);
-      const ref = refOf(planned);
-      if (ref !== undefined) {
-        const earlier = refs.get(ref);
-        if (earlier !== undefined) return invalid(`Change ${index + 1} gives the ref ${ref}, which change ${earlier + 1} gave already.`);
-        refs.set(ref, index);
-      }
-    } catch (error) {
-      if (!(error instanceof Unplannable)) throw error;
-      return invalid(`Change ${index + 1}${error.message}`);
-    }
-  }
-  return { plan };
+  return planStep('assembly.change', '[{ insert: { from: "Part Studio 1", part: "Part 1" } }]', changes, planOne, refOf);
 }

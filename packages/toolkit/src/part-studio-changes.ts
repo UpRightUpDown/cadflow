@@ -126,12 +126,10 @@ const kinds = {
   configuration: z.strictObject({ configuration: z.record(id, id).refine((values) => Object.keys(values).length > 0, 'name at least one input and its option') }),
   useVariableStudio: z.strictObject({ useVariableStudio: name }),
 };
-type Kind = keyof typeof kinds;
-const kindNames = Object.keys(kinds) as Kind[];
 const mostChanges = 100;
 
-// Thrown with the end of the message that follows "Change <n>".
-class Unplannable extends Error {}
+/** Thrown with the end of the message that follows "Change <n>". */
+export class Unplannable extends Error {}
 const about = (text: string) => new Unplannable(`: ${text}`);
 
 const metres = (mm: number) => mm / 1000;
@@ -246,16 +244,56 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
   return { plane, ...(given.ref ? { ref: given.ref } : {}), ...(given.name ? { name: given.name } : {}), entities, constraints };
 }
 
-function planOne(change: unknown): PlannedChange {
-  const present = typeof change === 'object' && change !== null && !Array.isArray(change) ? kindNames.filter((k) => Object.hasOwn(change, k)) : [];
-  if (present.length !== 1) throw new Unplannable(` must have one of ${kindNames.slice(0, -1).join(', ')} or ${kindNames.at(-1)}.`);
-  const kind = present[0]!;
-  const parsed = formOf(kinds[kind], change as object).safeParse(change);
+/** Checks a change against the form of the one kind it names, and answers what that form read. */
+export function parseChange<K extends Record<string, z.ZodType>>(kinds: K, change: unknown): z.infer<K[keyof K]> {
+  const names = Object.keys(kinds);
+  const present = typeof change === 'object' && change !== null && !Array.isArray(change) ? names.filter((k) => Object.hasOwn(change, k)) : [];
+  if (present.length !== 1) throw new Unplannable(` must have one of ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.`);
+  const parsed = formOf(kinds[present[0]!]!, change as object).safeParse(change);
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
     throw new Unplannable(`, ${issue.path.join('.')}: ${issue.message}`);
   }
-  const c = parsed.data;
+  return parsed.data as z.infer<K[keyof K]>;
+}
+
+/**
+ * Plans a step's changes, each with `planOne`, as one list of at most a hundred whose refs differ.
+ * A mistake answers `invalid-args`, naming the change by its place in the list and the field.
+ */
+export function planStep<P>(
+  name: string,
+  example: string,
+  changes: unknown,
+  planOne: (change: unknown) => P,
+  refOf: (planned: P) => string | undefined,
+): { plan: P[] } | { error: { code: 'invalid-args'; message: string } } {
+  const invalid = (message: string) => ({ error: { code: 'invalid-args' as const, message } });
+  if (!Array.isArray(changes)) return invalid(`Give ${name} a list of changes, such as ${example}.`);
+  if (changes.length === 0) return invalid(`Give ${name} at least one change.`);
+  if (changes.length > mostChanges) return invalid(`Give ${name} at most ${mostChanges} changes at once.`);
+  const plan: P[] = [];
+  const refs = new Map<string, number>();
+  for (const [index, change] of changes.entries()) {
+    try {
+      const planned = planOne(change);
+      plan.push(planned);
+      const ref = refOf(planned);
+      if (ref !== undefined) {
+        const earlier = refs.get(ref);
+        if (earlier !== undefined) return invalid(`Change ${index + 1} gives the ref ${ref}, which change ${earlier + 1} gave already.`);
+        refs.set(ref, index);
+      }
+    } catch (error) {
+      if (!(error instanceof Unplannable)) throw error;
+      return invalid(`Change ${index + 1}${error.message}`);
+    }
+  }
+  return { plan };
+}
+
+function planOne(change: unknown): PlannedChange {
+  const c = parseChange(kinds, change);
   if ('add' in c) return { add: { type: c.add.type, ...(c.add.name ? { name: c.add.name } : {}), ...(c.add.ref ? { ref: c.add.ref } : {}), parameters: planParameters(c.add.parameters) } };
   if ('sketch' in c) return { sketch: planSketch(c.sketch) };
   if ('edit' in c) return { edit: c.edit, parameters: planParameters(c.parameters) };
@@ -308,26 +346,7 @@ function planPart(c: z.infer<typeof kinds.part>): PlannedChange {
  * answers `invalid-args`, naming the change by its place in the list and the field.
  */
 export function planChanges(changes: unknown): { plan: PlannedChange[] } | { error: { code: 'invalid-args'; message: string } } {
-  const invalid = (message: string) => ({ error: { code: 'invalid-args' as const, message } });
-  if (!Array.isArray(changes)) return invalid('Give partStudio.change a list of changes, such as [{ add: { type: "extrude" } }].');
-  if (changes.length === 0) return invalid('Give partStudio.change at least one change.');
-  if (changes.length > mostChanges) return invalid(`Give partStudio.change at most ${mostChanges} changes at once.`);
-  const plan: PlannedChange[] = [];
-  const refs = new Map<string, number>();
-  for (const [index, change] of changes.entries()) {
-    try {
-      const planned = planOne(change);
-      plan.push(planned);
-      const ref = 'add' in planned ? planned.add.ref : 'sketch' in planned ? planned.sketch.ref : 'folder' in planned ? planned.folder.ref : 'addInput' in planned ? planned.addInput.ref : undefined;
-      if (ref !== undefined) {
-        const earlier = refs.get(ref);
-        if (earlier !== undefined) return invalid(`Change ${index + 1} gives the ref ${ref}, which change ${earlier + 1} gave already.`);
-        refs.set(ref, index);
-      }
-    } catch (error) {
-      if (!(error instanceof Unplannable)) throw error;
-      return invalid(`Change ${index + 1}${error.message}`);
-    }
-  }
-  return { plan };
+  return planStep('partStudio.change', '[{ add: { type: "extrude" } }]', changes, planOne, (planned) =>
+    'add' in planned ? planned.add.ref : 'sketch' in planned ? planned.sketch.ref : 'folder' in planned ? planned.folder.ref : 'addInput' in planned ? planned.addInput.ref : undefined,
+  );
 }
