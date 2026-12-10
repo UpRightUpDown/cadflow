@@ -40,13 +40,14 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   };
 
   add({ id: 'tabs.new', title: 'New tab', keys: ['Mod+T'], run: () => tabs().open(String(settings.get('tabs.home'))).then(() => shell().focusAddress()) });
+  // The tab strip's buttons and outside control name the tab to close, which need not be on screen.
   add({
     id: 'tabs.close',
     title: 'Close tab',
     keys: ['Mod+W'],
-    available: hasTab,
+    available: () => tabs().count > 0,
     capture: asked,
-    run: (_args, id) => tabs().close(still(id)),
+    run: (args, id) => tabs().close(typeof args.id === 'number' ? args.id : still(id)),
   });
   add({ id: 'tabs.reopen', title: 'Reopen closed tab', keys: ['Mod+Shift+T'], available: () => tabs().canReopen, run: () => tabs().reopen() });
   add({ id: 'tabs.next', title: 'Next tab', keys: ['Ctrl+Tab'], available: () => tabs().count > 1, run: () => tabs().step(1) });

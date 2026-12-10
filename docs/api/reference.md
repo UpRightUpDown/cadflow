@@ -2702,6 +2702,7 @@ Answers: `{ tab: { id: number; url: string; title: string; active: boolean; load
 Errors:
 
 - `nothing-closed`: No tab has been closed since cadflow started.
+- `cancelled`: A package's command.running handler stopped it.
 
 ### tabs.screenshot
 
