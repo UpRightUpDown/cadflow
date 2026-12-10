@@ -8,7 +8,7 @@ async function parts() {
   try {
     text = await cadflow.files.read(`${folder}/parts.csv`);
   } catch (error) {
-    if (error.code === 'not-found') throw Object.assign(new Error(`There is no parts.csv in ${folder}.`), { code: 'no-list' });
+    if (error.code === 'file-not-found') throw Object.assign(new Error(`There is no parts.csv in ${folder}.`), { code: 'no-list' });
     throw error;
   }
   return text

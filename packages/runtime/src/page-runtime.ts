@@ -923,7 +923,7 @@ export function startPage(host: PageHost): void {
   async function evaluate(call: number, pkg: string, code: string): Promise<void> {
     const run = running.get(pkg);
     if (!run || !(await run.ready) || !run.alive) {
-      host.send({ type: 'error', call, code: 'not-available', message: `${pkg} is not running in this tab.` });
+      host.send({ type: 'error', call, code: 'package-off', message: `${pkg} is not running in this tab.` });
       return;
     }
     const url = `cadflow-eval://${pkg}/${call}`;

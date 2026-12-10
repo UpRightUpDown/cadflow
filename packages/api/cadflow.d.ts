@@ -932,7 +932,7 @@ export interface Files {
    * Reads a text file and answers its text.
    * @places app
    * @throws not-allowed The file is outside your data folder and the folders the person chose.
-   * @throws not-found There is no such file.
+   * @throws file-not-found There is no such file.
    * @throws too-large The file is larger than 50 MB.
    * @throws invalid-args The path is not text.
    * @throws not-available Page code called it: files exist only in host code.
@@ -958,7 +958,7 @@ export interface Files {
    * Lists the files and folders in a folder: your data folder, without a path.
    * @places app
    * @throws not-allowed The folder is outside your data folder and the folders the person chose.
-   * @throws not-found There is no such folder.
+   * @throws file-not-found There is no such folder.
    * @throws invalid-args The path is not text.
    * @throws not-available Page code called it: files exist only in host code.
    * @example
@@ -971,7 +971,7 @@ export interface Files {
    * be removed.
    * @places app
    * @throws not-allowed The file is outside your data folder and the folders the person chose, or in a folder you may only read.
-   * @throws not-found There is no such file.
+   * @throws file-not-found There is no such file.
    * @throws invalid-args The path is not text.
    * @throws not-available Page code called it: files exist only in host code.
    * @example
@@ -1008,7 +1008,7 @@ export interface Programs {
    * person's home folder. A program that runs for ten minutes is stopped.
    * @places app
    * @throws not-allowed Your manifest does not name the program.
-   * @throws not-found The program is not installed, or not in a folder the PATH names.
+   * @throws program-not-found The program is not installed, or not in a folder the PATH names.
    * @throws invalid-args The arguments are not a list of texts.
    * @throws failed The program could not start.
    * @throws not-available Page code called it: programs exist only in host code.

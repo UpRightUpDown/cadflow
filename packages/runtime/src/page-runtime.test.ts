@@ -1116,7 +1116,7 @@ describe('startPage', () => {
       expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: { made: 42, view: 'top', info: 'toolkit answer' } }, { type: 'result', call: 3 }]);
       expect(page.of('error')).toEqual([
         { type: 'error', call: 2, code: 'failed', message: 'Not here. (line 2 of the code)' },
-        { type: 'error', call: 4, code: 'not-available', message: 'acme.b is not running in this tab.' },
+        { type: 'error', call: 4, code: 'package-off', message: 'acme.b is not running in this tab.' },
       ]);
     });
   });

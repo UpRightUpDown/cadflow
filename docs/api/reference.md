@@ -1148,7 +1148,7 @@ Reads a text file and answers its text.
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-allowed`: The file is outside your data folder and the folders the person chose.
-- `not-found`: There is no such file.
+- `file-not-found`: There is no such file.
 - `too-large`: The file is larger than 50 MB.
 - `invalid-args`: The path is not text.
 - `not-available`: Page code called it: files exist only in host code.
@@ -1198,7 +1198,7 @@ Lists the files and folders in a folder: your data folder, without a path.
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-allowed`: The folder is outside your data folder and the folders the person chose.
-- `not-found`: There is no such folder.
+- `file-not-found`: There is no such folder.
 - `invalid-args`: The path is not text.
 - `not-available`: Page code called it: files exist only in host code.
 
@@ -1222,7 +1222,7 @@ Removes a file, or a folder and everything in it. The folders you were given can
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-allowed`: The file is outside your data folder and the folders the person chose, or in a folder you may only read.
-- `not-found`: There is no such file.
+- `file-not-found`: There is no such file.
 - `invalid-args`: The path is not text.
 - `not-available`: Page code called it: files exist only in host code.
 
@@ -1271,7 +1271,7 @@ Runs a program on the person's computer by its name, as their command line finds
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-allowed`: Your manifest does not name the program.
-- `not-found`: The program is not installed, or not in a folder the PATH names.
+- `program-not-found`: The program is not installed, or not in a folder the PATH names.
 - `invalid-args`: The arguments are not a list of texts.
 - `failed`: The program could not start.
 - `not-available`: Page code called it: programs exist only in host code.
@@ -3199,7 +3199,8 @@ Errors:
 
 - `package-not-found`: No package in the user folder has that id.
 - `tab-not-found`: No open tab has that id.
-- `not-available`: No tab is open, the tab is not an Onshape document, or the package does not run in it.
+- `package-off`: The package is off, or has not started in the tab.
+- `not-available`: No tab is open, or the tab is not an Onshape document.
 - `invalid-args`: The code does not parse. The message says where.
 - `failed`: The code threw, its answer could not be turned into JSON, or it did not finish within 60 seconds.
 
