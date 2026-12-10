@@ -71,6 +71,7 @@ Use the template in `.github/pull_request_template.md`. One problem per PR, with
 - `packages/ui`: design tokens and the shared components, for the shell and for packages.
 - `packages/control`: outside control, meaning the JSON-RPC socket, the MCP server and the `cadflow` command line.
 - `packages/testing`: the scenario launcher and its helpers.
+- `packages/api`: the package api's types and doc comments, which `docs/api/` is made from.
 - `lint/oxlint-plugin-cadflow`: cadflow's own lint rules, each with a test.
 - `scripts`: build, release and check scripts, in TypeScript.
 
@@ -87,8 +88,6 @@ A package with rules of its own keeps them in an `AGENTS.md` in its folder. Read
 
 ## Code
 
-- Tests sit next to the code they test, as `name.test.ts`.
 - No barrel files. Import from the file that defines the thing.
 - Data that enters cadflow from outside its own code is checked with a Zod schema where it enters.
-- A file over about 500 lines probably holds two things.
 - A rule that has to be remembered gets forgotten. When the same mistake happens twice, make it a lint rule or a check and delete the sentence that described it.

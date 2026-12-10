@@ -122,7 +122,7 @@ The Bill of Materials comes over the element's connection as its pane gets it. `
 
 ## Traps
 
-- **Messages that wedge an element.** `assembly.GBTUniqueMatrixTransformOccurrences`, and `ui.assembly.drag.GBTUiAssemblyDragEnd` sent after a `ui.assembly.drag.GBTUiAssemblyTranslationStart` with `measureDuringDragCall: null`, are never answered. Every later call to that element then waits for minutes, and a reload does not help. The `no-wedging-messages` lint rule refuses both, and every call gets a timeout.
+- **Messages that wedge an element.** `assembly.GBTUniqueMatrixTransformOccurrences`, and `ui.assembly.drag.GBTUiAssemblyDragEnd` sent after a `ui.assembly.drag.GBTUiAssemblyTranslationStart` with `measureDuringDragCall: null`, are never answered. Every later call to that element then waits for minutes, and a reload does not help. Never send them: the `no-wedging-messages` lint rule refuses both in code. Put a timeout on every call.
 - **Dropped edits look like success.** An edit for an unregistered element, with no open session, or of a node that is not there, answers cleanly and changes nothing. Read the state back. Only the Part Studio on screen is registered, so a step stops if the tab changes under it.
 - **Views animate.** `animateToStandardView` returns at once and turns the camera over the next half second, and it ignores a name it does not know. `view.turnTo` answers only once the canvas reports the view, and fails if it never does.
 - **Signed out, a document still loads.** The whole app starts, then the address changes to `/signin` about a second later. "A document is open" means the address starts with `/documents/` and the document controller exists.
