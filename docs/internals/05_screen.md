@@ -52,7 +52,7 @@ The full set is in `packages/ui/src/tokens.css`. Its names follow shadcn/ui, so 
 
 ## Where things are drawn
 
-A tab's page is drawn over the window's own page, so the shell is two pages: the window's own draws the two rows, and an overlay page above the tabs draws the palette and the keys and settings screens. The overlay is see-through, so the page shows behind the palette, and stays loaded so the palette opens at once.
+A tab's page is drawn over the window's own page, so the shell is two pages: the window's own draws the two rows, and an overlay page above the tabs draws the palette, the keys and settings screens and the tour. The overlay is see-through, so the page shows behind the palette, and stays loaded so the palette opens at once.
 
 Hidden, the shell gives the page the whole window on macOS. On Windows and Linux a bare strip stays at the top for the window's buttons, because the system will not remove them and they would cover the top corner of the page, where Onshape keeps its own menu.
 
@@ -65,7 +65,7 @@ Hidden, the shell gives the page the whole window on macOS. On Windows and Linux
 | A quiet "Restart to update" when an update is ready | Hiding the tabs and address bar |
 | The first mistake in settings.json or keys.json, with its file and line | Every mistake, on the keys or settings screen |
 | A quiet mark while an outside program acts | Logs, ids and timings, which go to outside control only |
-| The tour's row under the toolbar, on a new user folder's first start | The tour, again from the palette |
+| The tour, on a new user folder's first start: a welcome, then a card under each control it shows, over a dimmed page | The tour, again from the palette |
 
 ## Packages' interfaces
 

@@ -32,7 +32,7 @@ export function Screen({
         if (event.key === 'Escape' && !event.defaultPrevented) close();
       }}
     >
-      <div className="mx-auto flex max-w-[760px] flex-col gap-4 px-6 pt-6 pb-12">
+      <div className="mx-auto flex max-w-[760px] flex-col gap-4 px-6 pt-6 pb-12" data-screen-column>
         <div className="flex items-center gap-3">
           <h1 className="flex-1 text-lg font-semibold tracking-[-0.01em]">{title}</h1>
           <div className="relative w-64">
