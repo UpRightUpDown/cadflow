@@ -96,8 +96,10 @@ try {
   const { inputs, values } = await listed();
   console.log(`  configuration: ${JSON.stringify({ inputs, values })}`);
   assert.ok(inputs.some((input) => input.type === 'list'), 'The scratch Part Studio must have a list configuration input.');
+  const assemblyMark = await logMark(client);
   await client.call(tabsOpen, { url: assemblyUrl });
-  await until(async () => (await client.call(commandsRun, { id: 'acme.pairs.tree' }).catch(() => ({ result: null }))).result, (tree) => Array.isArray(tree), 'Acme pairs starting in the Assembly');
+  await logLine(client, 'acme.pairs: Started in a tab', assemblyMark);
+  await logLine(client, 'toolkit: The self-test found everything', assemblyMark);
   assert.deepEqual(await run('acme.pairs.tree'), [], 'The scratch Assembly must start empty.');
   pair = (await run('acme.pairs.add')) as Record<string, string>;
   const before = (await run('acme.variables.instances')) as Record<string, string>[];

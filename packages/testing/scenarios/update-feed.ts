@@ -6,19 +6,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { logsRead, tabsOpen } from '@cadflow/contracts/operations';
+import { tabsOpen } from '@cadflow/contracts/operations';
 import { commandsList, commandsRun } from '@cadflow/contracts/shell';
-import { launchApp, type LaunchedApp } from '../src/launcher.ts';
+import { launchApp } from '../src/launcher.ts';
+import { logLine } from '../src/logs.ts';
 import { serveSite } from '../src/site.ts';
-
-async function logLine(app: LaunchedApp, text: string): Promise<string> {
-  let after = -1;
-  for (;;) {
-    const { lines, next } = await app.client.call(logsRead, { after, grep: text, wait: true });
-    if (lines[0]) return lines[0].message;
-    after = next;
-  }
-}
 
 const installer = randomBytes(64 * 1024);
 const sha512 = createHash('sha512').update(installer).digest('base64');
@@ -49,13 +41,13 @@ const app = await launchApp({
 try {
   await app.client.call(tabsOpen, { url: 'https://example.com' });
   const started = Date.now();
-  console.log(`  ${await logLine(app, 'Downloading cadflow')}`);
-  console.log(`  ${await logLine(app, 'is ready')} (${Math.round((Date.now() - started) / 1000)} s after the tab opened)`);
+  console.log(`  ${await logLine(app.client, 'Downloading cadflow', -1)}`);
+  console.log(`  ${await logLine(app.client, 'is ready', -1)} (${Math.round((Date.now() - started) / 1000)} s after the tab opened)`);
   const restart = (await app.client.call(commandsList, {})).commands.find((c) => c.id === 'updates.restart');
   assert.equal(restart?.available, true);
   console.log(`  picture: ${await app.windowShot('restart-to-update')}`);
   await app.client.call(commandsRun, { id: 'updates.restart' });
-  console.log(`  ${await logLine(app, 'never installed')}`);
+  console.log(`  ${await logLine(app.client, 'never installed', -1)}`);
 } finally {
   await app.quit();
   await site.close();

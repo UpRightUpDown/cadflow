@@ -4,10 +4,9 @@
 // setting's value; one that asks for more waits; a broken release changes nothing; removing keeps
 // the settings or clears them. Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesList } from '@cadflow/contracts/package';
 import { packagesAgree, packagesCheckUpdates, packagesInstall, packagesRemove, packagesSearch } from '@cadflow/contracts/package-install';
@@ -15,7 +14,7 @@ import { settingsSet, shellShow } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { launchApp } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
-import { serveReleases } from '../src/releases.ts';
+import { serveReleases, snapshot } from '../src/releases.ts';
 
 const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 
@@ -48,20 +47,6 @@ const side = (id: string, was?: string) => ({
 const page = 'cadflow.commands.handle("acme.notes.add", () => cadflow.notify("A note"));\ncadflow.commands.handle("acme.notes.clear", () => 0);\n';
 const tidy = (version: string, extra: object = {}) =>
   JSON.stringify({ id: 'acme.tidy', name: 'Acme tidy', version, developer: 'Acme', description: 'Tidies names.', settings: [{ id: 'acme.tidy.prefix', title: 'Prefix', type: 'text', default: 'Part' }], ...extra });
-
-// Every file under a folder with its bytes' hash, to show it is exactly as it was.
-function snapshot(dir: string): Record<string, string> {
-  const files: Record<string, string> = {};
-  const walk = (at: string) => {
-    for (const name of readdirSync(at)) {
-      const path = join(at, name);
-      if (statSync(path).isDirectory()) walk(path);
-      else files[relative(dir, path)] = createHash('sha256').update(readFileSync(path)).digest('hex');
-    }
-  };
-  walk(dir);
-  return files;
-}
 
 const releases = await serveReleases();
 releases.set('acme/notes', { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', [side('acme.notes.side')]), 'page.js': page } });
