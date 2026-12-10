@@ -2166,8 +2166,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   }
 
-  // Onshape's own undo or redo of one entry, the message its Ctrl+Z and Ctrl+Y send, so a step on
-  // top is widened to the whole step just as theirs is. Answers the entries taken back or put back,
+  // Onshape's own undo or redo of one entry, sent through `sendUndoRedo` so a step on top is
+  // widened to the whole step just as Ctrl+Z and Ctrl+Y are. Answers the entries taken back or put back,
   // newest first, as the undo list shows them.
   async function undoOrRedo(which: 'undo' | 'redo', kind: Kind, target: string): Promise<{ entries: string[] }> {
     const where = tabName[kind];
@@ -2177,8 +2177,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // As a step does: an undo sent while an edit is in flight would take back what the list does not
     // show yet, and in an Assembly the view must show the model first. Everything else is checked in
     // the instant it goes, since a dialog or an edit can come while it waits.
+    // The same wait as a step's, which stops early when the tab changes.
     const ready = () => idle() && (kind !== 'assembly' || viewCurrent());
-    if (!(await until(ready, 5000))) throw fail('busy', 'Onshape is still busy with an earlier change. Try again in a moment.');
+    const settled = () => !onTab(target) || ready();
+    const giveUp = Date.now() + 5000;
+    for (;;) {
+      if (!(await until(settled, Math.max(0, giveUp - Date.now())))) throw fail('busy', 'Onshape is still busy with an earlier change. Try again in a moment.');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (settled()) break;
+    }
     if (!onTab(target)) throw fail('wrong-place', `The ${where} on screen changed before the ${which} was sent, so nothing was ${done}.`);
     refuseOpenEdit(kind, active());
     const lists = use('undoList') as { undoStrings: string[]; redoStrings: string[] };
@@ -2487,12 +2494,18 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     );
   // An undo or redo waits its turn after any step, and is not one: a step on top is widened as Ctrl+Z's is.
   function undoCall(name: 'onshape.undo' | 'onshape.redo', args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
+    // Only the pieces an undo uses: a broken one elsewhere leaves it working. The shared ones come
+    // first, since finding the place needs the document controller.
+    const broken = (pieces: string[]): ToolkitAnswer | null => {
+      const missing = pieces.find((piece) => off.has(piece) || options.fail.includes(piece));
+      return missing ? { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } } : null;
+    };
+    const shared = broken(['messageClasses', 'documentController', 'connection', 'undoList']);
+    if (shared) return shared;
     const kind = placeNow();
     if (!kind) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and the tab on screen is not one.` } };
-    // Only the pieces an undo uses: a broken one elsewhere leaves it working.
-    const uses = ['messageClasses', 'documentController', 'connection', 'undoList', kind === 'partStudio' ? 'featureListController' : 'assemblyView'];
-    const missing = uses.find((piece) => off.has(piece) || options.fail.includes(piece));
-    if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
+    const own = broken([kind === 'partStudio' ? 'featureListController' : 'assemblyView']);
+    if (own) return own;
     const { elementId, workspaceId } = (args ?? {}) as { elementId?: unknown; workspaceId?: unknown };
     if (typeof elementId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and none was on screen when it was asked for.` } };
     // As a step: another workspace has its tabs by the same ids.

@@ -808,6 +808,24 @@ describe('onshapeChanges', () => {
     expect(other.sent.filter((name) => name === 'ui.GBTUiRedo')).toEqual([]);
   });
 
+  it('refuses an undo at once when the tab on screen changes while it waits for an edit in flight', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    page.personEdits('Rename : Mine');
+    page.personEditsLater('Rename : Later', 1000);
+    setTimeout(() => page.switchTab('e2'), 50);
+    const started = Date.now();
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ error: { code: 'wrong-place', message: 'The Part Studio on screen changed before the undo was sent, so nothing was undone.' } });
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(page.sent.filter((name) => name === 'ui.GBTUiUndo')).toEqual([]);
+  });
+
+  it("answers not-available, not wrong-place, when the piece of Onshape's page an undo sends through is missing", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: ['documentController'] }, page.root);
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toMatchObject({ error: { code: 'not-available' } });
+  });
+
   it('refuses an undo while a dialog is open, or once the tab on screen changed', async () => {
     const page = studio({ editing: true });
     const changes = onshapeChanges({ fail: [] }, page.root);
