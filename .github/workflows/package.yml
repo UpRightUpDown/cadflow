@@ -17,7 +17,7 @@ permissions:
 # A newer push to the same PR replaces a run still going.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   package:
