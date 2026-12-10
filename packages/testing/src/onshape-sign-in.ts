@@ -255,6 +255,13 @@ function inUse(profile: string): boolean {
   }
 }
 
+/** Waits until no cadflow runs on the profile, so it can be copied whole. */
+export async function whenFree(profile: string): Promise<void> {
+  await waitFor(`${profile} to be free`, async () => !inUse(profile)).catch(() => {
+    throw new Error(`Another cadflow is still running on ${profile}, so it cannot be copied.`);
+  });
+}
+
 // The profiles a person's own cadflow uses (see the app's profile.ts). This never touches them.
 function personsProfile(profile: string): boolean {
   const appData = process.env.APPDATA;
