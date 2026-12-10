@@ -74,7 +74,7 @@ function Recorder({
   const titleOf = (id: string) => state.commands.find((c) => c.id === id)?.title ?? id;
 
   return (
-    <div className="flex flex-col gap-1" role="status" aria-live="polite">
+    <div className="flex flex-col gap-1 has-[p]:pb-1" role="status" aria-live="polite">
       <div className="flex h-7 items-center gap-2 rounded-md border border-ring bg-surface px-2 ring-1 ring-ring">
         {chords.length === 0 ? <span className="text-sm text-muted-foreground">Press the keys</span> : <Kbd keys={text} />}
         <span className="ml-auto text-xs text-muted-foreground">Enter to keep, Esc to cancel</span>
@@ -197,7 +197,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
                   </div>
                 ))}
                 {refused?.command === command.id && !bindings.some((b) => idOf(b) === refused.id) && (
-                  <p role="alert" className="text-xs text-destructive">
+                  <p role="alert" className="pb-1 text-xs text-destructive">
                     {refused.message}
                   </p>
                 )}
