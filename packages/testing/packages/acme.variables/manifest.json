@@ -14,6 +14,8 @@
     { "id": "acme.variables.typo", "title": "Set #width to an expression Onshape cannot read", "places": ["partStudio"] },
     { "id": "acme.variables.list", "title": "List the variables and configuration inputs", "places": ["partStudio"] },
     { "id": "acme.variables.next", "title": "Switch the first configured instance to its next option", "places": ["assembly"], "keys": ["Alt+Shift+N"] },
-    { "id": "acme.variables.instances", "title": "List each instance's configuration", "places": ["assembly"] }
+    { "id": "acme.variables.instances", "title": "List each instance's configuration", "places": ["assembly"] },
+    { "id": "acme.variables.undo", "title": "Undo, as Ctrl+Z does", "places": ["partStudio", "assembly"] },
+    { "id": "acme.variables.redo", "title": "Redo, as Ctrl+Y does", "places": ["partStudio", "assembly"] }
   ]
 }

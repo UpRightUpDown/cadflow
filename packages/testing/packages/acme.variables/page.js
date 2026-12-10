@@ -79,3 +79,7 @@ cadflow.commands.handle('acme.variables.instances', async () => {
   for (const instance of (await cadflow.assembly.tree()).instances) instances.push({ name: instance.name, ...(await cadflow.assembly.configuration(instance.id)).values });
   return instances;
 });
+
+// Onshape's own undo and redo, so an outside program can take back a step whole and put it back.
+cadflow.commands.handle('acme.variables.undo', () => cadflow.onshape.undo());
+cadflow.commands.handle('acme.variables.redo', () => cadflow.onshape.redo());

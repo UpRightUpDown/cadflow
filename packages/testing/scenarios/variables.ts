@@ -3,9 +3,9 @@
 // drives the first extrude's depth from #width as one step; Onshape refuses an expression it cannot
 // read; Globex limits keeps a variable as it is through model.changing. The Part Studio must have a
 // list configuration input: Acme pairs inserts a pair from it in the Assembly and Acme variables
-// switches one to its next option. Outside control sends no keys, so Ctrl+Z taking back each of
-// those steps whole, and Ctrl+Y putting one back, is left to the person. Without them, the run puts the
-// extrude back to 25 mm and deletes #width, leaving both tabs as it found them.
+// switches one to its next option. Acme variables' undo and redo send Onshape's own, as Ctrl+Z and
+// Ctrl+Y do: one undo takes each step back whole, and one redo puts the first back. The run puts
+// the extrude back to 25 mm and deletes #width, leaving both tabs as it found them.
 // Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
@@ -65,6 +65,15 @@ try {
   console.log(`  driven: ${JSON.stringify(driven)}`);
   console.log(`  picture: ${await app.screenshot(`width-60-${theme}`)}`);
 
+  // One undo takes the whole step back; one redo puts it back.
+  const undid = (await run('acme.variables.undo')) as { entries: string[] };
+  await until(expressions, (now) => now.length === 0, 'one undo taking back the step');
+  console.log(`  one undo took back ${undid.entries.length} entries: ${JSON.stringify(await expressions())}`);
+  console.log(`  picture: ${await app.screenshot(`after-undo-${theme}`)}`);
+  await run('acme.variables.redo');
+  await until(expressions, (now) => now.join() === '#width = 60 mm', 'one redo putting back the step');
+  console.log(`  one redo put it back: ${JSON.stringify(await expressions())}`);
+
   // An expression Onshape cannot read is refused with its own message, and nothing changes.
   const typo = (await run('acme.variables.typo')) as { code: string; message: string };
   assert.equal(typo.code, 'rejected', JSON.stringify(typo));
@@ -97,6 +106,9 @@ try {
   assert.notDeepEqual(after, before);
   console.log(`  switched ${JSON.stringify(switched)}: ${JSON.stringify(after)}, ${(await run('acme.pairs.tree') as string[]).join(', ')}`);
   console.log(`  picture: ${await app.screenshot(`configured-${theme}`)}`);
+  await run('acme.variables.undo');
+  await until(async () => (await run('acme.variables.instances')) as Record<string, string>[], (now) => JSON.stringify(now) === JSON.stringify(before), 'one undo taking back the configuration');
+  console.log('  one undo took the configuration back');
 } finally {
   try {
     if (pair) await run('acme.pairs.remove', pair).catch((error: unknown) => console.log(`  could not delete the pair: ${String(error)}`));
