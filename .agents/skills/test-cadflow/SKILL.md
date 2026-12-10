@@ -24,6 +24,8 @@ Pass the same `--user-folder` to every later command. `--json` prints any answer
 
 Nothing here may use a signed-in Onshape unless the task names the scratch document. Pages that need no sign-in, such as https://example.com, are always fine.
 
+A test profile that has gone signed out is signed in again by `node packages/testing/src/onshape-sign-in.ts <profile>`, with the stored test account. Never ask the person for their Onshape email or password. If the helper reports that Onshape refused it, stop and tell the person.
+
 ## Take pictures and look at them
 
 Run `npx cadflow screenshot --out <file>.png`, then open the file with your image reading tool and check it shows what the change should show. A picture you have not looked at is not evidence. The picture is of the tab on screen; switch to a tab first to picture it. Add `--window` to picture the shell, the palette and the keys and settings screens too. The system's window buttons are not in it.
