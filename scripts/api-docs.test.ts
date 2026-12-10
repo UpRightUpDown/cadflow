@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { examplesOf, manifestProblems, manifestSchema, renderFull, renderLlms, renderReference, typeOf, type Sources } from './api-docs.ts';
+import { examplesOf, manifestProblems, manifestSchema, renderLlms, renderReference, typeOf, type Sources } from './api-docs.ts';
 import { root } from './run.ts';
 
 const declarations = readFileSync(join(root, 'packages/api/cadflow.d.ts'), 'utf8');
@@ -85,21 +85,11 @@ describe('renderLlms', () => {
     expect(llms).not.toContain('```');
   });
 
-  it('links only to files the docs are made into, or guides', () => {
+  it('links only to the reference and to guides that exist', () => {
     const links = [...llms.matchAll(/\]\((?!https?:)([^)#]+)/g)].map((m) => m[1]!);
-    expect(links).toEqual(expect.arrayContaining(['guides/01_first.md', 'reference.md', 'llms-full.txt']));
-    const missing = links.filter((link) => link !== 'llms-full.txt' && link !== 'guides/01_first.md' && !existsSync(join(root, 'docs/api', link)));
+    expect(links).toEqual(expect.arrayContaining(['guides/01_first.md', 'reference.md']));
+    const missing = links.filter((link) => link !== 'guides/01_first.md' && !existsSync(join(root, 'docs/api', link)));
     expect(missing).toEqual([]);
-  });
-});
-
-describe('renderFull', () => {
-  it('puts every guide and the reference under one title, a level down, with no links between files', () => {
-    const llms = renderFull(sources, '# cadflow api reference\n\n## Page code\n');
-    expect(llms.startsWith('# cadflow\n\n> ')).toBe(true);
-    expect(llms).toContain('## First\n\nSee the reference and [Onshape](https://onshape.com).\n\n### Build it');
-    expect(llms).toContain('## cadflow api reference\n\n### Page code');
-    expect(llms).toContain('```ts\ncadflow.log(1);\n```');
   });
 });
 
