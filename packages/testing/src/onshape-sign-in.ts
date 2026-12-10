@@ -199,13 +199,14 @@ async function signIn(page: Page, profile: string): Promise<void> {
       const continueButton = shownButton('/^(continue|next)$/i');
       await click(page, continueButton, 'the Continue button');
       // A Continue pressed straight after typing is sometimes dropped, so it is pressed again while
-      // the page has said nothing new and still shows the button. Anything Onshape says ends the retries.
+      // Onshape's sign-in page has said nothing new and still shows the button. Anything Onshape says,
+      // or leaving the page, ends the retries.
       let presses = 1;
       let pressedAt = Date.now();
       const asked = await waitFor('the password field', async () => {
         const seen = await page.read<Seen>(look);
         if (seen.onshape && seen.path.startsWith('/signin') && seen.password) return true;
-        const quiet = seen.lines.every((line) => before.lines.includes(line));
+        const quiet = seen.onshape && seen.path.startsWith('/signin') && seen.lines.every((line) => before.lines.includes(line));
         if (quiet && presses < 3 && Date.now() - pressedAt > 6_000 && (await page.read<boolean>(`!!(${continueButton})`))) {
           await click(page, continueButton, 'the Continue button');
           presses++;
