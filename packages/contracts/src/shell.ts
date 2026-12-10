@@ -128,7 +128,7 @@ export const commandsRun = defineOperation({
   access: 'act',
   args: z.object({
     id: z.string(),
-    args: z.record(z.string(), z.json()).optional().describe("Arguments for the command, which a package's command gets as an object. cadflow's own commands take none"),
+    args: z.record(z.string(), z.json()).optional().describe("Arguments for the command, which a package's command gets as an object. Of cadflow's own, only tabs.close takes one: the tab's id as id"),
   }),
   result: z.object({
     result: z.json().optional().describe('What the command gave back, if anything'),

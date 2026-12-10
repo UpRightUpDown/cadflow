@@ -107,6 +107,8 @@ try {
   const tab = (await client.call(tabsList, {})).tabs.find((t) => t.active)!;
   assert.deepEqual(await client.call(tabsClose, { id: tab.id }), { stoppedBy: 'globex.watch' });
   assert.ok((await client.call(tabsList, {})).tabs.some((t) => t.id === tab.id));
+  // tabs.close ran as the command it is, so its chain heard it as it hears the key.
+  console.log(`  logged: ${await logLine(client, 'globex.watch: tabs.close finished', mark)}`);
   console.log('  Globex kept the document tab open');
   await client.call(settingsSet, { id: 'globex.watch.keepTabs', value: false });
 

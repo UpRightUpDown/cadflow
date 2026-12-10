@@ -81,7 +81,7 @@ export const tabsReopen = defineOperation({
   access: 'act',
   args: z.object({}),
   result: z.object({ tab }),
-  errors: { 'nothing-closed': 'No tab has been closed since cadflow started.' },
+  errors: { 'nothing-closed': 'No tab has been closed since cadflow started.', cancelled: "A package's command.running handler stopped it." },
 });
 
 export const tabsNavigate = defineOperation({
@@ -130,7 +130,7 @@ export const logsRead = defineOperation({
 
 export const appQuit = defineOperation({
   name: 'app.quit',
-  description: "Close cadflow by its windows, the way a person would. Answers before it closes.",
+  description: "Close cadflow by its windows, the way a person would, through the app.quit command, which a package's chain can stop. Answers before it closes.",
   access: 'act',
   args: z.object({}),
   result: z.object({}),

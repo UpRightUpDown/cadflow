@@ -9,6 +9,7 @@ import {
   tabsReopen,
   tabsScreenshot,
   tabsSwitch,
+  type Tab,
 } from '@cadflow/contracts/operations';
 import {
   commandsList,
@@ -57,6 +58,9 @@ import { windowPicture } from './screenshot.ts';
 import type { ShellWindow } from './shell-window.ts';
 
 // The browser's operations. The shell's screens call these same ones over IPC.
+// Who asked a command to run: the shell's own buttons, or an outside program.
+const sourceOf = (caller: { via: string }) => (caller.via === 'shell' ? 'shell' : 'outside');
+
 export function registerBrowserOperations(
   operations: Operations,
   browser: {
@@ -76,18 +80,34 @@ export function registerBrowserOperations(
   operations.handle(tabsList, () => ({ tabs: tabs().list() }));
   operations.handle(tabsOpen, async ({ url }) => ({ tab: await tabs().open(url, { wait: true }) }));
   operations.handle(tabsSwitch, ({ id }) => ({ tab: tabs().switch(id) }));
-  operations.handle(tabsClose, async ({ id }) => await tabs().close(id));
+  // The shell's buttons and outside control close, reopen and quit through the commands, so a
+  // package's chain hears them as it hears the keys.
+  operations.handle(tabsClose, async ({ id }, caller) => {
+    // Checked first, so a wrong id is tab-not-found and no package's chain hears of it.
+    if (!tabs().list().some((tab) => tab.id === id)) throw new OperationError('tab-not-found', 'No open tab has that id.');
+    const { value, stoppedBy } = await commands.run('tabs.close', { args: { id }, source: sourceOf(caller) }).catch((error: unknown) => {
+      // The tab can close while the chain runs.
+      throw error instanceof OperationError && error.code === 'not-available' ? new OperationError('tab-not-found', 'No open tab has that id.', { cause: error }) : error;
+    });
+    const by = stoppedBy ?? (value as { stoppedBy?: string } | undefined)?.stoppedBy;
+    return by ? { stoppedBy: by } : {};
+  });
   operations.handle(tabsMove, ({ id, index }) => ({ tabs: tabs().move(id, index) }));
-  operations.handle(tabsReopen, async () => ({ tab: await tabs().reopen() }));
+  operations.handle(tabsReopen, async (_args, caller) => {
+    if (!tabs().canReopen) throw new OperationError('nothing-closed', 'No tab has been closed since cadflow started.');
+    const { value, stoppedBy } = await commands.run('tabs.reopen', { source: sourceOf(caller) });
+    if (stoppedBy) throw new OperationError('cancelled', `${stoppedBy} stopped it.`);
+    return { tab: value as Tab };
+  });
   operations.handle(tabsNavigate, ({ id, to }) => ({
     tab: tabs().navigate(id, addressFor(to, settings.get('search.engine') as SearchEngine)),
   }));
   operations.handle(tabsScreenshot, ({ id }) => tabs().capture(id));
   operations.handle(windowScreenshot, () => windowPicture(shell()));
   operations.handle(logsRead, (args) => log.read(args));
-  operations.handle(appQuit, () => {
+  operations.handle(appQuit, (_args, caller) => {
     // After the answer is on its way.
-    setImmediate(quit);
+    setImmediate(() => void commands.run('app.quit', { source: sourceOf(caller) }).catch(quit));
     return {};
   });
 
