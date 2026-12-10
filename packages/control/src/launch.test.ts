@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -25,6 +25,15 @@ describe('launch', () => {
     expect(existsSync(join(userFolder, 'control.json'))).toBe(true);
     answer?.();
     await launched.client.close();
+  });
+
+  it('passes extra arguments to the app', async () => {
+    const userFolder = mkdtempSync(join(tmpdir(), 'cadflow-launch-'));
+    // Stands in for the app: notes its arguments and exits before it answers.
+    const app = join(userFolder, 'app.js');
+    writeFileSync(app, `require('node:fs').writeFileSync(${JSON.stringify(join(userFolder, 'args.json'))}, JSON.stringify(process.argv.slice(2)))`);
+    await expect(launch({ userFolder, detached: false, args: [app, '--remote-debugging-port=0'], env: { CADFLOW_APP: process.execPath } })).rejects.toThrow(/exited/);
+    expect(JSON.parse(readFileSync(join(userFolder, 'args.json'), 'utf8'))).toEqual(['--remote-debugging-port=0']);
   });
 
   it('gives a user folder named with a trailing dot its own profile, not the default one', () => {
