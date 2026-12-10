@@ -404,10 +404,10 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   const tell = (message: unknown) => {
     for (const watcher of outgoing) watcher.next({ callId: 1, call: message });
   };
+  // In Onshape's order: the old stream completes before the new one is put in its place.
   const switchWorkspace = () => {
-    const ended = outgoing;
+    for (const watcher of outgoing) watcher.complete?.();
     outgoing = new Set();
-    for (const watcher of ended) watcher.complete?.();
   };
   // The document's tabs: this Part Studio and one Variable Studio.
   // A second studio, when asked for, comes first among the tabs.
