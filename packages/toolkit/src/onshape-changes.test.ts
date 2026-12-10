@@ -778,6 +778,89 @@ describe('onshapeChanges', () => {
     expect(page.features()).toEqual([]);
   });
 
+  it("undoes a whole step and redoes it with Onshape's own undo and redo, as Ctrl+Z and Ctrl+Y do", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ value: { entries: ['Insert feature : Extrude (Acme)', 'Insert feature : Sketch (Acme)'] } });
+    expect(page.features()).toEqual([]);
+    expect(page.lists.redoStrings).toEqual(['Insert feature : Sketch (Acme)', 'Insert feature : Extrude (Acme)']);
+    expect(await changes.call('onshape.redo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ value: { entries: ['Insert feature : Extrude (Acme)', 'Insert feature : Sketch (Acme)'] } });
+    expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+    expect(page.sent.filter((name) => name === 'ui.GBTUiUndo' || name === 'ui.GBTUiRedo')).toEqual(['ui.GBTUiUndo', 'ui.GBTUiRedo']);
+  });
+
+  it('undoes one entry that is not a step with the message Ctrl+Z sends', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
+    page.personEdits('Rename : Mine');
+    const controller = (page.root as { btTs: { ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController(): { sendUndoRedo(message: object, feedback: string): void } } } } } } }).btTs.ui.controller.documentcontroller.Controller.getOpenDocumentController();
+    const send = controller.sendUndoRedo;
+    const sends: unknown[] = [];
+    controller.sendUndoRedo = (message, feedback) => {
+      sends.push([{ ...message }, feedback]);
+      send(message, feedback);
+    };
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ value: { entries: ['Rename : Mine'] } });
+    expect(sends).toEqual([[expect.objectContaining({ undoSteps: 1, editDescription: 'Undo : 1 step' }), 'Undoing change']]);
+    expect(page.lists.undoStrings).toEqual(['Insert feature : Extrude (Acme)', 'Insert feature : Sketch (Acme)']);
+  });
+
+  it('refuses an undo or redo with nothing to take back or put back, and sends nothing', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ error: { code: 'rejected', message: 'There is nothing to undo in this Part Studio.' } });
+    expect(await changes.call('onshape.redo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ error: { code: 'rejected', message: 'There is nothing to redo in this Part Studio.' } });
+    expect(page.sent).toEqual([]);
+  });
+
+  it('refuses an undo when a dialog opens, or the list empties, while it waits for an edit in flight, and sends nothing', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    page.personEdits('Rename : Mine');
+    page.personEditsLater('Rename : Later', 100);
+    page.dialogOpensIn(50);
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toMatchObject({ error: { code: 'busy' } });
+    expect(page.sent).toEqual([]);
+    const other = studio();
+    const changing = onshapeChanges({ fail: [] }, other.root);
+    other.personEdits('Rename : Mine');
+    other.undo();
+    await settle();
+    other.personEditsLater('Rename : New', 100);
+    expect(await changing.call('onshape.redo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ error: { code: 'rejected', message: 'There is nothing to redo in this Part Studio.' } });
+    expect(other.sent.filter((name) => name === 'ui.GBTUiRedo')).toEqual([]);
+  });
+
+  it('refuses an undo at once when the tab on screen changes while it waits for an edit in flight', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    page.personEdits('Rename : Mine');
+    page.personEditsLater('Rename : Later', 1000);
+    setTimeout(() => page.switchTab('e2'), 50);
+    const started = Date.now();
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ error: { code: 'wrong-place', message: 'The Part Studio on screen changed before the undo was sent, so nothing was undone.' } });
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(page.sent.filter((name) => name === 'ui.GBTUiUndo')).toEqual([]);
+  });
+
+  it("answers not-available, not wrong-place, when the piece of Onshape's page an undo sends through is missing", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: ['documentController'] }, page.root);
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  it('refuses an undo while a dialog is open, or once the tab on screen changed', async () => {
+    const page = studio({ editing: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    page.personEdits('Rename : Mine');
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ error: { code: 'busy', message: 'A feature or sketch is open for editing in Onshape. Close it, then try again.' } });
+    expect(await changes.call('onshape.undo', { elementId: 'other', workspaceId: 'w1' })).toEqual({ error: { code: 'wrong-place', message: 'The Part Studio on screen changed before the undo was sent, so nothing was undone.' } });
+    expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w-other' })).toEqual({ error: { code: 'wrong-place', message: 'The Part Studio on screen changed before the undo was sent, so nothing was undone.' } });
+    expect(page.sent).toEqual([]);
+  });
+
   it('widens Ctrl+Z over a step after Ctrl+Z took back a one-change step on top of it', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);

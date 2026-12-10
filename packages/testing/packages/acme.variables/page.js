@@ -52,8 +52,9 @@ cadflow.commands.handle('acme.variables.typo', async () => {
 cadflow.commands.handle('acme.variables.list', async () => {
   const variables = await cadflow.partStudio.variables();
   const { inputs, values } = await cadflow.partStudio.configuration();
+  const features = (await cadflow.partStudio.features()).length;
   cadflow.notify(variables.map((v) => `#${v.name} = ${v.expression}`).join(', ') || 'No variables.');
-  return { variables, inputs, values };
+  return { variables, inputs, values, features };
 });
 
 cadflow.commands.handle('acme.variables.next', async () => {
@@ -79,3 +80,7 @@ cadflow.commands.handle('acme.variables.instances', async () => {
   for (const instance of (await cadflow.assembly.tree()).instances) instances.push({ name: instance.name, ...(await cadflow.assembly.configuration(instance.id)).values });
   return instances;
 });
+
+// Onshape's own undo and redo, so an outside program can take back a step whole and put it back.
+cadflow.commands.handle('acme.variables.undo', () => cadflow.onshape.undo());
+cadflow.commands.handle('acme.variables.redo', () => cadflow.onshape.redo());

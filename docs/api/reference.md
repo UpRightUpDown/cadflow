@@ -840,6 +840,60 @@ const { closed } = await cadflow.onshape.closeDialog();
 if (closed) cadflow.notify('Closed the open dialog.');
 ```
 
+### cadflow.onshape.undo
+
+```ts
+undo(): Promise<{ entries: string[] }>;
+```
+
+Undoes as Onshape's Ctrl+Z does, in the tab on screen when it was asked for: the newest entry in Onshape's undo list, or the whole step a package's `change` made when that step is on top, whoever made it. Answers the entries it took back, newest first, as the undo list shows them.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `rejected`: There is nothing to undo.
+- `busy`: A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was undone.
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or it changed before the undo was sent. Nothing was undone.
+- `not-available`: Onshape's page has changed and cadflow cannot find what undoing needs.
+- `failed`: Onshape did not show the undo in time. The message says what to check.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { entries } = await cadflow.onshape.undo();
+cadflow.notify(`Undid ${entries.join(', ')}.`);
+```
+
+### cadflow.onshape.redo
+
+```ts
+redo(): Promise<{ entries: string[] }>;
+```
+
+Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that one undo took back. Answers the entries it put back, newest first, as the undo list shows them.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `rejected`: There is nothing to redo.
+- `busy`: A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was redone.
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly, or it changed before the redo was sent. Nothing was redone.
+- `not-available`: Onshape's page has changed and cadflow cannot find what redoing needs.
+- `failed`: Onshape did not show the redo in time. The message says what to check.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+await cadflow.onshape.undo();
+await cadflow.onshape.redo();
+```
+
 ### cadflow.screen.show
 
 ```ts
@@ -1876,6 +1930,8 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.onshape.run` | `{ args: { id: string; values?: { [id: string]: string \| boolean } }; result: { dialog: boolean } }` | The same as `cadflow.onshape.run(id, values)`. |
 | `cadflow.onshape.commit` | `{ args: { id: string; values?: Parameters }; result: ChangeResult }` | The same as `cadflow.onshape.commit(id, values)`. |
 | `cadflow.onshape.closeDialog` | `{ args: Record<string, never>; result: { closed: boolean } }` | The same as `cadflow.onshape.closeDialog()`. |
+| `cadflow.onshape.undo` | `{ args: Record<string, never>; result: { entries: string[] } }` | The same as `cadflow.onshape.undo()`. |
+| `cadflow.onshape.redo` | `{ args: Record<string, never>; result: { entries: string[] } }` | The same as `cadflow.onshape.redo()`. |
 
 ### ArgsOf
 

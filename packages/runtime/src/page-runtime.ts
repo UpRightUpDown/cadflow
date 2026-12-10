@@ -238,6 +238,8 @@ const bootstrap = `(() => {
       run: (id, values) => toolkit('onshape.run', values === undefined ? { id } : { id, values }),
       commit: (id, values) => toolkit('onshape.commit', values === undefined ? { id } : { id, values }),
       closeDialog: () => toolkit('onshape.closeDialog'),
+      undo: () => toolkit('onshape.undo'),
+      redo: () => toolkit('onshape.redo'),
     }),
     files: Object.freeze({ dataFolder: () => { throw Object.assign(new Error("cadflow.files.dataFolder works in host code, in your package's host, not in page code."), { code: 'not-available' }); }, read: hostOnly('files.read'), write: hostOnly('files.write'), list: hostOnly('files.list'), remove: hostOnly('files.remove') }),
     net: Object.freeze({ fetch: hostOnly('net.fetch') }),
@@ -598,7 +600,12 @@ export function startPage(host: PageHost): void {
       const given = isJsonObject(args) ? args : {};
       return inTurn(() => (alive(pkg) ? toolkit!.call(name, pin === undefined ? given : { ...given, pin }) : off(pkg.name)));
     }
-    const planner =Object.hasOwn(planners, name) ? planners[name]! : null;
+    // An undo or redo goes to the tab on screen now, though it waits its turn. It is not a step, so no chain.
+    if (name === 'onshape.undo' || name === 'onshape.redo') {
+      const given = { elementId: toolkit.element(), workspaceId: workspaceNow() };
+      return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
+    }
+    const planner = Object.hasOwn(planners, name) ? planners[name]! : null;
     if (!planner) return toolkit.call(name, args);
     const { place: where, plan } = planner;
     const changes = json((args as { changes?: unknown } | null)?.changes);

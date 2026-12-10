@@ -3,9 +3,9 @@
 // drives the first extrude's depth from #width as one step; Onshape refuses an expression it cannot
 // read; Globex limits keeps a variable as it is through model.changing. The Part Studio must have a
 // list configuration input: Acme pairs inserts a pair from it in the Assembly and Acme variables
-// switches one to its next option. Outside control sends no keys, so Ctrl+Z taking back each of
-// those steps whole, and Ctrl+Y putting one back, is left to the person. Without them, the run puts the
-// extrude back to 25 mm and deletes #width, leaving both tabs as it found them.
+// switches one to its next option. Acme variables' undo and redo send Onshape's own, as Ctrl+Z and
+// Ctrl+Y do: one undo takes each step back whole, and one redo puts the first back. The run puts
+// the extrude back to 25 mm and deletes #width, leaving both tabs as it found them.
 // Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
@@ -31,7 +31,7 @@ const app = await launchApp({
 });
 const { client } = app;
 type Variable = { name: string; type: string; expression: string; feature: string };
-type Listed = { variables: Variable[]; inputs: { id: string; type: string; options?: { id: string }[] }[]; values: Record<string, string> };
+type Listed = { variables: Variable[]; inputs: { id: string; type: string; options?: { id: string }[] }[]; values: Record<string, string>; features: number };
 const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
 const listed = async () => (await run('acme.variables.list')) as Listed;
 const expressions = async () => (await listed()).variables.map((v) => `#${v.name} = ${v.expression}`);
@@ -55,7 +55,8 @@ try {
   partStudio = (await client.call(tabsOpen, { url: document })).tab.id;
   await logLine(client, 'acme.variables: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
-  const start = await listed();
+  // A Part Studio's feature list is empty for a moment after its tab opens.
+  const start = await until(listed, (now) => now.features > 0, 'the Part Studio showing its features');
   assert.deepEqual(start.variables, [], 'The scratch Part Studio must start with no variables.');
 
   // #width = 40 mm before every feature, the first extrude's depth on it, then #width = 60 mm.
@@ -64,6 +65,15 @@ try {
   assert.deepEqual(driven.variables.map((v) => [v.name, v.type, v.expression]), [['width', 'length', '60 mm']]);
   console.log(`  driven: ${JSON.stringify(driven)}`);
   console.log(`  picture: ${await app.screenshot(`width-60-${theme}`)}`);
+
+  // One undo takes the whole step back; one redo puts it back.
+  const undid = (await run('acme.variables.undo')) as { entries: string[] };
+  await until(expressions, (now) => now.length === 0, 'one undo taking back the step');
+  console.log(`  one undo took back ${undid.entries.length} entries: ${JSON.stringify(await expressions())}`);
+  console.log(`  picture: ${await app.screenshot(`after-undo-${theme}`)}`);
+  await run('acme.variables.redo');
+  await until(expressions, (now) => now.join() === '#width = 60 mm', 'one redo putting back the step');
+  console.log(`  one redo put it back: ${JSON.stringify(await expressions())}`);
 
   // An expression Onshape cannot read is refused with its own message, and nothing changes.
   const typo = (await run('acme.variables.typo')) as { code: string; message: string };
@@ -97,6 +107,9 @@ try {
   assert.notDeepEqual(after, before);
   console.log(`  switched ${JSON.stringify(switched)}: ${JSON.stringify(after)}, ${(await run('acme.pairs.tree') as string[]).join(', ')}`);
   console.log(`  picture: ${await app.screenshot(`configured-${theme}`)}`);
+  await run('acme.variables.undo');
+  await until(async () => (await run('acme.variables.instances')) as Record<string, string>[], (now) => JSON.stringify(now) === JSON.stringify(before), 'one undo taking back the configuration');
+  console.log('  one undo took the configuration back');
 } finally {
   try {
     if (pair) await run('acme.pairs.remove', pair).catch((error: unknown) => console.log(`  could not delete the pair: ${String(error)}`));

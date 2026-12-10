@@ -29,6 +29,8 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.onshape.run(id, values)` | Runs one of Onshape's commands as its button does, and fills in its dialog | A Part Studio or an Assembly |
 | `cadflow.onshape.commit(id, values)` | Makes the feature one of Onshape's feature commands makes, as one step | A Part Studio |
 | `cadflow.onshape.closeDialog()` | Closes the dialog open in Onshape without its changes | A Part Studio or an Assembly |
+| `cadflow.onshape.undo()` | Undoes as Ctrl+Z does: the newest entry, or a whole step on top | A Part Studio or an Assembly |
+| `cadflow.onshape.redo()` | Redoes as Ctrl+Y does: the newest entry, or a whole step one undo took back | A Part Studio or an Assembly |
 
 Reading the model and turning the view never change the model. [Change the model](08_changing-the-model.md) says how a package changes it.
 
@@ -73,6 +75,8 @@ cadflow.commands.handle('acme.closeDialog', () => cadflow.onshape.closeDialog())
 ```
 
 Values go in by parameter id, as text the person could type or `true` and `false` for a check box, and Onshape checks each one. The ids are FeatureScript's; a value for a parameter the dialog does not have throws `invalid-args` with a message that lists the ids it has. If it refuses one, `run` closes the dialog and throws `rejected` with Onshape's message. `run` throws `busy` while another dialog is open, because starting a command would commit it.
+
+`undo` and `redo` send Onshape's own undo and redo, as Ctrl+Z and Ctrl+Y do, so a step a package made goes back, and comes back, whole. Each answers the entries it took back or put back.
 
 `commit` makes the feature without a dialog, as one step of [changing the model](08_changing-the-model.md), so it takes geometry too: `cadflow.onshape.commit('extrude', { entities: [{ sketchRegions: sketchId }], depth: '25 mm' })`.
 
