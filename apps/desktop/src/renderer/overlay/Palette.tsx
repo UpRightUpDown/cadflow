@@ -25,7 +25,7 @@ export function Palette({ state }: { state: ShellState }) {
       className="h-full overflow-hidden bg-scrim pt-[88px]"
       data-tour-step={state.tour ?? undefined}
       onPointerDown={(event) => event.target === event.currentTarget && close()}>
-      <div className="mx-auto w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-lg bg-surface shadow-overlay">
+      <div className="mx-auto w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-lg border border-border bg-surface shadow-overlay">
         <Command
           label="Commands"
           defaultValue={ringed}
