@@ -217,6 +217,13 @@ describe('files', () => {
     expect(readFileSync(join(chosen, 'parts.csv'), 'utf8')).toBe('nut,4');
   });
 
+  it('says there is no such file when asked to remove one that is not there', async () => {
+    const h = host(go("try { await cadflow.files.remove('missing.csv'); } catch (e) { return e.code; }"), {
+      grants: { data: folder(), folders: [], network: [], programs: [] },
+    });
+    expect(await h.call()).toEqual({ value: 'file-not-found' });
+  });
+
   it('changes a folder that one setting gives to read and another to change', async () => {
     const chosen = folder();
     const h = host(go("await cadflow.files.write(args.path, 'x'); return 'written';"), {

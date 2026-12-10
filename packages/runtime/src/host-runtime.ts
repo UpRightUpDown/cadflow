@@ -312,7 +312,12 @@ export function startHost(port: HostPort): void {
         return reply(m.id, () => {
           const path = place(roots, grants, m.path, true);
           if (roots.some((root) => relative(root.real, path) === '')) throw refuse('A folder you were given cannot itself be removed.');
-          rmSync(path, { recursive: true });
+          try {
+            rmSync(path, { recursive: true });
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new OperationError('file-not-found', `There is no ${m.path}.`, { cause: error });
+            throw error;
+          }
         });
       case 'fetch':
         return reply(m.id, () => request(pkg!, m));
