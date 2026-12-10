@@ -2,9 +2,9 @@ import { spawn } from 'node:child_process';
 import { z } from 'zod';
 
 /**
- * The Onshape account that test profiles sign in with. It lives in Windows Credential Manager as a
- * generic credential, so Windows encrypts it to the person's Windows account and it never sits in a
- * repository, a log or a file an agent could copy. Store it once with
+ * The Onshape account that test profiles sign in with. It lives in Windows Credential Manager, so
+ * Windows encrypts it to the person's Windows account and it never sits in a repository, a log or
+ * a file an agent could copy. Store it once with
  * `node packages/testing/src/onshape-sign-in.ts --store <email file> <password file>`.
  */
 export interface OnshapeAccount {
@@ -16,58 +16,21 @@ export const accountTarget = 'cadflow/onshape-test-account';
 
 const account = z.object({ email: z.string().min(1), password: z.string().min(1) });
 
-// Credential Manager has no command that reads a password back, so this calls its API. The values go
-// through stdin and stdout only, never a command line another process could read.
+// Windows' PasswordVault keeps it in Credential Manager (under Web Credentials) with no code to
+// compile, so each call is one short PowerShell start. The values go through stdin and stdout only,
+// never a command line another process could read.
 const credentials = String.raw`
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class CadflowCredentials {
-  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-  struct Credential {
-    public int Flags; public int Type; public string TargetName; public string Comment;
-    public long LastWritten; public int BlobSize; public IntPtr Blob; public int Persist;
-    public int AttributeCount; public IntPtr Attributes; public string TargetAlias; public string UserName;
-  }
-  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-  static extern bool CredReadW(string target, int type, int flags, out IntPtr credential);
-  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-  static extern bool CredWriteW(ref Credential credential, int flags);
-  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-  static extern bool CredDeleteW(string target, int type, int flags);
-  [DllImport("advapi32.dll")]
-  static extern void CredFree(IntPtr buffer);
-  const int Generic = 1, LocalMachine = 2, NotFound = 1168;
-  public static string[] Read(string target) {
-    IntPtr found;
-    if (!CredReadW(target, Generic, 0, out found)) {
-      if (Marshal.GetLastWin32Error() == NotFound) return null;
-      throw new System.ComponentModel.Win32Exception();
-    }
-    try {
-      var c = (Credential)Marshal.PtrToStructure(found, typeof(Credential));
-      return new[] { c.UserName, Marshal.PtrToStringUni(c.Blob, c.BlobSize / 2) };
-    } finally { CredFree(found); }
-  }
-  public static void Write(string target, string user, string secret) {
-    var blob = Marshal.StringToCoTaskMemUni(secret);
-    try {
-      var c = new Credential { Type = Generic, TargetName = target, UserName = user, Blob = blob, BlobSize = secret.Length * 2, Persist = LocalMachine };
-      if (!CredWriteW(ref c, 0)) throw new System.ComponentModel.Win32Exception();
-    } finally { Marshal.ZeroFreeCoTaskMemUnicode(blob); }
-  }
-  public static void Delete(string target) {
-    if (!CredDeleteW(target, Generic, 0) && Marshal.GetLastWin32Error() != NotFound) throw new System.ComponentModel.Win32Exception();
-  }
-}
-'@
+[void][Windows.Security.Credentials.PasswordVault, Windows.Security.Credentials, ContentType = WindowsRuntime]
+$vault = New-Object Windows.Security.Credentials.PasswordVault
 $given = [Console]::In.ReadToEnd() | ConvertFrom-Json
+# FindAllByResource throws when nothing is stored under the name.
+$stored = @(try { $vault.FindAllByResource($given.target) } catch { })
 switch ($given.action) {
-  'read' { $found = [CadflowCredentials]::Read($given.target); if ($found) { @{ email = $found[0]; password = $found[1] } | ConvertTo-Json -Compress } else { 'null' } }
-  'store' { [CadflowCredentials]::Write($given.target, $given.email, $given.password); 'null' }
-  'forget' { [CadflowCredentials]::Delete($given.target); 'null' }
+  'read' { if ($stored.Count -gt 0) { $stored[0].RetrievePassword(); @{ email = $stored[0].UserName; password = $stored[0].Password } | ConvertTo-Json -Compress } else { 'null' } }
+  'store' { $stored | ForEach-Object { $vault.Remove($_) }; $vault.Add((New-Object Windows.Security.Credentials.PasswordCredential($given.target, $given.email, $given.password))); 'null' }
+  'forget' { $stored | ForEach-Object { $vault.Remove($_) }; 'null' }
 }
 `;
 
