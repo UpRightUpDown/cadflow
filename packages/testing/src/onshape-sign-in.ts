@@ -40,7 +40,8 @@ interface Target {
 async function waitFor<T>(what: string, check: () => Promise<T | undefined | null | false>, within = longest): Promise<T> {
   const end = Date.now() + within;
   for (;;) {
-    const found = await check();
+    // A page between two addresses cannot be read for a moment; that counts as not yet.
+    const found = await check().catch(() => undefined);
     if (found) return found;
     if (Date.now() > end) throw new Error(`Gave up waiting for ${what}.`);
     await new Promise((done) => setTimeout(done, 500));
@@ -69,6 +70,10 @@ class Page {
       if (message.error) waiter.reject(new Error(message.error.message));
       else waiter.resolve(message.result);
     });
+    socket.addEventListener('close', () => {
+      for (const waiter of this.waiting.values()) waiter.reject(new Error('The page closed.'));
+      this.waiting.clear();
+    });
   }
 
   static open(url: string): Promise<Page> {
@@ -80,6 +85,7 @@ class Page {
   }
 
   send(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    if (this.socket.readyState !== WebSocket.OPEN) return Promise.reject(new Error('The page closed.'));
     const id = ++this.next;
     this.socket.send(JSON.stringify({ id, method, params }));
     return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }));
@@ -87,7 +93,8 @@ class Page {
 
   // Only ever reads the page: values typed in never pass through here.
   async read<T>(expression: string): Promise<T> {
-    const answer = (await this.send('Runtime.evaluate', { expression, returnByValue: true })) as { result: { value: T } };
+    const answer = (await this.send('Runtime.evaluate', { expression, returnByValue: true })) as { result: { value: T }; exceptionDetails?: { text: string } };
+    if (answer.exceptionDetails) throw new Error(`The page could not be read: ${answer.exceptionDetails.text}`);
     return answer.result.value;
   }
 
@@ -114,7 +121,7 @@ const look = `(() => {
     ready: document.readyState === 'complete',
     email: shown(document.querySelector('input[name=username]')),
     password: shown(document.querySelector('input[name=password]')),
-    lines: document.body.innerText.split('\\n').map((line) => line.trim()).filter(Boolean),
+    lines: (document.body?.innerText ?? '').split('\\n').map((line) => line.trim()).filter(Boolean),
   };
 })()`;
 
@@ -183,12 +190,17 @@ async function signIn(page: Page, profile: string): Promise<void> {
   try {
     // Onshape asks for the email first, then the password.
     const first = await page.read<Seen>(look);
-    if (first.email && !first.password) {
+    if (first.email) {
       await click(page, `document.querySelector('input[name=username]')`, 'the email field');
       await type(page, account.email);
+    }
+    if (!first.password) {
       const before = await page.read<Seen>(look);
       await click(page, shownButton('/^(continue|next)$/i'), 'the Continue button');
-      const asked = await waitFor('the password field', async () => (await page.read<Seen>(look)).password, 20_000).catch(() => false);
+      const asked = await waitFor('the password field', async () => {
+        const seen = await page.read<Seen>(look);
+        return seen.onshape && seen.path.startsWith('/signin') && seen.password;
+      }, 20_000).catch(() => false);
       if (!asked) throw fail(`${await answer(page, before, 'The password field never came.')} after the email.`);
     }
     await click(page, `document.querySelector('input[name=password]')`, 'the password field');
@@ -217,7 +229,7 @@ export async function ensureSignedIn(client: ControlClient, profile: string): Pr
   const before = new Set((await targets(port)).map((target) => target.id));
   const { tab } = await client.call(tabsOpen, { url: home });
   try {
-    const target = await waitFor('the new tab', async () => (await targets(port)).find((t) => !before.has(t.id)));
+    const target = await waitFor('the new tab', async () => (await targets(port)).find((t) => !before.has(t.id) && t.url.startsWith('https://cad.onshape.com/')));
     const page = await Page.open(target.webSocketDebuggerUrl);
     try {
       if ((await settle(page)) === 'signed-in') return 'signed-in';
@@ -282,7 +294,7 @@ if (import.meta.main) {
   const given = process.argv.slice(2);
   if (given[0] === '--store') {
     if (given.length !== 3) throw new Error('Usage: onshape-sign-in.ts --store <email file> <password file>');
-    const [email, password] = given.slice(1).map((file) => readFileSync(file!, 'utf8').trim());
+    const [email, password] = given.slice(1).map((file) => readFileSync(file!, 'utf8').replace(/\r?\n$/, ''));
     await storeAccount({ email: email!, password: password! });
     console.log('Stored the Onshape test account in Windows Credential Manager.');
   } else {

@@ -80,10 +80,10 @@ function run(given: Record<string, string>): Promise<unknown> {
   child.stdout.setEncoding('utf8').on('data', (text: string) => (out += text));
   child.stderr.setEncoding('utf8').on('data', (text: string) => (err += text));
   // PowerShell reads stdin in the console's code page; escaping every non-ASCII character keeps it intact.
-  child.stdin.end(JSON.stringify(given).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`));
+  child.stdin.end(JSON.stringify(given).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`));
   return new Promise((resolve, reject) => {
     child.once('error', reject);
-    child.once('exit', (code) => {
+    child.once('close', (code) => {
       // stderr never holds a value: PowerShell reports only the failing call.
       if (code !== 0) return reject(new Error(`Windows Credential Manager failed: ${err.trim() || `exit code ${code}`}`));
       try {

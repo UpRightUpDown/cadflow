@@ -5,7 +5,7 @@ import { appQuit, tabsScreenshot } from '@cadflow/contracts/operations';
 import { commandsList, commandsRun, windowScreenshot } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
 import { launch } from '@cadflow/control/launch';
-import { ensureSignedIn, forgetDevtoolsPort, signInArgs } from './onshape-sign-in.ts';
+import { ensureSignedIn, forgetDevtoolsPort, keepSignedIn, signInArgs } from './onshape-sign-in.ts';
 
 export interface LaunchedApp {
   /** A typed client: `client.call(tabsOpen, { url })`. */
@@ -56,6 +56,8 @@ export async function launchApp(
   // profile it is used in, so a profile only ever copied signs out four idle hours after its last
   // direct use. CADFLOW_SCENARIO_PROFILE_IN_PLACE=1 uses it directly, one run at a time.
   const inPlace = options.profileFrom !== undefined && process.env.CADFLOW_SCENARIO_PROFILE_IN_PLACE === '1';
+  // A copy is signed in where it comes from, so a sign-in, or a refusal, lasts beyond this run.
+  if (options.profileFrom && !inPlace) await keepSignedIn(options.profileFrom);
   if (options.profileFrom && !inPlace) cpSync(options.profileFrom, join(run, 'profile'), { recursive: true });
   for (const name of options.packages ?? []) cpSync(join(examplePackages, name), join(userFolder, 'packages', name), { recursive: true });
   for (const [name, text] of Object.entries(options.files ?? {})) {
@@ -63,14 +65,21 @@ export async function launchApp(
     writeFileSync(join(userFolder, name), text);
   }
   const profile = inPlace ? options.profileFrom! : join(run, 'profile');
-  if (options.profileFrom) forgetDevtoolsPort(profile);
-  const { client, child } = await launch({ userFolder, profile, detached: false, env: options.env, args: options.profileFrom ? signInArgs : [] });
+  if (inPlace) forgetDevtoolsPort(profile);
+  const { client, child } = await launch({ userFolder, profile, detached: false, env: options.env, args: inPlace ? signInArgs : [] });
   if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-  const touring = (await client.call(commandsList, {})).commands.some((command) => command.id === 'tour.end' && command.available);
-  if (touring && !options.tour) await client.call(commandsRun, { id: 'tour.end' });
-  // A run that finds the profile signed out signs it in again with the stored test account.
-  if (options.profileFrom) await ensureSignedIn(client, profile);
+  try {
+    const touring = (await client.call(commandsList, {})).commands.some((command) => command.id === 'tour.end' && command.available);
+    if (touring && !options.tour) await client.call(commandsRun, { id: 'tour.end' });
+    // A run that finds the profile signed out signs it in again with the stored test account.
+    if (inPlace) await ensureSignedIn(client, profile);
+  } catch (error) {
+    // The caller gets no app to quit, so this run closes its own.
+    await client.call(appQuit, {}).catch(() => {});
+    await exited;
+    throw error;
+  }
 
   return {
     run,
