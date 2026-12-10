@@ -741,6 +741,13 @@ describe('startPage', () => {
       expect((await running('cadflow.onshape.closeDialog()')).calls).toEqual([{ name: 'onshape.closeDialog', args: { pin } }]);
     });
 
+    it('undoes and redoes in the tab on screen when asked, from cadflow.onshape and cadflow.functions.call alike, outside the model.changing chain', async () => {
+      const stop = "cadflow.events.on('model.changing', () => {});";
+      expect((await running('cadflow.onshape.undo()', stop)).calls).toEqual([{ name: 'onshape.undo', args: { elementId: 'e1' } }]);
+      expect((await running('cadflow.onshape.redo()', stop)).calls).toEqual([{ name: 'onshape.redo', args: { elementId: 'e1' } }]);
+      expect((await running("cadflow.functions.call('cadflow.onshape.undo')")).calls).toEqual([{ name: 'onshape.undo', args: { elementId: 'e1' } }]);
+    });
+
     it('commits a feature as a step of partStudio.change, so it goes through the model.changing chain', async () => {
       const handler = "cadflow.events.on('model.changing', (event, next) => next({ ...event, changes: event.changes.map((c) => ({ add: { ...c.add, parameters: { ...c.add.parameters, depth: '10 mm' } } })) }));";
       const { calls, out } = await running("cadflow.onshape.commit('extrude', { depth: '25 mm', entities: [{ sketchRegions: 'F0' }] })", handler);

@@ -62,6 +62,8 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - `cadflow.onshape.run`: Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does.
 - `cadflow.onshape.commit`: Makes the feature one of Onshape's own Part Studio feature commands makes, with `values`, as one step of `partStudio.change`, with no dialog: one Ctrl+Z takes it back, the step goes through `model.changing`, and a feature Onshape leaves failing is taken back.
 - `cadflow.onshape.closeDialog`: Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a sketch's or an operation's.
+- `cadflow.onshape.undo`: Undoes as Onshape's Ctrl+Z does, in the tab on screen when it was asked for: the newest entry in Onshape's undo list, or the whole step a package's `change` made when that step is on top, whoever made it.
+- `cadflow.onshape.redo`: Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that one undo took back.
 - `cadflow.screen.show`: Shows `node` in a place on screen and answers a handle to draw it again, move it or close it.
 - `cadflow.screen.progress`: Shows a progress note at the bottom of the 3D view, with a Cancel button when you give `onCancel`, and answers the note.
 - `cadflow.screen.ask`: Asks the person a question with one to four choices, each a label that names its action, and answers the one they picked, or null when they press Esc.

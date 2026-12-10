@@ -843,6 +843,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.onshape.commit': { args: { id: string; values?: Parameters }; result: ChangeResult };
   /** The same as `cadflow.onshape.closeDialog()`. */
   'cadflow.onshape.closeDialog': { args: Record<string, never>; result: { closed: boolean } };
+  /** The same as `cadflow.onshape.undo()`. */
+  'cadflow.onshape.undo': { args: Record<string, never>; result: { entries: string[] } };
+  /** The same as `cadflow.onshape.redo()`. */
+  'cadflow.onshape.redo': { args: Record<string, never>; result: { entries: string[] } };
 }
 
 /**
@@ -1464,6 +1468,39 @@ export interface OnshapeTools {
    * if (closed) cadflow.notify('Closed the open dialog.');
    */
   closeDialog(): Promise<{ closed: boolean }>;
+  /**
+   * Undoes as Onshape's Ctrl+Z does, in the tab on screen when it was asked for: the newest entry
+   * in Onshape's undo list, or the whole step a package's `change` made when that step is on top,
+   * whoever made it. Answers the entries it took back, newest first, as the undo list shows them.
+   * @places partStudio, assembly
+   * @throws rejected There is nothing to undo.
+   * @throws busy A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was undone.
+   * @throws cannot-edit The person can only view this document.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or it changed before the undo was sent. Nothing was undone.
+   * @throws not-available Onshape's page has changed and cadflow cannot find what undoing needs.
+   * @throws failed Onshape did not show the undo in time. The message says what to check.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { entries } = await cadflow.onshape.undo();
+   * cadflow.notify(`Undid ${entries.join(', ')}.`);
+   */
+  undo(): Promise<{ entries: string[] }>;
+  /**
+   * Redoes as Onshape's Ctrl+Y does: the newest entry in Onshape's redo list, or a whole step that
+   * one undo took back. Answers the entries it put back, newest first, as the undo list shows them.
+   * @places partStudio, assembly
+   * @throws rejected There is nothing to redo.
+   * @throws busy A feature, sketch or mate is open for editing in Onshape, or Onshape is still busy with an earlier change. Nothing was redone.
+   * @throws cannot-edit The person can only view this document.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or it changed before the redo was sent. Nothing was redone.
+   * @throws not-available Onshape's page has changed and cadflow cannot find what redoing needs.
+   * @throws failed Onshape did not show the redo in time. The message says what to check.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * await cadflow.onshape.undo();
+   * await cadflow.onshape.redo();
+   */
+  redo(): Promise<{ entries: string[] }>;
 }
 
 /** What React made with `createElement`. */
