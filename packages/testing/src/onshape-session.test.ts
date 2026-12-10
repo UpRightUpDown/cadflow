@@ -1,0 +1,46 @@
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { onshapeCookies, readSession, writeSession } from './onshape-session.ts';
+
+const base = { path: '/', secure: true, httpOnly: true };
+
+describe('onshapeCookies', () => {
+  it('keeps only Onshape’s own unpartitioned cookies, and a session cookie with no end', () => {
+    const kept = onshapeCookies([
+      { ...base, name: 'on', value: 'a', domain: 'cad.onshape.com', expires: -1, session: true },
+      { ...base, name: 'pref', value: 'b', domain: '.onshape.com', expires: 2_000_000_000, sameSite: 'Lax' },
+      { ...base, name: 'x', value: 'c', domain: 'notonshape.com', expires: 2_000_000_000 },
+      { ...base, name: 'y', value: 'd', domain: 'cad.onshape.com', partitionKey: { topLevelSite: 'https://example.com' } },
+    ]);
+    expect(kept).toEqual([
+      { ...base, name: 'on', value: 'a', domain: 'cad.onshape.com' },
+      { ...base, name: 'pref', value: 'b', domain: '.onshape.com', expires: 2_000_000_000, sameSite: 'Lax' },
+    ]);
+  });
+});
+
+describe('the kept session', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'cadflow-session-test-'));
+  afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+  it('reads back what was kept', () => {
+    expect(readSession(folder)).toEqual([]);
+    const cookies = [{ ...base, name: 'on', value: 'v', domain: 'cad.onshape.com' }];
+    writeSession(cookies, folder);
+    expect(readSession(folder)).toEqual(cookies);
+  });
+
+  // Windows keeps no such mode; its home folder is already its owner's alone.
+  it.skipIf(process.platform === 'win32')('keeps it in a file only its owner can read', () => {
+    writeSession([], folder);
+    expect(statSync(join(folder, 'cookies.json')).mode & 0o077).toBe(0);
+  });
+
+  it('names the file to delete when it cannot be read', () => {
+    writeSession([], folder);
+    writeFileSync(join(folder, 'cookies.json'), 'not json');
+    expect(() => readSession(folder)).toThrow(/cookies\.json cannot be read\. Delete it/);
+  });
+});

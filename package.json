@@ -16,6 +16,8 @@
     "dev": "npm run dev -w apps/desktop",
     "build": "npm run build -w apps/desktop",
     "scenario": "npm run build && node packages/testing/src/scenario.ts",
+    "live": "node packages/testing/src/live.ts",
+    "sign-in": "node packages/testing/src/onshape-session.ts",
     "lint": "oxlint",
     "typecheck": "node scripts/typecheck.ts",
     "test": "vitest run",

@@ -7,18 +7,17 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { toolkitChecks } from '@cadflow/contracts/package';
 import { commandsRun } from '@cadflow/contracts/shell';
-import { launchApp, onshapeScratch } from '../src/launcher.ts';
+import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const { profile, document } = onshapeScratch();
 const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
-const app = await launchApp({
-  profileFrom: profile,
+const app = await launchOnshape({
   packages: ['acme.views', 'acme.blocks'],
   // The first tab opens a page outside Onshape: the run touches the scratch document only.
   files: { 'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n', 'packages.json': '{ "on": ["acme.views", "acme.blocks"] }\n' },
   env: { ...process.env, CADFLOW_THEME: theme, CADFLOW_TOOLKIT_FAIL: 'viewer,messageClasses' },
 });
+const { document } = app;
 const { client } = app;
 
 try {

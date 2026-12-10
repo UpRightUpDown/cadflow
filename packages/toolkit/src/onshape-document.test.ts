@@ -73,7 +73,7 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
           goToDocumentWorkspace(documentId: string, workspaceId: string) {
             visits.push(`${documentId}/${workspaceId}`);
             // Onshape makes a new document model, then opens a tab in it. An id it does not know
-            // opens the document's default workspace.
+            // opens the workspace the account last opened in it.
             const landed = options.landsIn ?? workspaceId;
             setTimeout(() => (open = model(landed, false)), 10);
             setTimeout(() => (open = model(landed, true)), 30);

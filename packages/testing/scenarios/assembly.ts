@@ -1,24 +1,20 @@
-// Changing an Assembly on the scratch document. Its Assembly, named by CADFLOW_SCENARIO_ASSEMBLY,
+// Changing an Assembly on the scratch document. Its Assembly
 // must start empty, and its Part Studio must have Part 1. Acme pairs inserts Part 1 twice and
 // fastens one on the other as one step, stacks a third part onto a connector, moves, fixes, hides
 // and edits; Onshape refuses a mate that holds a part to itself and a move of a fixed part, and
 // each step is taken back whole; Globex limits lifts an insert and stops a step through
-// model.changing. The run leaves the Assembly empty, as it found it.
+// model.changing.
 // Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
-import { launchApp, onshapeScratch } from '../src/launcher.ts';
+import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const { profile } = onshapeScratch();
-const assemblyUrl = process.env.CADFLOW_SCENARIO_ASSEMBLY;
-if (!assemblyUrl) throw new Error('This scenario needs CADFLOW_SCENARIO_ASSEMBLY: the address of the scratch document’s Assembly.');
 const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 
-const app = await launchApp({
-  profileFrom: profile,
+const app = await launchOnshape({
   packages: ['acme.pairs', 'globex.limits'],
   files: {
     // The first tab opens a page outside Onshape: the run touches the scratch document only.
@@ -27,6 +23,7 @@ const app = await launchApp({
   },
   env: { ...process.env, CADFLOW_THEME: theme },
 });
+const { assembly: assemblyUrl } = app;
 const { client } = app;
 type Pair = { base: string; top: string; mate: string; third?: string; connector?: string };
 const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
