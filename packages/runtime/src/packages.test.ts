@@ -795,6 +795,9 @@ describe('Packages calling each other', () => {
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     await expect(packages.callFunction('cadflow.document.info', {}, 2)).rejects.toMatchObject({ code: 'not-on-screen' });
     await expect(packages.callFunction('cadflow.document.info', {}, null)).rejects.toMatchObject({ code: 'not-on-screen' });
+    packages.pages.setActive(() => null);
+    await expect(packages.callFunction('cadflow.document.info', {}, null)).rejects.toMatchObject({ code: 'not-on-screen' });
+    packages.pages.setActive(() => 1);
     expect(tab.last('call')).toBeUndefined();
     const info = packages.callFunction('cadflow.document.info', {}, 1);
     packages.pages.receive(1, { type: 'result', call: tab.last('call')!.call, value: { elementName: 'Part Studio 1' } });

@@ -565,7 +565,7 @@ export class Packages {
    * since cannot take its call. `null` is a tab with no page yet, which is not on screen.
    */
   async callFunction(id: string, args: Record<string, unknown>, page?: number | null): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
-    if (page !== undefined && page !== this.pages.activeId()) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
+    if (page !== undefined && (page === null || page !== this.pages.activeId())) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
     if (id.startsWith('cadflow.')) return this.#callInTab(id, args);
     const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
     if (!owner) throw new OperationError('package-not-found', `No package in the packages folder offers ${id}.`);

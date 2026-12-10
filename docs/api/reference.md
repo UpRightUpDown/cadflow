@@ -2921,7 +2921,6 @@ Errors:
 - `package-not-found`: No package in the user folder has that id.
 - `not-allowed`: The person has not let outside programs call this package's functions.
 - `tab-not-found`: No open tab has that id.
-- `no-tab`: No tab is open.
 - `not-on-screen`: The tab you named is not on screen: switch to it first.
 - `function-not-found`: The package, or cadflow, offers no function with that id.
 - `package-off`: The package is off, or not running in the tab on screen.
