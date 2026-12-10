@@ -6,3 +6,8 @@ export const computed = { [measureDuringDragCall]: null };
 export const cast = { measureDuringDragCall: null as never };
 declare const measure: () => void;
 export const measured = { measureDuringDragCall: measure };
+export const bracketed = { ['measureDuringDragCall']: null };
+const message = { measureDuringDragCall: measure as (() => void) | null };
+message.measureDuringDragCall = null;
+message['measureDuringDragCall'] = null;
+message.measureDuringDragCall = measure;

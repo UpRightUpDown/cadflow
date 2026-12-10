@@ -50,7 +50,6 @@ Use the template in `.github/pull_request_template.md`. One problem per PR, with
 - Titles are conventional commits in plain words: `fix(toolkit): mates no longer land in error on big assemblies`.
 - Proof is what someone can see: scenario output, before-and-after pictures, a short recording for motion. "Tests pass" is not proof.
 - Upload evidence to the PR. Never commit it.
-- The decision log lists every choice made without the user, with what was weighed.
 - A PR that grows this file or `docs/api/llms.txt` fails CI until a maintainer adds the `accepted-context-increase` label.
 
 ## Documentation rules
@@ -84,7 +83,7 @@ Use the template in `.github/pull_request_template.md`. One problem per PR, with
 | Tests and scenarios | [docs/internals/06_testing.md](docs/internals/06_testing.md) |
 | Releases and updates | [docs/internals/07_release.md](docs/internals/07_release.md) |
 
-A package with rules of its own keeps them in an `AGENTS.md` in its folder. Read it before changing that package.
+Before changing a package, check its folder for an `AGENTS.md` and read it.
 
 ## Code
 
