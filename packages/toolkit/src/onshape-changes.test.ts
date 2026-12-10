@@ -404,7 +404,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     for (const fn of outgoing) fn({ callId: 1, call: message });
   };
   // The document's tabs: this Part Studio and one Variable Studio.
-  const studios = [{ elementId: 'v1', name: 'Variable Studio 1', microversion: 'm9' }, ...(options.twin || options.second ? [{ elementId: 'v2', name: options.second ?? 'Variable Studio 1', microversion: 'm8' }] : [])];
+  // A second studio, when asked for, comes first among the tabs.
+  const studios = [...(options.twin || options.second ? [{ elementId: 'v2', name: options.second ?? 'Variable Studio 1', microversion: 'm8' }] : []), { elementId: 'v1', name: 'Variable Studio 1', microversion: 'm9' }];
   const documentModel = {
     getElements: () => [{ get: (key: string) => ({ elementId: 'e1', elementType: 0, name: 'Part Studio 1' })[key] }, ...studios.map((v) => ({ get: (key: string) => ({ elementId: v.elementId, elementType: 8, name: v.name, microversionId: { theId: v.microversion } })[key] }))],
     get: (key: string) => ({ canEdit: options.canEdit ?? true, workspaceId: 'w1' })[key],
@@ -676,7 +677,7 @@ describe('onshapeChanges', () => {
     expect(await run([{ useVariableStudio: 'v1' }])).toHaveProperty('value');
     expect(page.lists.undoStrings).toEqual(['Insert Variable Studio 1 (Acme)']);
     // The person renames another studio to this one's name while its tables are read.
-    page = studio({ second: 'Variable Studio 2', beforeSend: (name) => name.endsWith('SubscriptionCall') && (page.studios[1]!.name = 'Variable Studio 1') });
+    page = studio({ second: 'Variable Studio 2', beforeSend: (name) => name.endsWith('SubscriptionCall') && (page.studios[0]!.name = 'Variable Studio 1') });
     changes = onshapeChanges({ fail: [] }, page.root);
     expect(await run([{ useVariableStudio: 'v1' }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('rename one') } });
     expect(page.sent.filter((name) => name.includes('Reference'))).toEqual([]);
