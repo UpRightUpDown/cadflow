@@ -1,8 +1,7 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
-import { z } from 'zod';
 import { channels } from '@cadflow/contracts/channels';
-import { tourAnchor as tourAnchorSchema, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import { shellCall, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
 import { GitHub } from '@cadflow/runtime/github';
@@ -333,10 +332,9 @@ ipcMain.on(channels.page, (event, message: unknown) => {
   packages.pages.receive(event.sender.id, message);
 });
 
-const callRequest = z.object({ name: z.string(), args: z.unknown() });
-ipcMain.handle(channels.call, async (event, request: unknown) => {
+ipcMain.handle(channels.call, async (event, request: unknown): Promise<CallAnswer> => {
   // Only cadflow's own pages call operations; a tab's page cannot reach this, and is refused if it tries.
-  const parsed = callRequest.safeParse(request);
+  const parsed = shellCall.safeParse(request);
   if (!shell?.isShellFrame(event) || !parsed.success) return { error: { code: 'not-allowed', message: 'Refused.' } };
   try {
     return { result: await operations.call(parsed.data.name, parsed.data.args, { access: 'full', via: 'shell' }) };

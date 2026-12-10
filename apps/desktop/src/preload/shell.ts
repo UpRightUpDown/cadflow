@@ -2,7 +2,7 @@
 // through operations, the same ones outside control calls.
 import { contextBridge, ipcRenderer } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
-import type { ShellEvent, ShellState } from '@cadflow/contracts/shell';
+import type { ShellCall, ShellEvent, ShellState, TourAnchor } from '@cadflow/contracts/shell';
 import { reportTextFocus } from './editable.ts';
 
 reportTextFocus();
@@ -19,7 +19,7 @@ ipcRenderer.on(channels.event, (_event, next: unknown) => {
 });
 
 const bridge = {
-  call: (name: string, args: unknown): Promise<unknown> => ipcRenderer.invoke(channels.call, { name, args }),
+  call: (name: string, args: unknown): Promise<unknown> => ipcRenderer.invoke(channels.call, { name, args } satisfies ShellCall),
   /** Calls back with every new state, starting with the latest one if it has come. */
   onState(listener: (state: ShellState) => void): () => void {
     const each = listener as (state: unknown) => void;
@@ -33,7 +33,7 @@ const bridge = {
     return () => eventListeners.delete(each);
   },
   setRecording: (recording: boolean) => ipcRenderer.send(channels.recording, recording),
-  setTourAnchor: (anchor: { step: string; x: number; width: number } | null) => ipcRenderer.send(channels.tourAnchor, anchor),
+  setTourAnchor: (anchor: TourAnchor | null) => ipcRenderer.send(channels.tourAnchor, anchor),
 };
 export type ShellBridge = typeof bridge;
 
