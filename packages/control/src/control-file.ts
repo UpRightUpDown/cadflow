@@ -1,6 +1,7 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { controlFile, controlFileName, type ControlFile } from '@cadflow/contracts/control';
+import { writeWhole } from '@cadflow/runtime/jsonc-file';
 
 export function controlFilePath(userFolder: string): string {
   return join(userFolder, controlFileName);
@@ -10,10 +11,7 @@ export function controlFilePath(userFolder: string): string {
 // Windows the file takes its folder's permissions, which in the home folder are the owner's alone.
 export function writeControlFile(userFolder: string, data: ControlFile): void {
   mkdirSync(userFolder, { recursive: true });
-  const path = controlFilePath(userFolder);
-  const partial = `${path}.${process.pid}.partial`;
-  writeFileSync(partial, JSON.stringify(data), { mode: 0o600 });
-  renameSync(partial, path);
+  writeWhole(controlFilePath(userFolder), JSON.stringify(data), { mode: 0o600 });
 }
 
 /** The running cadflow's port and token, or null when the file is missing or not whole. */
