@@ -102,6 +102,12 @@
   }
 }
 
+/* Radix wraps each tooltip in a positioning box that takes the pointer even when the tooltip doesn't.
+   Over it, a trigger whose tooltip sits inside another trigger never hears the pointer leave. */
+[data-radix-popper-content-wrapper]:has(> [role='tooltip']) {
+  pointer-events: none;
+}
+
 @theme {
   /* A tooltip that opens after its delay fades in from where it points; one that opens at once does not move. */
   --animate-tooltip-in: tooltip-in 150ms var(--ease-out);
