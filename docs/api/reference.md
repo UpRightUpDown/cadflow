@@ -520,6 +520,57 @@ for (const instance of tree.instances) {
 }
 ```
 
+### cadflow.assembly.billOfMaterials
+
+```ts
+billOfMaterials(): Promise<BillOfMaterialsRow[]>;
+```
+
+Answers the rows of the Assembly's Bill of Materials, as its pane lists them: each part in each configuration it is used in, with its part number.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot read the Bill of Materials.
+- `failed`: Onshape did not send the Bill of Materials in time, or refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const rows = await cadflow.assembly.billOfMaterials();
+cadflow.log(rows.map((row) => `${row.name}: ${row.partNumber || 'no number'}`).join(', '));
+```
+
+### cadflow.assembly.setPartNumber
+
+```ts
+setPartNumber(row: string, partNumber: string): Promise<BillOfMaterialsRow>;
+```
+
+Sets the part number of one row of the Bill of Materials, which is that part's number in that row's configuration, as typing in the pane does, and answers the row once Onshape shows it. It is not a step: it has no entry in Onshape's undo list, so set the number back to take it back.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The tab on screen is not an Assembly, the row is not there, or the number is not text of at most 200 characters.
+- `cannot-edit`: The person can only view this document.
+- `rejected`: Onshape did not set the part number.
+- `wrong-place`: No workspace was open when you asked.
+- `failed`: Onshape did not show the new number in time, or another workspace opened in the tab. The message says why.
+- `not-available`: Onshape's page has changed and cadflow cannot reach the Bill of Materials.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [row] = await cadflow.assembly.billOfMaterials();
+if (row) await cadflow.assembly.setPartNumber(row.id, row.partNumber);
+```
+
 ### cadflow.assembly.change
 
 ```ts
@@ -1509,16 +1560,38 @@ Where a mate attaches: an instance's own origin, by the instance's id or ref, or
 export type Connector = { origin: string } | { connector: string };
 ```
 
+### InstanceEntity
+
+A face or edge of an instance, by the instance's id or ref and Onshape's id of the face or edge, as `selection.changed` gives it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `instance` | `string` | The instance's id, or the ref an earlier change in the step gave it. |
+| `id` | `string` | Onshape's id of the face or edge on the instance. |
+
+### BillOfMaterialsRow
+
+A row of an Assembly's Bill of Materials: a part in one configuration.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | The row's id, which `setPartNumber` takes. |
+| `name` | `string` | The part's name. |
+| `partNumber` | `string` | Its part number in this row's configuration, or `''` when it has none. |
+| `source` | `{ elementId: string; partId: string; configuration: string }` | The part: its Part Studio's id, the part's id, and the configuration, `''` for the default one. |
+
 ### AssemblyChange
 
 One change to the Assembly. An instance, mate or mate connector is named by its id, as `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
 
-- `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset with `edit`. - `connector` makes a mate connector at an instance's origin, moved by `offset`. `on` takes the instance's id or ref. - `edit` sets a mate's or mate connector's parameters, by Onshape's ids for them, such as `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`. A number here is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. With `into` it puts the instance last in a folder, and with `after` right after another instance or folder, in the same folder as that one. - `folder` makes a folder holding instances and folders, and `unpack` takes a folder away, leaving what it held where it was. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. Delete a mate and the connectors on an instance before the instance. - `configure` sets the configuration an instance uses: the option for each list input named, by their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow sets only lists, so an instance whose source has another kind of input is refused.
+- `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or `onto` a connector, which fastens the new instance's origin to it. - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a fastened mate between two origins brings them together, whatever their `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset with `edit`. - `connector` makes a mate connector at an instance's origin, moved by `offset`. `on` takes the instance's id or ref. - `edit` sets a mate's or mate connector's parameters, by Onshape's ids for them, such as `mateType: 'REVOLUTE'` or `mateOffsetDistanceZ: '10 mm'`. A number here is a number with its unit (mm, cm, m, in, ft, deg or rad), not an expression with variables. - `rename` renames a mate, a mate connector or a folder. Onshape does not rename an instance. - `move` takes an instance to a point, keeping how it is turned. Mates and fixing can hold it. With `into` it puts the instance last in a folder, and with `after` right after another instance or folder, in the same folder as that one. - `folder` makes a folder holding instances and folders, and `unpack` takes a folder away, leaving what it held where it was. - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three. An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one. Delete a mate and the connectors on an instance before the instance. - `configure` sets the configuration an instance uses: the option for each list input named, by their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow sets only lists, so an instance whose source has another kind of input is refused. - `suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror. - `group` makes the instances it holds move as one, as Onshape's Group does. - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an instance, `distance` apart, or `circular` round an edge, over `angle`, a full turn if left out. - `mirror` copies instances across a plane through a face of an instance.
 
-A part from a configured Part Studio is inserted in its default configuration, and only from a Part Studio whose inputs are all lists.
+A pattern or mirror is known by its id, which the step answers in `added` and under its `ref`, and `assembly.tree` lists in `patterns`; `delete` and `suppress` take it.
+
+A part from a configured Part Studio is inserted in the `configuration` asked for, by each input's id or name and an option's id or name; inputs left out take their defaults. cadflow inserts only from a Part Studio whose inputs are all lists.
 
 ```ts
-export type AssemblyChange = | { insert: { from: string; part?: string; at?: Point; onto?: Connector; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } } | { connector: { on: string; offset?: Point; name?: string; ref?: string } } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; to: Point } | { move: string; into: string } | { move: string; after: string } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string } | { configure: string; values: { [input: string]: string } } | { folder: { name: string; holds: string[]; ref?: string } } | { unpack: string };
+export type AssemblyChange = | { insert: { from: string; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: string }; ref?: string } } | { suppress: string } | { unsuppress: string } | { group: { holds: string[]; name?: string; ref?: string } } | { pattern: { type: 'linear'; seeds: string[]; direction: InstanceEntity; distance: string; count: number; ref?: string } } | { pattern: { type: 'circular'; seeds: string[]; axis: InstanceEntity; angle?: string; count: number; ref?: string } } | { mirror: { seeds: string[]; plane: InstanceEntity; ref?: string } } | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } } | { connector: { on: string; offset?: Point; name?: string; ref?: string } } | { edit: string; parameters: Parameters } | { rename: string; name: string } | { move: string; to: Point } | { move: string; into: string } | { move: string; after: string } | { fix: string } | { unfix: string } | { hide: string } | { show: string } | { delete: string } | { configure: string; values: { [input: string]: string } } | { folder: { name: string; holds: string[]; ref?: string } } | { unpack: string };
 ```
 
 ### Instance
@@ -1571,6 +1644,18 @@ What `assembly.tree` answers: what is at the top of the Assembly.
 | `mates` | `Mate[]` | The mates, in the order of the mate list. |
 | `connectors` | `MateConnector[]` | The mate connectors made in the Assembly itself. |
 | `folders` | `Folder[]` | The folders of the instance list. |
+| `patterns` | `AssemblyPattern[]` | The patterns, mirrors and replicates, which `suppress`, `unsuppress` and `delete` take by their ids. |
+
+### AssemblyPattern
+
+A pattern, mirror or replicate in an Assembly.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id. |
+| `name` | `string` | Its name, such as `Linear pattern 1`. |
+| `state` | `'ok' \| 'info' \| 'warning' \| 'error' \| 'suppressed'` | Whether it builds, is suppressed or fails. |
+| `message` | `string` | Onshape's message when it has one. |
 
 ### ModelChangingEvent
 
@@ -1700,6 +1785,8 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.partStudio.change` | `{ args: { changes: Change[] }; result: ChangeResult }` | The same as `cadflow.partStudio.change(changes)`. |
 | `cadflow.assembly.tree` | `{ args: Record<string, never>; result: AssemblyTree }` | The same as `cadflow.assembly.tree()`. |
 | `cadflow.assembly.configuration` | `{ args: { instance: string }; result: Configuration }` | The same as `cadflow.assembly.configuration(instance)`. |
+| `cadflow.assembly.billOfMaterials` | `{ args: Record<string, never>; result: BillOfMaterialsRow[] }` | The same as `cadflow.assembly.billOfMaterials()`. |
+| `cadflow.assembly.setPartNumber` | `{ args: { row: string; partNumber: string }; result: BillOfMaterialsRow }` | The same as `cadflow.assembly.setPartNumber(row, partNumber)`. |
 | `cadflow.assembly.change` | `{ args: { changes: AssemblyChange[] }; result: ChangeResult }` | The same as `cadflow.assembly.change(changes)`. |
 | `cadflow.view.turnTo` | `{ args: { view: StandardView }; result: { view: StandardView } }` | The same as `cadflow.view.turnTo(view)`. |
 | `cadflow.view.fit` | `{ args: Record<string, never>; result: Record<string, never> }` | The same as `cadflow.view.fit()`. |

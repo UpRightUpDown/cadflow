@@ -204,3 +204,180 @@ describe('document.switchWorkspace', () => {
     });
   });
 });
+
+// An Assembly's Bill of Materials, as its pane gets it: a subscription the server answers by pushing
+// the table, and an edit of a cell, which the server applies and pushes the table again for.
+function bomPage(options: { setTo?: (value: string) => string; status?: number; elementType?: number; silent?: boolean; switchesOnRead?: boolean } = {}) {
+  let workspace = 'w1';
+  const sent: { name: string; fields: Record<string, unknown> }[] = [];
+  const message = (name: string) =>
+    class {
+      [key: string]: unknown;
+      getMessageName() {
+        return name;
+      }
+      constructEditMessage(what: string, detail: string) {
+        return `${what}: ${detail}`;
+      }
+    };
+  const [Subscribe, Data, Edit, Change, AddFeature] = ['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', 'ui.billofmaterials.GBTUiBillOfMaterialsTableData', 'ui.billofmaterials.GBTUiBillOfMaterialsTableEdit', 'ui.GBTUiTableChangeCell', 'ui.GBTUiAddFeatureCall'].map(message);
+  const numbers: Record<string, string> = { r1: 'CF-001', r2: '' };
+  const cell = (row: string) => ({ parameter: { value: numbers[row] }, clone: () => ({ parameter: { value: numbers[row] } }) });
+  const href = (configuration: string) => `https://cad.onshape.com/api/metadata/d/d1/w/w1/e/p1/p/JHD?configuration=${configuration}&linkDocumentId=d1`;
+  const table = () => ({
+    nodeId: 'bomTable',
+    tableRows: [
+      { Id: 'r1', name: 'Part 1', metadataUpdateHref: href('default'), columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r1') } },
+      { Id: 'r2', name: 'Part 1', metadataUpdateHref: href('List_size%3DLarge'), columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r2') } },
+    ],
+  });
+  // Each workspace the tab opens has its own connection, with its own listeners.
+  const connect = () => {
+    const listeners: ((m: unknown) => void)[] = [];
+    const push = (elementId = 'a1') => setTimeout(() => listeners.forEach((fn) => fn(Object.assign(new Data!(), { elementId, billOfMaterialsTable: table() }))), 10);
+    const connection = {
+      push,
+      quiet: false,
+      getObservableForMessageType: (type: unknown) => ({ subscribe: (fn: (m: unknown) => void) => (type === Data ? listeners.push(fn) : 0) }),
+      callAndPromise: async (m: Record<string, unknown> & { getMessageName(): string }) => {
+        sent.push({ name: m.getMessageName(), fields: { ...m } });
+        // An Onshape that never answers.
+        if (options.silent) return new Promise(() => {});
+        // Another workspace, whose Assembly has the same id, opens while the table is read.
+        if (m instanceof Subscribe! && options.switchesOnRead) workspace = 'w2';
+        if (m instanceof Subscribe! && !connection.quiet) push();
+        if (m instanceof Edit!) {
+          const [change] = m.edits as { rowId: string; cell: { parameter: { value: string } } }[];
+          numbers[change!.rowId] = options.setTo ? options.setTo(change!.cell.parameter.value) : change!.cell.parameter.value;
+          push();
+          return { metadataUpdateStatus: options.status ?? 1 };
+        }
+        return {};
+      },
+    };
+    return connection;
+  };
+  let elementConnection = connect();
+  const exports = { a: AddFeature, b: Subscribe, c: Data, d: Edit, e: Change };
+  const require = Object.assign(() => exports, { m: { m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') } });
+  const model = { get: (key: string) => ({ workspaceId: workspace, documentId: 'd1', canEdit: true })[key], getActiveElement: () => ({ get: (key: string) => ({ elementId: 'a1', elementType: options.elementType ?? 1 })[key] }) };
+  const root = {
+    webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
+    btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ connection: { send() {} }, elementConnection }) } } } } },
+  };
+  // Another workspace opens: the tab gets a new connection, and the old one may still push late.
+  const reopen = () => {
+    const old = elementConnection;
+    workspace = 'w2';
+    elementConnection = connect();
+    return { old, now: elementConnection };
+  };
+  // The person types a number in the pane, then closes it, which takes the subscription back.
+  const personSets = (row: string, value: string) => (numbers[row] = value);
+  return { root, sent, personSets, reopen };
+}
+
+describe("an Assembly's Bill of Materials", () => {
+  it('reads each part in each configuration with its part number, asking for the table each time as the pane does when it opens', async () => {
+    const { root, sent } = bomPage();
+    const kit = onshapeDocument({ fail: [] }, root);
+    const rows = [
+      { id: 'r1', name: 'Part 1', partNumber: 'CF-001', source: { elementId: 'p1', partId: 'JHD', configuration: '' } },
+      { id: 'r2', name: 'Part 1', partNumber: '', source: { elementId: 'p1', partId: 'JHD', configuration: 'List_size=Large' } },
+    ];
+    expect(await kit.call('assembly.billOfMaterials', {})).toEqual({ value: rows });
+    expect(await kit.call('assembly.billOfMaterials', {})).toEqual({ value: rows });
+    expect(sent.map((s) => [s.name, s.fields.subscribe])).toEqual([
+      ['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', true],
+      ['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', true],
+    ]);
+  });
+
+  it('reads a number the person set since, though no table was pushed for it', async () => {
+    const { root, personSets } = bomPage();
+    const kit = onshapeDocument({ fail: [] }, root);
+    await kit.call('assembly.billOfMaterials', {});
+    personSets('r1', 'CF-009');
+    expect(await kit.call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ id: 'r1', partNumber: 'CF-009' }, { id: 'r2' }] });
+  });
+
+  it('sends no edit when another workspace opened while the table was read', async () => {
+    const { root, sent } = bomPage({ switchesOnRead: true });
+    expect(await onshapeDocument({ fail: [] }, root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'failed' } });
+    expect(sent.filter((s) => s.name.endsWith('TableEdit'))).toEqual([]);
+  });
+
+  it('sends no edit when another Assembly opened after the part number was asked for', async () => {
+    const { root, sent } = bomPage();
+    expect(await onshapeDocument({ fail: [] }, root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a0' })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Another tab') } });
+    expect(sent).toEqual([]);
+  });
+
+  it('reads only a table the open workspace pushed, not a late one from the workspace before', async () => {
+    vi.useFakeTimers();
+    try {
+      const { root, reopen } = bomPage();
+      const kit = onshapeDocument({ fail: [] }, root);
+      const first = kit.call('assembly.billOfMaterials', {});
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await first).toHaveProperty('value');
+      const { old, now } = reopen();
+      now.quiet = true;
+      const read = kit.call('assembly.billOfMaterials', {});
+      await vi.advanceTimersByTimeAsync(5);
+      old.push();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await read).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not send the Bill of Materials') } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("takes no table pushed for another Assembly on the same connection", async () => {
+    vi.useFakeTimers();
+    try {
+      const { root, reopen } = bomPage();
+      const { now } = reopen();
+      now.quiet = true;
+      const read = onshapeDocument({ fail: [] }, root).call('assembly.billOfMaterials', {});
+      await vi.advanceTimersByTimeAsync(5);
+      now.push('a2');
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await read).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not send the Bill of Materials') } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fails in time when Onshape never answers, rather than hold the tab', async () => {
+    vi.useFakeTimers();
+    try {
+      const answer = onshapeDocument({ fail: [] }, bomPage({ silent: true }).root).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sets one row's part number with the table's own cell edit and answers once the table shows it", async () => {
+    const { root, sent } = bomPage();
+    const kit = onshapeDocument({ fail: [] }, root);
+    expect(await kit.call('assembly.setPartNumber', { row: 'r2', partNumber: 'CF-0001', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ value: { id: 'r2', partNumber: 'CF-0001' } });
+    const edit = sent.find((s) => s.name === 'ui.billofmaterials.GBTUiBillOfMaterialsTableEdit')!;
+    expect((edit.fields.edits as Record<string, unknown>[]).map((e) => [e.tableNodeId, e.rowId, e.columnId, (e.cell as { parameter: { value: string } }).parameter.value])).toEqual([['bomTable', 'r2', '57f3fb8efa3416c06701d60f', 'CF-0001']]);
+    // Already so: nothing more is sent.
+    expect(await kit.call('assembly.setPartNumber', { row: 'r2', partNumber: 'CF-0001', workspaceId: 'w1', elementId: 'a1' })).toHaveProperty('value');
+    expect(sent.filter((s) => s.name.endsWith('TableEdit'))).toHaveLength(1);
+  });
+
+  it('refuses a row that is not there, another workspace, and a tab that is not an Assembly, and fails when Onshape does not set it', async () => {
+    const kit = (options = {}) => onshapeDocument({ fail: [] }, bomPage(options).root);
+    expect(await kit().call('assembly.setPartNumber', { row: 'r9', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w2', elementId: 'a1' })).toMatchObject({ error: { code: 'failed' } });
+    expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await kit({ elementType: 0 }).call('assembly.billOfMaterials', {})).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Assembly') } });
+    expect(await kit({ status: 0 }).call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'rejected' } });
+  });
+});

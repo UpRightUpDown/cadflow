@@ -799,6 +799,25 @@ describe('startPage', () => {
       expect(sent).toEqual([expect.objectContaining({ elementId: 'e1', workspaceId: 'w1' }), { units: { length: 'inch' }, workspaceId: 'w1' }]);
     });
 
+    it('binds a part number to the Assembly and workspace on screen when it was asked for, though it waits its turn', async () => {
+      const sent: unknown[] = [];
+      let shown = 'a1';
+      const page = tab({
+        element: () => shown,
+        workspace: () => 'w1',
+        call: (name: string, args: unknown) => {
+          sent.push([name, args]);
+          // Another tab opens while the step runs.
+          shown = 'a2';
+          return new Promise((resolve) => setTimeout(() => resolve({ value: name === 'assembly.setPartNumber' ? {} : { added: [], refs: {} } }), 30));
+        },
+      });
+      const code = `const step = cadflow.assembly.change([{ fix: 'x' }]); const set = cadflow.assembly.setPartNumber('r1', 'CF-1'); return [await step, await set];`;
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
+      await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
+      expect(sent[1]).toEqual(['assembly.setPartNumber', { row: 'r1', partNumber: 'CF-1', workspaceId: 'w1', elementId: 'a1' }]);
+    });
+
     it('pins a run or close to the tab and dialog on screen when it was asked, even when it waits its turn', async () => {
       const calls: unknown[] = [];
       let shown = 'e1';

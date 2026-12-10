@@ -423,6 +423,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           getMessageName(): string;
           displayName?: string;
           status?: { statusType?: number; statusMsg?: string; suppressed?: boolean };
+          commonFlags?: number;
           partOrFeatureId?: string;
           referenceData?: { documentId?: string; elementId?: string };
           indexInParent?: number;
@@ -442,9 +443,12 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           return !lists.has(steps[0]!) && steps.slice(0, -1).every((_, i) => kind(tree.get(steps.slice(0, i + 1).join('.'))) === 'Folder');
         };
         const parent = (path: string) => path.split('.').at(-2) ?? null;
-        const state = (node: TreeNode) => {
+        // An instance's or pattern's suppression is the first of the tree node's common flags; its
+        // status.suppressed stays false.
+        const flagged = (node: TreeNode) => node.status?.suppressed === true || ((node.commonFlags ?? 0) & 1) === 1;
+        const state = (node: TreeNode, suppressed = node.status?.suppressed === true) => {
           const message = node.status?.statusMsg;
-          return { state: node.status?.suppressed ? 'suppressed' : (states[node.status?.statusType ?? 0] ?? 'error'), ...(message ? { message } : {}) };
+          return { state: suppressed ? 'suppressed' : (states[node.status?.statusType ?? 0] ?? 'error'), ...(message ? { message } : {}) };
         };
         const top = [...tree.entries()];
         const instances = top
@@ -462,7 +466,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
               position: [mm(t.m03), mm(t.m13), mm(t.m23)],
               fixed: shown?.isFixed === true,
               hidden: shown?.isHidden === true,
-              suppressed: node.status?.suppressed === true,
+              suppressed: flagged(node),
               folder: parent(path),
             };
           });
@@ -493,7 +497,11 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             instances: (node.mateConnectors ?? []).map((connector) => owner(id, connector)),
           }));
         const connectors = features.filter(([, node]) => kind(node) === 'MateConnector').map(([id, node]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node) }));
-        return { instances, mates, connectors, folders };
+        // Patterns, mirrors and replicates sit at the top by their own ids, with what they make under them.
+        const patterns = top
+          .filter(([path, node]) => !path.includes('.') && kind(node) === 'ParametricInstance')
+          .map(([path, node]) => ({ id: path, name: String(node.displayName ?? ''), ...state(node, flagged(node)) }));
+        return { instances, mates, connectors, folders, patterns };
       },
     },
     'view.turnTo': {

@@ -12,8 +12,15 @@ export type MateType = (typeof mateTypes)[keyof typeof mateTypes];
 export type PlannedConnector = { origin: string } | { connector: string };
 /** A point in the Assembly, in metres. */
 export type Point = [number, number, number];
+/** A face or edge of an instance at the top of the Assembly, by the instance's id and Onshape's id of the face or edge. */
+export type PlannedEntity = { instance: string; id: string };
 export type PlannedAssemblyChange =
-  | { insert: { from: string; part?: string; ref?: string; at: Point; onto?: PlannedConnector } }
+  | { insert: { from: string; part?: string; ref?: string; at: Point; onto?: PlannedConnector; configuration?: Record<string, string> } }
+  | { suppress: string; suppressed: boolean }
+  | { group: { holds: string[]; name?: string; ref?: string } }
+  | { pattern: { type: 'LINEAR'; seeds: string[]; direction: PlannedEntity; distance: string; count: number; ref?: string } }
+  | { pattern: { type: 'CIRCULAR'; seeds: string[]; axis: PlannedEntity; angle: string; count: number; ref?: string } }
+  | { mirror: { seeds: string[]; plane: PlannedEntity; ref?: string } }
   | { mate: { type: MateType; between: [PlannedConnector, PlannedConnector]; name?: string; ref?: string } }
   | { connector: { on: string; offset?: Point; name?: string; ref?: string } }
   | { edit: string; parameters: Record<string, PlannedValue> }
@@ -32,10 +39,26 @@ const id = z.string().min(1).max(200);
 const name = z.string().min(1).max(200);
 const point = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
 const connector = z.union([z.strictObject({ origin: id }), z.strictObject({ connector: id })]);
+const entity = z.strictObject({ instance: id, id });
+const instances = z.array(id).min(1).max(100);
+const count = z.number().int().min(2).max(2500);
+const quantity = z.string().min(1).max(100);
 
 // One schema per kind of change, picked by the key the change has, so a mistake is named precisely.
 const kinds = {
-  insert: z.strictObject({ insert: z.strictObject({ from: name, part: name.optional(), ref: id.optional(), at: point.optional(), onto: connector.optional() }) }),
+  insert: z.strictObject({
+    insert: z.strictObject({ from: name, part: name.optional(), ref: id.optional(), at: point.optional(), onto: connector.optional(), configuration: z.record(id, name).optional() }),
+  }),
+  suppress: z.strictObject({ suppress: id }),
+  unsuppress: z.strictObject({ unsuppress: id }),
+  group: z.strictObject({ group: z.strictObject({ holds: z.array(id).min(2).max(100), name: name.optional(), ref: id.optional() }) }),
+  pattern: z.strictObject({
+    pattern: z.union([
+      z.strictObject({ type: z.literal('linear'), seeds: instances, direction: entity, distance: quantity, count, ref: id.optional() }),
+      z.strictObject({ type: z.literal('circular'), seeds: instances, axis: entity, angle: quantity.optional(), count, ref: id.optional() }),
+    ]),
+  }),
+  mirror: z.strictObject({ mirror: z.strictObject({ seeds: instances, plane: entity, ref: id.optional() }) }),
   mate: z.strictObject({
     mate: z.strictObject({ type: z.enum(Object.keys(mateTypes) as [keyof typeof mateTypes]), between: z.tuple([connector, connector]), name: name.optional(), ref: id.optional() }),
   }),
@@ -92,11 +115,36 @@ function planOne(change: unknown): PlannedAssemblyChange {
   if ('folder' in c) return { folder: { name: c.folder.name, holds: c.folder.holds, ...(c.folder.ref ? { ref: c.folder.ref } : {}) } };
   if ('unpack' in c) return { unpack: c.unpack };
   if ('configure' in c) return { configure: c.configure, values: c.values };
+  if ('suppress' in c) return { suppress: c.suppress, suppressed: true };
+  if ('unsuppress' in c) return { suppress: c.unsuppress, suppressed: false };
+  if ('group' in c) return { group: c.group };
+  if ('pattern' in c) {
+    const p = c.pattern;
+    // Onshape's own default for a circular pattern: a full turn.
+    return p.type === 'linear'
+      ? { pattern: { type: 'LINEAR', seeds: p.seeds, direction: p.direction, distance: p.distance, count: p.count, ...(p.ref ? { ref: p.ref } : {}) } }
+      : { pattern: { type: 'CIRCULAR', seeds: p.seeds, axis: p.axis, angle: p.angle ?? '360 deg', count: p.count, ...(p.ref ? { ref: p.ref } : {}) } };
+  }
+  if ('mirror' in c) return { mirror: c.mirror };
   return { delete: c.delete };
 }
 
 const refOf = (change: PlannedAssemblyChange) =>
-  'insert' in change ? change.insert.ref : 'mate' in change ? change.mate.ref : 'connector' in change ? change.connector.ref : 'folder' in change ? change.folder.ref : undefined;
+  'insert' in change
+    ? change.insert.ref
+    : 'mate' in change
+      ? change.mate.ref
+      : 'connector' in change
+        ? change.connector.ref
+        : 'folder' in change
+          ? change.folder.ref
+          : 'group' in change
+            ? change.group.ref
+            : 'pattern' in change
+              ? change.pattern.ref
+              : 'mirror' in change
+                ? change.mirror.ref
+                : undefined;
 
 /**
  * Checks a step's changes to an Assembly as a package wrote them and plans them in Onshape's terms.

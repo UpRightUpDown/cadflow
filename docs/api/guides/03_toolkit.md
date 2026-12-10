@@ -17,7 +17,9 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.partStudio.change(changes)` | Adds, edits, renames, moves, suppresses and deletes features, sketches, variables and configuration inputs, as one step | A Part Studio |
 | `cadflow.assembly.tree()` | Answers the Assembly's instances, mates and mate connectors, with where each instance is | An Assembly |
 | `cadflow.assembly.configuration(instance)` | Answers an instance's configuration inputs and the option each list is set to | An Assembly |
-| `cadflow.assembly.change(changes)` | Inserts parts and Assemblies, mates, makes mate connectors, moves, fixes, hides, configures and deletes, as one step | An Assembly |
+| `cadflow.assembly.billOfMaterials()` | Answers the Bill of Materials: each part in each configuration, with its part number | An Assembly |
+| `cadflow.assembly.setPartNumber(row, number)` | Sets a part's number in one configuration, as the Bill of Materials does | An Assembly |
+| `cadflow.assembly.change(changes)` | Inserts parts and Assemblies, mates, groups, patterns and mirrors, makes mate connectors, moves, fixes, hides, suppresses, configures and deletes, as one step | An Assembly |
 | `cadflow.view.turnTo(view)` | Turns the view to a standard view and answers once Onshape shows it | A Part Studio or an Assembly |
 | `cadflow.view.fit()` | Zooms the view so the whole model fits | A Part Studio or an Assembly |
 | `cadflow.onshape.commands()` | Answers the commands Onshape's tool search offers here, by id and name | A Part Studio or an Assembly |
