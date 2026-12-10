@@ -1,8 +1,10 @@
 // Quit and start again: the tabs, the window's size and place, and a sign-in cookie come back.
+// The run works off screen, so the place saved before it must be the place kept after it.
 // The cookie is a session cookie, the kind Onshape's sign-in uses, which Chromium drops at quit.
 // With "Reopen tabs at start" off, the tabs stay closed and the sign-in is still kept.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { settingsSet } from '@cadflow/contracts/shell';
@@ -17,12 +19,16 @@ const site = await serveSite({
 const savedWindow = (run: string) => JSON.parse(readFileSync(join(run, 'profile', 'session.json'), 'utf8')).window;
 
 try {
-  const first = await launchApp();
+  const run = mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
+  const windowBefore = { bounds: { x: 120, y: 90, width: 1100, height: 700 }, maximized: false };
+  mkdirSync(join(run, 'profile'));
+  writeFileSync(join(run, 'profile', 'session.json'), JSON.stringify({ window: windowBefore, tabs: [], active: 0 }));
+  const first = await launchApp({ run });
   await first.client.call(tabsOpen, { url: `${site.origin}/set` });
   await first.client.call(tabsOpen, { url: 'https://example.com' });
   const before = (await first.client.call(tabsList, {})).tabs.map((tab) => tab.url);
   await first.quit();
-  const windowBefore = savedWindow(first.run);
+  assert.deepEqual(savedWindow(first.run), windowBefore);
 
   const second = await launchApp({ run: first.run });
   try {

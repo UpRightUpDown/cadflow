@@ -42,7 +42,7 @@ if (!app.requestSingleInstanceLock()) {
 
 // A run started by an agent keeps its window off screen (see ShellWindow); a person's own start
 // never does.
-const unseen = process.env.CADFLOW_HIDE_WINDOW === '1';
+let unseen = process.env.CADFLOW_HIDE_WINDOW === '1';
 
 // Windows stops drawing a window it thinks is covered, such as on a locked screen, and a covered
 // tab then cannot be pictured. A run started from outside control asks to keep drawing, so its
@@ -213,8 +213,8 @@ function openWindow(): ShellWindow {
   const saved = readSessionFile(sessionFile, screen.getAllDisplays().map((display) => display.workArea));
   placeAtStart = saved?.window;
   const opened = new ShellWindow({
-    bounds: saved?.window?.bounds,
-    maximized: saved?.window?.maximized,
+    bounds: unseen ? undefined : saved?.window?.bounds,
+    maximized: unseen ? undefined : saved?.window?.maximized,
     // A run an agent starts works off screen, so it never covers or takes the focus from a person.
     ...(unseen ? { unseen: offScreenBounds({ width: 1280, height: 800 }, screens) } : {}),
     hidden: settings.get('shell.hidden') === true,
@@ -374,11 +374,16 @@ void app.whenReady().then(async () => {
 });
 
 app.on('second-instance', () => {
+  // A person starting cadflow on a profile an unseen run holds gets that window as their own.
+  const wasUnseen = unseen;
+  unseen = false;
   const window = shell?.window;
   if (!window) return void openWindow();
   if (window.isMinimized()) window.restore();
-  // A person starting cadflow on a profile an unseen run holds gets that window, on screen.
-  if (unseen) window.center();
+  if (wasUnseen) {
+    window.setSkipTaskbar(false);
+    window.center();
+  }
   window.focus();
 });
 
