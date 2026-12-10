@@ -8,6 +8,12 @@ on:
   push:
     branches: [main]
 
+# A newer push to the same PR replaces a run still going. Each push to main gets its own group,
+# because a shared one would drop a queued run when a third push lands.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   check:
     strategy:
@@ -15,6 +21,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
