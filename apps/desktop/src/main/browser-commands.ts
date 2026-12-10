@@ -85,8 +85,8 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
       await browser.installs.install(path);
     },
   });
-  add({ id: 'shell.hide', title: 'Hide the tabs and address bar', available: () => !shell().hidden, run: () => settings.set('shell.hidden', true) });
-  add({ id: 'shell.show', title: 'Show the tabs and address bar', available: () => shell().hidden, run: () => settings.set('shell.hidden', false) });
+  add({ id: 'bars.hide', title: 'Hide the tabs and address bar', available: () => !shell().hidden, run: () => settings.set('shell.hidden', true) });
+  add({ id: 'bars.show', title: 'Show the tabs and address bar', available: () => shell().hidden, run: () => settings.set('shell.hidden', false) });
   add({
     id: 'updates.check',
     title: 'Check for updates',
