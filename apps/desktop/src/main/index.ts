@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
 import { z } from 'zod';
 import { channels } from '@cadflow/contracts/channels';
 import { tourAnchor as tourAnchorSchema, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
@@ -180,10 +180,12 @@ function push(): void {
 
 // What to reopen next run, written whenever it changes, so a crash loses nothing.
 let lastSaved = '';
+// An unseen run keeps the place it was given, so a person's next start comes back where it was.
+let placeAtStart: { bounds: Rectangle; maximized: boolean } | undefined;
 function saveSession(window: ShellWindow): void {
   const { tabs, active } = window.tabs.saved();
-  const bounds = window.normalBounds;
-  const text = JSON.stringify({ window: { bounds, maximized: window.window.isMaximized() }, tabs, active });
+  const place = unseen ? placeAtStart : { bounds: window.normalBounds, maximized: window.window.isMaximized() };
+  const text = JSON.stringify({ ...(place ? { window: place } : {}), tabs, active });
   if (text === lastSaved) return;
   lastSaved = text;
   try {
@@ -209,6 +211,7 @@ const keys = new KeyInput({
 function openWindow(): ShellWindow {
   const screens = screen.getAllDisplays().map((display) => display.bounds);
   const saved = readSessionFile(sessionFile, screen.getAllDisplays().map((display) => display.workArea));
+  placeAtStart = saved?.window;
   const opened = new ShellWindow({
     bounds: saved?.window?.bounds,
     maximized: saved?.window?.maximized,
@@ -374,6 +377,8 @@ app.on('second-instance', () => {
   const window = shell?.window;
   if (!window) return void openWindow();
   if (window.isMinimized()) window.restore();
+  // A person starting cadflow on a profile an unseen run holds gets that window, on screen.
+  if (unseen) window.center();
   window.focus();
 });
 

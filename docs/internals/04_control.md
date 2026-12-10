@@ -35,7 +35,7 @@ These need the shell's screens and come with them:
 
 A launched app keeps drawing while its window is covered or the screen is locked. Windows otherwise stops drawing a covered window, and a tab that is not drawn cannot be pictured, which would break screenshots in unattended runs. A person's own start keeps the saving.
 
-A run from source, which is how agents and maintainers test, works off screen: its window is shown, never activated, left of every screen and off the taskbar. It is shown rather than hidden because a hidden page stops drawing, so Onshape's canvas would picture black and Onshape would see the page as away. `cadflow launch --show` and `CADFLOW_SHOW_WINDOW=1` for scenarios put it on screen. An installed cadflow (`CADFLOW_APP`) is one a person started, and always shows.
+A run from source, which is how agents and maintainers test, works off screen (checked on Windows): its window is shown, never activated, left of every screen and off the taskbar. It is shown rather than hidden because a hidden page stops drawing, so Onshape's canvas would picture black and Onshape would see the page as away. `cadflow launch --show` and `CADFLOW_SHOW_WINDOW=1` for scenarios put it on screen. An installed cadflow (`CADFLOW_APP`) is one a person started, and always shows.
 
 ## The installed command line
 
