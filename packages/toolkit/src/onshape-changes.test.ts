@@ -590,7 +590,7 @@ describe('onshapeChanges', () => {
   it('sends nothing when another workspace opened in the tab after the step was asked for, though its tab has the same id', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w-other', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'failed' } });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w-other', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('none was open') } });
     expect(page.sent).toEqual([]);
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
@@ -1432,7 +1432,7 @@ describe('onshapeChanges', () => {
   it('sends nothing when the Part Studio on screen is not the one the step was asked for in', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
-    expect(await changes.call('partStudio.change', { elementId: 'e2', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('changed before the step was sent') } });
+    expect(await changes.call('partStudio.change', { elementId: 'e2', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('changed before the step was sent') } });
     expect(page.sent).toEqual([]);
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
   });
@@ -1653,6 +1653,21 @@ describe('onshapeChanges', () => {
     const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }, { folder: { name: 'Base', holds: [refs.sketch!, refs.block!] } }]) });
     expect(answer).toMatchObject({ error: { code: 'rejected' } });
     expect(page.partsShown()).toEqual(['Part 1']);
+  });
+
+  it('fails, not wrong-place, when the tab changes after a change was sent and cadflow cannot tell whether it was made', async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({
+      partsLag: 20_000,
+      beforeSend: (name) => {
+        if (name !== 'ui.GBTUiPartProperty') return;
+        page.personEdits('Rename : Mine', true);
+        page.switchTab('e2');
+      },
+    });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('The tab on screen changed during the step') } });
   });
 
   it('says the tab changed when a change cannot read the model because no tab is on screen', async () => {
