@@ -14,6 +14,7 @@ export function Shell() {
   if (!state) return <div className="h-9 bg-chrome" />;
   const tab = state.tabs.find((each) => each.active);
   const newTabKeys = state.commands.find((command) => command.id === 'tabs.new')?.keys[0];
+  const closeTabKeys = state.commands.find((command) => command.id === 'tabs.close')?.keys[0];
 
   return (
     <div className="flex h-full flex-col bg-background" data-tour-step={state.tour ?? undefined}>
@@ -22,7 +23,7 @@ export function Shell() {
         state.platform !== 'darwin' && <div className="app-drag h-9 shrink-0 bg-chrome" />
       ) : (
         <>
-          <TabStrip tabs={state.tabs} newTabKeys={newTabKeys} />
+          <TabStrip tabs={state.tabs} newTabKeys={newTabKeys} closeTabKeys={closeTabKeys} />
           <Toolbar state={state} tab={tab} />
         </>
       )}

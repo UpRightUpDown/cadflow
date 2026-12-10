@@ -101,3 +101,15 @@
     transition-duration: 0s, 0s, 0s, 150ms, var(--duration-press);
   }
 }
+
+@theme {
+  /* A tooltip that opens after its delay fades in from where it points; one that opens at once does not move. */
+  --animate-tooltip-in: tooltip-in 150ms var(--ease-out);
+
+  @keyframes tooltip-in {
+    from {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+  }
+}
