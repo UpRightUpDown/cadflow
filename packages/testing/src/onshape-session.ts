@@ -118,7 +118,12 @@ export async function signInByHand(folder = sessionFolder): Promise<void> {
   const exited = new Promise((done) => child.once('exit', done));
   try {
     console.log('Sign in to the Onshape test account in the cadflow window.');
-    await onOnshape(client, profile, (page) => settles(page, { within: 15 * 60_000 }));
+    const closed = exited.then(() => {
+      throw new Error('The window was closed before signing in.');
+    });
+    // It also ends when this quits after a sign-in, which is no failure.
+    closed.catch(() => undefined);
+    await Promise.race([onOnshape(client, profile, (page) => settles(page, { within: 15 * 60_000 })), closed]);
     writeSession(await takeCookies(profile), folder);
   } finally {
     await client.call(appQuit, {}).then(() => exited, () => undefined);
