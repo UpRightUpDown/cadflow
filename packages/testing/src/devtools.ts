@@ -19,12 +19,22 @@ export function forgetDevtoolsPort(profile: string): void {
   rmSync(join(profile, 'DevToolsActivePort'), { force: true });
 }
 
-/** Tries `check` every half second until it answers something; a failed try counts as not yet. */
+/** What a page answers once its DevTools connection has closed: nothing more will come from it. */
+export class PageClosed extends Error {
+  constructor() {
+    super('The page closed.');
+  }
+}
+
+/** Tries `check` every half second until it answers something; a failed try counts as not yet, unless the page closed. */
 export async function waitFor<T>(what: string, check: () => Promise<T | undefined | null | false>, within = 60_000): Promise<T> {
   const end = Date.now() + within;
   for (;;) {
     // A page between two addresses cannot be read for a moment; that counts as not yet.
-    const found = await check().catch(() => undefined);
+    const found = await check().catch((error: unknown) => {
+      if (error instanceof PageClosed) throw error;
+      return undefined;
+    });
     if (found) return found;
     if (Date.now() > end) throw new Error(`Gave up waiting for ${what}.`);
     await new Promise((done) => setTimeout(done, 500));
@@ -69,7 +79,7 @@ export class Page {
       else waiter.resolve(message.result);
     });
     socket.addEventListener('close', () => {
-      for (const waiter of this.waiting.values()) waiter.reject(new Error('The page closed.'));
+      for (const waiter of this.waiting.values()) waiter.reject(new PageClosed());
       this.waiting.clear();
     });
   }
@@ -90,7 +100,7 @@ export class Page {
   }
 
   send(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
-    if (this.socket.readyState !== WebSocket.OPEN) return Promise.reject(new Error('The page closed.'));
+    if (this.socket.readyState !== WebSocket.OPEN) return Promise.reject(new PageClosed());
     const id = ++this.next;
     this.socket.send(JSON.stringify({ id, method, params }));
     return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }));
@@ -122,7 +132,8 @@ export async function onOnshape<T>(client: ControlClient, profile: string, act: 
       page.close();
     }
   } finally {
-    await client.call(tabsClose, { id: tab.id });
+    // A person may have closed the tab already; that must not hide how `act` ended.
+    await client.call(tabsClose, { id: tab.id }).catch(() => undefined);
   }
 }
 
@@ -133,16 +144,19 @@ export async function onOnshape<T>(client: ControlClient, profile: string, act: 
 export function settles(page: Page, signIn?: { within: number }): Promise<'signed-in' | 'signed-out'> {
   let since = 0;
   return waitFor('Onshape to show a signed-in page or its sign-in page', async () => {
-    const seen = await page.read<{ onshape: boolean; path: string; ready: boolean }>(
-      `({ onshape: location.origin === 'https://cad.onshape.com', path: location.pathname, ready: document.readyState === 'complete' })`,
-    );
-    // Never trusts a page that is not Onshape's own.
-    if (!seen.onshape) return undefined;
-    if (seen.path.startsWith('/signin')) {
+    // Signed in means off /signin, on Onshape's own loaded page, for settledFor without a break.
+    const seen = await page
+      .read<{ onshape: boolean; path: string; ready: boolean }>(
+        `({ onshape: location.origin === 'https://cad.onshape.com', path: location.pathname, ready: document.readyState === 'complete' })`,
+      )
+      .catch((error: unknown) => {
+        since = 0;
+        throw error;
+      });
+    if (!seen.onshape || !seen.ready || seen.path.startsWith('/signin')) {
       since = 0;
-      return signIn ? undefined : 'signed-out';
+      return seen.onshape && seen.path.startsWith('/signin') && !signIn ? 'signed-out' : undefined;
     }
-    if (!seen.ready) return undefined;
     since ||= Date.now();
     return Date.now() - since >= settledFor ? 'signed-in' : undefined;
   }, signIn?.within);

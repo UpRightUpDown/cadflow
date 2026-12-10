@@ -36,7 +36,7 @@ const services = 'window.btTs?.injector?.DocumentPropertyService';
 function withServices<T>(page: Page, body: string, given: Record<string, string>): Promise<T> {
   return page.read<T>(`(async (given) => {
     const p = ${services};
-    const get = (o) => new Promise((resolve, reject) => o.subscribe({ next: resolve, error: (e) => reject(new Error(JSON.stringify(e?.error ?? e?.status ?? e).slice(0, 300))) }));
+    const get = (o) => new Promise((resolve, reject) => o.subscribe({ next: resolve, error: (e) => { let why; try { why = JSON.stringify(e?.error ?? e?.status ?? e); } catch {} reject(new Error(String(why ?? e).slice(0, 300))); } }));
     ${body}
   })(${JSON.stringify(given)})`);
 }
