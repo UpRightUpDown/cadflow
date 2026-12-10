@@ -438,9 +438,9 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
   const listeners = new Map<string, ((message: unknown) => void)[]>();
   // The calls Onshape has yet to answer, by call id.
   const waitingPromises: Record<string, unknown> = {};
-  const outgoing = new Set<(message: unknown) => void>();
+  const outgoing = new Set<{ next: (message: unknown) => void }>();
   const tell = (message: unknown) => {
-    for (const fn of outgoing) fn({ callId: 1, call: message });
+    for (const watcher of outgoing) watcher.next({ callId: 1, call: message });
   };
   // A pattern or mirror fails, as Onshape's does, once a seed it copies is gone.
   const parametricFailing = (f: Parametric) => f.failing || (f.seeds.some((id) => !state.instances[id] || state.instances[id].suppressed) ? 'Pattern cannot be computed.' : '');
@@ -506,7 +506,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         tell(message);
         void Promise.resolve().then(() => server(message));
       },
-      connection: { waitingPromises, getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
+      connection: { waitingPromises, getMessagesToServerObservable: () => ({ subscribe: (watcher: { next: (m: unknown) => void }) => (outgoing.add(watcher), { unsubscribe: () => outgoing.delete(watcher) }) }) },
     },
     // Onshape's undo is a call, answered only once its new version and display data are in.
     sendUndoRedo: (message: Message) => {

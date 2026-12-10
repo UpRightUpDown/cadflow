@@ -396,12 +396,18 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     }
   };
   const listeners = new Map<string, ((message: unknown) => void)[]>();
-  // Every message the tab sends, as Onshape's connection wraps a call.
-  const outgoing = new Set<(message: unknown) => void>();
+  // Every message the tab sends, as Onshape's connection wraps a call. Onshape completes the stream
+  // and starts a new one on the same connection when the tab moves to another workspace or version.
+  let outgoing = new Set<{ next: (message: unknown) => void; complete?: () => void }>();
   // The calls Onshape is waiting on an answer for, by call id.
   const waitingPromises: Record<string, unknown> = {};
   const tell = (message: unknown) => {
-    for (const fn of outgoing) fn({ callId: 1, call: message });
+    for (const watcher of outgoing) watcher.next({ callId: 1, call: message });
+  };
+  const switchWorkspace = () => {
+    const ended = outgoing;
+    outgoing = new Set();
+    for (const watcher of ended) watcher.complete?.();
   };
   // The document's tabs: this Part Studio and one Variable Studio.
   // A second studio, when asked for, comes first among the tabs.
@@ -441,7 +447,18 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
         tell(message);
         void Promise.resolve().then(() => server(message));
       },
-      connection: { waitingPromises, getMessagesToServerObservable: () => ({ subscribe: (fn: (m: unknown) => void) => (outgoing.add(fn), { unsubscribe: () => outgoing.delete(fn) }) }) },
+      connection: {
+        waitingPromises,
+        getMessagesToServerObservable: () => {
+          const subject = outgoing;
+          return {
+            subscribe: (watcher: { next: (m: unknown) => void; complete?: () => void }) => {
+              subject.add(watcher);
+              return { unsubscribe: () => subject.delete(watcher) };
+            },
+          };
+        },
+      },
       getObservableForMessageType: (type: unknown) => ({ subscribe: (fn: (m: unknown) => void) => (type === classes.get('ui.GBTUiVariableTableData') ? tableListeners.push(fn) : 0) }),
     },
     getActiveFeatureListController: () => featureList,
@@ -532,7 +549,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   // A checkbox input, which has no options, as the person might have made it.
   const addCheckbox = (name: string) => nowConfig().inputs.push({ id: 'Box_hollow', name, options: undefined as unknown as [], defaultValue: 'false' });
   const configuration = () => ({ inputs: nowConfig().inputs.map((i) => `${i.name}: ${i.options.map((o) => (o.option === i.defaultValue ? `${o.optionName}*` : o.optionName)).join(', ')}`), current: nowConfig().current });
-  return { root, sent, features, lists, undo, redo, now, configuration, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios };
+  return { root, sent, features, lists, undo, redo, now, configuration, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios, switchWorkspace };
 }
 
 const plan = (changes: unknown): PlannedChange[] => {
@@ -1190,6 +1207,17 @@ describe('onshapeChanges', () => {
     const shown = ['Move : Block (Acme)', 'Rename : Mine', 'Rename : Block (Acme)'];
     await untilUndoShows(page, shown);
     expect(page.lists.undoStrings.slice(0, 3)).toEqual(shown);
+  });
+
+  it('takes back nothing when the person sends an edit during a step after the tab moved to another workspace and back', async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({ lag: 250, beforeSend: (name) => name === 'ui.GBTUiReorderFeatures' && page.personEdits('Rename : Mine', true) });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) });
+    page.switchWorkspace();
+    const [, extrude] = page.now();
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ rename: extrude!.featureId, name: 'Block' }, { move: extrude!.featureId, after: null }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Another edit was sent to Onshape from this tab during the step') } });
   });
 
   it('counts a change as made when its entry tops the undo list, though Onshape wrote its value its own way', async () => {

@@ -390,7 +390,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
   // Every edit this tab sends that no step sent, such as the person's own or their Ctrl+Z, counted
   // from the first look at the connection. While the count stays the same, Onshape's undo list holds
-  // nothing from this tab but the steps' changes. A reconnect brings a new connection, watched anew.
+  // nothing from this tab but the steps' changes. A socket reconnect keeps the stream; a move to
+  // another workspace or version keeps the connection but ends its stream, so it is watched anew.
   let others = 0;
   const watched = new WeakSet<object>();
   // No call waits on Onshape: every edit sent so far is answered, and Onshape sends its undo list
@@ -404,14 +405,18 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (!has(observable, 'subscribe')) throw shapeless();
     watched.add(raw);
     let subscribing = true;
-    call(observable, 'subscribe', (message: unknown) => {
-      try {
-        // Runs inside Onshape's sending: never throws. A message from before the watch is not one.
-        const sent = ((message as { call?: unknown } | null)?.call ?? message) as { editDescription?: unknown } | null;
-        if (!subscribing && sent && typeof sent.editDescription === 'string' && sent.editDescription && !sending.has(sent)) others++;
-      } catch {
-        // Whatever it was, no step sent it.
-      }
+    call(observable, 'subscribe', {
+      next: (message: unknown) => {
+        try {
+          // Runs inside Onshape's sending: never throws. A message from before the watch is not one.
+          const sent = ((message as { call?: unknown } | null)?.call ?? message) as { editDescription?: unknown } | null;
+          if (!subscribing && sent && typeof sent.editDescription === 'string' && sent.editDescription && !sending.has(sent)) others++;
+        } catch {
+          // Whatever it was, no step sent it.
+        }
+      },
+      // The stream ended: the next look at the connection watches the one Onshape put in its place.
+      complete: () => watched.delete(raw),
     });
     subscribing = false;
   }
