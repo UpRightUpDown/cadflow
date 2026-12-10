@@ -1,6 +1,6 @@
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve as absolute } from 'node:path';
 import { appQuit, tabsClose, tabsOpen } from '@cadflow/contracts/operations';
 import { commandsList, commandsRun } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
@@ -239,7 +239,7 @@ function inUse(profile: string): boolean {
 // The profiles a person's own cadflow uses (see the app's profile.ts). This never touches them.
 function personsProfile(profile: string): boolean {
   const appData = process.env.APPDATA;
-  return !!appData && [join(appData, 'cadflow'), join(appData, 'cadflow-dev')].some((own) => resolve(own).toLowerCase() === resolve(profile).toLowerCase());
+  return !!appData && [join(appData, 'cadflow'), join(appData, 'cadflow-dev')].some((own) => absolute(own).toLowerCase() === absolute(profile).toLowerCase());
 }
 
 /**
