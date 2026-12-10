@@ -52,7 +52,7 @@ Use the template in `.github/pull_request_template.md`. One problem per PR, with
 - Proof is what someone can see: scenario output, before-and-after pictures, a short recording for motion. "Tests pass" is not proof.
 - Upload evidence to the PR. Never commit it.
 - The decision log lists every choice made without the user, with what was weighed.
-- A PR that grows this file or `docs/api/llms.txt` fails CI until a maintainer adds the `accepted-context-increase` label.
+- A PR that grows this file fails CI until a maintainer adds the `accepted-context-increase` label.
 
 ## Documentation rules
 
