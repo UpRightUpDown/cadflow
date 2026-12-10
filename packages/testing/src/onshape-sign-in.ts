@@ -196,16 +196,23 @@ async function signIn(page: Page, profile: string): Promise<void> {
     }
     if (!first.password) {
       const before = await page.read<Seen>(look);
-      // A Continue pressed straight after typing is sometimes dropped before the page has taken the
-      // email, so press it again while the password field has not come.
-      let asked = false;
-      for (let tries = 0; tries < 3 && !asked; tries++) {
-        await click(page, shownButton('/^(continue|next)$/i'), 'the Continue button');
-        asked = await waitFor('the password field', async () => {
-          const seen = await page.read<Seen>(look);
-          return seen.onshape && seen.path.startsWith('/signin') && seen.password;
-        }, 7_000).catch(() => false);
-      }
+      const continueButton = shownButton('/^(continue|next)$/i');
+      await click(page, continueButton, 'the Continue button');
+      // A Continue pressed straight after typing is sometimes dropped, so it is pressed again while
+      // the page has said nothing new and still shows the button. Anything Onshape says ends the retries.
+      let presses = 1;
+      let pressedAt = Date.now();
+      const asked = await waitFor('the password field', async () => {
+        const seen = await page.read<Seen>(look);
+        if (seen.onshape && seen.path.startsWith('/signin') && seen.password) return true;
+        const quiet = seen.lines.every((line) => before.lines.includes(line));
+        if (quiet && presses < 3 && Date.now() - pressedAt > 6_000 && (await page.read<boolean>(`!!(${continueButton})`))) {
+          await click(page, continueButton, 'the Continue button');
+          presses++;
+          pressedAt = Date.now();
+        }
+        return false;
+      }, 20_000).catch(() => false);
       if (!asked) throw fail(`${await onshapeSaid(page, before, 'The password field never came.')} after the email.`);
     }
     await click(page, `document.querySelector('input[name=password]')`, 'the password field');
