@@ -196,11 +196,16 @@ async function signIn(page: Page, profile: string): Promise<void> {
     }
     if (!first.password) {
       const before = await page.read<Seen>(look);
-      await click(page, shownButton('/^(continue|next)$/i'), 'the Continue button');
-      const asked = await waitFor('the password field', async () => {
-        const seen = await page.read<Seen>(look);
-        return seen.onshape && seen.path.startsWith('/signin') && seen.password;
-      }, 20_000).catch(() => false);
+      // A Continue pressed straight after typing is sometimes dropped before the page has taken the
+      // email, so press it again while the password field has not come.
+      let asked = false;
+      for (let tries = 0; tries < 3 && !asked; tries++) {
+        await click(page, shownButton('/^(continue|next)$/i'), 'the Continue button');
+        asked = await waitFor('the password field', async () => {
+          const seen = await page.read<Seen>(look);
+          return seen.onshape && seen.path.startsWith('/signin') && seen.password;
+        }, 7_000).catch(() => false);
+      }
       if (!asked) throw fail(`${await onshapeSaid(page, before, 'The password field never came.')} after the email.`);
     }
     await click(page, `document.querySelector('input[name=password]')`, 'the password field');
