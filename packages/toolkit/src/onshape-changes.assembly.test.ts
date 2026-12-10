@@ -662,6 +662,17 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', configuration: { Colour: 'Red' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('no configuration input Colour') } });
   });
 
+  it("undoes a whole step and redoes it with Onshape's own undo and redo, as Ctrl+Z and Ctrl+Y do", async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    await step(page, pair, changing);
+    const entries = ['Rename : Pair (Acme)', 'Insert feature : Fastened (Acme)', 'Insert : Part 1 (Acme)', 'Insert : Part 1 (Acme)'];
+    expect(await changing.call('onshape.undo', { elementId: 'a1' })).toEqual({ value: { entries } });
+    expect(page.tree()).toEqual([]);
+    expect(await changing.call('onshape.redo', { elementId: 'a1' })).toEqual({ value: { entries } });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair']);
+  });
+
   it('inserts a part twice and fastens the two as one step, which one undo takes back and one redo puts back', async () => {
     const page = assembly();
     const changing = onshapeChanges({ fail: [] }, page.root);

@@ -50,6 +50,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     'ui.GBTUiReorderFeatures',
     'ui.GBTUiDeleteFeature',
     'ui.GBTUiUndo',
+    'ui.GBTUiRedo',
     'diff.GBTTreeEditList',
     'diff.GBTTreeEditInsertion',
     'diff.GBTTreeEditChange',
@@ -2157,6 +2158,42 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   }
 
+  function refuseOpenEdit(kind: Kind, el: Any & Node): void {
+    if (kind === 'partStudio' && (call(use('featureListController'), 'getActiveFeatureController') || el.get('idEditingFeature'))) {
+      throw fail('busy', 'A feature or sketch is open for editing in Onshape. Close it, then try again.');
+    }
+    if (kind === 'assembly' && (el.get('idEditingFeature') || el.get('isOperationInProgress'))) {
+      throw fail('busy', 'A mate or other feature is open for editing in Onshape. Close it, then try again.');
+    }
+  }
+
+  // Onshape's own undo or redo of one entry, the message its Ctrl+Z and Ctrl+Y send, so a step on
+  // top is widened to the whole step just as theirs is. Answers the entries taken back or put back,
+  // newest first, as the undo list shows them.
+  async function undoOrRedo(which: 'undo' | 'redo', kind: Kind, target: string): Promise<{ entries: string[] }> {
+    const where = tabName[kind];
+    const done = which === 'undo' ? 'undone' : 'redone';
+    if (!onTab(target)) throw fail('wrong-place', `The ${where} on screen changed before the ${which} was sent, so nothing was ${done}.`);
+    if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', `You can only view this document, so cadflow cannot ${which} in it.`);
+    refuseOpenEdit(kind, active());
+    const lists = use('undoList') as { undoStrings: string[]; redoStrings: string[] };
+    if ((which === 'undo' ? lists.undoStrings : lists.redoStrings).length === 0) throw fail('rejected', `There is nothing to ${which} in this ${where}.`);
+    // As a step does: an undo sent while an edit is in flight would take back what the list does not show yet.
+    if (!(await until(idle, 5000))) throw fail('busy', 'Onshape is still busy with an earlier change. Try again in a moment.');
+    if (!onTab(target)) throw fail('wrong-place', `The ${where} on screen changed before the ${which} was sent, so nothing was ${done}.`);
+    const [undoBefore, redoBefore] = [[...lists.undoStrings], [...lists.redoStrings]];
+    const message = which === 'undo' ? make('ui.GBTUiUndo', { undoSteps: 1 }) : make('ui.GBTUiRedo', { redoSteps: 1 });
+    call(use('documentController'), 'sendUndoRedo', message, which === 'undo' ? 'Undoing changes' : 'Redoing changes');
+    // The widening, if any, ran inside the send.
+    const steps = Number(which === 'undo' ? message.undoSteps : message.redoSteps);
+    const entries = which === 'undo' ? undoBefore.slice(0, steps) : redoBefore.slice(0, steps).toReversed();
+    const after = which === 'undo' ? undoBefore.slice(steps) : [...entries, ...undoBefore];
+    if (!(await until(() => sameList(lists.undoStrings, after) && lists.undoStrings.length === after.length, 10_000))) {
+      throw fail('failed', `Onshape did not show the ${which} in its undo list in time. Look at the model before you try again.`);
+    }
+    return { entries };
+  }
+
   async function runStep(kind: Kind, plan: PlannedChange[] | PlannedAssemblyChange[], target: string, by: string): Promise<{ added: string[]; refs: Record<string, string> }> {
     if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
     const where = tabName[kind];
@@ -2165,14 +2202,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const el = active();
     const elementId = String(el.get('elementId'));
     // A dialog open in Onshape would take the step's changes into its own edit.
-    const editOpen = () => {
-      if (kind === 'partStudio' && (call(use('featureListController'), 'getActiveFeatureController') || el.get('idEditingFeature'))) {
-        throw fail('busy', 'A feature or sketch is open for editing in Onshape. Close it, then try again.');
-      }
-      if (kind === 'assembly' && (el.get('idEditingFeature') || el.get('isOperationInProgress'))) {
-        throw fail('busy', 'A mate or other feature is open for editing in Onshape. Close it, then try again.');
-      }
-    };
+    const editOpen = () => refuseOpenEdit(kind, el);
     editOpen();
     if (kind === 'partStudio') {
       // Onshape loads its feature specs a while after the Part Studio shows.
@@ -2442,6 +2472,28 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(folders ? ['featureFolders'] : []), ...(configured ? ['configurations'] : []), ...(studios ? ['variableStudios'] : [])];
   };
   const functions: Record<string, Kind> = { 'partStudio.change': 'partStudio', 'assembly.change': 'assembly' };
+  const answerOf = (name: string, run: Promise<unknown>): Promise<ToolkitAnswer> =>
+    run.then(
+      (value) => ({ value }),
+      (error: unknown): ToolkitAnswer => {
+        if (error instanceof Failure) return { error: { code: codeOf(error), message: error.message } };
+        if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
+        if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: ${error.message} Onshape itself is fine.` } };
+        return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
+      },
+    );
+  // An undo or redo waits its turn after any step, and is not one: a step on top is widened as Ctrl+Z's is.
+  function undoCall(name: 'onshape.undo' | 'onshape.redo', args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
+    const kind = placeNow();
+    if (!kind) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and the tab on screen is not one.` } };
+    const missing = needs[kind].find((piece) => off.has(piece) || options.fail.includes(piece));
+    if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
+    const elementId = (args as { elementId?: unknown } | null)?.elementId;
+    if (typeof elementId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and none was on screen when it was asked for.` } };
+    const run = queue.then(() => undoOrRedo(name === 'onshape.undo' ? 'undo' : 'redo', kind, elementId));
+    queue = run.catch(() => {});
+    return answerOf(name, run);
+  }
 
   return {
     selfTest(commit = true) {
@@ -2460,6 +2512,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     },
     call(name, args) {
       if (name === 'assembly.configuration') return readConfiguration(args);
+      if (name === 'onshape.undo' || name === 'onshape.redo') return undoCall(name, args);
       const kind = Object.hasOwn(functions, name) ? functions[name]! : null;
       if (!kind) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
       const missing = [...needs[kind], ...extrasFor(kind, (args as { plan?: unknown } | null)?.plan)].find((piece) => off.has(piece) || options.fail.includes(piece));
@@ -2482,15 +2535,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         }
       });
       queue = run.catch(() => {});
-      return run.then(
-        (value) => ({ value }),
-        (error: unknown): ToolkitAnswer => {
-          if (error instanceof Failure) return { error: { code: codeOf(error), message: error.message } };
-          if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
-          if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: ${error.message} Onshape itself is fine.` } };
-          return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
-        },
-      );
+      return answerOf(name, run);
     },
   };
 }
@@ -2504,6 +2549,6 @@ export function withChanges(page: OnshapePage, changes: OnshapeChanges): Onshape
     workspace: () => page.workspace(),
     watch: (kind, fn) => page.watch(kind, fn),
     selfTest: (commit) => [...page.selfTest(commit), ...changes.selfTest(commit)],
-    call: (name, args) => (['partStudio.change', 'assembly.change', 'assembly.configuration'].includes(name) ? changes.call(name, args) : page.call(name, args)),
+    call: (name, args) => (['partStudio.change', 'assembly.change', 'assembly.configuration', 'onshape.undo', 'onshape.redo'].includes(name) ? changes.call(name, args) : page.call(name, args)),
   };
 }
