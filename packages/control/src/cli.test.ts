@@ -39,7 +39,10 @@ async function running() {
     lines: [{ seq: 0, time: '2026-12-06T10:00:00.000Z', level: 'info' as const, source: 'cadflow', message: 'started' }],
     next: 0,
   }));
-  operations.handle(docsRead, ({ file }) => ({ version: '0.1.0', file, text: `the text of ${file}\n` }));
+  operations.handle(docsRead, ({ file }) => {
+    if (file === 'nothing.md') throw new OperationError('no-file', 'The docs have no nothing.md. llms.txt links to every file they have.');
+    return { version: '0.1.0', file, text: `the text of ${file}\n` };
+  });
   operations.handle(packagesInstall, ({ from }) => ({
     package: {
       id: 'acme.notes',
@@ -94,9 +97,9 @@ describe('the cadflow command line', () => {
   it("prints the running cadflow's docs as they are, and names a file it has not", async () => {
     const folder = await running();
     expect((await cli('docs', '--user-folder', folder)).out).toBe('the text of llms.txt\n');
-    expect((await cli('docs', 'cadflow.d.ts', '--user-folder', folder)).out).toBe('the text of cadflow.d.ts\n');
-    const wrong = await cli('docs', 'guide.md', '--user-folder', folder);
-    expect([wrong.code, wrong.err]).toEqual([2, expect.stringContaining('llms.txt, cadflow.d.ts or manifest.schema.json')]);
+    expect((await cli('docs', 'guides/03_toolkit.md', '--user-folder', folder)).out).toBe('the text of guides/03_toolkit.md\n');
+    const wrong = await cli('docs', 'nothing.md', '--user-folder', folder);
+    expect([wrong.code, wrong.err]).toEqual([1, expect.stringContaining('llms.txt links to every file')]);
   });
 
   it('writes a screenshot to the file asked for', async () => {
