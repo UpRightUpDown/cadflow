@@ -1655,6 +1655,21 @@ describe('onshapeChanges', () => {
     expect(page.partsShown()).toEqual(['Part 1']);
   });
 
+  it('fails, not wrong-place, when the tab changes after a change was sent and cadflow cannot tell whether it was made', async () => {
+    let page: ReturnType<typeof studio>;
+    page = studio({
+      partsLag: 20_000,
+      beforeSend: (name) => {
+        if (name !== 'ui.GBTUiPartProperty') return;
+        page.personEdits('Rename : Mine', true);
+        page.switchTab('e2');
+      },
+    });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]) });
+    expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('The tab on screen changed during the step') } });
+  });
+
   it('says the tab changed when a change cannot read the model because no tab is on screen', async () => {
     const page = studio({ secondPart: true, partsLag: 300 });
     const changes = onshapeChanges({ fail: [] }, page.root);

@@ -478,7 +478,7 @@ If Onshape refuses a change, or the step leaves a feature failing that did not f
 - `rejected`: Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
 - `wrong-place`: The tab on screen is not a Part Studio, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
 - `not-available`: Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-- `failed`: Onshape did not answer in time, or cadflow could not take back a failed step, such as when the tab on screen changed after a change was made. The message says what to undo.
+- `failed`: Onshape did not answer in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -616,7 +616,7 @@ Changes the Assembly on screen with one step: the changes, in order. It works as
 - `rejected`: Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
 - `wrong-place`: The tab on screen is not an Assembly, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
 - `not-available`: Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-- `failed`: Onshape did not answer in time, or cadflow could not take back a failed step, such as when the tab on screen changed after a change was made. The message says what to undo.
+- `failed`: Onshape did not answer in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**

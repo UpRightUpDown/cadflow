@@ -1238,7 +1238,7 @@ export interface PartStudioTools {
    * @throws rejected Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place The tab on screen is not a Part Studio, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-   * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step, such as when the tab on screen changed after a change was made. The message says what to undo.
+   * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { refs } = await cadflow.partStudio.change([
@@ -1330,7 +1330,7 @@ export interface AssemblyTools {
    * @throws rejected Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place The tab on screen is not an Assembly, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-   * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step, such as when the tab on screen changed after a change was made. The message says what to undo.
+   * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { refs } = await cadflow.assembly.change([

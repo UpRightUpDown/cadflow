@@ -2342,7 +2342,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               made.push(started.description);
               madeBy.push(pending);
             }
-            throw fail('wrong-place', 'The tab on screen changed during the step.');
+            throw fail('failed', 'The tab on screen changed during the step.');
           }
           if (shows) seen.add(pending);
           if (!shows) {
