@@ -165,7 +165,8 @@ export function KeysScreen({ state }: { state: ShellState }) {
                     {editing?.replacing && idOf(editing.replacing) === idOf(binding) ? (
                       <Recorder state={state} command={command} replacing={editing.replacing} onDone={done} />
                     ) : (
-                      <div className="flex flex-col gap-1">
+                      // A clash or refusal line under the keys keeps clear of the next row's divider.
+                      <div className="flex flex-col gap-1 has-[p]:pb-1">
                         <div className="flex h-7 items-center gap-1">
                           <Kbd keys={binding.keys} className={binding.runs || binding.runsInText ? '' : 'line-through opacity-60'} />
                           {binding.inText && <span className="whitespace-nowrap text-xs text-muted-foreground">also in text boxes</span>}
