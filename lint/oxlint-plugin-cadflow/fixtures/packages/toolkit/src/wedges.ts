@@ -11,3 +11,6 @@ const message = { measureDuringDragCall: measure as (() => void) | null };
 message.measureDuringDragCall = null;
 message['measureDuringDragCall'] = null;
 message.measureDuringDragCall = measure;
+export const asserted = { measureDuringDragCall: null! };
+export const satisfied = { measureDuringDragCall: null satisfies null };
+export const angled = { measureDuringDragCall: <never>null };

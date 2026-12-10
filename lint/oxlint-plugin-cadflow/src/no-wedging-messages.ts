@@ -22,9 +22,11 @@ function isMeasure(key: Key, computed: boolean): boolean {
   return name === 'measureDuringDragCall';
 }
 
-// Sees through `null as never` and `null!`, which TypeScript may need for Onshape's loose types.
+const casts = new Set(['TSAsExpression', 'TSNonNullExpression', 'TSSatisfiesExpression', 'TSTypeAssertion']);
+
+// Sees through `null as never`, `null!` and the other casts, which TypeScript may need for Onshape's loose types.
 function isNull(node: Expression): boolean {
-  if (node.type === 'TSAsExpression' || node.type === 'TSNonNullExpression' || node.type === 'TSSatisfiesExpression') {
+  if (casts.has(node.type)) {
     return node.expression !== undefined && isNull(node.expression);
   }
   return node.type === 'Literal' && node.value === null;
