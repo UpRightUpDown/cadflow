@@ -31,7 +31,7 @@ const app = await launchApp({
 });
 const { client } = app;
 type Variable = { name: string; type: string; expression: string; feature: string };
-type Listed = { variables: Variable[]; inputs: { id: string; type: string; options?: { id: string }[] }[]; values: Record<string, string> };
+type Listed = { variables: Variable[]; inputs: { id: string; type: string; options?: { id: string }[] }[]; values: Record<string, string>; features: number };
 const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
 const listed = async () => (await run('acme.variables.list')) as Listed;
 const expressions = async () => (await listed()).variables.map((v) => `#${v.name} = ${v.expression}`);
@@ -55,7 +55,8 @@ try {
   partStudio = (await client.call(tabsOpen, { url: document })).tab.id;
   await logLine(client, 'acme.variables: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
-  const start = await listed();
+  // A Part Studio's feature list is empty for a moment after its tab opens.
+  const start = await until(listed, (now) => now.features > 0, 'the Part Studio showing its features');
   assert.deepEqual(start.variables, [], 'The scratch Part Studio must start with no variables.');
 
   // #width = 40 mm before every feature, the first extrude's depth on it, then #width = 60 mm.

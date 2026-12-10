@@ -52,8 +52,9 @@ cadflow.commands.handle('acme.variables.typo', async () => {
 cadflow.commands.handle('acme.variables.list', async () => {
   const variables = await cadflow.partStudio.variables();
   const { inputs, values } = await cadflow.partStudio.configuration();
+  const features = (await cadflow.partStudio.features()).length;
   cadflow.notify(variables.map((v) => `#${v.name} = ${v.expression}`).join(', ') || 'No variables.');
-  return { variables, inputs, values };
+  return { variables, inputs, values, features };
 });
 
 cadflow.commands.handle('acme.variables.next', async () => {
