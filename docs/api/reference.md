@@ -3020,7 +3020,7 @@ Errors:
 
 ### packages.turnOff
 
-Turn a package off: its commands, keys and settings go at once, and every tab its code ran in loads again, which is the only way to stop that code. Saved to packages.json. Access: act.
+Turn a package off: its commands, bindings and settings go at once, and every tab its code ran in loads again, which is the only way to stop that code. Saved to packages.json. Access: act.
 
 Arguments:
 
@@ -3035,7 +3035,7 @@ Errors:
 
 ### packages.turnOn
 
-Turn a package on: its code runs in every Onshape tab and its commands, keys and settings appear. Saved to packages.json. Access: full.
+Turn a package on: its code runs in every Onshape tab and its commands, bindings and settings appear. Saved to packages.json. Access: full.
 
 Arguments:
 

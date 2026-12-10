@@ -433,7 +433,7 @@ export const packagesList = defineOperation({
 
 export const packagesTurnOn = defineOperation({
   name: 'packages.turnOn',
-  description: 'Turn a package on: its code runs in every Onshape tab and its commands, keys and settings appear. Saved to packages.json.',
+  description: 'Turn a package on: its code runs in every Onshape tab and its commands, bindings and settings appear. Saved to packages.json.',
   access: 'full',
   args: z.object({ id: z.string() }),
   result: z.object({ package: packageInfo }),
@@ -448,7 +448,7 @@ export const packagesTurnOn = defineOperation({
 export const packagesTurnOff = defineOperation({
   name: 'packages.turnOff',
   description:
-    'Turn a package off: its commands, keys and settings go at once, and every tab its code ran in loads again, which is the only way to stop that code. Saved to packages.json.',
+    'Turn a package off: its commands, bindings and settings go at once, and every tab its code ran in loads again, which is the only way to stop that code. Saved to packages.json.',
   access: 'act',
   args: z.object({ id: z.string() }),
   result: z.object({ package: packageInfo }),
