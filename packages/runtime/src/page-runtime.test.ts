@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MainToPage, PageMessage, PagePackage } from '@cadflow/contracts/page';
 import { onshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands } from '@cadflow/toolkit/onshape-commands';
+import { onshapeDocument } from '@cadflow/toolkit/onshape-document';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
 import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { startPage, type PageHost } from './page-runtime.ts';
@@ -33,10 +34,10 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     send: (message) => sent.push(message),
     onMessage: (fn) => (listener = fn),
     toolkit: ((make: unknown) => {
-      const page: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, watch: () => null, ...toolkit };
-      // Changing the model and Onshape's own commands answer as the rest of this toolkit does.
+      const page: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, ...toolkit };
+      // Changing the model, Onshape's own commands and the document's settings answer as the rest of this toolkit does.
       if (make === onshapeScreen) return screenKit();
-      return make === onshapeChanges || make === onshapeCommands ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
+      return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
     }) as never,
     world: async (id, name, api, scripts) => {
       if (worldsWait) await worldsWait();
@@ -169,7 +170,7 @@ describe('startPage', () => {
     startPage({
       send: () => {},
       onMessage: (fn) => (listener = fn),
-      toolkit: ((make: unknown) => (make === onshapeScreen ? screenKit() : { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, watch: () => null })) as never,
+      toolkit: ((make: unknown) => (make === onshapeScreen ? screenKit() : { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null })) as never,
       world: async (_id, _name, api, scripts) => {
         context = createContext({ __cadflowRaw: api, EventTarget: Target, WeakRef });
         for (const { code, url } of scripts) runInContext(code, context, { filename: url });
@@ -204,7 +205,7 @@ describe('startPage', () => {
     startPage({
       send: (message) => sent.push(message),
       onMessage: (fn) => (listener = fn),
-      toolkit: ((make: unknown) => (make === onshapeScreen ? screenKit() : { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, watch: () => null })) as never,
+      toolkit: ((make: unknown) => (make === onshapeScreen ? screenKit() : { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null })) as never,
       world: (id, _name, api, scripts) => {
         if (id === 1000) return new Promise((_resolve, reject) => (failFirst = reject));
         const context = createContext({ __cadflowRaw: api });
@@ -692,6 +693,15 @@ describe('startPage', () => {
       ]);
     });
 
+    it("reads and sets the document's units and opens a workspace through the toolkit", async () => {
+      const read = await changing('', 'Promise.all([cadflow.document.units(), cadflow.document.setUnits({ length: "millimeter" }), cadflow.document.switchWorkspace("e92963ac762de8cd0e8c40cf")])');
+      expect(read.plans).toEqual([
+        { name: 'document.units', args: {} },
+        { name: 'document.setUnits', args: { units: { length: 'millimeter' } } },
+        { name: 'document.switchWorkspace', args: { workspace: 'e92963ac762de8cd0e8c40cf' } },
+      ]);
+    });
+
     it('runs the chain for a change made through cadflow.functions.call too', async () => {
       const { plans, out } = await changing("cadflow.events.on('model.changing', () => ({ stopped: true }));", `cadflow.functions.call('cadflow.partStudio.change', { changes: ${JSON.stringify(extrude)} })`);
       expect(out).toMatchObject({ code: 'cancelled' });
@@ -767,6 +777,26 @@ describe('startPage', () => {
       await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
       await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
       expect(calls).toEqual(['start partStudio.change', 'end partStudio.change', 'start onshape.run', 'end onshape.run', 'start onshape.closeDialog', 'end onshape.closeDialog']);
+    });
+
+    it('changes units and workspaces after a step before them, bound to the workspace open when each was asked for', async () => {
+      const calls: string[] = [];
+      const sent: unknown[] = [];
+      const page = tab({
+        element: () => 'e1',
+        // Another workspace opens while the step runs; what was asked before then stays bound to w1.
+        workspace: () => (calls.length > 0 ? 'w2' : 'w1'),
+        call: (name: string, args: unknown) => {
+          calls.push(`start ${name}`);
+          sent.push(args);
+          return new Promise((resolve) => setTimeout(() => (calls.push(`end ${name}`), resolve({ value: {} })), 30));
+        },
+      });
+      const code = `const step = cadflow.partStudio.change([{ add: { type: 'extrude' } }]); const units = cadflow.document.setUnits({ length: 'inch' }); return [await step, await units];`;
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
+      await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
+      expect(calls).toEqual(['start partStudio.change', 'end partStudio.change', 'start document.setUnits', 'end document.setUnits']);
+      expect(sent).toEqual([expect.objectContaining({ elementId: 'e1', workspaceId: 'w1' }), { units: { length: 'inch' }, workspaceId: 'w1' }]);
     });
 
     it('pins a run or close to the tab and dialog on screen when it was asked, even when it waits its turn', async () => {

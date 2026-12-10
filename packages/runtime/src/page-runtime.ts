@@ -3,6 +3,7 @@ import { type CommandEvent, type EventName, type Frame, type JsonObject, type Ma
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
+import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/toolkit/onshape-document';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
 import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
 import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
@@ -17,10 +18,11 @@ import type { IconNode, ScreenRaw } from './screen-types.ts';
 export interface PageHost {
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
-  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands` or `onshapeScreen`, in the page's own world and answers it. */
+  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument` or `onshapeScreen`, in the page's own world and answers it. */
   toolkit(make: typeof onshapePage, fail: string[]): OnshapePage;
   toolkit(make: typeof onshapeChanges, fail: string[]): OnshapeChanges;
   toolkit(make: typeof onshapeCommands, fail: string[]): OnshapeCommands;
+  toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
   toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
   world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[]): Promise<void>;
@@ -214,7 +216,12 @@ const bootstrap = `(() => {
     settings: Object.freeze({ get: (id) => unwrap(raw.setting(String(id))) }),
     functions,
     events: Object.freeze({ on, emit }),
-    document: Object.freeze({ info: () => toolkit('document.info') }),
+    document: Object.freeze({
+      info: () => toolkit('document.info'),
+      units: () => toolkit('document.units'),
+      setUnits: (units) => toolkit('document.setUnits', { units }),
+      switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
+    }),
     partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), change: (changes) => toolkit('partStudio.change', { changes }) }),
     assembly: Object.freeze({ tree: () => toolkit('assembly.tree'), configuration: (instance) => toolkit('assembly.configuration', { instance }), change: (changes) => toolkit('assembly.change', { changes }) }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
@@ -557,11 +564,19 @@ export function startPage(host: PageHost): void {
     turn = next.catch(() => {});
     return next;
   };
+  // The workspace open in the tab now. A tab of another workspace of the document can have the same id.
+  const workspaceNow = () => toolkit?.workspace() ?? undefined;
   function toolkitCall(pkg: PagePackage, name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
     if (name === 'onshape.commit') return commitCommand(pkg, args);
     // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
     if (name === 'onshape.pin') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    // A change of units or workspace waits for any step before it, and the next waits for it.
+    // Units go to the workspace open when they were asked for, or nowhere.
+    if (name === 'document.setUnits' || name === 'document.switchWorkspace') {
+      const given = { ...(isJsonObject(args) ? args : {}), ...(name === 'document.setUnits' ? { workspaceId: workspaceNow() } : {}) };
+      return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
+    }
     if (name === 'onshape.run' || name === 'onshape.closeDialog') {
       const pinned = toolkit.call('onshape.pin', {});
       // What cannot be pinned cannot be acted on safely later. The error names what the package called.
@@ -584,10 +599,11 @@ export function startPage(host: PageHost): void {
     };
     // The step goes to the tab on screen now, even if a handler takes its time.
     const elementId = toolkit.element();
+    const workspaceId = workspaceNow();
     // What the toolkit did is the answer, whatever a handler returns after passing the step on.
     let done: ToolkitAnswer | undefined;
     const send = (event: { changes?: unknown }) =>
-      inTurn(() => (alive(pkg) ? toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, by: pkg.name }) : off(pkg.name))).then((answer) => {
+      inTurn(() => (alive(pkg) ? toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, workspaceId, by: pkg.name }) : off(pkg.name))).then((answer) => {
         done = answer;
         if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
         return answer.value;
@@ -947,7 +963,10 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          const page = withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail));
+          const page = withDocument(
+            withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
+            host.toolkit(onshapeDocument, message.toolkit.fail),
+          );
           const kit = host.toolkit(onshapeScreen, message.toolkit.fail);
           screenKit = kit;
           toolkit = { ...page, selfTest: (commit) => [...page.selfTest(commit), ...kit.selfTest(commit)] };

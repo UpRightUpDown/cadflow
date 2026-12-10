@@ -26,6 +26,8 @@ export interface OnshapePage {
   place(): ToolkitPlace;
   /** The id of the tab of the document on screen, or null before one is open. */
   element(): string | null;
+  /** The id of the workspace open in the tab, or null before a document is open. */
+  workspace(): string | null;
   /** Runs a toolkit function by name. Never throws. */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
   /**
@@ -501,6 +503,14 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     element() {
       try {
         const id = get(use('activeElement'), 'elementId');
+        return typeof id === 'string' ? id : null;
+      } catch {
+        return null;
+      }
+    },
+    workspace() {
+      try {
+        const id = get(use('documentModel'), 'workspaceId');
         return typeof id === 'string' ? id : null;
       } catch {
         return null;

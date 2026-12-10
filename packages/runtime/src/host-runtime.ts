@@ -139,7 +139,7 @@ const bootstrap = `'use strict';
         run: (name, args, options) => ask('run', { name: S(name), args: args === undefined ? [] : args, ...(options && options.input !== undefined ? { input: S(options.input) } : {}) }),
       }),
       events: freeze({ on: pageOnly('events.on'), emit: pageOnlyAsync('events.emit') }),
-      document: freeze({ info: pageOnlyAsync('document.info') }),
+      document: freeze({ info: pageOnlyAsync('document.info'), units: pageOnlyAsync('document.units'), setUnits: pageOnlyAsync('document.setUnits'), switchWorkspace: pageOnlyAsync('document.switchWorkspace') }),
       partStudio: freeze({ features: pageOnlyAsync('partStudio.features'), parts: pageOnlyAsync('partStudio.parts'), folders: pageOnlyAsync('partStudio.folders'), variables: pageOnlyAsync('partStudio.variables'), configuration: pageOnlyAsync('partStudio.configuration'), change: pageOnlyAsync('partStudio.change') }),
       assembly: freeze({ tree: pageOnlyAsync('assembly.tree'), configuration: pageOnlyAsync('assembly.configuration'), change: pageOnlyAsync('assembly.change') }),
       view: freeze({ turnTo: pageOnlyAsync('view.turnTo'), fit: pageOnlyAsync('view.fit') }),

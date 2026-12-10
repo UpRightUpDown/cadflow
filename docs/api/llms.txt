@@ -38,6 +38,9 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - `cadflow.functions.handle`: Gives cadflow the code for one of the functions your manifest declares.
 - `cadflow.functions.call`: Calls a function by id, and answers what it answered.
 - `cadflow.document.info`: Answers which document, workspace and tab are open, and whether the person can change the document.
+- `cadflow.document.units`: Answers the units of the open workspace: the ones its parts and features show, and an expression without a unit takes.
+- `cadflow.document.setUnits`: Sets the units of the open workspace, as Onshape's Workspace units dialog does, and answers them once Onshape shows them.
+- `cadflow.document.switchWorkspace`: Opens another workspace of the open document in this tab, by its id, as Onshape's Versions and history panel does, and answers once Onshape shows one of its tabs.
 - `cadflow.partStudio.features`: Answers the features of the Part Studio on screen, in the order of its feature list.
 - `cadflow.partStudio.parts`: Answers the parts of the Part Studio on screen, with each one's name, material, colour and opacity, in the order of its parts list.
 - `cadflow.partStudio.folders`: Answers the folders of the feature list of the Part Studio on screen, in its order, with what each holds.
@@ -73,7 +76,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 
 ### Types
 
-`Place`, `SettingValue`, `Json`, `CommandSource`, `FeatureState`, `StandardView`, `CadflowError`, `FileEntry`, `FetchAnswer`, `FetchOptions`, `ProgramAnswer`, `DocumentInfo`, `Feature`, `Geometry`, `ParameterValue`, `Parameters`, `NewFeature`, `VariableType`, `NewVariable`, `Variable`, `ConfigurationInput`, `Configuration`, `SketchEntity`, `SketchConstraint`, `NewSketch`, `Material`, `PartChange`, `NewFolder`, `Change`, `Part`, `Folder`, `ChangeResult`, `Point`, `MateType`, `Connector`, `AssemblyChange`, `Instance`, `Mate`, `MateConnector`, `AssemblyTree`, `ModelChangingEvent`, `CommandEvent`, `CommandFinishedEvent`, `EventMap`, `EventName`, `BeforeEventName`, `Emitted`, `JsonObject`, `Next`, `Filter`, `Handler`, `FunctionMap`, `ArgsOf`, `CallInfo`, `OnshapeCommand`, `ScreenElement`, `ScreenNode`, `Component`, `ElementProps`, `ReactApi`, `ButtonProps`, `InputProps`, `SwitchProps`, `NativeSelectProps`, `Components`, `Corner`, `Where`, `Shown`, `ProgressNote`, `PickKind`, `Item`, `ItemOf`, `KeyPress`, `PointerInput`, `TopRowItem`, `OnshapeEntry`
+`Place`, `SettingValue`, `Json`, `CommandSource`, `FeatureState`, `StandardView`, `CadflowError`, `FileEntry`, `FetchAnswer`, `FetchOptions`, `ProgramAnswer`, `DocumentInfo`, `Units`, `Feature`, `Geometry`, `ParameterValue`, `Parameters`, `NewFeature`, `VariableType`, `NewVariable`, `Variable`, `ConfigurationInput`, `Configuration`, `SketchEntity`, `SketchConstraint`, `NewSketch`, `Material`, `PartChange`, `NewFolder`, `Change`, `Part`, `Folder`, `ChangeResult`, `Point`, `MateType`, `Connector`, `AssemblyChange`, `Instance`, `Mate`, `MateConnector`, `AssemblyTree`, `ModelChangingEvent`, `CommandEvent`, `CommandFinishedEvent`, `EventMap`, `EventName`, `BeforeEventName`, `Emitted`, `JsonObject`, `Next`, `Filter`, `Handler`, `FunctionMap`, `ArgsOf`, `CallInfo`, `OnshapeCommand`, `ScreenElement`, `ScreenNode`, `Component`, `ElementProps`, `ReactApi`, `ButtonProps`, `InputProps`, `SwitchProps`, `NativeSelectProps`, `Components`, `Corner`, `Where`, `Shown`, `ProgressNote`, `PickKind`, `Item`, `ItemOf`, `KeyPress`, `PointerInput`, `TopRowItem`, `OnshapeEntry`
 
 ### The manifest
 

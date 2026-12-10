@@ -55,7 +55,7 @@ async function setUp() {
   const sent: MainToPage[] = [];
   let toPage: ((message: MainToPage) => void) | null = null;
   const worlds = new Map<number, Record<string, unknown>>();
-  const toolkit: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: () => ({ value: { name: 'Part Studio 1' } }), element: () => null, watch: () => null };
+  const toolkit: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: () => ({ value: { name: 'Part Studio 1' } }), element: () => null, workspace: () => null, watch: () => null };
   const host: PageHost = {
     send: (message) => packages.pages.receive(1, JSON.parse(JSON.stringify(message))),
     onMessage: (fn) => (toPage = fn),

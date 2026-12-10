@@ -210,6 +210,80 @@ const info = await cadflow.document.info();
 cadflow.notify(`${info.elementName} is open${info.canEdit ? '' : ', read only'}.`);
 ```
 
+### cadflow.document.units
+
+```ts
+units(): Promise<Units>;
+```
+
+Answers the units of the open workspace: the ones its parts and features show, and an expression without a unit takes.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot find its units.
+- `failed`: Onshape refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const units = await cadflow.document.units();
+cadflow.log(`Lengths are in ${units.length}.`);
+```
+
+### cadflow.document.setUnits
+
+```ts
+setUnits(units: Partial<Units>): Promise<Units>;
+```
+
+Sets the units of the open workspace, as Onshape's Workspace units dialog does, and answers them once Onshape shows them. Units left out stay as they are. Onshape works out the units of area and volume from the length. The change is not a step: it has no entry in Onshape's undo list, so set the units back to take it back.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: A unit is not one Onshape offers, or a kind is not length, angle or mass. The message lists what fits.
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: No workspace was open when you asked.
+- `failed`: Onshape did not show the new units in time, another workspace opened in the tab before they were sent or shown, or Onshape refused the call. The message says why.
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot find its units.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const before = await cadflow.document.units();
+await cadflow.document.setUnits({ length: 'millimeter' });
+await cadflow.document.setUnits({ length: before.length });
+```
+
+### cadflow.document.switchWorkspace
+
+```ts
+switchWorkspace(workspace: string): Promise<{ workspaceId: string }>;
+```
+
+Opens another workspace of the open document in this tab, by its id, as Onshape's Versions and history panel does, and answers once Onshape shows one of its tabs. Onshape also makes it the workspace the document opens in next time.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `workspace` is not a workspace id, 24 letters and digits as in the address after `/w/`.
+- `failed`: The document has no such workspace that the person can open, so Onshape opened another, or Onshape did not open it in time. The message names the workspace that is open.
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot open workspaces.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { workspaceId } = await cadflow.document.info();
+await cadflow.document.switchWorkspace(workspaceId);
+```
+
 ### cadflow.partStudio.features
 
 ```ts
@@ -351,7 +425,7 @@ If Onshape refuses a change, or the step leaves a feature failing that did not f
 - `busy`: A feature or sketch is open for editing in Onshape. Close it and try again.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
-- `wrong-place`: The tab on screen is not a Part Studio.
+- `wrong-place`: The tab on screen is not a Part Studio, or no workspace was open when you asked.
 - `not-available`: Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
 - `failed`: Onshape did not answer in time, the Part Studio on screen changed, or cadflow could not take back a failed step without undoing something else. The message says what to undo.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -438,7 +512,7 @@ Changes the Assembly on screen with one step: the changes, in order. It works as
 - `busy`: A mate or other feature is open for editing in Onshape. Close it and try again.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
-- `wrong-place`: The tab on screen is not an Assembly.
+- `wrong-place`: The tab on screen is not an Assembly, or no workspace was open when you asked.
 - `not-available`: Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
 - `failed`: Onshape did not answer in time, the Assembly on screen changed, or cadflow could not take back a failed step without undoing something else. The message says what to undo.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -1137,6 +1211,16 @@ The document open in the tab, and the tab of it on screen.
 | `place` | `Place` | The kind of tab on screen. |
 | `canEdit` | `boolean` | Whether the person can change this document. |
 
+### Units
+
+The units a workspace shows and takes values in, by the names Onshape gives them, as its Workspace units dialog sets them.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `length` | `'millimeter' \| 'centimeter' \| 'meter' \| 'inch' \| 'foot' \| 'yard'` | The unit of length. |
+| `angle` | `'degree' \| 'radian'` | The unit of angle. |
+| `mass` | `'kilogram' \| 'gram' \| 'pound' \| 'ounce'` | The unit of mass. |
+
 ### Feature
 
 One feature in a Part Studio's feature list.
@@ -1539,6 +1623,9 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | Field | Type | Meaning |
 |---|---|---|
 | `cadflow.document.info` | `{ args: Record<string, never>; result: DocumentInfo }` | The same as `cadflow.document.info()`. |
+| `cadflow.document.units` | `{ args: Record<string, never>; result: Units }` | The same as `cadflow.document.units()`. |
+| `cadflow.document.setUnits` | `{ args: { units: Partial<Units> }; result: Units }` | The same as `cadflow.document.setUnits(units)`. |
+| `cadflow.document.switchWorkspace` | `{ args: { workspace: string }; result: { workspaceId: string } }` | The same as `cadflow.document.switchWorkspace(workspace)`. |
 | `cadflow.partStudio.features` | `{ args: Record<string, never>; result: Feature[] }` | The same as `cadflow.partStudio.features()`. |
 | `cadflow.partStudio.parts` | `{ args: Record<string, never>; result: Part[] }` | The same as `cadflow.partStudio.parts()`. |
 | `cadflow.partStudio.folders` | `{ args: Record<string, never>; result: Folder[] }` | The same as `cadflow.partStudio.folders()`. |

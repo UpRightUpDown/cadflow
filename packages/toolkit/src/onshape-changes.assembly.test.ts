@@ -397,7 +397,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
     { elementId: 'p4', name: 'Gauges', elementType: 0 },
   ].map((tab) => ({ get: (key: string) => (tab as Fields)[key] }));
   const documentModel = {
-    get: (key: string) => ({ canEdit: true })[key],
+    get: (key: string) => ({ canEdit: true, workspaceId: 'w1' })[key],
     getActiveElement: () => element,
     getElements: () => tabs,
     on: (name: string, fn: (message: unknown) => void) => listeners.set(name, [...(listeners.get(name) ?? []), fn]),
@@ -490,7 +490,7 @@ const pair = [
 ];
 type Answer = { value: { added: string[]; refs: Record<string, string> } } | { error: { code: string; message: string } };
 const step = async (page: ReturnType<typeof assembly>, changes: unknown, changing = onshapeChanges({ fail: [] }, page.root)) =>
-  (await changing.call('assembly.change', { elementId: 'a1', by: 'Acme', plan: plan(changes) })) as Answer;
+  (await changing.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan(changes) })) as Answer;
 
 describe('onshapeChanges in an Assembly', () => {
   it('inserts a part twice and fastens the two as one step, which one undo takes back and one redo puts back', async () => {
@@ -915,7 +915,7 @@ describe('onshapeChanges in an Assembly', () => {
     const page = assembly();
     const off = onshapeChanges({ fail: ['assemblyClasses'] }, page.root);
     expect(off.selfTest(false)).toContainEqual({ piece: 'assemblyClasses', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' });
-    expect(await off.call('assembly.change', { elementId: 'a1', by: 'Acme', plan: plan([pair[0]]) })).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the assemblyClasses') } });
+    expect(await off.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan([pair[0]]) })).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the assemblyClasses') } });
     expect(await onshapeChanges({ fail: [] }, page.root).call('partStudio.change', { elementId: 'a1', plan: [] })).toEqual({
       error: { code: 'wrong-place', message: 'partStudio.change works only in a Part Studio, and the tab on screen is not one.' },
     });

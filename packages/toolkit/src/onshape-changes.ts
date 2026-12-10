@@ -239,8 +239,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return found as Any & Node;
   };
   // Whether the tab on screen is still this one: none on screen is another.
+  // The workspace a running step was asked for in: another workspace can have a tab of the same id.
+  let stepWorkspace: string | undefined;
   const onTab = (elementId: string) => {
     try {
+      if (stepWorkspace !== undefined && documentModel().get('workspaceId') !== stepWorkspace) return false;
       return active().get('elementId') === elementId;
     } catch {
       return false;
@@ -1961,15 +1964,19 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
       const where = kind === 'partStudio' ? 'a Part Studio' : 'an Assembly';
       if (placeNow() !== kind) return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and the tab on screen is not one.` } };
-      const { plan, elementId, by } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown };
+      const { plan, elementId, by, workspaceId } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown };
       // The step belongs to the tab on screen when it was asked for; without it, it goes nowhere.
       if (typeof elementId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and none was on screen when it was asked for.` } };
+      // And to the workspace open then: another workspace has its tabs by the same ids.
+      if (typeof workspaceId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in an open workspace, and none was open when it was asked for.` } };
       const run = queue.then(async () => {
         running = true;
+        stepWorkspace = workspaceId;
         try {
           return await runStep(kind, plan, elementId, typeof by === 'string' ? by : 'cadflow');
         } finally {
           running = false;
+          stepWorkspace = undefined;
         }
       });
       queue = run.catch(() => {});
@@ -1992,6 +1999,7 @@ export function withChanges(page: OnshapePage, changes: OnshapeChanges): Onshape
     ready: () => page.ready(),
     place: () => page.place(),
     element: () => page.element(),
+    workspace: () => page.workspace(),
     watch: (kind, fn) => page.watch(kind, fn),
     selfTest: (commit) => [...page.selfTest(commit), ...changes.selfTest(commit)],
     call: (name, args) => (['partStudio.change', 'assembly.change', 'assembly.configuration'].includes(name) ? changes.call(name, args) : page.call(name, args)),
