@@ -24,10 +24,14 @@ try {
   mkdirSync(join(run, 'profile'));
   writeFileSync(join(run, 'profile', 'session.json'), JSON.stringify({ window: windowBefore, tabs: [], active: 0 }));
   const first = await launchApp({ run });
-  await first.client.call(tabsOpen, { url: `${site.origin}/set` });
-  await first.client.call(tabsOpen, { url: 'https://example.com' });
-  const before = (await first.client.call(tabsList, {})).tabs.map((tab) => tab.url);
-  await first.quit();
+  let before: string[];
+  try {
+    await first.client.call(tabsOpen, { url: `${site.origin}/set` });
+    await first.client.call(tabsOpen, { url: 'https://example.com' });
+    before = (await first.client.call(tabsList, {})).tabs.map((tab) => tab.url);
+  } finally {
+    await first.quit();
+  }
   assert.deepEqual(savedWindow(first.run), windowBefore);
 
   const second = await launchApp({ run: first.run });

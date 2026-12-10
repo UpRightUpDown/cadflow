@@ -4,35 +4,20 @@
 // disk; a renamed repository, whose old address redirects, updates; and a package installed before
 // ids were recorded gets its id at its next check. Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesList } from '@cadflow/contracts/package';
 import { packagesAgree, packagesCheckUpdates, packagesInstall } from '@cadflow/contracts/package-install';
 import { shellShow } from '@cadflow/contracts/shell';
 import { launchApp } from '../src/launcher.ts';
-import { serveReleases } from '../src/releases.ts';
+import { serveReleases, snapshot } from '../src/releases.ts';
 
 const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 
 const manifest = (id: string, name: string, version: string) =>
   JSON.stringify({ id, name, version, developer: 'Acme', description: `${name}, for trying out updates.`, settings: [] });
 const release = (id: string, name: string, version: string) => ({ tag: `v${version}`, files: { 'manifest.json': manifest(id, name, version) } });
-
-// Every file under a folder with its bytes' hash, to show it is exactly as it was.
-function snapshot(dir: string): Record<string, string> {
-  const files: Record<string, string> = {};
-  const walk = (at: string) => {
-    for (const name of readdirSync(at)) {
-      const path = join(at, name);
-      if (statSync(path).isDirectory()) walk(path);
-      else files[relative(dir, path)] = createHash('sha256').update(readFileSync(path)).digest('hex');
-    }
-  };
-  walk(dir);
-  return files;
-}
 
 const releases = await serveReleases();
 releases.set('acme/notes', release('acme.notes', 'Acme notes', '1.0.0'));

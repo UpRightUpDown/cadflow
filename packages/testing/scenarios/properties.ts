@@ -9,12 +9,11 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
-import { launchApp, onshapeScratch } from '../src/launcher.ts';
+import { launchApp, onshapeScratch, scratchAssembly } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
 const { profile, document } = onshapeScratch();
-const assemblyUrl = process.env.CADFLOW_SCENARIO_ASSEMBLY;
-if (!assemblyUrl) throw new Error('This scenario needs CADFLOW_SCENARIO_ASSEMBLY: the address of the scratch document’s Assembly.');
+const assemblyUrl = scratchAssembly();
 const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 
 const app = await launchApp({

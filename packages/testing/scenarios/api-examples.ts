@@ -11,12 +11,11 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { acmeManifest } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
-import { launchApp, onshapeScratch } from '../src/launcher.ts';
+import { launchApp, onshapeScratch, scratchAssembly } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
 const { profile, document } = onshapeScratch();
-const assemblyUrl = process.env.CADFLOW_SCENARIO_ASSEMBLY;
-if (!assemblyUrl) throw new Error('This scenario needs CADFLOW_SCENARIO_ASSEMBLY: the address of the scratch document’s Assembly.');
+const assemblyUrl = scratchAssembly();
 const examples = examplesOf(readSources()).filter((example) => example.lang === 'ts');
 const inAssembly = (code: string) => code.includes('cadflow.assembly.');
 const placeOf = (example: (typeof examples)[number]) => (example.host ? 'app' : inAssembly(example.code) ? 'assembly' : 'partStudio');

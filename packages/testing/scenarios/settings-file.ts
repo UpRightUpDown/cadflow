@@ -3,18 +3,10 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { logsRead, tabsOpen } from '@cadflow/contracts/operations';
+import { tabsOpen } from '@cadflow/contracts/operations';
 import { settingsList, settingsReset, settingsSet, shellShow } from '@cadflow/contracts/shell';
-import { launchApp, type LaunchedApp } from '../src/launcher.ts';
-
-// Waits for a log line containing `text`, written after the line numbered `after`.
-async function logLine(app: LaunchedApp, text: string, after: number): Promise<string> {
-  for (;;) {
-    const { lines, next } = await app.client.call(logsRead, { after, grep: text, wait: true });
-    if (lines[0]) return lines[0].message;
-    after = next;
-  }
-}
+import { launchApp } from '../src/launcher.ts';
+import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchApp();
 try {
@@ -23,10 +15,10 @@ try {
   const value = async (id: string) => (await app.client.call(settingsList, {})).settings.find((s) => s.id === id)?.value;
 
   // A hand edit.
-  let { next } = await app.client.call(logsRead, { limit: 1 });
+  let mark = await logMark(app.client);
   const started = Date.now();
   writeFileSync(file, '{\n  // searched with Bing from now on\n  "search.engine": "bing"\n}\n');
-  await logLine(app, 'Changed: search.engine', next);
+  await logLine(app.client, 'Changed: search.engine', mark);
   const took = Date.now() - started;
   assert.equal(await value('search.engine'), 'bing');
   assert.ok(took < 1000, `took ${took} ms`);
@@ -37,9 +29,9 @@ try {
   await app.client.call(settingsReset, { id: 'tabs.restore' });
 
   // A mistake: a missing comma on line 3 and a value that does not fit on line 4.
-  ({ next } = await app.client.call(logsRead, { limit: 1 }));
+  mark = await logMark(app.client);
   writeFileSync(file, '{\n  "search.engine": "duckduckgo"\n  "tabs.restore": false,\n  "updates.mode": "sometimes"\n}\n');
-  const warning = await logLine(app, 'settings.json line', next);
+  const warning = await logLine(app.client, 'settings.json line', mark);
   console.log(`  logged: ${warning.replaceAll('\n', ' | ')}`);
   const { problems } = await app.client.call(settingsList, {});
   assert.deepEqual(

@@ -14,6 +14,7 @@ import { shellShow } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlError } from '@cadflow/control/client';
 import { launchApp } from '../src/launcher.ts';
+import { logLine, logMark } from '../src/logs.ts';
 
 const working = mkdtempSync(join(tmpdir(), 'cadflow-acme-'));
 mkdirSync(join(working, 'src'));
@@ -42,7 +43,7 @@ try {
   assert.deepEqual(acme?.source, { type: 'folder', path: working });
 
   // A change to the source or node_modules is not what cadflow runs: nothing is read.
-  let { next } = await app.client.call(logsRead, { limit: 1 });
+  let next = await logMark(app.client);
   writeFileSync(join(working, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;');
   writeFileSync(join(working, 'src', 'count.ts'), 'export function count(parts: number): number {\n  if (parts > 1) throw new Error(`Cannot count ${parts} parts.`);\n  return parts; // changed\n}\n');
   const quiet = await app.client.call(logsRead, { after: next, grep: 'Read again', wait: false });
@@ -51,14 +52,13 @@ try {
   console.log('  a change to src and node_modules read nothing in 600 ms');
 
   // A rebuild is read again, and every tab is sent the new code, within a second.
-  ({ next } = await app.client.call(logsRead, { limit: 1 }));
+  next = await logMark(app.client);
   const saved = Date.now();
   await rebuild(' + 0');
-  const read = await app.client.call(logsRead, { after: next, grep: 'acme: Read again', wait: true });
+  const read = await logLine(app.client, 'acme: Read again', next);
   const took = Date.now() - saved;
-  assert.equal(read.lines.length, 1);
   assert.ok(took < 1000, `took ${took} ms`);
-  console.log(`  logged ${took} ms after the rebuild started: ${read.lines[0]!.source}: ${read.lines[0]!.message}`);
+  console.log(`  logged ${took} ms after the rebuild started: ${read}`);
 
   // The package's log answers, and running code needs a tab where the package runs.
   const log = await app.client.call(packagesLog, { id: 'acme' });
