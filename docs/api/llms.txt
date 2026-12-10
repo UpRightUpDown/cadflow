@@ -2,7 +2,7 @@
 
 > cadflow is a desktop browser for Onshape that people build their own CAD workflow on. A package adds commands, keys and settings, and its page code uses the toolkit to read and change the model and control the 3D view. Outside programs drive cadflow through a command line, JSON-RPC and MCP.
 
-This file says where each part of the docs is, for one version of cadflow. Each link is a path beside this file, in `docs/api` of cadflow's repository. The running cadflow serves the same files for its own version: `cadflow docs <path>` prints one, and so does the `docs.read` operation over JSON-RPC and MCP. [llms-full.txt](llms-full.txt) holds every guide and the whole reference in one file.
+This file says where each part of the docs is, for one version of cadflow. Each link is a path beside this file, in `docs/api` of cadflow's repository. The running cadflow serves the same files for its own version: `cadflow docs <path>` prints one, and so does the `docs.read` operation over JSON-RPC and MCP.
 
 ## Build a package
 

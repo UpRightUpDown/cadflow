@@ -17,6 +17,11 @@ html[data-role="overlay"] body {
   outline-offset: 1px;
 }
 
+/* Room below a screen's last rows for the tour's card docked in the corner. */
+[data-tour-docked] [data-screen-column] {
+  padding-bottom: 12rem;
+}
+
 /* Inside the palette's list, which clips what is drawn outside an item. */
 [data-tour-step] [cmdk-item][data-tour] {
   outline-offset: -2px;
@@ -33,6 +38,10 @@ html[data-role="overlay"] body {
 @theme {
   --animate-tab-in: tab-in var(--duration-state) var(--ease-out);
   --animate-tab-out: tab-out var(--duration-press) var(--ease-out) forwards;
+  /* The tour: the page dims, and each step's card grows from the control it points at. */
+  --animate-scrim-in: fade-in var(--duration-state) var(--ease-out);
+  --animate-coach-in: coach-in var(--duration-overlay) var(--ease-out);
+  --animate-dock-in: dock-in var(--duration-overlay) var(--ease-out);
 
   @keyframes tab-in {
     from {
@@ -45,6 +54,26 @@ html[data-role="overlay"] body {
     to {
       opacity: 0;
       transform: scale(0.94);
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes coach-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  @keyframes dock-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
     }
   }
 }

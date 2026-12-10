@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop } from 'electron';
 import { z } from 'zod';
 import { channels } from '@cadflow/contracts/channels';
-import type { ShellState } from '@cadflow/contracts/shell';
+import { tourAnchor as tourAnchorSchema, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
 import { GitHub } from '@cadflow/runtime/github';
@@ -112,6 +112,15 @@ function github(): GitHub {
   }
 }
 const tour = new Tour(() => push());
+// Where the control the tour points at sits, as the shell measures it. Only the shell's own page says.
+let tourAnchor: TourAnchor | null = null;
+ipcMain.on(channels.tourAnchor, (event, value: unknown) => {
+  if (!shell?.isShellFrame(event)) return;
+  const parsed = tourAnchorSchema.nullable().safeParse(value);
+  if (!parsed.success || JSON.stringify(parsed.data) === JSON.stringify(tourAnchor)) return;
+  tourAnchor = parsed.data;
+  push();
+});
 const sessionFile = join(app.getPath('userData'), 'session.json');
 let shell: ShellWindow | null = null;
 
@@ -146,6 +155,7 @@ function state(window: ShellWindow): ShellState {
     installs: installs.waiting,
     notice: packages.notice,
     tour: tour.step,
+    tourAnchor,
     topRow: packages.pages.topRow(),
   };
 }
@@ -204,6 +214,15 @@ function openWindow(): ShellWindow {
     },
     onPage: (contents) => {
       const id = contents.id;
+      // A tab under the tour's dimmed page gives the focus to the tour, as after an address typed
+      // in the tabs step, so the tour's keys keep working and nothing types into a page out of sight.
+      // A turn later, once the tab has finished taking the focus, and only if it still holds it:
+      // the address bar may have taken it since.
+      contents.on('focus', () => {
+        setImmediate(() => {
+          if (!contents.isDestroyed() && contents.isFocused()) shell?.focusTour();
+        });
+      });
       // A reload that stops a package's code must happen: a page asking to stay is not asked.
       let reloading = false;
       packages.pages.attach({
@@ -329,8 +348,8 @@ void app.whenReady().then(async () => {
     );
   }
   keepSessionCookies(session.defaultSession, (message) => log.write('warn', 'cadflow', message));
-  const window = openWindow();
-  if (firstRun) tour.start(window.tabs.list().map((tab) => tab.id));
+  openWindow();
+  if (firstRun) tour.start();
   schedule.setMode(settings.get('updates.mode') as UpdateMode);
   try {
     control = await startControlServer({
