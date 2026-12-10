@@ -50,6 +50,52 @@ The full set is in `packages/ui/src/tokens.css`. Its names follow shadcn/ui, so 
 - Keyboard-started actions are not animated. A tab opened with the mouse grows in and one closed with the mouse shrinks out; the same tab opened or closed by a key appears or goes at once. Other motion runs 150 to 250 ms with `--ease-out`, on `transform` and `opacity` only: press feedback 100 to 150 ms, overlays up to 300 ms, exits faster than entrances, and no bounce or ease-in.
 - Nothing repaints while idle. A loading page shows a stop button in place of reload, not a spinner.
 
+## Checklist
+
+Check a screen against these, in light and dark, before calling it done. They hold cadflow to the bar of Apple's own apps, Linear and T3 Code.
+
+**Motion**
+
+- [ ] A hover background appears at once and fades out over 150 ms. Only the fade out is animated.
+- [ ] A pressed control scales to 0.97 on pointer-down, over 100 to 150 ms.
+- [ ] An overlay opened with the mouse grows from 0.98 scale and zero opacity, in 150 to 200 ms. One opened by a key appears at once. Exits take at most the entrance's time.
+- [ ] Springs and curves never bounce. Nothing waits for an animation to end before taking input.
+
+**States and focus**
+
+- [ ] Every control has its hover, pressed, focus and disabled state; disabled is 40% opacity and takes no pointer.
+- [ ] The focus ring is 2 px in `--ring`. It sits outside the control, or inside it (inset) where a parent would clip it, as on tabs and list rows.
+- [ ] Closing an overlay returns focus to where it was. Nothing moves focus that the person did not move.
+- [ ] Esc closes only the topmost layer: a field's typed text first, then the overlay.
+
+**Tooltips and keys**
+
+- [ ] A control with an icon and no words has a tooltip with its name. It opens after 600 ms, and the next one opens at once while the pointer moves along a row.
+- [ ] A tooltip shows the command's key beside its name, as a key cap, never as "(Ctrl+T)". The palette shows the same key caps.
+- [ ] Tooltips are cadflow's own, from `packages/ui`, never the system's `title` box.
+
+**Density and type**
+
+- [ ] Controls are 28 px tall, list and menu rows 32 px, key caps 20 px.
+- [ ] A heading is semibold and at least one step larger than the rows under it. Body text is regular, labels are medium.
+- [ ] Each screen uses at most three sizes and two text colours (foreground and muted).
+
+**Colour and elevation**
+
+- [ ] Each raised layer has one cue: a shadow in light, a 1 px hairline border in dark, where a shadow cannot be seen.
+- [ ] Hover, pressed and hairline colours are the foreground at a low alpha, so they suit any surface below them.
+- [ ] In dark, a switch's thumb, a check and a selected row still meet 3:1 against what is around them.
+
+**Scroll and layout**
+
+- [ ] Scrollbars are a thin thumb in the palette's colours, with no arrow buttons, in light and dark.
+- [ ] A screen keeps its scrollbar's room whether it scrolls or not, so its title never shifts between screens.
+
+**Empty and loading**
+
+- [ ] An empty view has a semibold title, one line saying what goes here, and one action with its key.
+- [ ] Loading shows the shape of what is coming. No spinner sits in the shell.
+
 ## Where things are drawn
 
 A tab's page is drawn over the window's own page, so the shell is two pages: the window's own draws the two rows, and an overlay page above the tabs draws the palette, the keys and settings screens and the tour. The overlay is see-through, so the page shows behind the palette, and stays loaded so the palette opens at once.
