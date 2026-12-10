@@ -511,6 +511,11 @@ describe("a Variable Studio's variables", () => {
     expect(await answer).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('cannot build') } });
   });
 
+  it('fails when another workspace opens while it waits for a variable it holds already to build', async () => {
+    const { root } = studioPage({ width: '40 mm', builtWidth: '30 mm', switchesOnRead: true });
+    expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.setVariable', { name: 'width', expression: '40 mm', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('cannot tell whether it builds') } });
+  });
+
   it('reads only the table pushed for its own studio', async () => {
     const { root } = studioPage({ stray: true });
     expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.variables', {})).toMatchObject({ value: [{ name: 'width', expression: '40 mm' }] });
