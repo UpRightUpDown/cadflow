@@ -1,10 +1,11 @@
 import { ArrowLeft, ArrowRight, CircleAlert, Menu, RotateCw, X } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { tabsNavigate, type Tab } from '@cadflow/contracts/operations';
 import { shellShow, type ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, run, useShellEvent } from '../bridge.ts';
+import { shownAddress } from './address.ts';
 import { TopRow } from './TopRow.tsx';
 
 function keysOf(state: ShellState, id: string): string | undefined {
@@ -15,6 +16,7 @@ function keysOf(state: ShellState, id: string): string | undefined {
 /** Back, forward, reload and the address bar, for the tab on screen. */
 export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefined }) {
   const [typed, setTyped] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useShellEvent(
     useCallback((event) => {
@@ -23,6 +25,11 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
       input.current?.select();
     }, []),
   );
+  // Selected after the render that swaps in the full address, or the selection would cover the short one.
+  useLayoutEffect(() => {
+    if (editing) input.current?.select();
+  }, [editing]);
+  const url = tab?.url ?? '';
   const problem = state.problems[0];
   const icon = { className: 'size-4', strokeWidth: 1.75 };
 
@@ -69,10 +76,13 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
           autoComplete="off"
           placeholder="Type an address or search"
           disabled={!tab}
-          value={typed ?? tab?.url ?? ''}
+          value={editing ? (typed ?? url) : shownAddress(url)}
           onChange={(event) => setTyped(event.target.value)}
-          onFocus={(event) => event.target.select()}
-          onBlur={() => setTyped(null)}
+          onFocus={() => setEditing(true)}
+          onBlur={() => {
+            setEditing(false);
+            setTyped(null);
+          }}
           onKeyDown={(event) => {
             if (event.key !== 'Escape') return;
             // Esc puts the page's address back.
