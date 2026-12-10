@@ -85,7 +85,10 @@ export function registerBrowserOperations(
   operations.handle(tabsClose, async ({ id }, caller) => {
     // Checked first, so a wrong id is tab-not-found and no package's chain hears of it.
     if (!tabs().list().some((tab) => tab.id === id)) throw new OperationError('tab-not-found', 'No open tab has that id.');
-    const { value, stoppedBy } = await commands.run('tabs.close', { args: { id }, source: sourceOf(caller) });
+    const { value, stoppedBy } = await commands.run('tabs.close', { args: { id }, source: sourceOf(caller) }).catch((error: unknown) => {
+      // The tab can close while the chain runs.
+      throw error instanceof OperationError && error.code === 'not-available' ? new OperationError('tab-not-found', 'No open tab has that id.', { cause: error }) : error;
+    });
     const by = stoppedBy ?? (value as { stoppedBy?: string } | undefined)?.stoppedBy;
     return by ? { stoppedBy: by } : {};
   });
