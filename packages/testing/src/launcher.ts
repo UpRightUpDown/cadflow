@@ -27,7 +27,8 @@ export const examplePackages = join(import.meta.dirname, '../packages');
 /**
  * What a scenario against real Onshape needs: a copy of a signed-in profile and the scratch
  * document to work in, named by CADFLOW_SCENARIO_PROFILE and CADFLOW_SCENARIO_DOCUMENT. The profile
- * is copied for each run, so a run never changes what Onshape shows in it.
+ * is copied for each run, so a scenario never changes it; only the sign-in check, once per run,
+ * opens Onshape on it.
  */
 export function onshapeScratch(): { profile: string; document: string } {
   const profile = process.env.CADFLOW_SCENARIO_PROFILE;
@@ -38,6 +39,10 @@ export function onshapeScratch(): { profile: string; document: string } {
   return { profile, document };
 }
 
+// The profiles this process has opened Onshape on: a check launches cadflow for about 20 seconds,
+// so a run of scenarios makes it once per profile.
+const checked = new Map<string, Promise<unknown>>();
+
 /**
  * Starts the built app on a fresh user folder and profile in the system's temp folder, never the
  * person's, and answers once outside control does. Given the `run` folder of an earlier launch, it
@@ -46,10 +51,6 @@ export function onshapeScratch(): { profile: string; document: string } {
  * A fresh user folder shows the first-run tour; it is ended at once unless `tour` is true, so
  * pictures show the shell as a person has it after the tour.
  */
-// The profiles this process has opened Onshape on: a check launches cadflow for about 20 seconds,
-// so a run of scenarios makes it once per profile.
-const checked = new Map<string, Promise<unknown>>();
-
 export async function launchApp(
   options: { run?: string; env?: NodeJS.ProcessEnv; profileFrom?: string; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
 ): Promise<LaunchedApp & { run: string }> {
