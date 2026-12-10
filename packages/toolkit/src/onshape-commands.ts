@@ -447,6 +447,11 @@ export function withCommands(page: OnshapePage, commands: OnshapeCommands): Onsh
     workspace: () => page.workspace(),
     watch: (kind, fn) => page.watch(kind, fn),
     selfTest: (commit) => [...page.selfTest(commit), ...commands.selfTest(commit)],
-    call: (name, args) => (name.startsWith('onshape.') ? commands.call(name, args) : page.call(name, args)),
+    // An onshape function the commands do not have, such as onshape.undo, is the toolkit's under them.
+    call: (name, args) => {
+      const answer = name.startsWith('onshape.') ? commands.call(name, args) : null;
+      if (answer === null || (!(answer instanceof Promise) && 'error' in answer && answer.error.code === 'unknown-function')) return page.call(name, args);
+      return answer;
+    },
   };
 }

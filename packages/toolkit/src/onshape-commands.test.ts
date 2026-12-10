@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { onshapeCommands } from './onshape-commands.ts';
+import { onshapeCommands, withCommands } from './onshape-commands.ts';
+import type { OnshapePage } from './onshape-page.ts';
 
 // A stand-in for the parts of Onshape's page that running its own commands uses: its tool search,
 // the toolbar's own call, the dialog that a command opens, and its event to close all dialogs. It
@@ -171,6 +172,15 @@ afterEach(() => {
 });
 
 describe('onshapeCommands', () => {
+  it('passes a function of the toolkit under it, such as onshape.undo, on to it', async () => {
+    const calls: string[] = [];
+    const under = { call: (name: string) => (calls.push(name), { value: { entries: [] } }) } as unknown as OnshapePage;
+    const page = withCommands(under, onshapeCommands({ fail: [] }, {}));
+    expect(await page.call('onshape.undo', { elementId: 'e1' })).toEqual({ value: { entries: [] } });
+    expect(await page.call('onshape.redo', { elementId: 'e1' })).toEqual({ value: { entries: [] } });
+    expect(calls).toEqual(['onshape.undo', 'onshape.redo']);
+  });
+
   it("lists the commands Onshape's own tool search offers here, each by an id that is its own", async () => {
     const { root } = page();
     const answer = await onshapeCommands({ fail: [] }, root).call('onshape.commands', {});
