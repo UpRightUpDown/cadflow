@@ -98,7 +98,7 @@ function entryLine(entry: PackageLogEntry): string {
 
 function index(text: string | undefined): number {
   const value = Number(text);
-  if (text === undefined || !Number.isInteger(value) || value < 0) throw new UsageError(`"${text ?? ''}" is not a place in the tab strip: count from 0.`);
+  if (!text?.trim() || !Number.isInteger(value) || value < 0) throw new UsageError(`"${text ?? ''}" is not a place in the tab strip: count from 0.`);
   return value;
 }
 
@@ -159,7 +159,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       const answer = await (await connect()).call(tabsClose, { id: id(arg) });
       print(answer, 'Closed.\n');
     } else if (command === 'tabs' && sub === 'navigate' && arg) {
-      const answer = await (await connect()).call(tabsNavigate, { to: arg, ...(values.tab ? { id: id(values.tab) } : {}) });
+      const answer = await (await connect()).call(tabsNavigate, { to: positionals.slice(2).join(' '), ...(values.tab ? { id: id(values.tab) } : {}) });
       print(answer, tabLine(answer.tab));
     } else if (command === 'tabs' && sub === 'move') {
       const answer = await (await connect()).call(tabsMove, { id: id(arg), index: index(positionals[3]) });

@@ -97,6 +97,8 @@ describe('the cadflow command line', () => {
     expect(JSON.parse((await cli('tabs', 'navigate', 'example.net', '--tab', '2', '--user-folder', folder, '--json')).out).tab.id).toBe(2);
     expect((await cli('tabs', 'move', '1', '0', '--user-folder', folder, '--json')).out).toBe(`${JSON.stringify({ tabs: [{ ...page, id: 2 }, { ...page, id: 10 }] })}\n`);
     expect((await cli('tabs', 'reopen', '--user-folder', folder)).out).toBe('* 3\tExample Domain\thttps://example.com/\n');
+    expect((await cli('tabs', 'navigate', 'onshape', 'gears', '--user-folder', folder)).out).toContain('https://onshape gears/');
+    expect((await cli('tabs', 'move', '1', '', '--user-folder', folder)).code).toBe(2);
     const { code, err } = await cli('tabs', 'move', '1', '--user-folder', folder);
     expect(code).toBe(2);
     expect(err).toContain('is not a place in the tab strip');
