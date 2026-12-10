@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { appQuit, docsRead, logsRead, tabsClose, tabsList, tabsOpen, tabsScreenshot, tabsSwitch, type LogLine, type Tab } from '@cadflow/contracts/operations';
+import { appQuit, docsRead, logsRead, tabsClose, tabsList, tabsMove, tabsNavigate, tabsOpen, tabsReopen, tabsScreenshot, tabsSwitch, type LogLine, type Tab } from '@cadflow/contracts/operations';
 import { packagesList, packagesReload, packagesTurnOn, type PackageInfo } from '@cadflow/contracts/package';
 import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-dev';
 import { packagesAgree, packagesInstall } from '@cadflow/contracts/package-install';
@@ -25,6 +25,10 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
   tabs open <url>                         Open a page in a new tab
   tabs switch <id>                        Show a tab
   tabs close <id>                         Close a tab
+  tabs navigate <to> [--tab <id>]         Go to an address, or search for words, in the tab on
+                                          screen or the one named
+  tabs move <id> <index>                  Move a tab to a place in the tab strip, from 0
+  tabs reopen                             Open the tab closed last again
   screenshot --out <file> [--tab <id>]    Take a picture of a tab,
   screenshot --out <file> --window        or of the whole window
   logs [--follow] [--grep <text>]         Read cadflow's log
@@ -92,6 +96,12 @@ function entryLine(entry: PackageLogEntry): string {
   return `${entry.time.slice(11, 23)} ${entry.kind} ${entry.name}${ms}${failed}\n`;
 }
 
+function index(text: string | undefined): number {
+  const value = Number(text);
+  if (!text?.trim() || !Number.isInteger(value) || value < 0) throw new UsageError(`"${text ?? ''}" is not a place in the tab strip: count from 0.`);
+  return value;
+}
+
 function id(text: string | undefined): number {
   const value = Number(text);
   if (!Number.isInteger(value) || value < 1) throw new UsageError(`"${text ?? ''}" is not a tab id.`);
@@ -148,6 +158,15 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
     } else if (command === 'tabs' && sub === 'close') {
       const answer = await (await connect()).call(tabsClose, { id: id(arg) });
       print(answer, 'Closed.\n');
+    } else if (command === 'tabs' && sub === 'navigate' && arg) {
+      const answer = await (await connect()).call(tabsNavigate, { to: positionals.slice(2).join(' '), ...(values.tab ? { id: id(values.tab) } : {}) });
+      print(answer, tabLine(answer.tab));
+    } else if (command === 'tabs' && sub === 'move') {
+      const answer = await (await connect()).call(tabsMove, { id: id(arg), index: index(positionals[3]) });
+      print(answer, answer.tabs.map(tabLine).join(''));
+    } else if (command === 'tabs' && sub === 'reopen') {
+      const answer = await (await connect()).call(tabsReopen, {});
+      print(answer, tabLine(answer.tab));
     } else if (command === 'screenshot') {
       if (!values.out) throw new UsageError('Say where to save the picture with --out <file.png>.');
       const connected = await connect();

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { docsRead, logsRead, tabsList, tabsOpen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
+import { docsRead, logsRead, tabsList, tabsMove, tabsNavigate, tabsOpen, tabsReopen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesList, packagesReload, type PackageInfo } from '@cadflow/contracts/package';
 import { packagesLog } from '@cadflow/contracts/package-dev';
 import { packagesAgree, packagesInstall } from '@cadflow/contracts/package-install';
@@ -34,6 +34,9 @@ async function running() {
   operations.handle(tabsSwitch, () => {
     throw new OperationError('tab-not-found', 'No open tab has that id.');
   });
+  operations.handle(tabsNavigate, ({ id, to }) => ({ tab: { ...page, id: id ?? 1, url: `https://${to}/` } }));
+  operations.handle(tabsMove, ({ id, index }) => ({ tabs: [{ ...page, id: id + 1 }, { ...page, id: index + 10 }] }));
+  operations.handle(tabsReopen, () => ({ tab: { ...page, id: 3 } }));
   operations.handle(tabsScreenshot, () => ({ png: Buffer.from('png').toString('base64'), width: 1, height: 1 }));
   operations.handle(logsRead, () => ({
     lines: [{ seq: 0, time: '2026-12-06T10:00:00.000Z', level: 'info' as const, source: 'cadflow', message: 'started' }],
@@ -86,6 +89,19 @@ describe('the cadflow command line', () => {
     const { code, err } = await cli('tabs', 'switch', '999', '--user-folder', folder, '--json');
     expect(code).toBe(1);
     expect(JSON.parse(err)).toEqual({ error: { code: 'tab-not-found', message: 'No open tab has that id.' } });
+  });
+
+  it('goes to an address, moves a tab and reopens one, as their operations do', async () => {
+    const folder = await running();
+    expect((await cli('tabs', 'navigate', 'example.org', '--user-folder', folder)).out).toBe('* 1\tExample Domain\thttps://example.org/\n');
+    expect(JSON.parse((await cli('tabs', 'navigate', 'example.net', '--tab', '2', '--user-folder', folder, '--json')).out).tab.id).toBe(2);
+    expect((await cli('tabs', 'move', '1', '0', '--user-folder', folder, '--json')).out).toBe(`${JSON.stringify({ tabs: [{ ...page, id: 2 }, { ...page, id: 10 }] })}\n`);
+    expect((await cli('tabs', 'reopen', '--user-folder', folder)).out).toBe('* 3\tExample Domain\thttps://example.com/\n');
+    expect((await cli('tabs', 'navigate', 'onshape', 'gears', '--user-folder', folder)).out).toContain('https://onshape gears/');
+    expect((await cli('tabs', 'move', '1', '', '--user-folder', folder)).code).toBe(2);
+    const { code, err } = await cli('tabs', 'move', '1', '--user-folder', folder);
+    expect(code).toBe(2);
+    expect(err).toContain('is not a place in the tab strip');
   });
 
   it('runs any operation by name', async () => {
