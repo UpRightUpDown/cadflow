@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
-import { packageInfo } from './package.ts';
+import { packageInfo, packageNotFound } from './package.ts';
 
 // Getting, updating and removing packages.
 
@@ -73,7 +73,7 @@ export const packagesRemove = defineOperation({
     settings: z.boolean().default(false).describe("Also remove the person's values for its settings from settings.json"),
   }),
   result: z.object({}),
-  errors: { 'package-not-found': 'No package in the user folder has that id.', 'not-saved': 'The package or packages.json could not be changed. Nothing changed.' },
+  errors: { ...packageNotFound, 'not-saved': 'The package or packages.json could not be changed. Nothing changed.' },
 });
 
 export const packagesSearch = defineOperation({

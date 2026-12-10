@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
-import { problem } from './operations.ts';
+import { noTab, problem, tabNotFound } from './operations.ts';
 import { valueType } from './value-type.ts';
 
 // Packages: the manifest a package declares itself with, and the operations that
@@ -415,7 +415,7 @@ export const packageInfo = z.object({
 });
 export type PackageInfo = z.infer<typeof packageInfo>;
 
-const packageNotFound = { 'package-not-found': 'No package in the user folder has that id.' };
+export const packageNotFound = { 'package-not-found': 'No package in the user folder has that id.' };
 const notSaved = { 'not-saved': 'packages.json could not be written.' };
 
 export const packagesList = defineOperation({
@@ -544,5 +544,5 @@ export const toolkitChecks = defineOperation({
     tested: z.boolean().describe('Whether the self-test has run in this page yet'),
     checks: z.array(toolkitCheck),
   }),
-  errors: { 'tab-not-found': 'No open tab has that id.', 'no-tab': 'No tab is open.' },
+  errors: { ...tabNotFound, ...noTab, 'not-available': 'The tab has no page yet: switch to it first.' },
 });

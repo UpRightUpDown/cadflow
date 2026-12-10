@@ -165,7 +165,7 @@ export function registerBrowserOperations(
   operations.handle(toolkitChecks, ({ id }) => {
     const contents = tabs().contentsOf(id);
     const found = contents ? packages.pages.checks(contents.id) : null;
-    if (!found) throw new OperationError('tab-not-found', 'That tab has no page yet: switch to it first.');
+    if (!found) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
     return found;
   });
   operations.handle(settingsList, () => ({ settings: settings.list(), problems: settings.problems }));

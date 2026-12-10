@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
+import { tabNotFound } from './operations.ts';
+import { packageNotFound } from './package.ts';
 
 // What a developer, or their agent, uses to see a package at work.
 
@@ -27,8 +29,6 @@ export const packageLogEntry = z.object({
   values: z.json().optional().describe('On a failure: the event, or the arguments, it was handling. Long values are cut short'),
 });
 export type PackageLogEntry = z.infer<typeof packageLogEntry>;
-
-const packageNotFound = { 'package-not-found': 'No package in the user folder has that id.' };
 
 export const packagesLog = defineOperation({
   name: 'packages.log',
@@ -61,7 +61,7 @@ export const packagesEval = defineOperation({
   result: z.object({ result: z.json().optional().describe('What the code returned, if anything') }),
   errors: {
     ...packageNotFound,
-    'tab-not-found': 'No open tab has that id.',
+    ...tabNotFound,
     'not-available': 'No tab is open, the tab is not an Onshape document, or the package does not run in it.',
     'invalid-args': 'The code does not parse. The message says where.',
     failed: 'The code threw, its answer could not be turned into JSON, or it did not finish within 60 seconds.',
