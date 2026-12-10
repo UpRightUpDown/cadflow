@@ -25,11 +25,12 @@ $ErrorActionPreference = 'Stop'
 [void][Windows.Security.Credentials.PasswordVault, Windows.Security.Credentials, ContentType = WindowsRuntime]
 $vault = New-Object Windows.Security.Credentials.PasswordVault
 $given = [Console]::In.ReadToEnd() | ConvertFrom-Json
-# FindAllByResource throws when nothing is stored under the name.
-$stored = @(try { $vault.FindAllByResource($given.target) } catch { })
+# FindAllByResource throws when nothing is stored under the name (0x80070490); any other failure is real.
+$stored = @(try { $vault.FindAllByResource($given.target) } catch { if ($_.Exception.InnerException.HResult -ne -2147023728) { throw } })
 switch ($given.action) {
   'read' { if ($stored.Count -gt 0) { $stored[0].RetrievePassword(); @{ email = $stored[0].UserName; password = $stored[0].Password } | ConvertTo-Json -Compress } else { 'null' } }
-  'store' { $stored | ForEach-Object { $vault.Remove($_) }; $vault.Add((New-Object Windows.Security.Credentials.PasswordCredential($given.target, $given.email, $given.password))); 'null' }
+  # Added before the old entry goes, so a failed store never loses the account. Adding the same email replaces its password.
+  'store' { $vault.Add((New-Object Windows.Security.Credentials.PasswordCredential($given.target, $given.email, $given.password))); $stored | Where-Object { $_.UserName -ne $given.email } | ForEach-Object { $vault.Remove($_) }; 'null' }
   'forget' { $stored | ForEach-Object { $vault.Remove($_) }; 'null' }
 }
 `;
