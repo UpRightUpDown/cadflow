@@ -61,7 +61,9 @@ export async function launchApp(
     mkdirSync(join(userFolder, name, '..'), { recursive: true });
     writeFileSync(join(userFolder, name), text);
   }
-  const { client, child } = await launch({ userFolder, profile: inPlace ? options.profileFrom! : join(run, 'profile'), detached: false, env: options.env });
+  // The window works off screen; CADFLOW_SHOW_WINDOW=1 shows it, for a person who wants to watch.
+  const show = process.env.CADFLOW_SHOW_WINDOW === '1';
+  const { client, child } = await launch({ userFolder, profile: inPlace ? options.profileFrom! : join(run, 'profile'), detached: false, show, env: options.env });
   if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   const touring = (await client.call(commandsList, {})).commands.some((command) => command.id === 'tour.end' && command.available);

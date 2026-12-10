@@ -10,7 +10,7 @@ Drive the real app the way an outside program does. Never use the person's own u
 ## Start it
 
 1. `npm run build`. The command line runs the built app, so build again after every change.
-2. Make an empty folder in your scratch or temp folder, then run `npx cadflow launch --user-folder <folder> --url https://example.com`. It returns once the app answers, and the app gets its own profile in the system's temp folder.
+2. Make an empty folder in your scratch or temp folder, then run `npx cadflow launch --user-folder <folder> --url https://example.com`. It returns once the app answers, and the app gets its own profile in the system's temp folder. The window works off screen, so it never covers the person's screen or takes the focus, and pictures still show the real page. Add `--show` only when the person asks to watch; scenarios take `CADFLOW_SHOW_WINDOW=1` for the same.
 
 An empty user folder starts with the first-run tour over the page. Unless you are testing it, end it with `npx cadflow call commands.run '{"id":"tour.end"}'`.
 

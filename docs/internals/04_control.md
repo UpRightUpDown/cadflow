@@ -35,6 +35,8 @@ These need the shell's screens and come with them:
 
 A launched app keeps drawing while its window is covered or the screen is locked. Windows otherwise stops drawing a covered window, and a tab that is not drawn cannot be pictured, which would break screenshots in unattended runs. A person's own start keeps the saving.
 
+A run from source, which is how agents and maintainers test, works off screen: its window is shown, never activated, left of every screen and off the taskbar. It is shown rather than hidden because a hidden page stops drawing, so Onshape's canvas would picture black and Onshape would see the page as away. `cadflow launch --show` and `CADFLOW_SHOW_WINDOW=1` for scenarios put it on screen. An installed cadflow (`CADFLOW_APP`) is one a person started, and always shows.
+
 ## The installed command line
 
 The installed app carries the command line as `out/main/cli.js`, built with the app, and a launcher for it in `resources/bin`: `cadflow.cmd` on Windows, a shell script on macOS and Linux. The launcher runs the app's own executable as Node (`ELECTRON_RUN_AS_NODE`) and sets `CADFLOW_APP` to it, so `cadflow launch` starts the app it came with. Turning off Electron's `RunAsNode` fuse would break it, and package hosts too, so `scripts/check-fuses.ts` fails a packaged build that has it off. A Windows app cannot print to the terminal that started it unless that terminal waits for it, which a `.cmd` makes it do. The Windows installer puts `resources/bin` on the person's PATH, and the uninstaller takes it off.

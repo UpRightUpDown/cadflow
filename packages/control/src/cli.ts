@@ -19,7 +19,8 @@ export interface Output {
 
 const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
 
-  launch [--url <url>] [--profile <dir>]  Start cadflow and wait until it answers
+  launch [--url <url>] [--profile <dir>]  Start cadflow and wait until it answers. Run from
+         [--show]                        source, it works off screen unless --show is given
   tabs list                               List the open tabs
   tabs open <url>                         Open a page in a new tab
   tabs switch <id>                        Show a tab
@@ -53,6 +54,7 @@ const options = {
   out: { type: 'string' },
   tab: { type: 'string' },
   window: { type: 'boolean', default: false },
+  show: { type: 'boolean', default: false },
   follow: { type: 'boolean', default: false },
   grep: { type: 'string' },
   help: { type: 'boolean', short: 'h', default: false },
@@ -126,7 +128,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
 
     if (command === 'launch') {
       const profile = values.profile ? resolve(values.profile) : profileFor(folder, defaultFolder);
-      const launched = await launch({ userFolder: folder, profile, detached: true });
+      const launched = await launch({ userFolder: folder, profile, detached: true, show: values.show });
       client = launched.client;
       const tab = values.url ? (await client.call(tabsOpen, { url: values.url })).tab : undefined;
       const already = launched.child === null;

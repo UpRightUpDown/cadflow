@@ -24,7 +24,7 @@ import { KeyInput } from './keys.ts';
 import { registerBrowserOperations } from './operations.ts';
 import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
-import { readSessionFile } from './session-state.ts';
+import { offScreenBounds, readSessionFile } from './session-state.ts';
 import { ShellWindow } from './shell-window.ts';
 import { Tour } from './tour.ts';
 import { UpdateSchedule, type UpdateMode } from './update-schedule.ts';
@@ -40,10 +40,14 @@ if (!app.requestSingleInstanceLock()) {
   process.exit(0);
 }
 
+// A run started by an agent keeps its window off screen (see ShellWindow); a person's own start
+// never does.
+const unseen = process.env.CADFLOW_HIDE_WINDOW === '1';
+
 // Windows stops drawing a window it thinks is covered, such as on a locked screen, and a covered
 // tab then cannot be pictured. A run started from outside control asks to keep drawing, so its
 // screenshots work unattended; a person's own start keeps the saving.
-if (process.env.CADFLOW_DRAW_WHEN_COVERED === '1') {
+if (process.env.CADFLOW_DRAW_WHEN_COVERED === '1' || unseen) {
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 }
 
@@ -203,10 +207,13 @@ const keys = new KeyInput({
 });
 
 function openWindow(): ShellWindow {
+  const screens = screen.getAllDisplays().map((display) => display.bounds);
   const saved = readSessionFile(sessionFile, screen.getAllDisplays().map((display) => display.workArea));
   const opened = new ShellWindow({
     bounds: saved?.window?.bounds,
     maximized: saved?.window?.maximized,
+    // A run an agent starts works off screen, so it never covers or takes the focus from a person.
+    ...(unseen ? { unseen: offScreenBounds({ width: 1280, height: 800 }, screens) } : {}),
     hidden: settings.get('shell.hidden') === true,
     onContents: (contents) => {
       keys.attach(contents);
