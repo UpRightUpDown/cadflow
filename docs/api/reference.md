@@ -3045,6 +3045,7 @@ Errors:
 
 - `tab-not-found`: No open tab has that id.
 - `no-tab`: No tab is open.
+- `not-available`: The tab has no page yet: switch to it first.
 
 ### packages.agree
 

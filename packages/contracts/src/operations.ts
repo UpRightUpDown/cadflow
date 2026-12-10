@@ -15,7 +15,8 @@ export const tab = z.object({
 });
 export type Tab = z.infer<typeof tab>;
 
-const tabNotFound = { 'tab-not-found': 'No open tab has that id.' };
+export const tabNotFound = { 'tab-not-found': 'No open tab has that id.' };
+export const noTab = { 'no-tab': 'No tab is open.' };
 
 export const tabsList = defineOperation({
   name: 'tabs.list',
@@ -63,7 +64,7 @@ export const tabsScreenshot = defineOperation({
     width: z.number().int(),
     height: z.number().int(),
   }),
-  errors: { ...tabNotFound, 'no-tab': 'No tab is open.', 'not-on-screen': 'The tab is not on screen: switch to it, or show the window.' },
+  errors: { ...tabNotFound, ...noTab, 'not-on-screen': 'The tab is not on screen: switch to it, or show the window.' },
 });
 
 export const tabsMove = defineOperation({
@@ -91,7 +92,7 @@ export const tabsNavigate = defineOperation({
   access: 'act',
   args: z.object({ id: tabId.optional(), to: z.string().min(1).max(4000) }),
   result: z.object({ tab }),
-  errors: { ...tabNotFound, 'no-tab': 'No tab is open.' },
+  errors: { ...tabNotFound, ...noTab },
 });
 
 export const problem = z.object({
