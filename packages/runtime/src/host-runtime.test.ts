@@ -212,6 +212,7 @@ describe('files', () => {
       grants: { data: null, folders: [{ setting: 'acme.parts', path: chosen, write: false }], network: [], programs: [] },
     });
     expect(await h.call({ path: join(chosen, 'parts.csv') })).toEqual({ value: 'nut,4' });
+    expect(await h.call({ path: join(chosen, 'bolts.csv') })).toEqual({ value: 'file-not-found' });
     expect(await h.call({ path: join(chosen, 'parts.csv'), write: true })).toEqual({ value: 'not-allowed' });
     expect(readFileSync(join(chosen, 'parts.csv'), 'utf8')).toBe('nut,4');
   });
@@ -266,9 +267,10 @@ describe('network', () => {
 describe('programs', () => {
   it('runs only the programs it named, by name', async () => {
     const h = host(go("try { return await cadflow.programs.run(args.name, args.args); } catch (e) { return e.code; }"), {
-      grants: { data: null, folders: [], network: [], programs: ['node'] },
+      grants: { data: null, folders: [], network: [], programs: ['node', 'cadflow-no-such-program'] },
     });
     expect(await h.call({ name: 'node', args: ['-e', "process.stdout.write('hi')"] })).toEqual({ value: { code: 0, stdout: 'hi', stderr: '' } });
+    expect(await h.call({ name: 'cadflow-no-such-program', args: [] })).toEqual({ value: 'program-not-found' });
     expect(await h.call({ name: 'git', args: ['--version'] })).toEqual({ value: 'not-allowed' });
     expect(await h.call({ name: process.execPath, args: [] })).toEqual({ value: 'not-allowed' });
   });

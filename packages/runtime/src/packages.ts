@@ -637,7 +637,7 @@ ${code}
       const line = Number(/^code:(\d+)/.exec(String((error as Error).stack))?.[1]);
       throw new OperationError('invalid-args', `${(error as Error).message}${line > 1 ? ` (line ${line - 1} of the code)` : ''}`);
     }
-    if (!this.#active.has(id)) throw new OperationError('not-available', `${name} is not running: ${this.#on.includes(id) ? 'it is waiting or cannot be used' : 'it is off'}.`);
+    if (!this.#active.has(id)) throw new OperationError('package-off', `${name} is not running: ${this.#on.includes(id) ? 'it is waiting or cannot be used' : 'it is off'}.`);
     return this.pages.evaluate(page, id, code);
   }
 

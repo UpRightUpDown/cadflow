@@ -433,7 +433,7 @@ function place(roots: Root[], grants: HostGrants, path: unknown, write: boolean)
   const holding = roots.filter((r) => within(r.real, real));
   if (holding.length === 0) throw refuse(`${path} is outside the folders it was given.`);
   if (write && !holding.some((r) => r.write)) throw refuse(`${path} is in a folder it may only read.`);
-  if (!write && existing !== full) throw new OperationError('not-found', `There is no ${path}.`);
+  if (!write && existing !== full) throw new OperationError('file-not-found', `There is no ${path}.`);
   return real;
 }
 
@@ -535,7 +535,7 @@ function run(pkg: HostPackage, m: Extract<FromContext, { op: 'run' }>): Promise<
   const args = programArgs.safeParse(m.args);
   if (!args.success) throw new OperationError('invalid-args', "Give a program's arguments as a list of texts.");
   const path = Object.hasOwn(pkg.programPaths, m.name) ? pkg.programPaths[m.name] : undefined;
-  if (!path) throw new OperationError('not-found', `${m.name} is not installed, or not in a folder the PATH names.`);
+  if (!path) throw new OperationError('program-not-found', `${m.name} is not installed, or not in a folder the PATH names.`);
   return new Promise((done, reject) => {
     const child = spawn(path, args.data, { shell: false, windowsHide: true, cwd: pkg.grants.data ?? homedir(), stdio: ['pipe', 'pipe', 'pipe'] });
     const out = { stdout: [] as Buffer[], stderr: [] as Buffer[], size: 0 };

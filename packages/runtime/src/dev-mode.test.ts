@@ -239,6 +239,6 @@ describe('dev mode', () => {
     await expect(packages.evaluate('acme', 'const a = 1;\nreturn a +;', 1)).rejects.toMatchObject({ code: 'invalid-args', message: expect.stringContaining('line 2 of the code') });
     await expect(packages.evaluate('acme', 'throw new Error("No.");', 1)).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('No.') });
     packages.turnOff('acme');
-    await expect(packages.evaluate('acme', 'return 1;', 1)).rejects.toMatchObject({ code: 'not-available' });
+    await expect(packages.evaluate('acme', 'return 1;', 1)).rejects.toMatchObject({ code: 'package-off' });
   });
 });
