@@ -505,6 +505,7 @@ export const functionsCall = defineOperation({
   args: z.object({
     id: z.string().describe("The function's id, such as acme.features"),
     args: z.record(z.string(), z.json()).optional().describe('Its arguments, which must fit its manifest'),
+    tab: z.number().int().positive().optional().describe("The tab you mean, from tabs.list, which must be the tab on screen. Without it, the tab on screen"),
   }),
   result: z.object({
     result: z.json().optional().describe('What it answered, if it answered anything'),
@@ -516,6 +517,9 @@ export const functionsCall = defineOperation({
   errors: {
     ...packageNotFound,
     'not-allowed': "The person has not let outside programs call this package's functions.",
+    'tab-not-found': 'No open tab has that id.',
+    'no-tab': 'No tab is open.',
+    'not-on-screen': 'The tab you named is not on screen: switch to it first.',
     'function-not-found': 'The package, or cadflow, offers no function with that id.',
     'package-off': 'The package is off, or not running in the tab on screen.',
     'no-handler': 'The package runs, but its code did not hand cadflow the function.',

@@ -148,7 +148,7 @@ export function registerBrowserOperations(
     return { package: packages.allowOutside(id, allowed) };
   });
   operations.handle(packagesDocs, ({ id }) => packages.docs(id));
-  operations.handle(functionsCall, async ({ id, args }) => (await packages.callFunction(id, args ?? {})) as never);
+  operations.handle(functionsCall, async ({ id, args, tab }) => (await packages.callFunction(id, args ?? {}, tab === undefined ? undefined : (tabs().contentsOf(tab)?.id ?? null))) as never);
   operations.handle(packagesLog, ({ id, ...args }) => packages.log(id, args));
   operations.handle(packagesEval, async ({ id, code, tab }) => {
     let page: number | null;

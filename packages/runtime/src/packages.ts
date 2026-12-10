@@ -560,9 +560,12 @@ export class Packages {
   /**
    * Calls a package's function in the tab on screen for an outside program the person allowed, or
    * one of the toolkit's, which needs no allowing, as `cadflow.<name>`. Answers its value, or its
-   * own error, one its manifest lists or the toolkit's; cadflow's errors are thrown.
+   * own error, one its manifest lists or the toolkit's; cadflow's errors are thrown. With `page`,
+   * only while that page is on screen: the program said which tab it meant, so a tab switched to
+   * since cannot take its call. `null` is a tab with no page yet, which is not on screen.
    */
-  async callFunction(id: string, args: Record<string, unknown>): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+  async callFunction(id: string, args: Record<string, unknown>, page?: number | null): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+    if (page !== undefined && page !== this.pages.activeId()) throw new OperationError('not-on-screen', 'The tab is not on screen; switch to it first.');
     if (id.startsWith('cadflow.')) return this.#callInTab(id, args);
     const owner = ownerOf(id, this.#installed.filter((p) => p.entry.manifest));
     if (!owner) throw new OperationError('package-not-found', `No package in the packages folder offers ${id}.`);

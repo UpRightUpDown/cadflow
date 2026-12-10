@@ -170,3 +170,5 @@ The toolkit's functions need no allowing. An outside program calls them by the s
 ```sh
 cadflow call functions.call '{"id":"cadflow.document.info"}'
 ```
+
+To make sure a call lands in the tab you mean, give its id from `tabs.list` as `tab`. The call then runs only while that tab is on screen, and answers `not-on-screen` otherwise.
