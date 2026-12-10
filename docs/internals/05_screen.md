@@ -78,7 +78,7 @@ Check a screen against these, in light and dark, before calling it done. They ho
 
 - [ ] Controls are 28 px tall, list and menu rows 32 px, key caps 20 px.
 - [ ] A heading is semibold and at least one step larger than the rows under it. Body text is regular, labels are medium.
-- [ ] Each screen uses at most four sizes, for its title, section headings, rows and notes, and two text colours (foreground and muted).
+- [ ] Each screen uses at most four sizes, for its title, section headings, rows and notes (key caps have their own size), and two text colours (foreground and muted).
 
 **Colour and elevation**
 
