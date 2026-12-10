@@ -36,7 +36,7 @@ One socket, `bt.model.main`, carries every edit, the display data, collaboration
 
 ### The connection
 
-- `BTMessageConnection.currentConnections['bt.model.main']` is the raw connection. Read it fresh each time. A reconnect keeps the object but gives it a new socket and new streams, so hold the connection, never its socket or a stream taken from it. Never call `getConnection` with another name: that adds a stray entry that never connects.
+- `BTMessageConnection.currentConnections['bt.model.main']` is the raw connection. Read it fresh each time. Within one document a socket reconnect keeps the object but replaces its socket, `allSerializableMessagesObservable` and the subject behind `getMessagesToServerObservable()`, so a subscription to either has to be made again; `getObservableOfSerializableMessages()` and `getObservableForMessageType(Cls)` last. Never call `getConnection` with another name: that adds a stray entry that never connects.
 - The document controller's `elementConnection` wraps it for the element on screen, and is what Onshape's dialogs send through. The toolkit sends through it and watches the raw connection under it. A send through the wrapper of an element no longer on screen is lost, and a new workspace or a reconnect brings a new wrapper.
 - On connect, Onshape sends `GBTClientFunctionality` and `ui.document.GBTUiDocumentReconnected`, and the server pushes `GBTConnectionInfo`, `GBTRandomSeed`, `ui.collaboration.GBTUiClientList` and `ui.document.GBTUiDocumentContentsMessage`, then the shown element is registered with `ui.document.GBTUiElementChangeRegistration`. Pings are `GBTPingCall`, answered by `GBTPingResponse`.
 - `ui.document.GBTUiDocumentContentsMessage` comes on every connect and after every change of units or elements. Its `container` lists each element as a `document.GBTDocumentElement` with its `elementId`, `microversion`, `type` and `name`, where a Part Studio is 0 and an Assembly 1, and it carries the document's `defaultUnits` and `globalVariableStudioIds`.
@@ -90,9 +90,9 @@ An answer proves nothing: the server answers edits it drops. These pushes can fo
 | `GBTElementRequestCompletion` | Yes, for a write of one message | Comes before the rebuild: do not act on it |
 | `ui.GBTUiAssemblyElementDefinition` | No | The tree and feature states are right from here |
 | `assemblydisplay.GBTRootAssemblyDisplayData` | No | Positions in the view are right from here |
-| `ui.assembly.GBTUiAssemblyItemInfoList` | Yes, when the instance list has asked for it | The instance list's own subscription is answered |
+| `ui.assembly.GBTUiAssemblyItemInfoList` | No: its `infos` carry the `requestId` of the instance list's subscription | The instance list's view of the change has come |
 
-- These are signs, not proof. A write has landed when what it changed reads back from the tab, as `02_onshape.md` describes for each change. The answer can be held for seconds after the pushes. `GBTErrorMessage` with the write's `messageId` is a failure. A mate answered before the rebuild ends up failing.
+- These are signs, not proof. A write has landed when what it changed reads back from the tab, as `02_onshape.md` describes for each change. The answer can be held for seconds after the pushes. `GBTErrorMessage` with the write's `messageId` is a failure. A mate started before the previous rebuild has finished can fail.
 - In a Part Studio, the sign is `ui.document.GBTUiUpdateDocumentMicroversionMessage` naming the studio, or `GBTElementRequestCompletion` for it. Feature states come in `ui.GBTUiComputedData` (status 0 ok, 1 info, 2 warning, 3 error), and the whole feature tree in `ui.GBTUiPartStudio`.
 - In a run of writes sent back to back, only the last one's id is echoed.
 - `ui.GBTUiUpdateUiState` with both lists empty and a new microversion means Onshape emptied the history, as a workspace switch does.
@@ -211,9 +211,9 @@ The page reaches a Feature Studio only while it is on screen.
 - **A write** goes only when `changeCache.areAllEditsSyncronized()` (Onshape's spelling) is true, since otherwise someone is typing. It is `ui.featurescript.GBTUiFeatureScriptEdit` with `baseMicroversion` the session's last microversion and one change of a span's `start`, `end` and `newText`. The server pushes `ui.featurescript.GBTUiFeatureScriptData` echoing the `messageId` with the new microversion, and the editor applies it as it does a collaborator's edit.
 - **The compile result** is `ui.featurescript.GBTUiFeatureStudiosAnalysisStatus`, whose `elementIdToAnalysis[elementId]` holds `notices` (level 0 internal, 1 error, 2 warning, 3 info) and `featureSpecs`. Each notice's place is in its `stackTrace`, a list of `line`, `column`, `endLine` and `endColumn`. Match it by microversion.
 - **Commit** with `ui.GBTUiCommitFeatureStudios {featureStudioIds}` once nothing is at level 1 or below. Features placed from the studio move to the new code by themselves.
-- **Watching a Part Studio** from a Feature Studio is `ui.featurescript.GBTUiWatchedPartStudioChanged`, answered by `ui.featurescript.GBTUiWatchedPartStudioResult`, which Onshape's notices use to show a studio's effect on one Part Studio. It only reads.
+- **Watching a Part Studio** from a Feature Studio is `ui.featurescript.GBTUiWatchedPartStudioChanged`, after which the server pushes `ui.featurescript.GBTUiWatchedPartStudioResult`, which Onshape's notices use to show a studio's effect on one Part Studio. It only reads.
 - **A new studio** is `insertNewBuiltinTab(3, ...)`. A custom feature from it in the same document needs no version.
-- **Notices from a rebuild** come in `ui.GBTUiComputedData` as `computedData.notices` and `console`, and `debug()` geometry rides the display data as `display.GBTDebugGeometry`.
+- **Notices from a rebuild** come in `ui.GBTUiComputedData` as `computedData.notices` and `computedData.console`, and `debug()` geometry rides the display data as `display.GBTDebugGeometry`.
 
 ## The 3D view
 
@@ -244,7 +244,7 @@ Onshape's renderer is its own WebGL2 engine, reached through the viewer, `getOpe
 ### Picking
 
 - `viewer.pick(x, y, {})` answers picks sorted vertex before edge before face, each with `deterministicId`, `occurrence.path`, `entityMetaData` and `isUIPick()`; its `location` is a pixel, not a point. Picking draws a small window with pick shaders, which is quick in an Assembly and slow in a Part Studio full of sketches, so never pick on every pointer move. To follow the pointer, intersect the camera's ray with known geometry.
-- `getClosestPointAtPixel(x, y, r)` gives the world point under a pixel, drawing a depth pass each call; `retrieveCanvasLocationWorldPosition` does the same for a point in CSS pixels from the canvas's corner, as `02_onshape.md` describes. `findDepthsInRect`, `pickMany` and `raycast` exist too.
+- `getClosestPointAtPixel(x, y, r)` gives the world point under a pixel, drawing a depth pass each call, searching a small square of the given radius. `retrieveCanvasLocationWorldPosition` reads the one pixel at a point in CSS pixels from the canvas's corner, leaving previews out. `findDepthsInRect`, `pickMany` and `raycast` exist too.
 - The pick pass draws edges at their drawn width, so a thin line far away cannot be picked. Widening it means wrapping `shaderSource` before Onshape compiles its programs.
 
 ### Highlights and how parts look
