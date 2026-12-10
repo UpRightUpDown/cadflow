@@ -25,7 +25,7 @@ Onshape's client is one webpack build in TypeScript, over AngularJS 1, Backbone,
 | The document model | `btTs.ui.model.document.Model.getOpenDocumentModel()` | The active element (`getActiveElement()`), each element by id, the document's and each element's `microversionId`, `workspaceId`, `canEdit` |
 | The socket | `BTMessageConnection.currentConnections['bt.model.main']` | Every edit, push and reply |
 
-`btTs` is filled once a document loads and is empty before. Each of these is also found by a needle, as `02_onshape.md` describes. The ones that hold: `getOpenDocumentController(){`, `getOpenDocumentModel(){` together with `getOpenDocumentActiveElement(){`, `getClosestPointAtPixel(` for the viewer class (with the parameters left out, which change every build), `getCommandToolbarModel(){` for the undo list's `undoStrings` and `redoStrings`, and `"bt.selectionMgr.processSelection"` for the selection manager.
+`btTs` is filled once a document loads and is empty before. Each of these is also found by a needle, as `02_onshape.md` describes. The ones that hold: `getOpenDocumentController(){`, `getOpenDocumentModel(){` together with `getOpenDocumentActiveElement(){`, `getCommandToolbarModel(){` for the undo list's `undoStrings` and `redoStrings`, and `"bt.selectionMgr.processSelection"` for the selection manager.
 
 - **Feature specs**: read `FeatureSpecManager.instance` and never call `getSingleton()`, which makes a second, empty one.
 - **Message classes** are all in one module. Each has `getClassId()` and `getMessageName()`, and the class factory maps either to a constructor, replies included.
@@ -36,7 +36,7 @@ One socket, `bt.model.main`, carries every edit, the display data, collaboration
 
 ### The connection
 
-- `BTMessageConnection.currentConnections['bt.model.main']` is the raw connection. Read it fresh each time, since a reconnect replaces it. Never call `getConnection` with another name: that adds a stray entry that never connects.
+- `BTMessageConnection.currentConnections['bt.model.main']` is the raw connection. Read it fresh each time. A reconnect keeps the object but gives it a new socket and new streams, so hold the connection, never its socket or a stream taken from it. Never call `getConnection` with another name: that adds a stray entry that never connects.
 - The document controller's `elementConnection` wraps it for the element on screen, and is what Onshape's dialogs send through. The toolkit sends through it and watches the raw connection under it. A send through the wrapper of an element no longer on screen is lost, and a new workspace or a reconnect brings a new wrapper.
 - On connect, Onshape sends `GBTClientFunctionality` and `ui.document.GBTUiDocumentReconnected`, and the server pushes `GBTConnectionInfo`, `GBTRandomSeed`, `ui.collaboration.GBTUiClientList` and `ui.document.GBTUiDocumentContentsMessage`, then the shown element is registered with `ui.document.GBTUiElementChangeRegistration`. Pings are `GBTPingCall`, answered by `GBTPingResponse`.
 - `ui.document.GBTUiDocumentContentsMessage` comes on every connect and after every change of units or elements. Its `container` lists each element as a `document.GBTDocumentElement` with its `elementId`, `microversion`, `type` and `name`, where a Part Studio is 0 and an Assembly 1, and it carries the document's `defaultUnits` and `globalVariableStudioIds`.
@@ -81,7 +81,7 @@ Any unique id of the right shape works.
 
 ## Knowing a write landed
 
-An answer proves nothing: the server answers edits it drops. These pushes follow an Assembly edit, in this order:
+An answer proves nothing: the server answers edits it drops. These pushes can follow an Assembly edit:
 
 | Push | Echoes the `messageId` | Means |
 |---|---|---|
@@ -90,9 +90,9 @@ An answer proves nothing: the server answers edits it drops. These pushes follow
 | `GBTElementRequestCompletion` | Yes, for a write of one message | Comes before the rebuild: do not act on it |
 | `ui.GBTUiAssemblyElementDefinition` | No | The tree and feature states are right from here |
 | `assemblydisplay.GBTRootAssemblyDisplayData` | No | Positions in the view are right from here |
-| `ui.assembly.GBTUiAssemblyItemInfoList`, twice | Yes, for every write | Fully applied |
+| `ui.assembly.GBTUiAssemblyItemInfoList` | Yes, when the instance list has asked for it | The instance list's own subscription is answered |
 
-- In an Assembly, the answer usually follows the last push by a few milliseconds but can be held for seconds; the second `ui.assembly.GBTUiAssemblyItemInfoList` echoing the id is the surer sign. `GBTErrorMessage` with the id is a failure. A mate answered before the rebuild ends up failing.
+- These are signs, not proof. A write has landed when what it changed reads back from the tab, as `02_onshape.md` describes for each change. The answer can be held for seconds after the pushes. `GBTErrorMessage` with the write's `messageId` is a failure. A mate answered before the rebuild ends up failing.
 - In a Part Studio, the sign is `ui.document.GBTUiUpdateDocumentMicroversionMessage` naming the studio, or `GBTElementRequestCompletion` for it. Feature states come in `ui.GBTUiComputedData` (status 0 ok, 1 info, 2 warning, 3 error), and the whole feature tree in `ui.GBTUiPartStudio`.
 - In a run of writes sent back to back, only the last one's id is echoed.
 - `ui.GBTUiUpdateUiState` with both lists empty and a new microversion means Onshape emptied the history, as a workspace switch does.
@@ -112,7 +112,7 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 
 ### Assemblies
 
-- **Occurrences** are `manager.assemblies[elementId].occurrences`, keyed by the instance path joined with `.`. Each has `occurrenceData.occurrence.path`, `occurrenceData.transform` (`m00` to `m23`, row-major, in metres; `getGlMatrix()` gives it column-major), `isFixed`, `isHidden`, `partIds`, `displayedPartIds` and `fullElementId`. Only the occurrence says whether an instance is fixed.
+- **Occurrences** are `manager.assemblies[elementId].occurrences`, keyed by the instance path joined with `.`. Each has `occurrenceData.occurrence.path`, `occurrenceData.transform` (`m00` to `m23`, row-major, in metres; `getGlMatrix()` gives it column-major), `isFixed`, `isHidden`, `partIds`, `displayedPartIds` and `fullElementId`. The tree's node model also answers `getFixed()`.
 - **Paths are the tab's, not REST's.** A copy a pattern made sits under `[patternId, instanceId]`, and a part of a whole Part Studio inserted at once under `[instanceId, partId]`. Queries sent over the socket need these paths.
 - **Names and sources**: the active element's `getAssemblyTreeNodeFromOccurrencePath(path)` gives `name_`, `documentId`, `documentVersionId`, `elementId`, `suppressed` and `iconName`. Tree helpers such as `toggleSuppressionOnNodes` take these node objects, not paths.
 - **Mates** of a part: `mateIndicatorData`, a map from a mate's feature id to its `mateType` and `mateConnectorIds`, and `mateConnectorData[id]`, the connector's path and frame in part space.
@@ -159,8 +159,8 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 
 ### The rules every edit follows
 
-- Every edit is in Onshape's `category.GBTUiClientEditElementMessage` and has an `editDescription`. Each one the server applies becomes one undo entry with that text, on a stack the server keeps per element. Text comes from the class's own `constructEditMessage(what, detail)` where it has one, else `<what> : <detail>`.
-- The server takes edits only for the element registered with `ui.document.GBTUiElementChangeRegistration`, which is the one on screen. An edit for another is answered and dropped. Registering another element, editing it and registering the shown one back works without changing the screen, but while another is registered the server ignores the one on screen; Onshape's own `sendElementChangeRegistrationMessage(element, getClientStateWithDisplayInformation())` puts it back.
+- Every edit is in Onshape's `category.GBTUiClientEditElementMessage` and has an `editDescription`. Most edits the server applies become one undo entry with that text, on a stack the server keeps per element, but not all: some make no entry and some are named by Onshape, as `02_onshape.md` says for each. Text comes from the class's own `constructEditMessage(what, detail)` where it has one, else `<what> : <detail>`.
+- The server takes edits only for the element registered with `ui.document.GBTUiElementChangeRegistration`, which is the one on screen. An edit for another is answered and dropped. While another element is registered, the server ignores the one on screen.
 - A dialog's edit session is `ui.GBTUiUpdateEditRollbackState`, `ui.GBTUiBeginEdit` on an existing feature, `ui.GBTUiSpecifyFeature` per change, then `ui.GBTUiCommit`, or `ui.GBTUiCancel`. A `ui.GBTUiSpecifyFeature` and commit with no `ui.GBTUiBeginEdit` answer cleanly and change nothing. A session whose commit never came stays open on the server until cancelled.
 - An edit made while the person has a dialog open joins that dialog's session. The assembly model's `idEditingFeature` and `isOperationInProgress`, and `hasActiveFeatureController()` on the document controller, say whether one is open.
 
@@ -179,7 +179,7 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 - **Group parts before mating to them**, and commit the group before fastening any of them; a part mated elsewhere and grouped after is over-constrained.
 - **Hidden mate connectors** follow fixed rules, which Onshape does not document. The connector's x axis is the Part Studio's x with its z part removed, or +y when z runs along x. On a flat face its z is the face's outward normal, not the stored surface normal, which points either way. A mate places its first side at the second's frame times the flip and secondary turn, then the offset, then the rotation.
 - **A mate is edited in place**, never by REST: a REST update breaks its hidden connectors for good.
-- **Other edits Onshape's interface sends**: `ui.assembly.GBTUiPasteOccurrences` (its promise resolves when the paste fails too: check `errorEnum`), `ui.assembly.GBTUiAssemblyReplace`, `ui.assembly.GBTUiMoveToNewSubAssembly` (which makes a new tab), `ui.assembly.GBTUiBatchVisibilityChange`, and the drag messages `ui.assembly.drag.GBTUiAssemblyTranslationStart`, `...Change` and `ui.assembly.drag.GBTUiAssemblyDragEnd`, with `...RotationStart` and `...RotationChange` for turns. Never send a drag start with `measureDuringDragCall: null` (see Traps in `02_onshape.md`).
+- **Other edits Onshape's interface sends**: `ui.assembly.GBTUiPasteOccurrences` (its promise resolves when the paste fails too: check `errorEnum`), `ui.assembly.GBTUiAssemblyReplace`, `ui.assembly.GBTUiMoveToNewSubAssembly` (which makes a new element), `ui.assembly.GBTUiBatchVisibilityChange`, and the drag messages `ui.assembly.drag.GBTUiAssemblyTranslationStart`, `...Change` and `ui.assembly.drag.GBTUiAssemblyDragEnd`, with `...RotationStart` and `...RotationChange` for turns. Never send a drag start with `measureDuringDragCall: null` (see Traps in `02_onshape.md`).
 - `ui.assembly.GBTUiCreateMultipleInferencedMates` inserts parts and makes none of the mates asked for.
 - **Replicate** is an `assembly.GBTAssemblyReplicate` edit with `replicateFeature`: `seedInstances`, `seedMate`, `seedEntityType` (`FACE` or `EDGE`), `targetInstances`, and target faces or edges. Picking a seed instance and a target instance is enough: the server fills `seedMate` with the seed's only mate, and makes one copy per matching face or edge of the target.
 - **Rigid body** (`assembly.GBTMRigidFeature`) is for simulation. Onshape's Group is what makes instances move as one.
@@ -200,7 +200,7 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 - **Rename an element**: `ui.document.GBTUiRenameElement {elementId, name, editDescription}`.
 - **New element**: the document controller's `insertNewBuiltinTab(type, undefined, undefined, true)`, where the last argument keeps the current element on screen, resolves to the new element's id. It sends `ui.document.GBTUiInsertElement`, whose `type` is 0 for a Part Studio, 1 an Assembly, 3 a Feature Studio and 8 a Variable Studio.
 - **Switch element**: `StateService.goToElement(id)`, then wait for the registration. Switching commits any open Assembly dialog.
-- **Versions, branches, history and the document's name** are made by Onshape's own dialogs over REST, except the version **Create version and update in assembly** makes (see Assemblies), and nothing comes over the socket afterwards except a rename: `ui.GBTUiDocumentRenamed` for the document and `ui.GBTUiWorkspaceRenamed` for a workspace. `DocumentPropertyService.showSaveVersionDialog()` and `showCreateWorkspaceDialog(...)` return an observable that opens nothing until subscribed, and block every later version or branch dialog until it completes.
+- **Versions, branches and the document's name** are made, and history is read, by Onshape's own dialogs over REST, except the version **Create version and update in assembly** makes (see Assemblies), and nothing comes over the socket afterwards except a rename: `ui.GBTUiDocumentRenamed` for the document and `ui.GBTUiWorkspaceRenamed` for a workspace. `DocumentPropertyService.showSaveVersionDialog()` and `showCreateWorkspaceDialog(...)` return an observable that opens nothing until subscribed, and block every later version or branch dialog until it completes.
 - **Read the document's state** from the document model: `workspaceId`, `microversionId`, `defaultWorkspaceId`, `isWorkspaceLocked`, `canEdit`; and `DocumentPropertyService.currentWorkspace`, `currentVersionId` (empty in a workspace) and `currentDocument.name`.
 
 ## FeatureScript and Feature Studios
@@ -209,10 +209,11 @@ The page reaches a Feature Studio only while it is on screen.
 
 - **Its text** comes from the active element controller's `getEditSession()`, once `isLoaded`, `aceDocument` and `changeCache.lastMicroversionId` are set: `aceDocument.getValue()`.
 - **A write** goes only when `changeCache.areAllEditsSyncronized()` (Onshape's spelling) is true, since otherwise someone is typing. It is `ui.featurescript.GBTUiFeatureScriptEdit` with `baseMicroversion` the session's last microversion and one change of a span's `start`, `end` and `newText`. The server pushes `ui.featurescript.GBTUiFeatureScriptData` echoing the `messageId` with the new microversion, and the editor applies it as it does a collaborator's edit.
-- **The compile result** is `ui.featurescript.GBTUiFeatureStudiosAnalysisStatus`, whose `elementIdToAnalysis[elementId]` holds `notices` (level 0 internal, 1 error, 2 warning, 3 info, each with its line and column) and `featureSpecs`. Match it by microversion.
+- **The compile result** is `ui.featurescript.GBTUiFeatureStudiosAnalysisStatus`, whose `elementIdToAnalysis[elementId]` holds `notices` (level 0 internal, 1 error, 2 warning, 3 info) and `featureSpecs`. Each notice's place is in its `stackTrace`, a list of `line`, `column`, `endLine` and `endColumn`. Match it by microversion.
 - **Commit** with `ui.GBTUiCommitFeatureStudios {featureStudioIds}` once nothing is at level 1 or below. Features placed from the studio move to the new code by themselves.
+- **Watching a Part Studio** from a Feature Studio is `ui.featurescript.GBTUiWatchedPartStudioChanged`, answered by `ui.featurescript.GBTUiWatchedPartStudioResult`, which Onshape's notices use to show a studio's effect on one Part Studio. It only reads.
 - **A new studio** is `insertNewBuiltinTab(3, ...)`. A custom feature from it in the same document needs no version.
-- **Notices from a rebuild** come in `ui.GBTUiComputedData` as `notices` and `console`, and `debug()` geometry rides the display data as `display.GBTDebugGeometry`.
+- **Notices from a rebuild** come in `ui.GBTUiComputedData` as `computedData.notices` and `console`, and `debug()` geometry rides the display data as `display.GBTDebugGeometry`.
 
 ## The 3D view
 
@@ -243,15 +244,14 @@ Onshape's renderer is its own WebGL2 engine, reached through the viewer, `getOpe
 ### Picking
 
 - `viewer.pick(x, y, {})` answers picks sorted vertex before edge before face, each with `deterministicId`, `occurrence.path`, `entityMetaData` and `isUIPick()`; its `location` is a pixel, not a point. Picking draws a small window with pick shaders, which is quick in an Assembly and slow in a Part Studio full of sketches, so never pick on every pointer move. To follow the pointer, intersect the camera's ray with known geometry.
-- `getClosestPointAtPixel(x, y, r)` gives the world point under a pixel, drawing a depth pass each call; `retrieveCanvasLocationWorldPosition` does the same for a CSS pixel. `findDepthsInRect`, `pickMany` and `raycast` exist too.
+- `getClosestPointAtPixel(x, y, r)` gives the world point under a pixel, drawing a depth pass each call; `retrieveCanvasLocationWorldPosition` does the same for a point in CSS pixels from the canvas's corner, as `02_onshape.md` describes. `findDepthsInRect`, `pickMany` and `raycast` exist too.
 - The pick pass draws edges at their drawn width, so a thin line far away cannot be picked. Widening it means wrapping `shaderSource` before Onshape compiles its programs.
-- A click can be made natively from a point: `viewer.doPick(x, y, false, true, {click: true, shiftKey, altKey, ctrlKey})`, then `viewer.getInputHandler().notifyGraphicsHandledClick(options)`. `btTs.selectionMgr.processSelection(selection, ...)` acts as a click on a built selection, and `btTs.selection.createSelectionFromDeterministicId(...)` builds one.
 
 ### Highlights and how parts look
 
 - Selection lists drive highlights: `manager.handleSelectionListHighlights(name, list, type)` registers a list of the page's own and highlights it natively, with types such as `PRE`, `ENTITY`, `PART`, `SECONDARY` and `ERROR`. Resetting a list clears every highlight of its type, so take entries out one by one.
 - `viewer.getReferenceHighlights().updateHighlightColor(type, [r, g, b])` recolours a type on the page; with no colour it restores it. `btTs.selectionMgr.setCommentHighlightForDeterministicIds(ids, path)` highlights any entities, and `clearCommentHighlights()` clears them.
-- `setOccurrenceAlphaModifier(occurrence, alpha)` fades a part, which still takes clicks unless it is also hidden from picks. The fade is lost when another element is shown.
+- `setOccurrenceAlphaModifier(occurrence, alpha)` fades a part, which still takes clicks unless it is also hidden from picks. The fade is lost on a rebuild and when another element is shown.
 - `BTAppearanceConstants.getManager().editConstant(...)` writes to the person's local storage and lasts across reloads: do not use it.
 
 ### Drawing in the scene
