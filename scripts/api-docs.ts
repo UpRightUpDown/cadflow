@@ -1,7 +1,6 @@
 // Makes the package api's docs from their sources: docs/api/reference.md from the doc comments in
-// packages/api/cadflow.d.ts, the manifest's schema and the operations; docs/api/llms.txt, a map of
-// the guides and that reference; and docs/api/llms-full.txt, all of them in one file.
-// scripts/docs.ts writes or checks them.
+// packages/api/cadflow.d.ts, the manifest's schema and the operations, and docs/api/llms.txt, a map
+// of the guides and that reference. scripts/docs.ts writes or checks them.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OperationDefinition } from '@cadflow/contracts/operation';
@@ -264,21 +263,6 @@ export function renderReference(declarations: string): string {
     .concat('\n');
 }
 
-/** Moves every Markdown heading down a level, outside code. */
-function demote(markdown: string): string {
-  let code = false;
-  return markdown
-    .split('\n')
-    .map((line) => {
-      if (line.startsWith('```')) code = !code;
-      return !code && /^#{1,5} /.test(line) ? `#${line}` : line;
-    })
-    .join('\n');
-}
-
-/** Links between guides and to the reference, which mean nothing inside one file, become plain text. */
-const unlink = (markdown: string) => markdown.replaceAll(/\[([^\]]+)\]\((?!https?:)[^)]*\)/g, '$1');
-
 /** The text of each Markdown heading at these levels, outside code. */
 function headings(markdown: string, ...levels: number[]): string[] {
   let code = false;
@@ -302,7 +286,7 @@ const summary =
 // What an agent needs before it opens a guide. The guides and the reference hold the rest, so this
 // stays a few lines.
 const start = [
-  "This file says where each part of the docs is, for one version of cadflow. Each link is a path beside this file, in `docs/api` of cadflow's repository. The running cadflow serves the same files for its own version: `cadflow docs <path>` prints one, and so does the `docs.read` operation over JSON-RPC and MCP. [llms-full.txt](llms-full.txt) holds every guide and the whole reference in one file.",
+  "This file says where each part of the docs is, for one version of cadflow. Each link is a path beside this file, in `docs/api` of cadflow's repository. The running cadflow serves the same files for its own version: `cadflow docs <path>` prints one, and so does the `docs.read` operation over JSON-RPC and MCP.",
   '',
   '## Build a package',
   '',
@@ -348,25 +332,11 @@ export function renderLlms(sources: Sources, reference: string): string {
     .concat('\n');
 }
 
-/** llms-full.txt: every guide, then the reference, as one Markdown file for an agent's context. */
-export function renderFull(sources: Sources, reference: string): string {
-  return [
-    '# cadflow',
-    '',
-    `${summary} This file holds every guide and the whole api reference for one version of cadflow.`,
-    '',
-    ...sources.guides.map((guide) => unlink(demote(guide.text.trimEnd())) + '\n'),
-    unlink(demote(reference.trimEnd())),
-    '',
-  ].join('\n');
-}
-
 export function renderAll(sources: Sources): Record<string, string> {
   const reference = renderReference(sources.declarations);
   return {
     'docs/api/reference.md': `${generated}\n\n${reference}`,
     'docs/api/llms.txt': renderLlms(sources, reference),
-    'docs/api/llms-full.txt': renderFull(sources, reference),
     'packages/api/manifest.schema.json': `${JSON.stringify(manifestSchema(), null, 2)}\n`,
   };
 }
