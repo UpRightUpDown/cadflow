@@ -2342,7 +2342,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               made.push(started.description);
               madeBy.push(pending);
             }
-            throw fail('failed', 'The tab on screen changed during the step.');
+            throw fail('failed', listed ? 'The tab on screen changed during the step.' : `The tab on screen changed during the step, after change ${index + 1} was sent, so cadflow cannot tell whether it was made. Look at that tab's undo list.`);
           }
           if (shows) seen.add(pending);
           if (!shows) {
