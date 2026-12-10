@@ -914,7 +914,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const studio = studiosNow().find((tab) => tab.get('elementId') === given) ?? studiosNow().find((tab) => tab.get('name') === given);
       if (!studio) throw new RangeError(`This document has no Variable Studio named ${given}.`);
       // The Part Studio's tables name a studio only by its name, so it must be the only one with it,
-      // checked again after each wait on Onshape.
+      // checked again after the tables are read.
       const alone = () => {
         const twins = studiosNow().filter((tab) => tab.get('name') === studio.get('name')).length;
         if (twins > 1) throw new RangeError(`This document has ${twins} Variable Studios named ${String(studio.get('name'))}: rename one so cadflow can tell them apart.`);
