@@ -3,7 +3,6 @@ import { OperationError, type Operations } from '@cadflow/runtime/operations';
 import types from '@cadflow/api/cadflow.d.ts?raw';
 import schema from '@cadflow/api/manifest.schema.json?raw';
 import llms from '../../../../docs/api/llms.txt?raw';
-import full from '../../../../docs/api/llms-full.txt?raw';
 import reference from '../../../../docs/api/reference.md?raw';
 
 const guides = import.meta.glob<string>('../../../../docs/api/guides/*.md', { query: '?raw', import: 'default', eager: true });
@@ -12,7 +11,6 @@ const guides = import.meta.glob<string>('../../../../docs/api/guides/*.md', { qu
 // version running. Each file is served by the path llms.txt links to it with.
 const files = new Map<string, string>([
   ['llms.txt', llms],
-  ['llms-full.txt', full],
   ['reference.md', reference],
   ...Object.entries(guides).map(([path, text]): [string, string] => [path.slice(path.indexOf('guides/')), text]),
   ['cadflow.d.ts', types],
