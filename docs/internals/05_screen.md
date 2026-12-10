@@ -82,7 +82,7 @@ Check a screen against these, in light and dark, before calling it done. They ho
 
 **Colour and elevation**
 
-- [ ] Each raised layer has one cue: a shadow in light, a 1 px hairline border in dark, where a shadow cannot be seen.
+- [ ] Each raised layer has a 1 px `--border` edge as well as `--shadow-overlay`, because a shadow cannot be seen on a dark page.
 - [ ] Hover, pressed and hairline colours are the foreground at a low alpha, so they suit any surface below them.
 - [ ] In dark, a switch's thumb, a check and a selected row still meet 3:1 against what is around them.
 
