@@ -126,7 +126,7 @@ const look = `(() => {
 })()`;
 
 // What Onshape said since `before`, such as "Email not recognized.", for the failure message.
-async function answer(page: Page, before: Seen, otherwise: string): Promise<string> {
+async function onshapeSaid(page: Page, before: Seen, otherwise: string): Promise<string> {
   const said = (await page.read<Seen>(look)).lines.filter((line) => !before.lines.includes(line)).join(' ');
   return said ? `Onshape said "${said}"` : otherwise;
 }
@@ -201,14 +201,14 @@ async function signIn(page: Page, profile: string): Promise<void> {
         const seen = await page.read<Seen>(look);
         return seen.onshape && seen.path.startsWith('/signin') && seen.password;
       }, 20_000).catch(() => false);
-      if (!asked) throw fail(`${await answer(page, before, 'The password field never came.')} after the email.`);
+      if (!asked) throw fail(`${await onshapeSaid(page, before, 'The password field never came.')} after the email.`);
     }
     await click(page, `document.querySelector('input[name=password]')`, 'the password field');
     await type(page, account.password);
     const before = await page.read<Seen>(look);
     await click(page, `[...document.querySelectorAll('button[type=submit]')].find((b) => b.getBoundingClientRect().width > 0)`, 'the Sign in button');
     const left = await waitFor('Onshape to leave its sign-in page', async () => !(await page.read<Seen>(look)).path.startsWith('/signin')).catch(() => false);
-    if (!left) throw fail(`${await answer(page, before, 'It stayed on the sign-in page.')} after the password.`);
+    if (!left) throw fail(`${await onshapeSaid(page, before, 'It stayed on the sign-in page.')} after the password.`);
     if ((await settle(page)) !== 'signed-in') throw fail('It went back to the sign-in page after signing in.');
   } catch (error) {
     if (existsSync(mark)) throw error;
