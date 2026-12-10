@@ -93,7 +93,7 @@ export class JsoncFile {
         }
         // Whatever the edit, the person's file is never replaced with one that cannot be read.
         if (this.parse(after).problems.length > 0) throw new Error(`cadflow could not change ${this.name} without breaking it. Nothing was saved.`);
-        if (writeWhole(this.path, after, () => this.readText() === current)) return after;
+        if (writeWhole(this.path, after, { still: () => this.readText() === current })) return after;
       }
       throw new Error(`${this.name} kept changing while cadflow saved it. Try again.`);
     });
@@ -216,11 +216,13 @@ const pause = new Int32Array(new SharedArrayBuffer(4));
 /**
  * Writes a file whole or not at all: to a file beside it, then renamed over it. With `still`, the
  * rename happens only if `still()` holds once the new text is on disk; answers whether it did.
+ * `mode` sets the new file's permissions where the system has them.
  */
-export function writeWhole(path: string, text: string, still?: () => boolean): boolean {
+export function writeWhole(path: string, text: string, options: { still?: () => boolean; mode?: number } = {}): boolean {
+  const { still, mode } = options;
   const partial = join(dirname(path), `.${basename(path)}.${process.pid}.partial`);
   try {
-    writeFileSync(partial, text);
+    writeFileSync(partial, text, mode === undefined ? undefined : { mode });
     if (still && !still()) {
       rmSync(partial, { force: true });
       return false;
