@@ -2595,7 +2595,7 @@ Every operation runs the same way from the command line (`cadflow call <name> <j
 
 ### app.quit
 
-Close cadflow by its windows, the way a person would. Answers before it closes. Access: act.
+Close cadflow by its windows, the way a person would, through the app.quit command, which a package's chain can stop. Answers before it closes. Access: act.
 
 Arguments: none.
 
@@ -2749,7 +2749,7 @@ Run a command, as its key or the palette would, and answer what it gave back. It
 Arguments:
 
 - `id`: `string`.
-- `args` (optional): `{ [key: string]: JSON }`. Arguments for the command, which a package's command gets as an object. cadflow's own commands take none.
+- `args` (optional): `{ [key: string]: JSON }`. Arguments for the command, which a package's command gets as an object. Of cadflow's own, only tabs.close takes one: the tab's id as id.
 
 Answers: `{ result?: JSON; stoppedBy?: string }`
 

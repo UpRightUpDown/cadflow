@@ -83,6 +83,8 @@ export function registerBrowserOperations(
   // The shell's buttons and outside control close, reopen and quit through the commands, so a
   // package's chain hears them as it hears the keys.
   operations.handle(tabsClose, async ({ id }, caller) => {
+    // Checked first, so a wrong id is tab-not-found and no package's chain hears of it.
+    if (!tabs().list().some((tab) => tab.id === id)) throw new OperationError('tab-not-found', 'No open tab has that id.');
     const { value, stoppedBy } = await commands.run('tabs.close', { args: { id }, source: sourceOf(caller) });
     const by = stoppedBy ?? (value as { stoppedBy?: string } | undefined)?.stoppedBy;
     return by ? { stoppedBy: by } : {};

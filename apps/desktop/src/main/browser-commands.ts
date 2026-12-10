@@ -47,7 +47,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     keys: ['Mod+W'],
     available: () => tabs().count > 0,
     capture: asked,
-    run: (args, id) => tabs().close(typeof args.id === 'number' ? args.id : still(id)),
+    run: (args, id) => tabs().close(still(args.id ?? id)),
   });
   add({ id: 'tabs.reopen', title: 'Reopen closed tab', keys: ['Mod+Shift+T'], available: () => tabs().canReopen, run: () => tabs().reopen() });
   add({ id: 'tabs.next', title: 'Next tab', keys: ['Ctrl+Tab'], available: () => tabs().count > 1, run: () => tabs().step(1) });
