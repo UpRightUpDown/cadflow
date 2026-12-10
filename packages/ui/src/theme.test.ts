@@ -17,12 +17,17 @@ describe('theme.css scrollbars', () => {
   });
 });
 
+const durations = (block: string) =>
+  /transition-duration:\s*([^;]+);/.exec(block)?.[1]?.split(',').map((d) => d.trim());
+
 describe('theme.css hover-fade', () => {
   const rule = /@utility hover-fade\s*\{([\s\S]*?)\n\}/.exec(theme)?.[1] ?? '';
-  const durations = (block: string) => /transition-duration:\s*([^;]+);/.exec(block)?.[1]?.split(',').map((d) => d.trim());
 
-  it('fades colours out over 150 ms and keeps the press timing for transform', () => {
-    expect(rule).toMatch(/transition-property:\s*background-color,\s*border-color,\s*color,\s*opacity,\s*transform;/);
+  // Tailwind v4's active:scale-[0.97] sets the scale property, not transform, so scale is what must transition.
+  it('fades colours out over 150 ms and animates the press on scale', () => {
+    const button = readFileSync(new URL('components/button.tsx', import.meta.url), 'utf8');
+    expect(button).toMatch(/hover-fade active:scale-/);
+    expect(rule).toMatch(/transition-property:\s*background-color,\s*border-color,\s*color,\s*opacity,\s*scale;/);
     expect(durations(rule)).toEqual(['150ms', '150ms', '150ms', '150ms', 'var(--duration-press)']);
   });
 
