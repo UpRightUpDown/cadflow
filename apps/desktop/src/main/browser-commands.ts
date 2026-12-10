@@ -95,8 +95,11 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   const ready = (install: 'restart' | 'download') => updates.state.state === 'ready' && updates.state.install === install;
   add({ id: 'updates.restart', title: 'Restart to update', available: () => ready('restart'), run: () => updates.apply() });
   add({ id: 'updates.download', title: 'Download the update', available: () => ready('download'), run: () => updates.apply() });
-  // The tour's row is part of the shell's rows, so it cannot start while they are hidden.
-  add({ id: 'tour.start', title: 'Take the tour', available: () => !shell().hidden, run: () => browser.tour.start(tabs().list().map((tab) => tab.id)) });
-  add({ id: 'tour.end', title: 'End the tour', available: () => browser.tour.step !== null, run: () => browser.tour.end() });
+  // The tour points at the shell's rows, so it cannot start while they are hidden.
+  const touring = () => browser.tour.step !== null;
+  add({ id: 'tour.start', title: 'Take the tour', available: () => !shell().hidden, run: () => browser.tour.start() });
+  add({ id: 'tour.next', title: 'Next step of the tour', available: touring, run: () => browser.tour.next() });
+  add({ id: 'tour.back', title: 'Previous step of the tour', available: () => touring() && browser.tour.step !== 'welcome', run: () => browser.tour.back() });
+  add({ id: 'tour.end', title: 'End the tour', available: touring, run: () => browser.tour.end() });
   add({ id: 'app.quit', title: 'Quit cadflow', keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
 }

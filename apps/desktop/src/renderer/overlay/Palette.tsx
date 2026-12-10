@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { commandsRun, shellShow, type ShellState } from '@cadflow/contracts/shell';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@cadflow/ui/components/command';
 import { Kbd } from '@cadflow/ui/components/kbd';
-import { cn } from '@cadflow/ui/cn';
 import { call } from '../bridge.ts';
 
 const close = () => void call(shellShow, { screen: null });
@@ -22,8 +21,8 @@ export function Palette({ state }: { state: ShellState }) {
 
   return (
     <div
-      // Below the shell's rows, and below the tour's row while it shows, so its words stay readable.
-      className={cn('h-full overflow-hidden bg-scrim', state.tour && !state.hidden ? 'pt-[124px]' : 'pt-[88px]')}
+      // Below the shell's rows, so they stay readable.
+      className="h-full overflow-hidden bg-scrim pt-[88px]"
       data-tour-step={state.tour ?? undefined}
       onPointerDown={(event) => event.target === event.currentTarget && close()}>
       <div className="mx-auto w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-lg bg-surface shadow-overlay">
