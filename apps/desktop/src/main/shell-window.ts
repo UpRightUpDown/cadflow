@@ -10,6 +10,8 @@ import { Tabs } from './tabs.ts';
 export interface ShellWindowOptions {
   bounds?: Rectangle;
   maximized?: boolean;
+  /** Kept off every screen and the taskbar, and never made the active window. */
+  unseen?: Rectangle;
   hidden: boolean;
   onContents: (contents: WebContents) => void;
   onPage: (contents: WebContents) => void;
@@ -51,6 +53,7 @@ export class ShellWindow {
       title: 'cadflow',
       icon,
       show: false,
+      skipTaskbar: options.unseen !== undefined,
       backgroundColor: dark ? windowBackground.dark : windowBackground.light,
       // The tab strip is the title bar. The system still draws the window's buttons.
       titleBarStyle: 'hidden',
@@ -68,11 +71,17 @@ export class ShellWindow {
     };
     this.window.on('resize', track);
     this.window.on('move', track);
-    if (options.maximized) this.window.maximize();
     // Shown at once, in its own background colour, once its size and place are set. Waiting for
     // ready-to-show left the window hidden on some starts: with pages added as views, Electron
-    // does not always send it.
-    this.window.show();
+    // does not always send it. An unseen window is still shown, off screen, because a hidden
+    // page stops drawing: Onshape's canvas would picture black and the page would count as away.
+    if (options.unseen) {
+      this.window.setBounds(options.unseen);
+      this.window.showInactive();
+    } else {
+      if (options.maximized) this.window.maximize();
+      this.window.show();
+    }
 
     this.#overlay = new WebContentsView({ webPreferences });
     this.#overlay.setBackgroundColor('#00000000');
