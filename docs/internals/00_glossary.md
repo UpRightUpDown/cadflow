@@ -23,6 +23,7 @@ cadflow uses one word for one thing, in its screens, its api and its docs. Use t
 | Developer | Someone who builds packages, often through an AI agent |
 | Scenario | A script that drives the real app through outside control, used as a test |
 | Shell | cadflow's own screen around the tabs |
+| Bars | The tab strip and address bar at the top of the shell |
 | Tab | One page open in the window. In an Onshape document, also one Part Studio, Assembly, Drawing or Variable Studio, as Onshape's tab bar shows it; the toolkit names its id `elementId` |
 | User folder | The one folder that holds everything the person chose |
 | Profile | Chromium's own data for the app, such as cookies and caches. It is not part of the user folder |
