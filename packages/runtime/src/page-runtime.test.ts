@@ -818,6 +818,27 @@ describe('startPage', () => {
       expect(sent[1]).toEqual(['assembly.setPartNumber', { row: 'r1', partNumber: 'CF-1', workspaceId: 'w1', elementId: 'a1' }]);
     });
 
+    it('binds a variable to the Variable Studio and workspace on screen when it was asked for, and a new studio to the workspace', async () => {
+      const sent: unknown[] = [];
+      let shown = 'v1';
+      const page = tab({
+        element: () => shown,
+        workspace: () => 'w1',
+        call: (name: string, args: unknown) => {
+          sent.push([name, args]);
+          shown = 'v2';
+          return new Promise((resolve) => setTimeout(() => resolve({ value: {} }), 30));
+        },
+      });
+      const code = `const studio = cadflow.document.addVariableStudio(); const set = cadflow.variableStudio.setVariable('width', '40 mm'); return [await studio, await set];`;
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
+      await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
+      expect(sent).toEqual([
+        ['document.addVariableStudio', { workspaceId: 'w1' }],
+        ['variableStudio.setVariable', { name: 'width', expression: '40 mm', workspaceId: 'w1', elementId: 'v1' }],
+      ]);
+    });
+
     it('pins a run or close to the tab and dialog on screen when it was asked, even when it waits its turn', async () => {
       const calls: unknown[] = [];
       let shown = 'e1';

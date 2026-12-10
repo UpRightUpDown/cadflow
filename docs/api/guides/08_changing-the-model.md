@@ -203,6 +203,8 @@ cadflow.commands.handle('acme.addSize', async () => {
 });
 ```
 
+In a Variable Studio, `cadflow.variableStudio.variables()` reads its variables and `cadflow.variableStudio.setVariable(name, expression)` sets one, as typing in its table does, with Onshape's own undo entry. `cadflow.document.addVariableStudio()` adds a Variable Studio to the document, and the change `{ useVariableStudio: '<name or id>' }` makes a Part Studio use every variable in it.
+
 ## Parts: names, materials and colours
 
 `cadflow.partStudio.parts()` reads the parts of the Part Studio on screen, each with its id, name, material, colour and opacity. A `part` change sets any of those four on one part, each as Onshape's own Rename, Assign material or Change part appearance sends it, and the step's one Ctrl+Z takes them all back. This command adds a block, then names it, gives it a material and paints it red:

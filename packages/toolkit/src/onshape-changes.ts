@@ -126,6 +126,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // turns off only those changes.
   const extraNeeded: Record<string, string[]> = {
     partProperties: ['ui.GBTUiBatchPartPropertyChange', 'ui.GBTUiPartProperty'],
+    variableStudios: ['ui.GBTUiVariableTableSubscriptionCall', 'ui.GBTUiVariableTableData', 'partstudio.GBTUiVariableTableVariableStudioReference'],
     configurations: [
       'ui.configuration.GBTUiAddConfigurationParameter',
       'ui.configuration.GBTUiAddConfigurationEnumOption',
@@ -232,6 +233,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return (materialBuilder = builder);
     },
     featureFolders: () => classesFor('featureFolders'),
+    // The Variable Studios a Part Studio uses, as its variable table lists and adds them.
+    variableStudios: () => {
+      classesFor('variableStudios');
+      if (!has(use('connection'), 'getObservableForMessageType')) throw shapeless();
+    },
     // The Part Studio's configuration inputs, as Onshape's configuration panel keeps and builds them.
     configurations: () => {
       classesFor('configurations');
@@ -313,6 +319,40 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // Onshape's promise has no time limit of its own.
   // The messages steps sent, so an edit anything else sends while a step runs is told apart.
   const sending = new WeakSet<object>();
+  // The variable tables of each Part Studio, as the server pushes them: its own, and one per
+  // Variable Studio it uses, by the studio's name. A fresh read asks again, as the variable table
+  // pane does when it opens, and waits for a push after that; the person closing the pane takes the
+  // subscription back. Kept per connection, so a late push on the workspace before answers nothing.
+  type VariableTableMsg = { tableId?: string; title?: string };
+  type Pushed = { tables: Map<string, VariableTableMsg[]>; pushes: Map<string, number>; subscribed: Set<string> };
+  const pushedOn = new WeakMap<object, Pushed>();
+  async function variableTables(elementId: string, fresh: boolean): Promise<VariableTableMsg[]> {
+    const connection = use('connection') as Any;
+    const found = pushedOn.get(connection) ?? { tables: new Map(), pushes: new Map(), subscribed: new Set<string>() };
+    pushedOn.set(connection, found);
+    if (!found.subscribed.has(elementId)) {
+      const observable = call(connection, 'getObservableForMessageType', findClasses().get('ui.GBTUiVariableTableData'));
+      call(observable, 'subscribe', (message: { elementId?: unknown; tables?: VariableTableMsg[] }) => {
+        try {
+          // Every push names its tab.
+          if (Array.isArray(message?.tables) && message.elementId === elementId) {
+            found.tables.set(elementId, message.tables);
+            found.pushes.set(elementId, (found.pushes.get(elementId) ?? 0) + 1);
+          }
+        } catch {
+          // Not a table this tab asked for.
+        }
+      });
+      found.subscribed.add(elementId);
+      fresh = true;
+    }
+    if (fresh) {
+      const before = found.pushes.get(elementId) ?? 0;
+      await send(make('ui.GBTUiVariableTableSubscriptionCall', { elementId, unsubscribe: false }));
+      if (!(await until(() => (found.pushes.get(elementId) ?? 0) > before, 10_000))) throw fail('failed', "Onshape did not send the Part Studio's variable tables in time.");
+    }
+    return found.tables.get(elementId) ?? [];
+  }
   function send(message: Msg): Promise<unknown> {
     sending.add(message);
     return new Promise((resolve, reject) => {
@@ -865,6 +905,56 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         },
       ];
     };
+    // A Variable Studio of this document whose variables the Part Studio uses, as its variable
+    // table's Insert Variable Studio adds it: it shows as a table of its own, by the studio's name.
+    const usingStudio = (given: string): Prepared => {
+      use('variableStudios');
+      const studiosNow = () => (call(documentModel(), 'getElements') as Node[]).filter((tab) => tab.get('elementType') === 8);
+      // An id first, then a name.
+      const studio = studiosNow().find((tab) => tab.get('elementId') === given) ?? studiosNow().find((tab) => tab.get('name') === given);
+      if (!studio) throw new RangeError(`This document has no Variable Studio named ${given}.`);
+      // The Part Studio's tables name a studio only by its name, so it must be the only one with it,
+      // checked again after the tables are read.
+      const alone = () => {
+        const twins = studiosNow().filter((tab) => tab.get('name') === studio.get('name')).length;
+        if (twins > 1) throw new RangeError(`This document has ${twins} Variable Studios named ${String(studio.get('name'))}: rename one so cadflow can tell them apart.`);
+      };
+      alone();
+      const name = () => String(studio.get('name'));
+      // The Part Studio's own table is titled with its own name, which a studio's name may match.
+      const used = async (fresh = false) => (await variableTables(elementId, fresh)).some((t) => t.tableId !== 'localVariableTable' && t.title === name());
+      return {
+        async start() {
+          const already = await used(true);
+          alone();
+          if (already) return null;
+          const version = (studio.get('microversionId') as { theId?: unknown } | undefined)?.theId;
+          if (typeof version !== 'string') throw shapeless();
+          const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+          const message = make('partstudio.GBTUiVariableTableVariableStudioReference', {
+            elementId,
+            referenceId: Array.from({ length: 15 }, () => letters[Math.floor(Math.random() * letters.length)]).join(''),
+            namespace: `e${String(studio.get('elementId'))}::m${version}`,
+            configuration: [],
+            entireVariableStudio: true,
+            variableNames: [],
+            partNumber: '',
+            revision: '',
+          });
+          message.editDescription = label(`Insert ${name()}`);
+          return {
+            description: String(message.editDescription),
+            async send() {
+              const answer = (await send(message)) as { message?: unknown; allEditsFailed?: unknown } | null;
+              if (answer?.allEditsFailed === true || (typeof answer?.message === 'string' && answer.message)) throw fail('rejected', `Onshape refused it: ${String(answer?.message || 'the Variable Studio was not added')}`);
+            },
+          };
+        },
+        landed: () => used(),
+        // The next change and step read the Part Studio's variable tables.
+        showsFirst: true,
+      };
+    };
     // Onshape's own delete of a feature.
     const deleting = (featureId: string): Prepared => {
       return {
@@ -1231,6 +1321,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         };
       }
       if ('addInput' in change || 'addOption' in change || 'renameInput' in change || 'deleteInput' in change || 'configuration' in change) return configuring(change);
+      if ('useVariableStudio' in change) return [usingStudio(change.useVariableStudio)];
       const featureId = 'deleteVariable' in change ? variableNamed(change.deleteVariable).featureId : target(change.delete).featureId;
       const deleted = deleting(featureId);
       return variables.delete(featureId) ? { ...deleted, variableOf: featureId } : deleted;
@@ -2335,7 +2426,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
@@ -2347,7 +2438,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const parts = changes.filter((c) => 'part' in c);
     const custom = parts.some((c) => typeof c.material === 'object' && c.material !== null && 'custom' in c.material);
     const configured = changes.some((c) => ['addInput', 'addOption', 'renameInput', 'deleteInput', 'configuration'].some((k) => k in c));
-    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(folders ? ['featureFolders'] : []), ...(configured ? ['configurations'] : [])];
+    const studios = changes.some((c) => 'useVariableStudio' in c);
+    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(folders ? ['featureFolders'] : []), ...(configured ? ['configurations'] : []), ...(studios ? ['variableStudios'] : [])];
   };
   const functions: Record<string, Kind> = { 'partStudio.change': 'partStudio', 'assembly.change': 'assembly' };
 

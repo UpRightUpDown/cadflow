@@ -50,7 +50,8 @@ export type PlannedChange =
   | { addOption: string; name: string }
   | { renameInput: string; name: string }
   | { deleteInput: string }
-  | { configuration: Record<string, string> };
+  | { configuration: Record<string, string> }
+  | { useVariableStudio: string };
 /** A material of the package's own, in kilograms per cubic metre, or one copied from another part. */
 export type PlannedMaterial = { custom: { name: string; density: number } } | { from: string };
 
@@ -123,6 +124,7 @@ const kinds = {
   renameInput: z.strictObject({ renameInput: id, name }),
   deleteInput: z.strictObject({ deleteInput: id }),
   configuration: z.strictObject({ configuration: z.record(id, id).refine((values) => Object.keys(values).length > 0, 'name at least one input and its option') }),
+  useVariableStudio: z.strictObject({ useVariableStudio: name }),
 };
 type Kind = keyof typeof kinds;
 const kindNames = Object.keys(kinds) as Kind[];
@@ -281,6 +283,7 @@ function planOne(change: unknown): PlannedChange {
   if ('renameInput' in c) return { renameInput: c.renameInput, name: c.name };
   if ('deleteInput' in c) return { deleteInput: c.deleteInput };
   if ('configuration' in c) return { configuration: c.configuration };
+  if ('useVariableStudio' in c) return { useVariableStudio: c.useVariableStudio };
   return { delete: c.delete };
 }
 
