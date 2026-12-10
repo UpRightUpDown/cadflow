@@ -54,7 +54,7 @@ An answer carries `result`, or `error` with the operation's own error code in `e
 
 ## Read the docs of the running cadflow
 
-`docs.read` answers the docs of the cadflow you are talking to, so they always match it: `llms.txt`, the api's types in `cadflow.d.ts` and the manifest's schema in `manifest.schema.json`. From the command line, `cadflow docs` prints `llms.txt` and `cadflow docs cadflow.d.ts` prints the types.
+`docs.read` answers the docs of the cadflow you are talking to, so they always match it: `llms.txt`, which says where each part of the docs is, each file it links to by the same path, the api's types in `cadflow.d.ts` and the manifest's schema in `manifest.schema.json`. From the command line, `cadflow docs` prints `llms.txt`, `cadflow docs guides/03_toolkit.md` prints a guide and `cadflow docs cadflow.d.ts` prints the types.
 
 ## Access
 

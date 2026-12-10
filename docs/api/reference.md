@@ -2547,13 +2547,17 @@ Answers: `{}`
 
 ### docs.read
 
-Read the developer docs of the cadflow that answers, so they match it exactly. llms.txt holds every guide and the whole api reference; cadflow.d.ts holds the api's types for a package's code; manifest.schema.json is the JSON Schema of a package's manifest.json. Access: read.
+Read the developer docs of the cadflow that answers, so they match it exactly. llms.txt says where each part of the docs is and links to the rest by path, such as reference.md or guides/01_first-package.md; cadflow.d.ts holds the api's types for a package's code; manifest.schema.json is the JSON Schema of a package's manifest.json. Access: read.
 
 Arguments:
 
-- `file` (optional): `"llms.txt" | "cadflow.d.ts" | "manifest.schema.json"`. Which file to read. Without it: `"llms.txt"`.
+- `file` (optional): `string`. Which file to read: llms.txt, a path it links to, cadflow.d.ts or manifest.schema.json. Without it: `"llms.txt"`.
 
-Answers: `{ version: string; file: "llms.txt" | "cadflow.d.ts" | "manifest.schema.json"; text: string }`
+Answers: `{ version: string; file: string; text: string }`
+
+Errors:
+
+- `no-file`: The docs have no file at that path. llms.txt links to every file they have.
 
 ### logs.read
 
