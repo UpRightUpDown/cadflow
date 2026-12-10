@@ -16,6 +16,7 @@ A test checks what a user can observe, at the highest seam that reaches it, not 
 
 - A test waits on events, never on sleeps, timers or polling. A test that needs a longer timeout to pass is wrong.
 - Every run uses its own user folder and its own profile, never the person's.
+- A run never covers the person's screen or takes the focus. Launches work off screen unless someone asks to watch (see [04_control.md](04_control.md)).
 - Never stand in for Onshape with a fake page. It would test our idea of Onshape, not Onshape.
 
 ## What we keep

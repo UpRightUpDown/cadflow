@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readSession } from './session-state.ts';
+import { offScreenBounds, readSession } from './session-state.ts';
 
 const screens = [{ x: 0, y: 0, width: 1920, height: 1040 }];
 
@@ -32,5 +32,14 @@ describe('readSession', () => {
     expect(readSession(null, screens)).toBeNull();
     expect(readSession('{"tabs": [', screens)).toBeNull();
     expect(readSession('{"tabs": 5}', screens)).toBeNull();
+  });
+});
+
+describe('offScreenBounds', () => {
+  it('places a window clear of every screen, even one left of the main screen', () => {
+    const two = [{ x: 0, y: 0, width: 1920, height: 1040 }, { x: -2560, y: -200, width: 2560, height: 1400 }];
+    const bounds = offScreenBounds({ width: 1280, height: 800 }, two);
+    expect(bounds).toMatchObject({ width: 1280, height: 800 });
+    for (const s of two) expect(bounds.x + bounds.width <= s.x || bounds.x >= s.x + s.width).toBe(true);
   });
 });

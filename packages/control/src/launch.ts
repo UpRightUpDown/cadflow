@@ -45,6 +45,22 @@ export function profileFor(userFolder: string, defaultFolder: string): string | 
   return join(tmpdir(), 'cadflow-profiles', key);
 }
 
+/**
+ * The environment the app starts in. A launched cadflow keeps drawing when covered, so pictures
+ * work unattended (see the app's main). A run from source is an agent's or a maintainer's test, so
+ * its window stays off screen and never takes the focus unless `show` asks for it; an installed
+ * cadflow (CADFLOW_APP) is one a person started, and shows as it always has.
+ */
+export function childEnv(env: NodeJS.ProcessEnv, options: { userFolder: string; profile?: string; show?: boolean }): NodeJS.ProcessEnv {
+  const child: NodeJS.ProcessEnv = { ...env, CADFLOW_USER_FOLDER: options.userFolder, CADFLOW_DRAW_WHEN_COVERED: '1' };
+  if (options.profile) child.CADFLOW_PROFILE_DIR = options.profile;
+  if (!env.CADFLOW_APP && !options.show) child.CADFLOW_HIDE_WINDOW = '1';
+  else delete child.CADFLOW_HIDE_WINDOW;
+  // Set by Electron-based tools that run this command line; it would start Electron as plain Node.
+  delete child.ELECTRON_RUN_AS_NODE;
+  return child;
+}
+
 // A cadflow serves the folder when its server takes the token in the control file: the same test the
 // server makes before it takes a folder, so the two never disagree about whether one is there.
 async function answering(userFolder: string): Promise<{ client: ControlClient; control: ControlFile } | null> {
@@ -67,10 +83,12 @@ export async function launch(options: {
   userFolder: string;
   profile?: string;
   detached: boolean;
+  /** Shows the window of a run from source, which otherwise works off screen. */
+  show?: boolean;
   env?: NodeJS.ProcessEnv;
   args?: string[];
 }): Promise<Launched> {
-  const { userFolder, profile, detached } = options;
+  const { userFolder, detached } = options;
   const env = options.env ?? process.env;
   mkdirSync(userFolder, { recursive: true });
   const running = await answering(userFolder);
@@ -78,16 +96,11 @@ export async function launch(options: {
   removeControlFile(userFolder);
 
   const { command, args } = appCommand(env);
-  // A launched cadflow keeps drawing when covered, so pictures work unattended (see the app's main).
-  const childEnv: NodeJS.ProcessEnv = { ...env, CADFLOW_USER_FOLDER: userFolder, CADFLOW_DRAW_WHEN_COVERED: '1' };
-  if (profile) childEnv.CADFLOW_PROFILE_DIR = profile;
-  // Set by Electron-based tools that run this command line; it would start Electron as plain Node.
-  delete childEnv.ELECTRON_RUN_AS_NODE;
 
   const watcher = watch(userFolder);
   try {
     return await new Promise<Launched>((resolve, reject) => {
-      const child = spawn(command, [...args, ...(options.args ?? [])], { env: childEnv, detached, stdio: 'ignore', windowsHide: false });
+      const child = spawn(command, [...args, ...(options.args ?? [])], { env: childEnv(env, options), detached, stdio: 'ignore', windowsHide: false });
       const timer = setTimeout(() => {
         const message = `cadflow did not start within ${longestStart / 1000} seconds, and may still be open. See ${join(userFolder, 'logs')}.`;
         finish(() => reject(new Error(message)));

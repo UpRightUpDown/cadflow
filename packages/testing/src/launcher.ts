@@ -76,7 +76,9 @@ export async function launchApp(
   }
   const profile = inPlace ? options.profileFrom! : join(run, 'profile');
   if (inPlace) forgetDevtoolsPort(profile);
-  const { client, child } = await launch({ userFolder, profile, detached: false, env: options.env, args: inPlace ? signInArgs : [] });
+  // The window works off screen; CADFLOW_SHOW_WINDOW=1 shows it, for a person who wants to watch.
+  const show = (options.env ?? process.env).CADFLOW_SHOW_WINDOW === '1';
+  const { client, child } = await launch({ userFolder, profile, detached: false, show, env: options.env, args: inPlace ? signInArgs : [] });
   if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   try {

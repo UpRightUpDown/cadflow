@@ -53,3 +53,10 @@ export function readSessionFile(path: string, screens: readonly Rect[]): Session
   }
   return readSession(text, screens);
 }
+
+/** A place of that size left of every screen, for a window that runs unseen. */
+export function offScreenBounds(size: { width: number; height: number }, screens: readonly Rect[]): Rect {
+  const left = Math.min(0, ...screens.map((s) => s.x));
+  const top = Math.min(0, ...screens.map((s) => s.y));
+  return { x: left - size.width - 1000, y: top, ...size };
+}
