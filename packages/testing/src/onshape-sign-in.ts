@@ -149,7 +149,7 @@ async function settle(page: Page): Promise<'signed-in' | 'signed-out'> {
 }
 
 // A real click in the middle of the element the expression finds.
-async function click(page: Page, element: string, what: string): Promise<void> {
+async function click(page: Page, element: string, what: string, within = longest): Promise<void> {
   const box = await waitFor(what, () =>
     page.read<{ x: number; y: number } | null>(`(() => {
       const el = ${element};
@@ -158,6 +158,7 @@ async function click(page: Page, element: string, what: string): Promise<void> {
       const r = el.getBoundingClientRect();
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     })()`),
+    within,
   );
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
@@ -207,10 +208,11 @@ async function signIn(page: Page, profile: string): Promise<void> {
         const seen = await page.read<Seen>(look);
         if (seen.onshape && seen.path.startsWith('/signin') && seen.password) return true;
         const quiet = seen.onshape && seen.path.startsWith('/signin') && seen.lines.every((line) => before.lines.includes(line));
-        if (quiet && presses < 3 && Date.now() - pressedAt > 6_000 && (await page.read<boolean>(`!!(${continueButton})`))) {
-          await click(page, continueButton, 'the Continue button');
+        if (quiet && presses < 3 && Date.now() - pressedAt > 6_000) {
           presses++;
           pressedAt = Date.now();
+          // A button gone by now is not waited for: the password field may be on its way.
+          await click(page, continueButton, 'the Continue button', 1_000);
         }
         return false;
       }, 20_000).catch(() => false);
