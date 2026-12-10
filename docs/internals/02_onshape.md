@@ -1,6 +1,6 @@
 # Onshape's page
 
-`packages/toolkit` is the only code that names anything inside Onshape's page. This page holds how it finds things there, what it relies on and the traps.
+`packages/toolkit` is the only code that names anything inside Onshape's page. This page holds how it finds things there, what it relies on and the traps. [03_onshape_reference.md](03_onshape_reference.md) holds the rest of what is known about the page: its socket, what the tab holds, the 3D view and Onshape's own screen.
 
 ## Finding code in the page
 
