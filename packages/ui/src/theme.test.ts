@@ -26,7 +26,8 @@ describe('theme.css hover-fade', () => {
   // Tailwind v4's active:scale-[0.97] sets the scale property, not transform, so scale is what must transition.
   it('fades colours out over 150 ms and animates the press on scale', () => {
     const button = readFileSync(new URL('components/button.tsx', import.meta.url), 'utf8');
-    expect(button).toMatch(/hover-fade active:scale-/);
+    expect(button).toMatch(/\bhover-fade\b/);
+    expect(button).toMatch(/\bactive:scale-/);
     expect(rule).toMatch(/transition-property:\s*background-color,\s*border-color,\s*color,\s*opacity,\s*scale;/);
     expect(durations(rule)).toEqual(['150ms', '150ms', '150ms', '150ms', 'var(--duration-press)']);
   });
