@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { ArgsOf, OperationDefinition, ResultOf } from '@cadflow/contracts/operation';
-import { callAnswer, shellEvent, shellState, type ShellEvent, type ShellState } from '@cadflow/contracts/shell';
+import { callAnswer, shellEvent, shellState, type ShellEvent, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 
 interface Bridge {
   call(name: string, args: unknown): Promise<unknown>;
   onState(listener: (state: unknown) => void): () => void;
   onEvent(listener: (event: unknown) => void): () => void;
   setRecording(recording: boolean): void;
-  setTourAnchor(anchor: { step: string; x: number; width: number } | null): void;
+  setTourAnchor(anchor: TourAnchor | null): void;
 }
 
 declare global {

@@ -99,6 +99,11 @@ export const shellEvent = z.object({ type: z.enum(['focus-address']) });
 export type ShellEvent = z.infer<typeof shellEvent>;
 
 
+/** What the shell sends on `channels.call`: an operation's name and its arguments, which the operation checks. */
+export const shellCall = z.object({ name: z.string(), args: z.unknown() });
+export type ShellCall = z.infer<typeof shellCall>;
+
+/** What the main process answers on `channels.call`. */
 export const callAnswer = z.union([
   z.object({ result: z.unknown() }),
   z.object({ error: z.object({ code: z.string(), message: z.string() }) }),

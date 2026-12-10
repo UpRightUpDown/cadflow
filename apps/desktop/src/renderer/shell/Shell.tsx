@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
 import { useEffect, useLayoutEffect } from 'react';
-import type { ShellState } from '@cadflow/contracts/shell';
+import type { ShellState, TourAnchor, TourStep } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { run, useShellState } from '../bridge.ts';
 import { TabStrip } from './TabStrip.tsx';
@@ -44,9 +44,9 @@ export function Shell() {
 // Tells the overlay where the control the tour's step points at sits, after each render and resize.
 // Only a change is sent.
 let sentAnchor = 'null';
-function sendTourAnchor(step: string | null): void {
+function sendTourAnchor(step: TourStep | null): void {
   const rect = step ? document.querySelector(`[data-tour~="${step}"]`)?.getBoundingClientRect() : undefined;
-  const anchor = step && rect ? { step, x: rect.left, width: rect.width } : null;
+  const anchor: TourAnchor | null = step && rect ? { step, x: rect.left, width: rect.width } : null;
   if (JSON.stringify(anchor) === sentAnchor) return;
   sentAnchor = JSON.stringify(anchor);
   window.cadflow.setTourAnchor(anchor);
