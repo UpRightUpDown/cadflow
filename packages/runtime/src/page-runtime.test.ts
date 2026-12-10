@@ -546,6 +546,15 @@ describe('startPage', () => {
       expect(page.of('log').map((m) => m.message)).toEqual(['called by outside']);
     });
 
+    it('runs the toolkit for an outside program, as it does for a package', async () => {
+      const page = tab();
+      await page.send(packages([]));
+      await page.send({ type: 'call', call: 6, function: 'cadflow.view.fit', args: {} });
+      await page.send({ type: 'call', call: 7, function: 'cadflow.nothing', args: {} });
+      expect(page.of('result')).toEqual([{ type: 'result', call: 6, value: 'toolkit answer' }]);
+      expect(page.of('error')).toEqual([expect.objectContaining({ type: 'error', call: 7, code: 'function-not-found' })]);
+    });
+
     it("sends a package's own after-event to the packages that listen, with their filters", async () => {
       const listen = "cadflow.events.on('acme.a.turned', { view: 'top' }, (event) => cadflow.log('heard', event.view));";
       const emit = "cadflow.commands.handle('acme.a.go', async (args) => cadflow.events.emit('acme.a.turned', { view: args.view }));";
@@ -636,6 +645,16 @@ describe('startPage', () => {
         });`);
       expect(out).toEqual({ added: ['F1'], refs: {} });
       expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' } } } }], elementId: 'e1', by: 'acme.a' } }]);
+    });
+
+    it("sends an outside program's step through the same chain, as the package outside", async () => {
+      const plans: unknown[] = [];
+      const page = tab({ element: () => 'e1', call: (name: string, args: unknown) => (plans.push({ name, args }), { value: { added: ['F1'], refs: {} } }) });
+      await page.send(packages([pkg('globex.b', "cadflow.events.on('model.changing', (event, next) => { cadflow.log('changing for', event.package); return next(); });")]));
+      await page.send({ type: 'call', call: 1, function: 'cadflow.partStudio.change', args: { changes: extrude } });
+      await vi.waitFor(() => expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: { added: ['F1'], refs: {} } }]));
+      expect(page.of('log').map((m) => m.message)).toEqual(['changing for outside']);
+      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '25 mm' } } } }], elementId: 'e1', by: 'outside control' } }]);
     });
 
     it('lets a handler stop a step, so nothing is sent, and names the package that stopped it', async () => {

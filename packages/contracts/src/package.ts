@@ -500,7 +500,7 @@ export const packagesDocs = defineOperation({
 export const functionsCall = defineOperation({
   name: 'functions.call',
   description:
-    "Call a package's function, as another package would, and answer what it gave back: a page function in the tab on screen, a host function in the package's host, with no tab needed. The person must first allow outside programs to call that package's functions, on the Packages screen.",
+    "Call a package's function, as another package would, or one of the toolkit's by its name in cadflow.d.ts, such as cadflow.document.info, and answer what it gave back: a page function or the toolkit's in the tab on screen, a host function in the package's host, with no tab needed. The person must first allow outside programs to call a package's functions, on the Packages screen; the toolkit's need no allowing.",
   access: 'act',
   args: z.object({
     id: z.string().describe("The function's id, such as acme.features"),
@@ -511,12 +511,12 @@ export const functionsCall = defineOperation({
     error: z
       .object({ code: z.string(), message: z.string() })
       .optional()
-      .describe("The function's own error, with one of the codes its manifest lists, if it threw one"),
+      .describe("The function's own error, with one of the codes its manifest lists or the toolkit's own, if it threw one"),
   }),
   errors: {
     ...packageNotFound,
     'not-allowed': "The person has not let outside programs call this package's functions.",
-    'function-not-found': 'The package offers no function with that id.',
+    'function-not-found': 'The package, or cadflow, offers no function with that id.',
     'package-off': 'The package is off, or not running in the tab on screen.',
     'no-handler': 'The package runs, but its code did not hand cadflow the function.',
     'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",

@@ -766,6 +766,26 @@ describe('Packages calling each other', () => {
     expect(revisionOf('globex.ask')).toBeGreaterThan(second);
   });
 
+  it("lets outside programs call the toolkit's functions in the Onshape document on screen, with no package to allow", async () => {
+    const { packages } = setUp({ packagesJson: '{ "on": [] }' });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    const info = packages.callFunction('cadflow.document.info', {});
+    const call = tab.last('call')!;
+    expect(call).toMatchObject({ function: 'cadflow.document.info', args: {} });
+    expect(call).not.toHaveProperty('caller');
+    packages.pages.receive(1, { type: 'result', call: call.call, value: { elementName: 'Part Studio 1' } });
+    await expect(info).resolves.toEqual({ result: { elementName: 'Part Studio 1' } });
+    // The toolkit's own errors come back as answers, as a package function's own do.
+    const moved = packages.callFunction('cadflow.view.fit', {});
+    packages.pages.receive(1, { type: 'error', call: tab.last('call')!.call, code: 'wrong-place', message: 'No 3D view.' });
+    await expect(moved).resolves.toEqual({ error: { code: 'wrong-place', message: 'No 3D view.' } });
+    tab.go('https://example.com/');
+    await expect(packages.callFunction('cadflow.document.info', {})).rejects.toMatchObject({ code: 'not-available' });
+  });
+
   it("lets outside programs call a package's functions only once the person allows it, in packages.json", async () => {
     const { packages, folder } = setUp({ more: { views: offering }, packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);

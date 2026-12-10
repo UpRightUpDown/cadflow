@@ -55,7 +55,7 @@ export async function callFunction(options: {
   const { id, caller } = options;
   const args = options.args === undefined ? {} : jsonCopy(options.args);
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return failure('invalid-args', 'Give a function its arguments as an object, such as { view: "top" }.');
-  if (id.startsWith('cadflow.') && caller !== 'outside' && 'pkg' in caller) {
+  if (id.startsWith('cadflow.') && (caller === 'outside' || 'pkg' in caller)) {
     const answer = await options.toolkit(id.slice('cadflow.'.length), args);
     if ('error' in answer && answer.error.code === 'unknown-function') return failure('function-not-found', `cadflow has no function named ${id}.`);
     return answer;

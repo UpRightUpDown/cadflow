@@ -164,3 +164,9 @@ cadflow call functions.call '{"id":"acme.features","args":{"failing":true}}'
 ```
 
 The answer has `result`, or `error` with one of the function's own error codes. cadflow's own errors, such as `not-allowed` or `invalid-args`, end the call. The function's code gets `outside` as its caller.
+
+The toolkit's functions need no allowing. An outside program calls them by the same names, in the Onshape document on screen, and a step it makes reaches `model.changing` with `outside` as its package:
+
+```sh
+cadflow call functions.call '{"id":"cadflow.document.info"}'
+```
