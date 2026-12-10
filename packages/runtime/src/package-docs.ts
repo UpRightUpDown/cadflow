@@ -17,6 +17,11 @@ const callErrors = [
   ['no-handler', 'The package runs, but its code has not handed cadflow the function.'],
   ['failed', 'The function failed, or answered something its manifest does not allow.'],
 ];
+/** The errors a call to a host function can also end with. */
+const hostCallErrors = [
+  ['host-stopped', "The package's host stopped while it answered. The next call starts it again."],
+  ['host-off', "The package's host stopped twice, so cadflow left it off until the package changes or is turned off and on."],
+];
 
 /** The TypeScript a developer saves beside their page code, next to cadflow.d.ts. */
 export function packageTypes(m: Manifest): string {
@@ -53,7 +58,7 @@ export function packageReference(m: Manifest): string {
   if (m.functions.length > 0) {
     out.push('## Functions', '', `Call them with \`cadflow.functions.call\`, with \`${m.id}\` in your manifest's \`needs\`.`, '');
     for (const f of m.functions) {
-      const errors = [...Object.entries(f.errors), ...callErrors].map(([code, meaning]) => `- \`${code}\`: ${meaning}`);
+      const errors = [...Object.entries(f.errors), ...callErrors, ...(f.host ? hostCallErrors : [])].map(([code, meaning]) => `- \`${code}\`: ${meaning}`);
       out.push(
         `### ${f.id}`,
         '',

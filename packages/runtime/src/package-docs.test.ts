@@ -90,4 +90,25 @@ describe('package docs', () => {
     expect(text).toContain('- `package-off`:');
     expect(text).toContain('### acme.views.turning\n\nBefore: Acme is about to turn the view. Its handlers run as a chain');
   });
+
+  it("lists a host function's own failures, and only its", () => {
+    const text = packageReference(
+      manifest.parse({
+        id: 'acme.parts',
+        name: 'Acme parts',
+        version: '1.0.0',
+        developer: 'Acme',
+        page: 'page.js',
+        host: 'host.js',
+        functions: [
+          { id: 'acme.parts.count', description: 'Counts in the host.', host: true },
+          { id: 'acme.parts.show', description: 'Shows in the tab.' },
+        ],
+      }),
+    );
+    const [host, page] = text.split('### acme.parts.show');
+    expect(host).toContain('- `host-stopped`:');
+    expect(host).toContain('- `host-off`:');
+    expect(page).not.toContain('host-');
+  });
 });

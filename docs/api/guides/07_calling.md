@@ -79,10 +79,13 @@ When a call fails, `call` throws an error with one of these codes, or one of the
 |---|---|
 | `package-off` | The package is off, missing or broken, or has not started in this tab |
 | `not-needed` | Your manifest does not list the package in `needs` |
-| `function-not-found` | The package offers no function with that id |
+| `function-not-found` | The package, or cadflow, offers no function with that id |
 | `invalid-args` | The arguments do not fit its manifest. The message names the field |
 | `no-handler` | The package runs, but has not handed cadflow the function |
 | `failed` | The function failed, or answered something its manifest does not allow |
+| `host-stopped` | The function is in the package's host code, and its host stopped while it answered. The next call starts it again |
+| `host-off` | The function is in the package's host code, and its host stopped twice, so cadflow left it off |
+| `off` | Your package was turned off or stopped while its code still ran |
 
 ## Required and optional packages
 
