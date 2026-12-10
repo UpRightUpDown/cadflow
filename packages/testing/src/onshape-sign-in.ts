@@ -97,31 +97,40 @@ class Page {
 }
 
 interface Seen {
+  onshape: boolean;
   path: string;
   ready: boolean;
   email: boolean;
   password: boolean;
-  problem: string;
+  // The page's visible text, a line each: what appears after a click is Onshape's answer to it.
+  lines: string[];
 }
 
 const look = `(() => {
   const shown = (el) => !!el && el.getBoundingClientRect().width > 0;
-  const verification = document.body.innerText.match(/[^\\n]*sign-in verification[^\\n]*/i);
-  const problem = [...document.querySelectorAll('[role=alert], .alert, .error, .os-form-error')].filter(shown).map((el) => el.innerText.trim()).concat(verification ? [verification[0]] : []).filter(Boolean).join(' ');
   return {
+    onshape: location.origin === 'https://cad.onshape.com',
     path: location.pathname,
     ready: document.readyState === 'complete',
     email: shown(document.querySelector('input[name=username]')),
     password: shown(document.querySelector('input[name=password]')),
-    problem,
+    lines: document.body.innerText.split('\\n').map((line) => line.trim()).filter(Boolean),
   };
 })()`;
+
+// What Onshape said since `before`, such as "Email not recognized.", for the failure message.
+async function answer(page: Page, before: Seen, otherwise: string): Promise<string> {
+  const said = (await page.read<Seen>(look)).lines.filter((line) => !before.lines.includes(line)).join(' ');
+  return said ? `Onshape said "${said}"` : otherwise;
+}
 
 // Whether the page settles signed in, or on the sign-in page.
 async function settle(page: Page): Promise<'signed-in' | 'signed-out'> {
   let since = 0;
   return waitFor('Onshape to show either a signed-in page or its sign-in page', async () => {
     const seen = await page.read<Seen>(look);
+    // Never types into, or trusts, a page that is not Onshape's own.
+    if (!seen.onshape) return undefined;
     if (seen.path.startsWith('/signin')) {
       since = 0;
       return seen.email || seen.password ? 'signed-out' : undefined;
@@ -177,20 +186,18 @@ async function signIn(page: Page, profile: string): Promise<void> {
     if (first.email && !first.password) {
       await click(page, `document.querySelector('input[name=username]')`, 'the email field');
       await type(page, account.email);
+      const before = await page.read<Seen>(look);
       await click(page, shownButton('/^(continue|next)$/i'), 'the Continue button');
-      await waitFor('the password field', async () => (await page.read<Seen>(look)).password, 20_000);
+      const asked = await waitFor('the password field', async () => (await page.read<Seen>(look)).password, 20_000).catch(() => false);
+      if (!asked) throw fail(`${await answer(page, before, 'The password field never came.')} after the email.`);
     }
     await click(page, `document.querySelector('input[name=password]')`, 'the password field');
     await type(page, account.password);
-    // Only what appears after pressing Sign in counts as Onshape's answer.
-    const earlier = (await page.read<Seen>(look)).problem;
+    const before = await page.read<Seen>(look);
     await click(page, `[...document.querySelectorAll('button[type=submit]')].find((b) => b.getBoundingClientRect().width > 0)`, 'the Sign in button');
-    const left = await waitFor('Onshape to leave its sign-in page', async () => {
-      const seen = await page.read<Seen>(look);
-      return seen.path.startsWith('/signin') ? (seen.problem && seen.problem !== earlier ? { problem: seen.problem } : undefined) : { problem: '' };
-    }).catch(() => ({ problem: 'it stayed on the sign-in page.' }));
-    if (left.problem) throw fail(left.problem);
-    if ((await settle(page)) !== 'signed-in') throw fail('it went back to the sign-in page after signing in.');
+    const left = await waitFor('Onshape to leave its sign-in page', async () => !(await page.read<Seen>(look)).path.startsWith('/signin')).catch(() => false);
+    if (!left) throw fail(`${await answer(page, before, 'It stayed on the sign-in page.')} after the password.`);
+    if ((await settle(page)) !== 'signed-in') throw fail('It went back to the sign-in page after signing in.');
   } catch (error) {
     if (existsSync(mark)) throw error;
     throw fail(error instanceof Error ? error.message : String(error));
