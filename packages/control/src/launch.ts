@@ -86,7 +86,7 @@ export async function launch(options: {
   show?: boolean;
   env?: NodeJS.ProcessEnv;
 }): Promise<Launched> {
-  const { userFolder, profile, detached } = options;
+  const { userFolder, detached } = options;
   const env = options.env ?? process.env;
   mkdirSync(userFolder, { recursive: true });
   const running = await answering(userFolder);
