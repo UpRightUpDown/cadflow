@@ -1,13 +1,27 @@
+import type { ShellState } from '@cadflow/contracts/shell';
 import { useShellState } from '../bridge.ts';
 import { KeysScreen } from './KeysScreen.tsx';
 import { PackagesScreen } from './PackagesScreen.tsx';
 import { Palette } from './Palette.tsx';
 import { SettingsScreen } from './SettingsScreen.tsx';
+import { TourCoach } from './TourCoach.tsx';
 
-/** The page above the tabs, for the palette and the keys and settings screens. */
+/** The page above the tabs, for the palette, the keys and settings screens, and the tour. */
 export function Overlay() {
   const state = useShellState();
   if (!state) return null;
+  return (
+    <>
+      {/* A screen under the docked tour scrolls its last rows clear of it (styles.css). */}
+      <div className="contents" data-tour-docked={state.tour && !state.hidden ? '' : undefined}>
+        <OnScreen state={state} />
+      </div>
+      {state.tour && !state.hidden && <TourCoach state={state} step={state.tour} />}
+    </>
+  );
+}
+
+function OnScreen({ state }: { state: ShellState }) {
   // Each opening starts fresh, with the search it opened with.
   const key = `${state.screen}:${state.search}`;
   if (state.screen === 'palette') return <Palette key={key} state={state} />;

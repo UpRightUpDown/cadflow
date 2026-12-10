@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import { BrowserWindow, nativeTheme, WebContentsView, type IpcMainEvent, type IpcMainInvokeEvent, type Rectangle, type WebContents } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
-import type { Screen, ShellEvent, ShellState } from '@cadflow/contracts/shell';
-import { shellHeight, tabRowHeight, tourRowHeight, windowBackground, windowForeground } from '@cadflow/ui/window';
+import type { Screen, ShellEvent, ShellState, TourStep } from '@cadflow/contracts/shell';
+import { shellHeight, tabRowHeight, windowBackground, windowForeground } from '@cadflow/ui/window';
 import icon from '../../../../build/icon.png?asset';
 import { isShellPage, shellPageUrl } from './own-page.ts';
 import { Tabs } from './tabs.ts';
@@ -22,7 +22,7 @@ const preloads = join(import.meta.dirname, '../preload');
 
 /**
  * The window: the shell's two rows drawn by the window's own page, the tabs below them, and an
- * overlay page above everything for the palette and the keys and settings screens. The overlay
+ * overlay page above everything for the palette, the keys and settings screens and the tour. The overlay
  * is a second page because a tab's page is drawn over the window's own page, and it is kept
  * loaded so the palette opens at once.
  */
@@ -34,7 +34,8 @@ export class ShellWindow {
   #screen: Screen | null = null;
   #search = '';
   #hidden: boolean;
-  #tour = false;
+  #tour: TourStep | null = null;
+  #overlayOff = false;
   #normal: Rectangle;
 
   constructor(options: ShellWindowOptions) {
@@ -79,6 +80,19 @@ export class ShellWindow {
     this.window.contentView.addChildView(this.#overlay);
     this.#load(this.window.webContents, '');
     this.#load(this.#overlay.webContents, 'overlay');
+    // The overlay can cover the page, so a crashed one loads again rather than leave the page
+    // covered. One that keeps crashing turns itself off, and Onshape carries on without it.
+    let crashes = 0;
+    this.#overlay.webContents.on('render-process-gone', (_event, details) => {
+      if (details.reason === 'clean-exit' || this.#overlay.webContents.isDestroyed()) return;
+      if (++crashes > 2) {
+        this.#overlayOff = true;
+        this.#overlay.setVisible(false);
+        (this.tabs.activeContents() ?? this.window.webContents).focus();
+        return;
+      }
+      this.#overlay.webContents.reload();
+    });
     options.onContents(this.window.webContents);
     options.onContents(this.#overlay.webContents);
 
@@ -140,8 +154,19 @@ export class ShellWindow {
     if (screen === this.#screen && search === this.#search) return;
     this.#search = screen === null ? '' : search;
     this.#screen = screen;
-    this.#overlay.setVisible(screen !== null);
-    if (screen !== null) {
+    this.#showOverlay();
+    this.#changed();
+  }
+
+  /** The overlay shows for a screen, and for the tour while the shell's rows it points at show. */
+  #overlayShowing(): boolean {
+    return !this.#overlayOff && (this.#screen !== null || (this.#tour !== null && !this.#hidden));
+  }
+
+  #showOverlay(): void {
+    const showing = this.#overlayShowing();
+    this.#overlay.setVisible(showing);
+    if (showing) {
       // On top of the tabs, which are added after it.
       this.window.contentView.addChildView(this.#overlay);
       this.#layoutOverlay();
@@ -149,7 +174,6 @@ export class ShellWindow {
     } else {
       (this.tabs.activeContents() ?? this.window.webContents).focus();
     }
-    this.#changed();
   }
 
   setHidden(hidden: boolean): void {
@@ -157,15 +181,14 @@ export class ShellWindow {
     this.#hidden = hidden;
     if (process.platform === 'darwin') this.window.setWindowButtonVisibility(!hidden);
     this.tabs.layout();
-    this.#layoutOverlay();
+    if (this.#tour !== null && this.#screen === null) this.#showOverlay();
+    else this.#layoutOverlay();
     this.#changed();
   }
 
-  #setTour(showing: boolean): void {
-    if (showing === this.#tour) return;
-    this.#tour = showing;
-    this.tabs.layout();
-    this.#layoutOverlay();
+  /** Moves the focus to the tour while it shows over the page. */
+  focusTour(): void {
+    if (this.#tour !== null && this.#screen === null && this.#overlayShowing()) this.#overlay.webContents.focus();
   }
 
   focusAddress(): void {
@@ -175,8 +198,11 @@ export class ShellWindow {
   }
 
   push(state: ShellState): void {
-    // The page makes room for the tour's row as the shell draws it.
-    this.#setTour(state.tour !== null);
+    // The tour takes the focus as it starts. A step the person does keeps the focus where they
+    // put it, such as the address bar of a tab they opened; Esc reaches the tour from the shell too.
+    const was = this.#tour;
+    this.#tour = state.tour;
+    if ((was === null) !== (state.tour === null) && this.#screen === null) this.#showOverlay();
     for (const contents of [this.window.webContents, this.#overlay.webContents]) {
       if (!contents.isDestroyed()) contents.send(channels.state, state);
     }
@@ -192,17 +218,23 @@ export class ShellWindow {
     // so it shows what was just done, such as a screen opened or a notice.
     await new Promise((resolve) => setImmediate(resolve));
     // A window that is not drawn has no frames to wait for: the capture then fails as not drawn.
+    // Motion that is running ends first, so a card growing in is pictured whole.
     const drawn = (contents: WebContents) =>
       Promise.race([
-        contents.executeJavaScript('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))').catch(() => {}),
+        contents
+          .executeJavaScript(
+            'Promise.all(document.getAnimations().map((each) => each.finished.catch(() => {}))).then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))',
+          )
+          .catch(() => {}),
         new Promise((resolve) => setTimeout(resolve, 500)),
       ]);
-    await Promise.all([drawn(this.window.webContents), ...(this.#screen !== null ? [drawn(this.#overlay.webContents)] : [])]);
+    const overlayShown = this.#overlayShowing();
+    await Promise.all([drawn(this.window.webContents), ...(overlayShown ? [drawn(this.#overlay.webContents)] : [])]);
     const shell = await this.window.webContents.capturePage();
     // A tab that cannot be pictured fails the whole picture: a window with an empty page in it
     // would look like Onshape had drawn nothing.
     const tab = this.tabs.count > 0 && this.tabs.activeId !== null ? await this.tabs.captureImage() : null;
-    const overlay = this.#screen !== null ? await this.#overlay.webContents.capturePage() : null;
+    const overlay = overlayShown ? await this.#overlay.webContents.capturePage() : null;
     return { shell, tab, overlay, top: this.pageTop() };
   }
 
@@ -212,7 +244,7 @@ export class ShellWindow {
    * which would otherwise sit over the page's own top corner.
    */
   pageTop(): number {
-    if (!this.#hidden) return shellHeight + (this.#tour ? tourRowHeight : 0);
+    if (!this.#hidden) return shellHeight;
     return process.platform === 'darwin' ? 0 : tabRowHeight;
   }
 

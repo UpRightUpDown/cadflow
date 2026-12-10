@@ -7,6 +7,7 @@ interface Bridge {
   onState(listener: (state: unknown) => void): () => void;
   onEvent(listener: (event: unknown) => void): () => void;
   setRecording(recording: boolean): void;
+  setTourAnchor(anchor: { step: string; x: number; width: number } | null): void;
 }
 
 declare global {

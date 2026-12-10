@@ -7,17 +7,18 @@ export interface Seen {
 }
 
 /**
- * The first-run tour. Each step is done by the person in the real interface, by mouse,
- * key or outside control alike, so the tour only watches the shell and moves on when it sees the
- * step done. It never acts for the person.
+ * The first-run tour. Each step is done by the person in the real interface, by mouse, key or
+ * outside control alike, so the tour only watches the shell and moves on when it sees the step
+ * done. It never acts for the person; Next and Back only move the tour.
  */
 export class Tour {
   #step: TourStep | null = null;
-  // The tabs open when the tour began, so only a tab opened since counts as opening one.
+  #seen: Seen = { tabs: [], screen: null };
+  // The tabs open when the tabs step began, so only a tab opened since counts as opening one.
   #tabs = new Set<number>();
   readonly #onChange: () => void;
 
-  /** `onChange` hears the tour start and end; a step seen done is drawn with the change that did it. */
+  /** `onChange` hears every move the person makes; a step seen done is drawn with the change that did it. */
   constructor(onChange: () => void) {
     this.#onChange = onChange;
   }
@@ -26,10 +27,8 @@ export class Tour {
     return this.#step;
   }
 
-  start(tabs: number[]): void {
-    this.#step = 'tabs';
-    this.#tabs = new Set(tabs);
-    this.#onChange();
+  start(): void {
+    this.#go('welcome');
   }
 
   end(): void {
@@ -37,14 +36,28 @@ export class Tour {
     this.#onChange();
   }
 
-  /** Moves on past every step the shell shows done. */
-  see(seen: Seen): void {
-    while (this.#step !== null && this.#done(this.#step, seen)) this.#step = tourSteps[tourSteps.indexOf(this.#step) + 1]!;
+  next(): void {
+    if (this.#step === null) return;
+    this.#go(tourSteps[tourSteps.indexOf(this.#step) + 1] ?? null);
   }
 
-  #done(step: TourStep, { tabs, screen }: Seen): boolean {
-    if (step === 'tabs') return tabs.some((id) => !this.#tabs.has(id));
-    if (step === 'done') return false;
-    return screen === step;
+  back(): void {
+    if (this.#step === null || this.#step === 'welcome') return;
+    this.#go(tourSteps[tourSteps.indexOf(this.#step) - 1]!);
+  }
+
+  /** Moves on past a step the shell shows done since the last look. */
+  see(seen: Seen): void {
+    const before = this.#seen;
+    this.#seen = seen;
+    if (this.#step === 'tabs' && seen.tabs.some((id) => !this.#tabs.has(id))) this.#go('palette', false);
+    // A screen counts when it opens on its own step, so a step gone back to waits for it to open again.
+    if (this.#step !== null && seen.screen === this.#step && before.screen !== this.#step) this.#go(tourSteps[tourSteps.indexOf(this.#step) + 1]!, false);
+  }
+
+  #go(step: TourStep | null, tell = true): void {
+    this.#step = step;
+    if (step === 'tabs') this.#tabs = new Set(this.#seen.tabs);
+    if (tell) this.#onChange();
   }
 }
