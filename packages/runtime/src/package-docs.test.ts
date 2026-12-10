@@ -33,17 +33,25 @@ const views = manifest.parse({
   needs: [{ id: 'globex.parts', optional: true }],
 });
 
-// Type-checks `code` as page code, with cadflow.d.ts and the package's types beside it.
-function typeCheck(code: string): string {
+// Type-checks each piece of page code, with cadflow.d.ts and the package's types beside it. All
+// pieces go through one run of tsc, because each start of tsc takes most of a second.
+function typeCheck(codes: string[]): string[] {
   const dir = mkdtempSync(join(tmpdir(), 'cadflow-package-types-'));
   try {
     copyFileSync(join(root, 'packages/api/cadflow.d.ts'), join(dir, 'cadflow.d.ts'));
     writeFileSync(join(dir, 'acme.views.d.ts'), packageTypes(views));
-    writeFileSync(join(dir, 'page.ts'), `export {};\nasync function run() {\n${code}\n}\nvoid run;\n`);
-    const config = { compilerOptions: { target: 'es2024', lib: ['es2024'], module: 'esnext', strict: true, noEmit: true, types: [] }, files: ['cadflow.d.ts', 'acme.views.d.ts', 'page.ts'] };
+    const pages = codes.map((code, i) => {
+      writeFileSync(join(dir, `page-${i}.ts`), `export {};\nasync function run() {\n${code}\n}\nvoid run;\n`);
+      return `page-${i}.ts`;
+    });
+    const config = { compilerOptions: { target: 'es2024', lib: ['es2024'], module: 'esnext', strict: true, noEmit: true, types: [] }, files: ['cadflow.d.ts', 'acme.views.d.ts', ...pages] };
     writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(config));
-    const result = spawnSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', join(dir, 'tsconfig.json'), '--pretty', 'false'], { encoding: 'utf8' });
-    return `${result.stdout}${result.stderr}`.trim();
+    const result = spawnSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json', '--pretty', 'false'], { cwd: dir, encoding: 'utf8' });
+    // A diagnostic starts at the line's start with its file; the lines under it are indented.
+    const diagnostics = `${result.stdout}${result.stderr}`.trim().split(/\r?\n(?=\S)/).filter(Boolean);
+    const elsewhere = diagnostics.filter((d) => !pages.some((page) => d.startsWith(`${page}(`)));
+    if (elsewhere.length > 0) throw new Error(`tsc failed outside the page code:\n${elsewhere.join('\n')}`);
+    return pages.map((page) => diagnostics.filter((d) => d.startsWith(`${page}(`)).join('\n'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -65,19 +73,31 @@ describe('package docs', () => {
       cadflow.events.on('acme.views.turning', async (event, next) => next({ view: event.view.toUpperCase() }));
       await cadflow.events.emit('acme.views.turning', { view: 'top' }, (event) => event.view);
       void n; void anything;`;
-    expect(typeCheck(good)).toBe('');
-    expect(typeCheck("await cadflow.functions.call('acme.views.count', { failing: 'yes' });")).toContain("Type 'string' is not assignable to type 'boolean");
-    expect(typeCheck("const { parts } = await cadflow.functions.call('acme.views.count');")).toContain("Property 'parts' does not exist");
-    expect(typeCheck("cadflow.events.on('acme.views.turned', { view: 'side' }, () => {});")).toContain('"side"');
+    const either = (other: string, args: string) => `const id = Math.random() > 0.5 ? 'acme.views.read' : '${other}';\nawait cadflow.functions.call(id${args});`;
+    const [goodErrors, wrongArg, wrongField, wrongEvent, noArgs, eitherBare, eitherArgs, untypedBare, untypedArgs, anyId] = typeCheck([
+      good,
+      "await cadflow.functions.call('acme.views.count', { failing: 'yes' });",
+      "const { parts } = await cadflow.functions.call('acme.views.count');",
+      "cadflow.events.on('acme.views.turned', { view: 'side' }, () => {});",
+      "await cadflow.functions.call('acme.views.read');",
+      either('acme.views.anything', ''),
+      either('acme.views.anything', ', { limit: 1 }'),
+      either('globex.untyped', ''),
+      either('globex.untyped', ', { limit: 1 }'),
+      "const id: string = 'globex.any';\nawait cadflow.functions.call(id, { any: 1 });",
+    ]);
+    expect(goodErrors).toBe('');
+    expect(wrongArg).toContain("Type 'string' is not assignable to type 'boolean");
+    expect(wrongField).toContain("Property 'parts' does not exist");
+    expect(wrongEvent).toContain('"side"');
     // A function whose arguments have a required field cannot be called without them.
-    expect(typeCheck("await cadflow.functions.call('acme.views.read');")).toContain('Expected 2 arguments');
+    expect(noArgs).toContain('Expected 2 arguments');
     // Nor through an id that may be one of several: the code narrows it first. A plain string is any function.
-    const either = (other: string, args: string) => typeCheck(`const id = Math.random() > 0.5 ? 'acme.views.read' : '${other}';\nawait cadflow.functions.call(id${args});`);
-    expect(either('acme.views.anything', '')).not.toBe('');
-    expect(either('acme.views.anything', ', { limit: 1 }')).not.toBe('');
-    expect(either('globex.untyped', '')).not.toBe('');
-    expect(either('globex.untyped', ', { limit: 1 }')).not.toBe('');
-    expect(typeCheck("const id: string = 'globex.any';\nawait cadflow.functions.call(id, { any: 1 });")).toBe('');
+    expect(eitherBare).not.toBe('');
+    expect(eitherArgs).not.toBe('');
+    expect(untypedBare).not.toBe('');
+    expect(untypedArgs).not.toBe('');
+    expect(anyId).toBe('');
   });
 
   it('writes the reference: needs, functions with their arguments, answer and errors, and events', () => {
