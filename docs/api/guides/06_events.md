@@ -39,7 +39,7 @@ Your page code runs in every Onshape document tab, so the same handler is added 
 | `person.active` | After | Input again after that | nothing |
 | `selection.changed` | After | What is selected in the Part Studio or Assembly changed | `ids` |
 | `pointer.moved` | After | What is under the pointer in the 3D view changed, at most once a frame | `over` |
-| `model.changing` | Before | A package is about to change the Part Studio or Assembly with `partStudio.change` or `assembly.change` | `changes`, `package`, `place` |
+| `model.changing` | Before | A package, or an outside program as `outside`, is about to change the Part Studio or Assembly with `partStudio.change` or `assembly.change` | `changes`, `package`, `place` |
 | `model.changed` | After | The model changed, by an edit or an undo, by anyone | `elementId` |
 
 The reference gives each event's fields in `EventMap`.

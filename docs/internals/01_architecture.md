@@ -96,7 +96,7 @@ A call between packages never leaves the tab: both packages' code runs there, so
 
 A package's needs decide when it runs. Packages that need each other, even optionally, do not run: cadflow refuses to turn on the package that would close such a loop, and the packages in a loop made by hand in `packages.json` wait. So the packages that run always have an order to start in and a dependent to restart. The main process runs a package only while every package it requires runs, and gives it a new revision when a package it needs starts, stops or changes, so its code starts again and sees the packages it needs as they are. In a tab, a package's code starts after the code of the packages it needs.
 
-An outside program reaches a function through the main process, which checks that the person allowed that package, then asks the tab on screen as it does for a command. The person's choice is in `packages.json`, and no operation lets an outside program make it.
+An outside program reaches a function through the main process, which checks that the person allowed that package, then asks the tab on screen as it does for a command. The toolkit's functions are cadflow's own and need no allowing; a step one makes is the package `outside`'s, a name no package can take. The person's choice is in `packages.json`, and no operation lets an outside program make it.
 
 ## Getting and updating packages
 
