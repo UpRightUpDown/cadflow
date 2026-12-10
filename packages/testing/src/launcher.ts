@@ -5,6 +5,7 @@ import { appQuit, tabsScreenshot } from '@cadflow/contracts/operations';
 import { commandsList, commandsRun, windowScreenshot } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
 import { launch } from '@cadflow/control/launch';
+import { ensureSignedIn, forgetDevtoolsPort, signInArgs } from './onshape-sign-in.ts';
 
 export interface LaunchedApp {
   /** A typed client: `client.call(tabsOpen, { url })`. */
@@ -41,7 +42,7 @@ export function onshapeScratch(): { profile: string; document: string } {
  * Starts the built app on a fresh user folder and profile in the system's temp folder, never the
  * person's, and answers once outside control does. Given the `run` folder of an earlier launch, it
  * starts again on the same folders, as a restart would. `profileFrom` copies a signed-in profile
- * first; `packages` copies example packages into the user folder and `files` writes files there.
+ * first, and the run signs it in again if Onshape has signed it out; `packages` copies example packages into the user folder and `files` writes files there.
  * A fresh user folder shows the first-run tour; it is ended at once unless `tour` is true, so
  * pictures show the shell as a person has it after the tour.
  */
@@ -61,11 +62,15 @@ export async function launchApp(
     mkdirSync(join(userFolder, name, '..'), { recursive: true });
     writeFileSync(join(userFolder, name), text);
   }
-  const { client, child } = await launch({ userFolder, profile: inPlace ? options.profileFrom! : join(run, 'profile'), detached: false, env: options.env });
+  const profile = inPlace ? options.profileFrom! : join(run, 'profile');
+  if (options.profileFrom) forgetDevtoolsPort(profile);
+  const { client, child } = await launch({ userFolder, profile, detached: false, env: options.env, args: options.profileFrom ? signInArgs : [] });
   if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   const touring = (await client.call(commandsList, {})).commands.some((command) => command.id === 'tour.end' && command.available);
   if (touring && !options.tour) await client.call(commandsRun, { id: 'tour.end' });
+  // A run that finds the profile signed out signs it in again with the stored test account.
+  if (options.profileFrom) await ensureSignedIn(client, profile);
 
   return {
     run,
