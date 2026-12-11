@@ -6,7 +6,7 @@
 // and its one way of sending a step. It takes a plan from part-studio-changes.ts or
 // assembly-changes.ts, which was checked before it got here.
 
-import type { PlannedAssemblyChange, PlannedConnector } from './assembly-changes.ts';
+import type { OtherDocumentTab, PlannedAssemblyChange, PlannedConnector } from './assembly-changes.ts';
 import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
 import type { PlannedChange, PlannedValue } from './part-studio-changes.ts';
 
@@ -1604,7 +1604,41 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // with the configuration they are offered in: a configured Part Studio offers its parts only for
     // a configuration, so its parts are asked for in its default one.
     const offers = new Map<string, { offered: Msg[]; configuration: Msg[] }>();
-    const insertable = async (from: string, part: string | undefined, asked: Record<string, string> = {}) => {
+    // A tab in a version of another document, as the Insert dialog asks for one. Onshape's socket
+    // names neither its kind nor its inputs, which the dialog reads over REST, so its inputs and
+    // options are given by id, and what it is comes from what Onshape offers.
+    const otherInsertable = async (from: OtherDocumentTab, part: string | undefined, asked: Record<string, string>) => {
+      const configuration = Object.entries(asked).map(([parameterId, value]) => make('bsedit.GBTMParameterEnum', { parameterId, value, namespace: '' }));
+      const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceDocumentId: from.documentId, sourceVersionId: from.versionId, sourceElementId: from.elementId, configuration });
+      Object.assign(query.filter as object, { includeParts: true, includeAssemblies: true, includePartStudios: true });
+      // Onshape answers a tab, version or document it cannot open with its support message.
+      const answer = (await send(query).catch(() => null)) as { contents?: Msg[] } | null;
+      const offered = Array.isArray(answer?.contents) ? answer.contents : [];
+      const named = (kind: string) => offered.filter((o) => o.getMessageName() === `ui.document.GBTUiInsertable${kind}`);
+      const parts = named('Part');
+      if (named('Assembly').length > 0) {
+        if (part !== undefined) throw new RangeError('That tab is an Assembly: it is inserted whole, with no part.');
+        return { offer: named('Assembly')[0]!, configuration };
+      }
+      if (parts.length === 0 && named('PartStudio').length === 0 && configuration.length === 0) {
+        throw new RangeError('Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.');
+      }
+      if (part === undefined) throw new RangeError(`That tab is a Part Studio: name the part to insert, such as part: "${String(parts[0]?.partName ?? 'Part 1')}".`);
+      if (parts.length === 0) {
+        throw new RangeError(
+          configuration.length === 0
+            ? 'Onshape offers no parts of that tab without a configuration. Give each of its inputs and the option to insert by their ids, as `configuration`.'
+            : 'Onshape offers no parts of that tab in that configuration. Check the ids of its inputs and options.',
+        );
+      }
+      const matching = parts.some((o) => o.deterministicId === part) ? parts.filter((o) => o.deterministicId === part) : parts.filter((o) => o.partName === part);
+      if (matching.length !== 1) {
+        throw new RangeError(matching.length === 0 ? `That tab has no part named ${part}. Its parts are ${parts.map((o) => String(o.partName)).join(', ')}.` : `That tab has ${matching.length} parts named ${part}: give its id.`);
+      }
+      return { offer: matching[0]!, configuration };
+    };
+    const insertable = async (from: string | OtherDocumentTab, part: string | undefined, asked: Record<string, string> = {}) => {
+      if (typeof from !== 'string') return otherInsertable(from, part, asked);
       const tabs = (call(documentModel(), 'getElements') as Node[]).filter((tab) => [0, 1].includes(tab.get('elementType') as number));
       const named = tabs.filter((tab) => tab.get('elementId') === from || tab.get('name') === from);
       if (named.length !== 1) throw new RangeError(named.length === 0 ? `This document has no Part Studio or Assembly named ${from}.` : `This document has ${named.length} tabs named ${from}: give its id.`);
