@@ -531,7 +531,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   const mm = (metres: number) => round(metres * 1e3);
   const tabOf = (type: number, name: string) => {
     const tab = (use('documentModel') as Model).getActiveElement() as ({ get(key: string): unknown } & Any) | null;
-    if (!tab || tab.get('elementType') !== type) throw new RangeError(`This works only in ${name}, and the tab on screen is not one.`);
+    if (!tab || tab.get('elementType') !== type) throw fail('wrong-place', `This works only in ${name}, and the tab on screen is not one.`);
     return tab;
   };
   const idsOf = (value: unknown, what: string): string[] => {
@@ -605,7 +605,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const entities = args.entities;
     if (!Array.isArray(entities) || entities.length === 0 || entities.some((e) => typeof (e as Any)?.instance !== 'string' || typeof (e as Any)?.id !== 'string'))
       throw new RangeError('Give assembly.measure a list of at least one { instance, id }, each a face, edge or point of an instance.');
-    const elementId = assemblyId();
+    const elementId = String(tabOf(1, 'an Assembly').get('elementId'));
     knownInstances(elementId, (entities as { instance: string }[]).map((e) => e.instance));
     use('measure');
     const queries = (entities as { instance: string; id: string }[]).map((e) => Object.assign(new (messageClass('assembly.GBTMIndividualQueryWithOccurrence'))(), { path: [e.instance], deterministicIds: [e.id] }));
@@ -652,7 +652,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     return massProperties((useDensities) => Object.assign(new (messageClass('ui.GBTUiMassPropCall'))(), { elementId, entityIds: asked, useDensities }));
   }
   function assemblyMass(args: Any): unknown {
-    const elementId = assemblyId();
+    const elementId = String(tabOf(1, 'an Assembly').get('elementId'));
     const asked = args.instances === undefined ? topInstances(elementId) : idsOf(args.instances, 'assembly.massProperties the instances');
     knownInstances(elementId, asked);
     if (asked.length === 0) return nothing;

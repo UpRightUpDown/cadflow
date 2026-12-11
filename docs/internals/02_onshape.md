@@ -98,6 +98,13 @@ The Bill of Materials comes over the element's connection as its pane gets it. `
 - **Rows.** `billOfMaterialsTable.tableRows` holds a row per part per configuration it is used in, with `Id`, `name`, `metadataUpdateHref` (naming the part's tab, the part and the configuration) and `columnIdToCell`. The part number is the column `57f3fb8efa3416c06701d60f`, a property id Onshape fixes for every company.
 - **A part number** is `ui.billofmaterials.GBTUiBillOfMaterialsTableEdit` with one `ui.GBTUiTableChangeCell`: `tableNodeId` the table's `nodeId`, the row's `Id`, the column, and the row's own cell cloned with the new `parameter.value`. The answer's `metadataUpdateStatus` is 1 when it is set. It sets the number for the row's configuration only, adds no undo entry, and the next pushed table shows it.
 
+## Measuring and mass properties
+
+Onshape's server works both out; the Measure and Mass properties tools ask it over the element's connection, each one call that sends nothing to the model and makes no undo entry.
+
+- **Measuring** is `ui.GBTUiMeasureCall` with `entityQueries`: a `bsedit.GBTMIndividualQuery` per face, edge or point in a Part Studio, an `assembly.GBTMIndividualQueryWithOccurrence` with the instance's path in an Assembly. `measurementReference` and `customOriginCoordinateSystem` must be `null`. Each of the answer's `measurements` has a `measurementType`, Onshape's number for the kind, and a `value` in metres, square metres or radians; a distance has `startPoint` and `endPoint`. A whole part answers `error` 17. An id Onshape cannot find is left out without a word, so a call of only such ids answers no measurements, and three or more entities answer only their area.
+- **Mass properties** are `ui.GBTUiMassPropCall` with a Part Studio's part ids in `entityIds`, or `ui.assembly.GBTUiAssemblyMassPropCall` with an `assembly.GBTOccurrence` per instance at the top, as its tool sends for the whole Assembly. Onshape leaves suppressed instances out by itself. Each quantity comes as its value then the least and most it may be; the inertia is nine values about the centroid, then the least and most of each. With `useDensities` the answer has the mass from each part's material, and `entitiesMissingMass` names the parts, or instances, with none; then it has no mass and its centroid reads 0,0,0, so cadflow asks again without densities for the centre of volume.
+
 ## Onshape's own commands
 
 `onshape-commands.ts` is another self-contained function in the page's world, so a piece only commands need turns off only them.

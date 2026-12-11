@@ -112,7 +112,7 @@ describe('partStudio.massProperties', () => {
   });
 
   it('works only in a Part Studio', async () => {
-    expect(await measurePage({ elementType: 1 }).kit.call('partStudio.massProperties', {})).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Part Studio') } });
+    expect(await measurePage({ elementType: 1 }).kit.call('partStudio.massProperties', {})).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Part Studio') } });
   });
 
   it('fails in time when Onshape never answers, rather than hold the tab', async () => {
@@ -142,7 +142,7 @@ describe('assembly.massProperties', () => {
   });
 
   it('works only in an Assembly', async () => {
-    expect(await measurePage().kit.call('assembly.massProperties', {})).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Assembly') } });
+    expect(await measurePage().kit.call('assembly.massProperties', {})).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Assembly') } });
   });
 });
 
@@ -188,7 +188,7 @@ describe('measure', () => {
   });
 
   it('works only in its own place', async () => {
-    expect(await measurePage({ elementType: 1 }).kit.call('partStudio.measure', { ids: ['JIO'] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Part Studio') } });
-    expect(await measurePage().kit.call('assembly.measure', { entities: [{ instance: 'I1', id: 'JIO' }] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Assembly') } });
+    expect(await measurePage({ elementType: 1 }).kit.call('partStudio.measure', { ids: ['JIO'] })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Part Studio') } });
+    expect(await measurePage().kit.call('assembly.measure', { entities: [{ instance: 'I1', id: 'JIO' }] })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Assembly') } });
   });
 });

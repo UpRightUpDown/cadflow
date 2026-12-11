@@ -423,6 +423,36 @@ export interface InstanceEntity {
   id: string;
 }
 
+/**
+ * One of Onshape's measurements of what `measure` was given, as its Measure tool lists them. A
+ * distance's `value` is in millimetres, with `from` and `to` the two points it runs between; a
+ * length, diameter or radius is in millimetres, an angle in degrees and an area in square
+ * millimetres. Which measurements come depends on what is measured: two parallel faces give their
+ * minimum, maximum and parallel distances and their areas, two faces at an angle give that angle.
+ */
+export type Measurement =
+  | { type: 'minDistance' | 'maxDistance' | 'parallelDistance' | 'perpendicularDistance' | 'centerDistance' | 'axisPerpendicularDistance' | 'parallelAxisDistance' | 'centerAxisDistance'; value: number; from: Point; to: Point }
+  | { type: 'length' | 'diameter' | 'radius' | 'maxRadius' | 'minRadius' | 'area' | 'angle' | 'perpendicularPlaneAngle' | 'perpendicularAxisAngle' | 'perpendicularLineAngle' | 'tangentAngle' | 'intersectionAngle'; value: number };
+
+/**
+ * The mass properties of parts or instances together, as Onshape's Mass properties tool works them
+ * out from each part's material.
+ */
+export interface MassProperties {
+  /** The mass in kilograms, or null when a part has no material. */
+  mass: number | null;
+  /** The volume in cubic millimetres. */
+  volume: number;
+  /** The surface area in square millimetres. */
+  area: number;
+  /** The centre of mass, in millimetres, or the centre of volume when `mass` is null. */
+  centroid: Point;
+  /** The inertia tensor about the centroid, in kg·mm², as three rows, or null when `mass` is null. */
+  inertia: [Point, Point, Point] | null;
+  /** The parts, or in an Assembly the instances, that have no material. */
+  withoutMaterial: string[];
+}
+
 /** A row of an Assembly's Bill of Materials: a part in one configuration. */
 export interface BillOfMaterialsRow {
   /** The row's id, which `setPartNumber` takes. */
@@ -819,6 +849,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.partStudio.configuration': { args: Record<string, never>; result: Configuration };
   /** The same as `cadflow.partStudio.featureTypes()`. */
   'cadflow.partStudio.featureTypes': { args: Record<string, never>; result: FeatureType[] };
+  /** The same as `cadflow.partStudio.measure(ids)`. */
+  'cadflow.partStudio.measure': { args: { ids: string[] }; result: Measurement[] };
+  /** The same as `cadflow.partStudio.massProperties(parts)`. */
+  'cadflow.partStudio.massProperties': { args: { parts?: string[] }; result: MassProperties };
   /** The same as `cadflow.partStudio.change(changes)`. */
   'cadflow.partStudio.change': { args: { changes: Change[] }; result: ChangeResult };
   /** The same as `cadflow.assembly.tree()`. */
@@ -829,6 +863,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.assembly.billOfMaterials': { args: Record<string, never>; result: BillOfMaterialsRow[] };
   /** The same as `cadflow.assembly.setPartNumber(row, partNumber)`. */
   'cadflow.assembly.setPartNumber': { args: { row: string; partNumber: string }; result: BillOfMaterialsRow };
+  /** The same as `cadflow.assembly.measure(entities)`. */
+  'cadflow.assembly.measure': { args: { entities: InstanceEntity[] }; result: Measurement[] };
+  /** The same as `cadflow.assembly.massProperties(instances)`. */
+  'cadflow.assembly.massProperties': { args: { instances?: string[] }; result: MassProperties };
   /** The same as `cadflow.assembly.change(changes)`. */
   'cadflow.assembly.change': { args: { changes: AssemblyChange[] }; result: ChangeResult };
   /** The same as `cadflow.view.turnTo(view)`. */
@@ -1225,6 +1263,39 @@ export interface PartStudioTools {
    */
   featureTypes(): Promise<FeatureType[]>;
   /**
+   * Measures faces, edges and points of the Part Studio on screen, by Onshape's ids for them, as
+   * Onshape's Measure tool does for what is selected, and answers each of its measurements.
+   * @places partStudio
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws invalid-args `ids` is not a list of at least one id.
+   * @throws rejected Onshape measured nothing: an id is of a whole part, or is not in the Part Studio.
+   * @throws not-available Onshape's page has changed and cadflow cannot measure.
+   * @throws failed Onshape did not answer in time, or refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const first = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a face' });
+   * const second = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick another face' });
+   * const gap = (await cadflow.partStudio.measure([first.id, second.id])).find((m) => m.type === 'minDistance');
+   * if (gap) cadflow.notify(`The faces are ${gap.value} mm apart.`);
+   */
+  measure(ids: string[]): Promise<Measurement[]>;
+  /**
+   * Answers the mass properties of parts of the Part Studio on screen together, by their ids as
+   * `parts` gives them, or of every part when you give none, as Onshape's Mass properties tool
+   * works them out.
+   * @places partStudio
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws invalid-args A part is not in it.
+   * @throws rejected Onshape could not work them out.
+   * @throws not-available Onshape's page has changed and cadflow cannot read mass properties.
+   * @throws failed Onshape did not answer in time, or refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { mass, volume, withoutMaterial } = await cadflow.partStudio.massProperties();
+   * cadflow.log(mass === null ? `${withoutMaterial.length} parts have no material; the volume is ${volume} mm³.` : `The parts weigh ${mass} kg.`);
+   */
+  massProperties(parts?: string[]): Promise<MassProperties>;
+  /**
    * Changes the Part Studio on screen with one step: the changes, in order. One Ctrl+Z takes the
    * whole step back and one Ctrl+Y puts it back, while nothing else was changed since. Each change
    * goes through Onshape's page, as its own dialogs send it, so others in the document see it and
@@ -1324,6 +1395,42 @@ export interface AssemblyTools {
    * if (row) await cadflow.assembly.setPartNumber(row.id, row.partNumber);
    */
   setPartNumber(row: string, partNumber: string): Promise<BillOfMaterialsRow>;
+  /**
+   * Measures faces, edges and points of instances at the top of the Assembly on screen, each by its
+   * instance and Onshape's id for it on the instance's part, as Onshape's Measure tool does for what
+   * is selected, and answers each of its measurements.
+   * @places assembly
+   * @throws wrong-place The tab on screen is not an Assembly.
+   * @throws invalid-args `entities` is not a list of at least one `{ instance, id }`, or an instance is not at the Assembly's top.
+   * @throws rejected Onshape measured nothing: an id is of a whole part, or is not on its instance.
+   * @throws not-available Onshape's page has changed and cadflow cannot measure.
+   * @throws failed Onshape did not answer in time, or refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * // JIO is a face of the scratch document's Part 1, by the id selection.changed gives in its Part Studio.
+   * const [a, b] = (await cadflow.assembly.tree()).instances;
+   * if (a && b && a.source.partId === b.source.partId) {
+   *   const measured = await cadflow.assembly.measure([{ instance: a.id, id: 'JIO' }, { instance: b.id, id: 'JIO' }]);
+   *   cadflow.log(measured.map((m) => `${m.type}: ${m.value}`).join(', '));
+   * }
+   */
+  measure(entities: InstanceEntity[]): Promise<Measurement[]>;
+  /**
+   * Answers the mass properties of instances at the top of the Assembly on screen together, by
+   * their ids as `tree` gives them, or of the whole Assembly when you give none, as Onshape's Mass
+   * properties tool works them out. Suppressed instances count for nothing.
+   * @places assembly
+   * @throws wrong-place The tab on screen is not an Assembly.
+   * @throws invalid-args An instance is not at its top.
+   * @throws rejected Onshape could not work them out.
+   * @throws not-available Onshape's page has changed and cadflow cannot read mass properties.
+   * @throws failed Onshape did not answer in time, or refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { mass, centroid } = await cadflow.assembly.massProperties();
+   * if (mass !== null) cadflow.log(`The Assembly weighs ${mass} kg, centred at ${centroid.join(', ')} mm.`);
+   */
+  massProperties(instances?: string[]): Promise<MassProperties>;
   /**
    * Changes the Assembly on screen with one step: the changes, in order. It works as
    * `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back,

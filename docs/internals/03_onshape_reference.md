@@ -141,9 +141,6 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 
 | Message | Reads | Watch for |
 |---|---|---|
-| `ui.assembly.GBTUiAssemblyMassPropCall` | An Assembly's mass properties | |
-| `ui.GBTUiMassPropCall` | A Part Studio's mass properties | Mass is zero unless the call carries densities; volume and area come back either way |
-| `ui.GBTUiMeasureCall`, by `call` | Distances between entities, in world metres; a Part Studio's path is `[]` | `measurementReference` and `customOriginCoordinateSystem` must be `null`, or every point reads 0,0,0. A whole body is refused |
 | `ui.GBTUiGetCurvatureCall` | Curvature and the b-spline net of faces | Costly for many faces |
 | `ui.GBTUiGetDihedralCall` | The angle between two faces along an edge | |
 | `ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest` | One feature's whole definition | The tab keeps no mate's parameters, so this is how they are read |
