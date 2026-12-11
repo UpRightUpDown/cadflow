@@ -40,7 +40,7 @@ A pick works only in a Part Studio, so the command names only that place. A comm
 
 ## The page code
 
-Here is all of `page.js`. The sections after it go through each step. A package cannot draw in the 3D view, so the tool makes its change without showing it first.
+Here is all of `page.js`. The sections after it go through each step. A package cannot draw geometry in the 3D view, so the tool makes its change without showing it first.
 
 ```ts
 // Step 1: ask for a flat face. Esc cancels the pick, and the tool then stops with nothing changed.

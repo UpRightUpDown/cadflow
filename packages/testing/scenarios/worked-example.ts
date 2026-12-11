@@ -81,7 +81,7 @@ try {
     await tab.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
     await tab.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: 1 });
 
-    // Step 3: the round, as one step, with a feature that builds.
+    // Step 2: the round, as one step, with a feature that builds.
     const answer = (await rounding).result as { fillet: string; radius: string };
     console.log(`  ${JSON.stringify(answer)}`);
     const after = await features();
