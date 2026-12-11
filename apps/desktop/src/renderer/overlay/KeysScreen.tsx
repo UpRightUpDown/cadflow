@@ -11,10 +11,15 @@ const longest = 3;
 
 const placeNames = { app: 'Anywhere', onshape: 'Onshape documents', partStudio: 'Part Studios', assembly: 'Assemblies' } as const;
 
-// Where a binding's command runs: anywhere for cadflow's own, the places a package's command names.
+// Where a binding's command runs and whose binding it is. Most run anywhere and come from cadflow,
+// so those cells stay blank and the rows that differ stand out.
 function placesOf(state: ShellState, command: string): string {
   const places = state.packages.flatMap((p) => p.commands).find((c) => c.id === command)?.places;
-  return places ? places.map((place) => placeNames[place]).join(', ') : 'Anywhere';
+  return places && places.some((place) => place !== 'app') ? places.map((place) => placeNames[place]).join(', ') : '';
+}
+
+function sourceOf(state: ShellState, binding: Binding): string {
+  return binding.source === 'you' ? 'You' : (state.packages.find((p) => p.id === binding.package)?.name ?? '');
 }
 
 // A binding by what it is, not by the object holding it: every new state brings new objects.
@@ -193,7 +198,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
                       </div>
                     )}
                     <span className="pt-1 text-sm text-muted-foreground">{placesOf(state, binding.command)}</span>
-                    <span className="pt-1 text-sm text-muted-foreground">{binding.source === 'you' ? 'You' : (state.packages.find((p) => p.id === binding.package)?.name ?? 'cadflow')}</span>
+                    <span className="pt-1 text-sm text-muted-foreground">{sourceOf(state, binding)}</span>
                   </div>
                 ))}
                 {refused?.command === command.id && !bindings.some((b) => idOf(b) === refused.id) && (
