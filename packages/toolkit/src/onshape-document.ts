@@ -428,8 +428,10 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (typeof workspaceId !== 'string' || typeof asked !== 'string') throw fail('wrong-place', 'No Variable Studio was open when the variable was asked for, so nothing was changed.');
     if (model.get('workspaceId') !== workspaceId) throw fail('wrong-place', 'Another workspace opened in this tab before the variable was sent, so nothing was changed.');
     if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its variables.');
+    // Any other tab on screen now, a Variable Studio or not, is the wrong place.
+    const onScreen = model.getActiveElement() as { get(key: string): unknown } | null;
+    if (!onScreen || String(onScreen.get('elementId')) !== asked) throw fail('wrong-place', 'Another tab opened before the variable was sent, so nothing was changed.');
     const { elementId, name: tabName } = studioId();
-    if (elementId !== asked) throw fail('wrong-place', 'Another tab opened before the variable was sent, so nothing was changed.');
     const read = await pushed(variableTable, elementId);
     const latest = () => read.kept.tables.get(`${variableTable.data} ${elementId}`)!;
     const here = () => {
@@ -456,22 +458,28 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       if (!(await until(shows, showsWithin))) throw fail('failed', `Onshape did not show ${what} in time. Read it again with variableStudio.variables.`);
     };
     const edit = (rowId: string, columnId: string, cell: Any) => {
+      if (typeof latest().nodeId !== 'string') throw shapeless();
       const message = Object.assign(new (messageClass('partstudio.GBTUiVariableTableEditCells'))(), { elementId, referenceId: 'localVariableTable', edit: null });
       message.edits = [Object.assign(new (messageClass('ui.GBTUiTableChangeCell'))(), { tableNodeId: latest().nodeId, rowId, columnId, cell })];
       message.editDescription = `Edit table: ${tabName}`;
       return message;
     };
-    return { elementId, tabName, read, here, find, names, send, showing, edit };
+    return { elementId, tabName, here, find, names, send, showing, edit };
   }
   type Studio = Awaited<ReturnType<typeof studioAsked>>;
-  // The Variable Feature that sets `name`, once it was built with `text`: Onshape pushes the table
-  // before the feature rebuilds.
-  const built = (name: string, text: string) =>
+  // The Variable Feature that sets `name`, once it was built as `type` with `text`: Onshape pushes
+  // the table before the feature rebuilds.
+  const built = (name: string, text: string, type: string) =>
     (((use('documentModel') as Model).getActiveElement() as { nodes?: { get(key: string): unknown }[] } | null)?.nodes ?? []).find((n) => {
       const parameters = (n.get('featureMsg') as { parameters?: { parameterId?: string; value?: unknown; expression?: unknown }[] } | undefined)?.parameters ?? [];
       // A length variable holds its expression in lengthValue, an angle in angleValue, and so on.
-      const typed = `${String(parameters.find((p) => p.parameterId === 'variableType')?.value).toLowerCase()}Value`;
-      return n.get('featureType') === 'assignVariable' && parameters.some((p) => p.parameterId === 'name' && p.value === name) && parameters.some((p) => p.parameterId === typed && p.expression === text);
+      const typed = `${type.toLowerCase()}Value`;
+      return (
+        n.get('featureType') === 'assignVariable' &&
+        parameters.some((p) => p.parameterId === 'name' && p.value === name) &&
+        parameters.some((p) => p.parameterId === 'variableType' && p.value === type) &&
+        parameters.some((p) => p.parameterId === typed && p.expression === text)
+      );
     });
   const why = (feature: { get(key: string): unknown }) => String(feature.get('regenErrorMsg') || 'it fails to build').replace(/\.+$/, '');
   // The row's own value cell with an expression, as the table sends a typed cell. Answers the
@@ -480,16 +488,16 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (!studio.here()) throw fail(code, `Another tab or workspace opened ${after}, so nothing more was changed.`);
     const cell = studio.find(name)?.columnIdToCell?.value;
     if (!cell || typeof cell.clone !== 'function') throw new RangeError(`#${name} is measured or read from a table, so it has no expression to set.`);
-    if (typeof studio.read.table.nodeId !== 'string') throw shapeless();
     const changed = cell.clone();
     changed.parameter.expression = text;
     const answer = await studio.send(studio.edit(name, 'value', changed), `#${name} may still change: read it again with variableStudio.variables.`);
     if (answer) throw fail('rejected', `Onshape refused it: ${answer}`);
+    const type = () => cellText(studio.find(name) ?? ({} as Row), 'variableType');
     await studio.showing(() => {
       const now = studio.find(name);
-      return now !== undefined && cellText(now, 'value') === text && built(name, text) !== undefined;
+      return now !== undefined && cellText(now, 'value') === text && built(name, text, type()) !== undefined;
     }, `#${name} as ${text}`);
-    return built(name, text)!;
+    return built(name, text, type())!;
   }
   const isName = (name: unknown): name is string => typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(name);
   const isExpression = (expression: unknown): expression is string => typeof expression === 'string' && expression.trim() !== '' && expression.length <= 500;
@@ -505,10 +513,10 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       // feature may still be rebuilding with what the table shows.
       const rebuilt = () => {
         if (!studio.here()) throw fail('failed', `Another tab or workspace opened while #${name} was read, so cadflow cannot tell whether it builds.`);
-        return built(name, expression.trim()) !== undefined;
+        return built(name, expression.trim(), cellText(row, 'variableType')) !== undefined;
       };
       if (!(await until(rebuilt, showsWithin))) throw fail('failed', `Onshape did not build #${name} with ${expression.trim()} in time. Read it again with variableStudio.variables.`);
-      const feature = built(name, expression.trim())!;
+      const feature = built(name, expression.trim(), cellText(row, 'variableType'))!;
       if (feature.get('hasRegenError') === 3) throw fail('rejected', `#${name} is ${expression.trim()} already, and Onshape cannot build it: ${why(feature)}.`);
       return variableOf(row);
     }
@@ -532,7 +540,8 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (typeof feature !== 'string' || !feature) throw shapeless();
     if (!studio.here()) throw fail(code, `Another tab or workspace opened ${after}, so nothing more was changed.`);
     const message = Object.assign(new (messageClass('partstudio.GBTUiVariableTableDeleteVariable'))(), { elementId: studio.elementId, referenceId: 'localVariableTable', variableFeatureNodeId: feature, editDescription: `Delete variable ${name}` });
-    await studio.send(message, `#${name} may still be deleted: read the variables again with variableStudio.variables.`);
+    const answer = await studio.send(message, `#${name} may still be deleted: read the variables again with variableStudio.variables.`);
+    if (answer) throw fail('rejected', `Onshape refused it: ${answer}`);
     await studio.showing(() => studio.find(name) === undefined, `#${name} gone`);
   }
   const typeNames: Record<string, string> = { length: 'LENGTH', angle: 'ANGLE', number: 'NUMBER', any: 'ANY' };
@@ -550,23 +559,30 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const answer = await studio.send(add, `#${name} may still be added: read the variables with variableStudio.variables.`);
     if (answer) throw fail('failed', `Onshape answered: ${answer} Read the variables again with variableStudio.variables.`);
     await studio.showing(() => studio.find(name) !== undefined, `#${name}`);
-    if (type !== 'length') {
-      const cell = studio.find(name)!.columnIdToCell?.variableType;
-      if (!cell || typeof cell.clone !== 'function') throw shapeless();
-      const changed = cell.clone();
-      changed.parameter.value = typeNames[type];
-      if (!studio.here()) throw fail('failed', `Another tab or workspace opened before #${name} was made ${type}, so nothing more was changed.`);
-      const refused = await studio.send(studio.edit(name, 'variableType', changed), `#${name} may still change: read it again with variableStudio.variables.`);
-      if (refused) throw fail('rejected', `Onshape refused it: ${refused}`);
-      await studio.showing(() => cellText(studio.find(name) ?? ({} as Row), 'variableType') === typeNames[type], `#${name} as ${type}`);
-    }
-    // A new variable whose expression Onshape cannot build is taken out again and refused.
-    const feature = await sendExpression(studio, name, expression.trim(), `before #${name} was given ${expression.trim()}`, 'failed');
-    if (feature.get('hasRegenError') === 3) {
-      const reason = why(feature);
+    // From here a variable Onshape refuses its type or expression, or cannot build, is taken out
+    // again, so a refused add leaves nothing behind.
+    const takeOut = async (reason: string): Promise<never> => {
       await sendDelete(studio, name, `before #${name} was taken out again`, 'failed');
-      throw fail('rejected', `Onshape could not use ${expression.trim()} for #${name}: ${reason}. #${name} was taken out again.`);
+      throw fail('rejected', `${reason.replace(/\.?$/, '.')} #${name} was taken out again.`);
+    };
+    let feature: { get(key: string): unknown };
+    try {
+      if (type !== 'length') {
+        const cell = studio.find(name)!.columnIdToCell?.variableType;
+        if (!cell || typeof cell.clone !== 'function') throw shapeless();
+        const changed = cell.clone();
+        changed.parameter.value = typeNames[type];
+        if (!studio.here()) throw fail('failed', `Another tab or workspace opened before #${name} was made ${type}, so nothing more was changed.`);
+        const refused = await studio.send(studio.edit(name, 'variableType', changed), `#${name} may still change: read it again with variableStudio.variables.`);
+        if (refused) throw fail('rejected', `Onshape refused it: ${refused}`);
+        await studio.showing(() => cellText(studio.find(name) ?? ({} as Row), 'variableType') === typeNames[type], `#${name} as ${type}`);
+      }
+      feature = await sendExpression(studio, name, expression.trim(), `before #${name} was given ${expression.trim()}`, 'failed');
+    } catch (error) {
+      if (error instanceof Failure && (error as Failure & { code: string }).code === 'rejected') return takeOut(error.message);
+      throw error;
     }
+    if (feature.get('hasRegenError') === 3) return takeOut(`Onshape could not use ${expression.trim()} for #${name}: ${why(feature)}.`);
     return variableOf(studio.find(name)!);
   }
   async function deleteVariable(args: Any): Promise<unknown> {

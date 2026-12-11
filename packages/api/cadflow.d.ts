@@ -1146,14 +1146,14 @@ export interface VariableStudioTools {
    * Adds a variable to the Variable Studio on screen, as typing a name in the last row of its table
    * does, then gives it its type and expression, and answers it once its Variable feature is built
    * with them. Each is an entry in Onshape's undo list: the new row, its type unless it is a length,
-   * and its expression. A variable whose expression Onshape cannot build is taken out again and
-   * refused.
+   * and its expression. A variable whose type or expression Onshape refuses or cannot build is
+   * taken out again and refused.
    * @places onshape
    * @param name Its name without the `#`: letters, digits and `_`, not starting with a digit.
    * @param type What it holds. Left out, a length, as the table makes one.
    * @throws invalid-args The tab on screen is not a Variable Studio, it has a variable by that name already, the name is not one, the expression is empty or the type is not one of `length`, `angle`, `number` or `any`.
    * @throws cannot-edit The person can only view this document.
-   * @throws rejected Onshape refused the variable, or could not build with its expression and it was taken out again. The message says which.
+   * @throws rejected Onshape refused the variable, or refused or could not build its type or expression and it was taken out again. The message says which.
    * @throws wrong-place No Variable Studio was open when you asked, or another tab or workspace opened before the variable was sent. Nothing was changed.
    * @throws failed Onshape did not answer or show the variable in time, or another tab or workspace opened after it was sent. The message says why.
    * @throws not-available Onshape's page has changed and cadflow cannot reach the variable table.

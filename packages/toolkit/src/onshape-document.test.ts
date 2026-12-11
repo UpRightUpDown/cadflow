@@ -384,7 +384,7 @@ describe("an Assembly's Bill of Materials", () => {
 
 // A Variable Studio's table of variables, as its table gets it: a subscription the server answers by
 // pushing the tables, and an edit of a cell, which the server applies and pushes the tables again for.
-function studioPage(options: { elementType?: number; failsOn?: string; silent?: boolean; switchesOnRead?: boolean; featureLag?: number; width?: string; builtWidth?: string; stray?: boolean; canEdit?: boolean; newStudio?: () => Promise<unknown>; addsNothing?: boolean; keepsDeleted?: boolean } = {}) {
+function studioPage(options: { elementType?: number; failsOn?: string; silent?: boolean; switchesOnRead?: boolean; featureLag?: number; width?: string; builtWidth?: string; stray?: boolean; canEdit?: boolean; newStudio?: () => Promise<unknown>; addsNothing?: boolean; keepsDeleted?: boolean; refuses?: 'variableType' | 'value' | 'delete'; typeLag?: number } = {}) {
   let workspace = 'w1';
   const sent: { name: string; fields: Record<string, unknown> }[] = [];
   const message = (name: string) =>
@@ -405,6 +405,8 @@ function studioPage(options: { elementType?: number; failsOn?: string; silent?: 
   ].map(message);
   const expressions: Record<string, string> = { width: options.width ?? '40 mm' };
   const types: Record<string, string> = { width: 'LENGTH' };
+  // The type each Variable feature was last built as, which may lag the table.
+  const builtTypes: Record<string, string> = { ...types };
   // What each Variable feature was last built with.
   const built: Record<string, string> = { ...expressions, ...(options.builtWidth ? { width: options.builtWidth } : {}) };
   // A feature still being rebuilt with what the table shows.
@@ -439,12 +441,14 @@ function studioPage(options: { elementType?: number; failsOn?: string; silent?: 
         const name = asked! in expressions ? `${asked}_0` : asked!;
         expressions[name] = '';
         types[name] = 'LENGTH';
+        builtTypes[name] = 'LENGTH';
         built[name] = '';
         push();
         return { message: name === asked ? '' : 'Renamed some new variables to avoid name conflicts.', allEditsFailed: false };
       }
       // A feature id Onshape does not know is answered the same, and nothing is deleted.
       if (m instanceof DeleteVariable!) {
+        if (options.refuses === 'delete') return { message: 'Cannot delete it.', allEditsFailed: true };
         const name = Object.keys(expressions).find((n) => `F${n}` === m.variableFeatureNodeId);
         if (name && !options.keepsDeleted) {
           delete expressions[name];
@@ -454,12 +458,16 @@ function studioPage(options: { elementType?: number; failsOn?: string; silent?: 
         return { message: '', allEditsFailed: false };
       }
       if (m instanceof Edit! && (m.edits as { columnId: string }[])[0]!.columnId === 'variableType') {
+        if (options.refuses === 'variableType') return { message: 'Cannot change the type.', allEditsFailed: true };
         const [change] = m.edits as { rowId: string; cell: { parameter: { value: string } } }[];
         types[change!.rowId] = change!.cell.parameter.value;
+        if (options.typeLag) setTimeout(() => (builtTypes[change!.rowId] = change!.cell.parameter.value), options.typeLag);
+        else builtTypes[change!.rowId] = change!.cell.parameter.value;
         push();
         return { message: '', allEditsFailed: false };
       }
       if (m instanceof Edit!) {
+        if (options.refuses === 'value') return { message: 'Cannot set the value.', allEditsFailed: true };
         const [change] = m.edits as { rowId: string; cell: { parameter: { expression: string } } }[];
         expressions[change!.rowId] = change!.cell.parameter.expression;
         // The Variable feature rebuilds after the table is pushed, when it lags.
@@ -473,7 +481,7 @@ function studioPage(options: { elementType?: number; failsOn?: string; silent?: 
   const exports = { a: AddFeature, b: Subscribe, c: Data, d: Edit, e: Change, f: AddVariables, g: DeleteVariable };
   const require = Object.assign(() => exports, { m: { m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') } });
   // A Variable feature fails on an expression Onshape cannot read.
-  const nodes = () => Object.entries(built).map(([n, text]) => ({ get: (key: string) => ({ featureType: 'assignVariable', hasRegenError: text === options.failsOn ? 3 : 0, regenErrorMsg: 'Error regenerating.', featureMsg: { parameters: [{ parameterId: 'variableType', value: types[n] ?? 'LENGTH' }, { parameterId: 'name', value: n }, { parameterId: 'anyValue', expression: '0' }, { parameterId: `${(types[n] ?? 'LENGTH').toLowerCase()}Value`, expression: text }] } })[key] }));
+  const nodes = () => Object.entries(built).map(([n, text]) => ({ get: (key: string) => ({ featureType: 'assignVariable', hasRegenError: text === options.failsOn ? 3 : 0, regenErrorMsg: 'Error regenerating.', featureMsg: { parameters: [{ parameterId: 'variableType', value: builtTypes[n] ?? 'LENGTH' }, { parameterId: 'name', value: n }, { parameterId: 'anyValue', expression: '0' }, { parameterId: `${(builtTypes[n] ?? 'LENGTH').toLowerCase()}Value`, expression: text }] } })[key] }));
   const tab = { get: (key: string) => ({ elementId: 'v1', elementType: options.elementType ?? 8, name: 'Variable Studio 1' })[key], get nodes() { return nodes(); } };
   const made = { get: (key: string) => ({ elementId: 'v9', elementType: 8, name: 'Variable Studio 2' })[key] };
   let madeOne = false;
@@ -484,7 +492,7 @@ function studioPage(options: { elementType?: number; failsOn?: string; silent?: 
     webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
     btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ connection: { send() {} }, elementConnection, insertNewVariableStudio }) } } } } },
   };
-  return { root, sent, expressions, types };
+  return { root, sent, expressions, types, builtTypes };
 }
 
 describe("a Variable Studio's variables", () => {
@@ -652,5 +660,27 @@ describe("a Variable Studio's variables", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+  it('answers a new variable only once its Variable feature is built as its type', async () => {
+    const { root, builtTypes } = studioPage({ typeLag: 300 });
+    expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.addVariable', { name: 'tilt', expression: '15 deg', type: 'angle', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ value: { type: 'angle' } });
+    expect(builtTypes.tilt).toBe('ANGLE');
+  });
+
+  it('takes out a new variable whose type or expression Onshape refuses, and a delete Onshape refuses is refused', async () => {
+    for (const [refuses, type] of [['variableType', 'angle'], ['value', 'length']] as const) {
+      const { root, expressions } = studioPage({ refuses });
+      expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.addVariable', { name: 'tilt', expression: '15 deg', type, workspaceId: 'w1', elementId: 'v1' })).toMatchObject({
+        error: { code: 'rejected', message: expect.stringContaining('#tilt was taken out again') },
+      });
+      expect(Object.keys(expressions)).toEqual(['width']);
+    }
+    expect(await onshapeDocument({ fail: [] }, studioPage({ refuses: 'delete' }).root).call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'rejected', message: 'Onshape refused it: Cannot delete it.' } });
+  });
+
+  it('is in the wrong place when the tab on screen is no longer the Variable Studio asked for, of any kind', async () => {
+    const { root, sent } = studioPage({ elementType: 0 });
+    expect(await onshapeDocument({ fail: [] }, root).call('variableStudio.addVariable', { name: 'depth', expression: '1 mm', workspaceId: 'w1', elementId: 'v0' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(sent).toEqual([]);
   });
 });

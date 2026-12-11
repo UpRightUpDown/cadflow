@@ -96,6 +96,7 @@ try {
 
   // The Part Studio's examples first, then the Variable Studio's and the Assembly's in their own tabs.
   const order = [...examples.entries()].toSorted(([, a], [, b]) => stage[placeOf(a)] - stage[placeOf(b)]);
+  const lastInStudio = order.findLast(([, example]) => placeOf(example) === 'variableStudio')?.[0];
   for (const [index, example] of order) {
     if (placeOf(example) !== 'partStudio' && placeOf(example) !== 'app' && !tidied) {
       // The Part Studio is left as it was before the run moves on.
@@ -113,8 +114,6 @@ try {
       console.log(`  opened ${studio.name}, added to the run's branch`);
     }
     if (placeOf(example) === 'assembly' && !inAssemblyTab) {
-      // What the Variable Studio's examples left in it, as its table shows it.
-      if (inStudioTab) console.log(`  the Variable Studio holds ${JSON.stringify((await client.call(commandsRun, { id: 'acme.studioVariables' })).result)}`);
       const opened = await logMark(client);
       await client.call(tabsOpen, { url: assemblyUrl });
       await logLine(client, 'acme: Started in a tab', opened);
@@ -139,6 +138,8 @@ try {
     const answers = [];
     for (const id of handled) answers.push(`${id} answered ${JSON.stringify(await run(id))}`);
     console.log(`  ran ${example.where}${answers.length > 0 ? `; ${answers.join('; ')}` : ''}`);
+    // What the Variable Studio's examples left in it, as its table shows it.
+    if (index === lastInStudio) console.log(`  the Variable Studio holds ${JSON.stringify((await client.call(commandsRun, { id: 'acme.studioVariables' })).result)}`);
   }
   // The setting.changed examples only registered listeners: a change to a setting calls them.
   const changed = await logMark(client);
