@@ -12,7 +12,7 @@ const at = (x: number): Point => ({ x, y: 0 });
 const [EMAIL, PASSWORD, NEXT, SUBMIT] = [1, 2, 3, 4];
 
 /** A tab that answers like Onshape's two-step sign-in. `drop` presses of Continue are lost. */
-function fakeOnshape(options: { drop?: number; refuse?: string; password?: string; lose?: number; empty?: number } = {}) {
+function fakeOnshape(options: { drop?: number; refuse?: string; password?: string; lose?: number; empty?: number; status?: number } = {}) {
   const events: string[] = [];
   let step: 'email' | 'password' | 'gone' = 'email';
   let field = '';
@@ -45,7 +45,7 @@ function fakeOnshape(options: { drop?: number; refuse?: string; password?: strin
       if (point.x === SUBMIT) {
         if (values.password !== (options.password ?? login.password)) {
           lines.push('Incorrect password');
-          return onAnswer(401);
+          return onAnswer(options.status ?? 401);
         }
         onAnswer(200);
         step = 'gone';
@@ -122,6 +122,49 @@ describe('SignBackIn', () => {
     await refused.signer.navigated(1, signin);
     expect(refused.onshape.events.filter((event) => event === `click ${NEXT}`)).toHaveLength(1);
     expect(refused.warnings.join()).toContain('Email not recognized.');
+    // Text after the email may be a check that passes, so it never stops signing in on its own.
+    expect(refused.store.state.paused).toBe(false);
+  });
+
+  it('leaves a server error on the password to the person without stopping signing in on its own', async () => {
+    const { store, warnings, signer } = setUp({ password: 'changed', status: 503 });
+    await signer.navigated(1, signin);
+    expect(warnings.join()).toContain('503');
+    expect(store.state.paused).toBe(false);
+  });
+
+  it('never presses Sign in again once Onshape has answered, even when the page stays', async () => {
+    const { onshape, signer } = setUp();
+    const click = onshape.tab.click;
+    onshape.tab.click = async (point) => {
+      if (point.x !== SUBMIT) return click(point);
+      onshape.events.push(`click ${point.x}`);
+      signer.requested('POST', session, 200, 1);
+    };
+    await signer.navigated(1, signin);
+    expect(onshape.events.filter((event) => event === `click ${SUBMIT}`)).toHaveLength(1);
+  });
+
+  it('presses nothing more when the person signs out while it looks for the Sign in button', async () => {
+    const { onshape, signer } = setUp();
+    const click = onshape.tab.click;
+    onshape.tab.click = async (point) => {
+      if (point.x !== SUBMIT) return click(point);
+      onshape.events.push(`click ${point.x}`);
+    };
+    let pressed = false;
+    onshape.tab.enter = async () => {
+      if (onshape.values.password) pressed = true;
+      else await click(at(NEXT));
+    };
+    const run = onshape.tab.run;
+    onshape.tab.run = async (script) => {
+      // The Enter was lost; the person signs out as cadflow reads the page to press Sign in.
+      if (pressed) signer.signedOut();
+      return run(script);
+    };
+    await signer.navigated(1, signin);
+    expect(onshape.events).not.toContain(`click ${SUBMIT}`);
   });
 
   it('types again when the text did not reach the field', async () => {
@@ -281,6 +324,24 @@ describe('SignBackIn', () => {
       await enter();
     };
     await signer.navigated(1, signin);
+    expect(store.state.paused).toBe(true);
+  });
+
+  it('never takes its own sign-in, heard late, as the person signing in after a sign-out', async () => {
+    const { onshape, store, signer } = setUp();
+    const enter = onshape.tab.enter;
+    let late = () => {};
+    onshape.tab.enter = async () => {
+      if (!onshape.values.password) return enter();
+      signer.signedOut();
+      // The page's report of cadflow's own Enter, and Onshape's answer, arrive after it stopped.
+      late = () => {
+        signer.typed(1, login);
+        signer.requested('POST', session, 200, 1);
+      };
+    };
+    await signer.navigated(1, signin);
+    late();
     expect(store.state.paused).toBe(true);
   });
 
