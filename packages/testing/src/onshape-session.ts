@@ -38,12 +38,18 @@ const cookie = z.object({
 type Cookie = z.infer<typeof cookie>;
 const stored = z.array(cookie);
 
-/** The kept session's cookies, or none when no one has signed in yet. */
-export function readSession(folder = sessionFolder): Cookie[] {
+// The kept cookies as written, or nothing when no one has signed in yet.
+function keptText(folder: string): string {
   const file = join(folder, 'cookies.json');
-  if (!existsSync(file)) return [];
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
+}
+
+/** The kept session's cookies, from `text` when given, or none when no one has signed in yet. */
+export function readSession(folder = sessionFolder, text = keptText(folder)): Cookie[] {
+  if (text === '') return [];
+  const file = join(folder, 'cookies.json');
   try {
-    return stored.parse(JSON.parse(readFileSync(file, 'utf8')));
+    return stored.parse(JSON.parse(text));
   } catch (error) {
     throw new Error(`The kept Onshape session in ${file} cannot be read. Delete it and sign in again with \`npm run sign-in\`.`, { cause: error });
   }
@@ -100,12 +106,13 @@ async function takeCookies(profile: string): Promise<Cookie[]> {
  * sign in by hand when cadflow cannot.
  */
 export async function joinSession(client: ControlClient, profile: string, folder = sessionFolder): Promise<void> {
-  await putCookies(profile, readSession(folder));
+  const seen = keptText(folder);
+  await putCookies(profile, readSession(folder, seen));
   if (await isSignedIn(client, profile)) return;
   const ask = 'Ask the person to run `npm run sign-in` and sign in to the test account in the window it opens.';
   if (!signsInAlone(folder)) throw new Error(`The shared Onshape test session has ended, and cadflow has no login to sign it back in with. ${ask}`);
   try {
-    await signInKept(folder, { show: false, within: 90_000 });
+    await renewOnce(folder, seen, () => signInKept(folder, { show: false, within: 90_000 }));
     await putCookies(profile, readSession(folder));
     if (!(await isSignedIn(client, profile))) throw new Error('The renewed session did not sign this run in.');
   } catch (error) {
@@ -126,7 +133,7 @@ function signsInAlone(folder: string): boolean {
 /** Signs the kept profile in by hand, in a window a person can see, so cadflow saves the login there. */
 function signInByHand(folder = sessionFolder): Promise<void> {
   console.log('Sign in to the Onshape test account in the cadflow window.');
-  return signInKept(folder, { show: true, within: 15 * 60_000 });
+  return inTurn(folder, () => signInKept(folder, { show: true, within: 15 * 60_000 }));
 }
 
 /**
@@ -156,41 +163,44 @@ export async function inTurn<T>(folder: string, act: () => Promise<T>): Promise<
 }
 
 /**
+ * Runs `renew` in this run's turn, unless the kept cookies are no longer the `seen` ones this run
+ * found ended: then another run renewed the session first, and this one joins it.
+ */
+export function renewOnce(folder: string, seen: string, renew: () => Promise<void>): Promise<void> {
+  return inTurn(folder, async () => {
+    if (keptText(folder) === seen) await renew();
+  });
+}
+
+/**
  * Opens Onshape in cadflow on the kept profile until it is signed in, by cadflow with the login it
  * saved or by a person, and keeps the session's cookies.
  */
-function signInKept(folder: string, options: { show: boolean; within: number }): Promise<void> {
-  const cookies = join(folder, 'cookies.json');
-  const kept = () => (existsSync(cookies) ? readFileSync(cookies, 'utf8') : '');
-  const before = kept();
-  return inTurn(folder, async () => {
-    // Another run renewed the session while this one waited its turn.
-    if (!options.show && kept() !== before) return;
-    const run = mkdtempSync(join(tmpdir(), 'cadflow-sign-in-'));
-    const profile = join(folder, 'profile');
-    const userFolder = join(run, 'user');
-    mkdirSync(userFolder, { recursive: true });
-    writeFileSync(join(userFolder, 'settings.json'), quietStart);
-    forgetDevtoolsPort(profile);
-    const { client, child } = await launch({ userFolder, profile, detached: false, show: options.show, args: devtoolsArgs });
-    if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
-    const exited = new Promise((done) => child.once('exit', done));
+async function signInKept(folder: string, options: { show: boolean; within: number }): Promise<void> {
+  const run = mkdtempSync(join(tmpdir(), 'cadflow-sign-in-'));
+  const profile = join(folder, 'profile');
+  const userFolder = join(run, 'user');
+  mkdirSync(userFolder, { recursive: true });
+  writeFileSync(join(userFolder, 'settings.json'), quietStart);
+  forgetDevtoolsPort(profile);
+  const { client, child } = await launch({ userFolder, profile, detached: false, show: options.show, args: devtoolsArgs });
+  if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
+  const exited = new Promise((done) => child.once('exit', done));
+  try {
+    const closed = exited.then(() => {
+      throw new Error('The window was closed before signing in.');
+    });
+    // It also ends when this quits after a sign-in, which is no failure.
+    closed.catch(() => undefined);
+    await Promise.race([onOnshape(client, profile, (page) => settles(page, { within: options.within })), closed]);
+    writeSession(await takeCookies(profile), folder);
+  } finally {
+    await client.call(appQuit, {}).then(() => exited, () => undefined);
+    // A folder left in the temp folder is harmless; failing to remove it must not hide the sign-in's outcome.
     try {
-      const closed = exited.then(() => {
-        throw new Error('The window was closed before signing in.');
-      });
-      // It also ends when this quits after a sign-in, which is no failure.
-      closed.catch(() => undefined);
-      await Promise.race([onOnshape(client, profile, (page) => settles(page, { within: options.within })), closed]);
-      writeSession(await takeCookies(profile), folder);
-    } finally {
-      await client.call(appQuit, {}).then(() => exited, () => undefined);
-      // A folder left in the temp folder is harmless; failing to remove it must not hide the sign-in's outcome.
-      try {
-        rmSync(run, { recursive: true, force: true, maxRetries: 5 });
-      } catch {}
-    }
-  });
+      rmSync(run, { recursive: true, force: true, maxRetries: 5 });
+    } catch {}
+  }
 }
 
 // npm run sign-in
