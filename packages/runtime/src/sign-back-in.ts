@@ -204,7 +204,7 @@ export class SignBackIn {
     // The form shows before the page is ready for it, and a Continue pressed then is lost, so this
     // waits until the page's text has stayed the same between two reads.
     let last = '';
-    const form = await this.#until('The sign-in form', async () => {
+    let form = await this.#until('The sign-in form', async () => {
       const now = await read();
       const lines = JSON.stringify(now?.lines);
       const settled = lines === last;
@@ -272,7 +272,7 @@ export class SignBackIn {
         const end = await read();
         throw new Error(`${error instanceof Error ? error.message : String(error)} (Continue pressed ${presses} times; at the end the email field held ${end?.filled.email ?? '?'} of ${login.email.length} characters, Continue was ${end?.next ? 'enabled' : 'not enabled'}, the focus was on ${end?.focus ?? 'nothing'})`);
       });
-      form.password = asked.password;
+      form = asked;
     }
     await fill('password', form.password!, login.password);
     const before = (await read()) ?? form;
