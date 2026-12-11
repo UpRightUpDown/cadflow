@@ -74,7 +74,7 @@ function Recorder({
   const titleOf = (id: string) => state.commands.find((c) => c.id === id)?.title ?? id;
 
   return (
-    <div className="flex flex-col gap-1" role="status" aria-live="polite">
+    <div className="flex flex-col gap-1 has-[p]:pb-1" role="status" aria-live="polite">
       <div className="flex h-7 items-center gap-2 rounded-md border border-ring bg-surface px-2 ring-1 ring-ring">
         {chords.length === 0 ? <span className="text-sm text-muted-foreground">Press the keys</span> : <Kbd keys={text} />}
         <span className="ml-auto text-xs text-muted-foreground">Enter to keep, Esc to cancel</span>
@@ -155,17 +155,18 @@ export function KeysScreen({ state }: { state: ShellState }) {
           const bindings = state.bindings.filter((b) => b.command === command.id);
           const adding = editing?.command === command.id && editing.replacing === null;
           return (
-            <div key={command.id} className="group grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_88px_72px] items-start gap-x-4 py-2">
+            <div key={command.id} className="group grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_88px_72px] items-start gap-x-4 py-0.5">
               <span className="pt-1 text-sm text-foreground" title={command.id}>
                 {command.title}
               </span>
-              <div className="col-span-3 flex flex-col gap-2">
+              <div className="col-span-3 flex flex-col gap-0.5">
                 {bindings.map((binding, index) => (
                   <div key={idOf(binding)} className="grid grid-cols-[minmax(0,1.4fr)_88px_72px] items-start gap-x-4">
                     {editing?.replacing && idOf(editing.replacing) === idOf(binding) ? (
                       <Recorder state={state} command={command} replacing={editing.replacing} onDone={done} />
                     ) : (
-                      <div className="flex flex-col gap-1">
+                      // A clash or refusal line under the keys keeps clear of the next row's divider.
+                      <div className="flex flex-col gap-1 has-[p]:pb-1">
                         <div className="flex h-7 items-center gap-1">
                           <Kbd keys={binding.keys} className={binding.runs || binding.runsInText ? '' : 'line-through opacity-60'} />
                           {binding.inText && <span className="whitespace-nowrap text-xs text-muted-foreground">also in text boxes</span>}
@@ -196,7 +197,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
                   </div>
                 ))}
                 {refused?.command === command.id && !bindings.some((b) => idOf(b) === refused.id) && (
-                  <p role="alert" className="text-xs text-destructive">
+                  <p role="alert" className="pb-1 text-xs text-destructive">
                     {refused.message}
                   </p>
                 )}
@@ -206,10 +207,13 @@ export function KeysScreen({ state }: { state: ShellState }) {
                   </div>
                 )}
                 {bindings.length === 0 && !adding && (
-                  <Button variant="quiet" size="sm" className="self-start" onClick={() => setEditing({ command: command.id, replacing: null })}>
-                    <Plus className="size-3.5" strokeWidth={1.75} />
-                    Add keys
-                  </Button>
+                  // On the same 28 px line as a binding's key caps, so every row is 32 px.
+                  <div className="flex h-7 items-center">
+                    <Button variant="quiet" size="sm" onClick={() => setEditing({ command: command.id, replacing: null })}>
+                      <Plus className="size-3.5" strokeWidth={1.75} />
+                      Add keys
+                    </Button>
+                  </div>
                 )}
               </div>
             </div>
