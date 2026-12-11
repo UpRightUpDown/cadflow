@@ -2,6 +2,7 @@ import { Globe, Plus, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { tabsClose, tabsMove, tabsSwitch, type Tab } from '@cadflow/contracts/operations';
 import { Button } from '@cadflow/ui/components/button';
+import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { cn } from '@cadflow/ui/cn';
 import { call, run } from '../bridge.ts';
 
@@ -23,8 +24,10 @@ interface Drag {
  * The tab strip, which is also the window's title bar: its empty space moves the window, and the
  * system's window buttons sit at its end.
  */
-export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string | undefined }) {
+export function TabStrip({ tabs, newTabKeys, closeTabKeys }: { tabs: Tab[]; newTabKeys: string | undefined; closeTabKeys: string | undefined }) {
   const [drag, setDrag] = useState<Drag | null>(null);
+  // The tab whose close button is under the pointer: its own tooltip shows instead of the tab's title.
+  const [overClose, setOverClose] = useState<number | null>(null);
   // Tabs closed with the mouse shrink out first; several can be on their way out at once.
   const [closing, setClosing] = useState<ReadonlySet<number>>(new Set());
   const [brokenIcons, setBrokenIcons] = useState(new Set<string>());
@@ -111,77 +114,82 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
       {tabs.map((tab) => {
         const dragged = drag?.moved && drag.id === tab.id;
         return (
-          <div
-            key={tab.id}
-            data-tab={tab.id}
-            role="tab"
-            aria-selected={tab.active}
-            tabIndex={tab.active ? 0 : -1}
-            title={tabTitle(tab)}
-            onPointerDown={(event) => press(event, tab)}
-            onPointerMove={move}
-            onPointerUp={release}
-            onPointerCancel={() => setDrag(null)}
-            onAuxClick={(event) => event.button === 1 && void call(tabsClose, { id: tab.id })}
-            onAnimationEnd={(event) => {
-              if (event.animationName === 'tab-out') {
-                void call(tabsClose, { id: tab.id }).finally(() =>
-                  setClosing((now) => new Set([...now].filter((id) => id !== tab.id))),
-                );
-              }
-              if (event.animationName === 'tab-in') setGrowing(null);
-            }}
-            style={dragged ? { transform: `translateX(${drag.dx}px)` } : undefined}
-            className={cn(
-              'app-no-drag group relative flex h-7 w-[220px] min-w-[28px] shrink cursor-default select-none items-center gap-2 overflow-hidden rounded-lg pr-1 pl-2.5 text-xs outline-none transition-[background-color,color] duration-150 ease-out hover:duration-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-              // The tab on screen keeps room for its icon and whole close button; the others shrink to their icon.
-              tab.active ? 'min-w-[66px] bg-toolbar text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted-foreground hover:bg-hover hover:text-foreground',
-              dragged && 'z-10 transition-none',
-              growing === tab.id && 'animate-tab-in',
-              closing.has(tab.id) && 'animate-tab-out',
-            )}
-          >
-            {tab.favicon && !brokenIcons.has(tab.favicon) ? (
-              <img
-                src={tab.favicon}
-                alt=""
-                className={cn('size-4 shrink-0 rounded-sm', tab.loading && 'opacity-50')}
-                draggable={false}
-                onError={() => setBrokenIcons(new Set(brokenIcons).add(tab.favicon!))}
-              />
-            ) : (
-              <Globe aria-hidden className="size-4 shrink-0" strokeWidth={1.75} />
-            )}
-            <span className="min-w-0 flex-1 truncate">{tabTitle(tab)}</span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Close ${tabTitle(tab)}`}
-              title="Close tab"
-              className={cn('shrink-0', !tab.active && 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100')}
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={() => setClosing((now) => new Set(now).add(tab.id))}
+          <Tooltip key={tab.id} label={tabTitle(tab)} hidden={overClose === tab.id || drag !== null}>
+            <div
+              data-tab={tab.id}
+              role="tab"
+              aria-selected={tab.active}
+              tabIndex={tab.active ? 0 : -1}
+              onPointerDown={(event) => press(event, tab)}
+              onPointerMove={move}
+              onPointerUp={release}
+              onPointerCancel={() => setDrag(null)}
+              onAuxClick={(event) => event.button === 1 && void call(tabsClose, { id: tab.id })}
+              onAnimationEnd={(event) => {
+                if (event.animationName === 'tab-out') {
+                  void call(tabsClose, { id: tab.id }).finally(() =>
+                    setClosing((now) => new Set([...now].filter((id) => id !== tab.id))),
+                  );
+                }
+                if (event.animationName === 'tab-in') setGrowing(null);
+              }}
+              style={dragged ? { transform: `translateX(${drag.dx}px)` } : undefined}
+              className={cn(
+                'app-no-drag group relative flex h-7 w-[220px] min-w-[28px] shrink cursor-default select-none items-center gap-2 overflow-hidden rounded-lg pr-1 pl-2.5 text-xs outline-none transition-[background-color,color] duration-150 ease-out hover:duration-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                // The tab on screen keeps room for its icon and whole close button; the others shrink to their icon.
+                tab.active ? 'min-w-[66px] bg-toolbar text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted-foreground hover:bg-hover hover:text-foreground',
+                dragged && 'z-10 transition-none',
+                growing === tab.id && 'animate-tab-in',
+                closing.has(tab.id) && 'animate-tab-out',
+              )}
             >
-              <X className="size-3.5" strokeWidth={1.75} />
-            </Button>
-          </div>
+              {tab.favicon && !brokenIcons.has(tab.favicon) ? (
+                <img
+                  src={tab.favicon}
+                  alt=""
+                  className={cn('size-4 shrink-0 rounded-sm', tab.loading && 'opacity-50')}
+                  draggable={false}
+                  onError={() => setBrokenIcons(new Set(brokenIcons).add(tab.favicon!))}
+                />
+              ) : (
+                <Globe aria-hidden className="size-4 shrink-0" strokeWidth={1.75} />
+              )}
+              <span className="min-w-0 flex-1 truncate">{tabTitle(tab)}</span>
+              {/* Its key closes the tab on screen, so only that tab's button shows it. */}
+              <Tooltip label="Close tab" keys={tab.active ? closeTabKeys : undefined}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Close ${tabTitle(tab)}`}
+                  className={cn('shrink-0', !tab.active && 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100')}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onPointerEnter={() => setOverClose(tab.id)}
+                  onPointerLeave={() => setOverClose(null)}
+                  onClick={() => setClosing((now) => new Set(now).add(tab.id))}
+                >
+                  <X className="size-3.5" strokeWidth={1.75} />
+                </Button>
+              </Tooltip>
+            </div>
+          </Tooltip>
         );
       })}
       </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label="New tab"
-        data-tour="tabs"
-        title={newTabKeys ? `New tab (${newTabKeys})` : 'New tab'}
-        className="app-no-drag shrink-0 text-muted-foreground hover:text-foreground"
-        onClick={() => {
-          opening.current = true;
-          run('tabs.new');
-        }}
-      >
-        <Plus className="size-4" strokeWidth={1.75} />
-      </Button>
+      <Tooltip label="New tab" keys={newTabKeys}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="New tab"
+          data-tour="tabs"
+          className="app-no-drag shrink-0 text-muted-foreground hover:text-foreground"
+          onClick={() => {
+            opening.current = true;
+            run('tabs.new');
+          }}
+        >
+          <Plus className="size-4" strokeWidth={1.75} />
+        </Button>
+      </Tooltip>
     </div>
   );
 }

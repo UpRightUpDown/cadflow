@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import { tabsNavigate, type Tab } from '@cadflow/contracts/operations';
 import { shellShow, type ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
+import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, run, useShellEvent } from '../bridge.ts';
 import { TopRow } from './TopRow.tsx';
 
@@ -10,9 +11,6 @@ function keysOf(state: ShellState, id: string): string | undefined {
   return state.commands.find((command) => command.id === id)?.keys[0];
 }
 
-function label(title: string, keys: string | undefined): string {
-  return keys ? `${title} (${keys})` : title;
-}
 
 /** Back, forward, reload and the address bar, for the tab on screen. */
 export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefined }) {
@@ -30,20 +28,29 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
 
   return (
     <div className="flex h-10 items-center gap-1 border-b border-border bg-toolbar px-2">
-      <Button variant="ghost" size="icon" aria-label="Back" title={label('Back', keysOf(state, 'page.back'))} disabled={!tab?.canGoBack} onClick={() => run('page.back')}>
-        <ArrowLeft {...icon} />
-      </Button>
-      <Button variant="ghost" size="icon" aria-label="Forward" title={label('Forward', keysOf(state, 'page.forward'))} disabled={!tab?.canGoForward} onClick={() => run('page.forward')}>
-        <ArrowRight {...icon} />
-      </Button>
+      {/* Tooltips here open upward, into the tab strip: below the toolbar the tab's page covers them. */}
+      <Tooltip side="top" label="Back" keys={keysOf(state, 'page.back')}>
+        <Button variant="ghost" size="icon" aria-label="Back" disabled={!tab?.canGoBack} onClick={() => run('page.back')}>
+          <ArrowLeft {...icon} />
+        </Button>
+      </Tooltip>
+      <Tooltip side="top" label="Forward" keys={keysOf(state, 'page.forward')}>
+        <Button variant="ghost" size="icon" aria-label="Forward" disabled={!tab?.canGoForward} onClick={() => run('page.forward')}>
+          <ArrowRight {...icon} />
+        </Button>
+      </Tooltip>
       {tab?.loading ? (
-        <Button variant="ghost" size="icon" aria-label="Stop loading" title="Stop loading" onClick={() => run('page.stop')}>
-          <X {...icon} />
-        </Button>
+        <Tooltip side="top" label="Stop loading" keys={keysOf(state, 'page.stop')}>
+          <Button variant="ghost" size="icon" aria-label="Stop loading" onClick={() => run('page.stop')}>
+            <X {...icon} />
+          </Button>
+        </Tooltip>
       ) : (
-        <Button variant="ghost" size="icon" aria-label="Reload page" title={label('Reload page', keysOf(state, 'page.reload'))} disabled={!tab} onClick={() => run('page.reload')}>
-          <RotateCw {...icon} />
-        </Button>
+        <Tooltip side="top" label="Reload page" keys={keysOf(state, 'page.reload')}>
+          <Button variant="ghost" size="icon" aria-label="Reload page" disabled={!tab} onClick={() => run('page.reload')}>
+            <RotateCw {...icon} />
+          </Button>
+        </Tooltip>
       )}
       <form
         className="mx-1 flex min-w-0 flex-1"
@@ -111,9 +118,12 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
         </Button>
       )}
       <TopRow items={state.topRow} />
-      <Button variant="ghost" size="icon" aria-label="Show all commands" data-tour="palette keys packages" title={label('Show all commands', keysOf(state, 'palette.open'))} onClick={() => run('palette.open')}>
-        <Menu {...icon} />
-      </Button>
+      {/* Leftward: above it, the system draws the window's buttons over the tab strip. */}
+      <Tooltip side="left" label="Show all commands" keys={keysOf(state, 'palette.open')}>
+        <Button variant="ghost" size="icon" aria-label="Show all commands" data-tour="palette keys packages" onClick={() => run('palette.open')}>
+          <Menu {...icon} />
+        </Button>
+      </Tooltip>
     </div>
   );
 }
