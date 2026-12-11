@@ -44,6 +44,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - `cadflow.document.addVariableStudio`: Adds a Variable Studio to the document, as the tab bar's Variable Studio button does, keeping the tab on screen, and answers its id and name.
 - `cadflow.partStudio.features`: Answers the features of the Part Studio on screen, in the order of its feature list.
 - `cadflow.partStudio.parts`: Answers the parts of the Part Studio on screen, with each one's name, material, colour and opacity, in the order of its parts list.
+- `cadflow.partStudio.geometry`: Answers what each face, edge and vertex is, by Onshape's id for it, in the order of `ids`: a face's surface, position, normal or axis and radius, whether a cylinder is a hole and where it starts and stops, a straight edge's ends and length, a circle's centre, axis and radius, and a vertex's point.
 - `cadflow.partStudio.folders`: Answers the folders of the feature list of the Part Studio on screen, in its order, with what each holds.
 - `cadflow.partStudio.variables`: Answers the variables the Variable features of the Part Studio on screen set with an expression, in the order of the feature list.
 - `cadflow.partStudio.configuration`: Answers the configuration inputs of the Part Studio on screen, and the option each list is set to in the configuration it shows.
