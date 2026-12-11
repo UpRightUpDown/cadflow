@@ -36,6 +36,8 @@ Onshape's own code writes `btTs` and reads it, so a release cannot drop it witho
 - **Without `btTs`, Onshape works as before and cadflow cannot tell the place**, which reads as `none`. The tab waits for the document for its whole wait, then the self-test looks for every piece, turns off each one it cannot find, and the shell says so once. Every toolkit function that needs a missing piece answers `not-available` and names the piece. A Part Studio is never told it is the wrong place.
 - **A tab that is no Part Studio or Assembly**, such as a Drawing, still turns nothing of changing or commands off. Those look for every piece only when what they read the place through is missing.
 
+**Geometry by id.** The viewer's model view manager keeps the Part Studio on screen as `displayedPartStudio`, whose `bodyComponent.idToMetaData` holds every face, edge and vertex of its parts by id, with the same `geometries[0]` as the preselection list and the points each is drawn with in `meshIncrement.points`. A vertex's point and an edge's ends are only in those points; a circle is the circle through three of them far apart. On a cylinder, `flipComputedNormals` is set when the part is outside the face, as in a hole, and clear for a boss. The view draws a change a moment after the feature list shows it, so a read waits until `microversionIdAndConfiguration.microversion.theId` is the element's `microversionId` and `hasPendingBodiesToLoad()` is false.
+
 ## Changing a Part Studio
 
 `onshape-changes.ts` is a second self-contained function, run in the page's world beside `onshapePage`, so that reading keeps working when a piece only changing needs is missing. It sends a plan that `part-studio-changes.ts` checked and built in Onshape's terms first.
