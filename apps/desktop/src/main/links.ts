@@ -10,7 +10,8 @@ export const linkScheme = 'cadflow';
  * What the person adds to another browser as a bookmark. Clicked on an Onshape page, it sends that
  * page to cadflow. The browser asks before it opens cadflow, as it does for any app's links.
  */
-export const bookmarklet = `javascript:${encodeURIComponent(`location.href='${linkScheme}://open?url='+encodeURIComponent(location.href)`)}`;
+// void: a bookmarklet that ends in a value replaces the page with that value in some browsers.
+export const bookmarklet = `javascript:${encodeURIComponent(`void(location.href='${linkScheme}://open?url='+encodeURIComponent(location.href))`)}`;
 
 /**
  * The address a cadflow link asks to open. Any web page can send a cadflow link, so only Onshape's
@@ -18,7 +19,7 @@ export const bookmarklet = `javascript:${encodeURIComponent(`location.href='${li
  */
 export function readLink(link: string): { url: string } | { problem: string } {
   const parsed = URL.canParse(link) ? new URL(link) : null;
-  const url = parsed?.hostname === 'open' ? parsed.searchParams.get('url') : null;
+  const url = parsed?.protocol === `${linkScheme}:` && parsed.hostname.toLowerCase() === 'open' ? parsed.searchParams.get('url') : null;
   if (!url) return { problem: 'The cadflow link named no page to open.' };
   const address = URL.canParse(url) ? new URL(url) : null;
   if (address?.protocol !== 'https:' || !/^([a-z0-9-]+\.)*onshape\.com$/.test(address.hostname)) {
@@ -52,15 +53,17 @@ export function registerLinkScheme(app: App, warn: (message: string) => void): v
     if (process.platform === 'linux') {
       // An AppImage runs from a mount that changes each start; APPIMAGE is the file itself.
       const executable = process.env.APPIMAGE ?? process.execPath;
-      const folder = join(app.getPath('home'), '.local', 'share', 'applications');
+      const folder = join(process.env.XDG_DATA_HOME || join(app.getPath('home'), '.local', 'share'), 'applications');
       mkdirSync(folder, { recursive: true });
       writeFileSync(join(folder, 'cadflow-links.desktop'), desktopEntry(executable));
       execFile('xdg-mime', ['default', 'cadflow-links.desktop', `x-scheme-handler/${linkScheme}`], (error) => {
         if (error) warn(`cadflow links could not be registered: ${error.message}`);
       });
-    } else if (!app.setAsDefaultProtocolClient(linkScheme)) {
-      warn('cadflow links could not be registered.');
+      return;
     }
+    // `--` ends the switches: Electron would otherwise read switches a link smuggles in after
+    // itself, such as --gpu-launcher, from a program that passes quotes on unescaped.
+    if (!app.setAsDefaultProtocolClient(linkScheme, process.execPath, ['--'])) warn('cadflow links could not be registered.');
   } catch (error) {
     warn(`cadflow links could not be registered: ${String(error)}`);
   }

@@ -49,7 +49,7 @@ let waitingLink = linkIn(process.argv);
 let started = false;
 app.on('open-url', (event, link) => {
   event.preventDefault();
-  openLink(link);
+  linkArrived(link);
 });
 
 // A run started by an agent keeps its window off screen (see ShellWindow); a person's own start
@@ -411,11 +411,18 @@ void app.whenReady().then(async () => {
   }
 });
 
-app.on('second-instance', (_event, args) => {
+app.on('second-instance', (_event, args) => linkArrived(linkIn(args)));
+
+// A start or link that comes before the first window waits for it, and brings nothing forward: the
+// window comes up as its own start asked, on screen or off.
+function linkArrived(link: string | undefined): void {
+  if (!started) {
+    waitingLink = link ?? waitingLink;
+    return;
+  }
   bringForward();
-  const link = linkIn(args);
   if (link) openLink(link);
-});
+}
 
 function bringForward(): void {
   // A person starting cadflow on a profile an unseen run holds gets that window as their own.
@@ -433,14 +440,13 @@ function bringForward(): void {
 
 /** Opens the Onshape page a cadflow link names in a new tab, or says why it did not. */
 function openLink(link: string): void {
-  if (!started) {
-    waitingLink = link;
-    return;
-  }
-  waitingLink = undefined;
-  bringForward();
   const read = readLink(link);
-  if ('problem' in read) return packages.pages.say(read.problem, 'warning');
+  if ('problem' in read) {
+    log.write('info', 'cadflow', `A cadflow link was refused: ${read.problem}`);
+    return packages.pages.say(read.problem, 'warning');
+  }
+  // The page goes on screen, not under the palette or a screen left open.
+  browser.shell().setScreen(null);
   void browser.shell().tabs.open(read.url).catch((error: unknown) => log.write('warn', 'cadflow', `A cadflow link did not open: ${String(error)}`));
 }
 

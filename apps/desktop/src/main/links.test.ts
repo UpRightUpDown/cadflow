@@ -20,6 +20,11 @@ describe('readLink', () => {
   it('refuses a link that carries no address', () => {
     expect(readLink('cadflow://open')).toHaveProperty('problem');
     expect(readLink('cadflow://somethingelse?url=x')).toHaveProperty('problem');
+    expect(readLink(`https://open/?url=${encodeURIComponent(doc)}`)).toHaveProperty('problem');
+  });
+
+  it('reads the link whatever its case', () => {
+    expect(readLink(`CADFLOW://OPEN?url=${encodeURIComponent(doc)}`)).toEqual({ url: doc });
   });
 });
 
@@ -27,6 +32,7 @@ describe('linkIn', () => {
   it('finds the cadflow link among the arguments a start was given', () => {
     expect(linkIn(['C:\\cadflow\\cadflow.exe', '--allow-file-access-from-files', link(doc)])).toBe(link(doc));
     expect(linkIn(['/usr/bin/cadflow', 'CADFLOW://open?url=x'])).toBe('CADFLOW://open?url=x');
+    expect(linkIn(['C:\\cadflow\\cadflow.exe', '--', link(doc), '--gpu-launcher=calc.exe'])).toBe(link(doc));
     expect(linkIn(['/usr/bin/cadflow'])).toBeUndefined();
   });
 });

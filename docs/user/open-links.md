@@ -15,7 +15,7 @@ On an Onshape page in that browser, click **Open in cadflow**. The first time, t
 
 The bookmarklet sends only Onshape pages. On any other site, cadflow says so and opens nothing.
 
-The link type behind it, `cadflow://open?url=<address>`, comes with installed cadflow. A link of your own, such as one in a script or a note, can use it too.
+The link type behind it, `cadflow://open?url=<address>`, comes with installed cadflow. A link of your own, such as one in a script or a note, can use it too; percent-encode the address, or everything after its first `&` is lost.
 
 ## Stop
 
