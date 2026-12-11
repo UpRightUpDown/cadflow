@@ -3,7 +3,8 @@
 // example of host code; the scenario runs it, then runs each command the example handed to
 // cadflow.commands.handle, and fails on the first that throws. Then it changes a
 // setting, which calls the setting.changed listeners the examples registered. Examples of the
-// Assembly run in the scratch document's Assembly after the rest. An example that waits on the
+// Variable Studio run in one the run adds to its branch, and examples of the Assembly run in the
+// scratch document's Assembly after the rest. An example that waits on the
 // person, as a pick does, is skipped: only the person can answer it. npm run check:docs type-checks every example, these too, without Onshape.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -15,7 +16,11 @@ import { logLine, logMark } from '../src/logs.ts';
 
 const examples = examplesOf(readSources()).filter((example) => example.lang === 'ts');
 const inAssembly = (code: string) => code.includes('cadflow.assembly.');
-const placeOf = (example: (typeof examples)[number]) => (example.host ? 'app' : inAssembly(example.code) ? 'assembly' : 'partStudio');
+const inVariableStudio = (code: string) => code.includes('cadflow.variableStudio.');
+const placeOf = (example: (typeof examples)[number]) => (example.host ? 'app' : inAssembly(example.code) ? 'assembly' : inVariableStudio(example.code) ? 'variableStudio' : 'partStudio');
+// A Variable Studio is no place a command names: its commands run anywhere in Onshape.
+const placesOf = (example: (typeof examples)[number]) => [placeOf(example) === 'variableStudio' ? 'onshape' : placeOf(example)];
+const stage = { app: 0, partStudio: 0, variableStudio: 1, assembly: 2 };
 const handledBy = (code: string) => [...code.matchAll(/cadflow\.commands\.handle\('([^']+)'/g)].map((m) => m[1]!);
 // The commands examples hand over that acme's manifest does not declare, such as the guides' own.
 const declared = new Set<string>(acmeManifest.commands.map((c) => c.id));
@@ -24,13 +29,14 @@ const manifest = {
   ...acmeManifest,
   commands: [
     ...acmeManifest.commands,
-    ...more.map((id) => ({ id, title: id, places: [placeOf(examples.find((example) => handledBy(example.code).includes(id))!)] })),
+    ...more.map((id) => ({ id, title: id, places: placesOf(examples.find((example) => handledBy(example.code).includes(id))!) })),
     { id: 'acme.settle', title: 'Settle the view', places: ['partStudio'] },
     { id: 'acme.features', title: 'List the features', places: ['partStudio'] },
     { id: 'acme.tidy', title: 'Delete the features the run added', places: ['partStudio'] },
+    { id: 'acme.addStudio', title: 'Add a Variable Studio', places: ['partStudio'] },
     { id: 'acme.assemblyItems', title: 'List what is in the Assembly', places: ['assembly'] },
     { id: 'acme.assemblyTidy', title: 'Delete what the run added to the Assembly', places: ['assembly'] },
-    ...examples.map((example, index) => ({ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: [placeOf(example)] })),
+    ...examples.map((example, index) => ({ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: placesOf(example) })),
   ],
 };
 // Onshape opens a document at the view it was left at, and view.turnTo cannot tell when it is asked
@@ -44,6 +50,7 @@ cadflow.commands.handle('acme.tidy', async (args) => {
   if (ids.length > 0) await cadflow.partStudio.change(ids.toReversed().map((id) => ({ delete: id })));
   return ids;
 });
+cadflow.commands.handle('acme.addStudio', async () => cadflow.document.addVariableStudio());
 cadflow.commands.handle('acme.assemblyItems', async () => {
   const tree = await cadflow.assembly.tree();
   return [...tree.mates, ...tree.connectors, ...tree.instances].map((item) => item.id);
@@ -75,6 +82,7 @@ const { client } = app;
 // What was there before the run, which it leaves. Without it, the run tidies nothing.
 let keep: string[] | null = null;
 let keepInAssembly: string[] | null = null;
+let inStudioTab = false;
 let inAssemblyTab = false;
 let tidied = false;
 let skipped = 0;
@@ -86,13 +94,25 @@ try {
   await client.call(commandsRun, { id: 'acme.settle' });
   keep = (await client.call(commandsRun, { id: 'acme.features' })).result as string[];
 
-  // The Part Studio's examples first, then the Assembly's in its own tab.
-  const order = [...examples.entries()].toSorted(([, a], [, b]) => Number(placeOf(a) === 'assembly') - Number(placeOf(b) === 'assembly'));
+  // The Part Studio's examples first, then the Variable Studio's and the Assembly's in their own tabs.
+  const order = [...examples.entries()].toSorted(([, a], [, b]) => stage[placeOf(a)] - stage[placeOf(b)]);
   for (const [index, example] of order) {
-    if (placeOf(example) === 'assembly' && !inAssemblyTab) {
+    if (placeOf(example) !== 'partStudio' && placeOf(example) !== 'app' && !tidied) {
       // The Part Studio is left as it was before the run moves on.
       console.log(`  took out what the examples added to the Part Studio: ${JSON.stringify((await client.call(commandsRun, { id: 'acme.tidy', args: { keep } })).result)}`);
       tidied = true;
+    }
+    if (placeOf(example) === 'variableStudio' && !inStudioTab) {
+      // The run's branch is deleted when it quits, and the Variable Studio with it.
+      const studio = (await client.call(commandsRun, { id: 'acme.addStudio' })).result as { elementId: string; name: string };
+      const opened = await logMark(client);
+      await client.call(tabsOpen, { url: document.replace(/\/e\/[0-9a-f]{24}/, `/e/${studio.elementId}`) });
+      await logLine(client, 'acme: Started in a tab', opened);
+      await logLine(client, 'toolkit: The self-test found everything', opened);
+      inStudioTab = true;
+      console.log(`  opened ${studio.name}, added to the run's branch`);
+    }
+    if (placeOf(example) === 'assembly' && !inAssemblyTab) {
       const opened = await logMark(client);
       await client.call(tabsOpen, { url: assemblyUrl });
       await logLine(client, 'acme: Started in a tab', opened);
