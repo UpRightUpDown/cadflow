@@ -102,6 +102,14 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     return pieces[piece]!();
   }
 
+  const lookFor = (piece: string) => {
+    try {
+      use(piece);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const placeNow = (): 'partStudio' | 'assembly' | null => {
     try {
       const model = (((btTs()?.ui as Any | undefined)?.model as Any | undefined)?.document as Any | undefined)?.Model;
@@ -405,7 +413,9 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
 
   return {
     selfTest(commit = true) {
-      if (!placeNow()) return [];
+      // The place is read through Onshape's document model, the workspace piece. Without it this tab
+      // cannot be told from one that is no Part Studio or Assembly, so every piece is looked for.
+      if (!placeNow() && lookFor('workspace')) return [];
       return Object.keys(pieces).map((piece) => {
         try {
           use(piece);

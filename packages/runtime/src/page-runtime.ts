@@ -347,6 +347,9 @@ export function startPage(host: PageHost): void {
   // The id of the tab of the document on screen, whose selection and model are watched.
   let element: string | null = null;
   let watching: ReturnType<typeof setTimeout> | undefined;
+  // Its own timer: Onshape changes the address soon after it loads, and watching the place then
+  // must not end the wait, or a page that never gets ready reports nothing.
+  let waitingForDocument: ReturnType<typeof setTimeout> | undefined;
   // The person's order of the packages that are on, which every chain follows.
   let order: string[] = [];
 
@@ -511,11 +514,11 @@ export function startPage(host: PageHost): void {
 
   // Looks for the document every so often until it opens or the time is up, then tests once.
   function waitForDocument(every: number, until: number, then: () => void): void {
-    clearTimeout(watching);
+    clearTimeout(waitingForDocument);
     const tick = () => {
       if (!document) return;
       if (toolkit?.ready() || Date.now() >= until) return then();
-      watching = setTimeout(tick, every);
+      waitingForDocument = setTimeout(tick, every);
     };
     tick();
   }

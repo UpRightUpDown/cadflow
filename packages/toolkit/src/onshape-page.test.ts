@@ -331,6 +331,23 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, root).call('document.info', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
+  // btTs is Onshape's own namespace and may go in a release. Every piece found through it turns off,
+  // every function says so by name, and nothing reaches into Onshape's page.
+  it('turns off everything found through btTs when Onshape drops it, and says so for each function', () => {
+    const { root } = page();
+    delete (root as { btTs?: unknown }).btTs;
+    const toolkit = onshapePage({ fail: [] }, root);
+    expect(toolkit.ready()).toBe(false);
+    expect(toolkit.place()).toBe('none');
+    const off = toolkit.selfTest().filter((check) => !check.ok).map((check) => check.piece);
+    expect(off).toEqual(expect.arrayContaining(['documentModel', 'activeElement', 'viewer', 'selection', 'pointer', 'featureSpecs']));
+    for (const name of ['document.info', 'partStudio.features', 'partStudio.variables', 'partStudio.configuration', 'partStudio.featureTypes', 'partStudio.parts', 'partStudio.folders', 'assembly.tree', 'view.turnTo', 'view.fit']) {
+      expect(toolkit.call(name, { view: 'front' })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('Onshape itself is fine.') } });
+    }
+    expect(toolkit.watch('selection', () => {})).toBeNull();
+    expect(toolkit.watch('model', () => {})).toBeNull();
+  });
+
   it('checks only the pieces that the place on screen uses', () => {
     expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'standardViews', 'zoomFit']);
   });

@@ -302,6 +302,23 @@ describe('startPage', () => {
     }
   });
 
+  // As when Onshape renames btTs: Onshape works, cadflow never finds the document, and Onshape moves
+  // the address to the tab on screen right after it loads.
+  it('reports what is missing once the wait runs out on a page that never gets ready, though the address changed meanwhile', async () => {
+    vi.useFakeTimers();
+    try {
+      const page = tab({ ready: () => false, place: () => 'none', selfTest: () => [{ piece: 'documentModel', ok: false, message: 'Not found.' }] });
+      const sent = page.send(packages([]));
+      await vi.advanceTimersByTimeAsync(2000);
+      const navigated = page.send({ type: 'navigated' });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await Promise.all([sent, navigated]);
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'documentModel', ok: false, message: 'Not found.' }] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('events', () => {
     const command = { command: 'acme.a.turn', args: { view: 'front' }, source: 'key' };
 
