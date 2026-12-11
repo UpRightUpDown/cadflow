@@ -261,13 +261,15 @@ describe('onshapePage', () => {
     const face = (surfaceType: number, surfaceParameters: number[], flipComputedNormals: boolean, mesh: number[][]) => ({ bodyId: 'JID', geometries: [{ surfaceType, surfaceParameters, flipComputedNormals }], meshIncrement: { points: points(mesh) } });
     const edge = (edgeType: number, mesh: number[][]) => ({ bodyId: 'JID', geometries: [{ edgeType, isClosed: edgeType === 3 }], meshIncrement: { points: points(segments(mesh)) } });
     const idToMetaData: Record<string, unknown> = {
-      hole: face(1, [0.02, 0.01, 0.025, 0, 0, -1, -1, 0, 0, 0.005], true, [...ring([0.02, 0.01, 0.025], 0.005), ...ring([0.02, 0.01, 0], 0.005)]),
+      hole: face(1, [0.0127, 0.0063, 0.025, 0, 0, -1, -1, 0, 0, 0.00635], true, [...ring([0.0127, 0.0063, 0.025], 0.00635), ...ring([0.0127, 0.0063, 0], 0.00635)]),
       boss: face(1, [0.1, 0, 0.03, 0, 0, -1, -1, 0, 0, 0.008], false, [...ring([0.1, 0, 0.03], 0.008), ...ring([0.1, 0, 0], 0.008)]),
       bottom: face(0, [0.1, 0, 0, 0, 0, 1, 1, 0, 0], true, ring([0.1, 0, 0], 0.008)),
-      rim: edge(3, ring([0.02, 0.01, 0.025], 0.005)),
+      rim: edge(3, ring([0.0127, 0.0063, 0.025], 0.00635)),
       side: edge(1, [[0, 0, 0], [0.04, 0, 0]]),
       corner: { bodyId: 'JID', geometries: [{ point: [] }], meshIncrement: { points: points([[0.04, 0.02, 0.025], [0.04, 0.02, 0.025]]) } },
       // A face of a plane, which belongs to no part.
+      // A face Onshape gives no surface for.
+      bare: { bodyId: 'JID', geometries: [{ surfaceType: 3 }] },
       planeFace: { geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1, 1, 0, 0] }] },
     };
     const shown = { microversion: { theId: 'm1' } };
@@ -277,6 +279,7 @@ describe('onshapePage', () => {
     Object.assign(viewer, { getModelViewManagers: () => ({ getManager: () => ({ displayedPartStudio: studio }) }), hasPendingBodiesToLoad: () => pending });
     return {
       idToMetaData,
+      studio,
       // The model changed, and the view shows it only a moment later.
       edit: (after: number) => {
         Object.assign(element.attributes, { microversionId: { theId: 'm2' } });
@@ -292,24 +295,28 @@ describe('onshapePage', () => {
   it("reads a part's faces, edges and vertices by id, a hole and a boss among them, in millimetres", async () => {
     const { root, element } = page();
     geometry(element, root);
-    const answer = await onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['hole', 'boss', 'bottom', 'rim', 'side', 'corner', 'planeFace', 'JZZ'] });
+    const answer = await onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['hole', 'boss', 'bottom', 'rim', 'side', 'corner', 'bare', 'planeFace', 'JZZ'] });
     expect(answer).toEqual({
       value: [
-        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [20, 10, 25], axis: [0, 0, -1], radius: 5, hole: true, ends: [[20, 10, 25], [20, 10, 0]] },
+        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [12.7, 6.3, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[12.7, 6.3, 25], [12.7, 6.3, 0]] },
         { kind: 'face', id: 'boss', surface: 'cylinder', origin: [100, 0, 30], axis: [0, 0, -1], radius: 8, hole: false, ends: [[100, 0, 30], [100, 0, 0]] },
         { kind: 'face', id: 'bottom', surface: 'plane', origin: [100, 0, 0], normal: [0, 0, -1] },
-        { kind: 'edge', id: 'rim', curve: 'circle', center: [20, 10, 25], axis: [0, 0, 1], radius: 5 },
+        { kind: 'edge', id: 'rim', curve: 'circle', center: [12.7, 6.3, 25], axis: [0, 0, 1], radius: 6.35 },
         { kind: 'edge', id: 'side', curve: 'line', from: [0, 0, 0], to: [40, 0, 0], length: 40 },
         { kind: 'vertex', id: 'corner', point: [40, 20, 25] },
+        { kind: 'face', id: 'bare', surface: 'sphere' },
         null,
         null,
       ],
     });
   });
 
-  it('reads geometry only once the 3D view shows the model as it is now', async () => {
+  it('reads geometry only once the 3D view shows the model as it is now, in the tab on screen', async () => {
     const { root, element } = page();
-    const { edit, idToMetaData } = geometry(element, root);
+    const { edit, idToMetaData, studio } = geometry(element, root);
+    // The view still shows another tab, whose ids are its own.
+    studio.id = 'e0';
+    setTimeout(() => (studio.id = 'e1'), 100);
     edit(100);
     setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
     await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25] }] });
