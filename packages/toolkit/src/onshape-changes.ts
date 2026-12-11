@@ -1505,6 +1505,105 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return { specs: answer?.computedData?.configurationParameters, inputs: inputs.map(({ spec: _spec, ...input }) => input), values };
   }
 
+  // What a Part Studio or an Assembly is given to insert, found as Onshape's Insert dialog finds it.
+  function insertables(elementId: string, into: Kind) {
+    // What the Part Studios and Assemblies of this document offer to insert, asked once per tab,
+    // with the configuration they are offered in: a configured Part Studio offers its parts only for
+    // a configuration, so its parts are asked for in its default one.
+    const offers = new Map<string, { offered: Msg[]; configuration: Msg[] }>();
+    // A tab in a version of another document, as the Insert dialog asks for one. Onshape's socket
+    // names neither its kind nor its inputs, which the dialog reads over REST, so its inputs and
+    // options are given by id, and what it is comes from what Onshape offers.
+    const otherInsertable = async (from: OtherDocumentTab, part: string | undefined, asked: Record<string, string>) => {
+      const configuration = Object.entries(asked).map(([parameterId, value]) => make('bsedit.GBTMParameterEnum', { parameterId, value, namespace: '' }));
+      const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceDocumentId: from.documentId, sourceVersionId: from.versionId, sourceElementId: from.elementId, configuration });
+      Object.assign(query.filter as object, { includeParts: true, includeAssemblies: true, includePartStudios: true });
+      // Onshape answers a tab, version or document it cannot open with its support message.
+      const answer = (await send(query).catch(() => null)) as { contents?: Msg[] } | null;
+      const offered = Array.isArray(answer?.contents) ? answer.contents : [];
+      const named = (kind: string) => offered.filter((o) => o.getMessageName() === `ui.document.GBTUiInsertable${kind}`);
+      const parts = named('Part');
+      if (named('Assembly').length > 0) {
+        if (part !== undefined) throw new RangeError('That tab is an Assembly: it is inserted whole, with no part.');
+        return { offer: named('Assembly')[0]!, configuration };
+      }
+      if (parts.length === 0 && named('PartStudio').length === 0 && configuration.length === 0) {
+        throw new RangeError('Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.');
+      }
+      if (part === undefined) throw new RangeError(`That tab is a Part Studio: name the part to insert, such as part: "${String(parts[0]?.partName ?? 'Part 1')}".`);
+      if (parts.length === 0) {
+        throw new RangeError(
+          configuration.length === 0
+            ? 'Onshape offers no parts of that tab without a configuration. Give its inputs and the options to insert by their ids, as `configuration`.'
+            : 'Onshape offers no parts of that tab in that configuration. Check the ids of its inputs and options.',
+        );
+      }
+      const matching = parts.some((o) => o.deterministicId === part) ? parts.filter((o) => o.deterministicId === part) : parts.filter((o) => o.partName === part);
+      if (matching.length !== 1) {
+        throw new RangeError(matching.length === 0 ? `That tab has no part named ${part}. Its parts are ${parts.map((o) => String(o.partName)).join(', ')}.` : `That tab has ${matching.length} parts named ${part}: give its id.`);
+      }
+      return { offer: matching[0]!, configuration };
+    };
+    const insertable = async (from: string | OtherDocumentTab, part: string | undefined, asked: Record<string, string> = {}) => {
+      if (typeof from !== 'string') return otherInsertable(from, part, asked);
+      // A Part Studio takes parts only from other Part Studios.
+      const kinds = into === 'assembly' ? [0, 1] : [0];
+      const tabs = (call(documentModel(), 'getElements') as Node[]).filter((tab) => kinds.includes(tab.get('elementType') as number));
+      const named = tabs.filter((tab) => tab.get('elementId') === from || tab.get('name') === from);
+      const what = into === 'assembly' ? 'Part Studio or Assembly' : 'other Part Studio';
+      if (named.length !== 1) throw new RangeError(named.length === 0 ? `This document has no ${what} named ${from}.` : `This document has ${named.length} tabs named ${from}: give its id.`);
+      const tab = named[0]!;
+      const tabId = String(tab.get('elementId'));
+      if (tabId === elementId) throw new RangeError(`${into === 'assembly' ? 'An Assembly' : 'A Part Studio'} cannot be inserted into itself.`);
+      const isStudio = tab.get('elementType') === 0;
+      if (isStudio && part === undefined) throw new RangeError(`Name the part to insert from ${String(tab.get('name'))}, such as part: "Part 1".`);
+      if (!isStudio && part !== undefined) throw new RangeError(`${String(tab.get('name'))} is an Assembly: it is inserted whole, with no part.`);
+      // An input by its id or name, and an option by its id or name; the rest at their defaults.
+      const key = `${tabId} ${JSON.stringify(Object.entries(asked).toSorted())}`;
+      if (!offers.has(key)) {
+        const ask = async (configuration: Msg[]) => {
+          const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceElementId: tabId, configuration });
+          Object.assign(query.filter as object, { includeParts: true, includeAssemblies: true, includePartStudios: isStudio });
+          const answer = (await send(query)) as { contents?: Msg[] } | null;
+          return Array.isArray(answer?.contents) ? answer.contents : [];
+        };
+        let offered = await ask([]);
+        const studio = offered.find((o) => o.getMessageName() === 'ui.document.GBTUiInsertablePartStudio');
+        const inputs = lists(String(tab.get('name')), studio?.configurationParameters, 'inserts only from Part Studios whose inputs are all lists');
+        for (const given of Object.keys(asked)) {
+          if (!inputs.some((input) => input.id === given || input.name === given)) {
+            throw new RangeError(`${String(tab.get('name'))} has no configuration input ${given}. Its inputs are ${inputs.map((input) => input.name).join(', ') || 'none'}.`);
+          }
+        }
+        const configuration = inputs.map((input) => {
+          const given = asked[input.id] ?? asked[input.name];
+          if (given === undefined) return input.choose(input.default);
+          const option = input.options.find((o) => o.id === given) ?? input.options.find((o) => o.name === given);
+          if (!option) throw new RangeError(`${input.name} has no option ${given}. Its options are ${input.options.map((o) => o.name).join(', ')}.`);
+          return input.choose(option.id);
+        });
+        if (configuration.length > 0) offered = await ask(configuration);
+        offers.set(key, { offered, configuration });
+      }
+      const { offered, configuration } = offers.get(key)!;
+      if (!isStudio) {
+        const whole = offered.find((o) => o.getMessageName() === 'ui.document.GBTUiInsertableAssembly');
+        if (!whole) throw new RangeError(`Onshape does not offer ${String(tab.get('name'))} to insert.`);
+        return { offer: whole, configuration };
+      }
+      const parts = offered.filter((o) => o.getMessageName() === 'ui.document.GBTUiInsertablePart');
+      const matching = parts.filter((o) => o.deterministicId === part).length > 0 ? parts.filter((o) => o.deterministicId === part) : parts.filter((o) => o.partName === part);
+      if (matching.length !== 1) {
+        throw new RangeError(
+          matching.length === 0
+            ? `${String(tab.get('name'))} has no part named ${part}. Its parts are ${parts.map((o) => String(o.partName)).join(', ') || 'none'}.`
+            : `${String(tab.get('name'))} has ${matching.length} parts named ${part}: give its id.`,
+        );
+      }
+      return { offer: matching[0]!, configuration };
+    };
+    return insertable;
+  }
   type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder' | 'parametric'; id?: string; assembly?: true };
   async function prepareAssembly(plan: PlannedAssemblyChange[], elementId: string, by: string, known: Map<string, Known>, added: string[]): Promise<Prepared[]> {
     const label = (text: string) => `${text} (${by})`;
@@ -1600,99 +1699,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         return copy;
       });
     };
-    // What the Part Studios and Assemblies of this document offer to insert, asked once per tab,
-    // with the configuration they are offered in: a configured Part Studio offers its parts only for
-    // a configuration, so its parts are asked for in its default one.
-    const offers = new Map<string, { offered: Msg[]; configuration: Msg[] }>();
-    // A tab in a version of another document, as the Insert dialog asks for one. Onshape's socket
-    // names neither its kind nor its inputs, which the dialog reads over REST, so its inputs and
-    // options are given by id, and what it is comes from what Onshape offers.
-    const otherInsertable = async (from: OtherDocumentTab, part: string | undefined, asked: Record<string, string>) => {
-      const configuration = Object.entries(asked).map(([parameterId, value]) => make('bsedit.GBTMParameterEnum', { parameterId, value, namespace: '' }));
-      const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceDocumentId: from.documentId, sourceVersionId: from.versionId, sourceElementId: from.elementId, configuration });
-      Object.assign(query.filter as object, { includeParts: true, includeAssemblies: true, includePartStudios: true });
-      // Onshape answers a tab, version or document it cannot open with its support message.
-      const answer = (await send(query).catch(() => null)) as { contents?: Msg[] } | null;
-      const offered = Array.isArray(answer?.contents) ? answer.contents : [];
-      const named = (kind: string) => offered.filter((o) => o.getMessageName() === `ui.document.GBTUiInsertable${kind}`);
-      const parts = named('Part');
-      if (named('Assembly').length > 0) {
-        if (part !== undefined) throw new RangeError('That tab is an Assembly: it is inserted whole, with no part.');
-        return { offer: named('Assembly')[0]!, configuration };
-      }
-      if (parts.length === 0 && named('PartStudio').length === 0 && configuration.length === 0) {
-        throw new RangeError('Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.');
-      }
-      if (part === undefined) throw new RangeError(`That tab is a Part Studio: name the part to insert, such as part: "${String(parts[0]?.partName ?? 'Part 1')}".`);
-      if (parts.length === 0) {
-        throw new RangeError(
-          configuration.length === 0
-            ? 'Onshape offers no parts of that tab without a configuration. Give its inputs and the options to insert by their ids, as `configuration`.'
-            : 'Onshape offers no parts of that tab in that configuration. Check the ids of its inputs and options.',
-        );
-      }
-      const matching = parts.some((o) => o.deterministicId === part) ? parts.filter((o) => o.deterministicId === part) : parts.filter((o) => o.partName === part);
-      if (matching.length !== 1) {
-        throw new RangeError(matching.length === 0 ? `That tab has no part named ${part}. Its parts are ${parts.map((o) => String(o.partName)).join(', ')}.` : `That tab has ${matching.length} parts named ${part}: give its id.`);
-      }
-      return { offer: matching[0]!, configuration };
-    };
-    const insertable = async (from: string | OtherDocumentTab, part: string | undefined, asked: Record<string, string> = {}) => {
-      if (typeof from !== 'string') return otherInsertable(from, part, asked);
-      const tabs = (call(documentModel(), 'getElements') as Node[]).filter((tab) => [0, 1].includes(tab.get('elementType') as number));
-      const named = tabs.filter((tab) => tab.get('elementId') === from || tab.get('name') === from);
-      if (named.length !== 1) throw new RangeError(named.length === 0 ? `This document has no Part Studio or Assembly named ${from}.` : `This document has ${named.length} tabs named ${from}: give its id.`);
-      const tab = named[0]!;
-      const tabId = String(tab.get('elementId'));
-      if (tabId === elementId) throw new RangeError('An Assembly cannot be inserted into itself.');
-      const isStudio = tab.get('elementType') === 0;
-      if (isStudio && part === undefined) throw new RangeError(`Name the part to insert from ${String(tab.get('name'))}, such as part: "Part 1".`);
-      if (!isStudio && part !== undefined) throw new RangeError(`${String(tab.get('name'))} is an Assembly: it is inserted whole, with no part.`);
-      // An input by its id or name, and an option by its id or name; the rest at their defaults.
-      const key = `${tabId} ${JSON.stringify(Object.entries(asked).toSorted())}`;
-      if (!offers.has(key)) {
-        const ask = async (configuration: Msg[]) => {
-          const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceElementId: tabId, configuration });
-          Object.assign(query.filter as object, { includeParts: true, includeAssemblies: true, includePartStudios: isStudio });
-          const answer = (await send(query)) as { contents?: Msg[] } | null;
-          return Array.isArray(answer?.contents) ? answer.contents : [];
-        };
-        let offered = await ask([]);
-        const studio = offered.find((o) => o.getMessageName() === 'ui.document.GBTUiInsertablePartStudio');
-        const inputs = lists(String(tab.get('name')), studio?.configurationParameters, 'inserts only from Part Studios whose inputs are all lists');
-        for (const given of Object.keys(asked)) {
-          if (!inputs.some((input) => input.id === given || input.name === given)) {
-            throw new RangeError(`${String(tab.get('name'))} has no configuration input ${given}. Its inputs are ${inputs.map((input) => input.name).join(', ') || 'none'}.`);
-          }
-        }
-        const configuration = inputs.map((input) => {
-          const given = asked[input.id] ?? asked[input.name];
-          if (given === undefined) return input.choose(input.default);
-          const option = input.options.find((o) => o.id === given) ?? input.options.find((o) => o.name === given);
-          if (!option) throw new RangeError(`${input.name} has no option ${given}. Its options are ${input.options.map((o) => o.name).join(', ')}.`);
-          return input.choose(option.id);
-        });
-        if (configuration.length > 0) offered = await ask(configuration);
-        offers.set(key, { offered, configuration });
-      }
-      const { offered, configuration } = offers.get(key)!;
-      if (!isStudio) {
-        const whole = offered.find((o) => o.getMessageName() === 'ui.document.GBTUiInsertableAssembly');
-        if (!whole) throw new RangeError(`Onshape does not offer ${String(tab.get('name'))} to insert.`);
-        return { offer: whole, configuration };
-      }
-      const parts = offered.filter((o) => o.getMessageName() === 'ui.document.GBTUiInsertablePart');
-      const matching = parts.filter((o) => o.deterministicId === part).length > 0 ? parts.filter((o) => o.deterministicId === part) : parts.filter((o) => o.partName === part);
-      if (matching.length !== 1) {
-        throw new RangeError(
-          matching.length === 0
-            ? `${String(tab.get('name'))} has no part named ${part}. Its parts are ${parts.map((o) => String(o.partName)).join(', ') || 'none'}.`
-            : `${String(tab.get('name'))} has ${matching.length} parts named ${part}: give its id.`,
-        );
-      }
-      return { offer: matching[0]!, configuration };
-    };
-
+    const insertable = insertables(elementId, 'assembly');
     // Onshape's own rename, which its assembly tree builds.
     const renaming = (id: () => string, name: string): Prepared => {
       const named = () => featureOf(id()).name_ === name;
