@@ -160,7 +160,16 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 ### The rules every edit follows
 
 - Every edit is in Onshape's `category.GBTUiClientEditElementMessage` and has an `editDescription`. Most edits the server applies become one undo entry with that text, on a stack the server keeps per element, but not all: some make no entry and some are named by Onshape, as `02_onshape.md` says for each. Text comes from the class's own `constructEditMessage(what, detail)` where it has one, else `<what> : <detail>`.
-- The server takes edits only for the element registered with `ui.document.GBTUiElementChangeRegistration`, which is the one on screen. An edit for another is answered and dropped. While another element is registered, the server ignores the one on screen.
+- The server takes edits only for the elements registered with `ui.document.GBTUiElementChangeRegistration`. An edit for another is answered and dropped. While another element is registered, the server ignores the one on screen.
+
+### Elements that are not on screen
+
+Onshape registers one element, the one on screen, through the document controller's `sendElementChangeRegistrationMessage`. The message holds a list, `elementIds`, and the server takes a list of several.
+
+- **An edit to an element off screen.** With the element on screen and another both registered, the server takes edits for either, sent on the raw connection with the other element's `elementId`. Each lands as it would on screen: an undo entry on that element's own list, a new microversion for it, and a rebuild of whatever uses it, such as an Assembly that holds its parts. A Part Studio renamed from its Assembly, and an Assembly instance hidden from its Part Studio, both land this way. The element on screen keeps taking its own edits.
+- **The page drops what comes back.** Onshape's handlers drop pushes for an element that is not on screen, so the page's own models of the other element go stale. Read back from the raw connection, or from the element once it is on screen again.
+- **Switching to it can break the tab.** A person who opens the other element while both are still registered gets an empty feature list and no toolbar, which `resyncClientData()` does not always mend and a reload does. Register the element on screen alone again as soon as the edits land. The element then opens normally.
+- Onshape itself never registers more than one element. So a server change can stop this without notice.
 - A dialog's edit session is `ui.GBTUiUpdateEditRollbackState`, `ui.GBTUiBeginEdit` on an existing feature, `ui.GBTUiSpecifyFeature` per change, then `ui.GBTUiCommit`, or `ui.GBTUiCancel`. A `ui.GBTUiSpecifyFeature` and commit with no `ui.GBTUiBeginEdit` answer cleanly and change nothing. A session whose commit never came stays open on the server until cancelled.
 - An edit made while the person has a dialog open joins that dialog's session. The assembly model's `idEditingFeature` and `isOperationInProgress`, and `hasActiveFeatureController()` on the document controller, say whether one is open.
 
@@ -205,9 +214,10 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 
 ## FeatureScript and Feature Studios
 
-The page reaches a Feature Studio only while it is on screen.
+The page edits a Feature Studio only while it is on screen, and reads one from anywhere in the document.
 
-- **Its text** comes from the active element controller's `getEditSession()`, once `isLoaded`, `aceDocument` and `changeCache.lastMicroversionId` are set: `aceDocument.getValue()`.
+- **Its text from any element** comes from Onshape's search across Feature Studios, `ui.featurescript.GBTUiFSSearchRequest`, a call that changes nothing. With `regularExpression: true` and `searchString` `[\s\S]+`, the answer's `elementIdToMatches[elementId][0].matchingLines` holds each studio's whole text as the server has it, which leaves out typing still open in an editor that has not synced. `elementNameGlobFilter` narrows the search by tab name, and `complete` says whether the search covered every studio.
+- **Its text on screen** comes from the active element controller's `getEditSession()`, once `isLoaded`, `aceDocument` and `changeCache.lastMicroversionId` are set: `aceDocument.getValue()`.
 - **A write** goes only when `changeCache.areAllEditsSyncronized()` (Onshape's spelling) is true, since otherwise someone is typing. It is `ui.featurescript.GBTUiFeatureScriptEdit` with `baseMicroversion` the session's last microversion and one change of a span's `start`, `end` and `newText`. The server pushes `ui.featurescript.GBTUiFeatureScriptData` echoing the `messageId` with the new microversion, and the editor applies it as it does a collaborator's edit.
 - **The compile result** is `ui.featurescript.GBTUiFeatureStudiosAnalysisStatus`, whose `elementIdToAnalysis[elementId]` holds `notices` (level 0 internal, 1 error, 2 warning, 3 info) and `featureSpecs`. Each notice's place is in its `stackTrace`, a list of `line`, `column`, `endLine` and `endColumn`. Match it by microversion.
 - **Commit** with `ui.GBTUiCommitFeatureStudios {featureStudioIds}` once nothing is at level 1 or below. Features placed from the studio move to the new code by themselves.
