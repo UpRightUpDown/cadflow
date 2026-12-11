@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { docsRead, logsRead, tabsList, tabsMove, tabsNavigate, tabsOpen, tabsReopen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
+import { appQuit, docsRead, logsRead, tabsClose, tabsList, tabsMove, tabsNavigate, tabsOpen, tabsReopen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesList, packagesReload, type PackageInfo } from '@cadflow/contracts/package';
 import { packagesLog } from '@cadflow/contracts/package-dev';
 import { packagesAgree, packagesInstall } from '@cadflow/contracts/package-install';
@@ -37,6 +37,8 @@ async function running() {
   operations.handle(tabsNavigate, ({ id, to }) => ({ tab: { ...page, id: id ?? 1, url: `https://${to}/` } }));
   operations.handle(tabsMove, ({ id, index }) => ({ tabs: [{ ...page, id: id + 1 }, { ...page, id: index + 10 }] }));
   operations.handle(tabsReopen, () => ({ tab: { ...page, id: 3 } }));
+  operations.handle(tabsClose, ({ id }) => (id === 2 ? { stoppedBy: 'acme.drafts' } : {}));
+  operations.handle(appQuit, () => ({ stoppedBy: 'acme.drafts' }));
   operations.handle(tabsScreenshot, () => ({ png: Buffer.from('png').toString('base64'), width: 1, height: 1 }));
   operations.handle(logsRead, () => ({
     lines: [{ seq: 0, time: '2026-12-06T10:00:00.000Z', level: 'info' as const, source: 'cadflow', message: 'started' }],
@@ -102,6 +104,15 @@ describe('the cadflow command line', () => {
     const { code, err } = await cli('tabs', 'move', '1', '--user-folder', folder);
     expect(code).toBe(2);
     expect(err).toContain('is not a place in the tab strip');
+  });
+
+  it('says which package kept a tab or cadflow open, and exits with a failing code', async () => {
+    const folder = await running();
+    expect(await cli('tabs', 'close', '1', '--user-folder', folder)).toEqual({ code: 0, out: 'Closed.\n', err: '' });
+    expect(await cli('tabs', 'close', '2', '--user-folder', folder)).toEqual({ code: 1, out: '', err: 'acme.drafts kept the tab open.\n' });
+    const quit = await cli('quit', '--user-folder', folder, '--json');
+    expect(quit.code).toBe(1);
+    expect(JSON.parse(quit.err)).toEqual({ error: { code: 'stopped', message: 'acme.drafts kept cadflow open.' } });
   });
 
   it('runs any operation by name', async () => {

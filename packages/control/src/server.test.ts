@@ -21,6 +21,8 @@ const echo = defineOperation({
   errors: { 'too-long': 'The text is too long.' },
 });
 
+const slow = defineOperation({ ...echo, name: 'test.slow', description: 'Answer with the text once the test says so.' });
+
 const running: Array<ControlServer | ControlClient> = [];
 afterEach(async () => {
   await Promise.all(running.splice(0).map((r) => r.close()));
@@ -41,7 +43,7 @@ async function start() {
   });
   running.push(server);
   const file = controlFile.parse(JSON.parse(readFileSync(join(userFolder, 'control.json'), 'utf8')));
-  return { server, userFolder, file, lines };
+  return { server, userFolder, file, lines, operations };
 }
 
 // Opens a raw WebSocket and answers with the HTTP status the upgrade got, or 101 if it opened.
@@ -146,6 +148,37 @@ describe('the control server', () => {
       /already/,
     );
     expect(controlFile.parse(JSON.parse(readFileSync(join(userFolder, 'control.json'), 'utf8')))).toEqual(file);
+  });
+
+  it('answers a call still running before it closes, as app.quit does', async () => {
+    const { server, userFolder, operations } = await start();
+    let finish: ((answer: { text: string }) => void) | undefined;
+    const reply = new Promise<{ text: string }>((done) => (finish = done));
+    const started = new Promise<void>((resolve) => {
+      operations.handle(slow, () => (resolve(), reply));
+    });
+    const client = await ControlClient.connect(userFolder);
+    const answer = client.call(slow, { text: 'bye' });
+    await started;
+    const closing = server.close();
+    finish?.({ text: 'bye' });
+    expect(await answer).toEqual({ text: 'bye' });
+    await closing;
+  });
+
+  it('answers a call that starts closing it, over JSON-RPC and MCP', async () => {
+    const closing = async () => {
+      const started = await start();
+      started.operations.handle(slow, ({ text }) => (void started.server.close(), { text }));
+      return started;
+    };
+    const { userFolder } = await closing();
+    const client = await ControlClient.connect(userFolder);
+    expect(await client.call(slow, { text: 'rpc' })).toEqual({ text: 'rpc' });
+    const { file } = await closing();
+    const { client: mcp, transport } = mcpClient(file.port, file.token);
+    await mcp.connect(transport);
+    expect((await mcp.callTool({ name: 'test.slow', arguments: { text: 'mcp' } })).structuredContent).toEqual({ text: 'mcp' });
   });
 
   it('removes the control file when it closes', async () => {
