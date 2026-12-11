@@ -514,8 +514,8 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   // The record is of the document Onshape loaded last, so it counts only once it is the one open.
   function documentName(): string {
     const current = call(use('documentProperties'), 'getCurrentDocument') as { id?: unknown; name?: unknown } | null;
-    if (!current || current.id !== (use('documentModel') as Model).get('documentId')) throw new Missing('Onshape has not finished opening the document.');
-    if (typeof current.name !== 'string') throw shapeless();
+    if (!current || current.id !== (use('documentModel') as Model).get('documentId')) throw fail('not-available', 'Onshape has not finished opening the document. Ask again in a moment.');
+    if (typeof current.name !== 'string') throw fail('not-available', "document.name is off: Onshape's record of the document holds no name. Onshape itself is fine.");
     return current.name;
   }
 

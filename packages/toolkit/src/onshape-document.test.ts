@@ -108,7 +108,7 @@ describe('document.name', () => {
 
   it('is not available while Onshape still holds the document before it', async () => {
     const { root } = page({ document: { id: 'd0', name: 'Old' } });
-    expect(await call(root, 'document.name')).toMatchObject({ error: { code: 'not-available' } });
+    expect(await call(root, 'document.name')).toEqual({ error: { code: 'not-available', message: 'Onshape has not finished opening the document. Ask again in a moment.' } });
   });
 
   it("is off when Onshape's record of the document cannot be found, and units still read", async () => {

@@ -1036,8 +1036,7 @@ export interface DocumentTools {
    */
   info(): Promise<DocumentInfo>;
   /**
-   * Answers the open document's name, as Onshape's top bar shows it. A rename shows at once,
-   * whoever made it.
+   * Answers the open document's name, as Onshape's top bar shows it.
    * @places onshape
    * @throws not-available Onshape has not finished opening the document, or its page has changed and cadflow cannot read the name.
    * @throws failed Onshape refused the call. The message says why.

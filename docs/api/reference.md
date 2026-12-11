@@ -219,7 +219,7 @@ cadflow.notify(`${info.elementName} is open${info.canEdit ? '' : ', read only'}.
 name(): Promise<string>;
 ```
 
-Answers the open document's name, as Onshape's top bar shows it. A rename shows at once, whoever made it.
+Answers the open document's name, as Onshape's top bar shows it.
 
 **Works in:** any Onshape document.
 
