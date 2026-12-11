@@ -67,6 +67,7 @@ Check a screen against these, in light and dark, before calling it done. They ho
 - [ ] The focus ring is 2 px in `--ring`. It sits outside the control, or inside it (inset) where a parent would clip it, as on tabs and list rows.
 - [ ] Closing an overlay returns focus to where it was. Nothing moves focus that the person did not move.
 - [ ] Esc closes only the topmost layer: a field's typed text first, then the overlay.
+- [ ] The address bar leaves out `https://` and a bare site's slash. Clicking into it shows the full address, selected. Any other scheme always shows.
 
 **Tooltips and keys**
 
