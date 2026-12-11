@@ -32,7 +32,14 @@ interface PlannedConstraint {
   direction?: 'MINIMUM' | 'HORIZONTAL' | 'VERTICAL';
 }
 type ConstraintType = 'COINCIDENT' | 'PARALLEL' | 'VERTICAL' | 'HORIZONTAL' | 'PERPENDICULAR' | 'CONCENTRIC' | 'TANGENT' | 'EQUAL' | 'LENGTH' | 'DISTANCE' | 'RADIUS' | 'FIX' | 'DIAMETER';
+/** A tab in a version of another document, by Onshape's ids. */
+export interface OtherDocumentTab {
+  documentId: string;
+  versionId: string;
+  elementId: string;
+}
 export type PlannedChange =
+  | { insert: { from: string | OtherDocumentTab; part: string; configuration?: Record<string, string>; name?: string; ref?: string } }
   | { add: { type: string; name?: string; ref?: string; parameters: Record<string, PlannedValue> } }
   | { sketch: { plane: { ids: string[] }; name?: string; ref?: string; entities: PlannedEntity[]; constraints: PlannedConstraint[] } }
   | { edit: string; parameters: Record<string, PlannedValue> }
@@ -57,6 +64,10 @@ type PlannedMaterial = { custom: { name: string; density: number } } | { from: s
 
 const id = z.string().min(1).max(200);
 const name = z.string().min(1).max(200);
+// Onshape's ids of documents, versions and tabs are 24 hex digits.
+const onshapeId = z.string().regex(/^[0-9a-f]{24}$/, "an Onshape id is 24 digits and letters a to f, as in the tab's address");
+/** A tab of this document by its name or id, or a tab in a version of another document by Onshape's ids. */
+export const insertFrom = z.union([name, z.strictObject({ documentId: onshapeId, versionId: onshapeId, elementId: onshapeId })]);
 const point = z.tuple([z.number().finite(), z.number().finite()]);
 const expression = z.string().min(1).max(500);
 const variableName = name.refine((given) => !given.startsWith('#'), 'name a variable without its #, such as width');
@@ -125,6 +136,7 @@ const kinds = {
   deleteInput: z.strictObject({ deleteInput: id }),
   configuration: z.strictObject({ configuration: z.record(id, id).refine((values) => Object.keys(values).length > 0, 'name at least one input and its option') }),
   useVariableStudio: z.strictObject({ useVariableStudio: name }),
+  insert: z.strictObject({ insert: z.strictObject({ from: insertFrom, part: name, configuration: z.record(id, name).optional(), name: name.optional(), ref: id.optional() }) }),
 };
 const mostChanges = 100;
 
@@ -338,6 +350,6 @@ function planPart(c: z.infer<typeof kinds.part>): PlannedChange {
  */
 export function planChanges(changes: unknown): { plan: PlannedChange[] } | { error: { code: 'invalid-args'; message: string } } {
   return planStep('partStudio.change', '[{ add: { type: "extrude" } }]', changes, planOne, (planned) =>
-    'add' in planned ? planned.add.ref : 'sketch' in planned ? planned.sketch.ref : 'folder' in planned ? planned.folder.ref : 'addInput' in planned ? planned.addInput.ref : undefined,
+    'add' in planned ? planned.add.ref : 'insert' in planned ? planned.insert.ref : 'sketch' in planned ? planned.sketch.ref : 'folder' in planned ? planned.folder.ref : 'addInput' in planned ? planned.addInput.ref : undefined,
   );
 }

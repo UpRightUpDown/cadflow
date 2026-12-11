@@ -6,9 +6,9 @@
 // and its one way of sending a step. It takes a plan from part-studio-changes.ts or
 // assembly-changes.ts, which was checked before it got here.
 
-import type { OtherDocumentTab, PlannedAssemblyChange, PlannedConnector } from './assembly-changes.ts';
+import type { PlannedAssemblyChange, PlannedConnector } from './assembly-changes.ts';
 import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
-import type { PlannedChange, PlannedValue } from './part-studio-changes.ts';
+import type { OtherDocumentTab, PlannedChange, PlannedValue } from './part-studio-changes.ts';
 
 export interface OnshapeChanges {
   /** Looks for every piece changing the place on screen needs, as `OnshapePage.selfTest` does. */
@@ -648,7 +648,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   };
 
-  function prepare(plan: PlannedChange[], elementId: string, by: string, known: Map<string, { featureId: string; type: string }>): Prepared[] {
+  function prepare(plan: PlannedChange[], elementId: string, by: string, known: Map<string, { featureId: string; type: string }>, inserts: Map<PlannedChange, Insertable>): Prepared[] {
     // Each change's entry in Onshape's undo list names the package, so the person sees who made it
     // and an edit of their own never reads as the step's.
     const label = (text: string) => `${text} (${by})`;
@@ -1086,6 +1086,38 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return prepared;
     };
 
+    // A feature made as Onshape's toolbar makes one, added at the end of the feature list.
+    const adding = (feature: Msg, type: string, name: string | undefined, ref: string | undefined): Prepared[] => {
+      const featureId = String(feature.featureId);
+      known.set(featureId, { featureId, type });
+      if (type === 'assignVariable') keep(featureId, feature.parameters as Msg[]);
+      if (ref) known.set(ref, { featureId, type });
+      const adding: Prepared = {
+        start: () => ({
+          description: label(`Insert feature : ${String(feature.name)}`),
+          async send() {
+            const insertion = make('diff.GBTTreeEditInsertion');
+            call(element(), 'locationBeforeNode', insertion.location, call(element(), 'getRollbackBarNodeId'));
+            insertion.newNode = feature;
+            const add = make('ui.GBTUiAddFeatureCall', { elementId, rollbackState: 1, newFeature: make('diff.GBTTreeEditList', { edits: [insertion] }) });
+            add.editDescription = add.constructEditMessage('Insert feature', '');
+            await send(add);
+            try {
+              await send(make('ui.GBTUiCommit', { elementId, featureNodeId: feature.nodeId, editDescription: this.description }));
+            } catch (error) {
+              // Without its commit the feature's edit stays open on the server: close it.
+              await send(make('ui.GBTUiCancel', { elementId, featureNodeId: feature.nodeId })).catch(() => {});
+              throw error;
+            }
+          },
+        }),
+        landed: () => nodeOf(featureId) !== undefined,
+        ...(type === 'assignVariable' ? { variableOf: featureId } : {}),
+      };
+      // Onshape numbers the name a new feature brings, so a name of the package's own is a rename.
+      return name ? [adding, renaming(featureId, name)] : [adding];
+    };
+
     const planned = plan.flatMap((change): Prepared | Prepared[] => {
       if ('add' in change || 'sketch' in change) {
         const { type, name, ref } = 'add' in change ? change.add : { type: 'newSketch', name: change.sketch.name, ref: change.sketch.ref };
@@ -1094,34 +1126,22 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const feature = call(flc, 'createBelScriptFeature', spec) as Msg;
         if ('add' in change) fillAll(feature.parameters as Msg[], type, spec, change.add.parameters);
         else sketch(feature, change.sketch, geometry);
-        const featureId = String(feature.featureId);
-        known.set(featureId, { featureId, type });
-        if (type === 'assignVariable') keep(featureId, feature.parameters as Msg[]);
-        if (ref) known.set(ref, { featureId, type });
-        const adding: Prepared = {
-          start: () => ({
-            description: label(`Insert feature : ${String(feature.name)}`),
-            async send() {
-              const insertion = make('diff.GBTTreeEditInsertion');
-              call(element(), 'locationBeforeNode', insertion.location, call(element(), 'getRollbackBarNodeId'));
-              insertion.newNode = feature;
-              const add = make('ui.GBTUiAddFeatureCall', { elementId, rollbackState: 1, newFeature: make('diff.GBTTreeEditList', { edits: [insertion] }) });
-              add.editDescription = add.constructEditMessage('Insert feature', '');
-              await send(add);
-              try {
-                await send(make('ui.GBTUiCommit', { elementId, featureNodeId: feature.nodeId, editDescription: this.description }));
-              } catch (error) {
-                // Without its commit the feature's edit stays open on the server: close it.
-                await send(make('ui.GBTUiCancel', { elementId, featureNodeId: feature.nodeId })).catch(() => {});
-                throw error;
-              }
-            },
-          }),
-          landed: () => nodeOf(featureId) !== undefined,
-          ...(type === 'assignVariable' ? { variableOf: featureId } : {}),
-        };
-        // Onshape numbers the name a new feature brings, so a name of the package's own is a rename.
-        return name ? [adding, renaming(featureId, name)] : [adding];
+        return adding(feature, type, name, ref);
+      }
+      if ('insert' in change) {
+        // As the Part Studio's Insert dialog inserts a part: a Derived feature that takes it from
+        // where Onshape offers it, in the configuration it was offered in.
+        const { offer, configuration } = inserts.get(change)!;
+        const feature = call(flc, 'createBelScriptFeature', specFor('importDerived')) as Msg;
+        const from = (feature.parameters as Msg[]).find((p) => p.parameterId === 'partStudio');
+        if (!from) throw fail('rejected', "Onshape's Derived feature has changed, and cadflow cannot fill it in.");
+        const namespace = String(call(offer, 'getImplicitImportNamespace'));
+        from.namespace = namespace;
+        // Each option names the list it is from, which another document's tab does not tell, so it is
+        // named as Onshape names a list input's own: its id and _conf.
+        from.configuration = configuration.map(({ parameterId, value, enumName }) => make('bsedit.GBTMParameterEnum', { parameterId, value, enumName: enumName || `${String(parameterId)}_conf`, namespace }));
+        (from.partQuery as Msg).queries = [call(offer, 'buildMatchingQuery')];
+        return adding(feature, 'importDerived', change.insert.name, change.insert.ref);
       }
       if ('edit' in change) {
         const { featureId, type } = target(change.edit);
@@ -1506,6 +1526,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   }
 
   // What a Part Studio or an Assembly is given to insert, found as Onshape's Insert dialog finds it.
+  type Insertable = { offer: Msg; configuration: Msg[] };
   function insertables(elementId: string, into: Kind) {
     // What the Part Studios and Assemblies of this document offer to insert, asked once per tab,
     // with the configuration they are offered in: a configured Part Studio offers its parts only for
@@ -1524,6 +1545,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const named = (kind: string) => offered.filter((o) => o.getMessageName() === `ui.document.GBTUiInsertable${kind}`);
       const parts = named('Part');
       if (named('Assembly').length > 0) {
+        if (into === 'partStudio') throw new RangeError('That tab is an Assembly, and a Part Studio inserts only parts.');
         if (part !== undefined) throw new RangeError('That tab is an Assembly: it is inserted whole, with no part.');
         return { offer: named('Assembly')[0]!, configuration };
       }
@@ -2278,6 +2300,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // An Assembly step reads what it needs from Onshape here; a Part Studio's is planned once no
     // call waits, below, from the feature list as every edit sent so far left it.
     let prepared = kind === 'assembly' ? await prepareAssembly(plan as PlannedAssemblyChange[], elementId, by, knownInAssembly, added) : [];
+    // What a Part Studio inserts is looked up here too; the rest of its step does not depend on it.
+    const inserts = new Map<PlannedChange, Insertable>();
+    if (kind === 'partStudio') {
+      const insertable = insertables(elementId, 'partStudio');
+      for (const change of plan as PlannedChange[]) if ('insert' in change) inserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
+    }
     // A mate or feature that fails to build, which did not before, makes the step refused.
     const failingNow = kind === 'partStudio' ? failing : failingInAssembly;
     const nameOf = (id: string) => {
@@ -2304,7 +2332,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
     // A dialog Onshape opened while the step waited, such as from its toolbar, shows by now.
     editOpen();
-    if (kind === 'partStudio') prepared = prepare(plan as PlannedChange[], elementId, by, known);
+    if (kind === 'partStudio') prepared = prepare(plan as PlannedChange[], elementId, by, known, inserts);
     const before = [...lists.undoStrings];
     const othersAtStart = others;
     const failingBefore = failingNow();

@@ -327,6 +327,10 @@ export interface NewFolder {
  * - `rename` renames a feature or a folder.
  * - `part` sets a part's name, material, colour and opacity.
  * - `folder` makes a folder, and `unpack` takes a folder away, leaving what it held where it was.
+ * - `insert` adds a part from another Part Studio of this document, by the tab's name or id, or from
+ *   a tab in a version of another document, by the ids in its address, as a Derived feature, the
+ *   way Onshape's Insert dialog does. `name` renames the feature. A part from a configured Part
+ *   Studio is inserted in the `configuration` asked for, as an Assembly's `insert` is.
  *
  * A Part Studio's configuration: `addInput` adds a list input with its options, the first its
  * default; `addOption` adds an option to an input; `renameInput` and `deleteInput` rename and delete
@@ -364,7 +368,8 @@ export type Change =
   | { renameInput: string; name: string }
   | { deleteInput: string }
   | { configuration: { [input: string]: string } }
-  | { useVariableStudio: string };
+  | { useVariableStudio: string }
+  | { insert: { from: string | OtherDocumentTab; part: string; configuration?: { [input: string]: string }; name?: string; ref?: string } };
 
 /** A part in the Part Studio on screen. */
 export interface Part {

@@ -24,6 +24,9 @@ interface Part {
   appearance: { color: Uint8Array; opacity: number };
 }
 
+// Another document, by the ids in the address of a version of it: a Part Studio and an Assembly.
+const elsewhere = { documentId: 'dddddddddddddddddddddddd', versionId: 'bbbbbbbbbbbbbbbbbbbbbbbb', studio: 'eeeeeeeeeeeeeeeeeeeeeeee', assembly: 'cccccccccccccccccccccccc' };
+
 let ids = 0;
 const location = () => ({
   nodeId: '',
@@ -50,6 +53,8 @@ const defaults: Record<string, () => Fields> = {
   'partstudiofolders.GBTUiDeleteFolder': () => ({ folderNode: { nodeId: '' } }),
   'ui.configuration.GBTUiRenameConfigurationParameters': () => ({ configurationParameterIdToName: {} }),
   'ui.configuration.GBTUiChangeCurrentConfiguration': () => ({ parameterIdToValue: {} }),
+  'ui.document.GBTUiQueryInsertablesForConfiguration': () => ({ filter: {} }),
+  'bsedit.GBTMParameterReferencePartStudio': () => ({ namespace: '', configuration: [], partQuery: make('bsedit.GBTMParameterQueryList') }),
 };
 const names = [
   'ui.GBTUiAddFeatureCall',
@@ -90,6 +95,9 @@ const names = [
   'ui.GBTUiVariableTableSubscriptionCall',
   'ui.GBTUiVariableTableData',
   'partstudio.GBTUiVariableTableVariableStudioReference',
+  'ui.document.GBTUiInsertablePart',
+  'ui.document.GBTUiInsertablePartStudio',
+  'ui.document.GBTUiInsertableAssembly',
   ...Object.keys(defaults),
 ];
 function classOf(name: string) {
@@ -135,6 +143,8 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
   // A feature pattern names the features it copies; a hole's size comes from a lookup table.
   linearPattern: { parameters: [{ parameterId: 'instanceFunction', kind: 'bsedit.GBTMParameterFeatureList', featureIds: [] }] },
+  // A Derived feature, which is how the Part Studio's Insert dialog inserts a part.
+  importDerived: { parameters: [{ parameterId: 'partStudio', kind: 'bsedit.GBTMParameterReferencePartStudio' }] },
   hole: { parameters: [{ parameterId: 'ansiHoleTableEx', kind: 'bsedit.GBTMParameterLookupTablePath', value: { holeType: 'Drilled', size: '1/4' } }] },
   // An array starts with no items; each item it gets starts from its own parameters' defaults.
   fillet: {
@@ -153,7 +163,7 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; otherStudio?: boolean } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
@@ -220,6 +230,12 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   };
   // An extrude fails when the sketch it extrudes is not before it, or is suppressed.
   const failure = (list: Feature[], f: Feature) => {
+    // A Derived feature fails unless it names where its part is, the part, and each option of the
+    // configuration it is in by that same place and by the list it is from, as Onshape's does.
+    if (f.featureType === 'importDerived') {
+      const from = f.parameters.find((p) => p.parameterId === 'partStudio') as { namespace: string; configuration: Fields[]; partQuery: { queries: unknown[] } };
+      return from.namespace && from.partQuery.queries.length === 1 && from.configuration.every((c) => c.enumName && c.namespace === from.namespace) ? '' : 'Error regenerating.';
+    }
     // A Variable feature fails on an expression Onshape cannot read, here one ending in +.
     if (f.featureType === 'assignVariable') return f.parameters.some((p) => String(p.expression ?? '').endsWith('+')) ? 'Error regenerating.' : '';
     if (f.featureType !== 'extrude' || f.suppressed) return '';
@@ -368,6 +384,26 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
         config.inputs = config.inputs.filter((i) => !(message.configurationParameterIds as string[]).includes(i.id));
         return record('Delete configuration input', list, undefined, config);
       }
+      // What a tab offers to insert, as Onshape answers it: another document's Part Studio never with
+      // its inputs, and with its parts only for a configuration.
+      case 'ui.document.GBTUiQueryInsertablesForConfiguration': {
+        const from = String(message.sourceElementId);
+        const configuration = message.configuration as Fields[];
+        const offer = (name: string, namespace: string, fields: Fields) =>
+          make(name, { ...fields, getImplicitImportNamespace: () => namespace, buildMatchingQuery: () => make('bsedit.GBTMIndividualQuery', { queryString: `query=qTransient("${String(fields.deterministicId)}");` }) });
+        if (message.sourceDocumentId) {
+          if (message.sourceDocumentId !== elsewhere.documentId || message.sourceVersionId !== elsewhere.versionId || ![elsewhere.studio, elsewhere.assembly].includes(from)) {
+            throw new Error('Onshape encountered a problem with your last operation. If the problem persists, contact support.');
+          }
+          const namespace = `d${elsewhere.documentId}::v${elsewhere.versionId}::e${from}::mM5`;
+          if (from === elsewhere.assembly) return { contents: [offer('ui.document.GBTUiInsertableAssembly', namespace, {})] };
+          if (configuration.length === 0) return { contents: [offer('ui.document.GBTUiInsertablePartStudio', namespace, {})] };
+          const sizes = configuration.filter((p) => p.parameterId === 'List_bolt' && ['M3', 'M4'].includes(String(p.value)));
+          return { contents: sizes.length === 1 ? [offer('ui.document.GBTUiInsertablePart', namespace, { deterministicId: 'JHD', partName: 'Bolt' })] : [] };
+        }
+        if (from !== 'e2') return { contents: [] };
+        return { contents: [offer('ui.document.GBTUiInsertablePartStudio', 'ee2::mM2', {}), offer('ui.document.GBTUiInsertablePart', 'ee2::mM2', { deterministicId: 'JID', partName: 'Bracket' })] };
+      }
       case 'ui.GBTUiVariableTableSubscriptionCall':
         pushTables();
         return {};
@@ -413,7 +449,11 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   // A second studio, when asked for, comes first among the tabs.
   const studios = [...(options.twin || options.second ? [{ elementId: 'v2', name: options.second ?? 'Variable Studio 1', microversion: 'm8' }] : []), { elementId: 'v1', name: 'Variable Studio 1', microversion: 'm9' }];
   const documentModel = {
-    getElements: () => [{ get: (key: string) => ({ elementId: 'e1', elementType: 0, name: 'Part Studio 1' })[key] }, ...studios.map((v) => ({ get: (key: string) => ({ elementId: v.elementId, elementType: 8, name: v.name, microversionId: { theId: v.microversion } })[key] }))],
+    getElements: () => [
+      { get: (key: string) => ({ elementId: 'e1', elementType: 0, name: 'Part Studio 1' })[key] },
+      ...(options.otherStudio ? [{ get: (key: string) => ({ elementId: 'e2', elementType: 0, name: 'Part Studio 2' })[key] }] : []),
+      ...studios.map((v) => ({ get: (key: string) => ({ elementId: v.elementId, elementType: 8, name: v.name, microversionId: { theId: v.microversion } })[key] })),
+    ],
     get: (key: string) => ({ canEdit: options.canEdit ?? true, workspaceId: 'w1' })[key],
     // Onshape has no tab of the document on screen for a moment as it changes tabs.
     getActiveElement: () => (tab === 'none' ? null : element),
@@ -425,7 +465,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       return make(spec.type === 'newSketch' ? 'bsedit.GBTMSketch' : 'bsedit.GBTMFeature', {
         featureType: spec.type,
         featureId: `F${n}_0`,
-        name: spec.type === 'newSketch' ? 'Sketch' : spec.type === 'assignVariable' ? 'Variable' : spec.type === 'extrude' ? 'Extrude' : spec.type,
+        name: spec.type === 'newSketch' ? 'Sketch' : spec.type === 'assignVariable' ? 'Variable' : spec.type === 'extrude' ? 'Extrude' : spec.type === 'importDerived' ? 'Derived' : spec.type,
         suppressed: false,
         parameters: specs[spec.type]!.parameters.map(({ kind, options: _options, parameters: _items, ...p }) => make(String(kind), { ...p })),
       });
@@ -594,6 +634,38 @@ describe('onshapeChanges', () => {
     expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('none was open') } });
     expect(page.sent).toEqual([]);
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
+  });
+
+  it("inserts a part from another Part Studio of this document and from a version of another document, as Onshape's Derived feature, as one step that one undo takes back", async () => {
+    const page = studio({ otherStudio: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
+    const answer = (await changes.call('partStudio.change', {
+      elementId: 'e1',
+      workspaceId: 'w1',
+      by: 'Acme',
+      plan: plan([{ insert: { from: 'Part Studio 2', part: 'Bracket', ref: 'bracket' } }, { insert: { from, part: 'Bolt', configuration: { List_bolt: 'M3' }, name: 'Bolt M3' } }]),
+    })) as { value: { added: string[]; refs: Record<string, string> } };
+    expect(answer.value.added).toHaveLength(2);
+    expect(answer.value.refs).toEqual({ bracket: answer.value.added[0] });
+    expect(page.features()).toEqual(['Derived 1', 'Bolt M3']);
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual([]);
+  });
+
+  it('refuses an insert into a Part Studio that Onshape offers nothing for, before anything is sent', async () => {
+    const page = studio({ otherStudio: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
+    const refused = (insert: Record<string, unknown>) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert }]) });
+    expect(await refused({ from: 'Part Studio 1', part: 'Part 1' })).toEqual({ error: { code: 'invalid-args', message: 'A Part Studio cannot be inserted into itself.' } });
+    expect(await refused({ from: 'Variable Studio 1', part: 'Part 1' })).toEqual({ error: { code: 'invalid-args', message: 'This document has no other Part Studio named Variable Studio 1.' } });
+    expect(await refused({ from, part: 'Bolt' })).toEqual({
+      error: { code: 'invalid-args', message: 'Onshape offers no parts of that tab without a configuration. Give its inputs and the options to insert by their ids, as `configuration`.' },
+    });
+    expect(await refused({ from: { ...from, elementId: elsewhere.assembly }, part: 'Bolt' })).toEqual({ error: { code: 'invalid-args', message: 'That tab is an Assembly, and a Part Studio inserts only parts.' } });
+    expect(page.sent.filter((name) => name !== 'ui.document.GBTUiQueryInsertablesForConfiguration')).toEqual([]);
   });
 
   it('adds a configuration input with its options, adds one more, and shows one, as one step that one undo takes back', async () => {

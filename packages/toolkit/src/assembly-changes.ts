@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { parameters, parseChange, planParameters, planStep, Unplannable, type PlannedValue } from './part-studio-changes.ts';
+import { insertFrom, parameters, parseChange, planParameters, planStep, Unplannable, type OtherDocumentTab, type PlannedValue } from './part-studio-changes.ts';
 
 // The changes a package asks for with `cadflow.assembly.change`, as packages write them (the types
 // are in packages/api/cadflow.d.ts), checked where they enter and planned in Onshape's terms for
@@ -14,12 +14,6 @@ export type PlannedConnector = { origin: string } | { connector: string };
 type Point = [number, number, number];
 /** A face or edge of an instance at the top of the Assembly, by the instance's id and Onshape's id of the face or edge. */
 type PlannedEntity = { instance: string; id: string };
-/** A tab in a version of another document, by Onshape's ids. */
-export interface OtherDocumentTab {
-  documentId: string;
-  versionId: string;
-  elementId: string;
-}
 export type PlannedAssemblyChange =
   | { insert: { from: string | OtherDocumentTab; part?: string; ref?: string; at: Point; onto?: PlannedConnector; configuration?: Record<string, string> } }
   | { suppress: string; suppressed: boolean }
@@ -49,14 +43,11 @@ const entity = z.strictObject({ instance: id, id });
 const instances = z.array(id).min(1).max(100);
 const count = z.number().int().min(2).max(2500);
 const quantity = z.string().min(1).max(100);
-// Onshape's ids of documents, versions and tabs are 24 hex digits.
-const onshapeId = z.string().regex(/^[0-9a-f]{24}$/, "an Onshape id is 24 digits and letters a to f, as in the tab's address");
-const otherDocument = z.strictObject({ documentId: onshapeId, versionId: onshapeId, elementId: onshapeId });
 
 // One schema per kind of change, picked by the key the change has, so a mistake is named precisely.
 const kinds = {
   insert: z.strictObject({
-    insert: z.strictObject({ from: z.union([name, otherDocument]), part: name.optional(), ref: id.optional(), at: point.optional(), onto: connector.optional(), configuration: z.record(id, name).optional() }),
+    insert: z.strictObject({ from: insertFrom, part: name.optional(), ref: id.optional(), at: point.optional(), onto: connector.optional(), configuration: z.record(id, name).optional() }),
   }),
   suppress: z.strictObject({ suppress: id }),
   unsuppress: z.strictObject({ unsuppress: id }),
