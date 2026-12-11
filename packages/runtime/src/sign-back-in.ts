@@ -118,11 +118,11 @@ export class SignBackIn {
     const state = id === undefined ? undefined : this.#tabs.get(id);
     if (!state || !isSignIn(method, url)) return;
     state.answer = status;
-    if (status >= 200 && status < 300 && state.typed && !state.driven) this.#store.save(state.typed);
+    const ok = status >= 200 && status < 300;
+    if (ok && state.typed && !state.driven) this.#store.save(state.typed);
     state.typed = undefined;
     state.ours = undefined;
     // The page can move on before this answer is heard; it still counts as signing in there.
-    const ok = status >= 200 && status < 300;
     if (ok && state.at && isOnshapePage(state.at)) this.#signedIn(state, state.at);
   }
 
