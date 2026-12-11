@@ -68,9 +68,12 @@ function item(command: CommandInfo, run: (id: string) => void): MenuItemConstruc
     label: command.title,
     enabled: command.available,
     ...(onlyWhenAvailable.has(command.id) ? { visible: command.available } : {}),
-    // The keymap runs keys, with its rules for text boxes and the keys screen; the menu only shows them.
-    ...(key ? { accelerator: key, registerAccelerator: false } : {}),
-    click: () => run(command.id),
+    ...(key ? { accelerator: key } : {}),
+    // The keymap runs keys, with its rules for text boxes and the keys screen; the menu only shows
+    // them. macOS still hands the menu any key the keymap let through, which it leaves alone.
+    click: (_item, _window, event) => {
+      if (!event.triggeredByAccelerator) run(command.id);
+    },
   };
 }
 

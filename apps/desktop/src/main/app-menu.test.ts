@@ -17,13 +17,18 @@ describe('menuTemplate', () => {
     const ran: string[] = [];
     const template = menuTemplate([command('tabs.new')], (id) => ran.push(id));
     const item = find(template, 'Title of tabs.new');
-    (item?.click as () => void)();
+    (item!.click as (...args: unknown[]) => void)({}, undefined, {});
     expect(ran).toEqual(['tabs.new']);
   });
 
   it('shows the key the person bound, but leaves pressing it to the keymap', () => {
-    const template = menuTemplate([command('tabs.reopen', { keys: ['Cmd+Option+Shift+T'] })], () => {});
-    expect(find(template, 'Title of tabs.reopen')).toMatchObject({ accelerator: 'Cmd+Alt+Shift+T', registerAccelerator: false });
+    const ran: string[] = [];
+    const template = menuTemplate([command('tabs.reopen', { keys: ['Cmd+Option+Shift+T'] })], (id) => ran.push(id));
+    const item = find(template, 'Title of tabs.reopen');
+    expect(item?.accelerator).toBe('Cmd+Alt+Shift+T');
+    // The keymap passed this key on, as on the keys screen or in a text box, so the menu leaves it too.
+    (item!.click as (...args: unknown[]) => void)({}, undefined, { triggeredByAccelerator: true });
+    expect(ran).toEqual([]);
   });
 
   it('shows no key for a sequence of presses, which a menu cannot', () => {
@@ -62,7 +67,7 @@ describe('menuTemplate', () => {
     const ids: string[] = [];
     registerBrowserCommands({ register: (spec: { id: string }) => ids.push(spec.id) } as unknown as Commands, {} as Browser);
     const ran: string[] = [];
-    for (const item of items(menuTemplate(ids.map((id) => command(id)), (id) => ran.push(id)))) (item.click as (() => void) | undefined)?.();
+    for (const item of items(menuTemplate(ids.map((id) => command(id)), (id) => ran.push(id)))) (item.click as ((...args: unknown[]) => void) | undefined)?.({}, undefined, {});
     expect(ran.toSorted()).toEqual(ids.toSorted());
   });
 
