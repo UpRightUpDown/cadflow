@@ -72,7 +72,7 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
             setTyped(null);
             event.currentTarget.blur();
           }}
-          className="h-8 w-full min-w-0 rounded-lg border border-transparent bg-field px-3 text-sm text-foreground outline-none transition-[background-color,border-color] duration-150 ease-out placeholder:text-muted-foreground hover:border-border focus:border-ring focus:bg-surface disabled:opacity-40"
+          className="h-8 w-full min-w-0 rounded-lg border border-transparent bg-field px-3 text-sm text-foreground outline-none transition-[background-color,border-color] duration-150 ease-out hover:duration-0 placeholder:text-muted-foreground hover:border-border focus:border-ring focus:bg-surface disabled:opacity-40"
         />
       </form>
       {state.update.state === 'ready' && (

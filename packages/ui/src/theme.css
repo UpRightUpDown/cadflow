@@ -89,3 +89,14 @@
     }
   }
 }
+
+/* Hover shows at once and fades out over 150 ms, so moving along a row of controls never lags.
+   Press feedback keeps its own timing on scale, the property Tailwind's scale-* utilities write. */
+@utility hover-fade {
+  transition-property: background-color, border-color, color, opacity, scale;
+  transition-timing-function: var(--ease-out);
+  transition-duration: 150ms, 150ms, 150ms, 150ms, var(--duration-press);
+  &:hover {
+    transition-duration: 0s, 0s, 0s, 150ms, var(--duration-press);
+  }
+}

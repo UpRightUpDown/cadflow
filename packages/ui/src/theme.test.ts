@@ -16,3 +16,24 @@ describe('theme.css scrollbars', () => {
     expect(theme).toMatch(/::-webkit-scrollbar-button[^{]*\{[^}]*display:\s*none/);
   });
 });
+
+const durations = (block: string) =>
+  /transition-duration:\s*([^;]+);/.exec(block)?.[1]?.split(',').map((d) => d.trim());
+
+describe('theme.css hover-fade', () => {
+  const rule = /@utility hover-fade\s*\{([\s\S]*?)\n\}/.exec(theme)?.[1] ?? '';
+
+  // Tailwind v4's active:scale-[0.97] sets the scale property, not transform, so scale is what must transition.
+  it('fades colours out over 150 ms and animates the press on scale', () => {
+    const button = readFileSync(new URL('components/button.tsx', import.meta.url), 'utf8');
+    expect(button).toMatch(/\bhover-fade\b/);
+    expect(button).toMatch(/\bactive:scale-/);
+    expect(rule).toMatch(/transition-property:\s*background-color,\s*border-color,\s*color,\s*opacity,\s*scale;/);
+    expect(durations(rule)).toEqual(['150ms', '150ms', '150ms', '150ms', 'var(--duration-press)']);
+  });
+
+  it('shows a hover background and colour at once', () => {
+    const hover = /&:hover\s*\{([^}]*)\}/.exec(rule)?.[1] ?? '';
+    expect(durations(hover)).toEqual(['0s', '0s', '0s', '150ms', 'var(--duration-press)']);
+  });
+});

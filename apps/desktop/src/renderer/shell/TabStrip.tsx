@@ -133,7 +133,7 @@ export function TabStrip({ tabs, newTabKeys }: { tabs: Tab[]; newTabKeys: string
             }}
             style={dragged ? { transform: `translateX(${drag.dx}px)` } : undefined}
             className={cn(
-              'app-no-drag group relative flex h-7 w-[220px] min-w-[28px] shrink cursor-default select-none items-center gap-2 overflow-hidden rounded-lg pr-1 pl-2.5 text-xs outline-none transition-[background-color,color] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+              'app-no-drag group relative flex h-7 w-[220px] min-w-[28px] shrink cursor-default select-none items-center gap-2 overflow-hidden rounded-lg pr-1 pl-2.5 text-xs outline-none transition-[background-color,color] duration-150 ease-out hover:duration-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
               // The tab on screen keeps room for its icon and whole close button; the others shrink to their icon.
               tab.active ? 'min-w-[66px] bg-toolbar text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted-foreground hover:bg-hover hover:text-foreground',
               dragged && 'z-10 transition-none',

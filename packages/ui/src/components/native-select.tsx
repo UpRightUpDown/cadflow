@@ -8,7 +8,7 @@ export function NativeSelect({ className, ...props }: ComponentProps<'select'>) 
     <div className="relative inline-flex">
       <select
         className={cn(
-          'h-7 appearance-none rounded-md border border-input bg-surface pr-7 pl-2 text-sm text-foreground outline-none transition-[border-color] duration-150 hover:border-muted-foreground/50 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40',
+          'h-7 appearance-none rounded-md border border-input bg-surface pr-7 pl-2 text-sm text-foreground outline-none transition-[border-color] duration-150 hover:duration-0 hover:border-muted-foreground/50 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40',
           className,
         )}
         {...props}
