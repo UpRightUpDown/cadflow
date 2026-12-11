@@ -3,7 +3,8 @@ import { isTest, workspaceOfFile } from './scope.ts';
 
 // A colour written out: #rgb, #rgba, #rrggbb, #rrggbbaa, or a CSS colour function. The hex must stand
 // alone, so an entity such as "&#123;" is not one. A link fragment spelt in hex, such as "#add", would be.
-const colour = /(?<![\w&])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/i;
+// Tailwind writes spaces in an arbitrary value as "_", so "_" is a boundary too.
+const colour = /(?<![a-z0-9&])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![a-z0-9-])|(?<![a-z0-9-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/i;
 
 // Screen code: the shell's screens and the shared components. The toolkit and runtime carry colours
 // that are model data, such as a part's colour, and tests compare against the tokens' own values.

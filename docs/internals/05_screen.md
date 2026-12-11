@@ -44,6 +44,7 @@ The full set is in `packages/ui/src/tokens.css`. Its names follow shadcn/ui, so 
 ## Rules
 
 - Sizes and spacing come from the tokens.
+- Icons are Lucide.
 - A screen picks a component's variant and size. It never restyles the component with its own classes.
 - Controls are 28 px tall by default and never under 20 px. Spacing sits on a 4 px grid.
 - Keyboard-started actions are not animated. A tab opened with the mouse grows in and one closed with the mouse shrinks out; the same tab opened or closed by a key appears or goes at once. Other motion runs 150 to 250 ms with `--ease-out`, on `transform` and `opacity` only: press feedback 100 to 150 ms, overlays up to 300 ms, exits faster than entrances, and no bounce or ease-in.

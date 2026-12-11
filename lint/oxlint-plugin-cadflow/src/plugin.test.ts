@@ -57,7 +57,7 @@ describe('oxlint-plugin-cadflow', () => {
   });
 
   it('reports a colour that does not come from the tokens, in screen code only', () => {
-    expect(flagged('desktop/src/colours.tsx', 'tokens-only')).toEqual([1, 2, 3]);
+    expect(flagged('desktop/src/colours.tsx', 'tokens-only')).toEqual([1, 2, 3, 4]);
     expect(flagged('ui/src/swatch.tsx', 'tokens-only')).toEqual([1]);
     expect(lines('toolkit/src/part-colour.ts')).toEqual([]);
     expect(lines('colours.test.ts')).toEqual([]);
