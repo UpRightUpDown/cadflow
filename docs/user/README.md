@@ -6,4 +6,5 @@ The first time cadflow starts, a short tour shows you the tabs, the palette, and
 
 - [The user folder](user-folder.md): your settings and keys as files, and editing them by hand
 - [Packages](packages.md): adding packages, turning them on and off, and what they can reach
+- [Open Onshape links in cadflow](open-links.md): sending an Onshape page from another browser to a cadflow tab
 - [The command line](command-line.md): getting `cadflow` on your PATH, for scripts and agents

@@ -23,6 +23,11 @@ electronFuses:
 extraResources:
   - from: bin
     to: bin
+# cadflow links (apps/desktop/src/main/links.ts). macOS reads link types only from the app's
+# Info.plist; Windows and Linux are registered by the app itself.
+protocols:
+  - name: cadflow link
+    schemes: [cadflow]
 publish:
   provider: github
   owner: UpRightUpDown
