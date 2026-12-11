@@ -17,6 +17,7 @@ import { Settings } from '@cadflow/runtime/settings';
 import { SignBackIn } from '@cadflow/runtime/sign-back-in';
 import { isNew, userFolder } from '@cadflow/runtime/user-folder';
 import { registerBrowserCommands } from './browser-commands.ts';
+import { keepAwake } from './awake.ts';
 import { browserSettings } from './browser-settings.ts';
 import { cookiesToEncrypt, encryptStoredCookies, keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
@@ -348,12 +349,10 @@ ipcMain.on(channels.page, (event, message: unknown) => {
   if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender)) return;
   packages.pages.receive(event.sender.id, message);
 });
-// A tab out of sight is throttled, and reads Onshape's answers seconds late; while a step waits
-// on Onshape there, it stays awake.
 ipcMain.on(channels.awake, (event, message: unknown) => {
   const awake = tabAwake.safeParse(message);
   if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender) || !awake.success) return;
-  event.sender.setBackgroundThrottling(!awake.data);
+  keepAwake(event.sender, 'step', awake.data);
 });
 ipcMain.on(channels.signIn, (event, message: unknown) => {
   const login = typedSignIn.safeParse(message);
