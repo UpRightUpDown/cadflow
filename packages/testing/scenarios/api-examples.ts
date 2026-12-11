@@ -34,6 +34,7 @@ const manifest = {
     { id: 'acme.features', title: 'List the features', places: ['partStudio'] },
     { id: 'acme.tidy', title: 'Delete the features the run added', places: ['partStudio'] },
     { id: 'acme.addStudio', title: 'Add a Variable Studio', places: ['partStudio'] },
+    { id: 'acme.studioVariables', title: 'List the variables of the Variable Studio', places: ['onshape'] },
     { id: 'acme.assemblyItems', title: 'List what is in the Assembly', places: ['assembly'] },
     { id: 'acme.assemblyTidy', title: 'Delete what the run added to the Assembly', places: ['assembly'] },
     ...examples.map((example, index) => ({ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: placesOf(example) })),
@@ -51,6 +52,7 @@ cadflow.commands.handle('acme.tidy', async (args) => {
   return ids;
 });
 cadflow.commands.handle('acme.addStudio', async () => cadflow.document.addVariableStudio());
+cadflow.commands.handle('acme.studioVariables', async () => (await cadflow.variableStudio.variables()).map((v) => '#' + v.name + ' = ' + v.expression));
 cadflow.commands.handle('acme.assemblyItems', async () => {
   const tree = await cadflow.assembly.tree();
   return [...tree.mates, ...tree.connectors, ...tree.instances].map((item) => item.id);
@@ -111,6 +113,8 @@ try {
       console.log(`  opened ${studio.name}, added to the run's branch`);
     }
     if (placeOf(example) === 'assembly' && !inAssemblyTab) {
+      // What the Variable Studio's examples left in it, as its table shows it.
+      if (inStudioTab) console.log(`  the Variable Studio holds ${JSON.stringify((await client.call(commandsRun, { id: 'acme.studioVariables' })).result)}`);
       const opened = await logMark(client);
       await client.call(tabsOpen, { url: assemblyUrl });
       await logLine(client, 'acme: Started in a tab', opened);

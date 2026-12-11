@@ -140,7 +140,7 @@ const bootstrap = `'use strict';
       }),
       events: freeze({ on: pageOnly('events.on'), emit: pageOnlyAsync('events.emit') }),
       document: freeze({ info: pageOnlyAsync('document.info'), units: pageOnlyAsync('document.units'), setUnits: pageOnlyAsync('document.setUnits'), switchWorkspace: pageOnlyAsync('document.switchWorkspace'), addVariableStudio: pageOnlyAsync('document.addVariableStudio') }),
-      variableStudio: freeze({ variables: pageOnlyAsync('variableStudio.variables'), setVariable: pageOnlyAsync('variableStudio.setVariable') }),
+      variableStudio: freeze({ variables: pageOnlyAsync('variableStudio.variables'), setVariable: pageOnlyAsync('variableStudio.setVariable'), addVariable: pageOnlyAsync('variableStudio.addVariable'), deleteVariable: pageOnlyAsync('variableStudio.deleteVariable') }),
       partStudio: freeze({ features: pageOnlyAsync('partStudio.features'), parts: pageOnlyAsync('partStudio.parts'), folders: pageOnlyAsync('partStudio.folders'), variables: pageOnlyAsync('partStudio.variables'), configuration: pageOnlyAsync('partStudio.configuration'), featureTypes: pageOnlyAsync('partStudio.featureTypes'), change: pageOnlyAsync('partStudio.change') }),
       assembly: freeze({ tree: pageOnlyAsync('assembly.tree'), configuration: pageOnlyAsync('assembly.configuration'), billOfMaterials: pageOnlyAsync('assembly.billOfMaterials'), setPartNumber: pageOnlyAsync('assembly.setPartNumber'), change: pageOnlyAsync('assembly.change') }),
       view: freeze({ turnTo: pageOnlyAsync('view.turnTo'), fit: pageOnlyAsync('view.fit') }),
