@@ -13,8 +13,9 @@ export function releaseNotes(changes: string, version: string): string {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const version = process.argv[2] ?? (JSON.parse(readFileSync(join(root, 'apps/desktop/package.json'), 'utf8')) as { version: string }).version;
   try {
-    process.stdout.write(releaseNotes(readFileSync(join(root, 'docs/api/changes.md'), 'utf8'), process.argv[2]!));
+    process.stdout.write(releaseNotes(readFileSync(join(root, 'docs/api/changes.md'), 'utf8'), version));
   } catch (error) {
     console.error((error as Error).message);
     process.exit(1);
