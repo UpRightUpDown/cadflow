@@ -791,6 +791,9 @@ describe('onshapeChanges in an Assembly', () => {
     expect(refused).toEqual({ error: { code: 'rejected', message: expect.stringContaining('Value cannot be applied.') } });
     expect(page.lists.undoStrings).toEqual(before);
     expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual({ value: { z: 0 } });
+    // A mate edited earlier in the step is checked as the edit leaves it.
+    expect(await step(page, [{ edit: refs.slide!, parameters: { mateType: 'REVOLUTE' } }, { drive: refs.slide!, to: { angle: 30 } }], changing)).toEqual({ value: { added: [], refs: {} } });
+    expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual({ value: { angle: 30 } });
   });
 
   it('turns off only driving and reading mates when Onshape\'s mate values are missing', async () => {
