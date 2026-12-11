@@ -9,7 +9,7 @@ import { formatKeys, parseKeys } from './keys.ts';
 import { OperationError } from './operations.ts';
 
 /** One of your bindings as keys.list showed it: its place in keys.json and its text-box choice. */
-export interface Row {
+interface Row {
   entry: number;
   inText: boolean;
 }

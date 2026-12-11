@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { eventKinds, toolkitCheck, type Manifest } from './package.ts';
+import { eventKinds, pagePlace, toolkitCheck, type Manifest } from './package.ts';
 import type { SettingValue } from './shell.ts';
 
 // The messages between the main process and the page runtime in each tab (channels.page). The page
@@ -9,8 +9,6 @@ import type { SettingValue } from './shell.ts';
 /** The login a person sent on Onshape's sign-in page (channels.signIn). */
 export const typedSignIn = z.object({ email: z.string().min(1).max(320), password: z.string().min(1).max(1024) });
 
-/** Where the tab on screen is: `none` for a page that is not an Onshape document. */
-export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly']);
 export type PagePlace = z.infer<typeof pagePlace>;
 
 /** A package that is on, as a page gets it. */
@@ -34,14 +32,14 @@ export interface PagePackage {
 }
 
 /** A place in a package's page file that an error's stack names, counted from 1. */
-export const frame = z.object({ line: z.number().int().positive(), column: z.number().int().positive() });
+const frame = z.object({ line: z.number().int().positive(), column: z.number().int().positive() });
 export type Frame = z.infer<typeof frame>;
 
 export type EventName = keyof typeof eventKinds;
 export type BeforeEvent = { [N in EventName]: (typeof eventKinds)[N] extends 'before' ? N : never }[EventName];
 
 /** Who asked for a command: a key, the shell (the palette or one of its buttons), or an outside program. */
-export const commandSource = z.enum(['key', 'shell', 'outside']);
+const commandSource = z.enum(['key', 'shell', 'outside']);
 export type CommandSource = z.infer<typeof commandSource>;
 export type JsonObject = Record<string, z.core.util.JSONType>;
 
@@ -85,7 +83,8 @@ export type MainToPage =
   | { type: 'eval'; call: number; package: string; code: string };
 
 const packageId = z.string().max(60);
-const text = (max: number) => z.string().transform((s) => s.slice(0, max));
+/** A text cut to `max` characters, for what a page or a host sends. */
+export const text = (max: number) => z.string().transform((s) => s.slice(0, max));
 const frames = z.array(frame).max(20);
 
 /** A button a package puts in the shell's top row: its text, a Lucide icon's name, the command it runs and its tooltip. */

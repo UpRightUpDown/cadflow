@@ -102,7 +102,7 @@ export function parseKeys(text: string, platform: string): Chord[] | null {
 }
 
 /** The one way cadflow writes a chord, on screen and in keys.json. */
-export function formatChord(chord: Chord, platform: string): string {
+function formatChord(chord: Chord, platform: string): string {
   const parts: string[] = [];
   if (chord.ctrl) parts.push('Ctrl');
   if (chord.alt) parts.push(platform === 'darwin' ? 'Option' : 'Alt');

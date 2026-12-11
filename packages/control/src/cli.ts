@@ -12,7 +12,7 @@ import { ControlClient, ControlError } from './client.ts';
 import { launch, profileFor } from './launch.ts';
 import { pack, PackError } from './pack.ts';
 
-export interface Output {
+interface Output {
   out: (text: string) => void;
   err: (text: string) => void;
 }

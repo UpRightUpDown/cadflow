@@ -181,7 +181,7 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     const added = isNew ? feature.featureModel?.get('featureId') : undefined;
     // The feature is looked for in the tab it was closed in, and its calls on that tab's connection,
     // whatever tab is on screen after.
-    const element = call(call(use('workspace'), 'getOpenDocumentModel'), 'getActiveElement') as { getNodeModelFromFeatureId?(id: string): unknown } | null;
+    const element = activeTab() as { getNodeModelFromFeatureId?(id: string): unknown } | null;
     const connection = use('connection') as { waitingPromises: object };
     const quiet = () => Object.keys(connection.waitingPromises).length === 0;
     call(use('commandBus'), 'trigger', 'command:closeAllDialogs', cancel);
@@ -238,10 +238,9 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     }
   }
 
-  const tabNow = () => {
-    const element = call(call(use('workspace'), 'getOpenDocumentModel'), 'getActiveElement') as { get(key: string): unknown } | null;
-    return element?.get('elementId');
-  };
+  // The tab on screen, as the document model has it.
+  const activeTab = () => call(call(use('workspace'), 'getOpenDocumentModel'), 'getActiveElement');
+  const tabNow = () => (activeTab() as { get(key: string): unknown } | null)?.get('elementId');
 
   // The kind of dialog a command opens is its own name, but for these, seen live in an Assembly.
   // A command whose dialog's kind cannot be matched is left to the person, never filled or closed.
@@ -262,7 +261,9 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     const found = listed.find((t) => t.id === id);
     if (!found) throw fail('command-not-found', `Onshape offers no command ${id} here. cadflow.onshape.commands() lists the ones it does.`);
     const { tool, label } = found;
-    if (values && ['', 'START_SKETCH_TOOL', 'START_CONSTRAINT_TOOL'].includes(tool.namespace ?? '')) throw fail('invalid-args', `${label} opens no dialog cadflow can fill in.`);
+    // A sketch's own tools and modes, which leave an open sketch open and open no dialog to fill in.
+    const inSketch = ['', 'START_SKETCH_TOOL', 'START_CONSTRAINT_TOOL'].includes(tool.namespace ?? '');
+    if (values && inSketch) throw fail('invalid-args', `${label} opens no dialog cadflow can fill in.`);
     // A command started while a call waits, such as a step's edit, would land in the middle of it.
     // A feature dialog, which a dialog to fill in is, waits on Onshape's server to open, so it gets
     // as long as a step does.
@@ -285,7 +286,7 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     if ((before && before.isSketchFeatureController?.() !== true) || operationDialog()) {
       throw fail('busy', 'A dialog is open in Onshape. Close it, then try again.');
     }
-    if (before && !['', 'START_SKETCH_TOOL', 'START_CONSTRAINT_TOOL'].includes(tool.namespace ?? '')) {
+    if (before && !inSketch) {
       throw fail('busy', `A sketch is open in Onshape, and ${label} would finish it. Close the sketch, then try again.`);
     }
     call(use('toolbar'), 'executeCommand', tool.ignoreNamespace ? '' : (tool.namespace ?? ''), tool.command, tool.commandDetails ?? undefined);

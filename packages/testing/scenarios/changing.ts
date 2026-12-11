@@ -2,7 +2,6 @@
 // starts with. Acme blocks adds a block as one step, edits, renames, suppresses and deletes it;
 // Onshape rejects an extrude of nothing and a step is taken back whole; Globex limits changes a
 // depth and stops a step through model.changing.
-// Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
@@ -10,16 +9,11 @@ import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
-
 const app = await launchOnshape({
   packages: ['acme.blocks', 'globex.limits'],
   files: {
-    // The first tab opens a page outside Onshape: the run touches the scratch document only.
-    'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
     'packages.json': '{ "on": ["acme.blocks"] }\n',
   },
-  env: { ...process.env, CADFLOW_THEME: theme },
 });
 const { document } = app;
 const { client } = app;
@@ -51,13 +45,13 @@ try {
   assert.match(sketch ?? '', /^Sketch \d+: ok$/);
   assert.match(extrude ?? '', /^Extrude \d+: ok$/);
   console.log(`  added ${JSON.stringify(block)}: ${(await features()).join(', ')}`);
-  console.log(`  picture: ${await app.screenshot(`block-added-${theme}`)}`);
+  await app.screenshot('block-added');
 
   assert.deepEqual(await run('acme.blocks.deepen'), { depth: '50 mm' });
   assert.deepEqual(await run('acme.blocks.rename'), { name: 'Acme block' });
   assert.deepEqual(await features(), [sketch, 'Acme block: ok']);
   console.log(`  deepened and renamed: ${(await features()).join(', ')}`);
-  console.log(`  picture: ${await app.screenshot(`block-deeper-${theme}`)}`);
+  await app.screenshot('block-deeper');
   assert.deepEqual(await run('acme.blocks.suppress'), { suppressed: true });
   assert.deepEqual(await features(), [sketch, 'Acme block: suppressed']);
   assert.deepEqual(await run('acme.blocks.suppress'), { suppressed: false });
@@ -74,7 +68,7 @@ try {
   assert.equal(half.code, 'rejected');
   assert.deepEqual(await features(), [sketch, 'Acme block: ok']);
   console.log(`  half a block, taken back: ${half.message}`);
-  console.log(`  picture: ${await app.screenshot(`after-rejected-${theme}`)}`);
+  await app.screenshot('after-rejected');
 
   // A rename, then a move above the sketch, which leaves the block failing: both are taken back.
   const misorder = (await run('acme.blocks.misorder')) as { code: string; message: string };
@@ -95,7 +89,7 @@ try {
   const shallow = (await run('acme.blocks.add')) as { block: string; sketch: string };
   added.push(shallow);
   console.log(`  logged: ${await logLine(client, 'globex.limits: Set the depth of the extrudes acme.blocks adds to 10 mm.', changed)}`);
-  console.log(`  picture: ${await app.screenshot(`block-shallow-${theme}`)}`);
+  await app.screenshot('block-shallow');
   await client.call(settingsSet, { id: 'globex.limits.stop', value: true });
   await assert.rejects(run('acme.blocks.deepen'), (error: { code: string; message: string }) => {
     assert.equal(error.code, 'failed');

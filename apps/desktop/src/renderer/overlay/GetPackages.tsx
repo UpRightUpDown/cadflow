@@ -5,11 +5,10 @@ import { packagesAgree, packagesChooseFolder, packagesDecline, packagesInstall, 
 import { Button } from '@cadflow/ui/components/button';
 import { Input } from '@cadflow/ui/components/input';
 import { Kbd } from '@cadflow/ui/components/kbd';
-import { call, CallError } from '../bridge.ts';
+import { call, failureMessage } from '../bridge.ts';
 
 type Found = Awaited<ReturnType<typeof search>>[number];
 const search = async (words: string) => (await call(packagesSearch, { words })).results;
-const message = (failure: unknown) => (failure instanceof CallError ? failure.message : String(failure));
 
 // A GitHub address or owner/repo is installed; any other words are searched for.
 const address = /^\s*((https?:\/\/)?(www\.)?github\.com\/\S+|[\w.-]+\/[\w.-]+)\s*$/i;
@@ -39,7 +38,7 @@ export function Adds({ item, limit = 6, className = 'mt-1.5' }: { item: PackageI
   );
 }
 
-function Alert({ text }: { text: string }) {
+export function Alert({ text }: { text: string }) {
   return (
     <p role="alert" className="mt-1 flex max-w-[60ch] items-start gap-1.5 text-xs text-warning">
       <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" strokeWidth={1.75} />
@@ -61,11 +60,11 @@ function Review({ item }: { item: PackageInfo }) {
       () => setError(null),
       (failure: unknown) => {
         setBusy(false);
-        setError(message(failure));
+        setError(failureMessage(failure));
       },
     );
   };
-  const decline = () => void call(packagesDecline, { id: item.id }).catch((failure: unknown) => setError(message(failure)));
+  const decline = () => void call(packagesDecline, { id: item.id }).catch((failure: unknown) => setError(failureMessage(failure)));
   const from = sourceText(item);
   return (
     <section aria-label={`Install ${item.name}?`} className="rounded-md border border-border bg-surface px-4 py-3">
@@ -136,7 +135,7 @@ export function GetPackages({ installs }: { installs: PackageInfo[] }) {
       },
       (failure: unknown) => {
         setBusy(null);
-        setError(message(failure));
+        setError(failureMessage(failure));
       },
     );
   };
@@ -151,13 +150,13 @@ export function GetPackages({ installs }: { installs: PackageInfo[] }) {
       },
       (failure: unknown) => {
         setBusy(null);
-        setError(message(failure));
+        setError(failureMessage(failure));
       },
     );
   };
   const folder = () => {
     setError(null);
-    call(packagesChooseFolder, {}).catch((failure: unknown) => setError(message(failure)));
+    call(packagesChooseFolder, {}).catch((failure: unknown) => setError(failureMessage(failure)));
   };
 
   return (

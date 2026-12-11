@@ -207,13 +207,12 @@ export class PageScreen {
     for (const where of ['toolbar', 'menu'] as const) for (const pkg of this.#ui[where].keys()) this.#apply(where, pkg);
   }
 
-  #apply(where: 'toolbar' | 'menu', pkg: string): ToolkitAnswer {
+  #apply(where: 'toolbar' | 'menu', pkg: string): void {
     const kit = this.#kit();
-    if (!kit) return ok;
+    if (!kit) return;
     const entries = this.#ui[where].get(pkg);
     // A toolbar the toolkit cannot find is said once by the self-test; the package carries on without it.
     kit[where](pkg, entries?.made ?? [], entries?.run ?? (() => {}));
-    return ok;
   }
 
   #place(pkg: string, spec: PlaceSpec): string {
@@ -412,13 +411,14 @@ export class PageScreen {
     };
     if (made.length > 0) this.#ui[where].set(pkg.id, { made, run });
     else this.#ui[where].delete(pkg.id);
-    return this.#apply(where, pkg.id);
+    this.#apply(where, pkg.id);
+    return ok;
   }
 }
 
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 /** A Lucide icon as SVG markup, at Onshape's toolbar size and cadflow's stroke weight. */
-export function svgOf(node: IconNode): string {
+function svgOf(node: IconNode): string {
   const parts = node.map(([tag, attributes]) => `<${tag} ${Object.entries(attributes).map(([name, value]) => `${name}="${escape(value)}"`).join(' ')}/>`);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${parts.join('')}</svg>`;
 }

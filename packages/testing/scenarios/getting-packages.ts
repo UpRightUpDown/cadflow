@@ -2,7 +2,7 @@
 // answers like GitHub: install from a repository after a review, from the command line and from a
 // folder; an update that asks for nothing new applies by itself on the schedule and keeps a renamed
 // setting's value; one that asks for more waits; a broken release changes nothing; removing keeps
-// the settings or clears them. Set CADFLOW_THEME to light or dark for the pictures.
+// the settings or clears them.
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,9 +14,8 @@ import { settingsSet, shellShow } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { launchApp } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { quietStart } from '../src/onshape-session.ts';
 import { serveReleases, snapshot } from '../src/releases.ts';
-
-const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 
 const notes = (version: string, settings: object[], extra: object = {}) =>
   JSON.stringify({
@@ -54,12 +53,11 @@ releases.set('acme/tidy', { tag: 'v1.0.0', files: { 'manifest.json': tidy('1.0.0
 releases.set('acme/broken', { tag: 'v1.0.0', files: { 'manifest.json': tidy('1.0.0', { id: 'acme.broken', settings: [] }) }, fault: 'hash' });
 
 const app = await launchApp({
-  files: { 'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n' },
-  env: { ...process.env, CADFLOW_THEME: theme, CADFLOW_GITHUB: releases.origin },
+  files: { 'settings.json': quietStart },
+  env: { CADFLOW_GITHUB: releases.origin },
 });
 const started = Date.now();
 const { client } = app;
-const shot = async (name: string) => console.log(`  picture: ${await app.windowShot(`${name}-${theme}`)}`);
 const info = async (id: string) => (await client.call(packagesList, {})).packages.find((p) => p.id === id);
 const packagesFolder = join(app.userFolder, 'packages');
 
@@ -75,7 +73,7 @@ try {
   assert.deepEqual(listed.packages, []);
   assert.deepEqual(listed.installs.map((p) => [p.id, p.version, p.reaches.length]), [['acme.notes', '1.0.0', 1]]);
   assert.equal(existsSync(join(packagesFolder, 'acme.notes')), false);
-  await shot('review');
+  await app.windowShot('review');
 
   // Agreeing installs it whole and turns it on.
   await client.call(packagesAgree, { id: 'acme.notes' });
@@ -104,7 +102,7 @@ try {
   assert.deepEqual(await client.call(packagesCheckUpdates, {}), { updated: [], waiting: ['acme.tidy'], failed: [] });
   assert.equal((await info('acme.tidy'))?.update?.version, '2.0.0');
   await client.call(shellShow, { screen: 'packages' });
-  await shot('update-waits');
+  await app.windowShot('update-waits');
   await client.call(packagesAgree, { id: 'acme.tidy' });
   assert.deepEqual([(await info('acme.tidy'))?.version, (await info('acme.tidy'))?.update], ['2.0.0', undefined]);
   console.log('  acme.tidy 2.0.0 waited, then applied when agreed');
@@ -143,7 +141,7 @@ try {
   await client.call(packagesRemove, { id: 'acme.tidy', settings: true });
   assert.doesNotMatch(readFileSync(join(app.userFolder, 'settings.json'), 'utf8'), /acme\.tidy/);
   console.log('  removed: acme.notes kept its setting, acme.tidy took its own, globex.local left its folder');
-  await shot('after-remove');
+  await app.windowShot('after-remove');
 } finally {
   await app.quit();
   await releases.close();

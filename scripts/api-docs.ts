@@ -12,7 +12,7 @@ import * as shellModule from '@cadflow/contracts/shell';
 import { apiFunctions, apiProblems, placesOf, readDeclarations, tag, type ApiItem } from './api-declarations.ts';
 import { root } from './run.ts';
 
-export interface Schema {
+interface Schema {
   type?: string | string[];
   description?: string;
   properties?: Record<string, Schema>;
@@ -53,7 +53,7 @@ const isOperation = (value: unknown): value is OperationDefinition =>
   typeof value === 'object' && value !== null && 'name' in value && 'access' in value && 'args' in value && 'errors' in value;
 
 /** Every operation outside control serves. */
-export function operationList(): OperationDefinition[] {
+function operationList(): OperationDefinition[] {
   return [operationsModule, shellModule, packageModule, packageInstallModule, packageDevModule].flatMap((module) => Object.values(module).filter(isOperation));
 }
 

@@ -5,15 +5,15 @@ import { packagesAgree, packagesRemove } from '@cadflow/contracts/package-instal
 import type { ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Switch } from '@cadflow/ui/components/switch';
-import { call, CallError } from '../bridge.ts';
-import { Adds, GetPackages, sourceText } from './GetPackages.tsx';
+import { call, CallError, failureMessage } from '../bridge.ts';
+import { Adds, Alert, GetPackages, sourceText } from './GetPackages.tsx';
 import { matches, Screen } from './Screen.tsx';
 
 // A package that is on has a place in the order packages run in: `index` of `count`.
 function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: number; count: number }; all: PackageInfo[] }) {
   const [error, setError] = useState<string | null>(null);
   const done = () => setError(null);
-  const failed = (failure: unknown) => setError(failure instanceof CallError ? failure.message : String(failure));
+  const failed = (failure: unknown) => setError(failureMessage(failure));
   const toggle = (on: boolean) => (on ? call(packagesTurnOn, { id: item.id }) : call(packagesTurnOff, { id: item.id })).then(done, failed);
   const move = (index: number) => void call(packagesMove, { id: item.id, index }).then(done, failed);
   const allow = (allowed: boolean) => void call(packagesAllowOutside, { id: item.id, allowed }).then(done, failed);
@@ -96,12 +96,7 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
             </Button>
           </div>
         )}
-        {(item.problem || error) && (
-          <p role="alert" className="mt-1 flex max-w-[60ch] items-start gap-1.5 text-xs text-warning">
-            <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" strokeWidth={1.75} />
-            <span>{error ?? `${why} ${item.problem}`}</span>
-          </p>
-        )}
+        {(item.problem || error) && <Alert text={error ?? `${why} ${item.problem}`} />}
       </div>
       <div className="flex h-7 shrink-0 items-center gap-1">
         {place && place.count > 1 && (

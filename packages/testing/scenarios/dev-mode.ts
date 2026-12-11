@@ -75,7 +75,7 @@ try {
   out.length = 0;
   assert.equal(await main(['dev', working, '--user-folder', app.userFolder], { out: (t) => out.push(t), err: (t) => out.push(t) }), 0, out.join(''));
   await app.client.call(shellShow, { screen: 'packages' });
-  console.log(`  picture: ${await app.windowShot(`dev-mode-packages-${process.env.CADFLOW_THEME ?? 'system'}`)}`);
+  await app.windowShot('dev-mode-packages');
 } finally {
   await app.quit();
 }

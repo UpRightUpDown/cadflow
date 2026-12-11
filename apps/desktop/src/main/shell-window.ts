@@ -7,7 +7,7 @@ import icon from '../../../../build/icon.png?asset';
 import { isShellPage, shellPageUrl } from './own-page.ts';
 import { Tabs } from './tabs.ts';
 
-export interface ShellWindowOptions {
+interface ShellWindowOptions {
   bounds?: Rectangle;
   maximized?: boolean;
   /** Kept off every screen and the taskbar, and never made the active window. */
@@ -108,7 +108,7 @@ export class ShellWindow {
     this.tabs = new Tabs(this.window, {
       preload: join(preloads, 'page.cjs'),
       top: () => this.pageTop(),
-      onChange: () => this.#changed(),
+      onChange: () => this.#onChange(),
       onContents: options.onContents,
       onPage: options.onPage,
       onPageClosed: options.onPageClosed,
@@ -151,10 +151,6 @@ export class ShellWindow {
     );
   }
 
-  isOverlay(contents: WebContents): boolean {
-    return !this.window.isDestroyed() && contents === this.#overlay.webContents;
-  }
-
   get search(): string {
     return this.#search;
   }
@@ -164,7 +160,7 @@ export class ShellWindow {
     this.#search = screen === null ? '' : search;
     this.#screen = screen;
     this.#showOverlay();
-    this.#changed();
+    this.#onChange();
   }
 
   /** The overlay shows for a screen, and for the tour while the shell's rows it points at show. */
@@ -192,7 +188,7 @@ export class ShellWindow {
     this.tabs.layout();
     if (this.#tour !== null && this.#screen === null) this.#showOverlay();
     else this.#layoutOverlay();
-    this.#changed();
+    this.#onChange();
   }
 
   /** Moves the focus to the tour while it shows over the page. */
@@ -242,7 +238,7 @@ export class ShellWindow {
     const shell = await this.window.webContents.capturePage();
     // A tab that cannot be pictured fails the whole picture: a window with an empty page in it
     // would look like Onshape had drawn nothing.
-    const tab = this.tabs.count > 0 && this.tabs.activeId !== null ? await this.tabs.captureImage() : null;
+    const tab = this.tabs.activeId !== null ? await this.tabs.captureImage() : null;
     const overlay = overlayShown ? await this.#overlay.webContents.capturePage() : null;
     return { shell, tab, overlay, top: this.pageTop() };
   }
@@ -259,10 +255,6 @@ export class ShellWindow {
 
   overlayTop(): number {
     return this.#screen === 'palette' ? 0 : this.pageTop();
-  }
-
-  #changed(): void {
-    this.#onChange();
   }
 
   #titleBar() {

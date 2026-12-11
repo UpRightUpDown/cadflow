@@ -7,13 +7,13 @@ import { parameters, parseChange, planParameters, planStep, Unplannable, type Pl
 
 /** Onshape's names for the kinds of mate cadflow makes. Pin slot and ball are refused when made this way. */
 const mateTypes = { fastened: 'FASTENED', revolute: 'REVOLUTE', slider: 'SLIDER', cylindrical: 'CYLINDRICAL', planar: 'PLANAR', parallel: 'PARALLEL' } as const;
-export type MateType = (typeof mateTypes)[keyof typeof mateTypes];
+type MateType = (typeof mateTypes)[keyof typeof mateTypes];
 /** Where a mate attaches: an instance's own origin, or a mate connector in the Assembly. */
 export type PlannedConnector = { origin: string } | { connector: string };
 /** A point in the Assembly, in metres. */
-export type Point = [number, number, number];
+type Point = [number, number, number];
 /** A face or edge of an instance at the top of the Assembly, by the instance's id and Onshape's id of the face or edge. */
-export type PlannedEntity = { instance: string; id: string };
+type PlannedEntity = { instance: string; id: string };
 export type PlannedAssemblyChange =
   | { insert: { from: string; part?: string; ref?: string; at: Point; onto?: PlannedConnector; configuration?: Record<string, string> } }
   | { suppress: string; suppressed: boolean }
@@ -94,27 +94,20 @@ function planOne(change: unknown): PlannedAssemblyChange {
     return { connector: { ...rest, ...(offset ? { offset: metres(offset) } : {}) } };
   }
   if ('edit' in c) return { edit: c.edit, parameters: planParameters(c.parameters) };
-  if ('rename' in c) return { rename: c.rename, name: c.name };
-  if ('move' in c) return 'to' in c ? { move: c.move, to: metres(c.to) } : 'into' in c ? { move: c.move, into: c.into } : { move: c.move, after: c.after };
+  if ('move' in c && 'to' in c) return { move: c.move, to: metres(c.to) };
   if ('fix' in c) return { fix: c.fix, fixed: true };
   if ('unfix' in c) return { fix: c.unfix, fixed: false };
   if ('hide' in c) return { hide: c.hide, hidden: true };
   if ('show' in c) return { hide: c.show, hidden: false };
-  if ('folder' in c) return { folder: { name: c.folder.name, holds: c.folder.holds, ...(c.folder.ref ? { ref: c.folder.ref } : {}) } };
-  if ('unpack' in c) return { unpack: c.unpack };
-  if ('configure' in c) return { configure: c.configure, values: c.values };
   if ('suppress' in c) return { suppress: c.suppress, suppressed: true };
   if ('unsuppress' in c) return { suppress: c.unsuppress, suppressed: false };
-  if ('group' in c) return { group: c.group };
   if ('pattern' in c) {
     const p = c.pattern;
     // Onshape's own default for a circular pattern: a full turn.
-    return p.type === 'linear'
-      ? { pattern: { type: 'LINEAR', seeds: p.seeds, direction: p.direction, distance: p.distance, count: p.count, ...(p.ref ? { ref: p.ref } : {}) } }
-      : { pattern: { type: 'CIRCULAR', seeds: p.seeds, axis: p.axis, angle: p.angle ?? '360 deg', count: p.count, ...(p.ref ? { ref: p.ref } : {}) } };
+    return p.type === 'linear' ? { pattern: { ...p, type: 'LINEAR' } } : { pattern: { ...p, type: 'CIRCULAR', angle: p.angle ?? '360 deg' } };
   }
-  if ('mirror' in c) return { mirror: c.mirror };
-  return { delete: c.delete };
+  // The rest are planned as they were written.
+  return c;
 }
 
 const refOf = (change: PlannedAssemblyChange) =>

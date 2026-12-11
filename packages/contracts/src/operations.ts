@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
 
-const tabId = z.number().int().positive().describe("The tab's id, from tabs.list");
+export const tabId = z.number().int().positive().describe("The tab's id, from tabs.list");
 
 export const tab = z.object({
   id: tabId,
@@ -14,6 +14,13 @@ export const tab = z.object({
   favicon: z.string().optional().describe("The address of the page's icon"),
 });
 export type Tab = z.infer<typeof tab>;
+
+/** A picture, as tabs.screenshot and window.screenshot answer it. */
+export const screenshot = z.object({
+  png: z.string().describe('The picture as a PNG, in base64'),
+  width: z.number().int(),
+  height: z.number().int(),
+});
 
 export const tabNotFound = { 'tab-not-found': 'No open tab has that id.' };
 export const noTab = { 'no-tab': 'No tab is open.' };
@@ -59,11 +66,7 @@ export const tabsScreenshot = defineOperation({
   description: 'Take a picture of a tab as it is on screen. Without an id, the tab on screen.',
   access: 'read',
   args: z.object({ id: tabId.optional() }),
-  result: z.object({
-    png: z.string().describe('The picture as a PNG, in base64'),
-    width: z.number().int(),
-    height: z.number().int(),
-  }),
+  result: screenshot,
   errors: { ...tabNotFound, ...noTab, 'not-on-screen': 'The tab is not on screen: switch to it, or show the window.' },
 });
 
@@ -102,7 +105,7 @@ export const problem = z.object({
 });
 export type Problem = z.infer<typeof problem>;
 
-export const logLine = z.object({
+const logLine = z.object({
   seq: z.number().int().nonnegative().describe('Counts up from 0 each time cadflow starts'),
   time: z.string(),
   level: z.enum(['info', 'warn', 'error']),

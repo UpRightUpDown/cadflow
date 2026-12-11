@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { controlFileName, type ControlFile } from '@cadflow/contracts/control';
 import { samePath } from '@cadflow/runtime/user-folder';
-import { ControlClient } from './client.ts';
-import { readControlFile, removeControlFile } from './control-file.ts';
+import { connectIfRunning, type ControlClient } from './client.ts';
+import { removeControlFile } from './control-file.ts';
 
-export interface Launched {
+interface Launched {
   client: ControlClient;
   control: ControlFile;
   /** The app's process, or null when cadflow was already running on this user folder. */
@@ -61,18 +61,6 @@ export function childEnv(env: NodeJS.ProcessEnv, options: { userFolder: string; 
   return child;
 }
 
-// A cadflow serves the folder when its server takes the token in the control file: the same test the
-// server makes before it takes a folder, so the two never disagree about whether one is there.
-async function answering(userFolder: string): Promise<{ client: ControlClient; control: ControlFile } | null> {
-  const control = readControlFile(userFolder);
-  if (!control) return null;
-  try {
-    return { client: await ControlClient.connectTo(control), control };
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Starts cadflow on a user folder and profile and answers once its control server does. If cadflow
  * already runs on that folder, answers with a client for it instead. `detached` lets the app
@@ -91,7 +79,7 @@ export async function launch(options: {
   const { userFolder, detached } = options;
   const env = options.env ?? process.env;
   mkdirSync(userFolder, { recursive: true });
-  const running = await answering(userFolder);
+  const running = await connectIfRunning(userFolder);
   if (running) return { ...running, child: null };
   removeControlFile(userFolder);
 
@@ -128,7 +116,7 @@ export async function launch(options: {
           return;
         }
         state = 'checking';
-        void answering(userFolder).then((ready) => {
+        void connectIfRunning(userFolder).then((ready) => {
           // A check still running when the launch failed must not leave its connection open.
           if (ready && settled) return void ready.client.close();
           if (ready) return finish(() => resolve({ ...ready, child }), true);

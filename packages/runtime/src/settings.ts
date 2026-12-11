@@ -63,10 +63,6 @@ export class Settings {
     this.#file = new JsoncFile(path, header);
   }
 
-  get fileName(): string {
-    return this.#file.name;
-  }
-
   /** Reads settings.json again, as after a hand edit, and tells listeners what changed. */
   load(text = this.#file.readText()): void {
     this.#text = text;

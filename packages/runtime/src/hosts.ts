@@ -22,7 +22,7 @@ export interface HostSpec extends Omit<HostPackage, 'programPaths'> {
 }
 
 /** What a package's host is doing, as packages.list shows it. */
-export interface HostState {
+interface HostState {
   state: 'stopped' | 'starting' | 'running' | 'off';
   pid?: number;
   /** Why it is off. */
@@ -36,7 +36,7 @@ interface Running {
   /** Settles `started`: once the host says so, or once it stops first. */
   settle: { resolve: () => void; reject: (error: Error) => void };
   ready: boolean;
-  calls: Map<number, { resolve: (answer: FunctionAnswer) => void; what: string }>;
+  calls: Map<number, (answer: FunctionAnswer) => void>;
   idle: NodeJS.Timeout | undefined;
   lastPong: number;
   /** The memory its process used at its last pong, in bytes. */
@@ -145,12 +145,12 @@ export class Hosts {
 
   /** Calls one of a package's host functions, starting its host if it is not running. Checks are the caller's. */
   call(id: string, fn: string, args: JsonObject, caller: string): Promise<FunctionAnswer> {
-    return this.#ask(id, fn, (call) => ({ type: 'call', call, function: fn, args, caller }));
+    return this.#ask(id, (call) => ({ type: 'call', call, function: fn, args, caller }));
   }
 
   /** Runs one of a package's commands in the app place in its host. */
   async run(id: string, command: string, args: JsonObject): Promise<unknown> {
-    const answer = await this.#ask(id, command, (call) => ({ type: 'run', call, command, args }));
+    const answer = await this.#ask(id, (call) => ({ type: 'run', call, command, args }));
     if ('error' in answer) throw new OperationError('failed', answer.error.message);
     return answer.value;
   }
@@ -160,7 +160,7 @@ export class Hosts {
     for (const running of this.#running.values()) this.#stop(running, 'cadflow is closing');
   }
 
-  async #ask(id: string, what: string, message: (call: number) => MainToHost): Promise<FunctionAnswer> {
+  async #ask(id: string, message: (call: number) => MainToHost): Promise<FunctionAnswer> {
     const spec = this.#specs.get(id);
     if (!spec) return { error: { code: 'package-off', message: `${id} is not running, so its host cannot be used.` } };
     const off = this.#keptOf(id).off;
@@ -173,7 +173,7 @@ export class Hosts {
     }
     const call = this.#nextCall++;
     clearTimeout(running.idle);
-    const answer = new Promise<FunctionAnswer>((resolve) => running.calls.set(call, { resolve, what }));
+    const answer = new Promise<FunctionAnswer>((resolve) => running.calls.set(call, resolve));
     try {
       await running.started;
     } catch (error) {
@@ -205,8 +205,8 @@ export class Hosts {
     started.catch(() => {});
     const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), idle: undefined, lastPong: Date.now(), memory: undefined, stopping: null, fault: null };
     this.#running.set(spec.id, running);
-    process.onMessage((raw) => this.#receive(running, raw, settle));
-    process.onExit(() => this.#exited(running, settle));
+    process.onMessage((raw) => this.#receive(running, raw));
+    process.onExit(() => this.#exited(running));
     process.post({ type: 'start', package: { id: spec.id, name: spec.name, code: spec.code, file: spec.file, settings: spec.settings, functions: spec.functions, commands: spec.commands, programPaths: programPathsOf(spec.grants), grants: spec.grants } });
     this.#log('info', spec.id, 'Its host started.');
     this.#watch();
@@ -215,7 +215,7 @@ export class Hosts {
   }
 
   // A host's messages are checked here: it runs a package's code.
-  #receive(running: Running, raw: unknown, settle: { resolve: () => void; reject: (error: Error) => void }): void {
+  #receive(running: Running, raw: unknown): void {
     const parsed = hostMessage.safeParse(raw);
     if (!parsed.success || this.#running.get(running.spec.id) !== running) return;
     const message = parsed.data;
@@ -223,7 +223,7 @@ export class Hosts {
     switch (message.type) {
       case 'started':
         running.ready = true;
-        settle.resolve();
+        running.settle.resolve();
         this.#idleIfQuiet(running);
         this.#onChange();
         return;
@@ -233,7 +233,7 @@ export class Hosts {
         this.#keptOf(id).off = why;
         this.#log('error', id, `${message.message} (${where})`);
         this.#say(`The host code of ${name} stopped as it started: ${message.message}`, 'warning');
-        settle.reject(new OperationError('host-off', why));
+        running.settle.reject(new OperationError('host-off', why));
         this.#stop(running, 'its code failed as it started');
         return;
       }
@@ -242,7 +242,7 @@ export class Hosts {
         const pending = running.calls.get(message.call);
         if (!pending) return;
         running.calls.delete(message.call);
-        pending.resolve(message.type === 'result' ? { value: message.value } : { error: { code: message.code, message: message.message } });
+        pending(message.type === 'result' ? { value: message.value } : { error: { code: message.code, message: message.message } });
         this.#idleIfQuiet(running);
         return;
       }
@@ -259,7 +259,7 @@ export class Hosts {
         const call = message.call;
         // Counted as work, so the host does not stop while it waits for the answer.
         const placeholder = -call;
-        running.calls.set(placeholder, { resolve: () => {}, what: message.function });
+        running.calls.set(placeholder, () => {});
         void this.#callOut(id, message.function, message.args).then((answer) => {
           running.calls.delete(placeholder);
           if (this.#running.get(id) !== running || running.stopping) return;
@@ -299,13 +299,13 @@ export class Hosts {
   }
 
   #failCalls(running: Running, code: string, message: string): void {
-    for (const pending of running.calls.values()) pending.resolve({ error: { code, message } });
+    for (const resolve of running.calls.values()) resolve({ error: { code, message } });
     running.calls.clear();
   }
 
   // The process ended. Unless cadflow stopped it, that is a fault: what it was doing fails, the
   // person hears once, and the next call starts it again, or a second fault leaves it off.
-  #exited(running: Running, settle: { resolve: () => void; reject: (error: Error) => void }): void {
+  #exited(running: Running): void {
     if (this.#running.get(running.spec.id) === running) this.#running.delete(running.spec.id);
     this.#watch();
     if (running.stopping && !running.fault) return this.#onChange();
@@ -314,7 +314,7 @@ export class Hosts {
     running.stopping ??= why;
     clearTimeout(running.idle);
     const message = `The host of ${name} stopped before it answered: it ${why}.`;
-    settle.reject(new OperationError('host-stopped', message));
+    running.settle.reject(new OperationError('host-stopped', message));
     this.#failCalls(running, 'host-stopped', message);
     // A fault of a host of code that changed since counts for nothing.
     if (this.#specs.get(id) && keyOf(this.#specs.get(id)!) === keyOf(running.spec)) {

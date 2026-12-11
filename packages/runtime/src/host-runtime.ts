@@ -24,7 +24,7 @@ import { OperationError } from './operations.ts';
 // strict mode, and this module, which is strict, is always below it.
 
 /** What the host runtime needs from its process; a test gives its own. */
-export interface HostPort {
+interface HostPort {
   post(message: HostMessage): void;
   onMessage(listener: (message: MainToHost) => void): void;
   /** The memory the process uses, in bytes, sent with each pong. */
@@ -260,7 +260,7 @@ export function startHost(port: HostPort): void {
       case 'started':
         return port.post({ type: 'started' });
       case 'failed': {
-        const line = Number(new RegExp(`${pkg!.file.replaceAll(/[.*+?^${}()|[\]\\/]/g, '\\$&')}:(\\d+)`).exec(m.stack)?.[1]);
+        const line = lineIn(m.stack, pkg!.file);
         return port.post({ type: 'failed', message: m.message, ...(line > 0 ? { line } : {}) });
       }
       case 'result':
@@ -378,8 +378,13 @@ export function startHost(port: HostPort): void {
   });
 }
 
+/** The line of `file` that a stack names first, or NaN. */
+export function lineIn(stack: string, file: string): number {
+  return Number(new RegExp(`${file.replaceAll(/[.*+?^${}()|[\]\\/]/g, '\\$&')}:(\\d+)`).exec(stack)?.[1]);
+}
+
 /** A folder the host may reach: its real path, so a link inside it cannot lead out. */
-export interface Root {
+interface Root {
   real: string;
   write: boolean;
 }

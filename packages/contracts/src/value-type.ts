@@ -5,7 +5,7 @@ import { z } from 'zod';
 // cadflow can check a value against it where it crosses between packages, and a package's types and
 // docs can be made from it. An object takes only the fields it lists.
 
-export type ValueKind = 'string' | 'number' | 'integer' | 'boolean' | 'null' | 'array' | 'object';
+type ValueKind = 'string' | 'number' | 'integer' | 'boolean' | 'null' | 'array' | 'object';
 
 export interface ValueType {
   type: ValueKind;
@@ -52,7 +52,7 @@ export const valueType: z.ZodType<ValueType> = z
   .meta({ id: 'valueType', description: 'A small part of JSON Schema, such as { "type": "object", "properties": { "view": { "type": "string" } } }' });
 
 /** A Zod schema that checks a value against a value type. */
-export function validatorOf(type: ValueType): z.ZodType {
+function validatorOf(type: ValueType): z.ZodType {
   let schema: z.ZodType;
   switch (type.type) {
     case 'string':

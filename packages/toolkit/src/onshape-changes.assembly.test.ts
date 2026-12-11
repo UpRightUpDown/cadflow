@@ -1042,6 +1042,14 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ rename: 'nothing', name: 'x' }], changing)).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('nothing is not an instance, mate or mate connector') } });
   });
 
+  it('answers rejected when Onshape refuses to read an instance\'s configuration', async () => {
+    const page = assembly({ refuse: ['ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest'] });
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', ref: 'p' } }], changing);
+    if (!('value' in made)) throw new Error(made.error.message);
+    expect(await changing.call('assembly.configuration', { instance: made.value.refs.p! })).toEqual({ error: { code: 'rejected', message: expect.any(String) } });
+  });
+
   it("inserts from a configured Part Studio in its default configuration, and switches an instance's configuration as one step that one undo takes back", async () => {
     const page = assembly();
     const changing = onshapeChanges({ fail: [] }, page.root);

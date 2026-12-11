@@ -7,7 +7,6 @@ export function listWorkspaces(root: string): Workspace[] {
   const dirs = ['.'];
   for (const group of ['apps', 'packages', 'lint']) {
     const groupDir = join(root, group);
-    if (!existsSync(groupDir)) continue;
     for (const entry of readdirSync(groupDir, { withFileTypes: true })) {
       if (entry.isDirectory() && existsSync(join(groupDir, entry.name, 'package.json'))) {
         dirs.push(`${group}/${entry.name}`);

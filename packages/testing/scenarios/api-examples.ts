@@ -68,8 +68,6 @@ const host = examples.flatMap((example, index) => (example.host ? [handler(examp
 
 const app = await launchOnshape({
   files: {
-    // The first tab opens a page outside Onshape: the run touches the scratch document only.
-    'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
     'packages.json': '{ "on": ["acme"] }\n',
     'packages/acme/manifest.json': JSON.stringify(manifest, null, 2),
     'packages/acme/page.js': page,
@@ -143,7 +141,7 @@ try {
   await client.call(settingsSet, { id: 'acme.view', value: 'top' });
   console.log(`  logged: ${await logLine(client, 'acme.view is now top', changed)}`);
   console.log(`  ${examples.length - skipped} of ${examples.length} examples ran on the scratch document; ${skipped} wait on the person`);
-  console.log(`  picture: ${await app.screenshot('after-examples')}`);
+  await app.screenshot('after-examples');
 } finally {
   // Leaves the Assembly and the Part Studio as they were.
   const cleanup = inAssemblyTab ? (keepInAssembly ? { id: 'acme.assemblyTidy', args: { keep: keepInAssembly } } : null) : tidied || !keep ? null : { id: 'acme.tidy', args: { keep } };

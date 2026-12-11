@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
-import { problem, tab } from './operations.ts';
+import { problem, screenshot, tab } from './operations.ts';
 import { packageInfo } from './package.ts';
 import { topRowItem } from './page.ts';
 
 // Commands, bindings, settings and the shell's own screens: the operations the shell and outside
 // control share, and the messages between the main process and the shell.
 
-export const commandInfo = z.object({
+const commandInfo = z.object({
   id: z.string().describe('Such as tabs.new'),
   title: z.string(),
   keys: z.array(z.string()).describe('The keys that run it, as shown on screen'),
@@ -16,7 +16,7 @@ export const commandInfo = z.object({
 });
 export type CommandInfo = z.infer<typeof commandInfo>;
 
-export const binding = z.object({
+const binding = z.object({
   keys: z.string().describe('Such as Ctrl+Shift+T, or a sequence such as Ctrl+K Ctrl+S'),
   command: z.string(),
   place: z.enum(['app']).describe('Where its keys are listened for: the whole app. A package command names the places it runs in on the command itself'),
@@ -36,10 +36,10 @@ const row = z.object({
   inText: z.boolean().describe('Whether it runs in text boxes'),
 });
 
-export const settingValue = z.union([z.boolean(), z.string()]);
+const settingValue = z.union([z.boolean(), z.string()]);
 export type SettingValue = z.infer<typeof settingValue>;
 
-export const settingInfo = z.object({
+const settingInfo = z.object({
   id: z.string(),
   title: z.string(),
   description: z.string(),
@@ -53,20 +53,19 @@ export const settingInfo = z.object({
 });
 export type SettingInfo = z.infer<typeof settingInfo>;
 
-export const screens = ['palette', 'keys', 'settings', 'packages'] as const;
-export const screen = z.enum(screens);
+const screen = z.enum(['palette', 'keys', 'settings', 'packages']);
 export type Screen = z.infer<typeof screen>;
 
 /** The first-run tour's steps, in order: a welcome, four the person does, and a last one that says so. */
 export const tourSteps = ['welcome', 'tabs', 'palette', 'keys', 'packages', 'done'] as const;
-export const tourStep = z.enum(tourSteps);
+const tourStep = z.enum(tourSteps);
 export type TourStep = z.infer<typeof tourStep>;
 
 /** Where the control a tour step points at sits across the window, in the shell's pixels. */
 export const tourAnchor = z.object({ step: tourStep, x: z.number(), width: z.number() });
 export type TourAnchor = z.infer<typeof tourAnchor>;
 
-export const updateState = z.object({
+const updateState = z.object({
   state: z.enum(['idle', 'checking', 'downloading', 'ready']),
   version: z.string().optional(),
   install: z.enum(['restart', 'download']).optional().describe('How a ready update is put in: by restarting, or from its release page'),
@@ -253,10 +252,6 @@ export const windowScreenshot = defineOperation({
   description: "Take a picture of the window as it is on screen: the shell and the tab on screen.",
   access: 'read',
   args: z.object({}),
-  result: z.object({
-    png: z.string().describe('The picture as a PNG, in base64'),
-    width: z.number().int(),
-    height: z.number().int(),
-  }),
+  result: screenshot,
   errors: { 'not-on-screen': 'The window is not drawn: it is covered, minimised or on a locked screen.' },
 });

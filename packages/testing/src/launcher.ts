@@ -9,16 +9,14 @@ import { devtoolsArgs, forgetDevtoolsPort } from './devtools.ts';
 import { joinSession, quietStart } from './onshape-session.ts';
 import { deleteBranch, inWorkspace, makeBranch, parseAddress } from './scratch-branch.ts';
 
-export interface LaunchedApp {
+interface LaunchedApp {
   /** A typed client: `client.call(tabsOpen, { url })`. */
   client: ControlClient;
   userFolder: string;
-  /** Where screenshots go. */
-  pictures: string;
-  /** Saves a picture of the tab on screen, or of the tab with that id, and answers with its path. */
-  screenshot(name: string, tab?: number): Promise<string>;
-  /** Saves a picture of the whole window, shell and all, and answers with its path. */
-  windowShot(name: string): Promise<string>;
+  /** Saves a picture of the tab on screen, or of the tab with that id, named for the theme, and prints its path. */
+  screenshot(name: string, tab?: number): Promise<void>;
+  /** Saves a picture of the whole window, shell and all, named for the theme, and prints its path. */
+  windowShot(name: string): Promise<void>;
   /** Quits cadflow by its windows and waits for its process to end. */
   quit(): Promise<void>;
 }
@@ -31,7 +29,8 @@ export const examplePackages = join(import.meta.dirname, '../packages');
  * person's, and answers once outside control does. Given the `run` folder of an earlier launch, it
  * starts again on the same folders, as a restart would. `onshape` signs it in on the shared test
  * session (see onshape-session.ts). `packages` copies example packages into the user folder and
- * `files` writes files there.
+ * `files` writes files there. `env` adds to this process's environment. The shell is pictured in
+ * dark, or in light when CADFLOW_THEME is light, unless `env` names a theme.
  * A fresh user folder shows the first-run tour; it is ended at once unless `tour` is true, so
  * pictures show the shell as a person has it after the tour.
  */
@@ -48,12 +47,14 @@ export async function launchApp(
     mkdirSync(join(userFolder, name, '..'), { recursive: true });
     writeFileSync(join(userFolder, name), text);
   }
+  const theme = (options.env?.CADFLOW_THEME ?? process.env.CADFLOW_THEME) === 'light' ? 'light' : 'dark';
+  const env: NodeJS.ProcessEnv = { ...process.env, ...options.env, CADFLOW_THEME: theme };
   // The window works off screen; CADFLOW_SHOW_WINDOW=1 shows it, for a person who wants to watch.
-  const show = (options.env ?? process.env).CADFLOW_SHOW_WINDOW === '1';
+  const show = env.CADFLOW_SHOW_WINDOW === '1';
   const profile = join(run, 'profile');
   // A restart on the same run must read the port this start writes, not the last one's.
   if (options.onshape) forgetDevtoolsPort(profile);
-  const { client, child } = await launch({ userFolder, profile, detached: false, show, env: options.env, args: options.onshape ? devtoolsArgs : [] });
+  const { client, child } = await launch({ userFolder, profile, detached: false, show, env, args: options.onshape ? devtoolsArgs : [] });
   if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   try {
@@ -67,24 +68,22 @@ export async function launchApp(
     throw error;
   }
 
+  const save = (name: string, png: string) => {
+    mkdirSync(pictures, { recursive: true });
+    const file = join(pictures, `${name}-${theme}.png`);
+    writeFileSync(file, Buffer.from(png, 'base64'));
+    console.log(`  picture: ${file}`);
+  };
+
   return {
     run,
     client,
     userFolder,
-    pictures,
     async screenshot(name, tab) {
-      const { png } = await client.call(tabsScreenshot, tab === undefined ? {} : { id: tab });
-      mkdirSync(pictures, { recursive: true });
-      const file = join(pictures, `${name}.png`);
-      writeFileSync(file, Buffer.from(png, 'base64'));
-      return file;
+      save(name, (await client.call(tabsScreenshot, tab === undefined ? {} : { id: tab })).png);
     },
     async windowShot(name) {
-      const { png } = await client.call(windowScreenshot, {});
-      mkdirSync(pictures, { recursive: true });
-      const file = join(pictures, `${name}.png`);
-      writeFileSync(file, Buffer.from(png, 'base64'));
-      return file;
+      save(name, (await client.call(windowScreenshot, {})).png);
     },
     async quit() {
       await client.call(appQuit, {});

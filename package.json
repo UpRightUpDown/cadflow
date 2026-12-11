@@ -28,12 +28,12 @@
     "check:docs": "node scripts/docs.ts --check"
   },
   "devDependencies": {
-    "@cadflow/control": "*",
+    "@cadflow/contracts": "*",
+    "@cadflow/runtime": "*",
     "@electron/fuses": "^1.8.0",
     "@types/node": "^24.19.2",
     "jsonc-parser": "^3.3.1",
     "oxlint": "^1.96.0",
-    "rolldown": "^1.3.4",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },

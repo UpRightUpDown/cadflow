@@ -23,7 +23,7 @@ interface Waiting {
   release: Release | null;
   /** GitHub's id for the repository the release came from, recorded with it; null for a picked folder. */
   repositoryId: number | null;
-  source: PackageSource;
+  source: Exclude<PackageSource, { type: 'copied' }>;
   /** What an update asks for that the installed version does not. */
   more: string[];
   /** Names exactly what waits, so the person agrees to what they saw and nothing else. */
@@ -539,22 +539,21 @@ export class PackageInstalls {
     }
   }
 
-  #from(source: PackageSource): string {
-    return source.type === 'github' ? `${source.repo} ${source.tag}` : source.type === 'folder' ? source.path : 'the packages folder';
+  #from(source: Waiting['source']): string {
+    return source.type === 'github' ? `${source.repo} ${source.tag}` : source.path;
   }
 
   // Puts back a version an update set aside and could not put back, unless a mark says its update
-  // finished. A removed package is never put back. Answers what else is in the staging folder, and
-  // what could not be put back yet, which must be kept. At start, the start reads the packages.
-  #putBack(atStart = false): { left: string[]; kept: string[] } {
+  // finished. A removed package is never put back. Answers what else is in the staging folder.
+  // At start, the start reads the packages.
+  #putBack(atStart = false): string[] {
     let names: string[] = [];
     try {
       names = readdirSync(this.#staging);
     } catch {
-      return { left: [], kept: [] };
+      return [];
     }
     const left: string[] = [];
-    const kept: string[] = [];
     for (const name of names) {
       const path = join(this.#staging, name);
       const aside = new RegExp(`^(.+)\\.[0-9a-f]{12}\\${previous}$`).exec(name);
@@ -571,16 +570,15 @@ export class PackageInstalls {
           this.#onChange();
         }
       } catch (error) {
-        kept.push(name);
         this.#log('error', 'packages', `${path} could not be put back yet: ${String(error)}`);
       }
     }
-    return { left, kept };
+    return left;
   }
 
   // At start, puts back what an earlier run left half done, then clears the rest of the staging folder.
   #recover(): void {
-    const { left } = this.#putBack(true);
+    const left = this.#putBack(true);
     for (const name of left) rmSync(join(this.#staging, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 }

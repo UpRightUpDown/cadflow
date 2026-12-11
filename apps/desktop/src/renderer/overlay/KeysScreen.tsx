@@ -4,7 +4,7 @@ import { keysAdd, keysChange, keysRemove, type Binding, type CommandInfo, type S
 import { chordFromInput, formatKeys, type Chord } from '@cadflow/runtime/keys';
 import { Button } from '@cadflow/ui/components/button';
 import { Kbd } from '@cadflow/ui/components/kbd';
-import { call, CallError } from '../bridge.ts';
+import { call, failureMessage } from '../bridge.ts';
 import { matches, Screen } from './Screen.tsx';
 
 const longest = 3;
@@ -52,7 +52,7 @@ function Recorder({
         else await call(keysAdd, { keys: text, command: command.id });
         onDone();
       } catch (failure) {
-        setError(failure instanceof CallError ? failure.message : String(failure));
+        setError(failureMessage(failure));
       }
     };
     const press = (event: KeyboardEvent) => {
@@ -128,7 +128,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
   const remove = (binding: Binding) => {
     setRefused(null);
     call(keysRemove, { keys: binding.keys, command: binding.command, source: binding.source, row: rowOf(binding) }).catch((failure: unknown) =>
-      setRefused({ id: idOf(binding), command: binding.command, message: failure instanceof CallError ? failure.message : String(failure) }),
+      setRefused({ id: idOf(binding), command: binding.command, message: failureMessage(failure) }),
     );
   };
   const done = useCallback(() => setEditing(null), []);

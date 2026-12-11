@@ -24,6 +24,9 @@ export class CallError extends Error {
   }
 }
 
+/** What to show for a failed call. */
+export const failureMessage = (failure: unknown) => (failure instanceof CallError ? failure.message : String(failure));
+
 /** Runs an operation, the same one outside control runs, and answers its checked result. */
 export async function call<D extends OperationDefinition>(definition: D, args: ArgsOf<D>): Promise<ResultOf<D>> {
   const answer = callAnswer.parse(await window.cadflow.call(definition.name, args));

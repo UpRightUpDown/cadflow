@@ -22,7 +22,7 @@ export interface Offering {
  * Who is calling: a package running in this tab, an outside program the person allowed, or a
  * package's host code, which the main process checked.
  */
-export type Caller = { pkg: PagePackage } | 'outside' | { host: string };
+type Caller = { pkg: PagePackage } | 'outside' | { host: string };
 
 const failure = (code: string, message: string) => ({ error: { code, message } });
 const noArgs: ValueType = { type: 'object' };

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, statSync, unwatchFile, watch, watchFile, type FSWatcher } from 'node:fs';
+import { mkdirSync, readFileSync, unwatchFile, watch, watchFile, type FSWatcher } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { Script } from 'node:vm';
 import type { Problem } from '@cadflow/contracts/operations';
@@ -19,7 +19,7 @@ import { packageReference, packageTypes } from './package-docs.ts';
 import { reachesOf, readPackage, readPackages, type PackageEntry } from './package-folder.ts';
 import { PackageLog } from './package-log.ts';
 import { PackagePages, type Located } from './package-pages.ts';
-import { SourceMaps } from './source-map.ts';
+import { SourceMaps, stampOf } from './source-map.ts';
 import type { Settings } from './settings.ts';
 
 type Level = 'info' | 'warn' | 'error';
@@ -81,19 +81,8 @@ const builtFiles = (folder: string) => [
   }),
 ];
 
-// The files as they are on disk; ctime too, as a copy can keep the time and size it had.
-function stampOf(files: readonly string[]): string {
-  return files
-    .map((file) => {
-      try {
-        const { mtimeMs, ctimeMs, size, ino } = statSync(file);
-        return `${mtimeMs} ${ctimeMs} ${size} ${ino}`;
-      } catch {
-        return 'missing';
-      }
-    })
-    .join('|');
-}
+// The files as they are on disk.
+const stampsOf = (files: readonly string[]) => files.map(stampOf).join('|');
 
 // The errors of a function call that are cadflow's own; any other is the function's.
 const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', 'invalid-args', 'not-available', 'failed', 'not-needed', 'host-stopped', 'host-off']);
@@ -266,7 +255,7 @@ export class Packages {
       const changed = () => {
         clearTimeout(timer);
         timer = setTimeout(() => {
-          const now = stampOf(files);
+          const now = stampsOf(files);
           if (now === seen) return;
           seen = now;
           this.load();
@@ -330,7 +319,7 @@ export class Packages {
     for (const path of this.#readStamps.keys()) if (!this.#folders.includes(path)) this.#readStamps.delete(path);
     const inPlace = this.#folders.map((path): PackageEntry => {
       // Taken before the read, so a write during it shows as a change.
-      this.#readStamps.set(path, stampOf(builtFiles(path)));
+      this.#readStamps.set(path, stampsOf(builtFiles(path)));
       return { ...readPackage(path, path, path), inPlace: true };
     });
     return [...readPackages(this.#dir), ...inPlace];
@@ -676,9 +665,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      const settings: Record<string, SettingValue> = {};
-      for (const s of m.settings) settings[s.id] = this.#settings.get(s.id);
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings, functions: m.functions, events: m.events, needs: m.needs, commands: m.commands.map((c) => ({ id: c.id, title: c.title })) }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: m.commands.map((c) => ({ id: c.id, title: c.title })) }];
     });
   }
 
@@ -853,14 +840,16 @@ ${code}
     this.pages.sync();
   }
 
+  #settingsOf(m: Manifest): Record<string, SettingValue> {
+    return Object.fromEntries(m.settings.map((s) => [s.id, this.#settings.get(s.id)]));
+  }
+
   // The packages whose hosts can run: those that run and have host code.
   #hostSpecs(): HostSpec[] {
     return this.#on.flatMap((id) => {
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || !m.host || !p.entry.hostCode || !this.#active.has(id)) return [];
-      const settings: Record<string, SettingValue> = {};
-      for (const s of m.settings) settings[s.id] = this.#settings.get(s.id);
       return [
         {
           id,
@@ -868,7 +857,7 @@ ${code}
           revision: p.revision,
           code: p.entry.hostCode,
           file: `${p.entry.where}/${m.host}`,
-          settings,
+          settings: this.#settingsOf(m),
           functions: m.functions.filter((f) => f.host).map((f) => f.id),
           commands: m.commands.filter((c) => c.places.includes('app')).map((c) => c.id),
           grants: grantsOf(m, (setting) => this.#settings.get(setting), this.#guarded),

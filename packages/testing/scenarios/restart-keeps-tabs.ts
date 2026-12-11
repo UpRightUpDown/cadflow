@@ -42,7 +42,7 @@ try {
     const { tab } = await second.client.call(tabsOpen, { url: `${site.origin}/read` });
     assert.equal(tab.title, 'Cookies: session=kept');
     console.log(`  after the restart the site sees: ${tab.title}`);
-    console.log(`  picture: ${await second.windowShot('after-restart')}`);
+    await second.windowShot('after-restart');
     // A sign-in made while tabs are not reopened is kept too.
     await second.client.call(settingsSet, { id: 'tabs.restore', value: false });
     await second.client.call(tabsOpen, { url: `${site.origin}/set-later` });

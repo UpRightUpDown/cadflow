@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { rpcCodes, rpcRequest, type RpcResponse } from '@cadflow/contracts/control';
 import type { OperationDefinition } from '@cadflow/contracts/operation';
 import { OperationError, type Operations } from '@cadflow/runtime/operations';
-import { ControlClient } from './client.ts';
+import { connectIfRunning } from './client.ts';
 import { readControlFile, removeControlFile, writeControlFile } from './control-file.ts';
 
 export interface ControlServer {
@@ -87,13 +87,10 @@ export async function startControlServer(options: {
   });
 
   // One cadflow serves a user folder: a later one leaves the folder's control file to the first.
-  const existing = readControlFile(userFolder);
-  if (existing) {
-    const live = await ControlClient.connectTo(existing).then(
-      (client) => (void client.close(), true),
-      () => false,
-    );
-    if (live) throw new Error(`Another cadflow already serves the user folder ${userFolder}.`);
+  const live = await connectIfRunning(userFolder);
+  if (live) {
+    void live.client.close();
+    throw new Error(`Another cadflow already serves the user folder ${userFolder}.`);
   }
 
   await new Promise<void>((resolve, reject) => {

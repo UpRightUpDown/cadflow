@@ -16,7 +16,7 @@ interface Listener {
 }
 
 /** What a skipped handler threw, if it threw, and the event it was handling. */
-export interface Failure {
+interface Failure {
   error?: unknown;
   event: object;
   /** Its own time before it was skipped, to a tenth of a millisecond. */

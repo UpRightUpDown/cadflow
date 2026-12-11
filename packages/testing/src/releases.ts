@@ -6,7 +6,7 @@ import { pack } from '@cadflow/control/pack';
 import { serveSite, type TestSite } from './site.ts';
 
 /** A package release as a scenario serves it: its files, and what is wrong with it, if anything. */
-export interface Fixture {
+interface Fixture {
   tag: string;
   files: Record<string, string>;
   fault?: 'hash' | 'truncated' | 'no-archive';

@@ -2,7 +2,6 @@
 // its commands, keys and settings, reads the model and turns the view through the toolkit, follows
 // a hand edit to its setting, and goes at once when turned off. A package whose code fails and one
 // whose manifest has a mistake are named with their file and line, and everything else carries on.
-// Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,16 +11,11 @@ import { commandsList, commandsRun, keysList, settingsList, shellShow } from '@c
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 const app = await launchOnshape({
   packages: ['acme.views', 'acme.broken', 'acme.typo'],
-  // The first tab opens a page outside Onshape: the run touches the scratch document only.
-  files: { 'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n' },
-  env: { ...process.env, CADFLOW_THEME: theme },
 });
 const { document } = app;
 const { client } = app;
-const shot = async (name: string) => console.log(`  picture: ${await app.windowShot(`${name}-${theme}`)}`);
 const state = async (id: string) => (await client.call(packagesList, {})).packages.find((p) => p.id === id);
 const command = async (id: string) => (await client.call(commandsList, {})).commands.find((c) => c.id === id);
 
@@ -38,7 +32,7 @@ try {
   console.log(`  listed; acme.typo: ${typo?.problem}`);
   assert.equal(await command('acme.views.turn'), undefined);
   await client.call(shellShow, { screen: 'packages' });
-  await shot('packages-off');
+  await app.windowShot('packages-off');
   await client.call(shellShow, { screen: null });
 
   // On: it starts in the document's tab, and its commands show with their keys where they apply.
@@ -50,9 +44,9 @@ try {
   assert.deepEqual((await command('acme.views.count'))?.keys, ['Alt+Shift+C']);
   console.log('  on: Turn to the chosen view (Alt+V) and Count the features (Alt+Shift+C) can run');
   await client.call(shellShow, { screen: 'palette', search: 'acme' });
-  await shot('palette-with-package');
+  await app.windowShot('palette-with-package');
   await client.call(shellShow, { screen: 'keys', search: 'acme' });
-  await shot('keys-with-package');
+  await app.windowShot('keys-with-package');
   await client.call(shellShow, { screen: null });
 
   // It reads the model and turns the view, through the toolkit.
@@ -60,7 +54,7 @@ try {
   console.log(`  acme.views.count: ${JSON.stringify(counted.result)}`);
   assert.equal(typeof (counted.result as { features?: unknown }).features, 'number');
   assert.deepEqual((await client.call(commandsRun, { id: 'acme.views.turn' })).result, { view: 'isometric' });
-  console.log(`  picture: ${await app.screenshot(`turned-isometric-${theme}`)}`);
+  await app.screenshot('turned-isometric');
 
   // A hand edit to its setting reaches its code in the tab within a second.
   mark = await logMark(client);
@@ -73,9 +67,9 @@ try {
   console.log(`  a hand edit reached the package in ${took} ms`);
   assert.equal((await client.call(settingsList, {})).settings.find((s) => s.id === 'acme.views.view')?.value, 'top');
   assert.deepEqual((await client.call(commandsRun, { id: 'acme.views.turn' })).result, { view: 'top' });
-  console.log(`  picture: ${await app.screenshot(`turned-top-${theme}`)}`);
+  await app.screenshot('turned-top');
   await client.call(shellShow, { screen: 'settings' });
-  await shot('settings-with-package');
+  await app.windowShot('settings-with-package');
   await client.call(shellShow, { screen: null });
 
   // A package whose code fails as it starts is turned off in the tab, with its file and line.
@@ -86,9 +80,9 @@ try {
   assert.equal(broken?.state, 'failed');
   assert.equal(broken?.problem, 'packages/acme.broken/page.js, line 2: missingHelper is not defined');
   assert.equal((await command('acme.broken.go'))?.available, false);
-  await shot('broken-notice');
+  await app.windowShot('broken-notice');
   await client.call(shellShow, { screen: 'packages' });
-  await shot('packages-broken');
+  await app.windowShot('packages-broken');
   await client.call(shellShow, { screen: null });
   // Everything else carries on.
   assert.equal(typeof ((await client.call(commandsRun, { id: 'acme.views.count' })).result as { features?: unknown }).features, 'number');
@@ -103,7 +97,7 @@ try {
   assert.ok(!(await client.call(keysList, {})).bindings.some((b) => b.package === 'acme.views'));
   await assert.rejects(client.call(commandsRun, { id: 'acme.views.turn' }), /command-not-found|no command/i);
   console.log('  off: its commands and keys are gone, in the same run');
-  console.log(`  picture: ${await app.screenshot(`after-off-${theme}`)}`);
+  await app.screenshot('after-off');
 } finally {
   await app.quit();
 }

@@ -42,7 +42,7 @@ export class ControlClient {
     return ControlClient.connectTo(file);
   }
 
-  static connectTo({ port, token }: Pick<ControlFile, 'port' | 'token'>): Promise<ControlClient> {
+  static connectTo({ port, token }: ControlFile): Promise<ControlClient> {
     return new Promise((resolve, reject) => {
       const socket = new WebSocket(`ws://127.0.0.1:${port}/rpc`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -96,5 +96,17 @@ export class ControlClient {
     } else {
       waiting.resolve(message.data.result);
     }
+  }
+}
+
+// A cadflow serves the folder when its server takes the token in the control file. The launcher and
+// a starting server both ask this, so the two never disagree about whether one is there.
+export async function connectIfRunning(userFolder: string): Promise<{ client: ControlClient; control: ControlFile } | null> {
+  const control = readControlFile(userFolder);
+  if (!control) return null;
+  try {
+    return { client: await ControlClient.connectTo(control), control };
+  } catch {
+    return null;
   }
 }

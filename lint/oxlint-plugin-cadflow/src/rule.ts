@@ -1,5 +1,5 @@
 // The slice of oxlint's ESLint-compatible plugin api these rules use.
-export interface RuleContext {
+interface RuleContext {
   filename: string;
   report(problem: { node: object; message: string }): void;
 }

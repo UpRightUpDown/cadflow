@@ -6,5 +6,5 @@ export const windowForeground = { light: '#1b1f24', dark: '#e8eaed' } as const;
 // The shell's two rows at the top of the window: the tab strip, which is also the title bar, and
 // the toolbar with the address bar. Tabs fill the space below them.
 export const tabRowHeight = 36;
-export const toolbarHeight = 40;
+const toolbarHeight = 40;
 export const shellHeight = tabRowHeight + toolbarHeight;

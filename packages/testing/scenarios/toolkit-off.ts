@@ -10,12 +10,10 @@ import { commandsRun } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 const app = await launchOnshape({
   packages: ['acme.views', 'acme.blocks'],
-  // The first tab opens a page outside Onshape: the run touches the scratch document only.
-  files: { 'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n', 'packages.json': '{ "on": ["acme.views", "acme.blocks"] }\n' },
-  env: { ...process.env, CADFLOW_THEME: theme, CADFLOW_TOOLKIT_FAIL: 'viewer,messageClasses' },
+  files: { 'packages.json': '{ "on": ["acme.views", "acme.blocks"] }\n' },
+  env: { CADFLOW_TOOLKIT_FAIL: 'viewer,messageClasses' },
 });
 const { document } = app;
 const { client } = app;
@@ -35,7 +33,7 @@ try {
     ['viewer', 'standardViews', 'zoomFit', 'messageClasses'],
   );
   console.log(`  toolkit.checks: ${JSON.stringify(checks)}`);
-  console.log(`  picture: ${await app.windowShot(`toolkit-off-notice-${theme}`)}`);
+  await app.windowShot('toolkit-off-notice');
 
   await assert.rejects(client.call(commandsRun, { id: 'acme.views.turn' }), (error: Error) => {
     console.log(`  acme.views.turn: ${error.message}`);
@@ -47,7 +45,7 @@ try {
   });
   const counted = await client.call(commandsRun, { id: 'acme.views.count' });
   console.log(`  acme.views.count still works: ${JSON.stringify(counted.result)}`);
-  console.log(`  picture: ${await app.screenshot(`toolkit-off-onshape-draws-${theme}`)}`);
+  await app.screenshot('toolkit-off-onshape-draws');
 } finally {
   await app.quit();
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
-import { noTab, problem, tabNotFound } from './operations.ts';
+import { noTab, problem, tabId, tabNotFound } from './operations.ts';
 import { valueType } from './value-type.ts';
 
 // Packages: the manifest a package declares itself with, and the operations that
@@ -40,8 +40,11 @@ export const packageId = z
  * are the tab of the document on screen. `app` is anywhere, even with no document open: such a
  * command runs in the package's host.
  */
-export const place = z.enum(['app', 'onshape', 'partStudio', 'assembly']);
+const place = z.enum(['app', 'onshape', 'partStudio', 'assembly']);
 export type Place = z.infer<typeof place>;
+
+/** Where the tab on screen is: `none` for a page that is not an Onshape document. */
+export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly']);
 
 const ownId = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+$/, 'Use dotted words, such as acme.views.turn');
 
@@ -359,7 +362,7 @@ export const manifest = z
   .meta({ description: "A package's manifest.json: everything the package adds, which cadflow reads without running its code", examples: [acmeManifest] });
 export type Manifest = z.infer<typeof manifest>;
 
-export const packageSource = z
+const packageSource = z
   .discriminatedUnion('type', [
     z.object({ type: z.literal('github'), repo: z.string().describe('Such as acme/notes'), tag: z.string().describe("The installed release's tag") }),
     z.object({ type: z.literal('folder'), path: z.string().describe('The folder it loads from, in place') }),
@@ -368,7 +371,7 @@ export const packageSource = z
   .describe('Where it came from: a GitHub release, which updates itself; a folder the person picked, loaded in place and never updated; or a folder copied into the packages folder by hand, never updated');
 export type PackageSource = z.infer<typeof packageSource>;
 
-export const packageState = z.enum(['off', 'on', 'failed', 'waiting', 'invalid']);
+const packageState = z.enum(['off', 'on', 'failed', 'waiting', 'invalid']);
 
 export const packageInfo = z.object({
   id: z.string().describe("The manifest's id, or packages/<folder> when no id can be read from it or another folder has the same id"),
@@ -541,9 +544,9 @@ export const toolkitChecks = defineOperation({
   description:
     "What the toolkit found in a tab's Onshape page at its last self-test, and the place on screen. A piece that failed turns off only the functions that need it. Without an id, the tab on screen.",
   access: 'read',
-  args: z.object({ id: z.number().int().positive().optional().describe("The tab's id, from tabs.list") }),
+  args: z.object({ id: tabId.optional() }),
   result: z.object({
-    place: z.enum(['none', 'onshape', 'partStudio', 'assembly']).describe('none: not an Onshape document'),
+    place: pagePlace.describe('none: not an Onshape document'),
     tested: z.boolean().describe('Whether the self-test has run in this page yet'),
     checks: z.array(toolkitCheck),
   }),

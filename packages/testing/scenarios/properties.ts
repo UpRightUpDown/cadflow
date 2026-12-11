@@ -4,7 +4,6 @@
 // there is refused; Globex limits stops a step that renames. Acme finish puts the last two features
 // in a folder and unpacks it, and in the Assembly puts the two instances Acme pairs inserts in a
 // folder and unpacks it.
-// Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
@@ -12,16 +11,11 @@ import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
-
 const app = await launchOnshape({
   packages: ['acme.blocks', 'acme.finish', 'acme.pairs', 'globex.limits'],
   files: {
-    // The first tab opens a page outside Onshape: the run touches the scratch document only.
-    'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
     'packages.json': '{ "on": ["acme.blocks", "acme.finish", "acme.pairs"] }\n',
   },
-  env: { ...process.env, CADFLOW_THEME: theme },
 });
 const { document, assembly: assemblyUrl } = app;
 const { client } = app;
@@ -58,7 +52,7 @@ try {
   const bracket = (await parts()).find((part) => part.id === made.id)!;
   assert.deepEqual([bracket.name, bracket.material?.name, bracket.color], ['Acme bracket', 'Aluminium 6061', '#ff0000']);
   console.log(`  named, aluminium and red: ${JSON.stringify(bracket)}`);
-  console.log(`  picture: ${await app.screenshot(`bracket-${theme}`)}`);
+  await app.screenshot('bracket');
 
   // A material given to one part and copied to another in one step: the copy reads it as Onshape shows it.
   const other = (await run('acme.finish.spare', { x: 260 })) as { block: string; sketch: string; part: string | null };
@@ -78,7 +72,7 @@ try {
   folder = folded.folder;
   assert.deepEqual(folded.holds, [block.sketch, block.block]);
   console.log(`  in a folder: ${JSON.stringify(folded)}`);
-  console.log(`  picture: ${await app.screenshot(`folder-${theme}`)}`);
+  await app.screenshot('folder');
   // Renamed, its last feature moved out after it, then back in, last.
   assert.deepEqual(await run('acme.finish.shuffle'), { moved: block.block, out: [block.sketch], back: [block.sketch, block.block] });
   await run('acme.finish.unfold');
@@ -111,7 +105,7 @@ try {
   folder = grouped.folder;
   assert.equal(grouped.holds.length, 2);
   console.log(`  instances in a folder: ${JSON.stringify(grouped)}`);
-  console.log(`  picture: ${await app.screenshot(`instance-folder-${theme}`)}`);
+  await app.screenshot('instance-folder');
   const [left, right] = grouped.holds;
   assert.deepEqual(await run('acme.finish.shuffle'), { moved: right, out: [left], back: [left, right], reordered: [right, left] });
   console.log('  renamed, one instance out and back in');

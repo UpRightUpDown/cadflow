@@ -8,14 +8,14 @@ import { keysAdd, keysList, keysRemove, settingsSet, shellShow } from '@cadflow/
 import { launchApp } from '../src/launcher.ts';
 
 for (const theme of ['light', 'dark'] as const) {
-  const app = await launchApp({ env: { ...process.env, CADFLOW_THEME: theme } });
+  const app = await launchApp({ env: { CADFLOW_THEME: theme } });
   try {
     await app.client.call(tabsOpen, { url: 'https://example.com' });
     await app.client.call(tabsOpen, { url: 'https://en.wikipedia.org/wiki/Gear' });
-    console.log(`  picture: ${await app.windowShot(`${theme}-shell`)}`);
+    await app.windowShot('shell');
 
     await app.client.call(shellShow, { screen: 'palette' });
-    console.log(`  picture: ${await app.windowShot(`${theme}-palette`)}`);
+    await app.windowShot('palette');
 
     // Your binding on keys cadflow already uses: both show the clash, and yours runs.
     await app.client.call(keysAdd, { keys: 'Ctrl+T', command: 'tabs.reopen' });
@@ -24,13 +24,13 @@ for (const theme of ['light', 'dark'] as const) {
     assert.deepEqual([yours?.runs, yours?.clashesWith], [true, ['tabs.new']]);
     assert.equal(bindings.find((b) => b.command === 'tabs.new')?.runs, false);
     await app.client.call(shellShow, { screen: 'keys' });
-    console.log(`  picture: ${await app.windowShot(`${theme}-keys-clash`)}`);
+    await app.windowShot('keys-clash');
     await app.client.call(keysRemove, { keys: 'Ctrl+T', command: 'tabs.new' });
     assert.match(readFileSync(join(app.userFolder, 'keys.json'), 'utf8'), /"-tabs\.new"/);
 
     await app.client.call(settingsSet, { id: 'search.engine', value: 'duckduckgo' });
     await app.client.call(shellShow, { screen: 'settings' });
-    console.log(`  picture: ${await app.windowShot(`${theme}-settings`)}`);
+    await app.windowShot('settings');
   } finally {
     await app.quit();
   }

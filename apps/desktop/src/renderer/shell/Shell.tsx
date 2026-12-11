@@ -4,7 +4,7 @@ import type { ShellState, TourAnchor, TourStep } from '@cadflow/contracts/shell'
 import { Button } from '@cadflow/ui/components/button';
 import { run, useShellState } from '../bridge.ts';
 import { TabStrip } from './TabStrip.tsx';
-import { Toolbar } from './Toolbar.tsx';
+import { keysOf, Toolbar } from './Toolbar.tsx';
 
 /** The window's own page: the two rows above the tabs, and what shows when no tab is open. */
 export function Shell() {
@@ -13,8 +13,8 @@ export function Shell() {
   useTourEscape(state);
   if (!state) return <div className="h-9 bg-chrome" />;
   const tab = state.tabs.find((each) => each.active);
-  const newTabKeys = state.commands.find((command) => command.id === 'tabs.new')?.keys[0];
-  const closeTabKeys = state.commands.find((command) => command.id === 'tabs.close')?.keys[0];
+  const newTabKeys = keysOf(state, 'tabs.new');
+  const closeTabKeys = keysOf(state, 'tabs.close');
 
   return (
     <div className="flex h-full flex-col bg-background" data-tour-step={state.tour ?? undefined}>

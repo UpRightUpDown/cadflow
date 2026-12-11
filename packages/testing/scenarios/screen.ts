@@ -5,7 +5,8 @@
 // its toolbar section away. The run takes its block out again at the end. Outside control sends no
 // keys or clicks, so what only the person can do, such as answering a pick, is left to them.
 //
-// The pictures take the theme the signed-in account chose in Onshape.
+// The shell takes CADFLOW_THEME; Onshape's page and the package pieces on it take the theme the
+// signed-in account chose in Onshape.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
@@ -18,8 +19,6 @@ import { logLine, logMark } from '../src/logs.ts';
 const app = await launchOnshape({
   packages: ['acme.blocks', 'acme.measure', 'globex.panel'],
   files: {
-    // The first tab opens a page outside Onshape: the run touches the scratch document only.
-    'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
     'packages.json': '{ "on": ["acme.blocks", "acme.measure", "globex.panel"] }\n',
   },
 });
@@ -65,19 +64,19 @@ try {
   // The panel beside the document, and the document making room for it.
   assert.deepEqual(await run('acme.measure.panel'), { shown: true });
   await drawn();
-  console.log(`  picture: ${await app.windowShot('panel')}`);
+  await app.windowShot('panel');
 
   // A label pinned to the middle of the block's top face.
   await evaluate('acme.measure', "globalThis.pinned = cadflow.screen.show({ place: 'point', at: [20, 10, 25] }, 'Top face'); return null;");
   await drawn();
-  console.log(`  picture: ${await app.windowShot('label')}`);
+  await app.windowShot('label');
   await evaluate('acme.measure', 'globalThis.pinned.close(); return null;');
 
   // A progress note, which runs to the end: its Cancel needs the person's click.
   const surveying = client.call(commandsRun, { id: 'acme.measure.survey' });
   await whileRunning(appears(messageSlot), surveying, 'its progress note showed');
   await drawn();
-  console.log(`  picture: ${await app.screenshot('progress')}`);
+  await app.screenshot('progress');
   const surveyed = (await surveying).result as { surveyed: number; cancelled: boolean };
   assert.equal(surveyed.cancelled, false);
   console.log(`  the note ran to the end over ${surveyed.surveyed} features`);
@@ -88,14 +87,14 @@ try {
   // Globex's component throws: its interface goes, Acme's stays, and Globex's commands still run.
   assert.deepEqual(await run('globex.panel.show'), { shown: true });
   await drawn('globex.panel');
-  console.log(`  picture: ${await app.screenshot('globex')}`);
+  await app.screenshot('globex');
   const broke = await logMark(client);
   await run('globex.panel.break');
   console.log(`  ${await logLine(client, 'Its interface was turned off', broke)}`);
   assert.deepEqual(await run('globex.panel.ping'), { running: true });
   assert.deepEqual(await run('acme.measure.panel'), { shown: true });
   await drawn();
-  console.log(`  picture: ${await app.windowShot('globex-broken')}`);
+  await app.windowShot('globex-broken');
 
   // A pick shows its prompt at the top of the view and holds input until the person answers it.
   const held = await logMark(client);
@@ -104,7 +103,7 @@ try {
   await whileRunning(appears(promptSlot), picking, 'its prompt showed');
   await whileRunning(logLine(client, 'took the keyboard and pointer', held), picking, 'it took the keyboard and pointer');
   await drawn();
-  console.log(`  picture: ${await app.screenshot('picking')}`);
+  await app.screenshot('picking');
 
   // Turning Acme measure off ends the pick and takes its toolbar section away.
   const off = await logMark(client);
@@ -116,7 +115,7 @@ try {
   await appears('[data-cadflow-tool="globex.panel"]', 'globex.panel');
   await drawn('globex.panel');
   assert.equal(await centre('[data-cadflow-tool="acme.measure"]', 'globex.panel'), null);
-  console.log(`  picture: ${await app.windowShot('measure-off')}`);
+  await app.windowShot('measure-off');
 } finally {
   if (block) await client.call(commandsRun, { id: 'acme.blocks.remove', args: block }).catch((error: unknown) => console.log(`  could not take the block out: ${String(error)}`));
   await app.quit();

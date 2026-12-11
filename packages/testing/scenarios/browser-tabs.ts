@@ -54,7 +54,7 @@ try {
   // The blank window may not have finished going to /steered yet; that it asked for it is the proof.
   assert.ok(after.includes('/posted'), `the posted form opened a tab: ${after.join(', ')}`);
   console.log(`  tabs after the popups: ${after.join(', ')}`);
-  console.log(`  picture: ${await app.windowShot('popups-as-tabs')}`);
+  await app.windowShot('popups-as-tabs');
 
   // Move the opener to the front, close it, and reopen it where it was.
   await app.client.call(tabsMove, { id: opener.id, index: 0 });
@@ -73,7 +73,7 @@ try {
   assert.equal((await urls()).length, count);
   await app.client.call(commandsRun, { id: 'tabs.moveRight' });
   console.log(`  tabs after close, reopen and move right: ${(await urls()).join(', ')}`);
-  console.log(`  picture: ${await app.windowShot('tabs-after-moves')}`);
+  await app.windowShot('tabs-after-moves');
 
   // A popup that closes itself takes its tab with it, and cadflow still saves and quits cleanly.
   const mark = await logMark(app.client);

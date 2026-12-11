@@ -1,14 +1,14 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
-import { tabNotFound } from './operations.ts';
+import { tabId, tabNotFound } from './operations.ts';
 import { packageNotFound } from './package.ts';
 
 // What a developer, or their agent, uses to see a package at work.
 
 /** What one entry of a package's log is about. */
-export const packageLogKind = z.enum(['started', 'event', 'command', 'function', 'call', 'sent', 'screen']);
+const packageLogKind = z.enum(['started', 'event', 'command', 'function', 'call', 'sent', 'screen']);
 
-export const packageLogEntry = z.object({
+const packageLogEntry = z.object({
   seq: z.number().int().nonnegative().describe("Counts up from 0 each time cadflow starts, across every package's log"),
   time: z.string(),
   package: z.string(),
@@ -56,7 +56,7 @@ export const packagesEval = defineOperation({
   args: z.object({
     id: z.string().describe("The package whose world runs the code"),
     code: z.string().min(1).max(100_000),
-    tab: z.number().int().positive().optional().describe("The tab's id, from tabs.list"),
+    tab: tabId.optional(),
   }),
   result: z.object({ result: z.json().optional().describe('What the code returned, if anything') }),
   errors: {

@@ -3,23 +3,17 @@
 // without a change; checks the errors for an unknown id, a refused value and a parameter that is not
 // there; commits an extrude of the last sketch as one step and deletes it; and opens a fastened
 // mate with its offset on in the Assembly, and closes it.
-// Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { tabsNavigate, tabsOpen } from '@cadflow/contracts/operations';
 import { commandsRun } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
-
 const app = await launchOnshape({
   packages: ['acme.dialogs'],
   files: {
-    // The first tab opens a page outside Onshape: the run touches the scratch document only.
-    'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
     'packages.json': '{ "on": ["acme.dialogs"] }\n',
   },
-  env: { ...process.env, CADFLOW_THEME: theme },
 });
 const { document, assembly: assemblyUrl } = app;
 const { client } = app;
@@ -52,7 +46,7 @@ try {
 
   // Fillet's own dialog, closed again without a change.
   assert.deepEqual(await run('acme.dialogs.run', { id: 'fillet' }), { dialog: true });
-  console.log(`  picture: ${await app.screenshot(`fillet-open-${theme}`)}`);
+  await app.screenshot('fillet-open');
   assert.deepEqual(await run('acme.dialogs.close'), { closed: true });
   assert.deepEqual(await names(), before);
   console.log('  opened Fillet and closed it, and the model is as it was');
@@ -70,7 +64,7 @@ try {
 
   // Extrude with the depth from the package's setting, by its key's command.
   assert.deepEqual(await run('acme.dialogs.extrude'), { dialog: true });
-  console.log(`  picture: ${await app.screenshot(`extrude-25mm-${theme}`)}`);
+  await app.screenshot('extrude-25mm');
   assert.deepEqual(await run('acme.dialogs.close'), { closed: true });
   assert.deepEqual(await names(), before);
   console.log('  opened Extrude with 25 mm in it and closed it');
@@ -96,7 +90,7 @@ try {
   assert.ok(committed.added, `commit failed: ${committed.code}: ${committed.message}`);
   added = committed.added[0]!;
   console.log(`  committed an extrude of ${sketch.name}: ${(await names()).join(', ')}`);
-  console.log(`  picture: ${await app.screenshot(`committed-${theme}`)}`);
+  await app.screenshot('committed');
   await run('acme.dialogs.remove', { id: added });
   added = null;
   assert.deepEqual(await names(), before);
@@ -112,7 +106,7 @@ try {
   const tools = (await run('acme.dialogs.list')) as string[];
   assert.ok(tools.includes('mate:FASTENED'), `mate:FASTENED is not in ${tools.join(', ')}`);
   assert.deepEqual(await run('acme.dialogs.run', { id: 'mate:FASTENED', values: { mateOffsetEnabled: true } }), { dialog: true });
-  console.log(`  picture: ${await app.screenshot(`mate-open-${theme}`)}`);
+  await app.screenshot('mate-open');
   assert.deepEqual(await run('acme.dialogs.close'), { closed: true });
   console.log(`  the Assembly offers ${tools.length} commands; opened a fastened mate with its offset on and closed it`);
 } finally {

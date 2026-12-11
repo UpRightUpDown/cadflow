@@ -12,18 +12,18 @@ const planes = { top: 'JDC', front: 'JCC', right: 'JEC' } as const;
  * Geometry, as a plan names it: Onshape's ids, or every region of a sketch by its feature id or ref.
  * A feature, by its id or ref, goes in a feature list such as a pattern's.
  */
-export type PlannedGeometry = { ids: string[] } | { sketchRegions: string } | { feature: string };
+type PlannedGeometry = { ids: string[] } | { sketchRegions: string } | { feature: string };
 /**
  * A parameter's value before the page knows the parameter's kind: a check box, text, a list of
  * geometry or features, a lookup table's choices such as a hole's size, or an array's items, each
  * with its own parameters.
  */
 export type PlannedValue = { boolean: boolean } | { text: string } | { geometry: PlannedGeometry[] } | { lookup: Record<string, string> } | { items: Record<string, PlannedValue>[] };
-export type PlannedEntity =
+type PlannedEntity =
   | { line: string; x: number; y: number; dx: number; dy: number; length: number; construction: boolean }
   | { circle: string; x: number; y: number; radius: number; construction: boolean };
 /** A constraint by Onshape's name for its type, between the entities or points it names. */
-export interface PlannedConstraint {
+interface PlannedConstraint {
   id: string;
   type: ConstraintType;
   first: string;
@@ -31,7 +31,7 @@ export interface PlannedConstraint {
   value?: string;
   direction?: 'MINIMUM' | 'HORIZONTAL' | 'VERTICAL';
 }
-export type ConstraintType = 'COINCIDENT' | 'PARALLEL' | 'VERTICAL' | 'HORIZONTAL' | 'PERPENDICULAR' | 'CONCENTRIC' | 'TANGENT' | 'EQUAL' | 'LENGTH' | 'DISTANCE' | 'RADIUS' | 'FIX' | 'DIAMETER';
+type ConstraintType = 'COINCIDENT' | 'PARALLEL' | 'VERTICAL' | 'HORIZONTAL' | 'PERPENDICULAR' | 'CONCENTRIC' | 'TANGENT' | 'EQUAL' | 'LENGTH' | 'DISTANCE' | 'RADIUS' | 'FIX' | 'DIAMETER';
 export type PlannedChange =
   | { add: { type: string; name?: string; ref?: string; parameters: Record<string, PlannedValue> } }
   | { sketch: { plane: { ids: string[] }; name?: string; ref?: string; entities: PlannedEntity[]; constraints: PlannedConstraint[] } }
@@ -53,7 +53,7 @@ export type PlannedChange =
   | { configuration: Record<string, string> }
   | { useVariableStudio: string };
 /** A material of the package's own, in kilograms per cubic metre, or one copied from another part. */
-export type PlannedMaterial = { custom: { name: string; density: number } } | { from: string };
+type PlannedMaterial = { custom: { name: string; density: number } } | { from: string };
 
 const id = z.string().min(1).max(200);
 const name = z.string().min(1).max(200);
@@ -297,32 +297,23 @@ function planOne(change: unknown): PlannedChange {
   if ('add' in c) return { add: { type: c.add.type, ...(c.add.name ? { name: c.add.name } : {}), ...(c.add.ref ? { ref: c.add.ref } : {}), parameters: planParameters(c.add.parameters) } };
   if ('sketch' in c) return { sketch: planSketch(c.sketch) };
   if ('edit' in c) return { edit: c.edit, parameters: planParameters(c.parameters) };
-  if ('rename' in c) return { rename: c.rename, name: c.name };
-  if ('move' in c) return 'into' in c ? { move: c.move, into: c.into } : { move: c.move, after: c.after };
   if ('suppress' in c) return { suppress: c.suppress, suppressed: true };
   if ('unsuppress' in c) return { suppress: c.unsuppress, suppressed: false };
   if ('part' in c) return planPart(c);
-  if ('folder' in c) return { folder: { name: c.folder.name, holds: c.folder.holds, ...(c.folder.ref ? { ref: c.folder.ref } : {}) } };
-  if ('unpack' in c) return { unpack: c.unpack };
   // A variable is a Variable feature: its type picks the parameter that holds its expression.
   if ('addVariable' in c) {
     const { name: variable, expression: text, type = 'length', ref } = c.addVariable;
     return { add: { type: 'assignVariable', ...(ref ? { ref } : {}), parameters: { variableType: { text: type.toUpperCase() }, name: { text: variable }, [`${type}Value`]: { text } } } };
   }
   if ('setVariable' in c) return { variable: c.setVariable, expression: c.expression };
-  if ('deleteVariable' in c) return { deleteVariable: c.deleteVariable };
   if ('addInput' in c) {
     const { name: input, options, ref } = c.addInput;
     const doubled = options.find((option, i) => options.indexOf(option) !== i);
     if (doubled !== undefined) throw about(`the input ${input} has two options named ${doubled}.`);
     return { addInput: { name: input, options, ...(ref ? { ref } : {}) } };
   }
-  if ('addOption' in c) return { addOption: c.addOption, name: c.name };
-  if ('renameInput' in c) return { renameInput: c.renameInput, name: c.name };
-  if ('deleteInput' in c) return { deleteInput: c.deleteInput };
-  if ('configuration' in c) return { configuration: c.configuration };
-  if ('useVariableStudio' in c) return { useVariableStudio: c.useVariableStudio };
-  return { delete: c.delete };
+  // The rest are planned as they were written.
+  return c;
 }
 
 // Onshape keeps a colour as three bytes and its opacity as one, from 0 to 255.

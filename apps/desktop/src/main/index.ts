@@ -149,6 +149,8 @@ const checkAll = async () => {
 };
 const schedule = new UpdateSchedule(checkAll);
 
+const problems = () => [...settings.problems, ...keymap.problems, ...packages.problems];
+
 function state(window: ShellWindow): ShellState {
   return {
     platform: process.platform,
@@ -157,7 +159,7 @@ function state(window: ShellWindow): ShellState {
     screen: window.screen,
     search: window.search,
     update: updates.state,
-    problems: [...settings.problems, ...keymap.problems, ...packages.problems],
+    problems: problems(),
     commands: commands.list(keymap.bindings),
     settings: settings.list(),
     bindings: keymap.bindings,
@@ -317,8 +319,7 @@ registerDocs(operations, app.getVersion());
 // A mistake in a file the person edits is logged once each time it appears.
 let lastProblems = '';
 function fileChanged(): void {
-  const problems = [...settings.problems, ...keymap.problems, ...packages.problems];
-  const text = problems.map((p) => `${p.file}${p.line ? ` line ${p.line}` : ''}: ${p.message}`).join('\n');
+  const text = problems().map((p) => `${p.file}${p.line ? ` line ${p.line}` : ''}: ${p.message}`).join('\n');
   if (text && text !== lastProblems) log.write('warn', 'settings', text);
   lastProblems = text;
   push();

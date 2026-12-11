@@ -5,7 +5,7 @@
 // function there as text, so it must use nothing from outside its own body: no imports, no helpers
 // from this file. Everything it gives back is plain data.
 
-export type ToolkitPlace = 'none' | 'onshape' | 'partStudio' | 'assembly';
+type ToolkitPlace = 'none' | 'onshape' | 'partStudio' | 'assembly';
 export interface ToolkitCheck {
   piece: string;
   ok: boolean;
@@ -618,7 +618,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
       }
       const here = place();
-      if (!fn.places.includes(here) && !(fn.places.includes('onshape') && here !== 'none')) {
+      if (!fn.places.includes(here)) {
         const where = fn.places.map((p) => placeNames[p]).join(' or ');
         return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and the tab on screen is ${placeNames[here]}.` } };
       }

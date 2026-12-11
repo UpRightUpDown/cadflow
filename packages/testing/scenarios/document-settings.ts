@@ -11,7 +11,6 @@ import { logLine, logMark } from '../src/logs.ts';
 const app = await launchOnshape({
   packages: ['acme.views'],
   files: {
-    'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
     'packages.json': '{ "on": ["acme.views"] }\n',
   },
 });

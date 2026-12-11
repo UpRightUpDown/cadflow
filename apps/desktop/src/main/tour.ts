@@ -1,7 +1,7 @@
 import { tourSteps, type Screen, type TourStep } from '@cadflow/contracts/shell';
 
 /** What the tour looks at to tell whether a step is done: the tabs open and the screen on show. */
-export interface Seen {
+interface Seen {
   tabs: number[];
   screen: Screen | null;
 }

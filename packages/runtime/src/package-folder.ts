@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { Problem } from '@cadflow/contracts/operations';
 import { manifest as manifestSchema, packageId, type Manifest } from '@cadflow/contracts/package';
 import { JsoncFile } from './jsonc-file.ts';
-import { guardHostCode, hostCodeProblem } from './host-runtime.ts';
+import { guardHostCode, hostCodeProblem, lineIn } from './host-runtime.ts';
 import { guardCode } from './page-runtime.ts';
 
 /** The file cadflow writes into a package it installed from GitHub: where to look for updates. */
@@ -131,15 +131,15 @@ export function readPackage(path: string, folder: string, shown: string): Packag
   }
 
   const manifest = parsed.data;
-  const page = manifest.page === undefined ? null : readCode(path, shown, manifest.page, 'page', guardCode);
-  const host = manifest.host === undefined ? null : readCode(path, shown, manifest.host, 'host', guardHostCode);
+  const page = manifest.page === undefined ? null : readCode(path, shown, manifest.page, 'page');
+  const host = manifest.host === undefined ? null : readCode(path, shown, manifest.host, 'host');
   const failed = [page, host].find((code) => typeof code === 'object' && code !== null);
   if (failed) return { ...place, id: manifest.id, manifest: null, code: null, problems: [failed] };
   return { ...place, manifest, code: page as string | null, ...(manifest.host === undefined ? {} : { hostCode: host as string }), problems: [] };
 }
 
 // Reads one of a package's code files, or the problem with it.
-function readCode(path: string, shown: string, file: string, kind: 'page' | 'host', guard: (code: string) => string): string | Problem {
+function readCode(path: string, shown: string, file: string, kind: 'page' | 'host'): string | Problem {
   let code: string;
   try {
     code = readFileSync(join(path, file), 'utf8');
@@ -149,7 +149,7 @@ function readCode(path: string, shown: string, file: string, kind: 'page' | 'hos
   if (code.length > largestCode) return { file: `${shown}/${file}`, message: `The ${kind} code is larger than 5 MB.` };
   const refused = kind === 'host' ? hostCodeProblem(code) : null;
   if (refused) return { file: `${shown}/${file}`, line: refused.line, message: refused.message };
-  return syntaxError(code, `${shown}/${file}`, guard) ?? code;
+  return syntaxError(code, `${shown}/${file}`, kind === 'host' ? guardHostCode : guardCode) ?? code;
 }
 
 // Compiles the code here, without running it, so a syntax error is named with its line before the
@@ -161,7 +161,7 @@ function syntaxError(code: string, file: string, guard: (code: string) => string
     return null;
   } catch (error) {
     if (!(error instanceof SyntaxError)) return null;
-    const line = Number(new RegExp(`${file.replaceAll(/[.*+?^${}()|[\]\\/]/g, '\\$&')}:(\\d+)`).exec(error.stack ?? '')?.[1]);
+    const line = lineIn(error.stack ?? '', file);
     return { file, ...(line > 0 ? { line } : {}), message: error.message };
   }
 }

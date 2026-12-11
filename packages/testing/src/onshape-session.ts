@@ -19,7 +19,7 @@ import { devtoolsArgs, forgetDevtoolsPort, isSignedIn, onOnshape, Page, settles 
 // new session. That profile is kept because a fresh one cannot read a login another saved.
 
 /** Where the session is kept: in the home folder, outside every repository, readable only by its owner. */
-export const sessionFolder = join(homedir(), '.cadflow-test-session');
+const sessionFolder = join(homedir(), '.cadflow-test-session');
 
 /** Settings for a run's user folder that open no Onshape page until the run has the session's cookies. */
 export const quietStart = '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n';
@@ -124,7 +124,7 @@ function signsInAlone(folder: string): boolean {
 }
 
 /** Signs the kept profile in by hand, in a window a person can see, so cadflow saves the login there. */
-export function signInByHand(folder = sessionFolder): Promise<void> {
+function signInByHand(folder = sessionFolder): Promise<void> {
   console.log('Sign in to the Onshape test account in the cadflow window.');
   return signInKept(folder, { show: true, within: 15 * 60_000 });
 }

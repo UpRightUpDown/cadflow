@@ -22,5 +22,3 @@ A test checks what a user can observe, at the highest seam that reaches it, not 
 ## What we keep
 
 Every change carries proof that it works. Proof is not the same as a permanent test. Keep a test only if it catches a realistic failure that types, schemas and lint miss, in something people would hit or something costly: security, lost work, protocol correctness, a speed target. "Tests kept: none" is a normal PR line.
-
-A scenario can run in prove mode: it must fail on the old build and pass on the new one, with pictures from both.

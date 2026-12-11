@@ -7,6 +7,7 @@ import { docsRead } from '@cadflow/contracts/operations';
 import { main } from '@cadflow/control/cli';
 import { readControlFile } from '@cadflow/control/control-file';
 import { launchApp } from '../src/launcher.ts';
+import { quietStart } from '../src/onshape-session.ts';
 
 const repo = join(import.meta.dirname, '../../..');
 const read = (path: string) => readFileSync(join(repo, path), 'utf8').replaceAll('\r\n', '\n');
@@ -19,7 +20,7 @@ const onDisk: Record<string, string> = {
   'manifest.schema.json': 'packages/api/manifest.schema.json',
 };
 const version = JSON.parse(readFileSync(join(repo, 'apps/desktop/package.json'), 'utf8')).version as string;
-const app = await launchApp({ files: { 'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n' } });
+const app = await launchApp({ files: { 'settings.json': quietStart } });
 
 try {
   // JSON-RPC: every file, exactly as built, with the app's version.
