@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
+import { typedSignIn } from '@cadflow/contracts/page';
 import { shellCall, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
@@ -13,6 +14,7 @@ import { OperationError, Operations } from '@cadflow/runtime/operations';
 import { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { Packages } from '@cadflow/runtime/packages';
 import { Settings } from '@cadflow/runtime/settings';
+import { SignBackIn } from '@cadflow/runtime/sign-back-in';
 import { isNew, userFolder } from '@cadflow/runtime/user-folder';
 import { registerBrowserCommands } from './browser-commands.ts';
 import { browserSettings } from './browser-settings.ts';
@@ -25,6 +27,7 @@ import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
 import { offScreenBounds, readSessionFile } from './session-state.ts';
 import { ShellWindow } from './shell-window.ts';
+import { loginStore, signInTab } from './sign-in.ts';
 import { Tour } from './tour.ts';
 import { UpdateSchedule, type UpdateMode } from './update-schedule.ts';
 import { Updates } from './updates.ts';
@@ -70,6 +73,10 @@ const commands = new Commands();
 // The person counts as idle after five minutes with no input anywhere on the computer.
 const idle = new IdleWatch({ idleSeconds: () => powerMonitor.getSystemIdleTime(), after: 300, every: 5000, emit: (name) => packages.pages.emit(name, {}) });
 const settings = new Settings(browserSettings, join(folder, 'settings.json'));
+// Signs a tab back in to Onshape with the login the person last signed in with, when a session ends.
+const signBackIn = new SignBackIn(loginStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)), {
+  warn: (message) => log.write('warn', 'cadflow', message),
+});
 const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
 const operations = new Operations();
 const packages = new Packages({
@@ -249,14 +256,23 @@ function openWindow(): ShellWindow {
       contents.on('will-prevent-unload', (event) => {
         if (reloading) event.preventDefault();
       });
-      contents.on('did-navigate', () => (reloading = false));
+      contents.on('did-navigate', (_event, url) => {
+        reloading = false;
+        void signBackIn.navigated(id, url);
+      });
       contents.on('did-fail-load', (_event, _code, _description, _url, isMainFrame) => {
         if (isMainFrame) reloading = false;
       });
-      contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
-        if (isMainFrame) packages.pages.navigated(id);
+      contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+        if (!isMainFrame) return;
+        packages.pages.navigated(id);
+        void signBackIn.navigated(id, url);
       });
-      contents.once('destroyed', () => packages.pages.detach(id));
+      signBackIn.attach(id, signInTab(contents));
+      contents.once('destroyed', () => {
+        packages.pages.detach(id);
+        signBackIn.detach(id);
+      });
     },
     onChange: () => {
       push();
@@ -331,6 +347,11 @@ ipcMain.on(channels.page, (event, message: unknown) => {
   if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender)) return;
   packages.pages.receive(event.sender.id, message);
 });
+ipcMain.on(channels.signIn, (event, message: unknown) => {
+  const login = typedSignIn.safeParse(message);
+  if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender) || !login.success) return;
+  signBackIn.typed(event.sender.id, login.data);
+});
 
 ipcMain.handle(channels.call, async (event, request: unknown): Promise<CallAnswer> => {
   // Only cadflow's own pages call operations; a tab's page cannot reach this, and is refused if it tries.
@@ -356,6 +377,7 @@ void app.whenReady().then(async () => {
     );
   }
   keepSessionCookies(session.defaultSession, (message) => log.write('warn', 'cadflow', message));
+  session.defaultSession.webRequest.onCompleted(SignBackIn.requests, (details) => signBackIn.requested(details.method, details.url, details.statusCode, details.webContentsId));
   openWindow();
   if (firstRun) tour.start();
   schedule.setMode(settings.get('updates.mode') as UpdateMode);

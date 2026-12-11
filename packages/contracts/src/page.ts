@@ -6,6 +6,9 @@ import type { SettingValue } from './shell.ts';
 // trusts the main process, so what it sends has types only; what a page sends is checked here,
 // because a page is where Onshape's code and every package's code run.
 
+/** The login a person sent on Onshape's sign-in page (channels.signIn). */
+export const typedSignIn = z.object({ email: z.string().min(1).max(320), password: z.string().min(1).max(1024) });
+
 /** Where the tab on screen is: `none` for a page that is not an Onshape document. */
 export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly']);
 export type PagePlace = z.infer<typeof pagePlace>;

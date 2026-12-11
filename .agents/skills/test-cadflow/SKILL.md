@@ -24,7 +24,7 @@ Pass the same `--user-folder` to every later command. `--json` prints any answer
 
 Nothing here may use a signed-in Onshape unless the task names the scratch document. Pages that need no sign-in, such as https://example.com, are always fine.
 
-For a check in Onshape, start with `npm run live -- --user-folder <empty folder> --url <scratch document>` instead of `npx cadflow launch`. It signs a fresh profile in on the shared test session, so it never waits for another thread's run. It works in the scratch document's Main workspace, which other threads use too, so a live check only looks; a check that changes the document is a scenario, which gets a branch of its own. If it says the shared session has ended, ask the person to run `npm run sign-in`. Never ask for their Onshape email or password.
+For a check in Onshape, start with `npm run live -- --user-folder <empty folder> --url <scratch document>` instead of `npx cadflow launch`. It signs a fresh profile in on the shared test session, so it never waits for another thread's run. It works in the scratch document's Main workspace, which other threads use too, so a live check only looks; a check that changes the document is a scenario, which gets a branch of its own. If it says cadflow could not sign the shared session back in, ask the person to run `npm run sign-in`. Never ask for their Onshape email or password.
 
 ## Take pictures and look at them
 
