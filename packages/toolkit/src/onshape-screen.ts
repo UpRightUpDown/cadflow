@@ -165,7 +165,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
 
   const off = new Map<string, string>();
   function use(piece: string): unknown {
-    if (off.has(piece)) throw new Missing(off.get(piece));
+    if (off.has(piece)) throw new Missing(`Onshape's page has changed and cadflow could not find the ${piece}.`);
     if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
     return pieces[piece]!.find();
   }
@@ -356,7 +356,8 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     selfTest(commit = true) {
       const here = place();
       return Object.entries(pieces)
-        .filter(([, piece]) => piece.places.includes(here))
+        // Without the place, as when btTs goes, every piece is looked for, as onshapePage does.
+        .filter(([, piece]) => piece.places.includes(here) || here === 'none')
         .map(([name]) => {
           try {
             use(name);
