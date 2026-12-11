@@ -210,10 +210,12 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     if (!Array.isArray(shaped.models) || typeof shaped.eventObservable?.subscribe !== 'function') throw new Missing('Found, but not in the shape cadflow expects.');
     return found as ReturnType<typeof list>;
   }
-  // An entry's id, as Onshape keeps it.
+  // An entry's id, as Onshape keeps it. An instance's is its path from the top of the Assembly.
   const idOf = (entry: unknown) => {
     const id = (entry as { selectionId?: unknown } | null)?.selectionId;
-    return typeof id === 'string' ? id : null;
+    const path = (id as { path?: unknown } | null)?.path;
+    const last = Array.isArray(path) ? path.at(-1) : id;
+    return typeof last === 'string' ? last : null;
   };
 
   function use(piece: string): unknown {
