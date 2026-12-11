@@ -43,9 +43,8 @@ The full set is in `packages/ui/src/tokens.css`. Its names follow shadcn/ui, so 
 
 ## Rules
 
-- Colours, sizes and spacing come from the tokens. A hex value anywhere else is a bug.
+- Sizes and spacing come from the tokens.
 - A screen picks a component's variant and size. It never restyles the component with its own classes.
-- Icons are Lucide, at one stroke weight (1.75).
 - Controls are 28 px tall by default and never under 20 px. Spacing sits on a 4 px grid.
 - Keyboard-started actions are not animated. A tab opened with the mouse grows in and one closed with the mouse shrinks out; the same tab opened or closed by a key appears or goes at once. Other motion runs 150 to 250 ms with `--ease-out`, on `transform` and `opacity` only: press feedback 100 to 150 ms, overlays up to 300 ms, exits faster than entrances, and no bounce or ease-in.
 - Nothing repaints while idle. A loading page shows a stop button in place of reload, not a spinner.
@@ -73,7 +72,6 @@ Check a screen against these, in light and dark, before calling it done. They ho
 
 - [ ] A control with an icon and no words has a tooltip with its name. It opens after 600 ms, and the next one opens at once while the pointer moves along a row.
 - [ ] A tooltip shows the command's key beside its name, as a key cap, never as "(Ctrl+T)". The palette shows the same key caps.
-- [ ] Tooltips are cadflow's own, from `packages/ui`, never the system's `title` box.
 
 **Density and type**
 
