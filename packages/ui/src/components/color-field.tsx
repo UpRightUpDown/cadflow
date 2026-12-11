@@ -10,8 +10,9 @@ export function parseColor(text: string): string | null {
 }
 
 // A colour shown in place of `value`: one being dragged in the picker, or one just chosen that the
-// screen has not answered yet. It holds only while `value` is still the one it started from.
-type Held = { from: string; color: string; chosen: boolean };
+// screen has not answered yet. It holds only while `value` is still the one it started from. Esc in
+// the picker sends the starting colour back as input, which drops a dragged one.
+type Held = { from: string; color: string };
 
 /**
  * A colour: a swatch that opens the system's colour picker, and its hex, which can be typed. A typed
@@ -36,10 +37,12 @@ export function ColorField({
   const [invalid, setInvalid] = useState(false);
   const [held, setHeld] = useState<Held | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  // Once `value` moves on, the held colour is spent; kept, it would come back with a Reset to `from`.
+  if (held && held.from !== value) setHeld(null);
   const shown = held?.from === value ? held.color : value;
 
   const choose = (color: string) => {
-    setHeld({ from: value, color, chosen: true });
+    setHeld({ from: value, color });
     if (color !== value) onValueChange(color);
   };
 
@@ -75,10 +78,8 @@ export function ColorField({
           onChange={(event) => {
             if (event.nativeEvent.type !== 'input') return;
             const color = event.target.value;
-            setHeld(color === value ? null : { from: value, color, chosen: false });
+            setHeld(color === value ? null : { from: value, color });
           }}
-          // Closing the picker without choosing sends no change, so a dragged colour is dropped here.
-          onBlur={() => setHeld((current) => (current?.chosen ? current : null))}
           className="absolute inset-0 size-full cursor-default opacity-0 disabled:pointer-events-none"
         />
       </span>

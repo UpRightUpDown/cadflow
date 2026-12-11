@@ -37,8 +37,8 @@ export function ListField({
     <div className={cn('flex flex-wrap items-center gap-1', className)}>
       {items.map((item, index) => (
         <span
-          // A hand-written settings file can repeat an item, so the place is part of the key.
-          key={`${index}-${item}`}
+          // A hand-written settings file can repeat an item, so chips are known by place.
+          key={index}
           className={cn('inline-flex h-6 max-w-48 items-center gap-0.5 rounded-md bg-muted pr-0.5 pl-2 text-xs text-foreground', disabled && 'opacity-40')}
         >
           <span className="truncate">{item}</span>
