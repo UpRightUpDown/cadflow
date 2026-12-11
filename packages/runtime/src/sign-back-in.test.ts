@@ -5,6 +5,8 @@ import { SignBackIn, type Login, type LoginStore, type SignInTab } from './sign-
 const signin = 'https://cad.onshape.com/signin';
 const home = 'https://cad.onshape.com/documents';
 const doc = 'https://cad.onshape.com/documents/1/w/2/e/3';
+// Where the sign-in page's "Forgot password?" goes: an Onshape page that is not the sign-in page.
+const forgot = 'https://cad.onshape.com/signup/forgotpassword';
 const session = 'https://cad.onshape.com/api/v14/users/session';
 const login: Login = { email: 'a@example.com', password: 'pw' };
 
@@ -375,16 +377,66 @@ describe('SignBackIn', () => {
     await signer.navigated(1, doc);
     await signer.navigated(1, signin);
     await signer.navigated(2, signin);
-    await signer.navigated(1, 'https://cad.onshape.com/signup');
+    await signer.navigated(1, forgot);
     expect(onshape.events).toEqual([]);
     expect(other.events).toEqual([]);
-    // Back on the sign-in page from there, signing in by hand goes home, not to the old document.
+    // Back on the sign-in page from there, signing in goes to the document, not the page in between.
     await signer.navigated(1, signin);
     signer.typed(1, login);
     signer.requested('POST', session, 200, 1);
     await signer.navigated(1, home);
-    expect(onshape.events).toEqual([]);
+    expect(onshape.events).toEqual([`load ${doc}`]);
     expect(other.events).toEqual([`load ${home}`]);
+  });
+
+  it('takes a tab back to its document when Onshape is heard answering after the tab left the sign-in page', async () => {
+    const { onshape, signer } = setUp({}, null);
+    const other = fakeOnshape();
+    signer.attach(2, other.tab);
+    await signer.navigated(1, doc);
+    await signer.navigated(1, signin);
+    await signer.navigated(2, signin);
+    signer.typed(1, login);
+    await signer.navigated(1, home);
+    signer.requested('POST', session, 200, 1);
+    expect(onshape.events).toEqual([`load ${doc}`]);
+    expect(other.events).toEqual([`load ${home}`]);
+  });
+
+  it('sends a tab that came back to the sign-in page from a link to its document when another tab signs in', async () => {
+    const { onshape, signer } = setUp({}, null);
+    const other = fakeOnshape();
+    signer.attach(2, other.tab);
+    await signer.navigated(1, doc);
+    await signer.navigated(1, signin);
+    await signer.navigated(1, forgot);
+    await signer.navigated(1, signin);
+    await signer.navigated(2, signin);
+    signer.typed(2, login);
+    signer.requested('POST', session, 200, 2);
+    await signer.navigated(2, home);
+    expect(onshape.events).toEqual([`load ${doc}`]);
+  });
+
+  it('takes a tab that once left the sign-in page by a link back to its document the next time the session ends', async () => {
+    const { onshape, signer } = setUp({}, null);
+    const other = fakeOnshape();
+    signer.attach(2, other.tab);
+    await signer.navigated(1, doc);
+    await signer.navigated(1, signin);
+    await signer.navigated(1, forgot);
+    // The person signs in in another tab, and goes back to work in this one.
+    await signer.navigated(2, signin);
+    signer.typed(2, login);
+    signer.requested('POST', session, 200, 2);
+    await signer.navigated(2, home);
+    await signer.navigated(1, doc);
+    signer.signedOut();
+    await signer.navigated(1, signin);
+    signer.typed(1, login);
+    signer.requested('POST', session, 200, 1);
+    await signer.navigated(1, home);
+    expect(onshape.events).toEqual([`load ${doc}`]);
   });
 
   it('takes a tab sent back after another tab signed in to its document again next time', async () => {

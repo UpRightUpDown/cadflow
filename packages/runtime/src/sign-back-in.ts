@@ -52,7 +52,7 @@ interface TabState {
   at?: string;
   /** Where the tab was before the sign-in page, to go back to once signed in. */
   back?: string;
-  /** The person followed a link off the sign-in page, so where they go from there is theirs, not a page to go back to. */
+  /** Left the sign-in page before a sign-in finished, so the pages it goes to are not ones to go back to. */
   strayed?: boolean;
   /** What was last sent on the sign-in page, saved once Onshape takes it. */
   typed?: Login;
@@ -123,6 +123,9 @@ export class SignBackIn {
     if (status >= 200 && status < 300 && state.typed && !state.driven) this.#store.save(state.typed);
     state.typed = undefined;
     state.ours = undefined;
+    // The page can move on before this answer is heard; it still counts as signing in there.
+    const ok = status >= 200 && status < 300;
+    if (ok && state.strayed && state.at && isOnshapePage(state.at)) this.#signedIn(state, state.at);
   }
 
   /** Tab `id` is at `url` now. Answers once any sign-in it starts has finished. */
@@ -139,21 +142,23 @@ export class SignBackIn {
       return this.#start();
     }
     if (from && isSignInPage(from) && !sent) {
-      // Only Onshape taking a login signs the tab in; leaving any other way is the person's choice.
+      // Only Onshape taking a login signs the tab in; until then, where it goes is the person's choice.
       const answer = state.answer;
       if (answer !== undefined && answer >= 200 && answer < 300) {
         if (isOnshapePage(url)) this.#signedIn(state, url);
-      } else [state.back, state.strayed] = [undefined, true];
+      } else state.strayed = true;
     }
     return this.#running ?? Promise.resolve();
   }
 
   // The tab got past the sign-in page: it goes back where it was, and so does every other tab there.
+  // A tab that left the sign-in page by a link stays where it is, and next time starts afresh.
   #signedIn(state: TabState, url: string): void {
     const back = state.back;
     [state.back, state.strayed] = [undefined, false];
     if (back && back !== url) state.tab.load(back);
     for (const other of this.#tabs.values()) {
+      if (other.strayed && !(other.at && isSignInPage(other.at))) [other.back, other.strayed] = [undefined, false];
       if (other === state || other.sent || !other.at || !isSignInPage(other.at)) continue;
       other.sent = true;
       other.typed = undefined;
