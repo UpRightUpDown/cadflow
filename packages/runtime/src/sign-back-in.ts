@@ -60,8 +60,8 @@ interface TabState {
   left?: boolean;
   /** cadflow is signing in here, so what the page hears sent is cadflow's own. */
   driven?: boolean;
-  /** cadflow sent the form here, so Onshape's answer to it is not the person's. */
-  ours?: boolean;
+  /** When cadflow last sent the form here, until Onshape answers it; that answer is not the person's. */
+  ours?: number;
   /** The status Onshape answered the last sign-in request in this tab with. */
   answer?: number;
   closed?: boolean;
@@ -93,7 +93,11 @@ export class SignBackIn {
   /** The person sent the sign-in form in tab `id` by hand. */
   typed(id: number, login: Login): void {
     const state = this.#tabs.get(id);
-    if (state && !state.driven) state.typed = login;
+    if (!state || state.driven) return;
+    // The page reports cadflow's own press a moment after it; a send after that is the person's.
+    if (state.ours !== undefined && this.#clock.now() - state.ours < 1_000) return;
+    state.ours = undefined;
+    state.typed = login;
   }
 
   /** The person signed out: nothing signs in on its own until they sign in by hand. */
@@ -114,9 +118,9 @@ export class SignBackIn {
     const state = id === undefined ? undefined : this.#tabs.get(id);
     if (!state || !isSignIn(method, url)) return;
     state.answer = status;
-    if (status >= 200 && status < 300 && state.typed && !state.driven && !state.ours) this.#store.save(state.typed);
+    if (status >= 200 && status < 300 && state.typed && !state.driven) this.#store.save(state.typed);
     state.typed = undefined;
-    state.ours = false;
+    state.ours = undefined;
   }
 
   /** Tab `id` is at `url` now. Answers once any sign-in it starts has finished. */
@@ -126,7 +130,7 @@ export class SignBackIn {
     const from = state.at;
     state.at = url;
     state.sent = false;
-    if (!isSignInPage(url)) [state.left, state.ours] = [false, false];
+    if (!isSignInPage(url)) [state.left, state.ours] = [false, undefined];
     if (isSignInPage(url)) {
       if (from && isOnshapePage(from)) state.back = from;
       return this.#start();
@@ -176,7 +180,7 @@ export class SignBackIn {
           this.#warn(`cadflow could not sign in to Onshape this time, and leaves it to you: ${message}`);
         }
         // Its own sign-in went unanswered, so the person's next one here is theirs.
-        [waiting.left, waiting.ours] = [true, false];
+        [waiting.left, waiting.ours] = [true, undefined];
         return;
       } finally {
         waiting.driven = false;
@@ -301,7 +305,7 @@ export class SignBackIn {
     };
     stay();
     state.answer = undefined;
-    state.ours = true;
+    state.ours = this.#clock.now();
     await tab.enter();
     const past = (within: number) => this.#until('A page past the sign-in page', left, within, going);
     // The Sign in button, if Enter was lost and Onshape did not answer.
@@ -311,7 +315,10 @@ export class SignBackIn {
     }))) {
       const now = await read();
       going();
-      if (now?.submit && state.answer === undefined) await tab.click(now.submit);
+      if (now?.submit && state.answer === undefined) {
+        state.ours = this.#clock.now();
+        await tab.click(now.submit);
+      }
     }
     await past(30_000);
   }

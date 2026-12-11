@@ -96,11 +96,12 @@ function setUp(options: Parameters<typeof fakeOnshape>[0] = {}, saved: Login | n
   const onshape = fakeOnshape(options);
   const store = memoryStore(saved);
   const warnings: string[] = [];
-  const signer = new SignBackIn(store, { warn: (message) => warnings.push(message), clock: fakeClock() });
+  const clock = fakeClock();
+  const signer = new SignBackIn(store, { warn: (message) => warnings.push(message), clock });
   signer.attach(1, onshape.tab);
   onshape.leave((url) => signer.navigated(1, url));
   onshape.answer((status) => signer.requested('POST', session, status, 1));
-  return { onshape, store, warnings, signer };
+  return { onshape, store, warnings, signer, clock };
 }
 
 describe('SignBackIn', () => {
@@ -343,6 +344,21 @@ describe('SignBackIn', () => {
     await signer.navigated(1, signin);
     late();
     expect(store.state.paused).toBe(true);
+  });
+
+  it('saves the person signing in by hand after a sign-out stopped a sign-in Onshape never answered', async () => {
+    const { onshape, store, signer, clock } = setUp();
+    const enter = onshape.tab.enter;
+    onshape.tab.enter = async () => {
+      if (!onshape.values.password) return enter();
+      // cadflow's Enter is lost, and the person signs out.
+      signer.signedOut();
+    };
+    await signer.navigated(1, signin);
+    await clock.sleep(5_000);
+    signer.typed(1, { email: 'a@example.com', password: 'new' });
+    signer.requested('POST', session, 200, 1);
+    expect(store.state).toEqual({ login: { email: 'a@example.com', password: 'new' }, paused: false });
   });
 
   it('does not sign back in after the person signs out', async () => {
