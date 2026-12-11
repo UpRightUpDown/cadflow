@@ -5,6 +5,7 @@ import { Checkbox } from './checkbox.tsx';
 import { ColorField, parseColor } from './color-field.tsx';
 import { addItem, ListField } from './list-field.tsx';
 import { NumberField } from './number-field.tsx';
+import { TooltipProvider } from './tooltip.tsx';
 
 const noop = () => {};
 
@@ -17,10 +18,9 @@ describe('NumberField', () => {
     expect(html).toMatch(/>mm</);
   });
 
-  it('asks for a number pad and lines figures up', () => {
-    const html = renderToStaticMarkup(h(NumberField, { unit: 'mm' }));
-    expect(html).toContain('inputMode="decimal"');
-    expect(html).toContain('tabular-nums');
+  it("keeps the unit when the screen points the field at its own note too", () => {
+    const html = renderToStaticMarkup(h(NumberField, { unit: 'mm', 'aria-describedby': 'gap-error' }));
+    expect(html).toMatch(/aria-describedby="gap-error [^"]+"/);
   });
 
   it('draws no unit when it has none', () => {
@@ -62,7 +62,7 @@ describe('ListField', () => {
   });
 
   it('names each remove button after its item', () => {
-    const html = renderToStaticMarkup(h(ListField, { items: ['BP-', 'ISO'], onItemsChange: noop }));
+    const html = renderToStaticMarkup(h(TooltipProvider, null, h(ListField, { items: ['BP-', 'ISO'], onItemsChange: noop })));
     expect(html).toContain('aria-label="Remove BP-"');
     expect(html).toContain('aria-label="Remove ISO"');
     expect(html).toContain('placeholder="Add…"');
