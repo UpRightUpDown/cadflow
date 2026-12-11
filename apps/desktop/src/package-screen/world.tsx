@@ -353,6 +353,8 @@ function makeScreen(raw: ScreenRaw) {
       let hover: { item: Item | null; ok: boolean } | null = null;
       let pending = false;
       let adding = false;
+      let enter = false;
+      let rereading = false;
       let asked = 0;
       let done = false;
       let release = () => {};
@@ -403,7 +405,11 @@ function makeScreen(raw: ScreenRaw) {
         release = take((event) => {
           if (event.type === 'end') return finish(() => reject(off ?? coded('cancelled', 'The person pressed Esc.')));
           if (event.type === 'key') {
-            if (many && event.key === 'Enter' && !adding && picked.length >= min) answer();
+            // An Enter while a click is still being added counts once that click has settled.
+            if (many && event.key === 'Enter') {
+              if (adding) enter = true;
+              else if (picked.length >= min) answer();
+            }
             return;
           }
           if (event.type === 'over') {
@@ -421,36 +427,51 @@ function makeScreen(raw: ScreenRaw) {
             }).catch((error: unknown) => finish(() => reject(error)));
             return;
           }
-          // The click takes the item Onshape shows under the pointer as it happens, and only once its
-          // filter said yes. It reads the item again: moving onto the same face of another instance
-          // of the part sends no news, as the id under the pointer is the same.
-          if (event.type !== 'pointer' || event.phase !== 'click' || pending || adding || !hover?.item || event.over !== hover.item.id) return;
-          adding = true;
-          const mine = asked;
-          void judge(event.over).then(async (now) => {
-            if (done || mine !== asked) return void (adding = false);
-            if (!now.item || !hover?.item || !same(now.item, hover.item)) {
+          // In an Assembly, moving onto the same face of another instance of the part sends no news, as
+          // the id under the pointer is the same: while the pointer moves, the item is read again.
+          if (event.type === 'pointer' && event.phase === 'move') {
+            const shown = hover?.item;
+            if (!shown?.path || pending || rereading) return;
+            rereading = true;
+            const mine = asked;
+            void judge(shown.id).then((now) => {
+              rereading = false;
+              if (done || mine !== asked || !now.item || same(now.item, shown)) return;
               hover = now;
               label?.render();
-            }
+            }).catch((error: unknown) => finish(() => reject(error)));
+            return;
+          }
+          // The click takes the item Onshape shows under the pointer as it happens, and only once its
+          // filter said yes. It reads the item again, for an instance the moves above have not caught
+          // up with; once the pointer has gone, the click keeps what it was over.
+          if (event.type !== 'pointer' || event.phase !== 'click' || pending || adding || !hover?.item || event.over !== hover.item.id) return;
+          adding = true;
+          const before = hover;
+          void (async () => {
+            const read = await raw.geometry(before.item!.id);
+            const fresh = 'value' in read ? (read.value as Item | null) : null;
+            const now = !fresh || same(fresh, before.item!) ? before : await judge(before.item!.id);
             const item = now.item;
+            if (done) return;
             if (!item) return void (adding = false);
             const index = isPicked(item);
-            if (index >= 0) {
-              adding = false;
-              picked.splice(index, 1)[0]!.mark?.close();
-              return redraw();
+            if (index >= 0) picked.splice(index, 1)[0]!.mark?.close();
+            else if (now.ok) {
+              const point = await raw.pointAt(event.x, event.y);
+              if (done) return;
+              const entry: (typeof picked)[number] = { item: { ...item, at: 'value' in point ? (point.value as Point | null) : null }, mark: null };
+              picked.push(entry);
+              if (picked.length >= max) return answer();
+              if (entry.item.at) entry.mark = mount({ place: 'point', at: entry.item.at }, () => <Pinned>{picked.indexOf(entry) + 1}</Pinned>, true);
             }
-            if (!now.ok) return void (adding = false);
-            const point = await raw.pointAt(event.x, event.y);
             adding = false;
-            if (done) return;
-            const entry: (typeof picked)[number] = { item: { ...item, at: 'value' in point ? (point.value as Point | null) : null }, mark: null };
-            picked.push(entry);
-            if (picked.length >= max) return answer();
-            if (entry.item.at) entry.mark = mount({ place: 'point', at: entry.item.at }, () => <Pinned>{picked.indexOf(entry) + 1}</Pinned>, true);
+            if (enter) {
+              enter = false;
+              if (many && picked.length >= min) return answer();
+            }
             redraw();
-          }).catch((error: unknown) => finish(() => reject(error)));
+          })().catch((error: unknown) => finish(() => reject(error)));
         });
       } catch (error) {
         finish(() => reject(error));

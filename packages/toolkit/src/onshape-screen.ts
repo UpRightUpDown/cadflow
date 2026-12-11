@@ -428,7 +428,8 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         // Only the faces, edges and vertices of parts: planes and sketches have no body.
         if (!entry || !meta || !geometry || meta.bodyId == null) return { value: null };
         // In an Assembly the geometry is the Part Studio's, and the instance's transform (column-major,
-        // in metres) puts it where the instance is. One that cannot be read leaves positions out.
+        // in metres) puts it where the instance is. One that cannot be read leaves positions out, and
+        // a vertex, which is only its position, is then not an item.
         const path = ((entry.occurrence as { path?: unknown } | undefined)?.path ?? []) as unknown[];
         const inAssembly = Array.isArray(path) && path.length > 0 && path.every((step) => typeof step === 'string');
         const m = inAssembly
