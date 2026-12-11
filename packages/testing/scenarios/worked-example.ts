@@ -12,6 +12,7 @@ import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
 import { tabAt } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { whileRunning } from '../src/running.ts';
 
 const guide = examplesOf(readSources()).filter((example) => example.where.includes('12_a-whole-tool.md'));
 const manifest = guide.find((example) => example.schema === 'manifest')?.code;
@@ -33,10 +34,12 @@ const features = async () => (await evaluate('return await cadflow.partStudio.fe
 // The slots go in the order page-dom.ts appends them: the view is the second child of cadflow's
 // layer, and in it the point labels are the first, the pointer label the second, the prompt the seventh.
 const slot = (n: number) => `[data-cadflow-screens] > :nth-child(2) > :nth-child(${n}) > [data-cadflow-screen]`;
-// Waits until an element is on the page and shown, read in the package's world, which shares the page's DOM.
+// Waits until an element is on the page, shown and drawn, read in the package's world, which shares
+// the page's DOM. A host is 0 by 0 until what it shows has drawn inside its closed shadow root,
+// which only a ResizeObserver sees.
 const shows = (selector: string) =>
   evaluate(
-    `await new Promise((done) => { const look = () => { const e = document.querySelector(${JSON.stringify(selector)}); if (e && getComputedStyle(e).visibility === 'visible') { watcher.disconnect(); done(); } }; const watcher = new MutationObserver(look); watcher.observe(document.documentElement, { childList: true, subtree: true, attributes: true }); look(); }); return null;`,
+    `await new Promise((done) => { const sized = new ResizeObserver(() => look()); const look = () => { const e = document.querySelector(${JSON.stringify(selector)}); if (e) sized.observe(e); if (e && getComputedStyle(e).visibility === 'visible' && e.getBoundingClientRect().width > 0) { sized.disconnect(); watcher.disconnect(); done(); } }; const watcher = new MutationObserver(look); watcher.observe(document.documentElement, { childList: true, subtree: true, attributes: true }); look(); }); return null;`,
   );
 const drawn = () => evaluate('await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
 
@@ -68,9 +71,11 @@ try {
     // and the click answers it.
     const rounding = client.call(commandsRun, { id: command });
     rounding.catch(() => {});
-    await shows(slot(7));
+    await whileRunning(shows(slot(7)), rounding, 'its prompt showed');
+    // The label by the pointer draws only once the pick knows the face under it and its filter
+    // took it; a click before then is not a pick.
     await tab.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
-    await shows(slot(2));
+    await whileRunning(shows(slot(2)), rounding, 'it labelled the face under the pointer');
     await drawn();
     await app.screenshot('picking');
     await tab.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
@@ -93,7 +98,7 @@ try {
     // Esc during the pick ends the command and changes nothing.
     const cancelling = client.call(commandsRun, { id: command });
     cancelling.catch(() => {});
-    await shows(slot(7));
+    await whileRunning(shows(slot(7)), cancelling, 'its prompt showed');
     for (const type of ['rawKeyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     assert.deepEqual((await cancelling).result, { cancelled: true });
     assert.equal((await features()).length, before.length);

@@ -1,6 +1,6 @@
 # Build a whole tool
 
-Most tools that change a model follow the same three steps. They ask you to pick something, show what they will do, then make the change. This guide builds one such tool from start to finish. **Round a face's edges** asks you to pick a flat face, then rounds every edge of it with one Fillet feature, and one Ctrl+Z takes the Fillet back. The `worked-example` scenario runs this guide's manifest and page code on a real Part Studio, so the code here works as written.
+Most tools that change a model ask you to pick something, then make the change. This guide builds one such tool from start to finish. **Round a face's edges** asks you to pick a flat face, then rounds every edge of it with one Fillet feature, and one Ctrl+Z takes the Fillet back.
 
 It builds on [Build your first package](01_first-package.md), [Change the model](08_changing-the-model.md) and [Show an interface](11_screen.md).
 
@@ -40,7 +40,7 @@ A pick works only in a Part Studio, so the command names only that place. A comm
 
 ## The page code
 
-Here is all of `page.js`. The sections after it go through each step.
+Here is all of `page.js`. The sections after it go through each step. A package cannot draw in the 3D view, so the tool makes its change without showing it first.
 
 ```ts
 // Step 1: ask for a flat face. Esc cancels the pick, and the tool then stops with nothing changed.
@@ -58,9 +58,7 @@ cadflow.commands.handle('acme.round.face', async () => {
   if (!face) return { cancelled: true };
   const radius = String(cadflow.settings.get('acme.round.radius'));
 
-  // Step 2, a preview of the round, comes here once packages can draw in the 3D view.
-
-  // Step 3: make the change as one step, which one Ctrl+Z takes back.
+  // Step 2: make the change as one step, which one Ctrl+Z takes back.
   try {
     const { refs } = await cadflow.partStudio.change([
       { add: { type: 'fillet', ref: 'round', name: `Round ${radius}`, parameters: { entities: [{ id: face.id }], radius } } },
@@ -83,11 +81,7 @@ cadflow.commands.handle('acme.round.face', async () => {
 
 A pick has two endings. Your click answers the face. Esc, or moving to another place, makes `pick` throw `cancelled`. The tool treats that as an ordinary way out: it changes nothing and its answer says so. Any other error is rethrown, so cadflow names it in a notice and in the package's log.
 
-## Step 2: show the preview
-
-This step is not built yet. Once packages can draw their own geometry in the 3D view, the tool will draw the round before it makes it, and you will press Enter to make it or Esc to leave the model as it was.
-
-## Step 3: make the change
+## Step 2: make the change
 
 `partStudio.change` sends the Fillet to Onshape as one step. The `ref` names the new feature, and the answer gives the id Onshape gave it. In Onshape's undo list the step ends with the package's name, `(Acme round)`, so you can see which package made it. One Ctrl+Z takes it back, as `cadflow.onshape.undo()` does.
 
