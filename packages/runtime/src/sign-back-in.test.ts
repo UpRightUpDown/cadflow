@@ -418,6 +418,21 @@ describe('SignBackIn', () => {
     expect(onshape.events).toEqual([`load ${doc}`]);
   });
 
+  it('takes a tab to the document it was last on, not one it was on before it left the sign-in page by a link', async () => {
+    const { onshape, signer } = setUp({}, null);
+    const doc2 = 'https://cad.onshape.com/documents/4/w/5/e/6';
+    await signer.navigated(1, doc);
+    await signer.navigated(1, signin);
+    await signer.navigated(1, forgot);
+    // Still signed out, the person opens another document, and Onshape shows the sign-in page.
+    await signer.navigated(1, doc2);
+    await signer.navigated(1, signin);
+    signer.typed(1, login);
+    signer.requested('POST', session, 200, 1);
+    await signer.navigated(1, home);
+    expect(onshape.events).toEqual([`load ${doc2}`]);
+  });
+
   it('takes a tab that once left the sign-in page by a link back to its document the next time the session ends', async () => {
     const { onshape, signer } = setUp({}, null);
     const other = fakeOnshape();
