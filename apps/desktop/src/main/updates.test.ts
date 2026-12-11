@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AppUpdater } from 'electron-updater';
 import { describe, expect, it, vi } from 'vitest';
 import type { Log } from '@cadflow/runtime/log';
@@ -28,6 +29,7 @@ function updatesOn(platform: string) {
     onChange: () => {},
     packaged: true,
     env: {},
+    home: tmpdir(),
     configDir: tmpdir(),
     platform,
     openPage,
@@ -64,6 +66,7 @@ describe('Updates', () => {
       onChange: () => {},
       packaged: true,
       env: {},
+    home: tmpdir(),
       configDir: tmpdir(),
       platform: 'win32',
       openPage: () => {},
@@ -77,27 +80,36 @@ describe('Updates', () => {
     expect(updates.state).toEqual({ state: 'idle' });
   });
 
-  it('installs silently and does not start cadflow again when it runs on a named user folder or profile', async () => {
-    for (const env of [{ CADFLOW_USER_FOLDER: 'C:/test' }, { CADFLOW_PROFILE_DIR: 'C:/profile' }, {}]) {
+  it('installs silently and stays closed on Windows when it runs on a user folder or profile of its own', async () => {
+    const home = tmpdir();
+    const cases: [string, NodeJS.ProcessEnv, boolean][] = [
+      ['win32', { CADFLOW_USER_FOLDER: join(home, 'test-folder') }, true],
+      ['win32', { CADFLOW_PROFILE_DIR: join(home, 'test-profile') }, true],
+      // `cadflow launch` names the default folder too.
+      ['win32', { CADFLOW_USER_FOLDER: join(home, '.cadflow') }, false],
+      ['win32', {}, false],
+      // The AppImage updater starts cadflow again with this run's environment.
+      ['linux', { CADFLOW_USER_FOLDER: join(home, 'test-folder') }, false],
+    ];
+    for (const [platform, env, silent] of cases) {
       const updater = fakeUpdater();
       const updates = new Updates({
         log: { write: () => {} } as unknown as Log,
         onChange: () => {},
         packaged: true,
         env,
+        home,
         configDir: tmpdir(),
-        platform: 'win32',
+        platform,
         openPage: () => {},
         load: async () => updater as unknown as AppUpdater,
       });
       await updates.check();
       await updates.apply();
-      const named = Object.keys(env).length > 0;
-      expect(updater.quitAndInstall).toHaveBeenCalledWith(named, !named);
+      expect(updater.quitAndInstall, `${platform} ${JSON.stringify(env)}`).toHaveBeenCalledWith(silent, !silent);
     }
   });
 
-  // The repository is public, so a 404 no longer means a missing token: it is logged as GitHub said it.
   it('logs a failed check in the updater’s own words', async () => {
     const updater = fakeUpdater();
     const written: string[] = [];
@@ -109,6 +121,7 @@ describe('Updates', () => {
       onChange: () => {},
       packaged: true,
       env: {},
+    home: tmpdir(),
       configDir: tmpdir(),
       platform: 'win32',
       openPage: () => {},

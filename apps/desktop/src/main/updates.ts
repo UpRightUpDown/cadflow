@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { AppUpdater } from 'electron-updater';
 import type { UpdateState } from '@cadflow/contracts/shell';
 import type { Log } from '@cadflow/runtime/log';
+import { samePath, userFolder } from '@cadflow/runtime/user-folder';
 
 // CADFLOW_UPDATE_FEED points a test run at an update feed on this computer. Only a loopback
 // address is taken, and an update from it is never installed.
@@ -22,7 +23,7 @@ export class Updates {
   readonly #onChange: () => void;
   readonly #packaged: boolean;
   readonly #testFeed: string | null;
-  readonly #namedFolder: boolean;
+  readonly #staysClosed: boolean;
   readonly #configDir: string;
   readonly #installsItself: boolean;
   readonly #openPage: (url: string) => void;
@@ -34,6 +35,7 @@ export class Updates {
     onChange: () => void;
     packaged: boolean;
     env: NodeJS.ProcessEnv;
+    home: string;
     configDir: string;
     platform: string;
     openPage: (url: string) => void;
@@ -48,7 +50,11 @@ export class Updates {
     const feed = options.env.CADFLOW_UPDATE_FEED;
     this.#testFeed = feed && loopback.test(feed) ? feed : null;
     this.#configDir = options.configDir;
-    this.#namedFolder = Boolean(options.env.CADFLOW_USER_FOLDER || options.env.CADFLOW_PROFILE_DIR);
+    // Windows' one-click installer starts cadflow again after any install that is not silent, and
+    // without this run's environment, so on the default user folder and profile. A run on folders of
+    // its own installs silently and stays closed.
+    const ownFolders = Boolean(options.env.CADFLOW_PROFILE_DIR) || !samePath(userFolder(options.env, options.home), userFolder({}, options.home));
+    this.#staysClosed = options.platform === 'win32' && ownFolders;
   }
 
   async check(): Promise<void> {
@@ -74,10 +80,8 @@ export class Updates {
       this.#log.write('info', 'updates', 'An update from a test feed is never installed.');
       return;
     }
-    // The one-click installer starts cadflow again after any install that is not silent, and without
-    // this run's environment, so on the default user folder and profile. A run on folders of its own
-    // installs silently and stays closed.
-    updater.quitAndInstall(this.#namedFolder, !this.#namedFolder);
+    if (this.#staysClosed) this.#log.write('info', 'updates', 'cadflow installs the update and stays closed, as it runs on a user folder of its own.');
+    updater.quitAndInstall(this.#staysClosed, !this.#staysClosed);
   }
 
   #set(state: UpdateState): void {

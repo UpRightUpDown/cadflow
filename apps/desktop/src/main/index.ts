@@ -139,6 +139,7 @@ const updates = new Updates({
   onChange: () => push(),
   packaged: app.isPackaged,
   env: process.env,
+  home: app.getPath('home'),
   configDir: app.getPath('userData'),
   platform: process.platform,
   openPage: (url) => void desktop.openExternal(url),
