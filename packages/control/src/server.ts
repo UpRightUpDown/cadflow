@@ -20,7 +20,9 @@ export interface ControlServer {
 }
 
 // How long closing waits for calls still running to answer.
-const answerWait = 3000;
+const answerWait = 500;
+
+type Track = (work: () => Promise<unknown>) => void;
 
 type Log = (level: 'info' | 'warn' | 'error', message: string) => void;
 
@@ -54,8 +56,14 @@ export async function startControlServer(options: {
   }
 
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+  // Each call counts from before it starts, as app.quit can begin closing cadflow at once.
   const answering = new Set<Promise<void>>();
-  sockets.on('connection', (socket) => serveRpc(socket, operations, log, answering));
+  const track: Track = (work) => {
+    const done = Promise.resolve().then(work).then(() => {}, () => {});
+    answering.add(done);
+    void done.finally(() => answering.delete(done));
+  };
+  sockets.on('connection', (socket) => serveRpc(socket, operations, log, track));
 
   const http = createServer((request, response) => {
     const refused = refusal(request);
@@ -64,7 +72,7 @@ export async function startControlServer(options: {
       return reply(response, ...refused);
     }
     if (new URL(request.url ?? '/', 'http://127.0.0.1').pathname !== '/mcp') return reply(response, 404, 'Not found.');
-    void serveMcp(request, response, operations, log);
+    track(() => serveMcp(request, response, operations, log));
   });
 
   http.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
@@ -109,7 +117,9 @@ export async function startControlServer(options: {
       if (readControlFile(userFolder)?.token === token) removeControlFile(userFolder);
       // Calls still running answer first, such as app.quit, which a package's chain lets go ahead
       // while cadflow is already closing. One that hangs does not keep cadflow open.
-      await Promise.race([Promise.allSettled(answering), new Promise((resolve) => setTimeout(resolve, answerWait))]);
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([Promise.allSettled(answering), new Promise((resolve) => (timer = setTimeout(resolve, answerWait)))]);
+      clearTimeout(timer);
       for (const socket of sockets.clients) socket.close(1001, 'cadflow is closing');
       http.closeAllConnections();
       await new Promise<void>((resolve) => http.close(() => resolve()));
@@ -144,7 +154,7 @@ function logCall(operations: Operations, name: string, via: string, log: Log): v
   if (access !== undefined && access !== 'read') log('info', `${name} from ${via}`);
 }
 
-function serveRpc(socket: WebSocket, operations: Operations, log: Log, answering: Set<Promise<void>>): void {
+function serveRpc(socket: WebSocket, operations: Operations, log: Log, track: Track): void {
   log('info', 'A program connected over JSON-RPC.');
   const send = (message: RpcResponse) => socket.send(JSON.stringify(message));
   socket.on('message', (data) => {
@@ -161,7 +171,7 @@ function serveRpc(socket: WebSocket, operations: Operations, log: Log, answering
     }
     const { id, method, params } = request.data;
     logCall(operations, method, 'JSON-RPC', log);
-    const answer = operations.call(method, params, caller).then(
+    track(() => operations.call(method, params, caller).then(
       (result) => send({ jsonrpc: '2.0', id, result }),
       (error: unknown) => {
         const failure = asOperationError(error, method, log);
@@ -171,9 +181,7 @@ function serveRpc(socket: WebSocket, operations: Operations, log: Log, answering
           error: { code: codeOf[failure.code] ?? rpcCodes.failed, message: failure.message, data: { error: failure.code } },
         });
       },
-    );
-    answering.add(answer);
-    void answer.finally(() => answering.delete(answer));
+    ));
   });
 }
 

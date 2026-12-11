@@ -168,6 +168,21 @@ describe('the control server', () => {
     await closing;
   });
 
+  it('answers a call that starts closing it, over JSON-RPC and MCP', async () => {
+    const closing = async () => {
+      const started = await start();
+      started.operations.handle(slow, ({ text }) => (void started.server.close(), { text }));
+      return started;
+    };
+    const { userFolder } = await closing();
+    const client = await ControlClient.connect(userFolder);
+    expect(await client.call(slow, { text: 'rpc' })).toEqual({ text: 'rpc' });
+    const { file } = await closing();
+    const { client: mcp, transport } = mcpClient(file.port, file.token);
+    await mcp.connect(transport);
+    expect((await mcp.callTool({ name: 'test.slow', arguments: { text: 'mcp' } })).structuredContent).toEqual({ text: 'mcp' });
+  });
+
   it('removes the control file when it closes', async () => {
     const { server, userFolder } = await start();
     await server.close();
