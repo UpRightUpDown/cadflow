@@ -795,6 +795,8 @@ export interface Events {
 export interface FunctionMap extends PackageFunctions {
   /** The same as `cadflow.document.info()`. */
   'cadflow.document.info': { args: Record<string, never>; result: DocumentInfo };
+  /** The same as `cadflow.document.name()`. */
+  'cadflow.document.name': { args: Record<string, never>; result: string };
   /** The same as `cadflow.document.units()`. */
   'cadflow.document.units': { args: Record<string, never>; result: Units };
   /** The same as `cadflow.document.setUnits(units)`. */
@@ -1033,6 +1035,18 @@ export interface DocumentTools {
    * cadflow.notify(`${info.elementName} is open${info.canEdit ? '' : ', read only'}.`);
    */
   info(): Promise<DocumentInfo>;
+  /**
+   * Answers the open document's name, as Onshape's top bar shows it. A rename shows at once,
+   * whoever made it.
+   * @places onshape
+   * @throws not-available Onshape has not finished opening the document, or its page has changed and cadflow cannot read the name.
+   * @throws failed Onshape refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const name = await cadflow.document.name();
+   * cadflow.notify(`${name} is open.`);
+   */
+  name(): Promise<string>;
   /**
    * Answers the units of the open workspace: the ones its parts and features show, and an
    * expression without a unit takes.

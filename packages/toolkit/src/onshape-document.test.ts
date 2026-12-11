@@ -7,7 +7,7 @@ import { onshapeDocument } from './onshape-document.ts';
 
 const workspaces = ['4775484f57937ba8942e9b6f', 'e92963ac762de8cd0e8c40cf'];
 
-function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: string; noUnits?: boolean } = {}) {
+function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: string; noUnits?: boolean; document?: { id: string; name: string } | null } = {}) {
   const sent: Record<string, unknown>[] = [];
   const visits: string[] = [];
   // Onshape's units, by its number for each kind of quantity.
@@ -69,6 +69,8 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
         },
       },
       injector: {
+        // Onshape's own record of the open document, which it keeps from the document's load.
+        DocumentPropertyService: { getCurrentDocument: () => (options.document === undefined ? { id: 'd1', name: 'Gearbox' } : options.document) },
         StateService: {
           goToDocumentWorkspace(documentId: string, workspaceId: string) {
             visits.push(`${documentId}/${workspaceId}`);
@@ -95,6 +97,27 @@ describe('document.units', () => {
   it("reads the workspace's length, angle and mass units", async () => {
     const { root } = page();
     expect(await call(root, 'document.units')).toEqual({ value: { length: 'inch', angle: 'degree', mass: 'pound' } });
+  });
+});
+
+describe('document.name', () => {
+  it("answers the open document's name", async () => {
+    const { root } = page();
+    expect(await call(root, 'document.name')).toEqual({ value: 'Gearbox' });
+  });
+
+  it('is not available while Onshape still holds the document before it', async () => {
+    const { root } = page({ document: { id: 'd0', name: 'Old' } });
+    expect(await call(root, 'document.name')).toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  it("is off when Onshape's record of the document cannot be found, and units still read", async () => {
+    const { root } = page();
+    delete (root.btTs.injector as Record<string, unknown>).DocumentPropertyService;
+    const kit = onshapeDocument({ fail: [] }, root);
+    expect(kit.selfTest().find((check) => check.piece === 'documentProperties')).toMatchObject({ ok: false });
+    expect(await kit.call('document.name', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('documentProperties') } });
+    expect(await kit.call('document.units', {})).toMatchObject({ value: { length: 'inch' } });
   });
 });
 

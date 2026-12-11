@@ -213,6 +213,29 @@ const info = await cadflow.document.info();
 cadflow.notify(`${info.elementName} is open${info.canEdit ? '' : ', read only'}.`);
 ```
 
+### cadflow.document.name
+
+```ts
+name(): Promise<string>;
+```
+
+Answers the open document's name, as Onshape's top bar shows it. A rename shows at once, whoever made it.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-available`: Onshape has not finished opening the document, or its page has changed and cadflow cannot read the name.
+- `failed`: Onshape refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const name = await cadflow.document.name();
+cadflow.notify(`${name} is open.`);
+```
+
 ### cadflow.document.units
 
 ```ts
@@ -1923,6 +1946,7 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | Field | Type | Meaning |
 |---|---|---|
 | `cadflow.document.info` | `{ args: Record<string, never>; result: DocumentInfo }` | The same as `cadflow.document.info()`. |
+| `cadflow.document.name` | `{ args: Record<string, never>; result: string }` | The same as `cadflow.document.name()`. |
 | `cadflow.document.units` | `{ args: Record<string, never>; result: Units }` | The same as `cadflow.document.units()`. |
 | `cadflow.document.setUnits` | `{ args: { units: Partial<Units> }; result: Units }` | The same as `cadflow.document.setUnits(units)`. |
 | `cadflow.document.switchWorkspace` | `{ args: { workspace: string }; result: { workspaceId: string } }` | The same as `cadflow.document.switchWorkspace(workspace)`. |
