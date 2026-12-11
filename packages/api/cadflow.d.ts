@@ -494,7 +494,9 @@ export interface BillOfMaterialsRow {
  *   turns the second the other way. A relation is a mate in `delete`, `suppress`, `rename` and
  *   `edit`, and `assembly.tree` lists it in `relations`.
  * - `replicate` copies `seeds` onto each face of the `targets` that matches the face `mate` holds
- *   the seeds to, mated as the seeds are, as Onshape's Replicate does with faces in parts.
+ *   the seeds to, mated as the seeds are, as Onshape's Replicate does with faces in parts. `mate`
+ *   must hold a face, so it is a mate made in Onshape: a mate `assembly.change` makes holds origins
+ *   and connectors, and Onshape refuses to replicate from it.
  * - `drive` moves a mate to the values `to` gives, as typing a value on a mate in the 3D view does,
  *   and Onshape moves instances to solve it. Values left out stay as they are.
  *
