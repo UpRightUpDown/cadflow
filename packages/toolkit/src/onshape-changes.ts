@@ -145,6 +145,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       'assembly.GBTMIndividualQueryWithOccurrence',
       'ui.assembly.GBTUiCreateMateConnector',
     ],
+    mateRelations: ['assembly.GBTMMateRelation'],
+    replicates: ['assembly.GBTAssemblyReplicate', 'assembly.GBTMAssemblyReplicateFeature'],
   };
   const classesFor = (piece: string) => {
     const found = findClasses();
@@ -252,6 +254,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const set = (use('featureSpecs') as { assemblyFeatureSpecSet?: { specs?: unknown } }).assemblyFeatureSpecSet;
       if (!Array.isArray(set?.specs)) throw shapeless();
       return set.specs as { gbtSpec?: { featureType: string; featureTypeName: string; parameters: { getDefaultValueWithUniqueId(): Msg }[] } }[];
+    },
+    // Relations and replicates are built from the same specs, and turn off alone when their classes go.
+    mateRelations: () => {
+      classesFor('mateRelations');
+      return use('assemblyFeatures');
+    },
+    replicates: () => {
+      classesFor('replicates');
+      return use('assemblyFeatures');
     },
     assemblyFolders: () => {
       classesFor('assemblyFolders');
@@ -1505,7 +1516,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return { specs: answer?.computedData?.configurationParameters, inputs: inputs.map(({ spec: _spec, ...input }) => input), values };
   }
 
-  type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder' | 'parametric'; id?: string; assembly?: true };
+  // A mate, group or relation is a `mate`; only a mate itself is a `joint`, which relations and replicates take.
+  type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder' | 'parametric'; id?: string; assembly?: true; joint?: true };
   async function prepareAssembly(plan: PlannedAssemblyChange[], elementId: string, by: string, known: Map<string, Known>, added: string[]): Promise<Prepared[]> {
     const label = (text: string) => `${text} (${by})`;
     const tree = use('treeController');
@@ -1527,6 +1539,18 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (ref) return () => ref.id!;
       const found = featureNode(given);
       if (!found || (connectorOnly && found.featureType !== 'mateConnector')) throw new RangeError(`${given} is not a ${connectorOnly ? 'mate connector' : 'mate or mate connector'} in this Assembly, nor a ref an earlier change in this step gave.`);
+      return () => given;
+    };
+    // A mate itself, not a group, relation or connector: what relations and replicates take.
+    const joint = (given: string): (() => string) => {
+      const ref = known.get(given);
+      if (ref?.kind === 'instance' || (!ref && isInstance(given))) throw new RangeError(`${given} is an instance, not a mate.`);
+      if (ref?.kind === 'connector' || (!ref && featureNode(given)?.featureType === 'mateConnector')) throw new RangeError(`${given} is a mate connector, not a mate.`);
+      if (ref) {
+        if (!ref.joint) throw new RangeError(`${given} is not a mate, so it takes no part in this.`);
+        return () => ref.id!;
+      }
+      if (featureNode(given)?.featureType !== 'mate') throw new RangeError(`${given} is not a mate in this Assembly, nor a ref an earlier change in this step gave to one.`);
       return () => given;
     };
     const anything = (given: string) => {
@@ -1675,6 +1699,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const mating = (type: string, between: [PlannedConnector | { made: Known }, PlannedConnector], name: string | undefined, ref: string | undefined): Prepared[] => {
       const sides = between.map(attach);
       const made = keep(ref, 'mate');
+      made.joint = true;
       const id = () => made.id!;
       const creating: Prepared = {
         start: () => {
@@ -1749,8 +1774,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           },
           landed: () => shown() === change.suppressed,
         });
-      } else if ('group' in change || 'pattern' in change || 'mirror' in change) {
-        const specsFor = use('assemblyFeatures') as { gbtSpec?: { featureType: string; featureTypeName: string; parameters: { getDefaultValueWithUniqueId(): Msg }[] } }[];
+      } else if ('group' in change || 'pattern' in change || 'mirror' in change || 'relation' in change || 'replicate' in change) {
+        const specsFor = use('relation' in change ? 'mateRelations' : 'replicate' in change ? 'replicates' : 'assemblyFeatures') as { gbtSpec?: { featureType: string; featureTypeName: string; parameters: { getDefaultValueWithUniqueId(): Msg }[] } }[];
         const spec = (type: string) => specsFor.map((s) => s.gbtSpec).find((g) => g?.featureType === type) ?? (() => { throw shapeless(); })();
         // A feature as Onshape's assembly toolbar starts one: each parameter at its default.
         const feature = (className: string, type: string) => {
@@ -1769,7 +1794,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const quantity = (text: string, kind: 'distance' | 'angle') => {
           const literal = /^\s*(\d+(?:\.\d+)?)\s*(mm|cm|m|in|ft|deg|rad)\s*$/.exec(text);
           const ok = literal && (kind === 'angle' ? ['deg', 'rad'] : ['mm', 'cm', 'm', 'in', 'ft']).includes(literal[2]!);
-          if (!ok) throw new RangeError(`A pattern's ${kind} takes a number with its unit, such as ${kind === 'angle' ? "'360 deg'" : "'25 mm'"}.`);
+          if (!ok) throw new RangeError(`A ${'relation' in change ? 'relation' : 'pattern'}'s ${kind} takes a number with its unit, such as ${kind === 'angle' ? "'360 deg'" : "'25 mm'"}.`);
           return { expression: text.trim(), value: Number(literal![1]), units: units[literal![2]!] };
         };
         let build: () => { node: Msg; feature: Msg; plane?: () => Msg };
@@ -1804,6 +1829,38 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             Object.assign(parameter(f, p.type === 'LINEAR' ? 'distance' : 'angle'), amount);
             Object.assign(parameter(f, 'instanceCount'), { expression: String(p.count), value: p.count });
             return { node: make('assembly.GBTAssemblyPattern', { patternFeature: f }), feature: f };
+          };
+        } else if ('relation' in change) {
+          const r = change.relation;
+          const mates = r.mates.map(joint);
+          const perTurn = r.perTurn === undefined ? undefined : quantity(r.perTurn, 'distance');
+          ({ ref } = r);
+          kind = 'mate';
+          what = 'Relation';
+          build = () => {
+            const f = feature('assembly.GBTMMateRelation', 'mateRelation');
+            parameter(f, 'relationType').value = r.type;
+            parameter(f, 'matesQuery').queries = mates.map((id) => make('assembly.GBTMFeatureQueryWithOccurrence', { featureId: id(), queryData: '', path: [] }));
+            if (r.ratio !== undefined) Object.assign(parameter(f, 'relationRatio'), { expression: String(r.ratio), value: r.ratio });
+            if (perTurn) Object.assign(parameter(f, 'relationLength'), perTurn);
+            if (r.reverse !== undefined) parameter(f, 'reverseDirection').value = r.reverse;
+            return { node: f, feature: f };
+          };
+        } else if ('replicate' in change) {
+          const r = change.replicate;
+          const seeds = seedsOf(r.seeds);
+          const targets = seedsOf(r.targets);
+          const mate = joint(r.mate);
+          ({ ref } = r);
+          kind = 'parametric';
+          what = 'Replicate';
+          build = () => {
+            const f = feature('assembly.GBTMAssemblyReplicateFeature', 'replicate');
+            parameter(f, 'seedInstances').queries = occurrences(seeds);
+            // Onshape's dialog fills the mate to match from the seeds; a message alone has to name it.
+            parameter(f, 'seedMate').queries = [make('assembly.GBTMFeatureQueryWithOccurrence', { featureId: mate(), queryData: '', path: [] })];
+            parameter(f, 'targetInstances').queries = occurrences(targets);
+            return { node: make('assembly.GBTAssemblyReplicate', { replicateFeature: f }), feature: f };
           };
         } else {
           const seeds = seedsOf(change.mirror.seeds);
@@ -1865,7 +1922,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           },
           landed: find,
         });
-        if ('group' in change && change.group.name) prepared.push(renaming(() => made.id!, change.group.name));
+        const named = 'group' in change ? change.group.name : 'relation' in change ? change.relation.name : undefined;
+        if (named) prepared.push(renaming(() => made.id!, named));
       } else if ('connector' in change) {
         const { on, offset, name, ref } = change.connector;
         const owner = instance(on);
@@ -2480,14 +2538,21 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'mateRelations', 'replicates'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
     if (kind === 'assembly') {
       const features = changes.some((c) => ['group', 'pattern', 'mirror'].some((k) => k in c));
       const suppression = changes.some((c) => 'suppress' in c);
-      return [...(folders ? ['assemblyFolders'] : []), ...(features ? ['assemblyFeatures'] : []), ...(suppression ? ['assemblySuppression'] : [])];
+      const each = (key: string, piece: string) => (changes.some((c) => key in c) ? [piece] : []);
+      return [
+        ...(folders ? ['assemblyFolders'] : []),
+        ...(features ? ['assemblyFeatures'] : []),
+        ...(suppression ? ['assemblySuppression'] : []),
+        ...each('relation', 'mateRelations'),
+        ...each('replicate', 'replicates'),
+      ];
     }
     const parts = changes.filter((c) => 'part' in c);
     const custom = parts.some((c) => typeof c.material === 'object' && c.material !== null && 'custom' in c.material);

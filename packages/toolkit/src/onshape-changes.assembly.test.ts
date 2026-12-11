@@ -24,7 +24,7 @@ interface Instance {
   suppressed?: boolean;
 }
 interface Feature {
-  featureType: 'mate' | 'mateConnector' | 'mateGroup';
+  featureType: 'mate' | 'mateConnector' | 'mateGroup' | 'mateRelation';
   suppressed?: boolean;
   name: string;
   failing: string;
@@ -134,6 +134,9 @@ const names = [
   'assembly.GBTMParameterQueryWithOccurrenceList',
   'ui.assembly.GBTUiCreateMateConnector',
   'assembly.tree.GBTAssemblyTreeParametricInstance',
+  'assembly.GBTMMateRelation',
+  'assembly.GBTAssemblyReplicate',
+  'assembly.GBTMAssemblyReplicateFeature',
 ];
 const classes = new Map(names.map((name) => [name, classOf(name)]));
 const make = (name: string, fields: Fields = {}) => Object.assign(new (classes.get(name)!)(), fields) as Message;
@@ -168,6 +171,18 @@ const assemblySpecs = [
     ],
   },
   { featureType: 'assemblyMirror', featureTypeName: 'Mirror', parameters: [queries('seedInstances'), queries('mirrorPlane')] },
+  {
+    featureType: 'mateRelation',
+    featureTypeName: 'Relation',
+    parameters: [
+      { parameterId: 'relationType', getDefaultValueWithUniqueId: () => make('bsedit.GBTMParameterEnum', { parameterId: 'relationType', value: 'GEAR' }) },
+      queries('matesQuery'),
+      { parameterId: 'relationRatio', getDefaultValueWithUniqueId: () => make('bsedit.GBTMParameterQuantity', { parameterId: 'relationRatio', expression: '1', value: 1, units: '' }) },
+      { parameterId: 'relationLength', getDefaultValueWithUniqueId: () => make('bsedit.GBTMParameterQuantity', { parameterId: 'relationLength', expression: '1 in', value: 1, units: 'inch' }) },
+      { parameterId: 'reverseDirection', getDefaultValueWithUniqueId: () => make('bsedit.GBTMParameterBoolean', { parameterId: 'reverseDirection', value: false }) },
+    ],
+  },
+  { featureType: 'replicate', featureTypeName: 'Replicate', parameters: [queries('seedInstances'), queries('seedMate'), queries('targetInstances')] },
 ].map((gbtSpec) => ({ gbtSpec }));
 
 function assembly(options: { without?: string[]; refuseConfiguration?: boolean; refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number } = {}) {
@@ -300,17 +315,25 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         return undefined;
       case 'ui.GBTUiCommit': {
         const node = pending?.node;
-        // A pattern's or mirror's own feature is inside the node that was added.
-        const inner = (node?.patternFeature ?? node?.mirrorFeature) as Message | undefined;
+        // A pattern's, mirror's or replicate's own feature is inside the node that was added.
+        const inner = (node?.patternFeature ?? node?.mirrorFeature ?? node?.replicateFeature) as Message | undefined;
         if (!node || (inner ?? node).nodeId !== message.featureNodeId) return undefined;
         const parameters = ((inner ?? node).parameters as Fields[]) ?? [];
         const named = (id: string) => parameters.find((p) => p.parameterId === id);
         const paths = (id: string) => ((named(id)?.queries as Fields[] | undefined) ?? []).map((q) => (q.path as string[])[0]!);
         if (inner) {
-          // A pattern fails on a seed that is not there; a mirror on a plane it never got.
-          const seeds = paths(inner.getMessageName().includes('Mirror') ? 'seedInstances' : 'seeds');
-          const failing = inner.getMessageName().includes('Mirror') && !named('mirrorPlane')?.filled ? 'Mirror plane is missing.' : '';
+          // A pattern fails on a seed that is not there; a mirror on a plane it never got; a
+          // replicate on a mate to match that it was not given.
+          const kind = inner.getMessageName();
+          const seeds = paths(kind.includes('Pattern') ? 'seeds' : 'seedInstances');
+          const failing = kind.includes('Mirror') && !named('mirrorPlane')?.filled ? 'Mirror plane is missing.' : kind.includes('Replicate') && !(named('seedMate')?.queries as Fields[]).length ? 'Missing mate to be matched.' : '';
           s.parametric[`P${++ids}`] = { name: `${String(inner.name)} ${Object.keys(s.parametric).length + 1}`, parameters, failing, seeds };
+        } else if (node.getMessageName() === 'assembly.GBTMMateRelation') {
+          // A gear turns one mate with another: Onshape builds one only between mates that turn.
+          const type = String(named('relationType')!.value);
+          const turns = ((named('matesQuery')!.queries as Fields[]) ?? []).every((q) => ['REVOLUTE', 'CYLINDRICAL'].includes(String(s.features[String(q.featureId)]?.parameters[0]!.value)));
+          const failing = type === 'GEAR' && !turns ? 'Gear relations require two rotational degrees of freedom.' : '';
+          s.features[String(node.featureId)] = { featureType: 'mateRelation', name: `Relation ${Object.keys(s.features).length + 1}`, failing, parameters };
         } else if (node.getMessageName() === 'assembly.GBTMMateGroup') {
           s.features[String(node.featureId)] = { featureType: 'mateGroup', name: `Group ${Object.keys(s.features).length + 1}`, failing: paths('occurrencesQuery').length < 2 ? 'A group needs two instances.' : '', parameters };
         } else {
@@ -619,6 +642,59 @@ describe('onshapeChanges in an Assembly', () => {
     page.undo();
     await settle();
     expect(page.tree()).toEqual([]);
+  });
+
+  it('relates mates with a gear and a screw, named, as one step that one undo takes back', async () => {
+    const page = assembly();
+    const answer = await step(page, [
+      ...pair.slice(0, 2),
+      { mate: { type: 'revolute', between: [{ origin: 'b' }, { origin: 'a' }], ref: 'turn' } },
+      { mate: { type: 'cylindrical', between: [{ origin: 'a' }, { origin: 'b' }], ref: 'spin' } },
+      { relation: { type: 'gear', mates: ['turn', 'spin'], ratio: 2, reverse: true, name: 'Drive', ref: 'g' } },
+      { relation: { type: 'screw', mates: ['spin'], perTurn: '1.5 mm', ref: 's' } },
+    ]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    const { refs } = answer.value;
+    expect(answer.value.added).toEqual(expect.arrayContaining([refs.g, refs.s]));
+    expect(page.tree().slice(2)).toEqual(['Revolute 1', 'Cylindrical 2', 'Drive', 'Relation 4']);
+    // Each relation's node holds what was asked, as its dialog fills it.
+    const held = (ref: string) => Object.fromEntries(page.state().features[refs[ref]!]!.parameters.map((p) => [p.parameterId, p.queries ? (p.queries as Fields[]).map((q) => q.featureId) : (p.expression ?? p.value)]));
+    expect(held('g')).toEqual({ relationType: 'GEAR', matesQuery: [refs.turn, refs.spin], relationRatio: '2', relationLength: '1 in', reverseDirection: true });
+    expect(held('s')).toMatchObject({ relationType: 'SCREW', matesQuery: [refs.spin], relationLength: '1.5 mm' });
+    expect(page.state().features[refs.s!]!.parameters.find((p) => p.parameterId === 'relationLength')).toMatchObject({ value: 1.5, units: 'millimeter' });
+    page.undo();
+    await settle();
+    expect(page.tree()).toEqual([]);
+  });
+
+  it("takes back a relation Onshape cannot build, with its message, and refuses one of what is not a mate before sending", async () => {
+    const page = assembly();
+    const made = await step(page, [...pair, { connector: { on: 'a', ref: 'c' } }]);
+    const refs = 'value' in made ? made.value.refs : {};
+    const before = page.tree();
+    const refused = await step(page, [
+      { mate: { type: 'slider', between: [{ origin: refs.b! }, { origin: refs.a! }], ref: 'slide' } },
+      { relation: { type: 'gear', mates: ['slide', refs.pair!] } },
+    ]);
+    expect(refused).toEqual({ error: { code: 'rejected', message: expect.stringContaining('Gear relations require two rotational degrees of freedom.') } });
+    expect(page.tree()).toEqual(before);
+    page.sent.length = 0;
+    expect(await step(page, [{ relation: { type: 'linear', mates: [refs.pair!, refs.c!] } }])).toEqual({ error: { code: 'invalid-args', message: `${refs.c} is a mate connector, not a mate.` } });
+    expect(await step(page, [{ relation: { type: 'linear', mates: [refs.pair!, refs.a!] } }])).toEqual({ error: { code: 'invalid-args', message: `${refs.a} is an instance, not a mate.` } });
+    expect(page.writes()).toEqual([]);
+  });
+
+  it('replicates an instance onto the faces of others that match where its mate holds it, and refuses a mate that is not one', async () => {
+    const page = assembly();
+    const answer = await step(page, [...pair, { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'plate', at: [0, 100, 0] } }, { replicate: { seeds: ['b'], mate: 'pair', targets: ['plate'], ref: 'r' } }]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    const { refs } = answer.value;
+    expect(answer.value.added).toContain(refs.r);
+    expect(page.tree().at(-1)).toBe('Replicate 1');
+    const held = Object.fromEntries(page.state().parametric[refs.r!]!.parameters.map((p) => [p.parameterId, (p.queries as Fields[]).map((q) => q.featureId ?? q.path)]));
+    expect(held).toEqual({ seedInstances: [[refs.b]], seedMate: [refs.pair], targetInstances: [[refs.plate]] });
+    expect(page.lists.undoStrings[0]).toBe('Insert feature : Replicate (Acme)');
+    expect(await step(page, [{ replicate: { seeds: [refs.b!], mate: refs.b!, targets: [refs.plate!] } }])).toEqual({ error: { code: 'invalid-args', message: `${refs.b} is an instance, not a mate.` } });
   });
 
   it('takes back a pattern Onshape cannot compute, and refuses what it cannot plan before sending', async () => {
