@@ -424,7 +424,12 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           const { viewer, manager } = found();
           const studio = manager.displayedPartStudio;
           const version = (get(element, 'microversionId') as { theId?: unknown } | undefined)?.theId;
-          return studio != null && studio.id === elementId && typeof studio.bodyComponent?.idToMetaData === 'object' && studio.microversionIdAndConfiguration?.microversion?.theId === version && !viewer.hasPendingBodiesToLoad();
+          if (studio == null || studio.id !== elementId) return false;
+          // The tab's own Part Studio in another shape is Onshape's page changing, not the view catching up.
+          if (typeof studio.bodyComponent?.idToMetaData !== 'object' || studio.bodyComponent.idToMetaData === null || typeof studio.microversionIdAndConfiguration?.microversion?.theId !== 'string') {
+            throw new Missing("Found the 3D view's geometry, but not in the shape cadflow expects.");
+          }
+          return studio.microversionIdAndConfiguration.microversion.theId === version && !viewer.hasPendingBodiesToLoad();
         };
         // To a tenth of a micrometre and a millionth of a unit vector: past what Onshape draws from.
         const round = (n: number, scale: number) => Math.round(n * scale) / scale + 0;

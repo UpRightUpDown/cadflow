@@ -267,9 +267,9 @@ describe('onshapePage', () => {
       rim: edge(3, ring([0.0127, 0.0063, 0.025], 0.00635)),
       side: edge(1, [[0, 0, 0], [0.04, 0, 0]]),
       corner: { bodyId: 'JID', geometries: [{ point: [] }], meshIncrement: { points: points([[0.04, 0.02, 0.025], [0.04, 0.02, 0.025]]) } },
-      // A face of a plane, which belongs to no part.
       // A face Onshape gives no surface for.
       bare: { bodyId: 'JID', geometries: [{ surfaceType: 3 }] },
+      // A face of a plane, which belongs to no part.
       planeFace: { geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1, 1, 0, 0] }] },
     };
     const shown = { microversion: { theId: 'm1' } };
@@ -321,6 +321,13 @@ describe('onshapePage', () => {
     setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
     await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25] }] });
     expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: 'later' })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it("says the read is off when the view's geometry for the tab on screen is not in the shape cadflow expects", async () => {
+    const { root, element } = page();
+    const { studio } = geometry(element, root);
+    Object.assign(studio, { bodyComponent: { idToMetaData: null } });
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['hole'] })).resolves.toMatchObject({ error: { code: 'not-available' } });
   });
 
   it('turns the view to a standard view by its plain name, answering once Onshape shows it, and refuses one it does not know', async () => {
