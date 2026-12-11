@@ -24,6 +24,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - [Release a package](guides/09_releasing.md): What a release holds; Make the files; Publish the release; How people get it; How updates reach people; Keep people's settings; Try a release before you publish it.
 - [Work outside the page](guides/10_hosts.md): Ask for what the host needs; Write host code; How a host lives.
 - [Show an interface](guides/11_screen.md): Show a panel beside the document; Label a point in the model; Ask the person to pick; Take the keyboard and pointer; Messages; Add to Onshape's toolbar and menu, and the top row; Lay out your interface; When a component fails; Write JSX.
+- [Build a whole tool](guides/12_a-whole-tool.md): The manifest; The page code; Step 1: ask for the face; Step 2: show the preview; Step 3: make the change; Try it.
 
 ## Reference
 

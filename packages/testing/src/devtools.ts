@@ -118,6 +118,13 @@ export class Page {
   }
 }
 
+/** The page of a tab already open at `url`, for input only a person gives, such as a click in the 3D view. */
+export async function tabAt(profile: string, url: string): Promise<Page> {
+  const port = await devtoolsPort(profile);
+  const target = await waitFor(`a tab at ${url}`, async () => (await pages(port)).find((t) => t.url.startsWith(url)));
+  return Page.open(target.webSocketDebuggerUrl);
+}
+
 /** Opens an Onshape page in a tab of its own, hands the page to `act`, and closes the tab. */
 export async function onOnshape<T>(client: ControlClient, profile: string, act: (page: Page) => Promise<T>, url = onshapeHome): Promise<T> {
   const port = await devtoolsPort(profile);
