@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
-import { typedSignIn } from '@cadflow/contracts/page';
+import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
 import { shellCall, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
@@ -347,6 +347,13 @@ const packageWatcher = packages.watch(fileChanged);
 ipcMain.on(channels.page, (event, message: unknown) => {
   if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender)) return;
   packages.pages.receive(event.sender.id, message);
+});
+// A tab out of sight is throttled, and reads Onshape's answers seconds late; while a step waits
+// on Onshape there, it stays awake.
+ipcMain.on(channels.awake, (event, message: unknown) => {
+  const awake = tabAwake.safeParse(message);
+  if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender) || !awake.success) return;
+  event.sender.setBackgroundThrottling(!awake.data);
 });
 ipcMain.on(channels.signIn, (event, message: unknown) => {
   const login = typedSignIn.safeParse(message);
