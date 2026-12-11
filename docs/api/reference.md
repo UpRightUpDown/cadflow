@@ -2615,7 +2615,7 @@ Close cadflow by its windows, the way a person would, through the app.quit comma
 
 Arguments: none.
 
-Answers: `{}`
+Answers: `{ stoppedBy?: string }`
 
 ### docs.read
 

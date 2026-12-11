@@ -105,10 +105,10 @@ export function registerBrowserOperations(
   operations.handle(tabsScreenshot, ({ id }) => tabs().capture(id));
   operations.handle(windowScreenshot, () => windowPicture(shell()));
   operations.handle(logsRead, (args) => log.read(args));
-  operations.handle(appQuit, (_args, caller) => {
-    // After the answer is on its way.
-    setImmediate(() => void commands.run('app.quit', { source: sourceOf(caller) }).catch(quit));
-    return {};
+  operations.handle(appQuit, async (_args, caller) => {
+    // The command quits on the next turn, after this answer is on its way.
+    const { stoppedBy } = await commands.run('app.quit', { source: sourceOf(caller) }).catch(() => (quit(), {} as { stoppedBy?: string }));
+    return stoppedBy ? { stoppedBy } : {};
   });
 
   operations.handle(commandsList, () => ({ commands: commands.list(keymap.bindings) }));

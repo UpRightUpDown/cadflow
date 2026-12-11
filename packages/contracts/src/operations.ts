@@ -134,7 +134,7 @@ export const appQuit = defineOperation({
   description: "Close cadflow by its windows, the way a person would, through the app.quit command, which a package's chain can stop. Answers before it closes.",
   access: 'act',
   args: z.object({}),
-  result: z.object({}),
+  result: z.object({ stoppedBy: z.string().optional().describe('The package that kept cadflow open, if one did') }),
   errors: {},
 });
 

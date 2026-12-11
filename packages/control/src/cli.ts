@@ -157,6 +157,7 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       print(answer, tabLine(answer.tab));
     } else if (command === 'tabs' && sub === 'close') {
       const answer = await (await connect()).call(tabsClose, { id: id(arg) });
+      if (answer.stoppedBy) throw new ControlError('stopped', 0, `${answer.stoppedBy} kept the tab open.`);
       print(answer, 'Closed.\n');
     } else if (command === 'tabs' && sub === 'navigate' && arg) {
       const answer = await (await connect()).call(tabsNavigate, { to: positionals.slice(2).join(' '), ...(values.tab ? { id: id(values.tab) } : {}) });
@@ -189,7 +190,8 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       }
     } else if (command === 'quit') {
       const connected = await connect();
-      await connected.call(appQuit, {});
+      const answer = await connected.call(appQuit, {});
+      if (answer.stoppedBy) throw new ControlError('stopped', 0, `${answer.stoppedBy} kept cadflow open.`);
       await connected.closed;
       print({}, 'cadflow closed.\n');
     } else if (command === 'docs') {

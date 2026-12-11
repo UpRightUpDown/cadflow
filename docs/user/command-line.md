@@ -32,6 +32,6 @@ cadflow tabs list --user-folder ~/cadflow-try
 cadflow quit --user-folder ~/cadflow-try
 ```
 
-`cadflow quit` closes cadflow by its window, as you would.
+`cadflow quit` closes cadflow by its window, as you would. If a package keeps cadflow open, as to ask you first, it says which package and exits with code 1. `cadflow tabs close` does the same when a package keeps the tab open.
 
 On Windows, `cadflow` is a `.cmd` file, so PowerShell hands it an argument without spaces unquoted, and `cmd` takes `&`, `|`, `<`, `>` or `^` in it as its own. In PowerShell, put such an argument, such as an address with `&` in it, in both kinds of quotes: `cadflow tabs open '"https://example.com/?a=1&b=2"'`. In `cmd`, double quotes are enough.

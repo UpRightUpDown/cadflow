@@ -279,7 +279,8 @@ function openWindow(): ShellWindow {
 const browser = {
   shell: () => shell ?? openWindow(),
   log,
-  quit: () => app.quit(),
+  // On the next turn, so outside control's answer to app.quit goes out before outside control closes.
+  quit: () => void setImmediate(() => app.quit()),
   commands,
   settings,
   keymap,
