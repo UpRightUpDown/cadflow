@@ -5,6 +5,8 @@ name: check
 
 on:
   pull_request:
+    # labeled and unlabeled too, so adding or removing accepted-context-increase re-runs the budget check.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
