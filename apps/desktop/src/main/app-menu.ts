@@ -70,11 +70,23 @@ function item(command: CommandInfo, run: (id: string) => void): MenuItemConstruc
     ...(onlyWhenAvailable.has(command.id) ? { visible: command.available } : {}),
     ...(key ? { accelerator: key } : {}),
     // The keymap runs keys, with its rules for text boxes and the keys screen; the menu only shows
-    // them. macOS still hands the menu any key the keymap let through, which it leaves alone.
-    click: (_item, _window, event) => {
-      if (!event.triggeredByAccelerator) run(command.id);
+    // them. macOS still hands the menu any key the keymap let through, which it leaves alone. With
+    // no window, as after closing it, the keymap sees no key, so the menu runs it, as Cmd+Q.
+    click: (_item, window, event) => {
+      if (!event.triggeredByAccelerator || !window) run(command.id);
     },
   };
+}
+
+// The commands that open the window to do their work, which can run with it closed.
+const opensWindow = new Set(['tabs.new', 'palette.open', 'settings.open', 'keys.open', 'packages.open', 'packages.addFolder', 'updates.check', 'updates.restart', 'updates.download', 'app.quit']);
+
+/**
+ * The commands as the menu shows them with the window closed, as macOS allows: the rest act on a
+ * tab or the window, and asking whether they can run would open it.
+ */
+export function withoutWindow(commands: readonly CommandInfo[]): CommandInfo[] {
+  return commands.map((command) => ({ ...command, available: command.available && opensWindow.has(command.id) }));
 }
 
 // A command left out can leave two separators together, or one at an end.
@@ -85,9 +97,13 @@ function tidy(entries: MenuItemConstructorOptions[]): MenuItemConstructorOptions
 /**
  * macOS's menu bar: every command, where a Mac app puts it, each running through the same command
  * as the palette, keys and outside control, and macOS's own items around them. A package's
- * commands go under Packages, one menu for each package.
+ * commands go under Packages, one menu for each package, named from `names` by package id.
  */
-export function menuTemplate(commands: readonly CommandInfo[], run: (id: string) => void): MenuItemConstructorOptions[] {
+export function menuTemplate(
+  commands: readonly CommandInfo[],
+  run: (id: string) => void,
+  names: ReadonlyMap<string, string> = new Map(),
+): MenuItemConstructorOptions[] {
   const byId = new Map(commands.map((command) => [command.id, command]));
   const menus: MenuItemConstructorOptions[] = layout.map(({ label, role, entries }) => {
     const submenu = tidy(
@@ -105,7 +121,7 @@ export function menuTemplate(commands: readonly CommandInfo[], run: (id: string)
     (command) => command.package!,
   );
   if (byPackage.size > 0) {
-    const submenu = [...byPackage].map(([name, own]) => ({ label: name, submenu: own.map((command) => item(command, run)) }));
+    const submenu = [...byPackage].map(([id, own]) => ({ label: names.get(id) ?? id, submenu: own.map((command) => item(command, run)) }));
     // Before Window and Help, which macOS keeps last.
     menus.splice(-2, 0, { label: 'Packages', submenu });
   }

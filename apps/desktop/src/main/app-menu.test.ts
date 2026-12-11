@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MenuItemConstructorOptions } from 'electron';
 import type { CommandInfo } from '@cadflow/contracts/shell';
 import type { Commands } from '@cadflow/runtime/commands';
-import { menuTemplate } from './app-menu.ts';
+import { menuTemplate, withoutWindow } from './app-menu.ts';
 import { registerBrowserCommands, type Browser } from './browser-commands.ts';
 
 const command = (id: string, more: Partial<CommandInfo> = {}): CommandInfo => ({ id, title: `Title of ${id}`, keys: [], available: true, ...more });
@@ -27,8 +27,20 @@ describe('menuTemplate', () => {
     const item = find(template, 'Title of tabs.reopen');
     expect(item?.accelerator).toBe('Cmd+Alt+Shift+T');
     // The keymap passed this key on, as on the keys screen or in a text box, so the menu leaves it too.
-    (item!.click as (...args: unknown[]) => void)({}, undefined, { triggeredByAccelerator: true });
+    (item!.click as (...args: unknown[]) => void)({}, {}, { triggeredByAccelerator: true });
     expect(ran).toEqual([]);
+  });
+
+  it('runs a key with no window open, where the keymap cannot see it', () => {
+    const ran: string[] = [];
+    const item = find(menuTemplate([command('app.quit', { keys: ['Cmd+Q'] })], (id) => ran.push(id)), 'Title of app.quit');
+    (item!.click as (...args: unknown[]) => void)({}, undefined, { triggeredByAccelerator: true });
+    expect(ran).toEqual(['app.quit']);
+  });
+
+  it('with no window open, keeps only the commands that open it to do their work', () => {
+    const left = withoutWindow([command('tabs.close'), command('page.back'), command('measure.distance', { package: 'measure' }), command('tabs.new'), command('app.quit'), command('settings.open', { available: false })]);
+    expect(left.filter((c) => c.available).map((c) => c.id)).toEqual(['tabs.new', 'app.quit']);
   });
 
   it('shows no key for a sequence of presses, which a menu cannot', () => {
@@ -72,9 +84,9 @@ describe('menuTemplate', () => {
   });
 
   it("puts each package's commands under its own name", () => {
-    const template = menuTemplate([command('measure.distance', { package: 'measure' }), command('tabs.new')], () => {});
+    const template = menuTemplate([command('measure.distance', { package: 'acme.measure' }), command('tabs.new')], () => {}, new Map([['acme.measure', 'Measure']]));
     const packages = template.find((menu) => menu.label === 'Packages');
-    expect(packages?.submenu).toMatchObject([{ label: 'measure', submenu: [{ label: 'Title of measure.distance' }] }]);
+    expect(packages?.submenu).toMatchObject([{ label: 'Measure', submenu: [{ label: 'Title of measure.distance' }] }]);
     expect(template.at(-1)?.label).toBe('Help');
   });
 
