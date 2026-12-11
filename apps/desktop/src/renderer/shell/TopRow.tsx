@@ -2,6 +2,7 @@ import { Icon } from 'lucide-react';
 import icons from 'virtual:cadflow-icons';
 import type { ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
+import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { run } from '../bridge.ts';
 
 type Shape = [string, Record<string, string>][];
@@ -20,17 +21,21 @@ export function TopRow({ items }: { items: ShellState['topRow'] }) {
     const icon = shape && <Icon iconNode={shape as never} className="size-4" strokeWidth={1.75} aria-hidden />;
     if (!item.command) {
       return (
-        <span key={pkg} title={item.title} className="flex max-w-48 shrink-0 items-center gap-1.5 px-2 text-xs text-muted-foreground tabular-nums">
-          {icon}
-          <span className="truncate">{item.text}</span>
-        </span>
+        <Tooltip key={pkg} label={item.title ?? item.text} hidden={!item.title}>
+          <span className="flex max-w-48 shrink-0 items-center gap-1.5 px-2 text-xs text-muted-foreground tabular-nums">
+            {icon}
+            <span className="truncate">{item.text}</span>
+          </span>
+        </Tooltip>
       );
     }
     return (
-      <Button key={pkg} variant="ghost" size="sm" className="max-w-48 shrink-0" title={item.title ?? item.text} onClick={() => run(item.command!)}>
-        {icon}
-        <span className="truncate">{item.text}</span>
-      </Button>
+      <Tooltip key={pkg} label={item.title ?? item.text}>
+        <Button variant="ghost" size="sm" className="max-w-48 shrink-0" onClick={() => run(item.command!)}>
+          {icon}
+          <span className="truncate">{item.text}</span>
+        </Button>
+      </Tooltip>
     );
   });
 }

@@ -5,6 +5,7 @@ import { packagesAgree, packagesChooseFolder, packagesDecline, packagesInstall, 
 import { Button } from '@cadflow/ui/components/button';
 import { Input } from '@cadflow/ui/components/input';
 import { Kbd } from '@cadflow/ui/components/kbd';
+import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, failureMessage } from '../bridge.ts';
 
 type Found = Awaited<ReturnType<typeof search>>[number];
@@ -187,10 +188,12 @@ export function GetPackages({ installs }: { installs: PackageInfo[] }) {
         <Button type="submit" variant="outline" disabled={!text.trim() || busy !== null}>
           {address.test(text) ? 'Get' : 'Search'}
         </Button>
-        <Button variant="ghost" onClick={folder} title="Load a package from a folder on this computer, where it is">
-          <FolderOpen className="size-4" strokeWidth={1.75} />
-          Add a folder
-        </Button>
+        <Tooltip label="Load a package from a folder on this computer, where it is">
+          <Button variant="ghost" onClick={folder}>
+            <FolderOpen className="size-4" strokeWidth={1.75} />
+            Add a folder
+          </Button>
+        </Tooltip>
       </form>
       {error && <Alert text={error} />}
       {busy === 'search' && <p className="text-xs text-muted-foreground">Searching GitHub…</p>}
