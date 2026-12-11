@@ -28,7 +28,9 @@ function stored(): { type: string; value: string } | null {
   }
 }
 
-describe.runIf(process.platform === 'win32')('the installer PATH edit', () => {
+// Each edit starts powershell.exe as the installer does, which takes a second or more on a busy
+// machine, so a test with three edits needs more than vitest's 5 s.
+describe.runIf(process.platform === 'win32')('the installer PATH edit', { timeout: 30_000 }, () => {
   afterEach(() => {
     execFileSync('reg', ['delete', `HKCU\\${key}`, '/f'], { stdio: 'ignore' });
   });
