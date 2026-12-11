@@ -103,7 +103,10 @@ The Bill of Materials comes over the element's connection as its pane gets it. `
 
 ## The document's settings
 
-`onshape-document.ts` is another self-contained function in the page's world, for the document's units and workspaces, so a piece only they need turns off only them.
+`onshape-document.ts` is another self-contained function in the page's world, for the document's name, units and workspaces, so a piece only they need turns off only them.
+
+- **The name** is kept by the AngularJS `DocumentPropertyService`, whose `getCurrentDocument()` holds the document as Onshape loaded it, with its `name`; a rename updates it, and the window's title is made from it. The document model's own `name` stays empty. The record is of the last document loaded, so it counts only once its `id` is the open document's.
+- **Versions and history** come only over Onshape's REST API: its Versions and history panel reads them with `DocumentVersionResource` and `DocumentHistoryService`, and no socket message carries them. So cadflow reads neither.
 
 - **Units** are kept by one units model for the open document, found through webpack by the text `getAsGBTModelSettings(){`; its `getAsGBTModelSettings().defaultUnits.units` maps Onshape's number for each kind of quantity to a unit's name. cadflow reads and sets length, angle and mass.
 - **Setting units** is `ui.document.GBTUiChangeUnits`, sent with `send` on the document controller's `connection`, not the element's, as the dialog sends it: `editDescription` "Change : Document units", the whole map in `defaultUnits.units`, and the display precision in `unitsDisplayDecimalPlaces`. Onshape answers nothing and adds no undo entry. The server sends the document back with the new units, and the units model shows them. It works out area and volume from the length, whatever the message says for them.

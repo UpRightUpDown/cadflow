@@ -7,6 +7,7 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | Function | Does | Works in |
 |---|---|---|
 | `cadflow.document.info()` | Answers the document, workspace and tab ids, the tab's name, its kind and whether the person can edit | Any Onshape document |
+| `cadflow.document.name()` | Answers the document's name | Any Onshape document |
 | `cadflow.document.units()` | Answers the workspace's length, angle and mass units | Any Onshape document |
 | `cadflow.document.setUnits(units)` | Sets the workspace's length, angle or mass units, as Onshape's Workspace units dialog does | Any Onshape document |
 | `cadflow.document.switchWorkspace(id)` | Opens another workspace of the document in this tab | Any Onshape document |

@@ -1,4 +1,4 @@
-// The document's own settings: its units and which of its workspaces is open, its Variable Studios,
+// The document's own settings: its name, its units and which of its workspaces is open, its Variable Studios,
 // and an Assembly's Bill of Materials. The toolkit's code for them, so it names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
 //
 // Like `onshapePage`, `onshapeDocument` runs in the page's own world, copied there as text: it must
@@ -11,7 +11,7 @@ export interface OnshapeDocument {
   /** Looks for every piece the document's settings need, as `OnshapePage.selfTest` does. */
   selfTest(commit?: boolean): ToolkitCheck[];
   /**
-   * Runs `document.units`, `document.setUnits`, `document.switchWorkspace`,
+   * Runs `document.name`, `document.units`, `document.setUnits`, `document.switchWorkspace`,
    * `document.addVariableStudio`, `variableStudio.variables`, `variableStudio.setVariable`,
    * `assembly.billOfMaterials` or `assembly.setPartNumber`. Any other name answers `unknown-function`.
    * Never throws.
@@ -138,6 +138,14 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       const controller = documentController();
       if (!has(controller, 'insertNewVariableStudio')) throw shapeless();
       return controller;
+    },
+    // Onshape's own record of the open document, kept from its load and renamed with it; its top
+    // bar and the window's title show the name from here.
+    documentProperties: () => {
+      const found = (btTs()?.injector as Any | undefined)?.DocumentPropertyService;
+      if (found == null) throw new Missing('Not found.');
+      if (!has(found, 'getCurrentDocument')) throw shapeless();
+      return found;
     },
     // Onshape's own navigation, which its Versions and history panel uses to open a workspace.
     navigation: () => {
@@ -503,7 +511,16 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     return { elementId, name: String(made()!.get('name')) };
   }
 
+  // The record is of the document Onshape loaded last, so it counts only once it is the one open.
+  function documentName(): string {
+    const current = call(use('documentProperties'), 'getCurrentDocument') as { id?: unknown; name?: unknown } | null;
+    if (!current || current.id !== (use('documentModel') as Model).get('documentId')) throw fail('not-available', 'Onshape has not finished opening the document. Ask again in a moment.');
+    if (typeof current.name !== 'string') throw fail('not-available', "document.name is off: Onshape's record of the document holds no name. Onshape itself is fine.");
+    return current.name;
+  }
+
   const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {
+    'document.name': { needs: ['documentModel', 'documentProperties'], run: documentName },
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
     'document.setUnits': { needs: ['documentModel', 'units', 'unitsMessage', 'connection'], run: setUnits },
     'document.switchWorkspace': { needs: ['documentModel', 'navigation'], run: switchWorkspace },
@@ -558,7 +575,7 @@ export function withDocument(page: OnshapePage, document: OnshapeDocument): Onsh
     watch: (kind, fn) => page.watch(kind, fn),
     selfTest: (commit) => [...page.selfTest(commit), ...document.selfTest(commit)],
     call: (name, args) =>
-      ['document.units', 'document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'variableStudio.variables', 'variableStudio.setVariable', 'assembly.billOfMaterials', 'assembly.setPartNumber'].includes(name)
+      ['document.name', 'document.units', 'document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'variableStudio.variables', 'variableStudio.setVariable', 'assembly.billOfMaterials', 'assembly.setPartNumber'].includes(name)
         ? document.call(name, args)
         : page.call(name, args),
   };

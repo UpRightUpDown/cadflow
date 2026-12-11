@@ -218,6 +218,7 @@ const bootstrap = `(() => {
     events: Object.freeze({ on, emit }),
     document: Object.freeze({
       info: () => toolkit('document.info'),
+      name: () => toolkit('document.name'),
       units: () => toolkit('document.units'),
       setUnits: (units) => toolkit('document.setUnits', { units }),
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
