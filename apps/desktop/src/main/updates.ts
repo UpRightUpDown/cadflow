@@ -74,7 +74,10 @@ export class Updates {
       this.#log.write('info', 'updates', 'An update from a test feed is never installed.');
       return;
     }
-    updater.quitAndInstall(false, true);
+    // The one-click installer starts cadflow again after any install that is not silent, and without
+    // this run's environment, so on the default user folder and profile. A run on folders of its own
+    // installs silently and stays closed.
+    updater.quitAndInstall(this.#namedFolder, !this.#namedFolder);
   }
 
   #set(state: UpdateState): void {
@@ -99,9 +102,6 @@ export class Updates {
       autoUpdater.autoDownload = this.#installsItself;
       autoUpdater.autoInstallOnAppQuit = this.#installsItself && this.#testFeed === null;
       autoUpdater.allowDowngrade = false;
-      // The installer starts cadflow again without this run's environment, so on the default user
-      // folder and profile. A run on folders of its own is left closed instead.
-      autoUpdater.autoRunAppAfterInstall = !this.#namedFolder;
       if (this.#testFeed) {
         const config = join(this.#configDir, 'test-update.yml');
         writeFileSync(config, `provider: generic\nurl: ${this.#testFeed}\nupdaterCacheDirName: cadflow-test-updater\n`);

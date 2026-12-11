@@ -10,8 +10,7 @@ function fakeUpdater() {
   const updater = Object.assign(new EventEmitter(), {
     autoDownload: true,
     autoInstallOnAppQuit: true,
-    autoRunAppAfterInstall: true,
-    quitAndInstall: vi.fn<() => void>(),
+    quitAndInstall: vi.fn<(isSilent?: boolean, isForceRunAfter?: boolean) => void>(),
     checkForUpdates: async () => {
       updater.emit('update-available', { version: '9.9.9' });
       if (updater.autoDownload) updater.emit('update-downloaded', { version: '9.9.9' });
@@ -78,7 +77,7 @@ describe('Updates', () => {
     expect(updates.state).toEqual({ state: 'idle' });
   });
 
-  it('installs without starting cadflow again when it runs on a named user folder or profile', async () => {
+  it('installs silently and does not start cadflow again when it runs on a named user folder or profile', async () => {
     for (const env of [{ CADFLOW_USER_FOLDER: 'C:/test' }, { CADFLOW_PROFILE_DIR: 'C:/profile' }, {}]) {
       const updater = fakeUpdater();
       const updates = new Updates({
@@ -92,7 +91,9 @@ describe('Updates', () => {
         load: async () => updater as unknown as AppUpdater,
       });
       await updates.check();
-      expect(updater.autoRunAppAfterInstall).toBe(Object.keys(env).length === 0);
+      await updates.apply();
+      const named = Object.keys(env).length > 0;
+      expect(updater.quitAndInstall).toHaveBeenCalledWith(named, !named);
     }
   });
 
