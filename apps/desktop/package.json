@@ -10,9 +10,7 @@
   "author": "UpRightUpDown",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
-    "start": "electron-vite preview",
-    "dist": "electron-vite build && electron-builder"
+    "build": "electron-vite build"
   },
   "devDependencies": {
     "@cadflow/api": "*",
