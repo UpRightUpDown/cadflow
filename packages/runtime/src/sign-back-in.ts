@@ -123,7 +123,7 @@ export class SignBackIn {
     state.ours = undefined;
     // The page can move on before this answer is heard; it still counts as signing in there.
     const ok = status >= 200 && status < 300;
-    if (ok && state.back && state.at && isOnshapePage(state.at)) this.#signedIn(state, state.at);
+    if (ok && state.at && isOnshapePage(state.at)) this.#signedIn(state, state.at);
   }
 
   /** Tab `id` is at `url` now. Answers once any sign-in it starts has finished. */

@@ -433,6 +433,19 @@ describe('SignBackIn', () => {
     expect(onshape.events).toEqual([`load ${doc2}`]);
   });
 
+  it('sends the other tabs back when a tab with no document of its own is heard signing in after it moved on', async () => {
+    const { signer } = setUp({}, null);
+    const other = fakeOnshape();
+    signer.attach(2, other.tab);
+    await signer.navigated(2, doc);
+    await signer.navigated(2, signin);
+    await signer.navigated(1, signin);
+    signer.typed(1, login);
+    await signer.navigated(1, home);
+    signer.requested('POST', session, 200, 1);
+    expect(other.events).toEqual([`load ${doc}`]);
+  });
+
   it('takes a tab that once left the sign-in page by a link back to its document the next time the session ends', async () => {
     const { onshape, signer } = setUp({}, null);
     const other = fakeOnshape();
