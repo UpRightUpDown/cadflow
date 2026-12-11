@@ -1519,7 +1519,7 @@ A feature with its parameters, as `partStudio.feature` reads it. Each parameter 
 
 | Field | Type | Meaning |
 |---|---|---|
-| `parameters` | `Parameters` | Its parameters, by id. A quantity is its expression as it was typed, such as `'25 mm'` or `'#depth * 2'`. Geometry is Onshape's ids for it, or `sketchRegions` for every region of a sketch. A parameter cadflow cannot set, such as a reference to another document, is left out. |
+| `parameters` | `Parameters` | Its parameters, by id. A quantity is its expression as it was typed, such as `'25 mm'` or `'#depth * 2'`. Geometry is Onshape's ids for it, or `sketchRegions` for every region of a sketch. A parameter cadflow cannot read so that setting it back keeps it, such as a reference to another document or a list whose items' selections Onshape does not give, is left out. |
 
 ### Geometry
 

@@ -275,6 +275,13 @@ describe('onshapePage', () => {
         items: [message('bsedit.GBTMArrayParameterItem', { parameters: [message('bsedit.GBTMParameterQueryList', { parameterId: 'edge', queries: [message('bsedit.GBTMIndividualQuery', { deterministicIds: ['JHl'] })] }), message('bsedit.GBTMParameterQuantity', { parameterId: 'radius', expression: '2 mm' })] })],
       }),
       message('bsedit.GBTMParameterReference', { parameterId: 'imported' }),
+      // Onshape keeps an array item's selection but its copy here has no ids: reading it back as an
+      // empty selection would clear it, so the whole array is left out.
+      message('bsedit.GBTMParameterArray', {
+        parameterId: 'edges',
+        items: [message('bsedit.GBTMArrayParameterItem', { parameters: [message('bsedit.GBTMParameterQueryList', { parameterId: 'edge', queries: [message('bsedit.GBTMIndividualQuery', { deterministicIds: [] })] })] })],
+      }),
+      message('bsedit.GBTMParameterQueryList', { parameterId: 'unresolved', queries: [message('bsedit.GBTMIndividualQuery', { deterministicIds: [] })] }),
     ];
     element.nodes[2] = backbone({ ...element.nodes[2]!.attributes, namespace: '', featureMsg: { parameters } });
     element.nodes[3] = backbone({ ...element.nodes[3]!.attributes, namespace: 'e123::m456', featureMsg: { parameters: [] } });
@@ -322,7 +329,8 @@ describe('onshapePage', () => {
         constraintType: 12,
         parameters: [text('localFirst', 'a.start'), message('bsedit.GBTMParameterQueryList', { parameterId: 'externalSecond', queries: [message('bsedit.GBTMIndividualQuery', { deterministicIds: ['JDC'] })] }), message('bsedit.GBTMParameterEnum', { parameterId: 'direction', value: 'HORIZONTAL' }), message('bsedit.GBTMParameterQuantity', { parameterId: 'length', expression: '#gap' })],
       }),
-      message('bsedit.GBTMSketchConstraint', { entityId: 'c3', constraintType: 22, parameters: [text('localFirst', 'e'), message('bsedit.GBTMParameterQuantity', { parameterId: 'length', expression: '8 mm' })] }),
+      // Onshape's own dimension tool also keeps where its label sits.
+      message('bsedit.GBTMSketchConstraint', { entityId: 'c3', constraintType: 22, parameters: [text('localFirst', 'e'), message('bsedit.GBTMParameterQuantity', { parameterId: 'labelDistance', expression: '0.01 m' }), message('bsedit.GBTMParameterQuantity', { parameterId: 'length', expression: '8 mm' })] }),
       message('bsedit.GBTMSketchConstraint', { entityId: 'c4', constraintType: 99, parameters: [text('localFirst', 'a')] }),
     ];
     // A sketch on the Front plane: its x is the model's x, its y the model's z, and it sits 5 mm along y.
@@ -373,6 +381,11 @@ describe('onshapePage', () => {
     });
     expect(toolkit.call('partStudio.sketch', { id: 'F2' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('not a sketch') } });
     // A sketch the 3D view does not draw, such as one below the rollback bar, has no place to read.
+    // A tilted plane's axes keep Onshape's precision, so origin + a * x + b * y lands on the point.
+    const tilted = { ...planeMatrix, m00: Math.SQRT1_2, m10: Math.SQRT1_2, m01: -Math.SQRT1_2, m11: 0, m21: Math.SQRT1_2 };
+    element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, computedDataMsg: { planeMatrix: tilted } });
+    expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { plane: { x: [Math.SQRT1_2, Math.SQRT1_2, 0], y: [-Math.SQRT1_2, 0, Math.SQRT1_2] } } });
+    element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, computedDataMsg: { planeMatrix } });
     delete sketchComponent.idToMetaData[ids['a.start']!];
     expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'failed' } });
     // A suppressed sketch has no plane: Onshape did not build it.

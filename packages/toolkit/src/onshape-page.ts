@@ -292,12 +292,13 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   type Msg = { getMessageName(): string } & Record<string, unknown>;
   const classOf = (message: Msg) => message.getMessageName().replace(/^.*\.GBTM?/, '');
   // Geometry as a change names it: Onshape's ids, or every region of a sketch. Undefined for a
-  // query a change cannot make.
+  // query a change cannot make, and for one whose ids this copy lacks, as an array item's query
+  // does: read as nothing, it would clear the selection when set back.
   const queried = (queries: Msg[]) => {
     const named = queries.map((q) => {
       const ids = ((q.deterministicIds ?? []) as string[]).map((id) => ({ id }));
       if (classOf(q) === 'IndividualSketchRegionQuery') return ids.length > 0 ? ids : [{ sketchRegions: String(q.featureId) }];
-      return classOf(q) === 'IndividualQuery' ? ids : undefined;
+      return classOf(q) === 'IndividualQuery' && ids.length > 0 ? ids : undefined;
     });
     return named.every((n) => n !== undefined) ? named.flat() : undefined;
   };
@@ -318,17 +319,19 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return ((p.featureIds ?? []) as string[]).map((feature) => ({ feature }));
       case 'ParameterLookupTablePath':
         return { ...(p.value as Record<string, string> | null) };
-      case 'ParameterArray':
-        return ((p.items ?? []) as Msg[]).map((item) => valuesOf((item.parameters ?? []) as Msg[], false));
+      // A change builds each item afresh from Onshape's defaults, so an item read in part would
+      // lose the rest when set back: the array reads only when every item reads whole.
+      case 'ParameterArray': {
+        const items = ((p.items ?? []) as Msg[]).map((item) => (item.parameters ?? []) as Msg[]);
+        return items.every((item) => item.every((inner) => classOf(inner) !== 'ParameterArray' && valueOf(inner) !== undefined)) ? items.map((item) => valuesOf(item)) : undefined;
+      }
       default:
         return undefined;
     }
   };
-  // An array's item holds no list of its own in what a change sets.
-  const valuesOf = (parameters: Msg[], lists = true) =>
+  const valuesOf = (parameters: Msg[]) =>
     Object.fromEntries(
       parameters
-        .filter((p) => lists || classOf(p) !== 'ParameterArray')
         .map((p) => [String(p.parameterId), valueOf(p)] as const)
         .filter(([, v]) => v !== undefined),
     );
@@ -419,7 +422,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           const parameters = (c.parameters ?? []) as Msg[];
           const holds = parameters.filter((p) => classOf(p) === 'ParameterString' && String(p.parameterId).startsWith('local') && p.value).map((p) => String(p.value));
           const external = parameters.filter((p) => classOf(p) === 'ParameterQueryList').flatMap((p) => ((p.queries ?? []) as Msg[]).flatMap((q) => (q.deterministicIds ?? []) as string[]));
-          const value = parameters.find((p) => classOf(p) === 'ParameterQuantity')?.expression;
+          // Onshape's dimension tool also keeps where the label sits, in quantities whose ids start with label.
+          const value = parameters.find((p) => classOf(p) === 'ParameterQuantity' && !String(p.parameterId).startsWith('label'))?.expression;
           const direction = parameters.find((p) => classOf(p) === 'ParameterEnum' && p.parameterId === 'direction')?.value;
           return {
             id: String(c.entityId),
@@ -431,7 +435,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           };
         });
         const mm = (v: number[]) => v.map((n) => round(n * 1000));
-        return { id, name: listed(node).name, plane: { origin: mm(origin), x: x.map((n) => round(n)), y: y.map((n) => round(n)) }, entities, constraints };
+        return { id, name: listed(node).name, plane: { origin: mm(origin), x: x.map((n) => n + 0), y: y.map((n) => n + 0) }, entities, constraints };
       },
     },
     // A Variable feature keeps its expression in the parameter its type picks, such as lengthValue.
