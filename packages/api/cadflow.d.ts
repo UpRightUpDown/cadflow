@@ -1663,8 +1663,15 @@ export type PickKind = 'face' | 'edge' | 'vertex';
  * A face, edge or vertex of a part, as `screen.pick` answers it, with Onshape's id for it, such as
  * `selection.changed` gives. Positions are points in the model, directions are unit vectors, and a
  * radius is in millimetres. A field Onshape does not know for the item is left out.
+ *
+ * In an Assembly, every instance of a part has the same ids, so `path` says which instance the item
+ * is on: the ids of the instances from the top of the Assembly down to the part's. For a part at the
+ * top, `{ instance: item.path[0], id: item.id }` names the face or edge in `assembly.change`.
  */
-export type Item = { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number } | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; center?: Point; axis?: Point; radius?: number } | { kind: 'vertex'; id: string; point: Point };
+export type Item = { kind: 'face'; id: string; path?: string[]; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number } | { kind: 'edge'; id: string; path?: string[]; curve: 'line' | 'circle' | 'other'; center?: Point; axis?: Point; radius?: number } | { kind: 'vertex'; id: string; path?: string[]; point: Point };
+
+/** How many items `screen.pick` asks for: exactly a number, or at least `min` and at most `max`. */
+export type PickCount = number | { min?: number; max?: number };
 
 /** The item of a kind: a face for `face`, and so on. */
 export type ItemOf<K extends PickKind> = Extract<Item, { kind: K }>;
@@ -1791,14 +1798,20 @@ export interface ScreenTools {
    */
   ask(question: string, choices: string[]): Promise<string | null>;
   /**
-   * Asks the person to pick an item of a kind in the 3D view, and answers it, typed, with `at`, the
-   * point in the model they clicked. The prompt shows at the top of the view; as the pointer moves,
-   * a label by it says what a click would pick. Give `filter` to allow only some items: it gets each
-   * item under the pointer and answers whether it can be picked. While picking, your package holds
-   * the keyboard and pointer over the view, and Esc cancels.
-   * @places partStudio
+   * Asks the person to pick an item in the 3D view, and answers it, typed, with `at`, the point in
+   * the model they clicked. `kind` is one kind or a list of them. The prompt shows at the top of
+   * the view; as the pointer moves, a label by it says what a click would pick. Give `filter` to
+   * allow only some items: it gets each item under the pointer and answers whether it can be
+   * picked. In an Assembly, positions and directions are the assembly's, where the instance is.
+   *
+   * Give `count` to ask for several items and answer them as a list, in the order picked: a number
+   * for exactly that many, or `{ min, max }`, each 1 or more. Each item picked shows its number where
+   * it was clicked, and clicking it again takes it off. The pick answers once `max` are picked, or
+   * when the person presses Enter with at least `min`. While picking, your package holds the
+   * keyboard and pointer over the view, and Esc cancels.
+   * @places partStudio, assembly
    * @throws cancelled The person pressed Esc, or moved to another place.
-   * @throws invalid-args The kind is not face, edge or vertex, there is no prompt, or `filter` is not a function.
+   * @throws invalid-args A kind is not face, edge or vertex, there is no prompt, `filter` is not a function, or `count` is not a whole number or `{ min, max }` with 1 <= min <= max.
    * @throws busy Another package holds the keyboard and pointer.
    * @throws wrong-place There is no 3D view on screen.
    * @throws screen-off Your interface was turned off in this tab, before or during the pick, after one of its components threw.
@@ -1807,11 +1820,13 @@ export interface ScreenTools {
    * try {
    *   const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a round face', filter: (item) => item.surface === 'cylinder' });
    *   cadflow.notify(`That face is ${((face.radius ?? 0) * 2).toFixed(1)} mm across.`);
+   *   const ends = await cadflow.screen.pick({ kind: ['edge', 'vertex'], prompt: 'Pick 2 to 4 edges or vertices', count: { min: 2, max: 4 } });
+   *   cadflow.notify(`You picked ${ends.length}.`);
    * } catch (error) {
    *   if (!(error instanceof Error && 'code' in error && error.code === 'cancelled')) throw error;
    * }
    */
-  pick<K extends PickKind>(options: { kind: K; prompt: string; filter?: (item: ItemOf<K>) => boolean | Promise<boolean> }): Promise<ItemOf<K> & { at: Point | null }>;
+  pick<K extends PickKind, C extends PickCount | undefined = undefined>(options: { kind: K | K[]; prompt: string; filter?: (item: ItemOf<K>) => boolean | Promise<boolean>; count?: C }): Promise<C extends PickCount ? (ItemOf<K> & { at: Point | null })[] : ItemOf<K> & { at: Point | null }>;
   /**
    * Takes the keyboard, and presses, drags and clicks of the left button over the 3D view, for
    * your package, and answers the function that gives them back. Onshape gets none of them
