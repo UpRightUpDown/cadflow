@@ -1,0 +1,70 @@
+import { createElement as h } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { Checkbox } from './checkbox.tsx';
+import { ColorField, parseColor } from './color-field.tsx';
+import { addItem, ListField } from './list-field.tsx';
+import { NumberField } from './number-field.tsx';
+
+const noop = () => {};
+
+describe('NumberField', () => {
+  it('reads its unit to a screen reader as part of the field', () => {
+    const html = renderToStaticMarkup(h(NumberField, { id: 'gap', unit: 'mm', defaultValue: '0.2' }));
+    const describedBy = /aria-describedby="([^"]+)"/.exec(html)?.[1];
+    expect(describedBy).toBeTruthy();
+    expect(html).toContain(`id="${describedBy}"`);
+    expect(html).toMatch(/>mm</);
+  });
+
+  it('asks for a number pad and lines figures up', () => {
+    const html = renderToStaticMarkup(h(NumberField, { unit: 'mm' }));
+    expect(html).toContain('inputMode="decimal"');
+    expect(html).toContain('tabular-nums');
+  });
+
+  it('draws no unit when it has none', () => {
+    expect(renderToStaticMarkup(h(NumberField, {}))).not.toContain('aria-describedby');
+  });
+});
+
+describe('Checkbox', () => {
+  it('is a checkbox that says whether it is ticked', () => {
+    const html = renderToStaticMarkup(h(Checkbox, { checked: true, 'aria-label': 'ISO' }));
+    expect(html).toContain('role="checkbox"');
+    expect(html).toContain('aria-checked="true"');
+  });
+});
+
+describe('ColorField', () => {
+  it('takes the hex forms people type, and nothing else', () => {
+    expect(parseColor('#E0792F')).toBe('#e0792f');
+    expect(parseColor(' e0792f ')).toBe('#e0792f');
+    expect(parseColor('#f80')).toBe('#ff8800');
+    expect(parseColor('orange')).toBeNull();
+    expect(parseColor('#e0792')).toBeNull();
+  });
+
+  it("opens the system's colour picker and shows the hex beside it", () => {
+    const html = renderToStaticMarkup(h(ColorField, { id: 'mark', value: '#e0792f', onValueChange: noop }));
+    expect(html).toContain('type="color"');
+    expect(html).toContain('aria-label="Pick a colour"');
+    expect(html).toMatch(/id="mark"[^>]*value="#e0792f"|value="#e0792f"[^>]*id="mark"/);
+  });
+});
+
+describe('ListField', () => {
+  it('adds a trimmed item once', () => {
+    expect(addItem(['BP-'], '  VND_ ')).toEqual(['BP-', 'VND_']);
+    const items = ['BP-'];
+    expect(addItem(items, 'BP-')).toBe(items);
+    expect(addItem(items, '   ')).toBe(items);
+  });
+
+  it('names each remove button after its item', () => {
+    const html = renderToStaticMarkup(h(ListField, { items: ['BP-', 'ISO'], onItemsChange: noop }));
+    expect(html).toContain('aria-label="Remove BP-"');
+    expect(html).toContain('aria-label="Remove ISO"');
+    expect(html).toContain('placeholder="Add…"');
+  });
+});
