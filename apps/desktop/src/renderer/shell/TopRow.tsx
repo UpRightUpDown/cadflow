@@ -21,7 +21,7 @@ export function TopRow({ items }: { items: ShellState['topRow'] }) {
     const icon = shape && <Icon iconNode={shape as never} className="size-4" strokeWidth={1.75} aria-hidden />;
     if (!item.command) {
       return (
-        <Tooltip key={pkg} label={item.title ?? item.text} hidden={!item.title}>
+        <Tooltip side="left" key={pkg} label={item.title ?? item.text} hidden={!item.title}>
           <span className="flex max-w-48 shrink-0 items-center gap-1.5 px-2 text-xs text-muted-foreground tabular-nums">
             {icon}
             <span className="truncate">{item.text}</span>
@@ -30,7 +30,7 @@ export function TopRow({ items }: { items: ShellState['topRow'] }) {
       );
     }
     return (
-      <Tooltip key={pkg} label={item.title ?? item.text}>
+      <Tooltip side="left" key={pkg} label={item.title ?? item.text}>
         <Button variant="ghost" size="sm" className="max-w-48 shrink-0" onClick={() => run(item.command!)}>
           {icon}
           <span className="truncate">{item.text}</span>

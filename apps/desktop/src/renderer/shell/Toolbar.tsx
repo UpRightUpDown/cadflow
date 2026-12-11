@@ -35,7 +35,8 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
 
   return (
     <div className="flex h-10 items-center gap-1 border-b border-border bg-toolbar px-2">
-      {/* Tooltips here open upward, into the tab strip: below the toolbar the tab's page covers them. */}
+      {/* Tooltips here open upward, into the tab strip, or leftward at the row's right end, where the system
+          draws the window's buttons over the tab strip. Below the toolbar the tab's page covers them. */}
       <Tooltip side="top" label="Back" keys={keysOf(state, 'page.back')}>
         <Button variant="ghost" size="icon" aria-label="Back" disabled={!tab?.canGoBack} onClick={() => run('page.back')}>
           <ArrowLeft {...icon} />
@@ -93,14 +94,14 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
         />
       </form>
       {state.update.state === 'ready' && (
-        <Tooltip label={`cadflow ${state.update.version ?? ''} is ready`}>
+        <Tooltip side="left" label={`cadflow ${state.update.version ?? ''} is ready`}>
           <Button variant="quiet" size="sm" onClick={() => run(state.update.install === 'download' ? 'updates.download' : 'updates.restart')}>
             {state.update.install === 'download' ? 'Download update' : 'Restart to update'}
           </Button>
         </Tooltip>
       )}
       {state.notice && (
-        <Tooltip label={state.notice.text}>
+        <Tooltip side="left" label={state.notice.text}>
           <p
             role="status"
             className={`flex max-w-[40%] items-center gap-1.5 px-2 text-xs ${state.notice.tone === 'warning' ? 'text-warning' : 'text-muted-foreground'}`}
@@ -111,7 +112,7 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
         </Tooltip>
       )}
       {problem && !state.notice && (
-        <Tooltip label={problem.message}>
+        <Tooltip side="left" label={problem.message}>
           <Button
             variant="ghost"
             size="sm"
@@ -127,7 +128,6 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
         </Tooltip>
       )}
       <TopRow items={state.topRow} />
-      {/* Leftward: above it, the system draws the window's buttons over the tab strip. */}
       <Tooltip side="left" label="Show all commands" keys={keysOf(state, 'palette.open')}>
         <Button variant="ghost" size="icon" aria-label="Show all commands" data-tour="palette keys packages" onClick={() => run('palette.open')}>
           <Menu {...icon} />
