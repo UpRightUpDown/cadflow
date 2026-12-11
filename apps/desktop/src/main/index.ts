@@ -16,6 +16,7 @@ import { Packages } from '@cadflow/runtime/packages';
 import { Settings } from '@cadflow/runtime/settings';
 import { SignBackIn } from '@cadflow/runtime/sign-back-in';
 import { isNew, userFolder } from '@cadflow/runtime/user-folder';
+import { menuTemplate, withoutWindow } from './app-menu.ts';
 import { registerBrowserCommands } from './browser-commands.ts';
 import { browserSettings } from './browser-settings.ts';
 import { cookiesToEncrypt, encryptStoredCookies, keepSessionCookies } from './cookies.ts';
@@ -66,8 +67,9 @@ process.on('uncaughtException', (error) => log.write('error', 'cadflow', error.s
 const encrypting = cookiesToEncrypt(app.getPath('userData'), app.isPackaged, (message) => log.write('warn', 'cadflow', message));
 
 // Windows and Linux get no menu row: the shell's own rows hold the controls.
-// macOS keeps its menu bar, where every command belongs.
-if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
+// macOS gets its menu bar from the commands, built with the window (see updateMenu).
+const mac = process.platform === 'darwin';
+if (!mac) Menu.setApplicationMenu(null);
 
 const commands = new Commands();
 // The person counts as idle after five minutes with no input anywhere on the computer.
@@ -182,8 +184,25 @@ function push(): void {
     if (!shell || shell.window.isDestroyed()) return;
     // Every change the shell shows comes through here, so the tour sees each step done.
     tour.see({ tabs: shell.tabs.list().map((tab) => tab.id), screen: shell.screen });
-    shell.push(state(shell));
+    const now = state(shell);
+    shell.push(now);
+    updateMenu(now.commands, now.packages);
   });
+}
+
+// The menu shows which commands can run and their keys, so it is built again when either changes.
+let lastMenu = '';
+let menuCommands: ShellState['commands'] = [];
+let menuPackages: ShellState['packages'] = [];
+function updateMenu(list: ShellState['commands'], installed: ShellState['packages']): void {
+  if (!mac) return;
+  const names = new Map(installed.map((p) => [p.id, p.name]));
+  const text = JSON.stringify([list, [...names]]);
+  if (text === lastMenu) return;
+  lastMenu = text;
+  menuCommands = list;
+  menuPackages = installed;
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(list, (id) => runCommand(id, 'shell'), names)));
 }
 
 // What to reopen next run, written whenever it changes, so a crash loses nothing.
@@ -203,14 +222,18 @@ function saveSession(window: ShellWindow): void {
   }
 }
 
+// A key or a menu item runs a command with nobody waiting on the answer, so a failure is shown here.
+function runCommand(id: string, source: 'key' | 'shell'): void {
+  void commands.run(id, { source }).catch((error: unknown) => {
+    log.write('warn', 'cadflow', `${id}: ${String(error)}`);
+    // A package's failing command has said so already; this is for failures that did not.
+    if (error instanceof OperationError && error.code === 'failed' && packages.notice?.text !== error.message) packages.pages.say(error.message, 'warning');
+  });
+}
+
 const keys = new KeyInput({
   dispatcher: () => keymap.dispatcher,
-  run: (id) =>
-    void commands.run(id, { source: 'key' }).catch((error: unknown) => {
-      log.write('warn', 'cadflow', `${id}: ${String(error)}`);
-      // A package's failing command has said so already; this is for failures that did not.
-      if (error instanceof OperationError && error.code === 'failed' && packages.notice?.text !== error.message) packages.pages.say(error.message, 'warning');
-    }),
+  run: (id) => runCommand(id, 'key'),
   // A key whose command cannot run here, such as a package's outside its place, reaches the page.
   available: (id) => commands.available(id),
   isShell: (contents) => shell?.isShell(contents) ?? false,
@@ -289,7 +312,10 @@ function openWindow(): ShellWindow {
   else void opened.tabs.open(String(settings.get('tabs.home')));
   opened.window.on('close', () => saveSession(opened));
   opened.window.on('closed', () => {
-    if (shell === opened) shell = null;
+    if (shell !== opened) return;
+    shell = null;
+    // macOS keeps running with no window; its menu then offers only what can run without one.
+    updateMenu(withoutWindow(menuCommands), menuPackages);
   });
   return opened;
 }
