@@ -44,6 +44,7 @@ try {
   const made = async (feature: string) => {
     for (let tries = 0; tries < 40; tries++) {
       const ids = await page.read<string[]>(
+        // oxlint-disable-next-line cadflow/onshape-only-in-toolkit
         `Object.entries(btTs.graphics.viewer.getActiveViewer().getModelViewManagers().getManager().displayedPartStudio.bodyComponent.idToMetaData).filter(([, m]) => m.featureIds?.includes(${JSON.stringify(feature)})).map(([id]) => id)`,
       );
       if (ids.length > 0) return ids;
