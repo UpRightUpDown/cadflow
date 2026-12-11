@@ -165,7 +165,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
 
   const off = new Map<string, string>();
   function use(piece: string): unknown {
-    if (off.has(piece)) throw new Missing(`Onshape's page has changed and cadflow could not find the ${piece}.`);
+    if (off.has(piece)) throw new Missing(`Onshape's page has changed and cadflow could not find the ${piece}: ${off.get(piece)}`);
     if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
     return pieces[piece]!.find();
   }
