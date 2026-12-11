@@ -486,8 +486,8 @@ export interface OtherDocumentTab {
  * A part from a configured Part Studio is inserted in the `configuration` asked for, by each input's
  * id or name and an option's id or name; inputs left out take their defaults. cadflow inserts only
  * from a Part Studio whose inputs are all lists. From another document, Onshape names neither the
- * inputs nor the options, so give their ids, and every input: Onshape offers that Part Studio's parts
- * only for a configuration, and passes over an input id it does not have.
+ * inputs nor the options, so give their ids: Onshape offers a configured Part Studio's parts only
+ * for a configuration, and passes over an input id it does not have.
  */
 export type AssemblyChange =
   | { insert: { from: string | OtherDocumentTab; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: string }; ref?: string } }

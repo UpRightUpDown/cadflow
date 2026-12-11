@@ -700,7 +700,7 @@ describe('onshapeChanges in an Assembly', () => {
     };
     expect(await refused({ part: 'Bolt' })).toEqual({
       code: 'invalid-args',
-      message: "Onshape offers no parts of that tab without a configuration. Give each of its inputs and the option to insert by their ids, as `configuration`.",
+      message: "Onshape offers no parts of that tab without a configuration. Give its inputs and the options to insert by their ids, as `configuration`.",
     });
     expect(await refused({ part: 'Bolt', configuration: { List_bolt: 'M99' } })).toEqual({ code: 'invalid-args', message: 'Onshape offers no parts of that tab in that configuration. Check the ids of its inputs and options.' });
     expect(await refused({ part: 'Nut', configuration: { List_bolt: 'M3' } })).toEqual({ code: 'invalid-args', message: 'That tab has no part named Nut. Its parts are Bolt.' });

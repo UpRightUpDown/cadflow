@@ -1627,7 +1627,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (parts.length === 0) {
         throw new RangeError(
           configuration.length === 0
-            ? 'Onshape offers no parts of that tab without a configuration. Give each of its inputs and the option to insert by their ids, as `configuration`.'
+            ? 'Onshape offers no parts of that tab without a configuration. Give its inputs and the options to insert by their ids, as `configuration`.'
             : 'Onshape offers no parts of that tab in that configuration. Check the ids of its inputs and options.',
         );
       }
