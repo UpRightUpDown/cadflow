@@ -224,7 +224,7 @@ const bootstrap = `(() => {
       addVariableStudio: () => toolkit('document.addVariableStudio'),
     }),
     variableStudio: Object.freeze({ variables: () => toolkit('variableStudio.variables'), setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }) }),
-    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), change: (changes) => toolkit('partStudio.change', { changes }) }),
+    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), feature: (id) => toolkit('partStudio.feature', { id }), sketch: (id) => toolkit('partStudio.sketch', { id }), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), change: (changes) => toolkit('partStudio.change', { changes }) }),
     assembly: Object.freeze({
       tree: () => toolkit('assembly.tree'),
       configuration: (instance) => toolkit('assembly.configuration', { instance }),

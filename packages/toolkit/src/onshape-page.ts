@@ -180,6 +180,20 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return service;
       },
     },
+    // Where the 3D view draws each sketch's entities, once Onshape has solved them: the sketch's
+    // own message keeps them where they were drawn.
+    sketchGeometry: {
+      places: ['partStudio'],
+      find: () => {
+        const viewer = use('viewer');
+        const managers = isFunction(viewer, 'getModelViewManagers') ? (viewer as { getModelViewManagers: () => unknown }).getModelViewManagers() : null;
+        const manager = isFunction(managers, 'getManager') ? (managers as { getManager: () => { displayedPartStudio?: { sketchComponent?: unknown } } | null }).getManager() : null;
+        const found = manager?.displayedPartStudio?.sketchComponent as { idToMetaData?: unknown } | undefined;
+        if (found == null) throw new Missing('Not found.');
+        if (!isFunction(found, 'retrieveSketchEntityDeterministicId') || typeof found.idToMetaData !== 'object' || found.idToMetaData === null) throw new Missing('Found, but not in the shape cadflow expects.');
+        return found;
+      },
+    },
     // The viewer's own ways to turn and fit the view, each found apart, so losing one leaves the other.
     standardViews: {
       places: ['partStudio', 'assembly'],
@@ -261,6 +275,66 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     });
   }
 
+  // A feature of the feature list as partStudio.features lists it.
+  const listed = (node: unknown) => ({
+    id: get(node, 'featureId') as string,
+    // The name the feature list shows: a Variable feature's own name is a template.
+    name: String(get(node, 'displayName') || get(node, 'name')),
+    type: String(get(node, 'featureType') ?? ''),
+    state: get(node, 'suppressed') === true ? 'suppressed' : (states[get(node, 'hasRegenError') as number] ?? 'error'),
+  });
+  const featureNode = (id: unknown) => {
+    if (typeof id !== 'string') throw new RangeError('Give the id of a feature, as partStudio.features gives it.');
+    const node = (use('featureList') as unknown[]).find((n) => get(n, 'featureId') === id && !get(n, 'isDefaultFeature') && !get(n, 'isRollbackBar') && !get(n, 'isFolder'));
+    if (!node) throw new RangeError(`The Part Studio on screen has no feature ${id}.`);
+    return node;
+  };
+  type Msg = { getMessageName(): string } & Record<string, unknown>;
+  const classOf = (message: Msg) => message.getMessageName().replace(/^.*\.GBTM?/, '');
+  // Geometry as a change names it: Onshape's ids, or every region of a sketch. Undefined for a
+  // query a change cannot make.
+  const queried = (queries: Msg[]) => {
+    const named = queries.map((q) => {
+      const ids = ((q.deterministicIds ?? []) as string[]).map((id) => ({ id }));
+      if (classOf(q) === 'IndividualSketchRegionQuery') return ids.length > 0 ? ids : [{ sketchRegions: String(q.featureId) }];
+      return classOf(q) === 'IndividualQuery' ? ids : undefined;
+    });
+    return named.every((n) => n !== undefined) ? named.flat() : undefined;
+  };
+  // A parameter's value in the shape partStudio.change sets it with, or undefined for a kind it cannot set.
+  const valueOf = (p: Msg): unknown => {
+    switch (classOf(p)) {
+      case 'ParameterBoolean':
+        return p.value === true;
+      case 'ParameterEnum':
+      case 'ParameterString':
+        return String(p.value ?? '');
+      // Onshape's own number trails the expression after some edits; the expression is what was set.
+      case 'ParameterQuantity':
+        return String(p.expression ?? '');
+      case 'ParameterQueryList':
+        return queried((p.queries ?? []) as Msg[]);
+      case 'ParameterFeatureList':
+        return ((p.featureIds ?? []) as string[]).map((feature) => ({ feature }));
+      case 'ParameterLookupTablePath':
+        return { ...(p.value as Record<string, string> | null) };
+      case 'ParameterArray':
+        return ((p.items ?? []) as Msg[]).map((item) => valuesOf((item.parameters ?? []) as Msg[], false));
+      default:
+        return undefined;
+    }
+  };
+  // An array's item holds no list of its own in what a change sets.
+  const valuesOf = (parameters: Msg[], lists = true) =>
+    Object.fromEntries(
+      parameters
+        .filter((p) => lists || classOf(p) !== 'ParameterArray')
+        .map((p) => [String(p.parameterId), valueOf(p)] as const)
+        .filter(([, v]) => v !== undefined),
+    );
+  // Onshape's kinds of sketch constraint, by the number its messages carry.
+  const constraintNames = ['none', 'coincident', 'parallel', 'vertical', 'horizontal', 'perpendicular', 'concentric', 'mirror', 'midpoint', 'tangent', 'equal', 'length', 'distance', 'angle', 'radius', 'normal', 'fix', 'projected', 'offset', 'circularPattern', 'pierce', 'linearPattern', 'majorDiameter', 'minorDiameter', 'quadrant', 'diameter', 'silhouetted', 'centerlineDimension', 'intersected', 'rho', 'equalCurvature', 'bezierDegree', 'freeze', 'equalCurvatureG3'];
+
   const functions: Record<string, { places: ToolkitPlace[]; needs: string[]; run: (args: Record<string, unknown>) => unknown }> = {
     'document.info': {
       places: ['onshape', 'partStudio', 'assembly'],
@@ -284,15 +358,81 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       places: ['partStudio'],
       needs: ['activeElement', 'featureList'],
       run: () =>
-        (use('featureList') as unknown[])
-          .filter((node) => !get(node, 'isDefaultFeature') && !get(node, 'isRollbackBar') && !get(node, 'isFolder'))
-          .map((node) => ({
-            id: get(node, 'featureId') as string,
-            // The name the feature list shows: a Variable feature's own name is a template.
-            name: String(get(node, 'displayName') || get(node, 'name')),
-            type: String(get(node, 'featureType') ?? ''),
-            state: get(node, 'suppressed') === true ? 'suppressed' : (states[get(node, 'hasRegenError') as number] ?? 'error'),
-          })),
+        (use('featureList') as unknown[]).filter((node) => !get(node, 'isDefaultFeature') && !get(node, 'isRollbackBar') && !get(node, 'isFolder')).map(listed),
+    },
+    // Onshape's own features only: a custom feature's parameters are its Feature Studio's to describe.
+    'partStudio.feature': {
+      places: ['partStudio'],
+      needs: ['activeElement', 'featureList'],
+      run: (args) => {
+        const node = featureNode(args.id);
+        if (get(node, 'namespace')) throw new RangeError(`${String(args.id)} is a custom feature, from a Feature Studio, and cadflow reads only Onshape's own features.`);
+        const message = get(node, 'featureMsg') as { parameters?: unknown } | undefined;
+        if (!Array.isArray(message?.parameters)) throw new Missing("Found the feature, but not in the shape cadflow expects.");
+        return { ...listed(node), parameters: valuesOf(message.parameters as Msg[]) };
+      },
+    },
+    // A sketch's message keeps its entities where they were drawn, before Onshape solved them, so
+    // where each one is comes from the 3D view, in the model's metres, taken into the sketch's plane.
+    'partStudio.sketch': {
+      places: ['partStudio'],
+      needs: ['activeElement', 'featureList', 'sketchGeometry'],
+      run: (args) => {
+        const node = featureNode(args.id);
+        const id = String(args.id);
+        if (get(node, 'isSketch') !== true) throw new RangeError(`${id} is not a sketch. Give the id of a sketch, as partStudio.features gives it.`);
+        const sketch = get(node, 'featureMsg') as { entities?: Msg[]; constraints?: Msg[] } | undefined;
+        const m = (get(node, 'computedDataMsg') as { planeMatrix?: Record<string, number> } | undefined)?.planeMatrix;
+        if (!Array.isArray(sketch?.entities) || !Array.isArray(sketch.constraints)) throw new Missing('Found the sketch, but not in the shape cadflow expects.');
+        const unbuilt = `Onshape has not built sketch ${id}, so cadflow cannot say where its entities are. Onshape builds no sketch that is suppressed or below the rollback bar.`;
+        if (!m) throw new Refused(unbuilt);
+        // The plane's columns are its x, its y and its normal, then its origin.
+        const origin = [m.m03!, m.m13!, m.m23!];
+        const [x, y] = [[m.m00!, m.m10!, m.m20!], [m.m01!, m.m11!, m.m21!]];
+        // The view draws in single precision, so a ten-thousandth of a millimetre is as close as it goes.
+        const round = (mm: number) => Math.round(mm * 1e4) / 1e4 + 0;
+        const view = use('sketchGeometry') as { retrieveSketchEntityDeterministicId(feature: string, entity: string): string | null; idToMetaData: Record<string, { meshIncrement?: { points?: ArrayLike<number> } } | undefined> };
+        const drawn = (entity: string): [number, number] => {
+          const found = view.retrieveSketchEntityDeterministicId(id, entity);
+          const points = found ? view.idToMetaData[found]?.meshIncrement?.points : undefined;
+          if (!points || points.length < 3) throw new Refused(unbuilt);
+          const d = [points[0]! - origin[0]!, points[1]! - origin[1]!, points[2]! - origin[2]!];
+          const along = (axis: number[]) => (d[0]! * axis[0]! + d[1]! * axis[1]! + d[2]! * axis[2]!) * 1000;
+          return [round(along(x)), round(along(y))];
+        };
+        const apart = (a: [number, number], b: [number, number]) => round(Math.hypot(a[0] - b[0], a[1] - b[1]));
+        const entities = sketch.entities.map((e) => {
+          const [entity, construction] = [String(e.entityId), e.isConstruction === true];
+          const geometry = (e.geometry as Msg | undefined)?.getMessageName().replace('bsedit.GBTCurveGeometry', '') ?? '';
+          if (classOf(e) === 'SketchPoint') return { point: entity, at: drawn(entity) };
+          if (classOf(e) === 'SketchCurveSegment' && geometry === 'Line') return { line: entity, from: drawn(String(e.startPointId)), to: drawn(String(e.endPointId)), construction };
+          if (geometry === 'Circle') {
+            const center = drawn(String(e.centerId));
+            if (classOf(e) === 'SketchCurve') return { circle: entity, center, radius: apart(center, drawn(entity)), construction };
+            const [from, to] = [drawn(String(e.startPointId)), drawn(String(e.endPointId))];
+            return { arc: entity, center, radius: apart(center, from), from, to, clockwise: (e.geometry as Msg).clockwise === true, construction };
+          }
+          const other = /Text/.test(classOf(e)) ? 'text' : /Image/.test(classOf(e)) ? 'image' : /Spline/.test(geometry) ? 'spline' : geometry === 'Ellipse' ? 'ellipse' : geometry === 'Conic' ? 'conic' : 'curve';
+          return { other: entity, kind: other, construction };
+        });
+        const constraints = sketch.constraints.map((c) => {
+          const parameters = (c.parameters ?? []) as Msg[];
+          const holds = parameters.filter((p) => classOf(p) === 'ParameterString' && String(p.parameterId).startsWith('local') && p.value).map((p) => String(p.value));
+          const external = parameters.filter((p) => classOf(p) === 'ParameterQueryList').flatMap((p) => ((p.queries ?? []) as Msg[]).flatMap((q) => (q.deterministicIds ?? []) as string[]));
+          const value = parameters.find((p) => classOf(p) === 'ParameterQuantity')?.expression;
+          const direction = parameters.find((p) => classOf(p) === 'ParameterEnum' && p.parameterId === 'direction')?.value;
+          return {
+            id: String(c.entityId),
+            type: constraintNames[c.constraintType as number] ?? 'other',
+            holds,
+            ...(external.length > 0 ? { external } : {}),
+            ...(value === undefined ? {} : { value: String(value) }),
+            ...(direction === undefined ? {} : { direction: String(direction).toLowerCase() }),
+          };
+        });
+        const mm = (v: number[]) => v.map((n) => round(n * 1000));
+        return { id, name: listed(node).name, plane: { origin: mm(origin), x: x.map((n) => round(n)), y: y.map((n) => round(n)) }, entities, constraints };
+      },
     },
     // A Variable feature keeps its expression in the parameter its type picks, such as lengthValue.
     // One that measures or reads a table has no expression of its own, so it is left out.

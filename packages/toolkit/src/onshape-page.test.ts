@@ -59,6 +59,8 @@ function page(elementType = 0) {
       if (name !== 'Dimetric') setTimeout(() => (shown = name), 20);
     },
     zoomFit: () => turned.push('fit'),
+    // Where the view draws each sketch's entities, by Onshape's id for each.
+    getModelViewManagers: () => ({ getManager: () => ({ displayedPartStudio: { sketchComponent: { retrieveSketchEntityDeterministicId: () => null, idToMetaData: {} } } }) }),
   };
   const root = {
     btTs: {
@@ -248,6 +250,136 @@ describe('onshapePage', () => {
     expect(toolkit.call('partStudio.features', {})).toEqual({ value: expect.arrayContaining([{ id: 'F2', name: 'Extrude 1', type: 'extrude', state: 'error' }]) });
   });
 
+  it("reads a feature's parameters in the shapes a change takes, with each quantity's expression", () => {
+    const { root, element } = page();
+    const message = (name: string, fields: Record<string, unknown>) => ({ ...fields, getMessageName: () => name });
+    const parameters = [
+      message('bsedit.GBTMParameterBoolean', { parameterId: 'midplane', value: false }),
+      message('bsedit.GBTMParameterEnum', { parameterId: 'endBound', value: 'BLIND' }),
+      // Onshape's own number can trail the expression; the expression is what a change sets.
+      message('bsedit.GBTMParameterQuantity', { parameterId: 'depth', value: 1, units: 'inch', expression: '25 mm' }),
+      message('bsedit.GBTMParameterString', { parameterId: 'note', value: 'hello' }),
+      message('bsedit.GBTMParameterQueryList', {
+        parameterId: 'entities',
+        queries: [
+          message('bsedit.GBTMIndividualSketchRegionQuery', { featureId: 'F1', deterministicIds: [] }),
+          message('bsedit.GBTMIndividualSketchRegionQuery', { featureId: 'F1', deterministicIds: ['JHC'] }),
+          message('bsedit.GBTMIndividualQuery', { deterministicIds: ['JDC', 'JHD'] }),
+        ],
+      }),
+      message('bsedit.GBTMParameterQueryList', { parameterId: 'faces', queries: [message('bsedit.GBTMIndividualCreatedByQuery', {})] }),
+      message('bsedit.GBTMParameterFeatureList', { parameterId: 'instanceFunction', featureIds: ['F1'] }),
+      message('bsedit.GBTMParameterLookupTablePath', { parameterId: 'size', value: { holeType: 'Tapped', size: '#8' } }),
+      message('bsedit.GBTMParameterArray', {
+        parameterId: 'points',
+        items: [message('bsedit.GBTMArrayParameterItem', { parameters: [message('bsedit.GBTMParameterQueryList', { parameterId: 'edge', queries: [message('bsedit.GBTMIndividualQuery', { deterministicIds: ['JHl'] })] }), message('bsedit.GBTMParameterQuantity', { parameterId: 'radius', expression: '2 mm' })] })],
+      }),
+      message('bsedit.GBTMParameterReference', { parameterId: 'imported' }),
+    ];
+    element.nodes[2] = backbone({ ...element.nodes[2]!.attributes, namespace: '', featureMsg: { parameters } });
+    element.nodes[3] = backbone({ ...element.nodes[3]!.attributes, namespace: 'e123::m456', featureMsg: { parameters: [] } });
+    const toolkit = onshapePage({ fail: [] }, root);
+    expect(toolkit.call('partStudio.feature', { id: 'F2' })).toEqual({
+      value: {
+        id: 'F2',
+        name: 'Extrude 1',
+        type: 'extrude',
+        state: 'error',
+        parameters: {
+          midplane: false,
+          endBound: 'BLIND',
+          depth: '25 mm',
+          note: 'hello',
+          entities: [{ sketchRegions: 'F1' }, { id: 'JHC' }, { id: 'JDC' }, { id: 'JHD' }],
+          instanceFunction: [{ feature: 'F1' }],
+          size: { holeType: 'Tapped', size: '#8' },
+          points: [{ edge: [{ id: 'JHl' }], radius: '2 mm' }],
+        },
+      },
+    });
+    expect(toolkit.call('partStudio.feature', { id: 'F9' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('F9') } });
+    expect(toolkit.call('partStudio.feature', { id: 'F3' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('custom feature') } });
+  });
+
+  it("reads a sketch's entities where the 3D view draws them, in millimetres in the sketch's plane, with its constraints and dimensions", () => {
+    const { root, element } = page();
+    const message = (name: string, fields: Record<string, unknown>) => ({ ...fields, getMessageName: () => name });
+    const line = (geometry: Record<string, number>) => message('bsedit.GBTCurveGeometryLine', geometry);
+    const circle = (geometry: Record<string, unknown>) => message('bsedit.GBTCurveGeometryCircle', geometry);
+    // What the sketch keeps is where it was drawn, before Onshape solved it: these are not where it is.
+    const entities = [
+      message('bsedit.GBTMSketchCurveSegment', { entityId: 'a', isConstruction: false, startPointId: 'a.start', endPointId: 'a.end', geometry: line({ pntX: 0, pntY: 0, dirX: 1, dirY: 0 }) }),
+      message('bsedit.GBTMSketchCurve', { entityId: 'k', isConstruction: true, centerId: 'k.center', geometry: circle({ radius: 0.001, xCenter: 0, yCenter: 0, clockwise: false }) }),
+      message('bsedit.GBTMSketchCurveSegment', { entityId: 'arc', isConstruction: false, startPointId: 'arc.start', endPointId: 'arc.end', centerId: 'arc.center', geometry: circle({ radius: 0.001, xCenter: 0, yCenter: 0, clockwise: true }) }),
+      message('bsedit.GBTMSketchPoint', { entityId: 'p', isConstruction: false, x: 0, y: 0 }),
+      message('bsedit.GBTMSketchCurve', { entityId: 'e', isConstruction: false, centerId: 'e.center', geometry: message('bsedit.GBTCurveGeometryEllipse', {}) }),
+    ];
+    const text = (parameterId: string, value: string) => message('bsedit.GBTMParameterString', { parameterId, value });
+    const constraints = [
+      message('bsedit.GBTMSketchConstraint', { entityId: 'c1', constraintType: 1, parameters: [text('localFirst', 'p'), text('localSecond', 'a.end')] }),
+      message('bsedit.GBTMSketchConstraint', {
+        entityId: 'c2',
+        constraintType: 12,
+        parameters: [text('localFirst', 'a.start'), message('bsedit.GBTMParameterQueryList', { parameterId: 'externalSecond', queries: [message('bsedit.GBTMIndividualQuery', { deterministicIds: ['JDC'] })] }), message('bsedit.GBTMParameterEnum', { parameterId: 'direction', value: 'HORIZONTAL' }), message('bsedit.GBTMParameterQuantity', { parameterId: 'length', expression: '#gap' })],
+      }),
+      message('bsedit.GBTMSketchConstraint', { entityId: 'c3', constraintType: 22, parameters: [text('localFirst', 'e'), message('bsedit.GBTMParameterQuantity', { parameterId: 'length', expression: '8 mm' })] }),
+      message('bsedit.GBTMSketchConstraint', { entityId: 'c4', constraintType: 99, parameters: [text('localFirst', 'a')] }),
+    ];
+    // A sketch on the Front plane: its x is the model's x, its y the model's z, and it sits 5 mm along y.
+    const planeMatrix = { m00: 1, m01: 0, m02: 0, m03: 0, m10: 0, m11: 0, m12: -1, m13: 0.005, m20: 0, m21: 1, m22: 0, m23: 0 };
+    element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, isSketch: true, featureMsg: message('bsedit.GBTMSketch', { entities, constraints }), computedDataMsg: { planeMatrix } });
+    // Where the 3D view draws each entity, in the model's metres, as Float32Array points.
+    const at = (x: number, y: number) => [x / 1000, 0.005, y / 1000];
+    const drawn: Record<string, number[][]> = {
+      a: [at(10, 0), at(20, 5)],
+      'a.start': [at(10, 0)],
+      'a.end': [at(20, 5)],
+      k: [at(35, 40), at(30, 45)],
+      'k.center': [at(30, 40)],
+      arc: [at(16, 10), at(10, 4)],
+      'arc.start': [at(16, 10)],
+      'arc.end': [at(10, 4)],
+      'arc.center': [at(10, 10)],
+      p: [at(20, 5)],
+      e: [at(0, 0)],
+    };
+    const ids = Object.fromEntries(Object.keys(drawn).map((name, i) => [name, `J${i}`]));
+    const sketchComponent = {
+      retrieveSketchEntityDeterministicId: (feature: string, name: string) => (feature === 'F1' ? (ids[name] ?? null) : null),
+      idToMetaData: Object.fromEntries(Object.entries(drawn).map(([name, points]) => [ids[name], { meshIncrement: { points: new Float32Array(points.flat()) } }])),
+    };
+    const viewer = root.btTs.graphics.viewer.getActiveViewer() as Record<string, unknown>;
+    viewer.getModelViewManagers = () => ({ getManager: () => ({ displayedPartStudio: { sketchComponent } }) });
+    const toolkit = onshapePage({ fail: [] }, root);
+    expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toEqual({
+      value: {
+        id: 'F1',
+        name: 'Sketch 1',
+        plane: { origin: [0, 5, 0], x: [1, 0, 0], y: [0, 0, 1] },
+        entities: [
+          { line: 'a', from: [10, 0], to: [20, 5], construction: false },
+          { circle: 'k', center: [30, 40], radius: 5, construction: true },
+          { arc: 'arc', center: [10, 10], radius: 6, from: [16, 10], to: [10, 4], clockwise: true, construction: false },
+          { point: 'p', at: [20, 5] },
+          { other: 'e', kind: 'ellipse', construction: false },
+        ],
+        constraints: [
+          { id: 'c1', type: 'coincident', holds: ['p', 'a.end'] },
+          { id: 'c2', type: 'distance', holds: ['a.start'], external: ['JDC'], value: '#gap', direction: 'horizontal' },
+          { id: 'c3', type: 'majorDiameter', holds: ['e'], value: '8 mm' },
+          { id: 'c4', type: 'other', holds: ['a'] },
+        ],
+      },
+    });
+    expect(toolkit.call('partStudio.sketch', { id: 'F2' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('not a sketch') } });
+    // A sketch the 3D view does not draw, such as one below the rollback bar, has no place to read.
+    delete sketchComponent.idToMetaData[ids['a.start']!];
+    expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'failed' } });
+    // A suppressed sketch has no plane: Onshape did not build it.
+    element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, suppressed: true, computedDataMsg: {} });
+    expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('suppressed') } });
+  });
+
   it('turns the view to a standard view by its plain name, answering once Onshape shows it, and refuses one it does not know', async () => {
     const { root, turned } = page();
     const toolkit = onshapePage({ fail: [] }, root);
@@ -293,6 +425,7 @@ describe('onshapePage', () => {
       { piece: 'modelVersion', ok: true },
       { piece: 'featureSpecs', ok: true },
       { piece: 'configurations', ok: true },
+      { piece: 'sketchGeometry', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'standardViews', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'zoomFit', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
     ]);
