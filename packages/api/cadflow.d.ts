@@ -835,6 +835,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.view.turnTo': { args: { view: StandardView }; result: { view: StandardView } };
   /** The same as `cadflow.view.fit()`. */
   'cadflow.view.fit': { args: Record<string, never>; result: Record<string, never> };
+  /** The same as `cadflow.selection.items()`. */
+  'cadflow.selection.items': { args: Record<string, never>; result: Selected[] };
+  /** The same as `cadflow.selection.pointer()`. */
+  'cadflow.selection.pointer': { args: Record<string, never>; result: { item: Selected | null; at: Point | null } };
   /** The same as `cadflow.onshape.commands()`. */
   'cadflow.onshape.commands': { args: Record<string, never>; result: OnshapeCommand[] };
   /** The same as `cadflow.onshape.run(id, values)`. */
@@ -1382,6 +1386,35 @@ export interface ViewTools {
   fit(): Promise<Record<string, never>>;
 }
 
+/** What is selected in the Part Studio or Assembly on screen, and what is under the pointer. Part of the toolkit. Reading never changes the selection. */
+export interface SelectionTools {
+  /**
+   * Answers what is selected, in the order it was selected, each by its kind.
+   * @places partStudio, assembly
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find the selection.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const items = await cadflow.selection.items();
+   * const faces = items.filter((item) => item.kind === 'face');
+   * cadflow.log(`${items.length} selected, ${faces.length} of them faces.`);
+   */
+  items(): Promise<Selected[]>;
+  /**
+   * Answers what is under the pointer in the 3D view, or null, and `at`, the point in the model
+   * under the pointer, or null over empty space and before the pointer has moved over the page.
+   * `selection.changed` and `pointer.moved` say when to read again.
+   * @places partStudio, assembly
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find what is under the pointer.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { item, at } = await cadflow.selection.pointer();
+   * if (item && at) cadflow.log(`Over a ${item.kind} at ${at.map((n) => n.toFixed(1)).join(', ')} mm.`);
+   */
+  pointer(): Promise<{ item: Selected | null; at: Point | null }>;
+}
+
 /** One of Onshape's own commands, as Onshape's tool search offers it in the tab on screen. */
 export interface OnshapeCommand {
   /**
@@ -1660,14 +1693,29 @@ export interface ProgressNote {
 export type PickKind = 'face' | 'edge' | 'vertex';
 
 /**
- * A face, edge or vertex of a part, as `screen.pick` answers it, with Onshape's id for it, such as
- * `selection.changed` gives. Positions are points in the model, directions are unit vectors, and a
- * radius is in millimetres. A field Onshape does not know for the item is left out.
+ * A face, edge or vertex, as `screen.pick` and `cadflow.selection` answer it, with Onshape's id for
+ * it, such as `selection.changed` gives. Positions are points in the model, directions are unit
+ * vectors, and a radius is in millimetres. A field Onshape does not know for the item is left out.
+ * `part` is the part it is on, by the id `partStudio.parts` gives; a plane or a sketch is on no
+ * part. `feature` is the feature that made it. In an Assembly, `path` is the instance it is on, as
+ * instance ids from the top of the Assembly, and positions and directions are left out: they would
+ * be where the part has them, not where the instance is.
  */
-export type Item = { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number } | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; center?: Point; axis?: Point; radius?: number } | { kind: 'vertex'; id: string; point: Point };
+export type Item = ({ kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number } | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; center?: Point; axis?: Point; radius?: number } | { kind: 'vertex'; id: string; point?: Point }) & { part?: string; feature?: string; path?: string[] };
 
 /** The item of a kind: a face for `face`, and so on. */
 export type ItemOf<K extends PickKind> = Extract<Item, { kind: K }>;
+
+/**
+ * Something selected in the Part Studio or Assembly on screen, or under the pointer, by its kind,
+ * with Onshape's id for it. A face, edge or vertex is an `Item`. A `point` is one Onshape finds on
+ * an edge, such as its midpoint, by the edge's id. A `part` has the id `partStudio.parts` gives,
+ * and an `instance` or a `pattern` (a pattern, mirror or replicate) the id `assembly.tree` gives;
+ * an instance's `path` holds the instances it is in, from the top of the Assembly. A `feature` is
+ * one of the feature list's or an Assembly's mates, mate connectors and groups, by its id, with
+ * Onshape's `type` for it, such as `extrude` or `mate`.
+ */
+export type Selected = Item | { kind: 'point'; id: string; point?: Point; path?: string[] } | { kind: 'part'; id: string; name: string } | { kind: 'instance'; id: string; name: string; path: string[] } | { kind: 'pattern'; id: string; name: string } | { kind: 'feature'; id: string; type: string } | { kind: 'folder'; id: string } | { kind: 'other'; id: string };
 
 /** A key the person pressed while your package held input. `key` is the key as typed, such as `a`, `A` or `ArrowUp`. */
 export interface KeyPress {
@@ -1908,6 +1956,8 @@ export interface Cadflow {
   readonly variableStudio: VariableStudioTools;
   /** Turn and fit the 3D view. */
   readonly view: ViewTools;
+  /** Read what is selected and what is under the pointer. */
+  readonly selection: SelectionTools;
   /** Run Onshape's own commands and fill in their dialogs. */
   readonly onshape: OnshapeTools;
   /** Show your interface: React, cadflow's components and icons, in places on screen, with ready-made messages, a pick and input over the view. In page code. */

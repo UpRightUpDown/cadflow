@@ -6,7 +6,7 @@ import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/to
 import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/toolkit/onshape-document';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
 import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
-import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
+import { onshapeScreen, withScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { jsonCopy, Listeners } from './chain.ts';
@@ -19,11 +19,12 @@ export interface PageHost {
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
   /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument` or `onshapeScreen`, in the page's own world and answers it. */
+  // The screen's first: it would also fit the shapes of the ones that only self-test and call.
+  toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
   toolkit(make: typeof onshapePage, fail: string[]): OnshapePage;
   toolkit(make: typeof onshapeChanges, fail: string[]): OnshapeChanges;
   toolkit(make: typeof onshapeCommands, fail: string[]): OnshapeCommands;
   toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
-  toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
   world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[]): Promise<void>;
   /** Runs one more script in a world `world` made. */
@@ -233,6 +234,7 @@ const bootstrap = `(() => {
       change: (changes) => toolkit('assembly.change', { changes }),
     }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
+    selection: Object.freeze({ items: () => toolkit('selection.items'), pointer: () => toolkit('selection.pointer') }),
     onshape: Object.freeze({
       commands: () => toolkit('onshape.commands'),
       run: (id, values) => toolkit('onshape.run', values === undefined ? { id } : { id, values }),
@@ -991,7 +993,7 @@ export function startPage(host: PageHost): void {
           );
           const kit = host.toolkit(onshapeScreen, message.toolkit.fail);
           screenKit = kit;
-          toolkit = { ...page, selfTest: (commit) => [...page.selfTest(commit), ...kit.selfTest(commit)] };
+          toolkit = withScreen(page, kit);
           screen.toolkitReady();
           waitForDocument(readyEvery, Date.now() + readyFor, () => {
             check();

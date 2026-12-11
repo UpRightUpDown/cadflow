@@ -5,7 +5,7 @@
 // Like `onshapePage`, `onshapeScreen` runs in the page's own world, copied there as text: it must
 // use nothing from outside its own body.
 
-import type { ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
+import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
 
 export interface Rect {
   left: number;
@@ -42,6 +42,8 @@ export interface OnshapeScreen {
   geometry(id: string): ToolkitAnswer;
   /** The point in the model under a point of the page, in millimetres, or null over empty space. Never throws. */
   pointAt(x: number, y: number): ToolkitAnswer;
+  /** Runs one of the reads a package calls by name, `selection.items` or `selection.pointer`, as `OnshapePage.call` does. Never throws. */
+  call(name: string, args: unknown): ToolkitAnswer;
   /** Gives the document's right edge `width` CSS pixels for cadflow's column, or all of it back with 0. */
   makeRoom(width: number): void;
   /** Puts `owner`'s entries in a section of Onshape's toolbar, replacing what it had; none takes the section away. */
@@ -89,6 +91,12 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     const r = target.getBoundingClientRect();
     return r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
   };
+  const selectionList = (getter: string) => {
+    const manager = (any.btTs as Any | undefined)?.selectionMgr as Any | undefined;
+    const list = has(manager, getter) ? (call(manager, getter) as { models?: unknown }) : null;
+    if (!Array.isArray(list?.models)) throw new Missing('Not found.');
+    return list as { models: Record<string, unknown>[] };
+  };
   const viewer = () => {
     const viewers = ((any.btTs as Any | undefined)?.graphics as Any | undefined)?.viewer as Any | undefined;
     const found = typeof viewers?.getActiveViewer === 'function' ? (viewers.getActiveViewer as () => unknown)() : undefined;
@@ -120,24 +128,19 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         return dispatcher;
       },
     },
+    // What the view drew at a pixel, and the camera that turns it into a point in the model.
     pointDepth: {
       places: ['partStudio', 'assembly'],
       find: () => {
         const found = viewer();
-        if (!has(found, 'retrieveCanvasLocationWorldPosition')) throw shapeless();
-        return found;
+        const camera = has(found, 'findDepthsInRect', 'getCamera') ? call(found, 'getCamera') : null;
+        if (!has(camera, 'canvasToWorld')) throw shapeless();
+        return { viewer: found, camera };
       },
     },
-    // Onshape's list of what is under the pointer, whose entries carry each item's geometry.
-    hover: {
-      places: ['partStudio', 'assembly'],
-      find: () => {
-        const manager = (any.btTs as Any | undefined)?.selectionMgr as Any | undefined;
-        const list = has(manager, 'getPreselectionList') ? (call(manager, 'getPreselectionList') as { models?: unknown }) : null;
-        if (!Array.isArray(list?.models)) throw new Missing('Not found.');
-        return list as { models: Record<string, unknown>[] };
-      },
-    },
+    // Onshape's lists of what is under the pointer and what is selected, whose entries carry each item's geometry.
+    hover: { places: ['partStudio', 'assembly'], find: () => selectionList('getPreselectionList') },
+    selected: { places: ['partStudio', 'assembly'], find: () => selectionList('getSelectionList') },
     // Onshape says its theme on the page's body.
     theme: {
       places: ['onshape', 'partStudio', 'assembly'],
@@ -185,9 +188,127 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : active ? 'onshape' : 'none';
   };
   const unavailable = (what: string, error: unknown) => ({ error: { code: 'not-available', message: `${what} is off: ${error instanceof Missing ? error.message : 'Onshape refused.'} Onshape itself is fine.` } });
-  const millimetres = (values: unknown[], from: number): number[] | undefined => {
-    const three = values.slice(from, from + 3).map(Number);
-    return three.length === 3 && three.every(Number.isFinite) ? three.map((n) => n * 1000) : undefined;
+  // Three numbers from where Onshape keeps them, a plain or a typed array; points are in metres.
+  const three = (values: unknown, from: number): number[] | undefined => {
+    const found = (values != null && typeof (values as ArrayLike<unknown>).length === 'number' ? Array.from(values as ArrayLike<unknown>) : []).slice(from, from + 3).map(Number);
+    return found.length === 3 && found.every(Number.isFinite) ? found : undefined;
+  };
+  // Onshape keeps many points as 32-bit numbers, so 40 mm reads 39.999999: rounded to a micrometre.
+  const toMillimetres = (metres: number) => Math.round(metres * 1e6) / 1e3;
+  const millimetres = (values: unknown, from: number) => three(values, from)?.map(toMillimetres);
+
+  // What an entry of a selection list is. Onshape's `type` says what kind of selection it is: 0 a
+  // face, edge or vertex, 1 a feature, 2 a part, 3 an instance, 7 a mate, 8 a mate connector, 9 a
+  // point on an edge, 13 a folder. An instance's id is its path from the top of the Assembly.
+  function read(entry: Record<string, unknown>): Record<string, unknown> {
+    const raw = entry.selectionId as unknown;
+    const rawPath = (raw as { path?: unknown } | null)?.path;
+    const id = String(Array.isArray(rawPath) ? rawPath.at(-1) : raw);
+    const occurrence = (entry.occurrence as { path?: unknown } | null)?.path;
+    const path = Array.isArray(occurrence) ? occurrence.map(String) : [];
+    const meta = entry.entityMetaData as { bodyId?: unknown; bodyMetaData?: unknown; featureIds?: unknown[]; geometries?: Record<string, unknown>[]; meshIncrement?: unknown } | undefined;
+    const geometry = Array.isArray(meta?.geometries) ? meta.geometries[0] : undefined;
+    switch (entry.type) {
+      case 0:
+        return { ...shape(id, geometry, meta?.meshIncrement, path.length > 0), ...(meta?.bodyMetaData ? { part: String(meta.bodyId) } : {}), ...(typeof meta?.featureIds?.[0] === 'string' ? { feature: meta.featureIds[0] } : {}), ...(path.length > 0 ? { path } : {}) };
+      case 9: {
+        const point = path.length > 0 ? undefined : millimetres(geometry?.point, 0);
+        return { kind: 'point', id, ...(point ? { point } : {}), ...(path.length > 0 ? { path } : {}) };
+      }
+      case 2:
+        return { kind: 'part', id, name: String(entry.name ?? '') };
+      // A pattern, mirror or replicate is an instance Onshape makes from others.
+      case 3:
+        return ((entry.occurrenceTypes as number) & 4) === 4 ? { kind: 'pattern', id, name: String(entry.name ?? '') } : { kind: 'instance', id, name: String(entry.name ?? ''), path };
+      case 1:
+      case 7:
+      case 8:
+        return { kind: 'feature', id, type: String(entry.featureType ?? (entry.type === 8 ? 'mateConnector' : '')) };
+      case 13:
+        return { kind: 'folder', id };
+      default:
+        return { kind: 'other', id };
+    }
+  }
+  // A face, edge or vertex by its geometry. On an instance, positions and directions are the part's
+  // own, not where the instance puts them, so they are left out.
+  function shape(id: string, geometry: Record<string, unknown> | undefined, mesh: unknown, onInstance: boolean): Record<string, unknown> {
+    if (typeof geometry?.surfaceType === 'number') {
+      const surface = (['plane', 'cylinder', 'cone', 'sphere', 'torus'] as const)[geometry.surfaceType] ?? 'other';
+      const values = geometry.surfaceParameters;
+      const direction = three(values, 3);
+      const facing = direction && surface === 'plane' && geometry.flipComputedNormals === true ? direction.map((n) => -n || 0) : direction;
+      const radius = three(values, 9)?.[0] ?? Number.NaN;
+      const origin = millimetres(values, 0);
+      return {
+        kind: 'face',
+        id,
+        surface,
+        ...(surface !== 'other' && origin && !onInstance ? { origin } : {}),
+        ...(facing && surface !== 'other' && !onInstance ? (surface === 'plane' ? { normal: facing } : { axis: facing }) : {}),
+        ...(surface !== 'plane' && surface !== 'other' && Number.isFinite(radius) && radius > 0 ? { radius: radius * 1000 } : {}),
+      };
+    }
+    if (typeof geometry?.edgeType === 'number') return { kind: 'edge', id, curve: geometry.edgeType === 1 ? 'line' : geometry.edgeType === 3 ? 'circle' : 'other' };
+    if (geometry && 'point' in geometry) {
+      // A vertex's own point is empty: Onshape keeps where it is in the mesh it draws.
+      const point = onInstance ? undefined : (millimetres(geometry.point, 0) ?? millimetres(safely(() => call(mesh, 'getPoint', 0), undefined), 0));
+      return { kind: 'vertex', id, ...(point ? { point } : {}) };
+    }
+    return { kind: 'other', id };
+  }
+
+  // Where the pointer last was on the page, which Onshape's lists do not keep.
+  let pointer: { x: number; y: number } | null = null;
+  if (typeof any.addEventListener === 'function') {
+    (any.addEventListener as (type: string, fn: (event: { clientX: number; clientY: number }) => void, options: object) => void)('pointermove', (event) => (pointer = { x: event.clientX, y: event.clientY }), { capture: true, passive: true });
+  }
+  // The point in the model under a point of the page, in millimetres, or null over empty space.
+  // Onshape draws its planes see-through in front of the model, so the depth read leaves them out,
+  // and a flat face under the pointer, such as a plane's, is met along the line from the eye.
+  function pointUnder(x: number, y: number): number[] | null {
+    const { viewer: found, camera } = use('pointDepth') as { viewer: Any; camera: Any };
+    const canvas = rectOf(use('view') as El);
+    const entry = (use('hover') as { models: Record<string, unknown>[] }).models[0];
+    if (!canvas || !entry) return null;
+    const ratio = safely(() => Number(call(found, 'getEffectiveDevicePixelRatio')) || 1, 1);
+    const [px, py] = [(x - canvas.left) * ratio, (y - canvas.top) * ratio];
+    const world = (depth: number) => Array.from(call(camera, 'canvasToWorld', [px, py, depth]) as ArrayLike<number>);
+    const item = read(entry);
+    if (item.surface === 'plane' && item.origin && item.normal) {
+      const [near, far] = [world(0), world(1)];
+      const [o, n] = [(item.origin as number[]).map((v) => v / 1000), item.normal as number[]];
+      const ray = far.map((v, i) => v - near[i]!);
+      const along = ray.reduce((sum, v, i) => sum + v * n[i]!, 0);
+      if (Math.abs(along) > 1e-12) {
+        const t = o.reduce((sum, v, i) => sum + (v - near[i]!) * n[i]!, 0) / along;
+        return near.map((v, i) => toMillimetres(v + t * ray[i]!));
+      }
+    }
+    const pass = (found as { depthRetrievalPass?: unknown }).depthRetrievalPass;
+    if (has(pass, 'setRetrieveFromPreview')) call(pass, 'setRetrieveFromPreview', false);
+    let depths: unknown;
+    try {
+      depths = call(found, 'findDepthsInRect', px, py, 1, 1, false);
+    } finally {
+      if (has(pass, 'setRetrieveFromPreview')) call(pass, 'setRetrieveFromPreview', true);
+    }
+    const hit = Array.isArray(depths) ? (depths[0] as ArrayLike<number> | undefined) : undefined;
+    if (!hit) return null;
+    const point = Array.from(call(camera, 'canvasToWorld', hit) as ArrayLike<number>).slice(0, 3);
+    return point.length === 3 && point.every(Number.isFinite) ? point.map(toMillimetres) : null;
+  }
+
+  // The reads a package calls by name, with the pieces and places each needs, as onshapePage's functions.
+  const reads: Record<string, { needs: string[]; run: () => unknown }> = {
+    'selection.items': { needs: ['selected'], run: () => (use('selected') as { models: Record<string, unknown>[] }).models.map(read) },
+    'selection.pointer': {
+      needs: ['hover', 'pointDepth', 'view'],
+      run: () => {
+        const entry = (use('hover') as { models: Record<string, unknown>[] }).models[0];
+        return { item: entry ? read(entry) : null, at: entry && pointer ? pointUnder(pointer.x, pointer.y) : null };
+      },
+    },
   };
 
   // Each package's toolbar section and menu entries, put back whenever Onshape draws again.
@@ -423,45 +544,31 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     geometry(id) {
       try {
         const entry = (use('hover') as { models: Record<string, unknown>[] }).models.find((model) => model.selectionId === id);
-        const meta = entry?.entityMetaData as Record<string, unknown> | undefined;
-        const geometry = (Array.isArray(meta?.geometries) ? meta.geometries[0] : undefined) as Record<string, unknown> | undefined;
-        // Only the faces, edges and vertices of parts: planes and sketches have no body.
-        if (!meta || !geometry || meta.bodyId == null) return { value: null };
-        if (typeof geometry.surfaceType === 'number') {
-          const surface = (['plane', 'cylinder', 'cone', 'sphere', 'torus'] as const)[geometry.surfaceType] ?? 'other';
-          const values = Array.isArray(geometry.surfaceParameters) ? (geometry.surfaceParameters as unknown[]) : [];
-          const direction = values.slice(3, 6).map(Number);
-          const facing = direction.length === 3 && direction.every(Number.isFinite) ? (surface === 'plane' && geometry.flipComputedNormals === true ? direction.map((n) => -n || 0) : direction) : undefined;
-          const radius = Number(values[9]);
-          return {
-            value: {
-              kind: 'face',
-              id,
-              surface,
-              ...(surface !== 'other' && millimetres(values, 0) ? { origin: millimetres(values, 0) } : {}),
-              ...(facing && surface !== 'other' ? (surface === 'plane' ? { normal: facing } : { axis: facing }) : {}),
-              ...(surface !== 'plane' && surface !== 'other' && Number.isFinite(radius) && radius > 0 ? { radius: radius * 1000 } : {}),
-            },
-          };
-        }
-        if (typeof geometry.edgeType === 'number') return { value: { kind: 'edge', id, curve: geometry.edgeType === 1 ? 'line' : geometry.edgeType === 3 ? 'circle' : 'other' } };
-        const point = Array.isArray(geometry.point) ? millimetres(geometry.point as unknown[], 0) : undefined;
-        return { value: point ? { kind: 'vertex', id, point } : null };
+        const item = entry ? read(entry) : null;
+        // Only the faces, edges and vertices of parts: planes and sketches are on no part.
+        return { value: item && ['face', 'edge', 'vertex'].includes(item.kind as string) && item.part !== undefined && !(item.kind === 'vertex' && !item.point) ? item : null };
       } catch (error) {
         return unavailable('Reading what is under the pointer', error);
       }
     },
     pointAt(x, y) {
       try {
-        const found = use('pointDepth') as Any;
-        const canvas = rectOf(use('view') as El);
-        // Over empty space Onshape still answers a point, far away; nothing under the pointer means none.
-        if (!canvas || (use('hover') as { models: unknown[] }).models.length === 0) return { value: null };
-        const at = call(found, 'retrieveCanvasLocationWorldPosition', [x - canvas.left, y - canvas.top]) as ArrayLike<number> | null | undefined;
-        const values = at ? Array.from(at) : [];
-        return { value: values.length >= 3 && values.every(Number.isFinite) ? values.slice(0, 3).map((n) => n * 1000) : null };
+        return { value: pointUnder(x, y) };
       } catch (error) {
         return unavailable('Reading the point under the pointer', error);
+      }
+    },
+    call(name) {
+      const fn = Object.hasOwn(reads, name) ? reads[name]! : undefined;
+      if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+      const here = place();
+      if (here !== 'partStudio' && here !== 'assembly') return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and the tab on screen is ${here === 'onshape' ? 'an Onshape document' : 'not an Onshape document'}.` } };
+      const missing = fn.needs.find((piece) => off.has(piece) || options.fail.includes(piece));
+      if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
+      try {
+        return { value: fn.run() };
+      } catch (error) {
+        return unavailable(name, error);
       }
     },
     makeRoom,
@@ -478,5 +585,14 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
       else menus.delete(owner);
       observe();
     },
+  };
+}
+
+/** The toolkit with the screen's reads, which packages call by name, beside the page's own functions. */
+export function withScreen(page: OnshapePage, screen: OnshapeScreen): OnshapePage {
+  return {
+    ...page,
+    selfTest: (commit) => [...page.selfTest(commit), ...screen.selfTest(commit)],
+    call: (name, args) => (name.startsWith('selection.') ? screen.call(name, args) : page.call(name, args)),
   };
 }

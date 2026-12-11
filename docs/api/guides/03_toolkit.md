@@ -1,6 +1,6 @@
 # Use the toolkit
 
-The toolkit is how a package reads and changes the model and controls the 3D view. It is the `document`, `partStudio`, `assembly`, `view` and `onshape` parts of `cadflow`. Each function works through Onshape's own page, so it needs no API key, and none hands your code a raw Onshape object.
+The toolkit is how a package reads and changes the model and controls the 3D view. It is the `document`, `partStudio`, `assembly`, `view`, `selection` and `onshape` parts of `cadflow`. Each function works through Onshape's own page, so it needs no API key, and none hands your code a raw Onshape object.
 
 ## What the toolkit has
 
@@ -27,6 +27,8 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.variableStudio.setVariable(name, expression)` | Sets a variable of the Variable Studio on screen, as its table does | A Variable Studio |
 | `cadflow.view.turnTo(view)` | Turns the view to a standard view and answers once Onshape shows it | A Part Studio or an Assembly |
 | `cadflow.view.fit()` | Zooms the view so the whole model fits | A Part Studio or an Assembly |
+| `cadflow.selection.items()` | Answers what is selected, each by its kind: face, edge, vertex, point, part, instance, pattern, feature or folder | A Part Studio or an Assembly |
+| `cadflow.selection.pointer()` | Answers what is under the pointer, by its kind, and the point in the model under it | A Part Studio or an Assembly |
 | `cadflow.onshape.commands()` | Answers the commands Onshape's tool search offers here, by id and name | A Part Studio or an Assembly |
 | `cadflow.onshape.run(id, values)` | Runs one of Onshape's commands as its button does, and fills in its dialog | A Part Studio or an Assembly |
 | `cadflow.onshape.commit(id, values)` | Makes the feature one of Onshape's feature commands makes, as one step | A Part Studio |
