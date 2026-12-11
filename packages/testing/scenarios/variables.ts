@@ -1,26 +1,22 @@
 // Variables and configurations on the scratch document. Its Part Studio's first extrude must have
-// the depth `25 mm`, and no variables; its Assembly, named by CADFLOW_SCENARIO_ASSEMBLY, must start empty. Acme variables
+// the depth `25 mm`, and no variables; its Assembly must start empty. Acme variables
 // drives the first extrude's depth from #width as one step; Onshape refuses an expression it cannot
 // read; Globex limits keeps a variable as it is through model.changing. The Part Studio must have a
 // list configuration input: Acme pairs inserts a pair from it in the Assembly and Acme variables
 // switches one to its next option. Acme variables' undo and redo send Onshape's own, as Ctrl+Z and
 // Ctrl+Y do: one undo takes each step back whole, and one redo puts the first back. The run puts
-// the extrude back to 25 mm and deletes #width, leaving both tabs as it found them.
+// the extrude back to 25 mm and deletes #width.
 // Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
-import { launchApp, onshapeScratch } from '../src/launcher.ts';
+import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const { profile, document } = onshapeScratch();
-const assemblyUrl = process.env.CADFLOW_SCENARIO_ASSEMBLY;
-if (!assemblyUrl) throw new Error('This scenario needs CADFLOW_SCENARIO_ASSEMBLY: the address of the scratch document’s Assembly.');
 const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 
-const app = await launchApp({
-  profileFrom: profile,
+const app = await launchOnshape({
   packages: ['acme.variables', 'acme.pairs', 'globex.limits'],
   files: {
     // The first tab opens a page outside Onshape: the run touches the scratch document only.
@@ -29,6 +25,7 @@ const app = await launchApp({
   },
   env: { ...process.env, CADFLOW_THEME: theme },
 });
+const { document, assembly: assemblyUrl } = app;
 const { client } = app;
 type Variable = { name: string; type: string; expression: string; feature: string };
 type Listed = { variables: Variable[]; inputs: { id: string; type: string; options?: { id: string }[] }[]; values: Record<string, string>; features: number };
@@ -117,7 +114,7 @@ try {
     if (pair) await run('acme.pairs.remove', pair).catch((error: unknown) => console.log(`  could not delete the pair: ${String(error)}`));
     if (partStudioChanged && partStudio !== null) {
       await client.call(tabsSwitch, { id: partStudio });
-      // A #width left behind fails every later run, so failing to delete it fails this one.
+      // Deleting #width is part of what this run checks.
       const left = await until(
         async () => (await run('acme.variables.unwidth', { depth: '25 mm' }).catch(() => null)) as { variables: Variable[] } | null,
         (now) => now !== null && now.variables.length === 0,

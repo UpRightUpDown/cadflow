@@ -1,10 +1,13 @@
 import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { appQuit, tabsScreenshot } from '@cadflow/contracts/operations';
 import { commandsList, commandsRun, windowScreenshot } from '@cadflow/contracts/shell';
 import type { ControlClient } from '@cadflow/control/client';
 import { launch } from '@cadflow/control/launch';
+import { devtoolsArgs, forgetDevtoolsPort } from './devtools.ts';
+import { joinSession, quietStart } from './onshape-session.ts';
+import { deleteBranch, inWorkspace, makeBranch, parseAddress } from './scratch-branch.ts';
 
 export interface LaunchedApp {
   /** A typed client: `client.call(tabsOpen, { url })`. */
@@ -24,50 +27,45 @@ export interface LaunchedApp {
 export const examplePackages = join(import.meta.dirname, '../packages');
 
 /**
- * What a scenario against real Onshape needs: a copy of a signed-in profile and the scratch
- * document to work in, named by CADFLOW_SCENARIO_PROFILE and CADFLOW_SCENARIO_DOCUMENT. The profile
- * is copied for each run, so a run never changes it.
- */
-export function onshapeScratch(): { profile: string; document: string } {
-  const profile = process.env.CADFLOW_SCENARIO_PROFILE;
-  const document = process.env.CADFLOW_SCENARIO_DOCUMENT;
-  if (!profile || !document) {
-    throw new Error('This scenario needs Onshape: set CADFLOW_SCENARIO_PROFILE to a signed-in profile to copy and CADFLOW_SCENARIO_DOCUMENT to the scratch document.');
-  }
-  return { profile, document };
-}
-
-/**
  * Starts the built app on a fresh user folder and profile in the system's temp folder, never the
  * person's, and answers once outside control does. Given the `run` folder of an earlier launch, it
- * starts again on the same folders, as a restart would. `profileFrom` copies a signed-in profile
- * first; `packages` copies example packages into the user folder and `files` writes files there.
+ * starts again on the same folders, as a restart would. `onshape` signs it in on the shared test
+ * session (see onshape-session.ts). `packages` copies example packages into the user folder and
+ * `files` writes files there.
  * A fresh user folder shows the first-run tour; it is ended at once unless `tour` is true, so
  * pictures show the shell as a person has it after the tour.
  */
 export async function launchApp(
-  options: { run?: string; env?: NodeJS.ProcessEnv; profileFrom?: string; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
+  options: { run?: string; env?: NodeJS.ProcessEnv; onshape?: boolean; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
 ): Promise<LaunchedApp & { run: string }> {
   const run = options.run ?? mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
   const userFolder = join(run, 'user');
   const pictures = join(run, 'pictures');
-  // A copy keeps the run from changing the profile, but Onshape renews its session only in the
-  // profile it is used in, so a profile only ever copied signs out four idle hours after its last
-  // direct use. CADFLOW_SCENARIO_PROFILE_IN_PLACE=1 uses it directly, one run at a time.
-  const inPlace = options.profileFrom !== undefined && process.env.CADFLOW_SCENARIO_PROFILE_IN_PLACE === '1';
-  if (options.profileFrom && !inPlace) cpSync(options.profileFrom, join(run, 'profile'), { recursive: true });
   for (const name of options.packages ?? []) cpSync(join(examplePackages, name), join(userFolder, 'packages', name), { recursive: true });
-  for (const [name, text] of Object.entries(options.files ?? {})) {
+  // Nothing opens Onshape before the run has the session's cookies.
+  const files = options.onshape ? { 'settings.json': quietStart, ...options.files } : options.files;
+  for (const [name, text] of Object.entries(files ?? {})) {
     mkdirSync(join(userFolder, name, '..'), { recursive: true });
     writeFileSync(join(userFolder, name), text);
   }
   // The window works off screen; CADFLOW_SHOW_WINDOW=1 shows it, for a person who wants to watch.
   const show = (options.env ?? process.env).CADFLOW_SHOW_WINDOW === '1';
-  const { client, child } = await launch({ userFolder, profile: inPlace ? options.profileFrom! : join(run, 'profile'), detached: false, show, env: options.env });
+  const profile = join(run, 'profile');
+  // A restart on the same run must read the port this start writes, not the last one's.
+  if (options.onshape) forgetDevtoolsPort(profile);
+  const { client, child } = await launch({ userFolder, profile, detached: false, show, env: options.env, args: options.onshape ? devtoolsArgs : [] });
   if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-  const touring = (await client.call(commandsList, {})).commands.some((command) => command.id === 'tour.end' && command.available);
-  if (touring && !options.tour) await client.call(commandsRun, { id: 'tour.end' });
+  try {
+    const touring = (await client.call(commandsList, {})).commands.some((command) => command.id === 'tour.end' && command.available);
+    if (touring && !options.tour) await client.call(commandsRun, { id: 'tour.end' });
+    if (options.onshape) await joinSession(client, profile);
+  } catch (error) {
+    // The caller gets no app to quit, so this run closes its own.
+    await client.call(appQuit, {}).catch(() => undefined);
+    await exited;
+    throw error;
+  }
 
   return {
     run,
@@ -92,6 +90,42 @@ export async function launchApp(
       await client.call(appQuit, {});
       const code = await exited;
       if (code !== 0) throw new Error(`cadflow exited with code ${code}. See ${join(userFolder, 'logs')}.`);
+    },
+  };
+}
+
+/**
+ * Starts the built app signed in to Onshape, as launchApp does, with a branch of the scratch
+ * document of its own to change: the addresses of its Part Studio and its Assembly in that branch.
+ * The scratch document's tabs are named by CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY,
+ * and quitting deletes the branch.
+ */
+export async function launchOnshape(
+  options: Omit<Parameters<typeof launchApp>[0] & {}, 'onshape'> = {},
+): Promise<LaunchedApp & { run: string; document: string; assembly: string }> {
+  const document = process.env.CADFLOW_SCENARIO_DOCUMENT;
+  const assembly = process.env.CADFLOW_SCENARIO_ASSEMBLY;
+  if (!document || !assembly) throw new Error('This scenario needs the scratch document: set CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY to the addresses of its Part Studio and Assembly.');
+  if (parseAddress(document).document !== parseAddress(assembly).document) throw new Error('CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY must be tabs of the same document.');
+  const app = await launchApp({ ...options, onshape: true });
+  const profile = join(app.run, 'profile');
+  let branch: string;
+  try {
+    branch = await makeBranch(app.client, profile, document, `scenario ${basename(app.run)}`);
+  } catch (error) {
+    await app.quit().catch(() => undefined);
+    throw error;
+  }
+  return {
+    ...app,
+    document: inWorkspace(document, branch),
+    assembly: inWorkspace(assembly, branch),
+    async quit() {
+      try {
+        await deleteBranch(app.client, profile, document, branch);
+      } finally {
+        await app.quit();
+      }
     },
   };
 }

@@ -250,7 +250,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     };
     if (!(await until(opened, showsWithin))) throw fail('failed', 'Onshape did not open the workspace in time.');
     const landed = (use('documentModel') as Model).get('workspaceId');
-    // An id the document does not have opens the document's default workspace instead.
+    // An id the document does not have opens the workspace the account last opened in it instead.
     if (landed !== workspace) throw fail('failed', `This document has no workspace ${workspace} you can open, so Onshape opened ${String(landed)}.`);
     return { workspaceId: workspace };
   }

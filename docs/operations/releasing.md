@@ -3,7 +3,7 @@
 To publish a new version, do the following:
 
 1. In `apps/desktop/package.json`, set `version` to the new version, for example `0.2.0`. In `docs/api/changes.md`, rename **Unreleased** to the same version, and write "No api changes." under it if it is empty. Merge both changes.
-2. On the merge commit, run the scenarios with a signed-in profile and the scratch document, as [docs/internals/06_testing.md](../internals/06_testing.md) says. They include `api-examples`, which runs the examples in the api docs. CI cannot run them, because they need a signed-in Onshape account. Release only if they pass.
+2. On the merge commit, run the scenarios on the shared test session and the scratch document, as [docs/internals/06_testing.md](../internals/06_testing.md) says. They include `api-examples`, which runs the examples in the api docs. CI cannot run them, because they need a signed-in Onshape account. Release only if they pass.
 3. Tag the merge commit and push the tag:
 
    ```sh

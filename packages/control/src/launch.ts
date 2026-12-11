@@ -76,7 +76,8 @@ async function answering(userFolder: string): Promise<{ client: ControlClient; c
 /**
  * Starts cadflow on a user folder and profile and answers once its control server does. If cadflow
  * already runs on that folder, answers with a client for it instead. `detached` lets the app
- * outlive the caller, as the command line needs.
+ * outlive the caller, as the command line needs. `args` go to the app after its own, such as
+ * Chromium switches.
  */
 export async function launch(options: {
   userFolder: string;
@@ -85,6 +86,7 @@ export async function launch(options: {
   /** Shows the window of a run from source, which otherwise works off screen. */
   show?: boolean;
   env?: NodeJS.ProcessEnv;
+  args?: string[];
 }): Promise<Launched> {
   const { userFolder, detached } = options;
   const env = options.env ?? process.env;
@@ -98,7 +100,7 @@ export async function launch(options: {
   const watcher = watch(userFolder);
   try {
     return await new Promise<Launched>((resolve, reject) => {
-      const child = spawn(command, args, { env: childEnv(env, options), detached, stdio: 'ignore', windowsHide: false });
+      const child = spawn(command, [...args, ...(options.args ?? [])], { env: childEnv(env, options), detached, stdio: 'ignore', windowsHide: false });
       const timer = setTimeout(() => {
         const message = `cadflow did not start within ${longestStart / 1000} seconds, and may still be open. See ${join(userFolder, 'logs')}.`;
         finish(() => reject(new Error(message)));

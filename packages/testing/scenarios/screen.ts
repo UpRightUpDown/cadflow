@@ -11,13 +11,11 @@ import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { packagesEval } from '@cadflow/contracts/package-dev';
 import { commandsRun } from '@cadflow/contracts/shell';
-import { launchApp, onshapeScratch } from '../src/launcher.ts';
+import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const { profile, document } = onshapeScratch();
 
-const app = await launchApp({
-  profileFrom: profile,
+const app = await launchOnshape({
   packages: ['acme.blocks', 'acme.measure', 'globex.panel'],
   files: {
     // The first tab opens a page outside Onshape: the run touches the scratch document only.
@@ -25,6 +23,7 @@ const app = await launchApp({
     'packages.json': '{ "on": ["acme.blocks", "acme.measure", "globex.panel"] }\n',
   },
 });
+const { document } = app;
 const { client } = app;
 const run = async (id: string) => (await client.call(commandsRun, { id })).result;
 const evaluate = async (id: string, code: string) => (await client.call(packagesEval, { id, code })).result;

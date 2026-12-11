@@ -1,0 +1,168 @@
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tabsClose, tabsOpen } from '@cadflow/contracts/operations';
+import type { ControlClient } from '@cadflow/control/client';
+
+// A test run's cadflow, read and driven through Chromium's DevTools protocol: what outside control
+// does not offer, such as cookies, or whether a page Onshape moved to is its sign-in page.
+
+/** What a launch needs so that DevTools can reach it: DevTools on a port Chromium picks. */
+export const devtoolsArgs = ['--remote-debugging-port=0'];
+
+const onshapeHome = 'https://cad.onshape.com/documents';
+// Signed out, Onshape loads the page and moves to /signin about a second later, so a page counts as
+// signed in only once it has stayed off /signin this long.
+const settledFor = 10_000;
+
+/** Removes the port file an earlier start left in the profile, so the next start's is the one read. */
+export function forgetDevtoolsPort(profile: string): void {
+  rmSync(join(profile, 'DevToolsActivePort'), { force: true });
+}
+
+/** What a page answers once its DevTools connection has closed: nothing more will come from it. */
+export class PageClosed extends Error {
+  constructor() {
+    super('The page closed.');
+  }
+}
+
+/** Tries `check` every half second until it answers something; a failed try counts as not yet, unless the page closed. */
+export async function waitFor<T>(what: string, check: () => Promise<T | undefined | null | false>, within = 60_000): Promise<T> {
+  const end = Date.now() + within;
+  for (;;) {
+    // A page between two addresses cannot be read for a moment; that counts as not yet.
+    const found = await check().catch((error: unknown) => {
+      if (error instanceof PageClosed) throw error;
+      return undefined;
+    });
+    if (found) return found;
+    if (Date.now() > end) throw new Error(`Gave up waiting for ${what}.`);
+    await new Promise((done) => setTimeout(done, 500));
+  }
+}
+
+/** The DevTools port of the cadflow started on `profile` with `devtoolsArgs`. */
+export function devtoolsPort(profile: string): Promise<number> {
+  return waitFor('DevTools to start', async () => {
+    const file = join(profile, 'DevToolsActivePort');
+    return existsSync(file) ? Number(readFileSync(file, 'utf8').split('\n')[0]) : undefined;
+  }, 10_000);
+}
+
+interface Target {
+  id: string;
+  type: string;
+  url: string;
+  webSocketDebuggerUrl: string;
+}
+
+async function pages(port: number): Promise<Target[]> {
+  const answer = await fetch(`http://127.0.0.1:${port}/json/list`);
+  return ((await answer.json()) as Target[]).filter((target) => target.type === 'page');
+}
+
+/** One page, or the browser itself, driven through DevTools. */
+export class Page {
+  private next = 0;
+  private waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+
+  private socket: WebSocket;
+
+  private constructor(socket: WebSocket) {
+    this.socket = socket;
+    socket.addEventListener('message', (event) => {
+      const message = JSON.parse(String(event.data)) as { id?: number; result?: unknown; error?: { message: string } };
+      const waiter = message.id === undefined ? undefined : this.waiting.get(message.id);
+      if (!waiter) return;
+      this.waiting.delete(message.id!);
+      if (message.error) waiter.reject(new Error(message.error.message));
+      else waiter.resolve(message.result);
+    });
+    socket.addEventListener('close', () => {
+      for (const waiter of this.waiting.values()) waiter.reject(new PageClosed());
+      this.waiting.clear();
+    });
+  }
+
+  static open(url: string): Promise<Page> {
+    const socket = new WebSocket(url);
+    return new Promise((resolve, reject) => {
+      socket.addEventListener('open', () => resolve(new Page(socket)), { once: true });
+      socket.addEventListener('error', () => reject(new Error('DevTools refused the connection.')), { once: true });
+    });
+  }
+
+  /** The browser of the cadflow started on `profile`, for what is not one page's, such as cookies. */
+  static async browser(profile: string): Promise<Page> {
+    const port = await devtoolsPort(profile);
+    const version = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as { webSocketDebuggerUrl: string };
+    return Page.open(version.webSocketDebuggerUrl);
+  }
+
+  send(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    if (this.socket.readyState !== WebSocket.OPEN) return Promise.reject(new PageClosed());
+    const id = ++this.next;
+    this.socket.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }));
+  }
+
+  /** The value of an expression in the page, once any promise it makes has settled. */
+  async read<T>(expression: string): Promise<T> {
+    const answer = (await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })) as { result: { value: T }; exceptionDetails?: { text: string; exception?: { description?: string } } };
+    if (answer.exceptionDetails) throw new Error(`The page could not be read: ${answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text}`);
+    return answer.result.value;
+  }
+
+  close(): void {
+    this.socket.close();
+  }
+}
+
+/** Opens an Onshape page in a tab of its own, hands the page to `act`, and closes the tab. */
+export async function onOnshape<T>(client: ControlClient, profile: string, act: (page: Page) => Promise<T>, url = onshapeHome): Promise<T> {
+  const port = await devtoolsPort(profile);
+  const before = new Set((await pages(port)).map((target) => target.id));
+  const { tab } = await client.call(tabsOpen, { url });
+  try {
+    const target = await waitFor('the new tab', async () => (await pages(port)).find((t) => !before.has(t.id) && t.url.startsWith('https://cad.onshape.com/')));
+    const page = await Page.open(target.webSocketDebuggerUrl);
+    try {
+      return await act(page);
+    } finally {
+      page.close();
+    }
+  } finally {
+    // A person may have closed the tab already; that must not hide how `act` ended.
+    await client.call(tabsClose, { id: tab.id }).catch(() => undefined);
+  }
+}
+
+/**
+ * Whether the page settles signed in to Onshape, or on its sign-in page. With `signIn`, it waits on
+ * the sign-in page for a person to sign in, for as long as `signIn` gives them.
+ */
+export function settles(page: Page, signIn?: { within: number }): Promise<'signed-in' | 'signed-out'> {
+  let since = 0;
+  return waitFor('Onshape to show a signed-in page or its sign-in page', async () => {
+    // Signed in means off /signin, on Onshape's own loaded page, for settledFor without a break.
+    const seen = await page
+      .read<{ onshape: boolean; path: string; ready: boolean }>(
+        `({ onshape: location.origin === 'https://cad.onshape.com', path: location.pathname, ready: document.readyState === 'complete' })`,
+      )
+      .catch((error: unknown) => {
+        since = 0;
+        throw error;
+      });
+    if (!seen.onshape || !seen.ready || seen.path.startsWith('/signin')) {
+      since = 0;
+      return seen.onshape && seen.path.startsWith('/signin') && !signIn ? 'signed-out' : undefined;
+    }
+    since ||= Date.now();
+    return Date.now() - since >= settledFor ? 'signed-in' : undefined;
+  }, signIn?.within);
+}
+
+/** Whether the cadflow behind `client` is signed in to Onshape. Opening Onshape renews the session. */
+export function isSignedIn(client: ControlClient, profile: string): Promise<boolean> {
+  return onOnshape(client, profile, async (page) => (await settles(page)) === 'signed-in');
+}

@@ -1,22 +1,20 @@
 // A Part Studio's configuration and the kinds of value beyond plain ones, on the scratch document.
 // A package lists what the Part Studio offers; adds a Size input with two options, adds a third and
 // shows it, as one step; renames and deletes it; and mirrors a block of its own by a feature list.
-// The run leaves the Part Studio as it found it.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesEval } from '@cadflow/contracts/package-dev';
-import { launchApp, onshapeScratch } from '../src/launcher.ts';
+import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const { profile, document } = onshapeScratch();
-const app = await launchApp({
-  profileFrom: profile,
+const app = await launchOnshape({
   packages: ['acme.views'],
   files: {
     'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
     'packages.json': '{ "on": ["acme.views"] }\n',
   },
 });
+const { document } = app;
 const { client } = app;
 type Input = { id: string; name: string; options?: { id: string; name: string }[] };
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.

@@ -3,20 +3,16 @@
 // example of host code; the scenario runs it, then runs each command the example handed to
 // cadflow.commands.handle, and fails on the first that throws. Then it changes a
 // setting, which calls the setting.changed listeners the examples registered. Examples of the
-// Assembly run in the scratch document's Assembly, named by CADFLOW_SCENARIO_ASSEMBLY, after the
-// rest. An example that waits on the person, as a pick does, is skipped: only the person can answer
-// it. npm run check:docs type-checks every example, these too, without Onshape.
+// Assembly run in the scratch document's Assembly after the rest. An example that waits on the
+// person, as a pick does, is skipped: only the person can answer it. npm run check:docs type-checks every example, these too, without Onshape.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { acmeManifest } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
-import { launchApp, onshapeScratch } from '../src/launcher.ts';
+import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const { profile, document } = onshapeScratch();
-const assemblyUrl = process.env.CADFLOW_SCENARIO_ASSEMBLY;
-if (!assemblyUrl) throw new Error('This scenario needs CADFLOW_SCENARIO_ASSEMBLY: the address of the scratch document’s Assembly.');
 const examples = examplesOf(readSources()).filter((example) => example.lang === 'ts');
 const inAssembly = (code: string) => code.includes('cadflow.assembly.');
 const placeOf = (example: (typeof examples)[number]) => (example.host ? 'app' : inAssembly(example.code) ? 'assembly' : 'partStudio');
@@ -63,8 +59,7 @@ const page = [settle, tidy, ...examples.flatMap((example, index) => (example.hos
 // The examples of host code run in acme's host, as commands in the app place.
 const host = examples.flatMap((example, index) => (example.host ? [handler(example, index)] : [])).join('\n\n');
 
-const app = await launchApp({
-  profileFrom: profile,
+const app = await launchOnshape({
   files: {
     // The first tab opens a page outside Onshape: the run touches the scratch document only.
     'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
@@ -74,6 +69,7 @@ const app = await launchApp({
     'packages/acme/host.js': host,
   },
 });
+const { document, assembly: assemblyUrl } = app;
 const { client } = app;
 
 // What was there before the run, which it leaves. Without it, the run tidies nothing.

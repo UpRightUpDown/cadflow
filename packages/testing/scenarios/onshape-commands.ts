@@ -2,21 +2,17 @@
 // commands, again after a reload; opens Fillet, a sketch with Line in it, and an Extrude with a depth filled in and closes each
 // without a change; checks the errors for an unknown id, a refused value and a parameter that is not
 // there; commits an extrude of the last sketch as one step and deletes it; and opens a fastened
-// mate with its offset on in the Assembly, named by CADFLOW_SCENARIO_ASSEMBLY, and closes it. The run
-// leaves the document as it found it. Set CADFLOW_THEME to light or dark for the pictures.
+// mate with its offset on in the Assembly, and closes it.
+// Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { tabsNavigate, tabsOpen } from '@cadflow/contracts/operations';
 import { commandsRun } from '@cadflow/contracts/shell';
-import { launchApp, onshapeScratch } from '../src/launcher.ts';
+import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const { profile, document } = onshapeScratch();
-const assemblyUrl = process.env.CADFLOW_SCENARIO_ASSEMBLY;
-if (!assemblyUrl) throw new Error('This scenario needs CADFLOW_SCENARIO_ASSEMBLY: the address of the scratch document’s Assembly.');
 const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 
-const app = await launchApp({
-  profileFrom: profile,
+const app = await launchOnshape({
   packages: ['acme.dialogs'],
   files: {
     // The first tab opens a page outside Onshape: the run touches the scratch document only.
@@ -25,6 +21,7 @@ const app = await launchApp({
   },
   env: { ...process.env, CADFLOW_THEME: theme },
 });
+const { document, assembly: assemblyUrl } = app;
 const { client } = app;
 const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
 type Feature = { id: string; name: string; type: string };

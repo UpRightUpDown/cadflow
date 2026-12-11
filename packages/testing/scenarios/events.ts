@@ -9,10 +9,9 @@ import assert from 'node:assert/strict';
 import { logsRead, tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { packagesList, packagesMove, packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet, shellShow } from '@cadflow/contracts/shell';
-import { launchApp, onshapeScratch } from '../src/launcher.ts';
+import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const { profile, document } = onshapeScratch();
 const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 
 // Two made-up packages written here: one that notes when Acme's view turn is about to run, and one
@@ -22,8 +21,7 @@ const initech = (id: string, name: string, code: string) => ({
   [`packages/${id}/page.js`]: code,
 });
 
-const app = await launchApp({
-  profileFrom: profile,
+const app = await launchOnshape({
   packages: ['acme.views', 'globex.watch'],
   files: {
     // The first tab opens a page outside Onshape: the run touches the scratch document only.
@@ -38,6 +36,7 @@ const app = await launchApp({
   },
   env: { ...process.env, CADFLOW_THEME: theme },
 });
+const { document } = app;
 const { client } = app;
 const shot = async (name: string) => console.log(`  picture: ${await app.windowShot(`${name}-${theme}`)}`);
 const turn = async () => client.call(commandsRun, { id: 'acme.views.turn' });

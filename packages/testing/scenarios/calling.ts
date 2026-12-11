@@ -11,14 +11,12 @@ import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall, packagesAllowOutside, packagesDocs, packagesList, packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet, shellShow } from '@cadflow/contracts/shell';
-import { launchApp, onshapeScratch } from '../src/launcher.ts';
+import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const { profile, document } = onshapeScratch();
 const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 
-const app = await launchApp({
-  profileFrom: profile,
+const app = await launchOnshape({
   packages: ['acme.views', 'globex.watch', 'initech.report'],
   files: {
     // The first tab opens a page outside Onshape: the run touches the scratch document only.
@@ -29,6 +27,7 @@ const app = await launchApp({
   },
   env: { ...process.env, CADFLOW_THEME: theme },
 });
+const { document } = app;
 const { client } = app;
 const shot = async (name: string) => console.log(`  picture: ${await app.windowShot(`${name}-${theme}`)}`);
 const run = async (id: string, args?: Record<string, string>) => (await client.call(commandsRun, { id, ...(args ? { args } : {}) })).result;

@@ -1,20 +1,18 @@
 // Changing the model on the scratch document, whose Part Studio must start empty. Acme blocks adds
 // a block as one step, edits, renames, suppresses and deletes it; Onshape rejects an extrude of
 // nothing and a step is taken back whole; Globex limits changes a depth and stops a step through
-// model.changing. The run leaves the Part Studio empty, as it found it.
+// model.changing.
 // Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
-import { launchApp, onshapeScratch } from '../src/launcher.ts';
+import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const { profile, document } = onshapeScratch();
 const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 
-const app = await launchApp({
-  profileFrom: profile,
+const app = await launchOnshape({
   packages: ['acme.blocks', 'globex.limits'],
   files: {
     // The first tab opens a page outside Onshape: the run touches the scratch document only.
@@ -23,6 +21,7 @@ const app = await launchApp({
   },
   env: { ...process.env, CADFLOW_THEME: theme },
 });
+const { document } = app;
 const { client } = app;
 const run = async (id: string, args?: Record<string, string>) => (await client.call(commandsRun, { id, ...(args ? { args } : {}) })).result;
 const features = async () => (await run('acme.blocks.list')) as string[];
