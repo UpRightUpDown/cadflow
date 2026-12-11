@@ -95,15 +95,23 @@ export async function launchApp(
     },
     async record(name, step) {
       if (!evidenceFolder()) return step();
-      // Pictures as fast as the window gives them, on until two in a row match after the step.
+      // Pictures as fast as the window gives them: the first before the step starts, then on until
+      // two taken after it ended match.
       const frames: { png: string; at: number }[] = [];
+      const shoot = async () => {
+        const started = Date.now();
+        const { png } = await client.call(windowScreenshot, {});
+        frames.push({ png, at: Date.now() });
+        return started;
+      };
       // An object, as the step's end is set from outside the loop that reads it.
       const watch = { ended: 0 };
+      // A window that cannot be pictured stops the recording below, with a note, not the step.
+      await shoot().catch(() => 0);
       const capturing = (async () => {
         for (let same = 0; !watch.ended || (same < 2 && Date.now() - watch.ended < 5000); ) {
-          const { png } = await client.call(windowScreenshot, {});
-          same = png === frames.at(-1)?.png ? same + 1 : 0;
-          frames.push({ png, at: Date.now() });
+          const started = await shoot();
+          same = watch.ended && started >= watch.ended && frames.at(-1)!.png === frames.at(-2)?.png ? same + 1 : 0;
         }
       })().catch((error: unknown) => console.log(`  the recording stopped: ${String(error)}`));
       try {

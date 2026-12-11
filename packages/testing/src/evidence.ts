@@ -40,7 +40,8 @@ export function startProving(into: string): void {
   const target = assert as unknown as Record<string, unknown>;
   for (const name of Object.keys(target)) {
     const check = target[name];
-    if (typeof check !== 'function' || name === 'AssertionError' || name === 'CallTracker' || name === 'strict') continue;
+    // Classes, such as AssertionError and Assert, are made with new and check nothing themselves.
+    if (typeof check !== 'function' || /^[A-Z]/.test(name) || name === 'strict') continue;
     target[name] = function (this: unknown, ...args: unknown[]) {
       const at = callSite();
       try {
@@ -122,15 +123,19 @@ function callSite(): { what: string; where: string } {
   return { what: 'a check', where: '' };
 }
 
-const code = (text: string) => `<code>${text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</code>`;
+// A Markdown code span, fenced with more backticks than the text holds in a row.
+function code(text: string): string {
+  const fence = '`'.repeat(Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length)) + 1);
+  return `${fence} ${text} ${fence}`;
+}
 const run = (command: string, args: string[], cwd?: string) => execFileSync(command, args, { cwd, encoding: 'utf8' }).trim();
 
-/** Writes evidence.md, its pictures named by `link`, and answers its path. */
-export function writeEvidence(link: (file: string) => string = (file) => file): string {
+/** Writes evidence.md into `into`, its pictures named by `link`, and answers its path. */
+export function writeEvidence(link: (file: string) => string = (file) => file, into = folder): string {
   if (!folder) throw new Error('This run is not proving.');
   const text = scenarios.map((scenario) => {
     const lines = [`### Scenario \`${scenario.name}\` ${scenario.failure === undefined ? 'passed' : 'failed'}`, ''];
-    if (scenario.failure !== undefined) lines.push(`> ${scenario.failure.split('\n').join('\n> ')}`, '');
+    if (scenario.failure !== undefined) lines.push('```', scenario.failure.replaceAll('```', "'''"), '```', '');
     if (scenario.checks.length > 0) {
       lines.push(`<details><summary>What it checked (${scenario.checks.length})</summary>`, '');
       for (const check of scenario.checks) {
@@ -147,14 +152,14 @@ export function writeEvidence(link: (file: string) => string = (file) => file): 
     }
     return lines.join('\n');
   });
-  const file = join(folder, 'evidence.md');
+  const file = join(into ?? folder, 'evidence.md');
   writeFileSync(file, text.join('\n'));
   return file;
 }
 
 /**
- * Puts the evidence in a new secret gist on the signed-in GitHub account, with gh, and rewrites
- * evidence.md to show its pictures from there, so it pastes into a PR as it is. Answers the gist's address.
+ * Puts the evidence in a new secret gist on the signed-in GitHub account, with gh. The gist's
+ * evidence.md shows its pictures from the gist, so it pastes into a PR as it is. Answers the gist's address.
  */
 export function pushToGist(): string {
   if (!folder) throw new Error('This run is not proving.');
@@ -165,9 +170,10 @@ export function pushToGist(): string {
   const owner = run('gh', ['api', 'user', '--jq', '.login']);
   const clone = mkdtempSync(join(tmpdir(), 'cadflow-evidence-gist-'));
   run('git', ['clone', '--quiet', `https://gist.github.com/${id}.git`, clone]);
-  for (const file of readdirSync(folder)) if (file !== 'evidence.md') copyFileSync(join(folder, file), join(clone, file));
-  writeEvidence((file) => `https://gist.githubusercontent.com/${owner}/${id}/raw/${file}`);
-  copyFileSync(join(folder, 'evidence.md'), join(clone, 'evidence.md'));
+  const files = readdirSync(folder).filter((file) => file !== 'evidence.md');
+  if (files.length === 0) return url;
+  for (const file of files) copyFileSync(join(folder, file), join(clone, file));
+  writeEvidence((file) => `https://gist.githubusercontent.com/${owner}/${id}/raw/${file}`, clone);
   run('git', ['add', '-A'], clone);
   run('git', ['commit', '--quiet', '-m', 'Scenario evidence'], clone);
   run('git', ['push', '--quiet'], clone);

@@ -43,8 +43,7 @@ for (const name of chosen) {
   }
 }
 if (prove) {
-  const evidence = writeEvidence();
+  console.log(`evidence: ${writeEvidence()}`);
   if (gist) console.log(`evidence: ${pushToGist()}\n  Look at every picture for anything private before it goes in a PR.`);
-  console.log(`evidence: ${evidence}`);
 }
 process.exitCode = failed > 0 ? 1 : 0;
