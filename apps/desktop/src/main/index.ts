@@ -194,14 +194,14 @@ function push(): void {
 let lastMenu = '';
 let menuCommands: ShellState['commands'] = [];
 let menuPackages: ShellState['packages'] = [];
-function updateMenu(list: ShellState['commands'], packages: ShellState['packages']): void {
+function updateMenu(list: ShellState['commands'], installed: ShellState['packages']): void {
   if (!mac) return;
-  const names = new Map(packages.map((p) => [p.id, p.name]));
+  const names = new Map(installed.map((p) => [p.id, p.name]));
   const text = JSON.stringify([list, [...names]]);
   if (text === lastMenu) return;
   lastMenu = text;
   menuCommands = list;
-  menuPackages = packages;
+  menuPackages = installed;
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(list, (id) => runCommand(id, 'shell'), names)));
 }
 
