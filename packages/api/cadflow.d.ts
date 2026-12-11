@@ -467,6 +467,9 @@ export interface BillOfMaterialsRow {
  * - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an
  *   instance, `distance` apart, or `circular` round an edge, over `angle`, a full turn if left out.
  * - `mirror` copies instances across a plane through a face of an instance.
+ * - `update` moves an instance that is `outOfDate` to the newest version of the document it comes
+ *   from, as the Reference manager's selective update does. An instance already at the newest
+ *   version is left as it is. One that follows a tab of this workspace has no version and is refused.
  *
  * A pattern or mirror is known by its id, which the step answers in `added` and under its
  * `ref`, and `assembly.tree` lists in `patterns`; `delete` and `suppress` take it.
@@ -496,6 +499,7 @@ export type AssemblyChange =
   | { show: string }
   | { delete: string }
   | { configure: string; values: { [input: string]: string } }
+  | { update: string }
   | { folder: { name: string; holds: string[]; ref?: string } }
   | { unpack: string };
 
@@ -505,8 +509,17 @@ export interface Instance {
   id: string;
   /** The name shown in the instance list, such as `Part 1 <1>`. */
   name: string;
-  /** Where it comes from: the document and tab, and the part's id, empty for an Assembly. */
-  source: { documentId: string; elementId: string; partId: string };
+  /**
+   * Where it comes from: the document and tab, the part's id, empty for an Assembly, and the
+   * version of the document, empty when it follows a tab of this workspace.
+   */
+  source: { documentId: string; elementId: string; partId: string; versionId: string };
+  /**
+   * Whether it comes from a version of a document that has a newer version, as Onshape's instance
+   * list marks it. Onshape checks a moment after the Assembly opens, and false until then.
+   * `assembly.change` with `update` moves it to the newest version.
+   */
+  outOfDate: boolean;
   /** Where its origin is, in millimetres. */
   position: Point;
   /** Whether it is fixed where it is. */
@@ -1338,7 +1351,7 @@ export interface AssemblyTools {
    * @throws rejected Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place The tab on screen is not an Assembly, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-   * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
+   * @throws failed Onshape did not answer in time, had not yet checked an instance's versions, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { refs } = await cadflow.assembly.change([

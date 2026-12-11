@@ -85,7 +85,7 @@ function page(elementType = 0) {
       getElementConfigurationPlainObject: (id: string) => (id === 'e1' ? configuration.values : null),
     },
   };
-  return { root, turned, element, selected, hovered, changes, configuration };
+  return { root, turned, element, model, selected, hovered, changes, configuration };
 }
 
 describe('onshapePage', () => {
@@ -412,14 +412,15 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, page().root).call('constructor', {})).toMatchObject({ error: { code: 'unknown-function' } });
   });
   it('reads the instances, mates and mate connectors at the top of an Assembly', () => {
-    const { root, element } = page(1);
+    const { root, element, model } = page(1);
     const node = (name: string, fields: Record<string, unknown>) => ({ getMessageName: () => name, status: { statusType: 0, suppressed: false }, ...fields });
     const tree = new Map<string, unknown>([
       ['', node('assembly.tree.GBTAssemblyTreeInstance', {})],
       ['mateList', node('assembly.tree.GBTAssemblyTreeFolder', {})],
       ['Ma', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <1>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
       // A suppressed instance, as Onshape's tree has it: in its common flags, not its status.
-      ['Mb', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Gear <1>', partOrFeatureId: 'JKD', referenceData: { documentId: 'd2', elementId: 'p2' }, commonFlags: 1 })],
+      // From a version of another document that has a newer version, as Onshape marks it.
+      ['Mb', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Gear <1>', partOrFeatureId: 'JKD', referenceData: { documentId: 'd2', elementId: 'p2', versionId: 'v1' }, commonFlags: 1 })],
       ['mateList.F1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 1', mateType: 'FASTENED', mateConnectors: ['C1', 'C2'], status: { statusType: 3, statusMsg: 'Mate cannot resolve mate connectors.', suppressed: false } })],
       ['mateList.F1.C1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: ['Ma'] })],
       ['mateList.C2', node('assembly.tree.GBTAssemblyTreeMateConnector', { displayName: 'Top', occurrences: ['Mb'] })],
@@ -430,6 +431,7 @@ describe('onshapePage', () => {
       ['P1.I1', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <3>' })],
     ]);
     Object.assign(element, { definition: { assemblyTree: { pathToNodes: tree } } });
+    Object.assign(model, { externalOutOfDateReferenceData: { versionIdAndElementIdToVersionInfo: { v1p2: { isOutOfDate: true, latestVersionId: 'v2' } } } });
     const transform = (x: number) => ({ m03: x, m13: 0.02, m23: -0.0125 });
     const occurrences = {
       Ma: { occurrenceData: { transform: transform(0), isFixed: true, isHidden: false } },
@@ -440,9 +442,9 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, root).call('assembly.tree', {})).toEqual({
       value: {
         instances: [
-          { id: 'Ma', name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID' }, position: [0, 20, -12.5], fixed: true, hidden: false, suppressed: false, folder: null },
-          { id: 'Mb', name: 'Gear <1>', source: { documentId: 'd2', elementId: 'p2', partId: 'JKD' }, position: [60, 20, -12.5], fixed: false, hidden: true, suppressed: true, folder: null },
-          { id: 'Mc', name: 'Part 1 <2>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID' }, position: [0, 20, -12.5], fixed: false, hidden: false, suppressed: false, folder: 'G1' },
+          { id: 'Ma', name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], fixed: true, hidden: false, suppressed: false, folder: null },
+          { id: 'Mb', name: 'Gear <1>', source: { documentId: 'd2', elementId: 'p2', partId: 'JKD', versionId: 'v1' }, outOfDate: true, position: [60, 20, -12.5], fixed: false, hidden: true, suppressed: true, folder: null },
+          { id: 'Mc', name: 'Part 1 <2>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], fixed: false, hidden: false, suppressed: false, folder: 'G1' },
         ],
         folders: [{ id: 'G1', name: 'Pair', folder: null, holds: ['Mc'] }],
         mates: [{ id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'] }],

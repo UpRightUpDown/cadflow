@@ -32,6 +32,7 @@ export type PlannedAssemblyChange =
   | { hide: string; hidden: boolean }
   | { delete: string }
   | { configure: string; values: Record<string, string> }
+  | { update: string }
   | { folder: { name: string; holds: string[]; ref?: string } }
   | { unpack: string };
 
@@ -74,6 +75,7 @@ const kinds = {
   folder: z.strictObject({ folder: z.strictObject({ name, holds: z.array(id).min(1).max(500), ref: id.optional() }) }),
   unpack: z.strictObject({ unpack: id }),
   configure: z.strictObject({ configure: id, values: z.record(id, name).refine((v) => Object.keys(v).length > 0, 'give at least one input and the option to set it to.') }),
+  update: z.strictObject({ update: id }),
 };
 const metres = (mm: Point): Point => [mm[0] / 1000, mm[1] / 1000, mm[2] / 1000];
 

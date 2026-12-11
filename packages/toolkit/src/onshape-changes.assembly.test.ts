@@ -22,6 +22,8 @@ interface Instance {
   source?: string;
   configuration?: Record<string, string>;
   suppressed?: boolean;
+  // The version of another document it comes from; none when it follows a tab of this workspace.
+  version?: string;
 }
 interface Feature {
   featureType: 'mate' | 'mateConnector' | 'mateGroup';
@@ -134,6 +136,10 @@ const names = [
   'assembly.GBTMParameterQueryWithOccurrenceList',
   'ui.assembly.GBTUiCreateMateConnector',
   'assembly.tree.GBTAssemblyTreeParametricInstance',
+  'ui.assembly.GBTUiUpdateExternalReferences',
+  'ui.externalreference.GBTChangeReferenceItem',
+  'ui.externalreference.GBTChangeReferenceMatchVersion',
+  'ui.externalreference.GBTChangeReferenceToVersion',
 ];
 const classes = new Map(names.map((name) => [name, classOf(name)]));
 const make = (name: string, fields: Fields = {}) => Object.assign(new (classes.get(name)!)(), fields) as Message;
@@ -366,6 +372,18 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         }
         record(String(message.editDescription));
         return { error: '' };
+      // The Reference manager's selective update: each item's instances from the version it matches
+      // move to the version it names.
+      case 'ui.assembly.GBTUiUpdateExternalReferences':
+        for (const item of message.changeItems as Fields[]) {
+          const from = item.matchCriteria as Fields;
+          for (const id of item.nodeIds as string[]) {
+            const instance = s.instances[id]!;
+            if (instance.version === from.versionId && (!from.elementId || instance.source === from.elementId)) instance.version = String((item.toState as Fields).versionId);
+          }
+        }
+        record(String(message.editDescription));
+        return {};
       case 'ui.GBTUiRenameFeature':
         (s.features[String(message.featureId)] ?? s.folders[String(message.featureId)])!.name = String(message.newName);
         record(String(message.editDescription));
@@ -456,7 +474,12 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
       const rank = (folder: string | undefined, order: number) =>
         [...Object.values(state.instances).filter((i) => i.folder === folder).map((i) => i.order), ...(folder ? [] : Object.values(state.folders).map((f) => f.order))].filter((o) => o < order).length;
       for (const [id, f] of Object.entries(state.folders)) tree.set(id, make('assembly.tree.GBTAssemblyTreeFolder', { displayName: f.name, indexInParent: rank(undefined, f.order) }));
-      for (const [id, instance] of Object.entries(state.instances)) tree.set(instance.folder ? `${instance.folder}.${id}` : id, make('assembly.tree.GBTAssemblyTreeInstance', { displayName: instance.name, indexInParent: rank(instance.folder, instance.order), type: instance.assembly ? 1 : 0 }));
+      for (const [id, instance] of Object.entries(state.instances)) tree.set(instance.folder ? `${instance.folder}.${id}` : id, make('assembly.tree.GBTAssemblyTreeInstance', {
+            displayName: instance.name,
+            indexInParent: rank(instance.folder, instance.order),
+            type: instance.assembly ? 1 : 0,
+            referenceData: { documentId: instance.version ? 'd2' : '', elementId: instance.source ?? 'p1', versionId: instance.version ?? '' },
+          }));
       for (const id of Object.keys(state.features)) tree.set(`mateList.${id}`, make('assembly.tree.GBTAssemblyTreeFolder'));
       for (const [id, f] of Object.entries(state.parametric)) {
         const failing = parametricFailing(f);
@@ -485,7 +508,14 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
     { elementId: 'p3', name: 'Sizes', elementType: 0 },
     { elementId: 'p4', name: 'Gauges', elementType: 0 },
   ].map((tab) => ({ get: (key: string) => (tab as Fields)[key] }));
+  // The other document's versions, newest last, and what Onshape knows of each instance's version.
+  const versions = { v1: 'V1', v2: 'V2' };
   const documentModel = {
+    get externalOutOfDateReferenceData() {
+      const used = Object.values(state.instances).filter((i) => i.version);
+      const info = (i: Instance) => (i.version === 'v2' ? { isOutOfDate: false, latestVersionId: null, latestVersionName: '' } : { isOutOfDate: true, latestVersionId: 'v2', latestVersionName: versions.v2 });
+      return { versionIdAndElementIdToVersionInfo: Object.fromEntries(used.map((i) => [`${i.version}${i.source ?? 'p1'}`, { id: i.version, name: versions[i.version as keyof typeof versions], ...info(i) }])) };
+    },
     get: (key: string) => ({ canEdit: true, workspaceId: 'w1' })[key],
     getActiveElement: () => element,
     getElements: () => tabs,
@@ -1106,6 +1136,37 @@ describe('onshapeChanges in an Assembly', () => {
       error: { code: 'invalid-args', message: 'Gauges has a configuration input that is not a list (Length), and cadflow inserts only from Part Studios whose inputs are all lists.' },
     });
     expect(page.writes()).toEqual([]);
+  });
+
+  it('updates an instance from an older version of another document to its newest version, as one step that one undo takes back', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    // Instances from versions of another document come only from Onshape's own Insert dialog.
+    Object.assign(page.state().instances, {
+      Mold: { name: 'Gear <1>', at: [0, 0, 0], fixed: false, hidden: false, order: 1, source: 'p9', version: 'v1' },
+      Mnew: { name: 'Gear <2>', at: [0, 0, 0], fixed: false, hidden: false, order: 2, source: 'p9', version: 'v2' },
+    });
+    const made = await step(page, [{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'here' } }], changing);
+    if (!('value' in made)) throw new Error(made.error.message);
+    expect(await step(page, [{ update: 'Mold' }], changing)).toHaveProperty('value');
+    expect(page.state().instances.Mold!.version).toBe('v2');
+    expect(page.lists.undoStrings[0]).toBe('Update version : Gear <1> to V2 (Acme)');
+    page.undo();
+    await settle();
+    expect(page.state().instances.Mold!.version).toBe('v1');
+    // An instance already at the newest version needs nothing sent.
+    const before = page.writes().length;
+    expect(await step(page, [{ update: 'Mnew' }], changing)).toHaveProperty('value');
+    expect(page.writes().length).toBe(before);
+    // One that follows a tab of this workspace has no version to update.
+    expect(await step(page, [{ update: made.value.refs.here! }], changing)).toEqual({
+      error: { code: 'invalid-args', message: 'Part 1 <3> follows its tab in this workspace, so it has no version to update.' },
+    });
+    expect(page.writes().length).toBe(before);
+    // Without Onshape's update message, only updating is off.
+    const off = onshapeChanges({ fail: [] }, assembly({ without: ['ui.assembly.GBTUiUpdateExternalReferences'] }).root);
+    expect(await off.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan([{ update: 'Mold' }]) })).toMatchObject({ error: { code: 'not-available' } });
+    expect(await off.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan([pair[0]]) })).toHaveProperty('value');
   });
 
   it('turns off only changing an Assembly when an Assembly piece is missing, and works only in an Assembly', async () => {
