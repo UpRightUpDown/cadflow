@@ -19,10 +19,10 @@ export const bookmarklet = `javascript:${encodeURIComponent(`location.href='${li
 export function readLink(link: string): { url: string } | { problem: string } {
   const parsed = URL.canParse(link) ? new URL(link) : null;
   const url = parsed?.hostname === 'open' ? parsed.searchParams.get('url') : null;
-  if (!url) return { problem: 'The cadflow link carried no address to open.' };
+  if (!url) return { problem: 'The cadflow link named no page to open.' };
   const address = URL.canParse(url) ? new URL(url) : null;
   if (address?.protocol !== 'https:' || !/^([a-z0-9-]+\.)*onshape\.com$/.test(address.hostname)) {
-    return { problem: 'A cadflow link opens only Onshape pages, so the page it sent was not opened.' };
+    return { problem: 'Only Onshape pages open from a cadflow link.' };
   }
   return { url: address.href };
 }

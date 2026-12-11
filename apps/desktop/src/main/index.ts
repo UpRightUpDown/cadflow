@@ -318,7 +318,7 @@ const browser = {
   tour,
   copyBookmarklet: () => {
     clipboard.writeText(bookmarklet);
-    packages.pages.say('Copied. Add it to your other browser as a bookmark, then click it on an Onshape page to open that page here.', 'info');
+    packages.pages.say('Bookmarklet copied. Paste it as a bookmark’s address.', 'info');
   },
   chooseFolder: async (title = 'Choose a package folder') => {
     const window = (shell ?? openWindow()).window;

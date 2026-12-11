@@ -29,13 +29,13 @@ export const examplePackages = join(import.meta.dirname, '../packages');
  * person's, and answers once outside control does. Given the `run` folder of an earlier launch, it
  * starts again on the same folders, as a restart would. `onshape` signs it in on the shared test
  * session (see onshape-session.ts). `packages` copies example packages into the user folder and
- * `files` writes files there. `env` adds to this process's environment. The shell is pictured in
+ * `files` writes files there. `env` adds to this process's environment, and `args` go to the app. The shell is pictured in
  * dark, or in light when CADFLOW_THEME is light, unless `env` names a theme.
  * A fresh user folder shows the first-run tour; it is ended at once unless `tour` is true, so
  * pictures show the shell as a person has it after the tour.
  */
 export async function launchApp(
-  options: { run?: string; env?: NodeJS.ProcessEnv; onshape?: boolean; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
+  options: { run?: string; env?: NodeJS.ProcessEnv; args?: string[]; onshape?: boolean; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
 ): Promise<LaunchedApp & { run: string }> {
   const run = options.run ?? mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
   const userFolder = join(run, 'user');
@@ -54,7 +54,7 @@ export async function launchApp(
   const profile = join(run, 'profile');
   // A restart on the same run must read the port this start writes, not the last one's.
   if (options.onshape) forgetDevtoolsPort(profile);
-  const { client, child } = await launch({ userFolder, profile, detached: false, show, env, args: options.onshape ? devtoolsArgs : [] });
+  const { client, child } = await launch({ userFolder, profile, detached: false, show, env, args: [...(options.onshape ? devtoolsArgs : []), ...(options.args ?? [])] });
   if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   try {
