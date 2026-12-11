@@ -536,7 +536,8 @@ Answers the configuration an instance at the top of the Assembly on screen uses:
 - `invalid-args`: `instance` is not the id of an instance at the top of the Assembly.
 - `wrong-place`: The tab on screen is not an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot read the Assembly.
-- `failed`: Onshape refused the call. The message says why.
+- `rejected`: Onshape refused the call. The message says why.
+- `failed`: Onshape did not answer in time.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**

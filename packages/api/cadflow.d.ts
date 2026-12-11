@@ -1283,7 +1283,8 @@ export interface AssemblyTools {
    * @throws invalid-args `instance` is not the id of an instance at the top of the Assembly.
    * @throws wrong-place The tab on screen is not an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot read the Assembly.
-   * @throws failed Onshape refused the call. The message says why.
+   * @throws rejected Onshape refused the call. The message says why.
+   * @throws failed Onshape did not answer in time.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const tree = await cadflow.assembly.tree();

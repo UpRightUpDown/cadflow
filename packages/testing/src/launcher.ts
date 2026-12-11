@@ -13,12 +13,10 @@ interface LaunchedApp {
   /** A typed client: `client.call(tabsOpen, { url })`. */
   client: ControlClient;
   userFolder: string;
-  /** The theme the shell is pictured in, which each picture's name ends with. */
-  theme: 'light' | 'dark';
-  /** Saves a picture of the tab on screen, or of the tab with that id, prints its path and answers with it. */
-  screenshot(name: string, tab?: number): Promise<string>;
-  /** Saves a picture of the whole window, shell and all, prints its path and answers with it. */
-  windowShot(name: string): Promise<string>;
+  /** Saves a picture of the tab on screen, or of the tab with that id, named for the theme, and prints its path. */
+  screenshot(name: string, tab?: number): Promise<void>;
+  /** Saves a picture of the whole window, shell and all, named for the theme, and prints its path. */
+  windowShot(name: string): Promise<void>;
   /** Quits cadflow by its windows and waits for its process to end. */
   quit(): Promise<void>;
 }
@@ -75,19 +73,17 @@ export async function launchApp(
     const file = join(pictures, `${name}-${theme}.png`);
     writeFileSync(file, Buffer.from(png, 'base64'));
     console.log(`  picture: ${file}`);
-    return file;
   };
 
   return {
     run,
     client,
     userFolder,
-    theme,
     async screenshot(name, tab) {
-      return save(name, (await client.call(tabsScreenshot, tab === undefined ? {} : { id: tab })).png);
+      save(name, (await client.call(tabsScreenshot, tab === undefined ? {} : { id: tab })).png);
     },
     async windowShot(name) {
-      return save(name, (await client.call(windowScreenshot, {})).png);
+      save(name, (await client.call(windowScreenshot, {})).png);
     },
     async quit() {
       await client.call(appQuit, {});
