@@ -54,6 +54,12 @@ interface TabState {
   typed?: Login;
   /** Sent away from the sign-in page after another tab signed in; not signed in again. */
   sent?: boolean;
+  /** cadflow gave up here and left it to the person; not tried again until the tab leaves the page. */
+  left?: boolean;
+  /** cadflow is signing in here, so what the page hears sent is cadflow's own. */
+  driven?: boolean;
+  /** The status Onshape answered the last sign-in request in this tab with. */
+  answer?: number;
   closed?: boolean;
 }
 
@@ -83,7 +89,7 @@ export class SignBackIn {
   /** The person sent the sign-in form in tab `id` by hand. */
   typed(id: number, login: Login): void {
     const state = this.#tabs.get(id);
-    if (state) state.typed = login;
+    if (state && !state.driven) state.typed = login;
   }
 
   /** The person signed out: nothing signs in on its own until they sign in by hand. */
@@ -102,6 +108,7 @@ export class SignBackIn {
     if (isSignOut(method, url)) return this.signedOut();
     const state = id === undefined ? undefined : this.#tabs.get(id);
     if (!state || !isSignIn(method, url)) return;
+    state.answer = status;
     if (status >= 200 && status < 300 && state.typed) this.#store.save(state.typed);
     state.typed = undefined;
   }
@@ -113,6 +120,7 @@ export class SignBackIn {
     const from = state.at;
     state.at = url;
     state.sent = false;
+    if (!isSignInPage(url)) state.left = false;
     if (isSignInPage(url)) {
       if (from && isOnshapePage(from)) state.back = from;
       return this.#start();
@@ -144,12 +152,14 @@ export class SignBackIn {
   async #run(): Promise<void> {
     for (;;) {
       const login = this.#store.read();
-      const waiting = [...this.#tabs.values()].find((state) => !state.sent && state.at && isSignInPage(state.at));
+      const waiting = [...this.#tabs.values()].find((state) => !state.sent && !state.left && state.at && isSignInPage(state.at));
       if (!login || this.#store.paused() || !waiting) return;
       try {
+        waiting.driven = true;
         await this.#signIn(waiting, login);
       } catch (error) {
-        if (error instanceof Gone) continue;
+        // A tab that closed under an input fails it with an error of its own.
+        if (error instanceof Gone || waiting.closed || !waiting.at || !isSignInPage(waiting.at)) continue;
         const message = error instanceof Error ? error.message : String(error);
         if (error instanceof Refused) {
           // Trying again could get the account locked; the person signs in by hand instead.
@@ -158,7 +168,10 @@ export class SignBackIn {
         } else {
           this.#warn(`cadflow could not sign in to Onshape this time, and leaves it to you: ${message}`);
         }
+        waiting.left = true;
         return;
+      } finally {
+        waiting.driven = false;
       }
     }
   }
@@ -225,15 +238,20 @@ export class SignBackIn {
     if (!form.password) {
       const before = (await read()) ?? form;
       // A Continue pressed straight after typing is sometimes lost, so it is pressed again while
-      // Onshape has said nothing.
+      // Onshape has said nothing. What it says counts as a refusal once it has stayed a while, as
+      // text that shows while it works, such as "Checking…", soon goes.
       let presses = 0;
       let pressedAt = -Infinity;
       let refills = 0;
+      let heard = '';
+      let heardAt = 0;
       const asked = await this.#until('The password field', async () => {
         const now = await read();
         if (now?.password) return now;
         const answer = said(before, now);
-        if (answer) throw new Refused(`Onshape said "${answer}" after the email.`);
+        if (answer !== heard) [heard, heardAt] = [answer, this.#clock.now()];
+        if (answer && this.#clock.now() - heardAt >= 3_000) throw new Refused(`Onshape said "${answer}" after the email.`);
+        if (answer) return null;
         if (now?.email && now.filled.email !== login.email.length && refills < 3) {
           refills++;
           await fill('email', now.email, login.email);
@@ -258,26 +276,28 @@ export class SignBackIn {
     }
     await fill('password', form.password!, login.password);
     const before = (await read()) ?? form;
+    // Onshape's answer to the sign-in request says whether it took the password.
     const left = async () => {
       if (state.at !== undefined && !isSignInPage(state.at)) return true;
+      if (state.answer === undefined || (state.answer >= 200 && state.answer < 300)) return false;
       const answer = said(before, await read());
-      if (answer) throw new Refused(`Onshape said "${answer}" after the password.`);
-      return false;
+      throw new Refused(`Onshape answered the password with ${state.answer}${answer ? `, saying "${answer}"` : ''}.`);
     };
     stay();
+    state.answer = undefined;
     await tab.enter();
-    // From here leaving the sign-in page is the sign-in working, and only a closed tab stops it.
+    // From here leaving the sign-in page is the sign-in working; a closed tab or a sign-out stops it.
     const past = (within: number) =>
       this.#until('A page past the sign-in page', left, within, () => {
-        if (state.closed) throw new Gone();
+        if (state.closed || this.#store.paused()) throw new Gone();
       });
-    // The Sign in button, if Enter was lost and Onshape said nothing.
+    // The Sign in button, if Enter was lost and Onshape did not answer.
     if (!(await past(8_000).catch((error: unknown) => {
-      if (error instanceof Refused) throw error;
+      if (error instanceof Refused || error instanceof Gone) throw error;
       return false;
     }))) {
       const now = await read();
-      if (now?.submit) await tab.click(now.submit);
+      if (now?.submit && state.answer === undefined) await tab.click(now.submit);
     }
     await past(30_000);
   }

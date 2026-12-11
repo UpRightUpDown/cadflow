@@ -22,6 +22,7 @@ function fakeOnshape(options: { drop?: number; refuse?: string; password?: strin
   let emptied = 0;
   const lines = ['Sign in'];
   let onLeave: (url: string) => void = () => {};
+  let onAnswer: (status: number) => void = () => {};
   const tab: SignInTab = {
     run: async (): Promise<SignInForm | null> => {
       if (step === 'gone') return null;
@@ -42,7 +43,11 @@ function fakeOnshape(options: { drop?: number; refuse?: string; password?: strin
         step = 'password';
       }
       if (point.x === SUBMIT) {
-        if (values.password !== (options.password ?? login.password)) return void lines.push('Incorrect password');
+        if (values.password !== (options.password ?? login.password)) {
+          lines.push('Incorrect password');
+          return onAnswer(401);
+        }
+        onAnswer(200);
         step = 'gone';
         onLeave(home);
       }
@@ -61,7 +66,13 @@ function fakeOnshape(options: { drop?: number; refuse?: string; password?: strin
       await tab.click(at(step === 'email' ? NEXT : SUBMIT));
     },
   };
-  return { tab, events, values, leave: (listener: (url: string) => void) => (onLeave = listener) };
+  return {
+    tab,
+    events,
+    values,
+    leave: (listener: (url: string) => void) => (onLeave = listener),
+    answer: (listener: (status: number) => void) => (onAnswer = listener),
+  };
 }
 
 function memoryStore(saved: Login | null = login): LoginStore & { state: { login: Login | null; paused: boolean } } {
@@ -88,6 +99,7 @@ function setUp(options: Parameters<typeof fakeOnshape>[0] = {}, saved: Login | n
   const signer = new SignBackIn(store, { warn: (message) => warnings.push(message), clock: fakeClock() });
   signer.attach(1, onshape.tab);
   onshape.leave((url) => signer.navigated(1, url));
+  onshape.answer((status) => signer.requested('POST', session, status, 1));
   return { onshape, store, warnings, signer };
 }
 
@@ -189,6 +201,33 @@ describe('SignBackIn', () => {
     expect(store.state.paused).toBe(false);
   });
 
+  it('goes on with the next tab when the tab it types into closes under it', async () => {
+    const { onshape, store, signer } = setUp();
+    const other = fakeOnshape();
+    signer.attach(2, other.tab);
+    other.leave((url) => signer.navigated(2, url));
+    onshape.tab.type = async () => {
+      signer.detach(1);
+      throw new Error('Target closed');
+    };
+    const running = signer.navigated(1, signin);
+    void signer.navigated(2, signin);
+    await running;
+    expect(other.values).toEqual(login);
+    expect(store.state.paused).toBe(false);
+  });
+
+  it('presses nothing more once the person signs out after the password went in', async () => {
+    const { onshape, signer } = setUp({ password: 'ignored' });
+    const enter = onshape.tab.enter;
+    onshape.tab.enter = async () => {
+      if (onshape.values.password) signer.signedOut();
+      else await enter();
+    };
+    await signer.navigated(1, signin);
+    expect(onshape.events).not.toContain(`click ${SUBMIT}`);
+  });
+
   it('stops before the password when the person signs out during a sign-in', async () => {
     const { onshape, signer } = setUp();
     const type = onshape.tab.type;
@@ -201,7 +240,7 @@ describe('SignBackIn', () => {
     expect(onshape.values.password).toBe('');
   });
 
-  it('leaves a page that never shows its form to the person, and signs in on its own next time', async () => {
+  it('leaves a page that never shows its form to the person, and signs in on its own the next time a tab lands there', async () => {
     const { onshape, store, warnings, signer } = setUp();
     const run = onshape.tab.run;
     onshape.tab.run = async () => null;
@@ -209,8 +248,40 @@ describe('SignBackIn', () => {
     expect(warnings.join()).toContain('The sign-in form never came');
     expect(store.state.paused).toBe(false);
     onshape.tab.run = run;
+    // Not while the person may be typing on the page it gave up on.
+    await signer.navigated(1, `${signin}?step=2`);
+    expect(onshape.values.email).toBe('');
+    await signer.navigated(1, home);
     await signer.navigated(1, signin);
     expect(onshape.values).toEqual(login);
+  });
+
+  it('takes text that shows only while Onshape works for no refusal', async () => {
+    const { onshape, store, signer } = setUp();
+    const run = onshape.tab.run;
+    let reads = 0;
+    onshape.tab.run = async (script) => {
+      const form = (await run(script)) as SignInForm | null;
+      // After Continue, Onshape shows "Checking…" for two reads.
+      if (form?.filled.email && !form.password && [3, 4].includes(++reads)) return { ...form, lines: [...form.lines, 'Checking…'] };
+      return form;
+    };
+    await signer.navigated(1, signin);
+    expect(onshape.values).toEqual(login);
+    expect(store.state.paused).toBe(false);
+  });
+
+  it('ignores what the page hears sent while cadflow signs in, so it cannot undo a sign-out', async () => {
+    const { onshape, store, signer } = setUp();
+    const enter = onshape.tab.enter;
+    onshape.tab.enter = async () => {
+      // The page hears cadflow's own Enter as the form being sent.
+      signer.typed(1, { email: 'a@example.com', password: 'pw' });
+      if (onshape.values.password) signer.signedOut();
+      await enter();
+    };
+    await signer.navigated(1, signin);
+    expect(store.state.paused).toBe(true);
   });
 
   it('does not sign back in after the person signs out', async () => {
