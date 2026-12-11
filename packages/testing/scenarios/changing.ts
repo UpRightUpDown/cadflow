@@ -1,7 +1,7 @@
-// Changing the model on the scratch document, whose Part Studio must start empty. Acme blocks adds
-// a block as one step, edits, renames, suppresses and deletes it; Onshape rejects an extrude of
-// nothing and a step is taken back whole; Globex limits changes a depth and stops a step through
-// model.changing.
+// Changing the model in the run's branch of the scratch document, after the features the branch
+// starts with. Acme blocks adds a block as one step, edits, renames, suppresses and deletes it;
+// Onshape rejects an extrude of nothing and a step is taken back whole; Globex limits changes a
+// depth and stops a step through model.changing.
 // Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -24,7 +24,11 @@ const app = await launchOnshape({
 const { document } = app;
 const { client } = app;
 const run = async (id: string, args?: Record<string, string>) => (await client.call(commandsRun, { id, ...(args ? { args } : {}) })).result;
-const features = async () => (await run('acme.blocks.list')) as string[];
+const all = async () => (await run('acme.blocks.list')) as string[];
+// The features the run added, after those the branch starts with. A block that meets the branch's
+// own part builds with a note from Onshape, shown as info: it is built all the same.
+let start: string[] = [];
+const features = async () => (await all()).slice(start.length).map((feature) => feature.replace(/: info$/, ': ok'));
 // Every block the run added, so the end takes away what is left even when a check fails.
 const added: { block: string; sketch: string }[] = [];
 
@@ -33,42 +37,49 @@ try {
   await client.call(tabsOpen, { url: document });
   await logLine(client, 'acme.blocks: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
-  assert.deepEqual(await features(), [], 'The scratch Part Studio must start empty.');
+  // The feature list fills in after the tab opens: the branch starts with features of its own.
+  for (let tries = 0; tries < 40 && (await all()).length === 0; tries++) await new Promise((resolve) => setTimeout(resolve, 250));
+  start = await all();
+  assert.ok(start.length > 0, 'The scratch Part Studio shows its features.');
+  console.log(`  the branch starts with: ${start.join(', ')}`);
 
   // A sketch with a rectangle and two dimensions, then its extrude, as one step.
   const block = (await run('acme.blocks.add')) as { block: string; sketch: string };
   added.push(block);
-  assert.deepEqual(await features(), ['Sketch 1: ok', 'Extrude 1: ok']);
+  // Onshape numbers a new feature after those already there.
+  const [sketch, extrude] = await features();
+  assert.match(sketch ?? '', /^Sketch \d+: ok$/);
+  assert.match(extrude ?? '', /^Extrude \d+: ok$/);
   console.log(`  added ${JSON.stringify(block)}: ${(await features()).join(', ')}`);
   console.log(`  picture: ${await app.screenshot(`block-added-${theme}`)}`);
 
   assert.deepEqual(await run('acme.blocks.deepen'), { depth: '50 mm' });
   assert.deepEqual(await run('acme.blocks.rename'), { name: 'Acme block' });
-  assert.deepEqual(await features(), ['Sketch 1: ok', 'Acme block: ok']);
+  assert.deepEqual(await features(), [sketch, 'Acme block: ok']);
   console.log(`  deepened and renamed: ${(await features()).join(', ')}`);
   console.log(`  picture: ${await app.screenshot(`block-deeper-${theme}`)}`);
   assert.deepEqual(await run('acme.blocks.suppress'), { suppressed: true });
-  assert.deepEqual(await features(), ['Sketch 1: ok', 'Acme block: suppressed']);
+  assert.deepEqual(await features(), [sketch, 'Acme block: suppressed']);
   assert.deepEqual(await run('acme.blocks.suppress'), { suppressed: false });
   console.log('  suppressed and unsuppressed');
 
   // Onshape rejects an extrude of a face that is not there, with its own message.
   const bad = (await run('acme.blocks.badReference')) as { code: string; message: string };
   assert.equal(bad.code, 'rejected');
-  assert.deepEqual(await features(), ['Sketch 1: ok', 'Acme block: ok']);
+  assert.deepEqual(await features(), [sketch, 'Acme block: ok']);
   console.log(`  rejected: ${bad.message}`);
 
   // The sketch is made, the extrude of nothing fails, and the whole step is taken back.
   const half = (await run('acme.blocks.halfBlock')) as { code: string; message: string };
   assert.equal(half.code, 'rejected');
-  assert.deepEqual(await features(), ['Sketch 1: ok', 'Acme block: ok']);
+  assert.deepEqual(await features(), [sketch, 'Acme block: ok']);
   console.log(`  half a block, taken back: ${half.message}`);
   console.log(`  picture: ${await app.screenshot(`after-rejected-${theme}`)}`);
 
   // A rename, then a move above the sketch, which leaves the block failing: both are taken back.
   const misorder = (await run('acme.blocks.misorder')) as { code: string; message: string };
   assert.equal(misorder.code, 'rejected');
-  assert.deepEqual(await features(), ['Sketch 1: ok', 'Acme block: ok']);
+  assert.deepEqual(await features(), [sketch, 'Acme block: ok']);
   console.log(`  renamed and moved above its sketch, taken back: ${misorder.message}`);
 
   assert.deepEqual(await run('acme.blocks.remove'), { deleted: [block.block, block.sketch] });
