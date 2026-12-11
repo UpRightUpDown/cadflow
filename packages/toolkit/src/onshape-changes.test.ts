@@ -163,7 +163,7 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; otherStudio?: boolean } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; otherStudio?: boolean; silent?: string } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
@@ -481,6 +481,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     elementConnection: {
       callAndPromise: (message: Fields & { getMessageName(): string }) => {
         tell(message);
+        // A message Onshape never answers.
+        if (message.getMessageName() === options.silent) return new Promise(() => {});
         return Promise.resolve().then(() => server(message));
       },
       send: (message: Fields & { getMessageName(): string }) => {
@@ -669,6 +671,19 @@ describe('onshapeChanges', () => {
     });
     expect(await refused({ from: { ...from, elementId: elsewhere.assembly }, part: 'Bolt' })).toEqual({ error: { code: 'invalid-args', message: 'That tab is an Assembly, and a Part Studio inserts only parts.' } });
     expect(page.sent.filter((name) => name !== 'ui.document.GBTUiQueryInsertablesForConfiguration')).toEqual([]);
+  });
+
+  it('fails in time when Onshape never answers what a tab offers, rather than blame the ids', async () => {
+    vi.useFakeTimers();
+    try {
+      const page = studio({ silent: 'ui.document.GBTUiQueryInsertablesForConfiguration' });
+      const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
+      const answer = onshapeChanges({ fail: [] }, page.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration: { List_bolt: 'M3' } } }]) });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('adds a configuration input with its options, adds one more, and shows one, as one step that one undo takes back', async () => {
