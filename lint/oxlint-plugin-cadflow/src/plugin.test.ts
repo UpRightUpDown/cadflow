@@ -24,6 +24,11 @@ function lint(): string {
 describe('oxlint-plugin-cadflow', () => {
   const output = lint();
   const lines = (file: string) => output.split('\n').filter((line) => line.includes(file));
+  // The lines of a file one rule reports, in order.
+  const flagged = (file: string, rule: string) =>
+    lines(file)
+      .filter((line) => line.includes(`cadflow(${rule})`))
+      .map((line) => Number(/:(\d+):\d+:/.exec(line)?.[1]));
 
   it('reports a layer reaching up', () => {
     expect(lines('reaches-up.ts').join('\n')).toMatch(/layer-imports/);
@@ -47,8 +52,32 @@ describe('oxlint-plugin-cadflow', () => {
   it('reports a message that wedges an element, even in the toolkit', () => {
     const found = lines('toolkit/src/wedges.ts').join('\n');
     expect(found).toContain('GBTUniqueMatrixTransformOccurrences wedges');
-    const flagged = [...found.matchAll(/wedges\.ts:(\d+):/g)].map((match) => Number(match[1]));
-    expect(flagged).toEqual([1, 2, 3, 6, 9, 11, 12, 14, 15, 16]);
+    const reported = [...found.matchAll(/wedges\.ts:(\d+):/g)].map((match) => Number(match[1]));
+    expect(reported).toEqual([1, 2, 3, 6, 9, 11, 12, 14, 15, 16]);
+  });
+
+  it('reports a colour that does not come from the tokens, in screen code only', () => {
+    expect(flagged('desktop/src/colours.tsx', 'tokens-only')).toEqual([1, 2, 3]);
+    expect(flagged('ui/src/swatch.tsx', 'tokens-only')).toEqual([1]);
+    expect(lines('toolkit/src/part-colour.ts')).toEqual([]);
+    expect(lines('colours.test.ts')).toEqual([]);
+  });
+
+  it("reports the system's title box on an element or a shared component", () => {
+    expect(flagged('desktop/src/tooltips.tsx', 'tooltips-from-ui')).toEqual([6, 7]);
+  });
+
+  it('reports a Lucide icon drawn at any stroke but 1.75', () => {
+    expect(flagged('desktop/src/icons.tsx', 'icon-stroke')).toEqual([5, 6]);
+  });
+
+  it('reports a file that passes on what another file defines', () => {
+    expect(flagged('runtime/src/barrel.ts', 'no-barrel-files')).toEqual([1, 2, 3]);
+  });
+
+  it('reports faked input, except where the scenarios drive the app', () => {
+    expect(flagged('desktop/src/fakes-input.ts', 'no-fake-input')).toEqual([3, 4, 5]);
+    expect(lines('testing/src/drives.ts')).toEqual([]);
   });
 
   it('passes clean code', () => {

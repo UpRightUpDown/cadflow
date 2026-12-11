@@ -93,39 +93,38 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
         />
       </form>
       {state.update.state === 'ready' && (
-        <Button
-          variant="quiet"
-          size="sm"
-          onClick={() => run(state.update.install === 'download' ? 'updates.download' : 'updates.restart')}
-          title={`cadflow ${state.update.version ?? ''} is ready`}
-        >
-          {state.update.install === 'download' ? 'Download update' : 'Restart to update'}
-        </Button>
+        <Tooltip label={`cadflow ${state.update.version ?? ''} is ready`}>
+          <Button variant="quiet" size="sm" onClick={() => run(state.update.install === 'download' ? 'updates.download' : 'updates.restart')}>
+            {state.update.install === 'download' ? 'Download update' : 'Restart to update'}
+          </Button>
+        </Tooltip>
       )}
       {state.notice && (
-        <p
-          role="status"
-          title={state.notice.text}
-          className={`flex max-w-[40%] items-center gap-1.5 px-2 text-xs ${state.notice.tone === 'warning' ? 'text-warning' : 'text-muted-foreground'}`}
-        >
-          {state.notice.tone === 'warning' && <CircleAlert aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />}
-          <span className="truncate">{state.notice.text}</span>
-        </p>
+        <Tooltip label={state.notice.text}>
+          <p
+            role="status"
+            className={`flex max-w-[40%] items-center gap-1.5 px-2 text-xs ${state.notice.tone === 'warning' ? 'text-warning' : 'text-muted-foreground'}`}
+          >
+            {state.notice.tone === 'warning' && <CircleAlert aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />}
+            <span className="truncate">{state.notice.text}</span>
+          </p>
+        </Tooltip>
       )}
       {problem && !state.notice && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="max-w-[40%] text-warning"
-          title={problem.message}
-          onClick={() => void call(shellShow, { screen: problem.file === 'keys.json' ? 'keys' : problem.file === 'settings.json' ? 'settings' : 'packages' })}
-        >
-          <CircleAlert className="size-3.5" strokeWidth={1.75} />
-          <span className="truncate">
-            {problem.file}
-            {problem.line ? `, line ${problem.line}` : ''}: {problem.message}
-          </span>
-        </Button>
+        <Tooltip label={problem.message}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="max-w-[40%] text-warning"
+            onClick={() => void call(shellShow, { screen: problem.file === 'keys.json' ? 'keys' : problem.file === 'settings.json' ? 'settings' : 'packages' })}
+          >
+            <CircleAlert className="size-3.5" strokeWidth={1.75} />
+            <span className="truncate">
+              {problem.file}
+              {problem.line ? `, line ${problem.line}` : ''}: {problem.message}
+            </span>
+          </Button>
+        </Tooltip>
       )}
       <TopRow items={state.topRow} />
       {/* Leftward: above it, the system draws the window's buttons over the tab strip. */}
