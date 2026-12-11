@@ -26,11 +26,18 @@ export function isOnshapePage(url: string): boolean {
 }
 
 /** The requests to watch for a sign-out, as Electron's web request filter takes them. */
-export const signOutFilter = { urls: [`${origin}/api/*`] };
+export const sessionRequests = { urls: [`${origin}/api/*`] };
+
+const session = /^https:\/\/cad\.onshape\.com\/api\/(v\d+\/)?users\/session(\?|$)/;
 
 /** Whether a request is the one Onshape's Sign out sends: it deletes the session. */
 export function isSignOut(method: string, url: string): boolean {
-  return method === 'DELETE' && /^https:\/\/cad\.onshape\.com\/api\/(v\d+\/)?users\/session(\?|$)/.test(url);
+  return method === 'DELETE' && session.test(url);
+}
+
+/** Whether a request is the one Onshape's sign-in page sends with the password: it makes the session. */
+export function isSignIn(method: string, url: string): boolean {
+  return method === 'POST' && session.test(url);
 }
 
 /** A point on the page, in the page's own pixels. */

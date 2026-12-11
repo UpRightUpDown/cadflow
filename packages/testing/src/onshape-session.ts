@@ -102,10 +102,24 @@ async function takeCookies(profile: string): Promise<Cookie[]> {
 export async function joinSession(client: ControlClient, profile: string, folder = sessionFolder): Promise<void> {
   await putCookies(profile, readSession(folder));
   if (await isSignedIn(client, profile)) return;
-  const renewed = await signInKept(folder, { show: false, within: 90_000 }).then(() => true, () => false);
-  if (renewed) await putCookies(profile, readSession(folder));
-  if (!renewed || !(await isSignedIn(client, profile))) {
-    throw new Error('The shared Onshape test session has ended and cadflow could not sign it back in. Ask the person to run `npm run sign-in` and sign in to the test account in the window it opens.');
+  const ask = 'Ask the person to run `npm run sign-in` and sign in to the test account in the window it opens.';
+  if (!signsInAlone(folder)) throw new Error(`The shared Onshape test session has ended, and cadflow has no login to sign it back in with. ${ask}`);
+  try {
+    await signInKept(folder, { show: false, within: 90_000 });
+    await putCookies(profile, readSession(folder));
+    if (!(await isSignedIn(client, profile))) throw new Error('The renewed session did not sign this run in.');
+  } catch (error) {
+    throw new Error(`The shared Onshape test session has ended and cadflow could not sign it back in. ${ask}`, { cause: error });
+  }
+}
+
+// Whether cadflow on the kept profile has a login saved and has not stopped signing in on its own.
+function signsInAlone(folder: string): boolean {
+  try {
+    const kept = JSON.parse(readFileSync(join(folder, 'profile', 'onshape-sign-in.json'), 'utf8')) as { login?: unknown; paused?: unknown };
+    return typeof kept.login === 'string' && kept.paused !== true;
+  } catch {
+    return false;
   }
 }
 
@@ -146,7 +160,12 @@ export async function inTurn<T>(folder: string, act: () => Promise<T>): Promise<
  * saved or by a person, and keeps the session's cookies.
  */
 function signInKept(folder: string, options: { show: boolean; within: number }): Promise<void> {
+  const cookies = join(folder, 'cookies.json');
+  const kept = () => (existsSync(cookies) ? readFileSync(cookies, 'utf8') : '');
+  const before = kept();
   return inTurn(folder, async () => {
+    // Another run renewed the session while this one waited its turn.
+    if (!options.show && kept() !== before) return;
     const run = mkdtempSync(join(tmpdir(), 'cadflow-sign-in-'));
     const profile = join(folder, 'profile');
     const userFolder = join(run, 'user');

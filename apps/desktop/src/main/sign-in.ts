@@ -43,7 +43,13 @@ export function loginStore(profile: string, warn: (message: string) => void): Lo
     },
     save: (login: Login) => {
       if (!encrypts()) return warn('This system has no key store to encrypt the Onshape login with, so cadflow does not save it.');
-      write({ login: safeStorage.encryptString(JSON.stringify(login)).toString('base64'), paused: false });
+      let sealed: string;
+      try {
+        sealed = safeStorage.encryptString(JSON.stringify(login)).toString('base64');
+      } catch (error) {
+        return warn(`The system's key store would not encrypt the Onshape login, so cadflow does not save it: ${String(error)}`);
+      }
+      write({ login: sealed, paused: false });
     },
     pause: () => {
       if (!kept.paused) write({ ...kept, paused: true });
@@ -64,6 +70,7 @@ export function signInTab(contents: WebContents): SignInTab {
   let idle: NodeJS.Timeout | undefined;
   const awake = () => {
     clearTimeout(idle);
+    if (contents.isDestroyed()) return;
     contents.setBackgroundThrottling(false);
     idle = setTimeout(() => {
       if (contents.isDestroyed()) return;

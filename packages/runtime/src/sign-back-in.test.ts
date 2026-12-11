@@ -5,6 +5,7 @@ import { SignBackIn, type Login, type LoginStore, type SignInTab } from './sign-
 const signin = 'https://cad.onshape.com/signin';
 const home = 'https://cad.onshape.com/documents';
 const doc = 'https://cad.onshape.com/documents/1/w/2/e/3';
+const session = 'https://cad.onshape.com/api/v14/users/session';
 const login: Login = { email: 'a@example.com', password: 'pw' };
 
 const at = (x: number): Point => ({ x, y: 0 });
@@ -134,18 +135,82 @@ describe('SignBackIn', () => {
     expect(onshape.events).toEqual([]);
 
     signer.typed(1, { email: 'a@example.com', password: 'changed' });
-    await signer.navigated(1, home);
+    signer.requested('POST', session, 200, 1);
     expect(store.state).toEqual({ login: { email: 'a@example.com', password: 'changed' }, paused: false });
   });
 
-  it('saves the login the person signs in with by hand, and only once the sign-in worked', async () => {
+  it('saves the login the person signs in with by hand, and only once Onshape took it', async () => {
     const { store, signer } = setUp({}, null);
-    signer.typed(1, { email: 'b@example.com', password: 'wrong' });
     await signer.navigated(1, signin);
-    expect(store.state.login).toBeNull();
-    signer.typed(1, { email: 'b@example.com', password: 'right' });
+    signer.typed(1, { email: 'b@example.com', password: 'wrong' });
+    signer.requested('POST', session, 401, 1);
+    // Leaving the sign-in page is not Onshape taking the login.
     await signer.navigated(1, home);
+    expect(store.state.login).toBeNull();
+    await signer.navigated(1, signin);
+    signer.typed(1, { email: 'b@example.com', password: 'right' });
+    signer.requested('POST', session, 200, 1);
     expect(store.state.login).toEqual({ email: 'b@example.com', password: 'right' });
+  });
+
+  it('never saves a login another tab sent before the one Onshape took', async () => {
+    const { store, signer } = setUp();
+    const other = fakeOnshape();
+    signer.attach(2, other.tab);
+    signer.signedOut();
+    await signer.navigated(1, signin);
+    await signer.navigated(2, signin);
+    signer.typed(1, { email: 'a@example.com', password: 'old' });
+    signer.requested('POST', session, 401, 1);
+    signer.typed(1, { email: 'a@example.com', password: 'old' });
+    signer.typed(2, { email: 'a@example.com', password: 'new' });
+    signer.requested('POST', session, 200, 2);
+    await signer.navigated(2, home);
+    // Tab 1 is sent back once tab 2 is in, and arrives signed in.
+    await signer.navigated(1, home);
+    signer.requested('POST', session, 200, 1);
+    expect(store.state).toEqual({ login: { email: 'a@example.com', password: 'new' }, paused: false });
+  });
+
+  it('goes on with the next tab, and keeps signing in on its own, when the tab it signs in closes', async () => {
+    const { onshape, store, signer } = setUp();
+    const other = fakeOnshape();
+    signer.attach(2, other.tab);
+    other.leave((url) => signer.navigated(2, url));
+    const run = onshape.tab.run;
+    onshape.tab.run = async (script) => {
+      signer.detach(1);
+      return run(script);
+    };
+    const running = signer.navigated(1, signin);
+    void signer.navigated(2, signin);
+    await running;
+    expect(other.values).toEqual(login);
+    expect(store.state.paused).toBe(false);
+  });
+
+  it('stops before the password when the person signs out during a sign-in', async () => {
+    const { onshape, signer } = setUp();
+    const type = onshape.tab.type;
+    onshape.tab.type = async (text) => {
+      await type(text);
+      signer.requested('DELETE', session, 200, 2);
+    };
+    await signer.navigated(1, signin);
+    expect(onshape.events).not.toContain('type password');
+    expect(onshape.values.password).toBe('');
+  });
+
+  it('leaves a page that never shows its form to the person, and signs in on its own next time', async () => {
+    const { onshape, store, warnings, signer } = setUp();
+    const run = onshape.tab.run;
+    onshape.tab.run = async () => null;
+    await signer.navigated(1, signin);
+    expect(warnings.join()).toContain('The sign-in form never came');
+    expect(store.state.paused).toBe(false);
+    onshape.tab.run = run;
+    await signer.navigated(1, signin);
+    expect(onshape.values).toEqual(login);
   });
 
   it('does not sign back in after the person signs out', async () => {

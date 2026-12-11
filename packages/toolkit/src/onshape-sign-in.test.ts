@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isOnshapePage, isSignInPage, isSignOut, watchSignInForm, type WatchedPage } from './onshape-sign-in.ts';
+import { isOnshapePage, isSignIn, isSignInPage, isSignOut, watchSignInForm, type WatchedPage } from './onshape-sign-in.ts';
 
 type Listener = (event: { key?: string; target: unknown }) => void;
 
@@ -30,6 +30,9 @@ describe("Onshape's sign-in page", () => {
     expect(isSignOut('DELETE', 'https://cad.onshape.com/api/v14/users/session')).toBe(true);
     expect(isSignOut('GET', 'https://cad.onshape.com/api/v14/users/session')).toBe(false);
     expect(isSignOut('DELETE', 'https://cad.onshape.com/api/v14/users/sessions/other')).toBe(false);
+    expect(isSignIn('POST', 'https://cad.onshape.com/api/v14/users/session')).toBe(true);
+    expect(isSignIn('DELETE', 'https://cad.onshape.com/api/v14/users/session')).toBe(false);
+    expect(isSignIn('POST', 'https://cad.onshape.com/api/v14/users/logininfo')).toBe(false);
   });
 
   it('hears the login the person sends with the Sign in button or Enter, and nothing before', () => {

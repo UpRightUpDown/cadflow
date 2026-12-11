@@ -1,4 +1,4 @@
-import { isOnshapePage, isSignInPage, isSignOut, onshapeHome, readSignInForm, signOutFilter, watchSignInForm, type Point, type SignInForm, type WatchedPage } from '@cadflow/toolkit/onshape-sign-in';
+import { isOnshapePage, isSignIn, isSignInPage, isSignOut, onshapeHome, readSignInForm, sessionRequests, watchSignInForm, type Point, type SignInForm, type WatchedPage } from '@cadflow/toolkit/onshape-sign-in';
 
 // cadflow keeps the person signed in to Onshape as a browser's password manager would. The
 // login the person last signed in with by hand is saved; when a tab lands on Onshape's sign-in
@@ -37,6 +37,11 @@ interface Clock {
   sleep(ms: number): Promise<void>;
 }
 
+// Onshape answered the login with a refusal: trying again could get the account locked.
+class Refused extends Error {}
+// The tab closed, left the sign-in page, or the person signed out: nothing more to do in it.
+class Gone extends Error {}
+
 const realClock: Clock = { now: () => Date.now(), sleep: (ms) => new Promise((done) => setTimeout(done, ms)) };
 
 interface TabState {
@@ -45,10 +50,11 @@ interface TabState {
   at?: string;
   /** Where the tab was before the sign-in page, to go back to once signed in. */
   back?: string;
-  /** What the person sent on the sign-in page, saved once the sign-in works. */
+  /** What was last sent on the sign-in page, saved once Onshape takes it. */
   typed?: Login;
   /** Sent away from the sign-in page after another tab signed in; not signed in again. */
   sent?: boolean;
+  closed?: boolean;
 }
 
 export class SignBackIn {
@@ -69,6 +75,8 @@ export class SignBackIn {
   }
 
   detach(id: number): void {
+    const state = this.#tabs.get(id);
+    if (state) state.closed = true;
     this.#tabs.delete(id);
   }
 
@@ -84,11 +92,18 @@ export class SignBackIn {
   }
 
   /** The requests `requested` needs to hear about, as Electron's web request filter takes them. */
-  static readonly requests = signOutFilter;
+  static readonly requests = sessionRequests;
 
-  /** The page sent a request; the one Onshape's Sign out sends counts as signing out. */
-  requested(method: string, url: string): void {
-    if (isSignOut(method, url)) this.signedOut();
+  /**
+   * Tab `id` had an answer to a request. Onshape's Sign out counts as signing out; its sign-in
+   * answered with success is when what was sent in that tab is kept, as only then is it known good.
+   */
+  requested(method: string, url: string, status: number, id?: number): void {
+    if (isSignOut(method, url)) return this.signedOut();
+    const state = id === undefined ? undefined : this.#tabs.get(id);
+    if (!state || !isSignIn(method, url)) return;
+    if (status >= 200 && status < 300 && state.typed) this.#store.save(state.typed);
+    state.typed = undefined;
   }
 
   /** Tab `id` is at `url` now. Answers once any sign-in it starts has finished. */
@@ -106,16 +121,15 @@ export class SignBackIn {
     return this.#running ?? Promise.resolve();
   }
 
-  // The tab got past the sign-in page: keep what the person typed, and go back where it was.
+  // The tab got past the sign-in page: it goes back where it was, and so does every other tab there.
   #signedIn(state: TabState, url: string): void {
-    if (state.typed) this.#store.save(state.typed);
-    state.typed = undefined;
     const back = state.back;
     state.back = undefined;
     if (back && back !== url) state.tab.load(back);
     for (const other of this.#tabs.values()) {
       if (other === state || other.sent || !other.at || !isSignInPage(other.at)) continue;
       other.sent = true;
+      other.typed = undefined;
       other.tab.load(other.back ?? onshapeHome);
       other.back = undefined;
     }
@@ -135,78 +149,98 @@ export class SignBackIn {
       try {
         await this.#signIn(waiting, login);
       } catch (error) {
-        // Trying again could get the account locked; the person signs in by hand instead.
-        this.#store.pause();
-        this.#warn(`cadflow could not sign in to Onshape with the saved login, and leaves it to you: ${error instanceof Error ? error.message : String(error)}`);
+        if (error instanceof Gone) continue;
+        const message = error instanceof Error ? error.message : String(error);
+        if (error instanceof Refused) {
+          // Trying again could get the account locked; the person signs in by hand instead.
+          this.#store.pause();
+          this.#warn(`Onshape refused the saved login, so cadflow stops signing in on its own until you sign in: ${message}`);
+        } else {
+          this.#warn(`cadflow could not sign in to Onshape this time, and leaves it to you: ${message}`);
+        }
         return;
       }
     }
   }
 
-  async #until<T>(what: string, check: () => Promise<T | null | false | undefined>, within: number): Promise<T> {
+  // Stops a sign-in whose tab closed or left the sign-in page, or after the person signed out.
+  #stayed(state: TabState): void {
+    if (state.closed || !state.at || !isSignInPage(state.at) || this.#store.paused()) throw new Gone();
+  }
+
+  /** Asks `check` until it answers, `stay` throwing to stop early. */
+  async #until<T>(what: string, check: () => Promise<T | null | false | undefined>, within: number, stay: () => void): Promise<T> {
     const end = this.#clock.now() + within;
     for (;;) {
       // A page between two addresses cannot be read for a moment; that counts as not yet.
-      const found = await check().catch(() => undefined);
+      const found = await check().catch((error: unknown) => {
+        if (error instanceof Refused || error instanceof Gone) throw error;
+        return undefined;
+      });
       if (found) return found;
+      stay();
       if (this.#clock.now() >= end) throw new Error(`${what} never came.`);
       await this.#clock.sleep(250);
     }
   }
 
   async #signIn(state: TabState, login: Login): Promise<void> {
-    const tab = {
-      ...state.tab,
-      read: async () => (await state.tab.run(readSignInForm)) as SignInForm | null,
-      click: (at: Point) => state.tab.click(at),
-      type: (text: string) => state.tab.type(text),
-      enter: () => state.tab.enter(),
-    };
+    const { tab } = state;
+    const stay = () => this.#stayed(state);
+    const read = async () => (await tab.run(readSignInForm).catch(() => null)) as SignInForm | null;
     // The form shows before the page is ready for it, and a Continue pressed then is lost, so this
     // waits until the page's text has stayed the same between two reads.
     let last = '';
     const form = await this.#until('The sign-in form', async () => {
-      const read = await tab.read();
-      const now = JSON.stringify(read?.lines);
-      const settled = now === last;
-      last = now;
-      return read && (read.email || read.password) && settled ? read : null;
-    }, 20_000);
+      const now = await read();
+      const lines = JSON.stringify(now?.lines);
+      const settled = lines === last;
+      last = lines;
+      return now && (now.email || now.password) && settled ? now : null;
+    }, 20_000, stay);
     // What Onshape said since `before`, for the log; a line that shows the email is left out.
+    const email = login.email.toLowerCase();
     const said = (before: SignInForm, now: SignInForm | null) =>
-      now?.lines.filter((line) => !before.lines.includes(line) && !line.includes(login.email)).join(' ') ?? '';
+      now?.lines.filter((line) => !before.lines.includes(line) && !line.toLowerCase().includes(email)).join(' ') ?? '';
     // A press reaches the page a moment after it is sent, so the text goes in once the field has
     // the focus, and again if it did not all arrive. The page can also empty a field as it settles.
     const fill = async (field: 'email' | 'password', at: Point, text: string) => {
       for (let tries = 0; tries < 3; tries++) {
         await tab.click(at);
-        const focused = await this.#until('The focus', async () => (await tab.read())?.focus === field, 5_000).catch(() => false);
+        const focused = await this.#until('The focus', async () => (await read())?.focus === field, 5_000, stay).catch((error: unknown) => {
+          if (error instanceof Gone) throw error;
+          return false;
+        });
         if (!focused) continue;
+        stay();
         await tab.type(text);
-        if (await this.#until('The text', async () => (await tab.read())?.filled[field] === text.length, 3_000).catch(() => false)) return;
+        if (await this.#until('The text', async () => (await read())?.filled[field] === text.length, 3_000, stay).catch((error: unknown) => {
+          if (error instanceof Gone) throw error;
+          return false;
+        })) return;
       }
       throw new Error(`The ${field} field did not take the text.`);
     };
     if (form.email) await fill('email', form.email, login.email);
     if (!form.password) {
-      const before = (await tab.read()) ?? form;
+      const before = (await read()) ?? form;
       // A Continue pressed straight after typing is sometimes lost, so it is pressed again while
-      // Onshape has said nothing. Once it has said anything, it is not pressed again.
-      let quiet = true;
+      // Onshape has said nothing.
       let presses = 0;
       let pressedAt = -Infinity;
       let refills = 0;
       const asked = await this.#until('The password field', async () => {
-        const now = await tab.read();
+        const now = await read();
         if (now?.password) return now;
+        const answer = said(before, now);
+        if (answer) throw new Refused(`Onshape said "${answer}" after the email.`);
         if (now?.email && now.filled.email !== login.email.length && refills < 3) {
           refills++;
           await fill('email', now.email, login.email);
           pressedAt = -Infinity;
           return null;
         }
-        quiet &&= !!now && !said(before, now);
-        if (quiet && now?.next && presses < 3 && this.#clock.now() - pressedAt >= 6_000) {
+        if (now?.next && presses < 3 && this.#clock.now() - pressedAt >= 6_000) {
           presses++;
           pressedAt = this.#clock.now();
           // Enter in the email field, as a person would; the button if that was lost.
@@ -214,28 +248,38 @@ export class SignBackIn {
           else await tab.click(now.next);
         }
         return null;
-      }, 20_000).catch(async (error: unknown) => {
-        const answer = said(before, await tab.read().catch(() => null));
-        if (answer) throw new Error(`Onshape said "${answer}" after the email.`);
+      }, 20_000, stay).catch(async (error: unknown) => {
+        if (error instanceof Refused || error instanceof Gone) throw error;
         // What the page showed at the end, for the log: lengths and states, never the text.
-        const last = await tab.read().catch(() => null);
-        throw new Error(`${error instanceof Error ? error.message : String(error)} (Continue pressed ${presses} times; at the end the email field held ${last?.filled.email ?? '?'} of ${login.email.length} characters, Continue was ${last?.next ? 'enabled' : 'not enabled'}, the focus was on ${last?.focus ?? 'nothing'})`);
+        const end = await read();
+        throw new Error(`${error instanceof Error ? error.message : String(error)} (Continue pressed ${presses} times; at the end the email field held ${end?.filled.email ?? '?'} of ${login.email.length} characters, Continue was ${end?.next ? 'enabled' : 'not enabled'}, the focus was on ${end?.focus ?? 'nothing'})`);
       });
       form.password = asked.password;
     }
     await fill('password', form.password!, login.password);
-    const before = (await tab.read()) ?? form;
-    const left = async () => state.at !== undefined && !isSignInPage(state.at);
+    const before = (await read()) ?? form;
+    const left = async () => {
+      if (state.at !== undefined && !isSignInPage(state.at)) return true;
+      const answer = said(before, await read());
+      if (answer) throw new Refused(`Onshape said "${answer}" after the password.`);
+      return false;
+    };
+    stay();
     await tab.enter();
+    // From here leaving the sign-in page is the sign-in working, and only a closed tab stops it.
+    const past = (within: number) =>
+      this.#until('A page past the sign-in page', left, within, () => {
+        if (state.closed) throw new Gone();
+      });
     // The Sign in button, if Enter was lost and Onshape said nothing.
-    if (!(await this.#until('A page past the sign-in page', left, 8_000).catch(() => false))) {
-      const now = await tab.read();
-      if (now?.submit && !said(before, now)) await tab.click(now.submit);
+    if (!(await past(8_000).catch((error: unknown) => {
+      if (error instanceof Refused) throw error;
+      return false;
+    }))) {
+      const now = await read();
+      if (now?.submit) await tab.click(now.submit);
     }
-    await this.#until('A page past the sign-in page', left, 30_000).catch(async (error: unknown) => {
-      const answer = said(before, await tab.read().catch(() => null));
-      throw answer ? new Error(`Onshape said "${answer}" after the password.`) : error;
-    });
+    await past(30_000);
   }
 }
 

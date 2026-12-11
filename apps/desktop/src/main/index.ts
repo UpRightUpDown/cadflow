@@ -377,7 +377,7 @@ void app.whenReady().then(async () => {
     );
   }
   keepSessionCookies(session.defaultSession, (message) => log.write('warn', 'cadflow', message));
-  session.defaultSession.webRequest.onCompleted(SignBackIn.requests, (details) => signBackIn.requested(details.method, details.url));
+  session.defaultSession.webRequest.onCompleted(SignBackIn.requests, (details) => signBackIn.requested(details.method, details.url, details.statusCode, details.webContentsId));
   openWindow();
   if (firstRun) tour.start();
   schedule.setMode(settings.get('updates.mode') as UpdateMode);
