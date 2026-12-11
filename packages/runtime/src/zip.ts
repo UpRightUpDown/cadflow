@@ -13,6 +13,9 @@ const localSignature = 0x04034b50;
 // Names Windows keeps for devices, which no file may take, with or without an extension.
 const devices = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
 
+// The most files an archive may hold.
+const most = 10_000;
+
 class ZipError extends Error {}
 
 // The path inside the package folder, or a refusal: nothing may land outside the folder, or under
@@ -32,9 +35,8 @@ function safePath(raw: string): string {
  * encryption, links, paths that leave the folder, and more than `largest` bytes unpacked. When
  * every file sits in one folder, as when a folder itself was zipped, the files come out of it.
  */
-export function readZip(archive: Buffer, limits: { largest?: number; most?: number } = {}): ZipFile[] {
+export function readZip(archive: Buffer, limits: { largest?: number } = {}): ZipFile[] {
   const largest = limits.largest ?? 100 * 1024 * 1024;
-  const most = limits.most ?? 10_000;
   // The end record sits in the last 22 bytes, before a comment of up to 64 KB.
   let end = -1;
   for (let at = archive.length - 22; at >= Math.max(0, archive.length - 22 - 0xffff); at--) {

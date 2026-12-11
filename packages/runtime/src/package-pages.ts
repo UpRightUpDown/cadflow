@@ -20,7 +20,7 @@ type Check = z.infer<typeof toolkitCheck>;
 type Level = 'info' | 'warn' | 'error';
 
 /** One tab's page, as the main process reaches it. */
-export interface PageLink {
+interface PageLink {
   id: number;
   url(): string;
   send(message: MainToPage): void;
@@ -76,7 +76,7 @@ interface Chain {
 }
 
 /** Package code runs only in Onshape documents, never on the sign-in page or other sites. */
-export function isOnshapeDocument(url: string): boolean {
+function isOnshapeDocument(url: string): boolean {
   return /^https:\/\/([a-z0-9-]+\.)?onshape\.com\/documents\/[0-9a-f]{24}(\/|$)/.test(url);
 }
 
@@ -88,15 +88,12 @@ const noticeShown = 8000;
 const chainWait = 15_000;
 
 /** The document's id in an Onshape document's address, or null. */
-export function documentIdOf(url: string): string | null {
+function documentIdOf(url: string): string | null {
   return isOnshapeDocument(url) ? (/\/documents\/([0-9a-f]{24})/.exec(url)?.[1] ?? null) : null;
 }
 
 const plainArgs = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value);
 const slow = 'A package in this tab did not answer in time';
-
-// What crosses to a page goes as JSON; anything else is left out.
-const jsonOf = jsonCopy;
 
 /**
  * The tabs where packages run: what each was sent, which packages started there, the place it
@@ -138,16 +135,16 @@ export class PackagePages {
     locate: (pkg: string, frames: Frame[]) => Located[];
     packageLog: PackageLog;
     /** The packages whose hosts can be called, and how a package's page code calls a host function. */
-    hosts?: () => RunningHost[];
-    callHost?: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
+    hosts: () => RunningHost[];
+    callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
     /** Runs a package's own command, as the person asked for it from its entry in Onshape's toolbar or menu. */
-    runCommand?: (pkg: string, command: string) => void;
+    runCommand: (pkg: string, command: string) => void;
   }) {
-    this.#runCommand = options.runCommand ?? (() => {});
+    this.#runCommand = options.runCommand;
     this.#locate = options.locate;
     this.packageLog = options.packageLog;
-    this.#hosts = options.hosts ?? (() => []);
-    this.#callHost = options.callHost ?? (async () => ({ error: { code: 'package-off', message: 'No host runs.' } }));
+    this.#hosts = options.hosts;
+    this.#callHost = options.callHost;
     this.#source = options.source;
     this.#on = options.on;
     this.#toolkitFail = options.toolkitFail;
@@ -288,7 +285,11 @@ export class PackagePages {
       page.link.send(message);
     };
     ran.then(
-      (value) => answer({ type: 'proceeded', chain, ...(jsonOf(value) === undefined ? {} : { value: jsonOf(value) }) }),
+      (value) => {
+        // What crosses to a page goes as JSON; anything else is left out.
+        const copy = jsonCopy(value);
+        answer({ type: 'proceeded', chain, ...(copy === undefined ? {} : { value: copy }) });
+      },
       (error: unknown) => answer({ type: 'proceeded', chain, error: { code: error instanceof OperationError ? error.code : 'failed', message: error instanceof Error ? error.message : String(error) } }),
     );
   }
@@ -453,7 +454,7 @@ export class PackagePages {
         const generation = page.generation;
         void this.#callHost(message.package, message.function, message.args).then((answer) => {
           if (this.#pages.get(id) !== page || page.generation !== generation) return;
-          page.link.send({ type: 'hostAnswer', call: message.call, ...('error' in answer ? { error: answer.error } : { value: jsonOf(answer.value) }) });
+          page.link.send({ type: 'hostAnswer', call: message.call, ...('error' in answer ? { error: answer.error } : { value: jsonCopy(answer.value) }) });
         });
         return;
       }

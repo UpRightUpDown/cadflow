@@ -21,14 +21,12 @@ export const rpcRequest = z.object({
   // Checked against the operation's own arguments, so a wrong shape still gets an answer to its id.
   params: z.unknown().optional(),
 });
-export type RpcRequest = z.infer<typeof rpcRequest>;
 
-export const rpcError = z.object({
+const rpcError = z.object({
   code: z.number().int(),
   message: z.string(),
   data: z.object({ error: z.string() }).optional(),
 });
-export type RpcError = z.infer<typeof rpcError>;
 
 export const rpcResponse = z.union([
   z.object({ jsonrpc: z.literal('2.0'), id, result: z.unknown() }),

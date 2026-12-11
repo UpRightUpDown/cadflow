@@ -36,7 +36,7 @@ export interface PageHost {
 }
 
 /** The object a package's world gets. The bootstrap below wraps it into `cadflow`. */
-export interface RawApi {
+interface RawApi {
   /** Takes the code for one of the package's commands, wrapped so it answers instead of throwing. */
   handle(command: string, fn: (args: unknown) => Promise<FunctionAnswer>): ToolkitAnswer;
   setting(id: string): ToolkitAnswer;
@@ -66,7 +66,7 @@ export interface RawApi {
  * between worlds keeps only its message, so the wrapper says whether the handler let the failure
  * it got from `next` through (`passed`) or failed itself (`threw`).
  */
-export type HandlerAnswer = { value: unknown } | { passed: true } | { threw: string; stack: string };
+type HandlerAnswer = { value: unknown } | { passed: true } | { threw: string; stack: string };
 type RawNext = (changed?: unknown) => Promise<ToolkitAnswer>;
 type RawHandler = (event: unknown, next?: RawNext) => Promise<HandlerAnswer>;
 
@@ -271,7 +271,6 @@ const chainAliveEvery = 5000;
 const traceEvery = 100;
 const traceBatch = 200;
 // Milliseconds, to a tenth: most handlers take less than one.
-const now = () => performance.now();
 const since = (start: number) => Math.round((performance.now() - start) * 10) / 10;
 
 // The events that come from watching Onshape's page, and what each watches.
@@ -298,9 +297,6 @@ function acceptCommand(event: CommandEvent, changed: unknown): CommandEvent {
   if (!isJsonObject(args)) throw new TypeError('Pass on the command event with args set to an object, such as { ...event, args: { view: "top" } }.');
   return { ...event, args: JSON.parse(JSON.stringify(args)) as JsonObject };
 }
-
-// Answers travel as JSON; anything else is left out.
-const json = jsonCopy;
 
 function failureOf(error: unknown): { code: string; message: string } {
   const code = typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : 'failed';
@@ -388,7 +384,7 @@ export function startPage(host: PageHost): void {
     onFailure: (pkg, name, why, detail) => {
       const run = running.get(pkg);
       const frames = run && detail.error !== undefined ? framesOfError(run.pkg, detail.error) : [];
-      const event = json(detail.event);
+      const event = jsonCopy(detail.event);
       flush();
       host.send({
         type: 'handlerFailed',
@@ -612,11 +608,11 @@ export function startPage(host: PageHost): void {
     const planner = Object.hasOwn(planners, name) ? planners[name]! : null;
     if (!planner) return toolkit.call(name, args);
     const { place: where, plan } = planner;
-    const changes = json((args as { changes?: unknown } | null)?.changes);
+    const changes = jsonCopy((args as { changes?: unknown } | null)?.changes);
     const first = plan(changes);
     if ('error' in first) return first;
     const accept = (_event: object, changed: unknown) => {
-      const passed = (json(changed) as { changes?: unknown } | undefined)?.changes;
+      const passed = (jsonCopy(changed) as { changes?: unknown } | undefined)?.changes;
       const planned = plan(passed);
       if ('error' in planned) throw Object.assign(new TypeError(`Pass on model.changing with changes ${name} takes. ${planned.error.message}`), { code: 'invalid-args' });
       return { changes: passed, package: pkg.id, place: where };
@@ -632,7 +628,7 @@ export function startPage(host: PageHost): void {
         if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
         return answer.value;
       });
-    const sent = () => (done && 'value' in done ? { value: json(done.value) } : done!);
+    const sent = () => (done && 'value' in done ? { value: jsonCopy(done.value) } : done!);
     return listeners.chain('model.changing', { changes, package: pkg.id, place: where }, send, accept).then(
       (outcome) => (done ? sent() : { error: { code: 'cancelled', message: `${outcome.stoppedBy ?? 'A package'} stopped this change.` } }),
       (error: unknown) => (done ? sent() : { error: failureOf(error) }),
@@ -678,7 +674,7 @@ export function startPage(host: PageHost): void {
     const declared = pkg.events.find((e) => e.id === name);
     if (!declared) return { error: { code: 'unknown-event', message: `${pkg.id}'s manifest declares no event named ${name}.` } };
     const shape = declared.data ?? { type: 'object' as const };
-    const event = json(data);
+    const event = jsonCopy(data);
     const wrong = problemWith(shape, event);
     if (wrong) return { error: { code: 'invalid-args', message: `${name} cannot carry this: ${wrong}.` } };
     if (declared.kind === 'after') {
@@ -687,7 +683,7 @@ export function startPage(host: PageHost): void {
     }
     if (!final) return { error: { code: 'invalid-args', message: `${name} is a before-event: give emit a function that does what it is about, which runs once the chain passes the event on.` } };
     const accept = (_event: object, changed: unknown) => {
-      const copy = json(changed);
+      const copy = jsonCopy(changed);
       const bad = problemWith(shape, copy);
       if (bad) throw new TypeError(`Pass on ${name} as its manifest allows: ${bad}.`);
       return copy as object;
@@ -699,7 +695,7 @@ export function startPage(host: PageHost): void {
       });
     return listeners.chain(name, event as object, last, accept).then(
       (outcome) => {
-        const value = json(outcome.value);
+        const value = jsonCopy(outcome.value);
         return { value: { ...(value === undefined ? {} : { value }), ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}) } };
       },
       (error: unknown) => ({ error: failureOf(error) }),
@@ -723,7 +719,7 @@ export function startPage(host: PageHost): void {
     let failed = false;
     // Each call the package makes goes into its log, with how long it took and the error it got.
     const called = (kind: 'call' | 'sent', name: string, make: () => ToolkitAnswer | Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> => {
-      const begun = now();
+      const begun = performance.now();
       const answer = make();
       const note = (got: ToolkitAnswer) => {
         trace({ package: pkg.id, revision: pkg.revision, kind, name, ms: since(begun), ...('error' in got ? { error: { code: got.error.code, message: got.error.message } } : {}) });
@@ -757,7 +753,7 @@ export function startPage(host: PageHost): void {
           const rawNext: RawNext | undefined = before
             ? (changed) =>
                 (next as unknown as (changed?: unknown) => Promise<unknown>)(changed).then(
-                  (value) => ({ value: json(value) }),
+                  (value) => ({ value: jsonCopy(value) }),
                   (error: unknown) => {
                     failure = error;
                     return { error: failureOf(error) };
@@ -788,19 +784,19 @@ export function startPage(host: PageHost): void {
         if (!id.startsWith(`${pkg.id}.`)) return { error: { code: 'not-yours', message: `${id} is not one of ${pkg.id}'s functions.` } };
         if (!pkg.functions.some((f) => f.id === id)) return { error: { code: 'function-not-found', message: `${pkg.id}'s manifest declares no function named ${id}.` } };
         run.functions.set(id, async (args, info) => {
-          const begun = now();
+          const begun = performance.now();
           const answer = await fn(args, info);
           // As the caller gets it (functions.ts): only a code the manifest lists keeps its code, and an
           // answer the manifest does not allow fails.
           const declared = pkg.functions.find((f) => f.id === id);
-          const value = 'value' in answer ? json(answer.value) : undefined;
+          const value = 'value' in answer ? jsonCopy(answer.value) : undefined;
           const bad = 'value' in answer && declared?.result ? problemWith(declared.result, value === undefined ? null : value) : null;
           const failure = 'error' in answer
             ? failureIn(pkg, { ...answer.error, code: Object.hasOwn(declared?.errors ?? {}, answer.error.code) ? answer.error.code : 'failed' })
             : bad
               ? { code: 'failed', message: `It answered with something its manifest does not allow: ${bad}.` }
               : null;
-          const error = failure ? { error: failure, values: json(args) as never } : {};
+          const error = failure ? { error: failure, values: jsonCopy(args) as never } : {};
           trace({ package: pkg.id, revision: pkg.revision, kind: 'function', name: id, ms: since(begun), ...error });
           // The caller gets the value checked here, so the log and the caller cannot disagree.
           return 'value' in answer ? { value } : answer;
@@ -844,7 +840,7 @@ export function startPage(host: PageHost): void {
       screen: screen.raw(pkg, () => run.alive),
     };
     const begin = () => {
-      const begun = now();
+      const begun = performance.now();
       // The screen library goes first: the bootstrap puts what it makes on cadflow.screen.
       const library = host.screen ? [{ code: host.screen.library, url: 'cadflow-package:///screen.js' }] : [];
       return host.world(run.world, pkg.id, api, [...library, { code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }]).then(
@@ -897,7 +893,7 @@ export function startPage(host: PageHost): void {
       host.send({ type: 'error', call, code: 'no-handler', message });
       return;
     }
-    const begun = now();
+    const begun = performance.now();
     // The bootstrap's wrapper answers instead of throwing; anything else that fails is said the same way.
     const answer = await Promise.resolve()
       .then(() => fn(args))
@@ -912,7 +908,7 @@ export function startPage(host: PageHost): void {
       return;
     }
     trace({ package: pkg, revision: run.pkg.revision, kind: 'command', name: command, ms: since(begun) });
-    const value = json(answer.value);
+    const value = jsonCopy(answer.value);
     host.send({ type: 'result', call, ...(value === undefined ? {} : { value: value as never }) });
   }
 
@@ -964,7 +960,7 @@ export function startPage(host: PageHost): void {
     const alive = setInterval(() => host.send({ type: 'chainAlive', chain }), chainAliveEvery);
     try {
       const outcome = name === 'command.running' ? await listeners.chain(name, event as CommandEvent, final, acceptCommand) : await listeners.chain(name, event, final, (original) => original);
-      const value = json(outcome.value);
+      const value = jsonCopy(outcome.value);
       host.send({ type: 'chained', chain, ...(value === undefined ? {} : { value: value as never }), ...(outcome.stoppedBy ? { stoppedBy: outcome.stoppedBy } : {}) });
     } catch (error) {
       host.send({ type: 'chained', chain, error: failureOf(error) });
@@ -981,9 +977,8 @@ export function startPage(host: PageHost): void {
         // The packages start first, so code that runs at once hears the first place.
         order = message.packages.map((p) => p.id);
         hosts = message.hosts;
-        const wanted = new Map(message.packages.map((p) => [p.id, p]));
-        for (const run of running.values()) if (wanted.get(run.pkg.id)?.revision !== run.pkg.revision) stop(run);
         const given = new Map(message.packages.map((p) => [p.id, p]));
+        for (const run of running.values()) if (given.get(run.pkg.id)?.revision !== run.pkg.revision) stop(run);
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
@@ -1035,7 +1030,7 @@ export function startPage(host: PageHost): void {
           }),
         ).then((answer) => {
           if ('error' in answer) return host.send({ type: 'error', call: message.call, ...answer.error });
-          const value = json(answer.value);
+          const value = jsonCopy(answer.value);
           host.send({ type: 'result', call: message.call, ...(value === undefined ? {} : { value: value as never }) });
         });
         break;

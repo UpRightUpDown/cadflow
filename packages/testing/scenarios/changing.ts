@@ -15,8 +15,6 @@ const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 const app = await launchOnshape({
   packages: ['acme.blocks', 'globex.limits'],
   files: {
-    // The first tab opens a page outside Onshape: the run touches the scratch document only.
-    'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
     'packages.json': '{ "on": ["acme.blocks"] }\n',
   },
   env: { ...process.env, CADFLOW_THEME: theme },

@@ -2,17 +2,17 @@
 // keeps a plain shape so this reader stays small: a doc comment, then an item on its own lines.
 // Anything else is refused with its line, so the file cannot drift into a shape that is read wrong.
 
-export interface DocTag {
+interface DocTag {
   name: string;
   text: string;
 }
 
-export interface DocComment {
+interface DocComment {
   text: string;
   tags: DocTag[];
 }
 
-export interface Member {
+interface Member {
   name: string;
   /** The member's line as written, such as `info(): Promise<DocumentInfo>;`. */
   signature: string;
@@ -33,7 +33,7 @@ export interface ApiItem {
   members: Member[];
 }
 
-export interface ApiFunction {
+interface ApiFunction {
   /** How a package calls it, such as `cadflow.view.turnTo`. */
   path: string;
   member: Member;

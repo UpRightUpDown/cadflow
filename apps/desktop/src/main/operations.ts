@@ -113,7 +113,7 @@ export function registerBrowserOperations(
 
   operations.handle(commandsList, () => ({ commands: commands.list(keymap.bindings) }));
   operations.handle(commandsRun, async ({ id, args }, caller) => {
-    const { value, stoppedBy } = await commands.run(id, { args, source: caller.via === 'shell' ? 'shell' : 'outside' });
+    const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller) });
     return { ...(value === undefined ? {} : { result: value as never }), ...(stoppedBy ? { stoppedBy } : {}) };
   });
   operations.handle(packagesList, () => ({ packages: packages.list(), installs: installs.waiting, problems: packages.problems }));

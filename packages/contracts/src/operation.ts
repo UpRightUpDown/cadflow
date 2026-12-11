@@ -5,7 +5,7 @@ import type { z } from 'zod';
  * at or below it: `read` only looks, `act` runs commands and changes tabs and models, `full` also
  * installs packages and runs development operations.
  */
-export const accessLevels = ['read', 'act', 'full'] as const;
+const accessLevels = ['read', 'act', 'full'] as const;
 export type Access = (typeof accessLevels)[number];
 
 export function allows(held: Access, needed: Access): boolean {

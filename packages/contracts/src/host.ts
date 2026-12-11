@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { JsonObject } from './page.ts';
+import { text, type JsonObject } from './page.ts';
 import type { SettingValue } from './shell.ts';
 
 // The messages between the main process and a package's host. The
@@ -50,7 +50,6 @@ export type MainToHost =
   /** The answer to a function the host's code called. */
   | { type: 'answer'; call: number; value?: unknown; error?: { code: string; message: string } };
 
-const text = (max: number) => z.string().transform((s) => s.slice(0, max));
 const failure = { code: text(40), message: text(2000) };
 
 export const hostMessage = z.discriminatedUnion('type', [

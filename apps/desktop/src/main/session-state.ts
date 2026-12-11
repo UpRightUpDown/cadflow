@@ -14,7 +14,7 @@ const session = z.object({
   tabs: z.array(z.object({ url: z.string(), title: z.string() })),
   active: z.number().int().min(0),
 });
-export type Session = z.infer<typeof session>;
+type Session = z.infer<typeof session>;
 
 const web = (tab: { url: string }) => /^https?:\/\//.test(tab.url);
 

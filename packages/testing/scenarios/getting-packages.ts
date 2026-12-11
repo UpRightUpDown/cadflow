@@ -14,6 +14,7 @@ import { settingsSet, shellShow } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { launchApp } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { quietStart } from '../src/onshape-session.ts';
 import { serveReleases, snapshot } from '../src/releases.ts';
 
 const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
@@ -54,7 +55,7 @@ releases.set('acme/tidy', { tag: 'v1.0.0', files: { 'manifest.json': tidy('1.0.0
 releases.set('acme/broken', { tag: 'v1.0.0', files: { 'manifest.json': tidy('1.0.0', { id: 'acme.broken', settings: [] }) }, fault: 'hash' });
 
 const app = await launchApp({
-  files: { 'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n' },
+  files: { 'settings.json': quietStart },
   env: { ...process.env, CADFLOW_THEME: theme, CADFLOW_GITHUB: releases.origin },
 });
 const started = Date.now();

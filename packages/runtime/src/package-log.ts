@@ -17,15 +17,10 @@ const longestValue = 4000;
 export class PackageLog {
   readonly #entries = new Map<string, PackageLogEntry[]>();
   readonly #waiters = new Set<() => void>();
-  readonly #now: () => Date;
   #seq = 0;
 
-  constructor(now: () => Date = () => new Date()) {
-    this.#now = now;
-  }
-
   add(entry: Omit<PackageLogEntry, 'seq' | 'time'>): PackageLogEntry {
-    const kept: PackageLogEntry = { seq: this.#seq++, time: this.#now().toISOString(), ...entry, ...(entry.values === undefined ? {} : { values: shortened(entry.values) }) };
+    const kept: PackageLogEntry = { seq: this.#seq++, time: new Date().toISOString(), ...entry, ...(entry.values === undefined ? {} : { values: shortened(entry.values) }) };
     const list = this.#entries.get(entry.package) ?? [];
     list.push(kept);
     if (list.length > keptPerPackage) list.splice(0, list.length - keptPerPackage);

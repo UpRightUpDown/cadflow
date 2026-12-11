@@ -14,14 +14,8 @@ export interface Rect {
   height: number;
 }
 
-/** An item in the model, typed. Positions are millimetres in the Part Studio's coordinates. */
-export type Item =
-  | { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: number[]; normal?: number[]; axis?: number[]; radius?: number }
-  | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; center?: number[]; axis?: number[]; radius?: number }
-  | { kind: 'vertex'; id: string; point: number[] };
-
 /** One entry a package adds to Onshape's toolbar or right-click menu. */
-export interface UiEntry {
+interface UiEntry {
   command: string;
   title: string;
   /** A Lucide icon as SVG markup, or empty. */

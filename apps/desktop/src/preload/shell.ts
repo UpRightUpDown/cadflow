@@ -35,6 +35,5 @@ const bridge = {
   setRecording: (recording: boolean) => ipcRenderer.send(channels.recording, recording),
   setTourAnchor: (anchor: TourAnchor | null) => ipcRenderer.send(channels.tourAnchor, anchor),
 };
-export type ShellBridge = typeof bridge;
 
 contextBridge.exposeInMainWorld('cadflow', bridge);

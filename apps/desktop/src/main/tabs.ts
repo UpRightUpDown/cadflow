@@ -20,7 +20,7 @@ interface Entry {
   favicon?: string;
 }
 
-export interface TabsOptions {
+interface TabsOptions {
   preload: string;
   /** Where pages start, below the shell's rows, or 0 while the shell is hidden. */
   top: () => number;
@@ -86,7 +86,7 @@ export class Tabs {
   }
 
   /** `after` puts the tab after that one, as for a link it opened; `at` puts it at that place. */
-  async open(url: string, options: { background?: boolean; wait?: boolean; after?: number; at?: number } = {}): Promise<Tab> {
+  async open(url: string, options: { background?: boolean; wait?: boolean; at?: number } = {}): Promise<Tab> {
     const entry = this.#add(url, options);
     const loaded = this.#createView(entry);
     this.#place(entry, options.background);

@@ -4,7 +4,7 @@ import { Button } from '@cadflow/ui/components/button';
 import { Input } from '@cadflow/ui/components/input';
 import { NativeSelect } from '@cadflow/ui/components/native-select';
 import { Switch } from '@cadflow/ui/components/switch';
-import { call, CallError } from '../bridge.ts';
+import { call, failureMessage } from '../bridge.ts';
 import { matches, Screen } from './Screen.tsx';
 
 function shown(setting: SettingInfo, value: SettingInfo['value']): string {
@@ -19,7 +19,7 @@ function TextSetting({ setting, onError }: { setting: SettingInfo; onError: (mes
     if (draft === null || draft === setting.value) return setDraft(null);
     call(settingsSet, { id: setting.id, value: draft }).then(
       () => (setDraft(null), onError(null)),
-      (error: unknown) => onError(error instanceof CallError ? error.message : String(error)),
+      (error: unknown) => onError(failureMessage(error)),
     );
   };
   return (
@@ -48,7 +48,7 @@ function FolderSetting({ setting, onError }: { setting: SettingInfo; onError: (m
   const choose = () =>
     call(settingsChooseFolder, { id: setting.id }).then(
       () => onError(null),
-      (error: unknown) => onError(error instanceof CallError ? error.message : String(error)),
+      (error: unknown) => onError(failureMessage(error)),
     );
   return (
     <div className="flex items-center gap-2">
@@ -67,7 +67,7 @@ function SettingRow({ setting }: { setting: SettingInfo }) {
   const set = (value: SettingInfo['value']) =>
     call(settingsSet, { id: setting.id, value }).then(
       () => setError(null),
-      (failure: unknown) => setError(failure instanceof CallError ? failure.message : String(failure)),
+      (failure: unknown) => setError(failureMessage(failure)),
     );
   return (
     <div className="flex items-start gap-6 py-3">
@@ -82,7 +82,7 @@ function SettingRow({ setting }: { setting: SettingInfo }) {
             <Button variant="quiet" size="sm" className="-my-1" onClick={() =>
                 call(settingsReset, { id: setting.id }).then(
                   () => setError(null),
-                  (failure: unknown) => setError(failure instanceof CallError ? failure.message : String(failure)),
+                  (failure: unknown) => setError(failureMessage(failure)),
                 )
               }>
               Reset

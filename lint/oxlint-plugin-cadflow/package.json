@@ -1,6 +1,5 @@
 {
   "name": "oxlint-plugin-cadflow",
   "private": true,
-  "type": "module",
-  "exports": { "./*": "./src/*.ts" }
+  "type": "module"
 }

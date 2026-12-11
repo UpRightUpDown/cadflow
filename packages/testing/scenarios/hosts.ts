@@ -17,6 +17,7 @@ import { packagesAgree, packagesInstall } from '@cadflow/contracts/package-insta
 import { commandsRun, settingsSet, shellShow } from '@cadflow/contracts/shell';
 import { examplePackages, launchApp } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { quietStart } from '../src/onshape-session.ts';
 
 const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 const idleSeconds = 3;
@@ -31,7 +32,7 @@ writeFileSync(secret, 'not for Acme');
 
 const app = await launchApp({
   files: {
-    'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
+    'settings.json': quietStart,
     // The person lets outside programs call Acme parts, by hand.
     'packages.json': '{ "on": [], "outside": ["acme.parts"] }\n',
   },

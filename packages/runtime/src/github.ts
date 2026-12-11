@@ -6,7 +6,7 @@ import { OperationError } from './operations.ts';
 export const releaseFile = 'cadflow-package.json';
 
 /** The topic that marks a repository as a cadflow package. */
-export const topic = 'cadflow-package';
+const topic = 'cadflow-package';
 
 /** A package's latest release, as read from GitHub before anything is downloaded. */
 export interface Release {
@@ -21,7 +21,7 @@ export interface Release {
   etag?: string;
 }
 
-export interface Found {
+interface Found {
   repo: string;
   description: string;
   stars: number;
@@ -76,14 +76,12 @@ const loopback = /^(127\.0\.0\.1|localhost|\[::1\])$/;
 export class GitHub {
   readonly #api: string;
   readonly #test: boolean;
-  readonly #fetch: typeof fetch;
 
-  constructor(options: { testServer?: string; fetch?: typeof fetch }) {
+  constructor(options: { testServer?: string }) {
     const test = options.testServer ? URL.parse(options.testServer) : null;
     if (options.testServer && (!test || !loopback.test(test.hostname))) throw new Error(`${options.testServer} is not on this computer; a test server must be.`);
     this.#api = test ? test.origin : 'https://api.github.com';
     this.#test = test !== null;
-    this.#fetch = options.fetch ?? fetch;
   }
 
   /**
@@ -169,7 +167,7 @@ export class GitHub {
       if (options.etag) headers['if-none-match'] = options.etag;
       let response: Response;
       try {
-        response = await this.#fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(options.long ? 300_000 : 30_000) });
+        response = await fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(options.long ? 300_000 : 30_000) });
       } catch (error) {
         throw new OperationError('github-failed', `cadflow could not reach GitHub: ${error instanceof Error ? error.message : String(error)}.`);
       }

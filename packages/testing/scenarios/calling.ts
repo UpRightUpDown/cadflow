@@ -19,8 +19,6 @@ const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 const app = await launchOnshape({
   packages: ['acme.views', 'globex.watch', 'initech.report'],
   files: {
-    // The first tab opens a page outside Onshape: the run touches the scratch document only.
-    'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
     'packages.json': '{ "on": ["globex.watch"] }\n',
     // A made-up package that requires one that is not there.
     'packages/initech.lost/manifest.json': JSON.stringify({ id: 'initech.lost', name: 'Initech lost', version: '1.0.0', developer: 'Initech', needs: [{ id: 'initech.missing' }] }),

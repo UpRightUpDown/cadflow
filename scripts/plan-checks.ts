@@ -8,7 +8,7 @@ export interface Workspace {
   dependsOn: string[]; // workspace package names it lists in its package.json
 }
 
-export interface Plan {
+interface Plan {
   everything: boolean;
   lint: string[];
   projects: string[];

@@ -124,9 +124,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     },
     // The document's own connection, which the units dialog sends on.
     connection: () => {
-      const found = (((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller;
-      const controller = has(found, 'getOpenDocumentController') ? (call(found, 'getOpenDocumentController') as Any | null) : null;
-      if (controller == null) throw new Missing('Not found.');
+      const controller = documentController();
       if (!has(controller.connection, 'send')) throw shapeless();
       return controller.connection;
     },
@@ -137,9 +135,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     },
     // Onshape's own new tab, which its tab bar's Variable Studio button makes.
     newTab: () => {
-      const found = (((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller;
-      const controller = has(found, 'getOpenDocumentController') ? (call(found, 'getOpenDocumentController') as Any | null) : null;
-      if (controller == null) throw new Missing('Not found.');
+      const controller = documentController();
       if (!has(controller, 'insertNewVariableStudio')) throw shapeless();
       return controller;
     },
@@ -151,11 +147,16 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       return found;
     },
   };
-  // The connection of the tab on screen, which its tables subscribe and edit on.
-  function elementConnection(): unknown {
+  // Onshape's controller of the open document, which its connections and new tabs hang off.
+  function documentController(): Any {
     const found = (((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller;
     const controller = has(found, 'getOpenDocumentController') ? (call(found, 'getOpenDocumentController') as Any | null) : null;
     if (controller == null) throw new Missing('Not found.');
+    return controller;
+  }
+  // The connection of the tab on screen, which its tables subscribe and edit on.
+  function elementConnection(): unknown {
+    const controller = documentController();
     if (!has(controller.elementConnection, 'callAndPromise', 'getObservableForMessageType')) throw shapeless();
     return controller.elementConnection;
   }

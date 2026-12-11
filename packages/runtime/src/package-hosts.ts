@@ -13,7 +13,7 @@ export interface Guarded {
 }
 
 /** A package's own folder for its host's files, apart from its code, so an update keeps it. */
-export const dataFolder = (userFolder: string, id: string) => join(userFolder, 'data', id);
+const dataFolder = (userFolder: string, id: string) => join(userFolder, 'data', id);
 
 // The real path, through any link, or the path as written when it does not exist yet.
 const real = (path: string) => {

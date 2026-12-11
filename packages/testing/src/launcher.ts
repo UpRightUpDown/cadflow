@@ -9,12 +9,10 @@ import { devtoolsArgs, forgetDevtoolsPort } from './devtools.ts';
 import { joinSession, quietStart } from './onshape-session.ts';
 import { deleteBranch, inWorkspace, makeBranch, parseAddress } from './scratch-branch.ts';
 
-export interface LaunchedApp {
+interface LaunchedApp {
   /** A typed client: `client.call(tabsOpen, { url })`. */
   client: ControlClient;
   userFolder: string;
-  /** Where screenshots go. */
-  pictures: string;
   /** Saves a picture of the tab on screen, or of the tab with that id, and answers with its path. */
   screenshot(name: string, tab?: number): Promise<string>;
   /** Saves a picture of the whole window, shell and all, and answers with its path. */
@@ -67,24 +65,22 @@ export async function launchApp(
     throw error;
   }
 
+  const save = (name: string, png: string) => {
+    mkdirSync(pictures, { recursive: true });
+    const file = join(pictures, `${name}.png`);
+    writeFileSync(file, Buffer.from(png, 'base64'));
+    return file;
+  };
+
   return {
     run,
     client,
     userFolder,
-    pictures,
     async screenshot(name, tab) {
-      const { png } = await client.call(tabsScreenshot, tab === undefined ? {} : { id: tab });
-      mkdirSync(pictures, { recursive: true });
-      const file = join(pictures, `${name}.png`);
-      writeFileSync(file, Buffer.from(png, 'base64'));
-      return file;
+      return save(name, (await client.call(tabsScreenshot, tab === undefined ? {} : { id: tab })).png);
     },
     async windowShot(name) {
-      const { png } = await client.call(windowScreenshot, {});
-      mkdirSync(pictures, { recursive: true });
-      const file = join(pictures, `${name}.png`);
-      writeFileSync(file, Buffer.from(png, 'base64'));
-      return file;
+      return save(name, (await client.call(windowScreenshot, {})).png);
     },
     async quit() {
       await client.call(appQuit, {});

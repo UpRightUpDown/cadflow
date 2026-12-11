@@ -13,7 +13,7 @@ export class OperationError extends Error {
   }
 }
 
-export interface Caller {
+interface Caller {
   access: Access;
   /** Where the call came from: cadflow's own shell, or an outside program. */
   via: 'shell' | 'outside';

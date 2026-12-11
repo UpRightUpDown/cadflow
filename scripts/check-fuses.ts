@@ -42,7 +42,7 @@ export async function checkFuses(dist: string): Promise<string[]> {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
-    const apps = await checkFuses(process.argv[2] ?? 'apps/desktop/dist');
+    const apps = await checkFuses(process.argv[2]!);
     console.log(`Cookie encryption and running as Node are on in ${apps.join(', ')}.`);
   } catch (error) {
     console.error((error as Error).message);

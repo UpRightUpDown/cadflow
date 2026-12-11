@@ -8,7 +8,7 @@ import { call, run, useShellEvent } from '../bridge.ts';
 import { shownAddress } from './address.ts';
 import { TopRow } from './TopRow.tsx';
 
-function keysOf(state: ShellState, id: string): string | undefined {
+export function keysOf(state: ShellState, id: string): string | undefined {
   return state.commands.find((command) => command.id === id)?.keys[0];
 }
 

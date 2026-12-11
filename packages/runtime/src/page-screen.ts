@@ -418,7 +418,7 @@ export class PageScreen {
 
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 /** A Lucide icon as SVG markup, at Onshape's toolbar size and cadflow's stroke weight. */
-export function svgOf(node: IconNode): string {
+function svgOf(node: IconNode): string {
   const parts = node.map(([tag, attributes]) => `<${tag} ${Object.entries(attributes).map(([name, value]) => `${name}="${escape(value)}"`).join(' ')}/>`);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${parts.join('')}</svg>`;
 }

@@ -68,8 +68,6 @@ const host = examples.flatMap((example, index) => (example.host ? [handler(examp
 
 const app = await launchOnshape({
   files: {
-    // The first tab opens a page outside Onshape: the run touches the scratch document only.
-    'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
     'packages.json': '{ "on": ["acme"] }\n',
     'packages/acme/manifest.json': JSON.stringify(manifest, null, 2),
     'packages/acme/page.js': page,

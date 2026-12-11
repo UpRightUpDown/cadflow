@@ -8,7 +8,7 @@
 
 import type { PlannedAssemblyChange, PlannedConnector } from './assembly-changes.ts';
 import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
-import type { PlannedChange } from './part-studio-changes.ts';
+import type { PlannedChange, PlannedValue } from './part-studio-changes.ts';
 
 export interface OnshapeChanges {
   /** Looks for every piece changing the place on screen needs, as `OnshapePage.selfTest` does. */
@@ -106,25 +106,23 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (!needed.every((name) => found.has(name))) throw shapeless();
     return found;
   }
-  // The classes only changing an Assembly needs, in the same module, so a missing one turns off
-  // only assembly.change.
-  const assemblyNeeded = [
-    'ui.document.GBTUiQueryInsertablesForConfiguration',
-    'ui.assembly.GBTUiAssemblyInsertOccurrence',
-    'ui.assembly.GBTUiCreateInferencedMate',
-    'ui.assembly.GBTUiCreateMateConnectorAtInstanceOrigin',
-    'ui.assembly.GBTUiAssemblyAddNode',
-    'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest',
-    'ui.assembly.GBTUiChangeOccurrenceFixedStatus',
-    'ui.assembly.GBTUiChangeOccurrenceVisibility',
-    'assembly.GBTAlignAxisTransformOccurrences',
-    'assembly.GBTOccurrence',
-    'assembly.GBTMInferenceQueryWithOccurrence',
-    'assembly.GBTMFeatureQueryWithOccurrence',
-  ];
-  // The classes only a part's properties and folders need, in the same module, so a missing one
-  // turns off only those changes.
+  // The classes only some changes need, in the same module, so a missing one turns off only those
+  // changes: assemblyClasses only assembly.change.
   const extraNeeded: Record<string, string[]> = {
+    assemblyClasses: [
+      'ui.document.GBTUiQueryInsertablesForConfiguration',
+      'ui.assembly.GBTUiAssemblyInsertOccurrence',
+      'ui.assembly.GBTUiCreateInferencedMate',
+      'ui.assembly.GBTUiCreateMateConnectorAtInstanceOrigin',
+      'ui.assembly.GBTUiAssemblyAddNode',
+      'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest',
+      'ui.assembly.GBTUiChangeOccurrenceFixedStatus',
+      'ui.assembly.GBTUiChangeOccurrenceVisibility',
+      'assembly.GBTAlignAxisTransformOccurrences',
+      'assembly.GBTOccurrence',
+      'assembly.GBTMInferenceQueryWithOccurrence',
+      'assembly.GBTMFeatureQueryWithOccurrence',
+    ],
     partProperties: ['ui.GBTUiBatchPartPropertyChange', 'ui.GBTUiPartProperty'],
     variableStudios: ['ui.GBTUiVariableTableSubscriptionCall', 'ui.GBTUiVariableTableData', 'partstudio.GBTUiVariableTableVariableStudioReference'],
     configurations: [
@@ -137,7 +135,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     ],
     featureFolders: ['partstudiofolders.GBTUiCreateFolder', 'partstudiofolders.GBTUiDeleteFolder'],
     assemblyFolders: ['ui.assembly.GBTUiCreateAssemblyFolder', 'ui.assembly.GBTUiAssemblyRestructure'],
-    assemblySuppression: ['ui.GBTUiFeatureSuppressionStatus'],
     assemblyFeatures: [
       'assembly.GBTMMateGroup',
       'assembly.GBTAssemblyPattern',
@@ -183,11 +180,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       watch(raw!);
       return connection;
     },
-    assemblyClasses: () => {
-      const found = findClasses();
-      if (!assemblyNeeded.every((name) => found.has(name))) throw shapeless();
-      return found;
-    },
+    assemblyClasses: () => classesFor('assemblyClasses'),
     treeController: () => {
       const tree = call(use('documentController'), 'getActiveAssemblyTreeController');
       if (tree == null) throw new Missing('Not found.');
@@ -246,9 +239,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!has(service, 'getElementConfiguration', 'getElementConfigurationPlainObject', 'createEnumGbtConfigurationParameter', 'getCurrentConfigurationParameter')) throw shapeless();
       return service;
     },
-    // Suppression in an Assembly, built by the Assembly itself as its tree builds it.
+    // Suppression in an Assembly, built by the Assembly itself as its tree builds it. Its message
+    // class is one every change needs.
     assemblySuppression: () => {
-      classesFor('assemblySuppression');
+      findClasses();
       if (!has(active(), 'createToggleSuppressionMessage')) throw shapeless();
     },
     // An Assembly's own features beyond mates and connectors, each built from its spec as Onshape's
@@ -310,6 +304,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   };
   const tabName: Record<Kind, string> = { partStudio: 'Part Studio', assembly: 'Assembly' };
+  // Letters and digits, as the ids Onshape's own panels make.
+  const randomId = (length: number) => {
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    return Array.from({ length }, () => letters[Math.floor(Math.random() * letters.length)]).join('');
+  };
 
   // Onshape's numbers for the kinds of sketch constraint, as its messages carry them.
   const constraintNumbers: Record<string, number> = { COINCIDENT: 1, PARALLEL: 2, VERTICAL: 3, HORIZONTAL: 4, PERPENDICULAR: 5, CONCENTRIC: 6, TANGENT: 9, EQUAL: 10, LENGTH: 11, DISTANCE: 12, RADIUS: 14, FIX: 16, DIAMETER: 25 };
@@ -381,6 +380,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
     });
   }
+
+  // A change that is one message, under the undo entry it makes.
+  const sends = (message: Msg, description = String(message.editDescription)): Started => ({ description, send: () => send(message).then(() => {}) });
 
   // Sends a message Onshape's own dialogs send with no answer, such as the start of an edit.
   function post(message: Msg): void {
@@ -586,7 +588,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     /** Counts only once Onshape's configuration panel shows it: the next change reads the inputs there. */
     showsFirst?: true;
   }
-  type Value = { boolean: boolean } | { text: string } | { geometry: unknown[] } | { lookup: Record<string, string> } | { items: Record<string, Value>[] };
   // A parameter's spec, from a feature's spec or from an array's spec for its items.
   type ParameterSpec = { parameterId: string; options?: string[]; parameters?: ParameterSpec[]; getDefaultValueWithUniqueId?(): Msg };
 
@@ -595,7 +596,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // Part Studio's: an Assembly's references are made by its own changes, never set by value.
   // `specs` are the specs of the parameters beside it, a feature's or an array item's. A feature
   // list names features, which `features` finds by id or ref.
-  const fill = (parameter: Msg, type: string, specs: ParameterSpec[], value: Value, geometry?: (given: unknown[]) => Msg[], features?: (given: unknown[]) => string[]) => {
+  const fill = (parameter: Msg, type: string, specs: ParameterSpec[], value: PlannedValue, geometry?: (given: unknown[]) => Msg[], features?: (given: unknown[]) => string[]) => {
     const id = String(parameter.parameterId);
     const kind = parameter.getMessageName();
     const wrong = (what: string) => new RangeError(`${type}'s ${id} takes ${what}.`);
@@ -629,7 +630,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const empty = 'geometry' in value && value.geometry.length === 0;
       if (!empty && !('items' in value)) throw wrong('a list of items, each with its own parameters, such as [{ edge: [{ id: "JHl" }] }]');
       // Each item starts as Onshape's dialog adds one: every parameter at its default, with ids of its own.
-      parameter.items = (empty ? [] : (value as { items: Record<string, Value>[] }).items).map((given, i) => {
+      parameter.items = (empty ? [] : (value as { items: Record<string, PlannedValue>[] }).items).map((given, i) => {
         const item = make('bsedit.GBTMArrayParameterItem', { parameters: itemSpecs.map((p) => p.getDefaultValueWithUniqueId!()) });
         for (const [inner, innerValue] of Object.entries(given)) {
           const found = (item.parameters as Msg[]).find((p) => p.parameterId === inner);
@@ -696,7 +697,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         'ids' in g ? make('bsedit.GBTMIndividualQuery', { deterministicIds: g.ids }) : make('bsedit.GBTMIndividualSketchRegionQuery', { featureId: target(g.sketchRegions).featureId }),
       );
     const featuresNamed = (given: unknown[]): string[] => (given as { feature: string }[]).map((g) => target(g.feature).featureId);
-    const fillAll = (parameters: Msg[], type: string, spec: Any, values: Record<string, Value>) => {
+    const fillAll = (parameters: Msg[], type: string, spec: Any, values: Record<string, PlannedValue>) => {
       for (const [id, value] of Object.entries(values)) {
         const parameter = parameters.find((p) => p.parameterId === id);
         if (!parameter) throw new RangeError(`${type} has no parameter ${id}. Its parameters are ${parameters.map((p) => p.parameterId).join(', ')}.`);
@@ -712,14 +713,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           if (named()) return null;
           const message = call(flc, 'createRenameMessage', { elementId, featureId, nodeId: node(featureId).get('nodeId'), newName: name, isDefaultFeature: false }) as Msg;
           message.editDescription = label(String(message.editDescription));
-          return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+          return sends(message);
         },
         landed: named,
       };
     };
 
     // Onshape's own quick edit of a feature's parameters.
-    const editing = (featureId: string, type: string, parameters: Record<string, Value>): Prepared => {
+    const editing = (featureId: string, type: string, parameters: Record<string, PlannedValue>): Prepared => {
       const spec = specFor(type);
       // Checked now against a default feature of the type; sent against the feature as it is.
       fillAll((call(flc, 'createBelScriptFeature', spec) as Msg).parameters as Msg[], type, spec, parameters);
@@ -788,7 +789,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             if (asked.length === 0) return null;
             const message = make('ui.configuration.GBTUiAddConfigurationEnumOption', { elementId, configurationParameterId: id, optionNames: asked, optionIdToDuplicate: '' });
             message.editDescription = label(`Add configuration option : ${asked.join(', ')}`);
-            return { description: 'Add configuration', send: () => send(message).then(() => {}) };
+            return sends(message, 'Add configuration');
           },
           landed: () => missing().length === 0,
         };
@@ -796,8 +797,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if ('addInput' in change) {
         const { name, options, ref } = change.addInput;
         // A list input's id, as Onshape's own panel makes one.
-        const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-        const id = `List_${Array.from({ length: 14 }, () => letters[Math.floor(Math.random() * letters.length)]).join('')}`;
+        const id = `List_${randomId(14)}`;
         known.set(id, { featureId: id, type: 'input' });
         if (ref) known.set(ref, { featureId: id, type: 'input' });
         // Onshape's panel makes a new input with one option, Default. Unless that is the first asked
@@ -809,7 +809,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             const parameter = call(service, 'createEnumGbtConfigurationParameter', name, id) as Msg;
             const message = make('ui.configuration.GBTUiAddConfigurationParameter', { elementId, parameter });
             message.editDescription = label(`Add configuration parameter : ${name}`);
-            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+            return sends(message);
           },
           landed: () => inputNow(id) !== undefined,
         };
@@ -822,7 +822,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               if (!optionsNow(id).some((o) => o.option === first)) return null;
               const message = make('ui.configuration.GBTUiDeleteConfigurationEnumOptions', { elementId, configurationParameterId: id, optionsToDelete: [first] });
               message.editDescription = label('Delete configuration option : Default');
-              return { description: 'Delete configuration(s)', send: () => send(message).then(() => {}) };
+              return sends(message, 'Delete configuration(s)');
             },
             landed: () => !optionsNow(id).some((o) => o.option === first),
           });
@@ -846,7 +846,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               const message = make('ui.configuration.GBTUiRenameConfigurationParameters', { elementId });
               (message.configurationParameterIdToName as Record<string, string>)[id] = change.name;
               message.editDescription = label(`Rename configuration input : ${change.name}`);
-              return { description: 'Rename configuration input', send: () => send(message).then(() => {}) };
+              return sends(message, 'Rename configuration input');
             },
             landed: named,
           },
@@ -861,7 +861,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               if (!inputNow(id)) throw gone(id);
               const message = make('ui.configuration.GBTUiDeleteConfigurationParameters', { elementId, configurationParameterIds: [id] });
               message.editDescription = label(`Delete configuration input : ${inputNow(id)!.getDisplayName()}`);
-              return { description: 'Delete configuration input', send: () => send(message).then(() => {}) };
+              return sends(message, 'Delete configuration input');
             },
             landed: () => inputNow(id) === undefined,
           },
@@ -903,7 +903,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               (message.parameterIdToValue as Record<string, Msg>)[id] = current.buildGbtParameterWithValue(option);
             }
             message.editDescription = label('Change current configuration');
-            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+            return sends(message);
           },
           landed: shown,
         },
@@ -934,10 +934,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           if (already) return null;
           const version = (studio.get('microversionId') as { theId?: unknown } | undefined)?.theId;
           if (typeof version !== 'string') throw shapeless();
-          const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
           const message = make('partstudio.GBTUiVariableTableVariableStudioReference', {
             elementId,
-            referenceId: Array.from({ length: 15 }, () => letters[Math.floor(Math.random() * letters.length)]).join(''),
+            referenceId: randomId(15),
             namespace: `e${String(studio.get('elementId'))}::m${version}`,
             configuration: [],
             entireVariableStudio: true,
@@ -1007,7 +1006,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         set(property);
         const message = make('ui.GBTUiBatchPartPropertyChange', { elementId, partPropertyCalls: [property] });
         message.editDescription = label(message.constructEditMessage(what, part(id).name));
-        return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+        return sends(message);
       };
       // A change reads the part to see whether it is already as asked, so each counts only once the part
       // list shows it, and the change after it reads the part as it is. Taken back, it counts as undone
@@ -1033,7 +1032,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             const p = part(id);
             const message = call(partList, 'createRenameMessage', { newName: change.name, isHidden: p.isHidden, nodeId: id, visibility: p.visibility }) as Msg;
             message.editDescription = label(String(message.editDescription));
-            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+            return sends(message);
           }),
         );
       }
@@ -1177,7 +1176,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             // As Onshape's feature list renames a folder: its name field, by the folder's kind.
             const message = call(flc, 'createRenameMessage', { elementId, featureId: id(), nodeId: id(), newName: change.name, isDefaultFeature: false, folderType: 2 }) as Msg;
             message.editDescription = label(String(message.editDescription));
-            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+            return sends(message);
           },
           landed: named,
         };
@@ -1302,7 +1301,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             const message = make('partstudiofolders.GBTUiDeleteFolder', { elementId, keepContents: true });
             (message.folderNode as Msg).nodeId = id();
             message.editDescription = label(message.constructEditMessage('Unpack folder', name));
-            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+            return sends(message);
           },
           landed: () => !layout().names.has(id()),
         };
@@ -1581,7 +1580,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return spec;
     };
     // The parameters of a definition with the package's values put in, checked by kind.
-    const filled = (node: Msg, values: Record<string, Value>) => {
+    const filled = (node: Msg, values: Record<string, PlannedValue>) => {
       const type = String(node.featureType);
       const spec = specFor(type);
       const parameters = node.parameters as Msg[];
@@ -1668,7 +1667,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           if (named()) return null;
           const message = call(tree, 'createRenameMessage', { elementId, featureId: id(), nodeId: featureOf(id()).nodeId, newName: name, isDefaultFeature: false }) as Msg;
           message.editDescription = label(String(message.editDescription));
-          return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+          return sends(message);
         },
         landed: named,
       };
@@ -1746,7 +1745,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             // Onshape's own suppression, as its tree builds it.
             const message = call(assembly().element, 'createToggleSuppressionMessage', [node()], change.suppressed) as Msg;
             message.editDescription = label(String(message.editDescription));
-            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+            return sends(message);
           },
           landed: () => shown() === change.suppressed,
         });
@@ -1951,7 +1950,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             // As Onshape's assembly tree renames a folder of instances.
             const message = call(tree, 'createRenameMessage', { elementId, featureId: id(), nodeId: id(), newName: change.name, isDefaultFeature: false, folderType: 0, isAuxiliaryDataFeature: false }) as Msg;
             message.editDescription = label(String(message.editDescription));
-            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+            return sends(message);
           },
           landed: named,
         });
@@ -1990,7 +1989,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             message.editDescription = label(message.constructEditMessage('Restructure', name));
             message.reorderEditDescription = label(message.constructEditMessage('Reorder', name));
             // Onshape's undo list says Restructure, within one folder too, as seen live.
-            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+            return sends(message);
           },
           landed: there,
         });
@@ -2014,7 +2013,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               Object.assign(message[`${side}X`] as object, x);
             }
             message.editDescription = label(message.constructEditMessage('Move', instanceName(id())));
-            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+            return sends(message);
           },
           landed: there,
         });
@@ -2037,7 +2036,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               ? make('ui.assembly.GBTUiChangeOccurrenceFixedStatus', { elementId, occurrences, fixed: wanted })
               : make('ui.assembly.GBTUiChangeOccurrenceVisibility', { elementId, occurrences, hidden: wanted });
             message.editDescription = label(message.constructEditMessage(fixing ? (wanted ? 'Fix' : 'Unfix') : wanted ? 'Hide' : 'Show', instanceName(id())));
-            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+            return sends(message);
           },
           landed: is,
         });
@@ -2066,7 +2065,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             const message = make(update, { elementId, messageId: '', standardContentParametersId: '', instanceNodeIds: [id()] });
             message.configuration = inputs.map((input) => input.choose(change.values[input.id] ?? values[input.id]!));
             message.editDescription = label(message.constructEditMessage('Change configuration', instanceName(id())));
-            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+            return sends(message);
           },
           landed: async () => (await configure()).already,
         });
@@ -2094,7 +2093,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             message.editDescription = message.constructEditMessage('Create folder', name);
             // Onshape's undo list names a new folder of instances in words of its own, without the
             // package's name, whatever the message says.
-            return { description: message.constructEditMessage('Insert folder', name), send: () => send(message).then(() => {}) };
+            return sends(message, message.constructEditMessage('Insert folder', name));
           },
           landed: find,
         });
@@ -2108,7 +2107,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             // Onshape's own unpack, which keeps what the folder holds where it was. Its undo list
             // keeps the message's own words, without the package's name.
             const message = call(assembly().element, 'createDeleteFolderMessage', node, true) as Msg;
-            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+            return sends(message);
           },
           landed: () => !isTreeFolder(id()),
         });
@@ -2122,7 +2121,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             // Onshape's own delete, as its assembly tree builds it.
             const message = call(assembly().element, 'createDeleteNodesMessage', [node]) as Msg;
             message.editDescription = label(String(message.editDescription));
-            return { description: String(message.editDescription), send: () => send(message).then(() => {}) };
+            return sends(message);
           },
           landed: () => !there(),
         });
@@ -2161,6 +2160,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   }
 
+  // Waits for an instant in which `settled` holds, looked at again on a task of its own, for at most
+  // five seconds.
+  async function quiet(settled: () => boolean): Promise<void> {
+    const giveUp = Date.now() + 5000;
+    for (;;) {
+      if (!(await until(settled, Math.max(0, giveUp - Date.now())))) throw fail('busy', 'Onshape is still busy with an earlier change. Try again in a moment.');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (settled()) return;
+    }
+  }
+
   function refuseOpenEdit(kind: Kind, el: Any & Node): void {
     if (kind === 'partStudio' && (call(use('featureListController'), 'getActiveFeatureController') || el.get('idEditingFeature'))) {
       throw fail('busy', 'A feature or sketch is open for editing in Onshape. Close it, then try again.');
@@ -2183,13 +2193,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // the instant it goes, since a dialog or an edit can come while it waits.
     // The same wait as a step's, which stops early when the tab changes.
     const ready = () => idle() && (kind !== 'assembly' || viewCurrent());
-    const settled = () => !onTab(target) || ready();
-    const giveUp = Date.now() + 5000;
-    for (;;) {
-      if (!(await until(settled, Math.max(0, giveUp - Date.now())))) throw fail('busy', 'Onshape is still busy with an earlier change. Try again in a moment.');
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      if (settled()) break;
-    }
+    await quiet(() => !onTab(target) || ready());
     if (!onTab(target)) throw fail('wrong-place', `The ${where} on screen changed before the ${which} was sent, so nothing was ${done}.`);
     refuseOpenEdit(kind, active());
     const lists = use('undoList') as { undoStrings: string[]; redoStrings: string[] };
@@ -2256,13 +2260,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // An Assembly step reads the 3D view too, so it starts only in an instant the view also shows
     // the model as it is. Every edit and undo from this tab is a call, and Onshape sends the new
     // version and display data before it answers, so once none waits the view can catch up.
-    const ready = () => idle() && (kind !== 'assembly' || viewCurrent());
-    const giveUp = Date.now() + 5000;
-    for (;;) {
-      if (!(await until(ready, Math.max(0, giveUp - Date.now())))) throw fail('busy', 'Onshape is still busy with an earlier change. Try again in a moment.');
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      if (ready()) break;
-    }
+    await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
     // A dialog Onshape opened while the step waited, such as from its toolbar, shows by now.
     editOpen();
     if (kind === 'partStudio') prepared = prepare(plan as PlannedChange[], elementId, by, known);
@@ -2438,11 +2436,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return { added: [...new Set([...known.values()].filter((value) => value.type !== 'input').map((value) => value.featureId))], refs };
   }
 
+  // The answer for `name` when one of `pieces` is off, or null when all are there.
+  function broken(name: string, pieces: string[]): ToolkitAnswer | null {
+    const missing = pieces.find((piece) => off.has(piece) || options.fail.includes(piece));
+    return missing ? { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } } : null;
+  }
+
   // An instance's configuration, read with the same message an Assembly step reads it with.
   async function readConfiguration(args: unknown): Promise<ToolkitAnswer> {
     const name = 'assembly.configuration';
-    const missing = ['documentController', 'connection'].find((piece) => off.has(piece) || options.fail.includes(piece));
-    if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
+    const missing = broken(name, ['documentController', 'connection']);
+    if (missing) return missing;
     if (placeNow() !== 'assembly') return { error: { code: 'wrong-place', message: `${name} works only in an Assembly, and the tab on screen is not one.` } };
     const instanceId = (args as { instance?: unknown } | null)?.instance;
     try {
@@ -2501,15 +2505,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   function undoCall(name: 'onshape.undo' | 'onshape.redo', args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
     // Only the pieces an undo uses: a broken one elsewhere leaves it working. The shared ones come
     // first, since finding the place needs the document controller.
-    const broken = (pieces: string[]): ToolkitAnswer | null => {
-      const missing = pieces.find((piece) => off.has(piece) || options.fail.includes(piece));
-      return missing ? { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } } : null;
-    };
-    const shared = broken(['messageClasses', 'documentController', 'connection', 'undoList']);
+    const shared = broken(name, ['messageClasses', 'documentController', 'connection', 'undoList']);
     if (shared) return shared;
     const kind = placeNow();
     if (!kind) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and the tab on screen is not one.` } };
-    const own = broken([kind === 'partStudio' ? 'featureListController' : 'assemblyView']);
+    const own = broken(name, [kind === 'partStudio' ? 'featureListController' : 'assemblyView']);
     if (own) return own;
     const { elementId, workspaceId } = (args ?? {}) as { elementId?: unknown; workspaceId?: unknown };
     if (typeof elementId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and none was on screen when it was asked for.` } };
@@ -2547,8 +2547,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (name === 'onshape.undo' || name === 'onshape.redo') return undoCall(name, args);
       const kind = Object.hasOwn(functions, name) ? functions[name]! : null;
       if (!kind) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
-      const missing = [...needs[kind], ...extrasFor(kind, (args as { plan?: unknown } | null)?.plan)].find((piece) => off.has(piece) || options.fail.includes(piece));
-      if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
+      const missing = broken(name, [...needs[kind], ...extrasFor(kind, (args as { plan?: unknown } | null)?.plan)]);
+      if (missing) return missing;
       const where = kind === 'partStudio' ? 'a Part Studio' : 'an Assembly';
       if (placeNow() !== kind) return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and the tab on screen is not one.` } };
       const { plan, elementId, by, workspaceId } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown };

@@ -5,7 +5,7 @@ import type { Outcome } from './chain.ts';
 import { OperationError } from './operations.ts';
 
 /** A named action. Packages add theirs the same way. */
-export interface CommandSpec {
+interface CommandSpec {
   id: string;
   title: string;
   /** The package it came from; none for cadflow's own. */
@@ -27,7 +27,7 @@ export interface CommandSpec {
  * Runs a command's event through its chain, ending with `final`, which runs the command.
  * Packages set it; without one a command just runs.
  */
-export type CommandChain = (event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>) => Promise<Outcome>;
+type CommandChain = (event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>) => Promise<Outcome>;
 
 /** The one command system: the palette, keys, packages and outside control run through it. */
 export class Commands {

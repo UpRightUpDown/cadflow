@@ -18,8 +18,6 @@ import { logLine, logMark } from '../src/logs.ts';
 const app = await launchOnshape({
   packages: ['acme.blocks', 'acme.measure', 'globex.panel'],
   files: {
-    // The first tab opens a page outside Onshape: the run touches the scratch document only.
-    'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
     'packages.json': '{ "on": ["acme.blocks", "acme.measure", "globex.panel"] }\n',
   },
 });

@@ -1,5 +1,4 @@
-export const updateModes = ['automatic', 'start', 'manual', 'off'] as const;
-export type UpdateMode = (typeof updateModes)[number];
+export type UpdateMode = 'automatic' | 'start' | 'manual' | 'off';
 
 const afterStart = 30_000;
 const every = 3_600_000;

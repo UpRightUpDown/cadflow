@@ -78,10 +78,10 @@ export function codeOf(entry: string): string {
  * Starts a host's process: `entry` run by `execPath`, which is Electron's binary or the packaged
  * app's, in Node mode, talking over Node's IPC channel.
  */
-export function forkHost(grants: HostGrants, options: { entry: string; execPath: string; memory?: number }): HostProcess {
+export function forkHost(grants: HostGrants, options: { entry: string; execPath: string }): HostProcess {
   const child = fork(options.entry, [], {
     execPath: options.execPath,
-    execArgv: hostFlags(grants, codeOf(options.entry), options.memory),
+    execArgv: hostFlags(grants, codeOf(options.entry)),
     env: hostEnv(process.env),
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     windowsHide: true,

@@ -24,8 +24,6 @@ const initech = (id: string, name: string, code: string) => ({
 const app = await launchOnshape({
   packages: ['acme.views', 'globex.watch'],
   files: {
-    // The first tab opens a page outside Onshape: the run touches the scratch document only.
-    'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/" }\n',
     'packages.json': '{ "on": ["acme.views", "globex.watch"] }\n',
     ...initech('initech.audit', 'Initech audit', "cadflow.events.on('command.running', { command: 'acme.views.turn' }, (event, next) => { cadflow.log(`Saw ${event.command} about to run.`); return next(); });"),
     ...initech(

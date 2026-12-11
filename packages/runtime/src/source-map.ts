@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { Frame } from '@cadflow/contracts/page';
 
 /** A place in the developer's own source, or in the page file when it has no source map. */
-export interface SourcePlace {
+interface SourcePlace {
   /** Relative to the package folder, with forward slashes, such as src/page.ts; a full path when it is outside. */
   file: string;
   line: number;
@@ -86,8 +86,8 @@ function readInside(folder: string, file: string): string | null {
   }
 }
 
-// What the map's file is now, so a changed one is read again.
-function stampOf(file: string | null): string {
+/** What a file is now, so a changed one is read again; a copy can keep the time and size it had, so ctime and the inode count too. */
+export function stampOf(file: string | null): string {
   if (file === null) return '';
   try {
     // A map swapped for another of the same size and time still has another file or change time.

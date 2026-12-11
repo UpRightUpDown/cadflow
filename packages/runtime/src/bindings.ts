@@ -18,7 +18,7 @@ export interface UserBinding {
   index?: number;
 }
 
-export interface BindingProblem {
+interface BindingProblem {
   line?: number;
   message: string;
 }
@@ -92,7 +92,7 @@ export function resolveBindings(
   };
 }
 
-export type Dispatch = { kind: 'run'; command: string } | { kind: 'wait' } | { kind: 'pass' };
+type Dispatch = { kind: 'run'; command: string } | { kind: 'wait' } | { kind: 'pass' };
 
 interface Dispatchable {
   chords: Chord[];

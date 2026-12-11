@@ -20,7 +20,7 @@ export function forgetDevtoolsPort(profile: string): void {
 }
 
 /** What a page answers once its DevTools connection has closed: nothing more will come from it. */
-export class PageClosed extends Error {
+class PageClosed extends Error {
   constructor() {
     super('The page closed.');
   }
@@ -42,7 +42,7 @@ export async function waitFor<T>(what: string, check: () => Promise<T | undefine
 }
 
 /** The DevTools port of the cadflow started on `profile` with `devtoolsArgs`. */
-export function devtoolsPort(profile: string): Promise<number> {
+function devtoolsPort(profile: string): Promise<number> {
   return waitFor('DevTools to start', async () => {
     const file = join(profile, 'DevToolsActivePort');
     return existsSync(file) ? Number(readFileSync(file, 'utf8').split('\n')[0]) : undefined;

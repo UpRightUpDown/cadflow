@@ -9,7 +9,7 @@ import { onOnshape, waitFor, type Page } from './devtools.ts';
 // service Onshape's Versions and history panel uses, through the page.
 
 /** The version every run branches from: the scratch document as a scenario expects to find it. */
-export const startVersion = 'Scenario start';
+const startVersion = 'Scenario start';
 
 const address = /^https:\/\/cad\.onshape\.com\/documents\/([0-9a-f]{24})\/w\/([0-9a-f]{24})\/e\/([0-9a-f]{24})$/;
 

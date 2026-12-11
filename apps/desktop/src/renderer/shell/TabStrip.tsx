@@ -6,7 +6,7 @@ import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { cn } from '@cadflow/ui/cn';
 import { call, run } from '../bridge.ts';
 
-export function tabTitle(tab: Tab): string {
+function tabTitle(tab: Tab): string {
   if (tab.title) return tab.title;
   return URL.canParse(tab.url) ? new URL(tab.url).hostname || 'New tab' : 'New tab';
 }
@@ -44,7 +44,6 @@ export function TabStrip({ tabs, newTabKeys, closeTabKeys }: { tabs: Tab[]; newT
     opening.current = false;
     setGrowing(added.id);
   }, [tabs]);
-  const strip = useRef<HTMLDivElement>(null);
   // Tabs shrink together down to their icon; past that the row of tabs scrolls, and the tab on
   // screen is always scrolled into view, so every tab and New tab can be reached at any width.
   const list = useRef<HTMLDivElement>(null);
@@ -96,7 +95,6 @@ export function TabStrip({ tabs, newTabKeys, closeTabKeys }: { tabs: Tab[]; newT
 
   return (
     <div
-      ref={strip}
       className="app-drag flex h-9 min-w-0 items-center gap-1 bg-chrome pr-[calc(100vw-env(titlebar-area-x,0px)-env(titlebar-area-width,100vw)+8px)] pl-[max(8px,env(titlebar-area-x,0px))]"
     >
       <div
