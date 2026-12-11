@@ -1,12 +1,11 @@
 import { CircleAlert, Search, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Problem } from '@cadflow/contracts/operations';
-import { shellShow } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Input } from '@cadflow/ui/components/input';
-import { call } from '../bridge.ts';
+import { run } from '../bridge.ts';
 
-const close = () => void call(shellShow, { screen: null });
+const close = () => run('screen.close');
 
 /**
  * A full screen over the tabs, below the shell's rows: a title, a search box and a way out.
