@@ -81,10 +81,8 @@ export class Updates {
   }
 
   #failed(error: unknown): void {
-    // Expected while the repository is private: GitHub answers 404 to a check without a token.
     const message = (error instanceof Error ? error.message : String(error)).split('\n')[0]?.trim() ?? '';
-    const why = message === '404' ? 'GitHub answered 404. Its releases cannot be read while the repository is private.' : message;
-    this.#log.write('warn', 'updates', `The update check failed: ${why}`);
+    this.#log.write('warn', 'updates', `The update check failed: ${message}`);
     this.#set({ state: 'idle' });
   }
 

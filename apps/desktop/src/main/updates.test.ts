@@ -77,6 +77,28 @@ describe('Updates', () => {
     expect(updates.state).toEqual({ state: 'idle' });
   });
 
+  // The repository is public, so a 404 no longer means a missing token: it is logged as GitHub said it.
+  it('logs a failed check in the updater’s own words', async () => {
+    const updater = fakeUpdater();
+    const written: string[] = [];
+    updater.checkForUpdates = async () => {
+      throw new Error('404\nmethod: GET url: https://github.com/UpRightUpDown/cadflow/releases/download/v9.9.9/latest.yml');
+    };
+    const updates = new Updates({
+      log: { write: (_level: string, _source: string, message: string) => written.push(message) } as unknown as Log,
+      onChange: () => {},
+      packaged: true,
+      env: {},
+      configDir: tmpdir(),
+      platform: 'win32',
+      openPage: () => {},
+      load: async () => updater as unknown as AppUpdater,
+    });
+    await updates.check();
+    expect(written).toEqual(['The update check failed: 404']);
+    expect(updates.state).toEqual({ state: 'idle' });
+  });
+
   it('opens the release page on macOS, where an unsigned build cannot install an update', async () => {
     const { updates, updater, openPage } = updatesOn('darwin');
     await updates.check();
