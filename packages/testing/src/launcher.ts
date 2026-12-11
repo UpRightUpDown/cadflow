@@ -96,7 +96,7 @@ export async function launchApp(
     async record(name, step) {
       if (!evidenceFolder()) return step();
       // Pictures as fast as the window gives them: the first before the step starts, then on until
-      // two taken after it ended match.
+      // two in a row taken after it ended match the one before, or for at most 5 s after it.
       const frames: { png: string; at: number }[] = [];
       const shoot = async () => {
         const started = Date.now();

@@ -132,7 +132,7 @@ const run = (command: string, args: string[], cwd?: string) => execFileSync(comm
 
 /** Writes evidence.md into `into`, its pictures named by `link`, and answers its path. */
 export function writeEvidence(link: (file: string) => string = (file) => file, into = folder): string {
-  if (!folder) throw new Error('This run is not proving.');
+  if (!folder || !into) throw new Error('This run is not proving.');
   const text = scenarios.map((scenario) => {
     const lines = [`### Scenario \`${scenario.name}\` ${scenario.failure === undefined ? 'passed' : 'failed'}`, ''];
     if (scenario.failure !== undefined) lines.push('```', scenario.failure.replaceAll('```', "'''"), '```', '');
@@ -152,7 +152,7 @@ export function writeEvidence(link: (file: string) => string = (file) => file, i
     }
     return lines.join('\n');
   });
-  const file = join(into ?? folder, 'evidence.md');
+  const file = join(into, 'evidence.md');
   writeFileSync(file, text.join('\n'));
   return file;
 }
@@ -167,15 +167,20 @@ export function pushToGist(): string {
   // gh will not create a gist from pictures, so the gist starts with the text and gets them by git.
   const url = run('gh', ['gist', 'create', '--desc', `cadflow scenario evidence ${basename(folder)}`, evidence]);
   const id = url.split('/').pop()!;
-  const owner = run('gh', ['api', 'user', '--jq', '.login']);
-  const clone = mkdtempSync(join(tmpdir(), 'cadflow-evidence-gist-'));
-  run('git', ['clone', '--quiet', `https://gist.github.com/${id}.git`, clone]);
   const files = readdirSync(folder).filter((file) => file !== 'evidence.md');
   if (files.length === 0) return url;
-  for (const file of files) copyFileSync(join(folder, file), join(clone, file));
-  writeEvidence((file) => `https://gist.githubusercontent.com/${owner}/${id}/raw/${file}`, clone);
-  run('git', ['add', '-A'], clone);
-  run('git', ['commit', '--quiet', '-m', 'Scenario evidence'], clone);
-  run('git', ['push', '--quiet'], clone);
+  try {
+    const owner = run('gh', ['api', 'user', '--jq', '.login']);
+    const clone = mkdtempSync(join(tmpdir(), 'cadflow-evidence-gist-'));
+    run('git', ['clone', '--quiet', `https://gist.github.com/${id}.git`, clone]);
+    for (const file of files) copyFileSync(join(folder, file), join(clone, file));
+    writeEvidence((file) => `https://gist.githubusercontent.com/${owner}/${id}/raw/${file}`, clone);
+    run('git', ['add', '-A'], clone);
+    run('git', ['commit', '--quiet', '-m', 'Scenario evidence'], clone);
+    run('git', ['push', '--quiet'], clone);
+  } catch (error) {
+    // The gist exists by now: name it, to finish by hand or delete.
+    throw new Error(`The pictures did not reach the gist ${url}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
   return url;
 }
