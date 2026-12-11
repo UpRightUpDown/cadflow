@@ -411,7 +411,7 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, page().root).call('model.explode', {})).toMatchObject({ error: { code: 'unknown-function' } });
     expect(onshapePage({ fail: [] }, page().root).call('constructor', {})).toMatchObject({ error: { code: 'unknown-function' } });
   });
-  it('reads the instances, mates and mate connectors at the top of an Assembly', () => {
+  it('reads the instances, mates, mate connectors and relations at the top of an Assembly', () => {
     const { root, element } = page(1);
     const node = (name: string, fields: Record<string, unknown>) => ({ getMessageName: () => name, status: { statusType: 0, suppressed: false }, ...fields });
     const tree = new Map<string, unknown>([
@@ -426,6 +426,7 @@ describe('onshapePage', () => {
       ['G1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Pair' })],
       ['G1.Mc', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <2>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
       ['Mb.Md', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Inside a subassembly' })],
+      ['mateList.R1', node('assembly.tree.GBTAssemblyTreeMateRelation', { displayName: 'Relation 1', relationType: 'RACK_AND_PINION', mates: ['F1', 'F2'] })],
       ['P1', node('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: 'Linear pattern 1', status: { statusType: 0, suppressed: false }, commonFlags: 1 })],
       ['P1.I1', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <3>' })],
     ]);
@@ -447,6 +448,7 @@ describe('onshapePage', () => {
         folders: [{ id: 'G1', name: 'Pair', folder: null, holds: ['Mc'] }],
         mates: [{ id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'] }],
         connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok' }],
+        relations: [{ id: 'R1', name: 'Relation 1', type: 'rackAndPinion', mates: ['F1', 'F2'], state: 'ok' }],
         patterns: [{ id: 'P1', name: 'Linear pattern 1', state: 'suppressed' }],
       },
     });
