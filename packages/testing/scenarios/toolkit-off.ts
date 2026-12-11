@@ -28,27 +28,11 @@ try {
 
   const { checks, place } = await client.call(toolkitChecks, {});
   assert.equal(place, 'partStudio');
+  // Only the pieces that need the 3D view or the message classes are off; every other piece, the
+  // ones added since included, still works.
   assert.deepEqual(
-    checks.map((c) => [c.piece, c.ok]),
-    [
-      ['documentModel', true],
-      ['activeElement', true],
-      ['featureList', true],
-      ['shownView', true],
-      ['viewer', false],
-      ['selection', true],
-      ['pointer', true],
-      ['modelVersion', true],
-      ['configurations', true],
-      ['standardViews', false],
-      ['zoomFit', false],
-      ['messageClasses', false],
-      ['documentController', true],
-      ['featureListController', true],
-      ['connection', true],
-      ['featureSpecs', true],
-      ['undoList', true],
-    ],
+    checks.filter((c) => !c.ok).map((c) => c.piece),
+    ['viewer', 'standardViews', 'zoomFit', 'messageClasses'],
   );
   console.log(`  toolkit.checks: ${JSON.stringify(checks)}`);
   console.log(`  picture: ${await app.windowShot(`toolkit-off-notice-${theme}`)}`);
