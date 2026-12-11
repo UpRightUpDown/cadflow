@@ -67,7 +67,9 @@ const name = z.string().min(1).max(200);
 // Onshape's ids of documents, versions and tabs are 24 hex digits.
 const onshapeId = z.string().regex(/^[0-9a-f]{24}$/, "an Onshape id is 24 digits and letters a to f, as in the tab's address");
 /** A tab of this document by its name or id, or a tab in a version of another document by Onshape's ids. */
-export const insertFrom = z.union([name, z.strictObject({ documentId: onshapeId, versionId: onshapeId, elementId: onshapeId })]);
+export const insertFrom = z.union([name, z.strictObject({ documentId: onshapeId, versionId: onshapeId, elementId: onshapeId })], {
+  error: "give a tab of this document by its name or id, or a tab in a version of another document as { documentId, versionId, elementId }, the ids in that version's address",
+});
 const point = z.tuple([z.number().finite(), z.number().finite()]);
 const expression = z.string().min(1).max(500);
 const variableName = name.refine((given) => !given.startsWith('#'), 'name a variable without its #, such as width');

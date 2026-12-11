@@ -35,7 +35,7 @@ describe('planAssemblyChanges', () => {
       plan: [{ insert: { from, part: 'Part 2', configuration: { List_size: 'Large' }, at: [0, 0, 0] } }],
     });
     expect(failure([{ insert: { from: { ...from, versionId: 'V3' }, part: 'Part 2' } }]).message).toMatch(/^Change 1, insert\.from/);
-    expect(failure([{ insert: { from: { documentId: from.documentId, elementId: from.elementId }, part: 'Part 2' } }]).message).toMatch(/^Change 1, insert\.from/);
+    expect(failure([{ insert: { from: { documentId: from.documentId, elementId: from.elementId }, part: 'Part 2' } }]).message).toMatch(/^Change 1, insert\.from: give a tab of this document .* \{ documentId, versionId, elementId \}/);
   });
 
   it('plans fixing, hiding and their opposites, edits, renames and deletes', () => {
