@@ -368,11 +368,61 @@ describe('SignBackIn', () => {
     expect(onshape.events).toEqual([]);
   });
 
+  it('leaves a tab where the person went when they follow a link off the sign-in page', async () => {
+    const { onshape, signer } = setUp({}, null);
+    const other = fakeOnshape();
+    signer.attach(2, other.tab);
+    await signer.navigated(1, doc);
+    await signer.navigated(1, signin);
+    await signer.navigated(2, signin);
+    await signer.navigated(1, 'https://cad.onshape.com/signup');
+    expect(onshape.events).toEqual([]);
+    expect(other.events).toEqual([]);
+    // Back on the sign-in page from there, signing in by hand goes home, not to the old document.
+    await signer.navigated(1, signin);
+    signer.typed(1, login);
+    signer.requested('POST', session, 200, 1);
+    await signer.navigated(1, home);
+    expect(onshape.events).toEqual([]);
+    expect(other.events).toEqual([`load ${home}`]);
+  });
+
+  it('takes a tab sent back after another tab signed in to its document again next time', async () => {
+    const { signer } = setUp({}, null);
+    const other = fakeOnshape();
+    signer.attach(2, other.tab);
+    await signer.navigated(2, doc);
+    await signer.navigated(2, signin);
+    await signer.navigated(1, signin);
+    signer.typed(1, login);
+    signer.requested('POST', session, 200, 1);
+    await signer.navigated(1, home);
+    await signer.navigated(2, doc);
+    // Signed out this time, so the person signs in by hand again.
+    signer.signedOut();
+    await signer.navigated(2, signin);
+    signer.typed(2, login);
+    signer.requested('POST', session, 200, 2);
+    await signer.navigated(2, home);
+    expect(other.events).toEqual([`load ${doc}`, `load ${doc}`]);
+  });
+
+  it('takes a tab back to its document when the person signs in by hand', async () => {
+    const { onshape, signer } = setUp({}, null);
+    await signer.navigated(1, doc);
+    await signer.navigated(1, signin);
+    signer.typed(1, login);
+    signer.requested('POST', session, 200, 1);
+    await signer.navigated(1, home);
+    expect(onshape.events).toEqual([`load ${doc}`]);
+  });
+
   it('signs in once for every tab on the sign-in page, and sends the others back where they were', async () => {
     const { onshape, signer } = setUp();
     const other = fakeOnshape();
     signer.attach(2, other.tab);
     other.leave((url) => signer.navigated(2, url));
+    other.answer((status) => signer.requested('POST', session, status, 2));
     signer.navigated(2, doc);
     void signer.navigated(2, signin);
     await signer.navigated(1, signin);
