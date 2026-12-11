@@ -15,6 +15,8 @@
   --input: #cfd4db;
   --primary: #2f6fdf;
   --primary-foreground: #ffffff;
+  /* A switch's thumb, white in both themes so an off switch still shows on a dark screen. */
+  --thumb: #ffffff;
   --accent: #e7eefb;
   --accent-foreground: #1b1f24;
   --destructive: #c4321f;
