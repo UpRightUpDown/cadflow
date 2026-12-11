@@ -121,6 +121,9 @@ describe('planAssemblyChanges', () => {
       ],
     });
     expect(failure([{ drive: 'hinge', to: {} }]).message).toBe('Change 1, to: give at least one of x, y, z or angle.');
+    // A value left undefined, as `to: { x: maybeX, angle }` leaves it, is left out.
+    expect(planAssemblyChanges([{ drive: 'hinge', to: { x: undefined, angle: 90 } }])).toEqual({ plan: [{ drive: 'hinge', values: { 3: Math.PI / 2 } }] });
+    expect(failure([{ drive: 'hinge', to: { x: undefined } }]).message).toBe('Change 1, to: give at least one of x, y, z or angle.');
   });
 
   it('names the change and the field of a mistake', () => {

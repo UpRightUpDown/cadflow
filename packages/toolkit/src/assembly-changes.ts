@@ -87,7 +87,7 @@ const kinds = {
     drive: id,
     to: z
       .strictObject({ x: z.number().finite().optional(), y: z.number().finite().optional(), z: z.number().finite().optional(), angle: z.number().finite().optional() })
-      .refine((v) => Object.keys(v).length > 0, 'give at least one of x, y, z or angle.'),
+      .refine((v) => Object.values(v).some((value) => value !== undefined), 'give at least one of x, y, z or angle.'),
   }),
   connector: z.strictObject({ connector: z.strictObject({ on: id, offset: point.optional(), name: name.optional(), ref: id.optional() }) }),
   edit: z.strictObject({ edit: id, parameters }),
@@ -130,6 +130,7 @@ function planOne(change: unknown): PlannedAssemblyChange {
   }
   if ('drive' in c) {
     const values = Object.entries(c.to)
+      .filter((entry): entry is [string, number] => entry[1] !== undefined)
       .map(([axis, value]) => [freedoms[axis as keyof typeof freedoms], axis === 'angle' ? (value * Math.PI) / 180 : value / 1000] as const)
       .toSorted(([a], [b]) => a - b);
     return { drive: c.drive, values: Object.fromEntries(values) };

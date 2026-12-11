@@ -1,6 +1,7 @@
 // Mate relations and mate values on the scratch document. Its Assembly must start empty, and its
 // Part Studio must have Part 1. Acme gears hinges two wheels on a fixed base and gears them, the
-// second turning twice as far, as one step; it turns the first wheel and reads where both are.
+// second turning twice as far, as one step; it turns the first wheel and reads where both are, and
+// slides a third part along the base.
 // Onshape refuses to replicate from a mate that holds no face, and a revolute mate cannot be lifted:
 // neither leaves anything behind.
 import assert from 'node:assert/strict';
@@ -47,6 +48,10 @@ try {
   assert.equal(again.first.angle, 30);
   assert.equal(again.second.angle, -60);
   console.log(`  turned to 30 degrees: ${JSON.stringify(again)}`);
+
+  // A slider moves by distance: 15 mm along, read back as it was sent.
+  assert.deepEqual(await run('acme.gears.slide', gears), { z: 15 });
+  console.log(`  slid 15 mm: ${(await tree()).join(', ')}`);
   const before = await tree();
 
   const copy = (await run('acme.gears.copy', gears)) as { code: string; message: string };

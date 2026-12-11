@@ -1480,7 +1480,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // The degrees of freedom each kind of mate moves by, by Onshape's numbers for them: along its x, y
   // and z, and the turn about its z. A ball's cone angle is left out.
-  const freedomsOf: Record<string, number[]> = { SLIDER: [2], REVOLUTE: [3], CYLINDRICAL: [2, 3], PIN_SLOT: [0, 3], PLANAR: [0, 1, 3], PARALLEL: [0, 1, 2, 3] };
+  // A fastened mate does not move; a ball mate moves by angles this table leaves out.
+  const freedomsOf: Record<string, number[]> = { SLIDER: [2], REVOLUTE: [3], CYLINDRICAL: [2, 3], PIN_SLOT: [0, 3], PLANAR: [0, 1, 3], PARALLEL: [0, 1, 2, 3], FASTENED: [], BALL: [] };
   // Where a mate holds its first side from its second, by degree of freedom, in metres and radians,
   // as Onshape's mate value display works it out: the second side's frame undone from the first's.
   // A turn reads between -pi and pi.
@@ -1983,7 +1984,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           if (asked.every(([dof]) => allowed.includes(dof))) return;
           const words = allowed.map((dof) => ['x', 'y', 'z', 'angle'][dof]!);
           const kind = type.toLowerCase().replace(/_(.)/g, (_, letter: string) => letter.toUpperCase());
-          throw new RangeError(`${name()} is a ${kind} mate, which ${words.length > 0 ? `moves by ${words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]} only` : 'does not move'}.`);
+          throw new RangeError(`${name()} is a ${kind} mate, which ${words.length > 0 ? `moves by ${words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]} only` : type === 'FASTENED' ? 'does not move' : 'cadflow cannot drive'}.`);
         };
         // A turn a whole turn more is the same turn.
         const holds = (values: Record<number, number>) =>

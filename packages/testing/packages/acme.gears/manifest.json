@@ -11,6 +11,7 @@
     { "id": "acme.gears.add", "title": "Gear two wheels together", "places": ["assembly"] },
     { "id": "acme.gears.turn", "title": "Turn the first wheel", "places": ["assembly"] },
     { "id": "acme.gears.values", "title": "Read both wheels' angles", "places": ["assembly"] },
+    { "id": "acme.gears.slide", "title": "Slide a third part along the base", "places": ["assembly"] },
     { "id": "acme.gears.copy", "title": "Copy the first wheel onto the second", "places": ["assembly"] },
     { "id": "acme.gears.lift", "title": "Lift the first wheel off its hinge", "places": ["assembly"] },
     { "id": "acme.gears.tree", "title": "List the mates and relations", "places": ["assembly"] }

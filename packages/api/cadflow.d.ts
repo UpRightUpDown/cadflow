@@ -490,9 +490,10 @@ export interface BillOfMaterialsRow {
  * - `relation` ties mates together, as Onshape's Mate relation does: `gear` turns one revolute or
  *   cylindrical mate with another, `ratio` times as far; `linear` slides one mate with another,
  *   `ratio` times as far; `rackAndPinion` turns a revolute with a slider, which moves `perTurn` for
- *   each turn; and `screw` makes one cylindrical mate move `perTurn` along for each turn. `reverse`
- *   turns the second the other way. A relation is a mate in `delete`, `suppress`, `rename` and
- *   `edit`, and `assembly.tree` lists it in `relations`.
+ *   each turn; and `screw` makes one cylindrical mate move `perTurn` along for each turn. The
+ *   second mate moves against the first, as meshed gears turn, and a screw moves back as it turns
+ *   forward; `reverse` turns that round. A relation is a mate in `delete`, `suppress`, `rename`
+ *   and `edit`, and `assembly.tree` lists it in `relations`.
  * - `replicate` copies `seeds` onto each face of the `targets` that matches the face `mate` holds
  *   the seeds to, mated as the seeds are, as Onshape's Replicate does with faces in parts. `mate`
  *   must hold a face, so it is a mate made in Onshape: a mate `assembly.change` makes holds origins
@@ -1352,7 +1353,7 @@ export interface AssemblyTools {
   /**
    * Answers where a mate at the top of the Assembly on screen holds its instances: the value of each
    * move it allows, as Onshape shows them on the mate in the 3D view. An angle reads between -180
-   * and 180 degrees. A fastened mate answers no values.
+   * and 180 degrees. A fastened or ball mate answers no values.
    * @places assembly
    * @throws invalid-args `mate` is not the id of a mate in the Assembly.
    * @throws wrong-place The tab on screen is not an Assembly.

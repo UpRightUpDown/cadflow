@@ -39,6 +39,17 @@ cadflow.commands.handle('acme.gears.values', async (args) => ({
   second: await cadflow.assembly.mateValues(gears(args).second),
 }));
 
+// A third part on a slider on the base, slid 15 mm along it.
+cadflow.commands.handle('acme.gears.slide', async (args) => {
+  const { refs } = await cadflow.assembly.change([
+    { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'carriage', at: [0, 100, 60] } },
+    { connector: { on: gears(args).base, offset: [0, 100, 40], ref: 'rail' } },
+    { mate: { type: 'slider', between: [{ origin: 'carriage' }, { connector: 'rail' }], ref: 'slide', name: 'Acme slide' } },
+  ]);
+  await cadflow.assembly.change([{ drive: refs.slide, to: { z: 15 } }]);
+  return cadflow.assembly.mateValues(refs.slide);
+});
+
 // The hinges hold origins and connectors, not faces: Onshape refuses to replicate from one.
 cadflow.commands.handle('acme.gears.copy', async (args) => {
   try {
