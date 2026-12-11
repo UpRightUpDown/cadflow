@@ -198,6 +198,13 @@ describe('onshapeScreen, the pointer', () => {
     expect(screen.call('selection.pointer', {})).toEqual({ value: { item: expect.objectContaining({ kind: 'face', id: 'JIK' }), at: [20, 80, 25] } });
   });
 
+  it('answers no point while the pointer is off the view, as over the feature list, where Onshape still keeps what it is over', () => {
+    const { screen, depths, move } = onshape(0, [], [face('JIK')]);
+    move(20, 200);
+    expect(screen.call('selection.pointer', {})).toEqual({ value: { item: expect.objectContaining({ kind: 'face', id: 'JIK' }), at: null } });
+    expect(depths).toEqual([]);
+  });
+
   it('answers nothing over empty space', () => {
     const { screen, move } = onshape(0, [], []);
     move(520, 270);

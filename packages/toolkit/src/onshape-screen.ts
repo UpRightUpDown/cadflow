@@ -194,7 +194,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     return found.length === 3 && found.every(Number.isFinite) ? found : undefined;
   };
   // Onshape keeps many points as 32-bit numbers, so 40 mm reads 39.999999: rounded to a micrometre.
-  const toMillimetres = (metres: number) => Math.round(metres * 1e6) / 1e3;
+  const toMillimetres = (metres: number) => Math.round(metres * 1e6) / 1e3 || 0;
   const millimetres = (values: unknown, from: number) => three(values, from)?.map(toMillimetres);
 
   // What an entry of a selection list is. Onshape's `type` says what kind of selection it is: 0 a
@@ -270,7 +270,8 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     const { viewer: found, camera } = use('pointDepth') as { viewer: Any; camera: Any };
     const canvas = rectOf(use('view') as El);
     const entry = (use('hover') as { models: Record<string, unknown>[] }).models[0];
-    if (!canvas || !entry) return null;
+    // Off the view, as over the feature list, Onshape still keeps what the pointer was over there.
+    if (!canvas || !entry || x < canvas.left || y < canvas.top || x >= canvas.left + canvas.width || y >= canvas.top + canvas.height) return null;
     const ratio = safely(() => Number(call(found, 'getEffectiveDevicePixelRatio')) || 1, 1);
     const [px, py] = [(x - canvas.left) * ratio, (y - canvas.top) * ratio];
     const world = (depth: number) => Array.from(call(camera, 'canvasToWorld', [px, py, depth]) as ArrayLike<number>);
@@ -294,7 +295,8 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
       if (has(pass, 'setRetrieveFromPreview')) call(pass, 'setRetrieveFromPreview', true);
     }
     const hit = Array.isArray(depths) ? (depths[0] as ArrayLike<number> | undefined) : undefined;
-    if (!hit) return null;
+    // A depth of 1 is the far end of the view, where nothing was drawn.
+    if (!hit || !(Number(hit[2]) < 1)) return null;
     const point = Array.from(call(camera, 'canvasToWorld', hit) as ArrayLike<number>).slice(0, 3);
     return point.length === 3 && point.every(Number.isFinite) ? point.map(toMillimetres) : null;
   }
