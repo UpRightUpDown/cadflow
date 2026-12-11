@@ -10,6 +10,7 @@ function fakeUpdater() {
   const updater = Object.assign(new EventEmitter(), {
     autoDownload: true,
     autoInstallOnAppQuit: true,
+    autoRunAppAfterInstall: true,
     quitAndInstall: vi.fn<() => void>(),
     checkForUpdates: async () => {
       updater.emit('update-available', { version: '9.9.9' });
@@ -75,6 +76,24 @@ describe('Updates', () => {
     expect(unhandled).toBe(0);
     expect(written.filter((m) => m.includes('connection reset'))).toHaveLength(1);
     expect(updates.state).toEqual({ state: 'idle' });
+  });
+
+  it('installs without starting cadflow again when it runs on a named user folder or profile', async () => {
+    for (const env of [{ CADFLOW_USER_FOLDER: 'C:/test' }, { CADFLOW_PROFILE_DIR: 'C:/profile' }, {}]) {
+      const updater = fakeUpdater();
+      const updates = new Updates({
+        log: { write: () => {} } as unknown as Log,
+        onChange: () => {},
+        packaged: true,
+        env,
+        configDir: tmpdir(),
+        platform: 'win32',
+        openPage: () => {},
+        load: async () => updater as unknown as AppUpdater,
+      });
+      await updates.check();
+      expect(updater.autoRunAppAfterInstall).toBe(Object.keys(env).length === 0);
+    }
   });
 
   // The repository is public, so a 404 no longer means a missing token: it is logged as GitHub said it.

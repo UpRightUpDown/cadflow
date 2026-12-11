@@ -22,6 +22,7 @@ export class Updates {
   readonly #onChange: () => void;
   readonly #packaged: boolean;
   readonly #testFeed: string | null;
+  readonly #namedFolder: boolean;
   readonly #configDir: string;
   readonly #installsItself: boolean;
   readonly #openPage: (url: string) => void;
@@ -47,6 +48,7 @@ export class Updates {
     const feed = options.env.CADFLOW_UPDATE_FEED;
     this.#testFeed = feed && loopback.test(feed) ? feed : null;
     this.#configDir = options.configDir;
+    this.#namedFolder = Boolean(options.env.CADFLOW_USER_FOLDER || options.env.CADFLOW_PROFILE_DIR);
   }
 
   async check(): Promise<void> {
@@ -97,6 +99,9 @@ export class Updates {
       autoUpdater.autoDownload = this.#installsItself;
       autoUpdater.autoInstallOnAppQuit = this.#installsItself && this.#testFeed === null;
       autoUpdater.allowDowngrade = false;
+      // The installer starts cadflow again without this run's environment, so on the default user
+      // folder and profile. A run on folders of its own is left closed instead.
+      autoUpdater.autoRunAppAfterInstall = !this.#namedFolder;
       if (this.#testFeed) {
         const config = join(this.#configDir, 'test-update.yml');
         writeFileSync(config, `provider: generic\nurl: ${this.#testFeed}\nupdaterCacheDirName: cadflow-test-updater\n`);
