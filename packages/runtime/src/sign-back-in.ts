@@ -30,6 +30,10 @@ export interface LoginStore {
   save(login: Login): void;
   pause(): void;
   paused(): boolean;
+  /** Whether a login is kept, without reading it. */
+  saved(): boolean;
+  /** Deletes the login and pauses, until a login is saved again. */
+  forget(): void;
 }
 
 interface Clock {
@@ -103,6 +107,17 @@ export class SignBackIn {
   /** The person signed out: nothing signs in on its own until they sign in by hand. */
   signedOut(): void {
     this.#store.pause();
+    for (const state of this.#tabs.values()) state.typed = undefined;
+  }
+
+  /** Whether a login is saved to sign in with. */
+  get saved(): boolean {
+    return this.#store.saved();
+  }
+
+  /** The person had the saved login deleted: nothing signs in on its own until they sign in by hand. */
+  forget(): void {
+    this.#store.forget();
     for (const state of this.#tabs.values()) state.typed = undefined;
   }
 

@@ -55,6 +55,9 @@ export function loginStore(profile: string, warn: (message: string) => void): Lo
       if (!kept.paused) write({ ...kept, paused: true });
     },
     paused: () => kept.paused === true,
+    saved: () => kept.login !== undefined,
+    // The whole file is written anew, so no copy of the encrypted login stays in it.
+    forget: () => write({ paused: true }),
   };
 }
 
