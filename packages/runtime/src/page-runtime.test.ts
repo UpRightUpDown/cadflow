@@ -302,8 +302,8 @@ describe('startPage', () => {
     }
   });
 
-  // As when Onshape renames btTs: Onshape works, cadflow never finds the document, and Onshape moves
-  // the address to the tab on screen right after it loads.
+  // As when Onshape renames the namespace the toolkit reads it through: Onshape works, cadflow never
+  // finds the document, and Onshape moves the address to the tab on screen right after it loads.
   it('reports what is missing once the wait runs out on a page that never gets ready, though the address changed meanwhile', async () => {
     vi.useFakeTimers();
     try {
@@ -319,9 +319,9 @@ describe('startPage', () => {
     }
   });
 
-  // The real toolkit on a page without btTs: every kit looks for every piece, and the report must
+  // The real toolkit on a page without Onshape's namespace: every kit looks for every piece, and the report must
   // still pass the main process's check of page messages, which drops one that does not fit.
-  it('sends a report of the whole toolkit that the main process takes, when btTs is gone', async () => {
+  it("sends a report of the whole toolkit that the main process takes, when Onshape's namespace is gone", async () => {
     vi.useFakeTimers();
     try {
       const sent: PageMessage[] = [];
