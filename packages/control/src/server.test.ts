@@ -152,18 +152,16 @@ describe('the control server', () => {
 
   it('answers a call still running before it closes, as app.quit does', async () => {
     const { server, userFolder, operations } = await start();
-    let finish = (_text: string) => {};
+    let finish: ((answer: { text: string }) => void) | undefined;
+    const reply = new Promise<{ text: string }>((done) => (finish = done));
     const started = new Promise<void>((resolve) => {
-      operations.handle(slow, () => {
-        resolve();
-        return new Promise((done) => (finish = (text) => done({ text })));
-      });
+      operations.handle(slow, () => (resolve(), reply));
     });
     const client = await ControlClient.connect(userFolder);
     const answer = client.call(slow, { text: 'bye' });
     await started;
     const closing = server.close();
-    finish('bye');
+    finish?.({ text: 'bye' });
     expect(await answer).toEqual({ text: 'bye' });
     await closing;
   });
