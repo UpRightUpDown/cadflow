@@ -44,6 +44,13 @@ describe('oxlint-plugin-cadflow', () => {
     expect(lines('toolkit/src/page.ts')).toEqual([]);
   });
 
+  it('reports a message that wedges an element, even in the toolkit', () => {
+    const found = lines('toolkit/src/wedges.ts').join('\n');
+    expect(found).toContain('GBTUniqueMatrixTransformOccurrences wedges');
+    const flagged = [...found.matchAll(/wedges\.ts:(\d+):/g)].map((match) => Number(match[1]));
+    expect(flagged).toEqual([1, 2, 3, 6, 9, 11, 12, 14, 15, 16]);
+  });
+
   it('passes clean code', () => {
     expect(lines('clean.ts')).toEqual([]);
   });
