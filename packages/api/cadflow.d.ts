@@ -409,6 +409,26 @@ export type Point = [number, number, number];
 /** The kinds of mate `assembly.change` makes. */
 export type MateType = 'fastened' | 'revolute' | 'slider' | 'cylindrical' | 'planar' | 'parallel';
 
+/** The kinds of mate relation `assembly.change` makes. */
+export type RelationType = 'gear' | 'rackAndPinion' | 'screw' | 'linear';
+
+/**
+ * Where a mate holds its instances, by the moves it allows: `x`, `y` and `z` along its own axes, in
+ * millimetres, and `angle` about its z axis, in degrees. A slider moves by z, a revolute by angle, a
+ * cylindrical by z and angle, a pin slot by x and angle, a planar by x, y and angle, and a parallel
+ * by all four. A fastened mate moves by none.
+ */
+export interface MateValues {
+  /** Along the mate's x axis, in millimetres. */
+  x?: number;
+  /** Along the mate's y axis, in millimetres. */
+  y?: number;
+  /** Along the mate's z axis, in millimetres. */
+  z?: number;
+  /** About the mate's z axis, in degrees. */
+  angle?: number;
+}
+
 /**
  * Where a mate attaches: an instance's own origin, by the instance's id or ref, or a mate connector
  * in the Assembly, by its id or ref.
@@ -467,8 +487,18 @@ export interface BillOfMaterialsRow {
  * - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an
  *   instance, `distance` apart, or `circular` round an edge, over `angle`, a full turn if left out.
  * - `mirror` copies instances across a plane through a face of an instance.
+ * - `relation` ties mates together, as Onshape's Mate relation does: `gear` turns one revolute or
+ *   cylindrical mate with another, `ratio` times as far; `linear` slides one mate with another,
+ *   `ratio` times as far; `rackAndPinion` turns a revolute with a slider, which moves `perTurn` for
+ *   each turn; and `screw` makes one cylindrical mate move `perTurn` along for each turn. `reverse`
+ *   turns the second the other way. A relation is a mate in `delete`, `suppress`, `rename` and
+ *   `edit`, and `assembly.tree` lists it in `relations`.
+ * - `replicate` copies `seeds` onto each face of the `targets` that matches the face `mate` holds
+ *   the seeds to, mated as the seeds are, as Onshape's Replicate does with faces in parts.
+ * - `drive` moves a mate to the values `to` gives, as typing a value on a mate in the 3D view does,
+ *   and Onshape moves instances to solve it. Values left out stay as they are.
  *
- * A pattern or mirror is known by its id, which the step answers in `added` and under its
+ * A pattern, mirror or replicate is known by its id, which the step answers in `added` and under its
  * `ref`, and `assembly.tree` lists in `patterns`; `delete` and `suppress` take it.
  *
  * A part from a configured Part Studio is inserted in the `configuration` asked for, by each input's
@@ -484,6 +514,9 @@ export type AssemblyChange =
   | { pattern: { type: 'circular'; seeds: string[]; axis: InstanceEntity; angle?: string; count: number; ref?: string } }
   | { mirror: { seeds: string[]; plane: InstanceEntity; ref?: string } }
   | { mate: { type: MateType; between: [Connector, Connector]; name?: string; ref?: string } }
+  | { relation: { type: RelationType; mates: string[]; ratio?: number; perTurn?: string; reverse?: boolean; name?: string; ref?: string } }
+  | { replicate: { seeds: string[]; mate: string; targets: string[]; ref?: string } }
+  | { drive: string; to: MateValues }
   | { connector: { on: string; offset?: Point; name?: string; ref?: string } }
   | { edit: string; parameters: Parameters }
   | { rename: string; name: string }
@@ -549,6 +582,22 @@ export interface MateConnector {
   message?: string;
 }
 
+/** A mate relation in the Assembly on screen. */
+export interface MateRelation {
+  /** Its feature id, which stays the same when it is renamed. */
+  id: string;
+  /** The name shown in the mate list, such as `Relation 1`. */
+  name: string;
+  /** Its kind. */
+  type: RelationType;
+  /** The ids of the mates it ties together. */
+  mates: string[];
+  /** Whether it solved, with a warning, failed or is suppressed. */
+  state: FeatureState;
+  /** Onshape's message about it, if it has one. */
+  message?: string;
+}
+
 /** What `assembly.tree` answers: what is at the top of the Assembly. */
 export interface AssemblyTree {
   /** The instances, in the order of the instance list. */
@@ -557,6 +606,8 @@ export interface AssemblyTree {
   mates: Mate[];
   /** The mate connectors made in the Assembly itself. */
   connectors: MateConnector[];
+  /** The mate relations, in the order of the mate list. */
+  relations: MateRelation[];
   /** The folders of the instance list. */
   folders: Folder[];
   /** The patterns, mirrors and replicates, which `suppress`, `unsuppress` and `delete` take by their ids. */
@@ -825,6 +876,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.assembly.tree': { args: Record<string, never>; result: AssemblyTree };
   /** The same as `cadflow.assembly.configuration(instance)`. */
   'cadflow.assembly.configuration': { args: { instance: string }; result: Configuration };
+  /** The same as `cadflow.assembly.mateValues(mate)`. */
+  'cadflow.assembly.mateValues': { args: { mate: string }; result: MateValues };
   /** The same as `cadflow.assembly.billOfMaterials()`. */
   'cadflow.assembly.billOfMaterials': { args: Record<string, never>; result: BillOfMaterialsRow[] };
   /** The same as `cadflow.assembly.setPartNumber(row, partNumber)`. */
@@ -1264,7 +1317,7 @@ export interface AssemblyTools {
   /**
    * Answers what is at the top of the Assembly on screen: its instances, with where each comes
    * from, where it is, whether it is fixed or hidden and the folder it is in; its mates, with the
-   * instances each joins; its mate connectors; and the folders of its instance list.
+   * instances each joins; its mate connectors; its mate relations; and the folders of its instance list.
    * @places assembly
    * @throws wrong-place The tab on screen is not an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot read the Assembly.
@@ -1294,6 +1347,25 @@ export interface AssemblyTools {
    * }
    */
   configuration(instance: string): Promise<Configuration>;
+  /**
+   * Answers where a mate at the top of the Assembly on screen holds its instances: the value of each
+   * move it allows, as Onshape shows them on the mate in the 3D view. An angle reads between -180
+   * and 180 degrees. A fastened mate answers no values.
+   * @places assembly
+   * @throws invalid-args `mate` is not the id of a mate in the Assembly.
+   * @throws wrong-place The tab on screen is not an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot read mates.
+   * @throws rejected The mate fails to solve or is suppressed, or Onshape refused the call. The message says why.
+   * @throws failed Onshape did not answer in time.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const tree = await cadflow.assembly.tree();
+   * for (const mate of tree.mates.filter((m) => m.type === 'revolute' && m.state === 'ok')) {
+   *   const { angle } = await cadflow.assembly.mateValues(mate.id);
+   *   cadflow.log(`${mate.name} is turned ${angle} degrees.`);
+   * }
+   */
+  mateValues(mate: string): Promise<MateValues>;
   /**
    * Answers the rows of the Assembly's Bill of Materials, as its pane lists them: each part in each
    * configuration it is used in, with its part number.
@@ -1335,7 +1407,7 @@ export interface AssemblyTools {
    * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
    * @throws busy A mate or other feature is open for editing in Onshape, or Onshape is still busy with an earlier change. Close it, or try again in a moment.
    * @throws cannot-edit The person can only view this document.
-   * @throws rejected Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
+   * @throws rejected Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place The tab on screen is not an Assembly, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
    * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
