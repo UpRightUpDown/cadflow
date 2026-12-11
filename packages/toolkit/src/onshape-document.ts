@@ -640,15 +640,18 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       withoutMaterial,
     };
   }
-  function partStudioMass(args: Any): unknown {
+  async function partStudioMass(args: Any): Promise<unknown> {
     const tab = tabOf(0, 'a Part Studio');
     if (!has(tab, 'getVisibleBodiesParts')) throw shapeless();
+    const elementId = String(tab.get('elementId'));
+    // A Part Studio that just opened has no parts until the 3D view shows it.
+    const shown = () => (use('modelView') as { displayedPartStudio?: { id?: unknown } }).displayedPartStudio?.id === elementId;
+    if (!(await until(shown, showsWithin))) throw fail('failed', 'Onshape did not show the Part Studio in time.');
     const parts = (call(tab, 'getVisibleBodiesParts') as { id: string }[]).map((p) => p.id);
     const asked = args.parts === undefined ? parts : idsOf(args.parts, 'partStudio.massProperties the parts');
     const missing = asked.find((id) => !parts.includes(id));
     if (missing) throw new RangeError(`The Part Studio has no part ${missing}. Read the parts with partStudio.parts().`);
     if (asked.length === 0) return nothing;
-    const elementId = String(tab.get('elementId'));
     return massProperties((useDensities) => Object.assign(new (messageClass('ui.GBTUiMassPropCall'))(), { elementId, entityIds: asked, useDensities }));
   }
   function assemblyMass(args: Any): unknown {
@@ -664,7 +667,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {
     'partStudio.measure': { needs: ['documentModel', 'measure'], run: measurePartStudio },
     'assembly.measure': { needs: ['documentModel', 'measure', 'modelView'], run: measureAssembly },
-    'partStudio.massProperties': { needs: ['documentModel', 'massProperties'], run: partStudioMass },
+    'partStudio.massProperties': { needs: ['documentModel', 'massProperties', 'modelView'], run: partStudioMass },
     'assembly.massProperties': { needs: ['documentModel', 'massProperties', 'modelView'], run: assemblyMass },
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
     'document.setUnits': { needs: ['documentModel', 'units', 'unitsMessage', 'connection'], run: setUnits },

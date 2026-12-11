@@ -8,7 +8,7 @@ import { onshapeDocument } from './onshape-document.ts';
 type Sent = { name: string; fields: Record<string, unknown> };
 const vector = (x: number, y: number, z: number) => ({ x, y, z });
 
-function measurePage(options: { elementType?: number; parts?: { id: string; density: number | null }[]; instances?: string[]; measureError?: number; noMeasurements?: boolean; silent?: boolean } = {}) {
+function measurePage(options: { elementType?: number; parts?: { id: string; density: number | null }[]; instances?: string[]; measureError?: number; noMeasurements?: boolean; silent?: boolean; partsLoadIn?: number } = {}) {
   const sent: Sent[] = [];
   const message = (name: string) =>
     class {
@@ -34,7 +34,7 @@ function measurePage(options: { elementType?: number; parts?: { id: string; dens
     const inertia = hasMass ? [0.0000134104, 0, 0, 0, 0.0000291104, 0, 0, 0, 0.0000261667] : useDensities ? [0, 0, 0, 0, 0, 0, 0, 0, 0] : [1.7e-9, 0, 0, 0, 3.7e-9, 0, 0, 0, 3.3e-9];
     return {
       error: 0,
-      massProp: { volume: [0.00002 * count, 0, 0], surfaceArea: [0.0046 * count, 0, 0], centroid: [...centroid, 0, 0, 0, 0, 0, 0], inertia: [...inertia, ...new Array(18).fill(0)], mass: [kg, 0, 0], hasMass, massMissingCount: missing.length },
+      massProp: { volume: [0.00002 * count, 0, 0], surfaceArea: [0.0046 * count, 0, 0], centroid: [...centroid, 0, 0, 0, 0, 0, 0], inertia: [...inertia, ...Array.from({ length: 18 }, () => 0)], mass: [kg, 0, 0], hasMass, massMissingCount: missing.length },
       entitiesMissingMass: missing,
     };
   };
@@ -63,12 +63,17 @@ function measurePage(options: { elementType?: number; parts?: { id: string; dens
   // The 3D view's instances, by path: the Assembly's own root, each instance, and a part of a
   // subassembly under its instance.
   const occurrences = Object.fromEntries(['', ...instances, ...instances.slice(0, 1).map((i) => `${i}.sub`)].map((path) => [path, {}]));
-  const manager = { assemblies: { a1: { occurrences } } };
+  // The view shows the Part Studio, and its parts are there, a while after the tab is.
+  let loaded = options.partsLoadIn === undefined;
+  if (!loaded) setTimeout(() => (loaded = true), options.partsLoadIn);
+  const manager = { assemblies: { a1: { occurrences } }, get displayedPartStudio() {
+    return loaded ? { id: 'p1' } : {};
+  } };
   const exports = Object.values(classes);
   const require = Object.assign(() => exports, { m: { m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') } });
   const tab = {
     get: (key: string) => ({ elementId: options.elementType === 1 ? 'a1' : 'p1', elementType: options.elementType ?? 0 })[key],
-    getVisibleBodiesParts: () => parts.map((p) => ({ id: p.id, name: p.id })),
+    getVisibleBodiesParts: () => (loaded ? parts.map((p) => ({ id: p.id, name: p.id })) : []),
   };
   const model = { get: (key: string) => ({ workspaceId: 'w1', documentId: 'd1', canEdit: true })[key], getActiveElement: () => tab };
   const root = {
@@ -103,6 +108,12 @@ describe('partStudio.massProperties', () => {
     expect(sent.map((s) => s.fields.entityIds)).toEqual([['JKD']]);
     expect(await kit.call('partStudio.massProperties', { parts: ['JZZ'] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('JZZ') } });
     expect(await kit.call('partStudio.massProperties', { parts: 'JKD' })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it('waits for the parts of a Part Studio that just opened, rather than answer none', async () => {
+    const { kit, sent } = measurePage({ partsLoadIn: 50 });
+    expect(await kit.call('partStudio.massProperties', {})).toEqual({ value: box });
+    expect(sent.map((s) => s.fields.entityIds)).toEqual([['JID']]);
   });
 
   it('answers nothing of everything in a Part Studio with no parts, without asking Onshape', async () => {
