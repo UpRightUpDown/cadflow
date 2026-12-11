@@ -1,11 +1,11 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { appQuit } from '@cadflow/contracts/operations';
 import type { ControlClient } from '@cadflow/control/client';
 import { launch } from '@cadflow/control/launch';
-import { devtoolsArgs, isSignedIn, onOnshape, Page, settles } from './devtools.ts';
+import { devtoolsArgs, forgetDevtoolsPort, isSignedIn, onOnshape, Page, settles } from './devtools.ts';
 
 // One Onshape session, shared by every test run at once.
 //
@@ -13,8 +13,10 @@ import { devtoolsArgs, isSignedIn, onOnshape, Page, settles } from './devtools.t
 // it through DevTools, so it is signed in as the last run was. Onshape allows any number of
 // browsers on one session at once: each gets its own `on` cookie for the same `on-session-id`, and
 // the older ones stay good. So every run uses and renews the same session, and none waits for
-// another. Onshape ends the session after four idle hours; then a person signs in once with
-// `npm run sign-in`, and every run after that uses the new session.
+// another. Onshape ends the session after four idle hours. Then the run starts cadflow on a profile
+// kept beside the cookies, where a person signed in by hand once with `npm run sign-in`: cadflow
+// signs that profile back in with the login it saved, as it does for anyone, and every run uses the
+// new session. That profile is kept because a fresh one cannot read a login another saved.
 
 /** Where the session is kept: in the home folder, outside every repository, readable only by its owner. */
 export const sessionFolder = join(homedir(), '.cadflow-test-session');
@@ -94,48 +96,86 @@ async function takeCookies(profile: string): Promise<Cookie[]> {
 
 /**
  * Signs in the cadflow behind `client`, started on a fresh `profile` with `devtoolsArgs`, on the
- * shared session, or says how to start a new one when Onshape has ended it.
+ * shared session. When Onshape has ended it, signs the kept profile back in first, or says how to
+ * sign in by hand when cadflow cannot.
  */
 export async function joinSession(client: ControlClient, profile: string, folder = sessionFolder): Promise<void> {
   await putCookies(profile, readSession(folder));
-  if (!(await isSignedIn(client, profile))) {
-    throw new Error('The shared Onshape test session has ended: Onshape ends one after four idle hours. Ask the person to run `npm run sign-in` and sign in to the test account in the window it opens.');
+  if (await isSignedIn(client, profile)) return;
+  const renewed = await signInKept(folder, { show: false, within: 90_000 }).then(() => true, () => false);
+  if (renewed) await putCookies(profile, readSession(folder));
+  if (!renewed || !(await isSignedIn(client, profile))) {
+    throw new Error('The shared Onshape test session has ended and cadflow could not sign it back in. Ask the person to run `npm run sign-in` and sign in to the test account in the window it opens.');
+  }
+}
+
+/** Signs the kept profile in by hand, in a window a person can see, so cadflow saves the login there. */
+export function signInByHand(folder = sessionFolder): Promise<void> {
+  console.log('Sign in to the Onshape test account in the cadflow window.');
+  return signInKept(folder, { show: true, within: 15 * 60_000 });
+}
+
+/**
+ * Runs `act` while no other run signs the kept profile in, as one cadflow at a time can use it. A
+ * turn left behind by a run that crashed ends after a while.
+ */
+export async function inTurn<T>(folder: string, act: () => Promise<T>): Promise<T> {
+  const turn = join(folder, 'signing-in');
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  for (;;) {
+    try {
+      mkdirSync(turn);
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    try {
+      if (Date.now() - statSync(turn).mtimeMs > 20 * 60_000) rmSync(turn, { recursive: true, force: true });
+    } catch {}
+    await new Promise((done) => setTimeout(done, 1_000));
+  }
+  try {
+    return await act();
+  } finally {
+    rmSync(turn, { recursive: true, force: true });
   }
 }
 
 /**
- * Starts a new shared session: opens Onshape in a window a person can see, waits while they sign
- * in on Onshape's own page, and keeps the session's cookies.
+ * Opens Onshape in cadflow on the kept profile until it is signed in, by cadflow with the login it
+ * saved or by a person, and keeps the session's cookies.
  */
-export async function signInByHand(folder = sessionFolder): Promise<void> {
-  const run = mkdtempSync(join(tmpdir(), 'cadflow-sign-in-'));
-  const profile = join(run, 'profile');
-  const userFolder = join(run, 'user');
-  mkdirSync(userFolder, { recursive: true });
-  writeFileSync(join(userFolder, 'settings.json'), quietStart);
-  const { client, child } = await launch({ userFolder, profile, detached: false, show: true, args: devtoolsArgs });
-  if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
-  const exited = new Promise((done) => child.once('exit', done));
-  try {
-    console.log('Sign in to the Onshape test account in the cadflow window.');
-    const closed = exited.then(() => {
-      throw new Error('The window was closed before signing in.');
-    });
-    // It also ends when this quits after a sign-in, which is no failure.
-    closed.catch(() => undefined);
-    await Promise.race([onOnshape(client, profile, (page) => settles(page, { within: 15 * 60_000 })), closed]);
-    writeSession(await takeCookies(profile), folder);
-  } finally {
-    await client.call(appQuit, {}).then(() => exited, () => undefined);
-    // A folder left in the temp folder is harmless; failing to remove it must not hide the sign-in's outcome.
+function signInKept(folder: string, options: { show: boolean; within: number }): Promise<void> {
+  return inTurn(folder, async () => {
+    const run = mkdtempSync(join(tmpdir(), 'cadflow-sign-in-'));
+    const profile = join(folder, 'profile');
+    const userFolder = join(run, 'user');
+    mkdirSync(userFolder, { recursive: true });
+    writeFileSync(join(userFolder, 'settings.json'), quietStart);
+    forgetDevtoolsPort(profile);
+    const { client, child } = await launch({ userFolder, profile, detached: false, show: options.show, args: devtoolsArgs });
+    if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
+    const exited = new Promise((done) => child.once('exit', done));
     try {
-      rmSync(run, { recursive: true, force: true, maxRetries: 5 });
-    } catch {}
-  }
+      const closed = exited.then(() => {
+        throw new Error('The window was closed before signing in.');
+      });
+      // It also ends when this quits after a sign-in, which is no failure.
+      closed.catch(() => undefined);
+      await Promise.race([onOnshape(client, profile, (page) => settles(page, { within: options.within })), closed]);
+      writeSession(await takeCookies(profile), folder);
+    } finally {
+      await client.call(appQuit, {}).then(() => exited, () => undefined);
+      // A folder left in the temp folder is harmless; failing to remove it must not hide the sign-in's outcome.
+      try {
+        rmSync(run, { recursive: true, force: true, maxRetries: 5 });
+      } catch {}
+    }
+  });
 }
 
 // npm run sign-in
 if (import.meta.main) {
   await signInByHand();
-  console.log(`Signed in. Test runs now share this session, kept in ${sessionFolder}.`);
+  console.log(`Signed in. Test runs now share this session, kept in ${sessionFolder}, and cadflow signs it back in when Onshape ends it.`);
 }

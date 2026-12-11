@@ -2,7 +2,7 @@
 
 The user folder holds everything you choose in cadflow: your settings, your keys, your packages and the logs. It is `.cadflow` in your home folder. Copy it to another computer to take your setup with you.
 
-Your sign-in, your open tabs and the window's size and place are not in it. They belong to one computer, so cadflow keeps them in its own app data folder.
+Your sign-in, your open tabs and the window's size and place are not in it. They belong to one computer, so cadflow keeps them in its own app data folder. That includes the Onshape email and password you last signed in with, encrypted with your system's key store, so cadflow can sign you back in when Onshape ends your session. Signing out stops that until you next sign in.
 
 ## Edit the files by hand
 

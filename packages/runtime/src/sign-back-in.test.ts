@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+import type { Point, SignInForm } from '@cadflow/toolkit/onshape-sign-in';
+import { SignBackIn, type Login, type LoginStore, type SignInTab } from './sign-back-in.ts';
+
+const signin = 'https://cad.onshape.com/signin';
+const home = 'https://cad.onshape.com/documents';
+const doc = 'https://cad.onshape.com/documents/1/w/2/e/3';
+const login: Login = { email: 'a@example.com', password: 'pw' };
+
+const at = (x: number): Point => ({ x, y: 0 });
+const [EMAIL, PASSWORD, NEXT, SUBMIT] = [1, 2, 3, 4];
+
+/** A tab that answers like Onshape's two-step sign-in. `drop` presses of Continue are lost. */
+function fakeOnshape(options: { drop?: number; refuse?: string; password?: string; lose?: number; empty?: number } = {}) {
+  const events: string[] = [];
+  let step: 'email' | 'password' | 'gone' = 'email';
+  let field = '';
+  const values = { email: '', password: '' };
+  let dropped = 0;
+  let lost = 0;
+  let emptied = 0;
+  const lines = ['Sign in'];
+  let onLeave: (url: string) => void = () => {};
+  const tab: SignInTab = {
+    run: async (): Promise<SignInForm | null> => {
+      if (step === 'gone') return null;
+      const shown = { lines: [...lines], focus: (field || null) as 'email' | 'password' | null, filled: { email: values.email.length, password: values.password.length } };
+      return step === 'email'
+        ? { email: at(EMAIL), password: null, next: at(NEXT), submit: null, ...shown }
+        : { email: null, password: at(PASSWORD), next: null, submit: at(SUBMIT), ...shown };
+    },
+    click: async (point) => {
+      events.push(`click ${point.x}`);
+      if (point.x === EMAIL) field = 'email';
+      if (point.x === PASSWORD) field = 'password';
+      if (point.x === NEXT) {
+        if (emptied < (options.empty ?? 0)) return void ((values.email = ''), emptied++);
+        if (!values.email) return;
+        if (dropped < (options.drop ?? 0)) return void dropped++;
+        if (options.refuse) return void lines.push(options.refuse);
+        step = 'password';
+      }
+      if (point.x === SUBMIT) {
+        if (values.password !== (options.password ?? login.password)) return void lines.push('Incorrect password');
+        step = 'gone';
+        onLeave(home);
+      }
+    },
+    type: async (text) => {
+      events.push(`type ${field}`);
+      if (lost < (options.lose ?? 0)) return void lost++;
+      values[field as 'email' | 'password'] = text;
+    },
+    load: (url) => {
+      events.push(`load ${url}`);
+    },
+    // Enter in a field does what that step's button does.
+    enter: async () => {
+      events.push(`enter ${field}`);
+      await tab.click(at(step === 'email' ? NEXT : SUBMIT));
+    },
+  };
+  return { tab, events, values, leave: (listener: (url: string) => void) => (onLeave = listener) };
+}
+
+function memoryStore(saved: Login | null = login): LoginStore & { state: { login: Login | null; paused: boolean } } {
+  const state = { login: saved, paused: false };
+  return {
+    state,
+    read: () => state.login,
+    save: (value) => Object.assign(state, { login: value, paused: false }),
+    pause: () => void (state.paused = true),
+    paused: () => state.paused,
+  };
+}
+
+// Time passes only as the code waits, so a 20-second wait takes no real time.
+function fakeClock() {
+  let now = 0;
+  return { now: () => now, sleep: async (ms: number) => void (now += ms) };
+}
+
+function setUp(options: Parameters<typeof fakeOnshape>[0] = {}, saved: Login | null = login) {
+  const onshape = fakeOnshape(options);
+  const store = memoryStore(saved);
+  const warnings: string[] = [];
+  const signer = new SignBackIn(store, { warn: (message) => warnings.push(message), clock: fakeClock() });
+  signer.attach(1, onshape.tab);
+  onshape.leave((url) => signer.navigated(1, url));
+  return { onshape, store, warnings, signer };
+}
+
+describe('SignBackIn', () => {
+  it('signs a tab that lands on the sign-in page back in with the saved login, and takes it back to its document', async () => {
+    const { onshape, signer } = setUp();
+    signer.navigated(1, doc);
+    await signer.navigated(1, signin);
+    expect(onshape.values).toEqual(login);
+    expect(onshape.events.at(-1)).toBe(`load ${doc}`);
+  });
+
+  it('presses Continue again when Onshape drops the press, but never after Onshape has answered', async () => {
+    const dropped = setUp({ drop: 1 });
+    await dropped.signer.navigated(1, signin);
+    expect(dropped.onshape.values.password).toBe('pw');
+    expect(dropped.onshape.events.filter((event) => event === `click ${NEXT}`)).toHaveLength(2);
+
+    const refused = setUp({ refuse: 'Email not recognized.' });
+    await refused.signer.navigated(1, signin);
+    expect(refused.onshape.events.filter((event) => event === `click ${NEXT}`)).toHaveLength(1);
+    expect(refused.warnings.join()).toContain('Email not recognized.');
+  });
+
+  it('types again when the text did not reach the field', async () => {
+    const { onshape, signer } = setUp({ lose: 1 });
+    await signer.navigated(1, signin);
+    expect(onshape.values).toEqual(login);
+    expect(onshape.events.filter((event) => event === 'type email')).toHaveLength(2);
+  });
+
+  it('types the email again when the page empties the field', async () => {
+    const { onshape, signer } = setUp({ empty: 1 });
+    await signer.navigated(1, signin);
+    expect(onshape.values).toEqual(login);
+    expect(onshape.events.filter((event) => event === 'type email')).toHaveLength(2);
+  });
+
+  it('stops signing in on its own after Onshape refuses, until the person signs in by hand', async () => {
+    const { onshape, store, signer } = setUp({ password: 'changed' });
+    await signer.navigated(1, signin);
+    expect(store.state.paused).toBe(true);
+    onshape.events.length = 0;
+    await signer.navigated(1, signin);
+    expect(onshape.events).toEqual([]);
+
+    signer.typed(1, { email: 'a@example.com', password: 'changed' });
+    await signer.navigated(1, home);
+    expect(store.state).toEqual({ login: { email: 'a@example.com', password: 'changed' }, paused: false });
+  });
+
+  it('saves the login the person signs in with by hand, and only once the sign-in worked', async () => {
+    const { store, signer } = setUp({}, null);
+    signer.typed(1, { email: 'b@example.com', password: 'wrong' });
+    await signer.navigated(1, signin);
+    expect(store.state.login).toBeNull();
+    signer.typed(1, { email: 'b@example.com', password: 'right' });
+    await signer.navigated(1, home);
+    expect(store.state.login).toEqual({ email: 'b@example.com', password: 'right' });
+  });
+
+  it('does not sign back in after the person signs out', async () => {
+    const { onshape, signer } = setUp();
+    signer.signedOut();
+    await signer.navigated(1, signin);
+    expect(onshape.events).toEqual([]);
+  });
+
+  it('signs in once for every tab on the sign-in page, and sends the others back where they were', async () => {
+    const { onshape, signer } = setUp();
+    const other = fakeOnshape();
+    signer.attach(2, other.tab);
+    other.leave((url) => signer.navigated(2, url));
+    signer.navigated(2, doc);
+    void signer.navigated(2, signin);
+    await signer.navigated(1, signin);
+    // Tab 2 started the sign-in; tab 1 waited and was sent home once it worked.
+    expect(other.values).toEqual(login);
+    expect(onshape.events).toEqual([`load ${home}`]);
+  });
+});

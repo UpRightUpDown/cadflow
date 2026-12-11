@@ -2,9 +2,10 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { onshapeCookies, readSession, writeSession } from './onshape-session.ts';
+import { inTurn, onshapeCookies, readSession, writeSession } from './onshape-session.ts';
 
 const base = { path: '/', secure: true, httpOnly: true };
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 describe('onshapeCookies', () => {
   it('keeps only Onshape’s own unpartitioned cookies, and a session cookie with no end', () => {
@@ -42,5 +43,25 @@ describe('the kept session', () => {
     writeSession([], folder);
     writeFileSync(join(folder, 'cookies.json'), 'not json');
     expect(() => readSession(folder)).toThrow(/cookies\.json cannot be read\. Delete it/);
+  });
+});
+
+describe('signing the kept profile in', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'cadflow-session-test-'));
+  afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+  it('lets one run at a time sign in, and the next goes once it is done, even after a failure', async () => {
+    const seen: string[] = [];
+    const first = inTurn(folder, async () => {
+      seen.push('first starts');
+      await sleep(1_500);
+      seen.push('first ends');
+      throw new Error('Onshape refused');
+    });
+    await sleep(100);
+    const second = inTurn(folder, async () => void seen.push('second starts'));
+    await expect(first).rejects.toThrow('Onshape refused');
+    await second;
+    expect(seen).toEqual(['first starts', 'first ends', 'second starts']);
   });
 });
