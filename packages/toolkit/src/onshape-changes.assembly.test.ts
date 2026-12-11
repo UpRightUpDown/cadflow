@@ -706,9 +706,11 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await refused({ part: 'Nut', configuration: { List_bolt: 'M3' } })).toEqual({ code: 'invalid-args', message: 'That tab has no part named Nut. Its parts are Bolt.' });
     expect(await refused({ configuration: { List_bolt: 'M3' } })).toEqual({ code: 'invalid-args', message: 'That tab is a Part Studio: name the part to insert, such as part: "Bolt".' });
     expect(await step(page, [{ insert: { from: { ...from, elementId: other.assembly }, part: 'Bolt' } }])).toEqual({ error: { code: 'invalid-args', message: 'That tab is an Assembly: it is inserted whole, with no part.' } });
-    expect(await step(page, [{ insert: { from: { ...from, versionId: 'aaaaaaaaaaaaaaaaaaaaaaaa' }, part: 'Bolt' } }])).toEqual({
-      error: { code: 'invalid-args', message: 'Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.' },
-    });
+    for (const configuration of [undefined, { List_bolt: 'M3' }]) {
+      expect(await step(page, [{ insert: { from: { ...from, versionId: 'aaaaaaaaaaaaaaaaaaaaaaaa' }, part: 'Bolt', configuration } }])).toEqual({
+        error: { code: 'invalid-args', message: 'Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.' },
+      });
+    }
     expect(page.writes()).toEqual([]);
   });
 

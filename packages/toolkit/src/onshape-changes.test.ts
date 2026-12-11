@@ -664,6 +664,9 @@ describe('onshapeChanges', () => {
     expect(await refused({ from, part: 'Bolt' })).toEqual({
       error: { code: 'invalid-args', message: 'Onshape offers no parts of that tab without a configuration. Give its inputs and the options to insert by their ids, as `configuration`.' },
     });
+    expect(await refused({ from: { ...from, versionId: 'aaaaaaaaaaaaaaaaaaaaaaaa' }, part: 'Bolt', configuration: { List_bolt: 'M3' } })).toEqual({
+      error: { code: 'invalid-args', message: 'Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.' },
+    });
     expect(await refused({ from: { ...from, elementId: elsewhere.assembly }, part: 'Bolt' })).toEqual({ error: { code: 'invalid-args', message: 'That tab is an Assembly, and a Part Studio inserts only parts.' } });
     expect(page.sent.filter((name) => name !== 'ui.document.GBTUiQueryInsertablesForConfiguration')).toEqual([]);
   });

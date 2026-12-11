@@ -1539,8 +1539,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const configuration = Object.entries(asked).map(([parameterId, value]) => make('bsedit.GBTMParameterEnum', { parameterId, value, namespace: '' }));
       const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceDocumentId: from.documentId, sourceVersionId: from.versionId, sourceElementId: from.elementId, configuration });
       Object.assign(query.filter as object, { includeParts: true, includeAssemblies: true, includePartStudios: true });
-      // Onshape answers a tab, version or document it cannot open with its support message.
-      const answer = (await send(query).catch(() => null)) as { contents?: Msg[] } | null;
+      // Onshape answers a tab, version or document it cannot open with its support message; no
+      // answer in time stays a failure of its own.
+      const nothing = () => new RangeError('Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.');
+      const answer = (await send(query).catch((error: unknown) => {
+        throw (error as { code?: unknown }).code === 'rejected' ? nothing() : error;
+      })) as { contents?: Msg[] } | null;
       const offered = Array.isArray(answer?.contents) ? answer.contents : [];
       const named = (kind: string) => offered.filter((o) => o.getMessageName() === `ui.document.GBTUiInsertable${kind}`);
       const parts = named('Part');
@@ -1549,9 +1553,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (part !== undefined) throw new RangeError('That tab is an Assembly: it is inserted whole, with no part.');
         return { offer: named('Assembly')[0]!, configuration };
       }
-      if (parts.length === 0 && named('PartStudio').length === 0 && configuration.length === 0) {
-        throw new RangeError('Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.');
-      }
+      if (parts.length === 0 && named('PartStudio').length === 0 && configuration.length === 0) throw nothing();
       if (part === undefined) throw new RangeError(`That tab is a Part Studio: name the part to insert, such as part: "${String(parts[0]?.partName ?? 'Part 1')}".`);
       if (parts.length === 0) {
         throw new RangeError(
