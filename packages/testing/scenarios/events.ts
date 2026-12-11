@@ -4,15 +4,12 @@
 // person can change with no restart. A handler that throws or hangs is skipped, the command still
 // runs, and one notice names the package. A package can keep a tab from closing. Packages hear the
 // place change, the document open and another package turn on.
-// Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { logsRead, tabsClose, tabsList, tabsOpen } from '@cadflow/contracts/operations';
 import { packagesList, packagesMove, packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet, shellShow } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
-
-const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 
 // Two made-up packages written here: one that notes when Acme's view turn is about to run, and one
 // whose handlers fail, one by throwing and one by never answering.
@@ -32,11 +29,9 @@ const app = await launchOnshape({
       "cadflow.events.on('command.running', { command: 'acme.views.turn' }, () => { throw new Error('Initech flaky broke.'); });\ncadflow.events.on('command.running', { command: 'acme.views.turn' }, () => new Promise(() => {}));",
     ),
   },
-  env: { ...process.env, CADFLOW_THEME: theme },
 });
 const { document } = app;
 const { client } = app;
-const shot = async (name: string) => console.log(`  picture: ${await app.windowShot(`${name}-${theme}`)}`);
 const turn = async () => client.call(commandsRun, { id: 'acme.views.turn' });
 // The seq of the first line after `after` that contains `text`.
 const seqOf = async (text: string, after: number) => (await client.call(logsRead, { after, grep: text, limit: 1 })).lines[0]?.seq ?? -1;
@@ -64,7 +59,7 @@ try {
   await client.call(settingsSet, { id: 'globex.watch.view', value: 'front' });
   assert.deepEqual((await turn()).result, { view: 'front' });
   console.log('  Globex changed the view Acme turned to: front');
-  console.log(`  picture: ${await app.screenshot(`turned-front-by-globex-${theme}`)}`);
+  await app.screenshot('turned-front-by-globex');
 
   // Two packages on the same command run in the person's order, which changes with no restart.
   mark = await logMark(client);
@@ -83,7 +78,7 @@ try {
   assert.equal(await seqOf('Started in a tab', mark), -1, 'nothing restarted');
   console.log(`  order ${order.join(', ')}: Initech audit now runs before Globex watch, with no restart`);
   await client.call(shellShow, { screen: 'packages' });
-  await shot('packages-order');
+  await app.windowShot('packages-order');
   await client.call(shellShow, { screen: null });
 
   // Globex stops Acme's command and cadflow's own Reload page before they run.
@@ -91,7 +86,7 @@ try {
   mark = await logMark(client);
   const held = await turn();
   assert.deepEqual(held, { result: { held: true }, stoppedBy: 'globex.watch' });
-  await shot('held-turn');
+  await app.windowShot('held-turn');
   const reload = await client.call(commandsRun, { id: 'page.reload' });
   assert.equal(reload.stoppedBy, 'globex.watch');
   console.log(`  logged: ${await logLine(client, 'globex.watch: page.reload finished, stopped by globex.watch', mark)}`);
@@ -120,7 +115,7 @@ try {
   assert.ok(took >= 5000, `took ${took} ms`);
   console.log(`  acme.views.turn still ran, in ${took} ms`);
   console.log(`  logged: ${await logLine(client, 'initech.flaky: Its handler for command.running was skipped: it failed: Initech flaky broke', mark)}`);
-  await shot('skipped-handler');
+  await app.windowShot('skipped-handler');
   // The person is told once about a package whose handlers for an event keep failing.
   await turn();
   const told = (await client.call(logsRead, { after: mark, grep: 'initech.flaky: Its handler' })).lines;

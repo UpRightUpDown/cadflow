@@ -4,7 +4,6 @@
 // a typed error while Acme is off. A package whose required package is missing is refused, and one
 // whose required package is off waits. Outside control calls Acme's function only once the person
 // allows it, and packages.docs makes Acme's reference and types.
-// Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,8 +13,6 @@ import { commandsRun, settingsSet, shellShow } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
-
 const app = await launchOnshape({
   packages: ['acme.views', 'globex.watch', 'initech.report'],
   files: {
@@ -23,11 +20,9 @@ const app = await launchOnshape({
     // A made-up package that requires one that is not there.
     'packages/initech.lost/manifest.json': JSON.stringify({ id: 'initech.lost', name: 'Initech lost', version: '1.0.0', developer: 'Initech', needs: [{ id: 'initech.missing' }] }),
   },
-  env: { ...process.env, CADFLOW_THEME: theme },
 });
 const { document } = app;
 const { client } = app;
-const shot = async (name: string) => console.log(`  picture: ${await app.windowShot(`${name}-${theme}`)}`);
 const run = async (id: string, args?: Record<string, string>) => (await client.call(commandsRun, { id, ...(args ? { args } : {}) })).result;
 const info = async (id: string) => (await client.call(packagesList, {})).packages.find((p) => p.id === id)!;
 const refused = async (call: Promise<unknown>) => {
@@ -75,7 +70,7 @@ try {
   assert.ok(document.includes(report.document));
   console.log(`  initech.report.features: ${JSON.stringify(report)}`);
   console.log(`  logged: ${await logLine(client, 'acme.views: initech.report asked for the count', mark)}`);
-  await shot('initech-report');
+  await app.windowShot('initech-report');
 
   // Acme's own before-event goes through the same chain and filters as cadflow's. Onshape opens a
   // document at the view it was left at, and view.turnTo cannot tell when it is asked for that same
@@ -86,7 +81,7 @@ try {
   assert.deepEqual(await run('acme.views.turn', { view: 'right' }), { view: 'top' });
   console.log(`  logged: ${await logLine(client, 'initech.report: Turned Acme to the top instead of the right', mark)}`);
   console.log(`  logged: ${await logLine(client, 'initech.report: Acme turned to top', mark)}`);
-  console.log(`  picture: ${await app.screenshot(`turned-top-by-initech-${theme}`)}`);
+  await app.screenshot('turned-top-by-initech');
   // Its filter fits only a turn to the right.
   assert.deepEqual(await run('acme.views.turn', { view: 'front' }), { view: 'front' });
   console.log('  Acme was asked for right and turned to top; asked for front, it turned to front');
@@ -97,7 +92,7 @@ try {
   assert.equal((await refused(client.call(packagesAllowOutside, { id: 'acme.views', allowed: true }))).code, 'not-allowed');
   console.log('  outside control was refused, and could not allow itself');
   await client.call(shellShow, { screen: 'packages' });
-  await shot('packages-outside-off');
+  await app.windowShot('packages-outside-off');
   // The person allows it, here by editing packages.json, as the Packages screen's switch does.
   const file = join(app.userFolder, 'packages.json');
   const text = readFileSync(file, 'utf8');
@@ -106,7 +101,7 @@ try {
     if (tries > 50) throw new Error('packages.json was not read again.');
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  await shot('packages-outside-on');
+  await app.windowShot('packages-outside-on');
   await client.call(shellShow, { screen: null });
   const counted = await client.call(functionsCall, { id: 'acme.views.count' });
   assert.equal(typeof (counted.result as { features: number }).features, 'number');
@@ -129,7 +124,7 @@ try {
   assert.match(waiting.problem ?? '', /Acme views, which is off/);
   console.log(`  Initech report with Acme off: ${waiting.state}, ${waiting.problem}`);
   await client.call(shellShow, { screen: 'packages' });
-  await shot('packages-waiting');
+  await app.windowShot('packages-waiting');
   await client.call(shellShow, { screen: null });
   await logLine(client, 'globex.watch: Started in a tab', mark);
   mark = await logMark(client);

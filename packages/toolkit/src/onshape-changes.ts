@@ -2449,22 +2449,19 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (missing) return missing;
     if (placeNow() !== 'assembly') return { error: { code: 'wrong-place', message: `${name} works only in an Assembly, and the tab on screen is not one.` } };
     const instanceId = (args as { instance?: unknown } | null)?.instance;
-    try {
-      try {
-        allClasses();
-      } catch {
-        throw new Missing("Onshape's message classes were not found.");
-      }
-      if (typeof instanceId !== 'string' || !isInstance(instanceId)) throw new RangeError(`${String(instanceId)} is not an instance at the top of this Assembly.`);
-      const { inputs, values } = await configurationOf(String(active().get('elementId')), instanceId);
-      return { value: { inputs, values } };
-    } catch (error) {
-      if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
-      if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: ${error.message} Onshape itself is fine.` } };
-      // A refusal from send() already says Onshape refused it.
-      if (error instanceof Failure) return { error: { code: 'failed', message: error.message } };
-      return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
-    }
+    return answerOf(
+      name,
+      (async () => {
+        try {
+          allClasses();
+        } catch {
+          throw new Missing("Onshape's message classes were not found.");
+        }
+        if (typeof instanceId !== 'string' || !isInstance(instanceId)) throw new RangeError(`${String(instanceId)} is not an instance at the top of this Assembly.`);
+        const { inputs, values } = await configurationOf(String(active().get('elementId')), instanceId);
+        return { inputs, values };
+      })(),
+    );
   }
 
   // Steps never overlap: Onshape's edits must never interleave.

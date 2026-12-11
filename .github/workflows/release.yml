@@ -49,8 +49,6 @@ jobs:
       - run: npm ci
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - run: npm test
-      - run: npm run check:docs
       - run: npm run build
       - name: Package and upload
         working-directory: apps/desktop

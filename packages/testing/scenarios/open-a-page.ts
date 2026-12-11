@@ -14,7 +14,7 @@ try {
     { id: tab.id, url: 'https://example.com/', title: 'Example Domain', active: true, loading: false, canGoBack: false, canGoForward: false },
   );
 
-  console.log(`  picture: ${await app.screenshot('example')}`);
+  await app.screenshot('example');
 } finally {
   await app.quit();
 }

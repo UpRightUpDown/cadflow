@@ -44,9 +44,9 @@ try {
   assert.equal(await value('search.engine'), 'duckduckgo');
   assert.equal(await value('tabs.restore'), false);
   assert.equal(await value('updates.mode'), 'automatic');
-  console.log(`  picture: ${await app.windowShot('settings-mistake-in-shell')}`);
+  await app.windowShot('settings-mistake-in-shell');
   await app.client.call(shellShow, { screen: 'settings' });
-  console.log(`  picture: ${await app.windowShot('settings-mistake-on-screen')}`);
+  await app.windowShot('settings-mistake-on-screen');
 } finally {
   await app.quit();
 }

@@ -33,11 +33,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run check:docs
-      - run: npm run build
-      - run: npm run check:budget
+      # The same checks as npm run check, so a check added there runs here too.
+      - run: npm run check
         env:
           CONTEXT_BUDGET_ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'accepted-context-increase') && '1' || '' }}
+      - run: npm run build

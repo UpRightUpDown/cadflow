@@ -2,7 +2,7 @@
 // id, against a server on this computer that answers like GitHub. The same id updates; another
 // repository at the same address is refused, says so on the Packages screen, and changes nothing on
 // disk; a renamed repository, whose old address redirects, updates; and a package installed before
-// ids were recorded gets its id at its next check. Set CADFLOW_THEME to light or dark for the pictures.
+// ids were recorded gets its id at its next check.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,8 +12,6 @@ import { packagesAgree, packagesCheckUpdates, packagesInstall } from '@cadflow/c
 import { shellShow } from '@cadflow/contracts/shell';
 import { launchApp } from '../src/launcher.ts';
 import { serveReleases, snapshot } from '../src/releases.ts';
-
-const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 
 const manifest = (id: string, name: string, version: string) =>
   JSON.stringify({ id, name, version, developer: 'Acme', description: `${name}, for trying out updates.`, settings: [] });
@@ -27,7 +25,7 @@ releases.set('acme/older', release('acme.older', 'Acme older', '1.0.0'));
 // Updates are checked here by hand, so the check cadflow makes by itself is off.
 const app = await launchApp({
   files: { 'settings.json': '{ "tabs.restore": false, "tabs.home": "https://example.com/", "updates.mode": "off" }\n' },
-  env: { ...process.env, CADFLOW_THEME: theme, CADFLOW_GITHUB: releases.origin },
+  env: { CADFLOW_GITHUB: releases.origin },
 });
 const { client } = app;
 const info = async (id: string) => (await client.call(packagesList, {})).packages.find((p) => p.id === id);
@@ -62,7 +60,7 @@ try {
   console.log(`  other id: ${notes?.refused}`);
   console.log('  the packages folder is byte for byte as it was');
   await client.call(shellShow, { screen: 'packages' });
-  console.log(`  picture: ${await app.windowShot(`refused-${theme}`)}`);
+  await app.windowShot('refused');
 
   // Renamed: the old address redirects to the same id, and the update goes on.
   releases.rename('acme/tidy', 'acme/neat');

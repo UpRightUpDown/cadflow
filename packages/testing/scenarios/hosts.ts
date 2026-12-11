@@ -5,7 +5,6 @@
 // refused a file outside its grant, an address and a program it did not name. Killing
 // its process fails nothing but its own call: the app carries on, one notice names the package, and
 // the next call starts it again. With nothing to do it stops by itself, and starts on the next call.
-// Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -19,7 +18,6 @@ import { examplePackages, launchApp } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { quietStart } from '../src/onshape-session.ts';
 
-const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
 const idleSeconds = 3;
 
 // The package is picked from a folder of its own, and its parts list sits in another.
@@ -36,10 +34,9 @@ const app = await launchApp({
     // The person lets outside programs call Acme parts, by hand.
     'packages.json': '{ "on": [], "outside": ["acme.parts"] }\n',
   },
-  env: { ...process.env, CADFLOW_THEME: theme, CADFLOW_HOST_IDLE: String(idleSeconds) },
+  env: { CADFLOW_HOST_IDLE: String(idleSeconds) },
 });
 const { client } = app;
-const shot = async (name: string) => console.log(`  picture: ${await app.windowShot(`${name}-${theme}`)}`);
 const host = async () => (await client.call(packagesList, {})).packages.find((p) => p.id === 'acme.parts')?.host;
 const call = async (id: string, args: Record<string, string> = {}) => (await client.call(functionsCall, { id, args })).result;
 // What a process was started with, as the system says.
@@ -64,7 +61,7 @@ try {
   ]);
   for (const reach of review.reaches) console.log(`  asks for: ${reach}`);
   await client.call(shellShow, { screen: 'packages' });
-  await shot('review');
+  await app.windowShot('review');
   await client.call(packagesAgree, { id: 'acme.parts' });
   assert.deepEqual(await host(), { state: 'stopped' });
   console.log('  installed: its host waits until something needs it');
@@ -72,7 +69,7 @@ try {
   // The person chooses the folder; its app command and an outside program read it in the host.
   await client.call(settingsSet, { id: 'acme.parts.folder', value: parts });
   await client.call(shellShow, { screen: 'settings', search: 'Parts folder' });
-  await shot('folder-setting');
+  await app.windowShot('folder-setting');
   assert.deepEqual((await client.call(commandsRun, { id: 'acme.parts.count' })).result, { parts: 3, total: 14 });
   assert.deepEqual(await call('acme.parts.list'), [
     { name: 'bolt', count: 4 },
@@ -112,7 +109,7 @@ try {
   process.kill(before!.pid!);
   console.log(`  ${await logLine(client, 'Its host quit unexpectedly', mark)}`);
   await client.call(shellShow, { screen: 'packages' });
-  await shot('host-stopped');
+  await app.windowShot('host-stopped');
   assert.ok((await client.call(tabsList, {})).tabs.length > 0);
   assert.equal(((await call('acme.parts.list')) as unknown[]).length, 3);
   assert.notEqual((await host())?.pid, before!.pid);

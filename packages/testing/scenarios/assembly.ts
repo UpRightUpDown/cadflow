@@ -4,7 +4,6 @@
 // and edits; Onshape refuses a mate that holds a part to itself and a move of a fixed part, and
 // each step is taken back whole; Globex limits lifts an insert and stops a step through
 // model.changing.
-// Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
@@ -12,14 +11,11 @@ import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
-
 const app = await launchOnshape({
   packages: ['acme.pairs', 'globex.limits'],
   files: {
     'packages.json': '{ "on": ["acme.pairs"] }\n',
   },
-  env: { ...process.env, CADFLOW_THEME: theme },
 });
 const { assembly: assemblyUrl } = app;
 const { client } = app;
@@ -42,7 +38,7 @@ try {
   // The mate holds the two 25 mm apart; Onshape solves it by moving the base down.
   assert.deepEqual(await tree(), ['Part 1 <1> at 0,0,-25', 'Part 1 <2> at 0,0,0', 'Acme pair: fastened, ok']);
   console.log(`  inserted and fastened ${JSON.stringify(pair)}`);
-  console.log(`  picture: ${await app.screenshot(`pair-added-${theme}`)}`);
+  await app.screenshot('pair-added');
 
   // A connector 50 mm up the base, and a third part onto it.
   const stacked = (await run('acme.pairs.stack', pair)) as { third: string; connector: string; position: number[] };
@@ -54,7 +50,7 @@ try {
   assert.deepEqual(await run('acme.pairs.fix', pair), { fixed: true });
   assert.deepEqual(await run('acme.pairs.hide', pair), { hidden: true });
   console.log(`  moved, fixed and hid: ${(await tree()).join(', ')}`);
-  console.log(`  picture: ${await app.screenshot(`pair-moved-${theme}`)}`);
+  await app.screenshot('pair-moved');
   assert.deepEqual(await run('acme.pairs.fix', pair), { fixed: false });
   assert.deepEqual(await run('acme.pairs.hide', pair), { hidden: false });
   const hinge = (await run('acme.pairs.hinge', pair)) as { name: string; type: string; state: string };
@@ -72,7 +68,7 @@ try {
   assert.equal(stuck.code, 'rejected');
   assert.deepEqual(await tree(), before);
   console.log(`  fixed then moved, taken back: ${stuck.message}`);
-  console.log(`  picture: ${await app.screenshot(`after-rejected-${theme}`)}`);
+  await app.screenshot('after-rejected');
 
   // Globex limits lifts Acme's inserts before they are sent, then stops a step.
   await client.call(packagesTurnOn, { id: 'globex.limits' });

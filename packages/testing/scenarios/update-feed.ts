@@ -36,7 +36,7 @@ const run = mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
 const cache = join(run, 'cache');
 const app = await launchApp({
   run,
-  env: { ...process.env, CADFLOW_UPDATE_FEED: `${site.origin}/`, LOCALAPPDATA: cache, XDG_CACHE_HOME: cache },
+  env: { CADFLOW_UPDATE_FEED: `${site.origin}/`, LOCALAPPDATA: cache, XDG_CACHE_HOME: cache },
 });
 try {
   await app.client.call(tabsOpen, { url: 'https://example.com' });
@@ -45,7 +45,7 @@ try {
   console.log(`  ${await logLine(app.client, 'is ready', -1)} (${Math.round((Date.now() - started) / 1000)} s after the tab opened)`);
   const restart = (await app.client.call(commandsList, {})).commands.find((c) => c.id === 'updates.restart');
   assert.equal(restart?.available, true);
-  console.log(`  picture: ${await app.windowShot('restart-to-update')}`);
+  await app.windowShot('restart-to-update');
   await app.client.call(commandsRun, { id: 'updates.restart' });
   console.log(`  ${await logLine(app.client, 'never installed', -1)}`);
 } finally {

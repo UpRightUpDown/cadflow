@@ -6,7 +6,6 @@
 // switches one to its next option. Acme variables' undo and redo send Onshape's own, as Ctrl+Z and
 // Ctrl+Y do: one undo takes each step back whole, and one redo puts the first back. The run puts
 // the extrude back to 25 mm and deletes #width.
-// Set CADFLOW_THEME to light or dark for the pictures.
 import assert from 'node:assert/strict';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
@@ -14,14 +13,11 @@ import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
-const theme = process.env.CADFLOW_THEME === 'light' ? 'light' : 'dark';
-
 const app = await launchOnshape({
   packages: ['acme.variables', 'acme.pairs', 'globex.limits'],
   files: {
     'packages.json': '{ "on": ["acme.variables", "acme.pairs"] }\n',
   },
-  env: { ...process.env, CADFLOW_THEME: theme },
 });
 const { document, assembly: assemblyUrl } = app;
 const { client } = app;
@@ -59,13 +55,13 @@ try {
   const driven = (await run('acme.variables.width')) as { extrude: string; variables: Variable[] };
   assert.deepEqual(driven.variables.map((v) => [v.name, v.type, v.expression]), [['width', 'length', '60 mm']]);
   console.log(`  driven: ${JSON.stringify(driven)}`);
-  console.log(`  picture: ${await app.screenshot(`width-60-${theme}`)}`);
+  await app.screenshot('width-60');
 
   // One undo takes the whole step back; one redo puts it back.
   const undid = (await run('acme.variables.undo')) as { entries: string[] };
   await until(expressions, (now) => now.length === 0, 'one undo taking back the step');
   console.log(`  one undo took back ${undid.entries.length} entries: ${JSON.stringify(await expressions())}`);
-  console.log(`  picture: ${await app.screenshot(`after-undo-${theme}`)}`);
+  await app.screenshot('after-undo');
   await run('acme.variables.redo');
   await until(expressions, (now) => now.join() === '#width = 60 mm', 'one redo putting back the step');
   console.log(`  one redo put it back: ${JSON.stringify(await expressions())}`);
@@ -75,7 +71,7 @@ try {
   assert.equal(typo.code, 'rejected', JSON.stringify(typo));
   assert.deepEqual(await expressions(), ['#width = 60 mm']);
   console.log(`  refused: ${typo.message}`);
-  console.log(`  picture: ${await app.screenshot(`after-typo-${theme}`)}`);
+  await app.screenshot('after-typo');
 
   // Globex limits keeps variables as they are through model.changing.
   await client.call(packagesTurnOn, { id: 'globex.limits' });
@@ -103,7 +99,7 @@ try {
   const after = (await run('acme.variables.instances')) as Record<string, string>[];
   assert.notDeepEqual(after, before);
   console.log(`  switched ${JSON.stringify(switched)}: ${JSON.stringify(after)}, ${(await run('acme.pairs.tree') as string[]).join(', ')}`);
-  console.log(`  picture: ${await app.screenshot(`configured-${theme}`)}`);
+  await app.screenshot('configured');
   await run('acme.variables.undo');
   await until(async () => (await run('acme.variables.instances')) as Record<string, string>[], (now) => JSON.stringify(now) === JSON.stringify(before), 'one undo taking back the configuration');
   console.log('  one undo took the configuration back');

@@ -42,7 +42,7 @@ describe('onshapeScreen.makeRoom', () => {
   it('narrows an area Onshape makes anew while a panel is open, and gives the old one its room back', () => {
     const { state, screen, changed } = page();
     const first = state.current!;
-    expect(screen.makeRoom(320)).toBe(true);
+    screen.makeRoom(320);
     expect(first.style.width).toBe('680px');
     state.current = area(1000);
     changed();

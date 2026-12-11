@@ -43,11 +43,11 @@ export interface OnshapeScreen {
   /** The point in the model under a point of the page, in millimetres, or null over empty space. Never throws. */
   pointAt(x: number, y: number): ToolkitAnswer;
   /** Gives the document's right edge `width` CSS pixels for cadflow's column, or all of it back with 0. */
-  makeRoom(width: number): boolean;
+  makeRoom(width: number): void;
   /** Puts `owner`'s entries in a section of Onshape's toolbar, replacing what it had; none takes the section away. */
-  toolbar(owner: string, entries: UiEntry[], run: (command: string) => void): ToolkitAnswer;
+  toolbar(owner: string, entries: UiEntry[], run: (command: string) => void): void;
   /** Adds `owner`'s entries to the 3D view's right-click menu each time it opens; none takes them away. */
-  menu(owner: string, entries: UiEntry[], run: (command: string) => void): ToolkitAnswer;
+  menu(owner: string, entries: UiEntry[], run: (command: string) => void): void;
 }
 
 export function onshapeScreen(options: { fail: string[] }, root: unknown = globalThis): OnshapeScreen {
@@ -312,9 +312,9 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     written = area.style.width ?? null;
     safely(() => call(viewer(), 'onResize'), undefined);
   }
-  function makeRoom(width: number): boolean {
+  function makeRoom(width: number): void {
     const area = safely(() => use('documentArea') as El, null);
-    if (area && area === narrowed && width === room) return true;
+    if (area && area === narrowed && width === room) return;
     if (narrowed) {
       styleWatch?.disconnect();
       styleWatch = null;
@@ -350,7 +350,6 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
       areaWatch?.disconnect();
       areaWatch = null;
     }
-    return area !== null || width === 0;
   }
 
   return {
@@ -466,20 +465,17 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     },
     makeRoom,
     toolbar(owner, entries, run) {
-      if (off.has('toolbar') || options.fail.includes('toolbar')) return unavailable("Adding to Onshape's toolbar", new Missing(off.get('toolbar') ?? 'Not found.'));
       remove(toolMark, owner);
       if (entries.length > 0) sections.set(owner, { entries, run });
       else sections.delete(owner);
       observe();
       safely(draw, undefined);
-      return { value: undefined };
     },
     menu(owner, entries, run) {
       remove(menuMark, owner);
       if (entries.length > 0) menus.set(owner, { entries, run });
       else menus.delete(owner);
       observe();
-      return { value: undefined };
     },
   };
 }
