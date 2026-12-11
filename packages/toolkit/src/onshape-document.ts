@@ -145,15 +145,6 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       for (const name of massMessages) messageClass(name);
       return elementConnection();
     },
-    // The 3D view's models, which hold an Assembly's instances as they are drawn.
-    modelView: () => {
-      const viewer = has(documentController(), 'getViewer') ? (call(documentController(), 'getViewer') as Any | null) : null;
-      if (viewer == null) throw new Missing('Not found.');
-      const managers = has(viewer, 'getModelViewManagers') ? call(viewer, 'getModelViewManagers') : null;
-      const manager = has(managers, 'getManager') ? (call(managers, 'getManager') as Any | null) : null;
-      if (typeof manager?.assemblies !== 'object' || manager.assemblies === null) throw shapeless();
-      return manager;
-    },
     // Onshape's own new tab, which its tab bar's Variable Studio button makes.
     newTab: () => {
       const controller = documentController();
@@ -180,6 +171,20 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const controller = documentController();
     if (!has(controller.elementConnection, 'callAndPromise', 'getObservableForMessageType')) throw shapeless();
     return controller.elementConnection;
+  }
+  // The 3D view's models, which hold the tab's parts and an Assembly's instances as they are drawn.
+  // Not a piece: a tab with no 3D view must not turn it off for the rest.
+  function modelView(): Any {
+    try {
+      const viewer = has(documentController(), 'getViewer') ? (call(documentController(), 'getViewer') as Any | null) : null;
+      const managers = has(viewer, 'getModelViewManagers') ? call(viewer, 'getModelViewManagers') : null;
+      const manager = has(managers, 'getManager') ? (call(managers, 'getManager') as Any | null) : null;
+      if (typeof manager?.assemblies !== 'object' || manager.assemblies === null) throw new Missing('Not found.');
+      return manager;
+    } catch (error) {
+      if (error instanceof Missing) lastMissing = '3D view';
+      throw error;
+    }
   }
   const off = new Map<string, string>();
   // The piece a lookup last failed on, so an answer can name it.
@@ -591,23 +596,25 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     use('measure');
     return measure(elementId, ids.map((id) => Object.assign(new (messageClass('bsedit.GBTMIndividualQuery'))(), { deterministicIds: [id] })), ids.join(', '));
   }
-  // The instances at the top of the Assembly, as the 3D view draws them: each one's path starts with it.
-  const topInstances = (elementId: string) => {
-    const occurrences = ((use('modelView') as { assemblies: Record<string, { occurrences?: Record<string, unknown> }> }).assemblies[elementId]?.occurrences ?? {}) as Record<string, unknown>;
-    return [...new Set(Object.keys(occurrences).map((path) => path.split('.')[0]!))].filter(Boolean);
-  };
-  const knownInstances = (elementId: string, asked: string[]) => {
-    const known = new Set(topInstances(elementId));
+  // The instances at the top of the Assembly, as the 3D view draws them: each one's path starts with
+  // it. An Assembly that just opened is drawn a while after its tab shows.
+  async function topInstances(elementId: string): Promise<string[]> {
+    const drawn = () => (modelView().assemblies as Record<string, { occurrences?: Record<string, unknown> }>)[elementId]?.occurrences;
+    if (!(await until(() => drawn() != null, showsWithin))) throw fail('failed', 'Onshape did not show the Assembly in time.');
+    return [...new Set(Object.keys(drawn()!).map((path) => path.split('.')[0]!))].filter(Boolean);
+  }
+  const knownInstances = async (elementId: string, asked: string[]) => {
+    const known = new Set(await topInstances(elementId));
     const missing = asked.find((id) => !known.has(id));
-    if (missing) throw new RangeError(`The Assembly has no instance ${missing} at its top. Read the instances with assembly.tree().`);
+    if (missing) throw new RangeError(`The Assembly shows no instance ${missing} at its top. A suppressed instance is not shown and counts for nothing. Read the instances with assembly.tree().`);
   };
-  function measureAssembly(args: Any): Promise<unknown> {
+  async function measureAssembly(args: Any): Promise<unknown> {
     const entities = args.entities;
     if (!Array.isArray(entities) || entities.length === 0 || entities.some((e) => typeof (e as Any)?.instance !== 'string' || typeof (e as Any)?.id !== 'string'))
       throw new RangeError('Give assembly.measure a list of at least one { instance, id }, each a face, edge or point of an instance.');
     const elementId = String(tabOf(1, 'an Assembly').get('elementId'));
-    knownInstances(elementId, (entities as { instance: string }[]).map((e) => e.instance));
     use('measure');
+    await knownInstances(elementId, (entities as { instance: string }[]).map((e) => e.instance));
     const queries = (entities as { instance: string; id: string }[]).map((e) => Object.assign(new (messageClass('assembly.GBTMIndividualQueryWithOccurrence'))(), { path: [e.instance], deterministicIds: [e.id] }));
     return measure(elementId, queries, (entities as { instance: string; id: string }[]).map((e) => `${e.id} of ${e.instance}`).join(', '));
   }
@@ -619,8 +626,10 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   type MassAnswer = { error?: unknown; massProp: { volume: number[]; surfaceArea: number[]; centroid: number[]; inertia: number[]; mass: number[]; hasMass: boolean }; entitiesMissingMass?: string[] };
   const nothing = { mass: 0, volume: 0, area: 0, centroid: [0, 0, 0], inertia: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], withoutMaterial: [] };
   async function massProperties(make: (useDensities: boolean) => Any): Promise<unknown> {
+    // Both questions go to the tab first asked, even if another shows by the second.
+    const connection = use('massProperties');
     const get = async (useDensities: boolean) => {
-      const answer = (await ask(use('massProperties'), make(useDensities), 'Ask for the mass properties again.')) as MassAnswer | undefined;
+      const answer = (await ask(connection, make(useDensities), 'Ask for the mass properties again.')) as MassAnswer | undefined;
       if (!answer || answer.error !== 0 || !answer.massProp) throw fail('rejected', 'Onshape could not work out the mass properties.');
       return answer;
     };
@@ -645,7 +654,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (!has(tab, 'getVisibleBodiesParts')) throw shapeless();
     const elementId = String(tab.get('elementId'));
     // A Part Studio that just opened has no parts until the 3D view shows it.
-    const shown = () => (use('modelView') as { displayedPartStudio?: { id?: unknown } }).displayedPartStudio?.id === elementId;
+    const shown = () => (modelView() as { displayedPartStudio?: { id?: unknown } }).displayedPartStudio?.id === elementId;
     if (!(await until(shown, showsWithin))) throw fail('failed', 'Onshape did not show the Part Studio in time.');
     const parts = (call(tab, 'getVisibleBodiesParts') as { id: string }[]).map((p) => p.id);
     const asked = args.parts === undefined ? parts : idsOf(args.parts, 'partStudio.massProperties the parts');
@@ -654,10 +663,11 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (asked.length === 0) return nothing;
     return massProperties((useDensities) => Object.assign(new (messageClass('ui.GBTUiMassPropCall'))(), { elementId, entityIds: asked, useDensities }));
   }
-  function assemblyMass(args: Any): unknown {
+  async function assemblyMass(args: Any): Promise<unknown> {
     const elementId = String(tabOf(1, 'an Assembly').get('elementId'));
-    const asked = args.instances === undefined ? topInstances(elementId) : idsOf(args.instances, 'assembly.massProperties the instances');
-    knownInstances(elementId, asked);
+    const asked = args.instances === undefined ? await topInstances(elementId) : idsOf(args.instances, 'assembly.massProperties the instances');
+    use('massProperties');
+    await knownInstances(elementId, asked);
     if (asked.length === 0) return nothing;
     // Onshape leaves suppressed instances out by itself.
     const occurrences = () => asked.map((id) => Object.assign(new (messageClass('assembly.GBTOccurrence'))(), { path: [id] }));
@@ -666,9 +676,9 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
 
   const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {
     'partStudio.measure': { needs: ['documentModel', 'measure'], run: measurePartStudio },
-    'assembly.measure': { needs: ['documentModel', 'measure', 'modelView'], run: measureAssembly },
-    'partStudio.massProperties': { needs: ['documentModel', 'massProperties', 'modelView'], run: partStudioMass },
-    'assembly.massProperties': { needs: ['documentModel', 'massProperties', 'modelView'], run: assemblyMass },
+    'assembly.measure': { needs: ['documentModel', 'measure'], run: measureAssembly },
+    'partStudio.massProperties': { needs: ['documentModel', 'massProperties'], run: partStudioMass },
+    'assembly.massProperties': { needs: ['documentModel', 'massProperties'], run: assemblyMass },
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
     'document.setUnits': { needs: ['documentModel', 'units', 'unitsMessage', 'connection'], run: setUnits },
     'document.switchWorkspace': { needs: ['documentModel', 'navigation'], run: switchWorkspace },

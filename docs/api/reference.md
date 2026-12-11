@@ -474,7 +474,7 @@ Measures faces, edges and points of the Part Studio on screen, by Onshape's ids 
 
 - `wrong-place`: The tab on screen is not a Part Studio.
 - `invalid-args`: `ids` is not a list of at least one id.
-- `rejected`: Onshape measured nothing: an id is of a whole part, or is not in the Part Studio.
+- `rejected`: An id is of a whole part, or Onshape measured nothing. Onshape leaves out an id it cannot find and measures the rest.
 - `not-available`: Onshape's page has changed and cadflow cannot measure.
 - `failed`: Onshape did not answer in time, or refused the call. The message says why.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -669,7 +669,7 @@ Measures faces, edges and points of instances at the top of the Assembly on scre
 
 - `wrong-place`: The tab on screen is not an Assembly.
 - `invalid-args`: `entities` is not a list of at least one `{ instance, id }`, or an instance is not at the Assembly's top.
-- `rejected`: Onshape measured nothing: an id is of a whole part, or is not on its instance.
+- `rejected`: An id is of a whole part, or Onshape measured nothing. Onshape leaves out an id it cannot find on its instance and measures the rest.
 - `not-available`: Onshape's page has changed and cadflow cannot measure.
 - `failed`: Onshape did not answer in time, or refused the call. The message says why.
 - `off`: Your package was turned off or stopped while its code still ran.

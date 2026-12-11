@@ -1268,7 +1268,7 @@ export interface PartStudioTools {
    * @places partStudio
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws invalid-args `ids` is not a list of at least one id.
-   * @throws rejected Onshape measured nothing: an id is of a whole part, or is not in the Part Studio.
+   * @throws rejected An id is of a whole part, or Onshape measured nothing. Onshape leaves out an id it cannot find and measures the rest.
    * @throws not-available Onshape's page has changed and cadflow cannot measure.
    * @throws failed Onshape did not answer in time, or refused the call. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
@@ -1402,7 +1402,7 @@ export interface AssemblyTools {
    * @places assembly
    * @throws wrong-place The tab on screen is not an Assembly.
    * @throws invalid-args `entities` is not a list of at least one `{ instance, id }`, or an instance is not at the Assembly's top.
-   * @throws rejected Onshape measured nothing: an id is of a whole part, or is not on its instance.
+   * @throws rejected An id is of a whole part, or Onshape measured nothing. Onshape leaves out an id it cannot find on its instance and measures the rest.
    * @throws not-available Onshape's page has changed and cadflow cannot measure.
    * @throws failed Onshape did not answer in time, or refused the call. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.

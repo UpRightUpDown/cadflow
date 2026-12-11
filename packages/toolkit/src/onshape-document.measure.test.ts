@@ -8,7 +8,7 @@ import { onshapeDocument } from './onshape-document.ts';
 type Sent = { name: string; fields: Record<string, unknown> };
 const vector = (x: number, y: number, z: number) => ({ x, y, z });
 
-function measurePage(options: { elementType?: number; parts?: { id: string; density: number | null }[]; instances?: string[]; measureError?: number; noMeasurements?: boolean; silent?: boolean; partsLoadIn?: number } = {}) {
+function measurePage(options: { elementType?: number; parts?: { id: string; density: number | null }[]; instances?: string[]; measureError?: number; noMeasurements?: boolean; silent?: boolean; partsLoadIn?: number; assemblyLoadIn?: number; switchesAfterFirst?: boolean; noViewer?: boolean } = {}) {
   const sent: Sent[] = [];
   const message = (name: string) =>
     class {
@@ -49,10 +49,15 @@ function measurePage(options: { elementType?: number; parts?: { id: string; dens
           { measurementId: 'Curvaturedeviation:', measurementType: 23, value: 0 },
         ],
   });
+  // What another tab's connection was sent, once the person switched to it.
+  const sentElsewhere: Sent[] = [];
+  const elsewhere = { getObservableForMessageType: () => ({ subscribe: () => {} }), callAndPromise: async (m: Record<string, unknown> & { getMessageName(): string }) => (sentElsewhere.push({ name: m.getMessageName(), fields: { ...m } }), {}) };
+  let switched = false;
   const elementConnection = {
     getObservableForMessageType: () => ({ subscribe: () => {} }),
     callAndPromise: async (m: Record<string, unknown> & { getMessageName(): string }) => {
       sent.push({ name: m.getMessageName(), fields: { ...m } });
+      if (options.switchesAfterFirst) switched = true;
       if (options.silent) return new Promise(() => {});
       if (m.getMessageName() === 'ui.GBTUiMeasureCall') return measureAnswer();
       if (m.getMessageName() === 'ui.GBTUiMassPropCall') return massAnswer(m.entityIds as string[], m.useDensities as boolean);
@@ -66,7 +71,12 @@ function measurePage(options: { elementType?: number; parts?: { id: string; dens
   // The view shows the Part Studio, and its parts are there, a while after the tab is.
   let loaded = options.partsLoadIn === undefined;
   if (!loaded) setTimeout(() => (loaded = true), options.partsLoadIn);
-  const manager = { assemblies: { a1: { occurrences } }, get displayedPartStudio() {
+  // The view draws the Assembly a while after the tab shows.
+  let drawn = options.assemblyLoadIn === undefined;
+  if (!drawn) setTimeout(() => (drawn = true), options.assemblyLoadIn);
+  const manager = { get assemblies() {
+    return drawn ? { a1: { occurrences } } : {};
+  }, get displayedPartStudio() {
     return loaded ? { id: 'p1' } : {};
   } };
   const exports = Object.values(classes);
@@ -81,11 +91,11 @@ function measurePage(options: { elementType?: number; parts?: { id: string; dens
     btTs: {
       ui: {
         model: { document: { Model: { getOpenDocumentModel: () => model } } },
-        controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ connection: { send() {} }, elementConnection, getViewer: () => ({ getModelViewManagers: () => ({ getManager: () => manager }) }) }) } } },
+        controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ connection: { send() {} }, elementConnection: switched ? elsewhere : elementConnection, getViewer: () => (options.noViewer ? null : { getModelViewManagers: () => ({ getManager: () => manager }) }) }) } } },
       },
     },
   };
-  return { kit: onshapeDocument({ fail: [] }, root), sent };
+  return { kit: onshapeDocument({ fail: [] }, root), sent, sentElsewhere };
 }
 
 const box = { mass: 0.157, volume: 20000, area: 4600, centroid: [20, 10, 12.5], inertia: [[13.4104, 0, 0], [0, 29.1104, 0], [0, 0, 26.1667]], withoutMaterial: [] };
@@ -116,6 +126,13 @@ describe('partStudio.massProperties', () => {
     expect(sent.map((s) => s.fields.entityIds)).toEqual([['JID']]);
   });
 
+  it('asks again for the centre of volume on the connection it first asked on, never another tab\'s', async () => {
+    const { kit, sent, sentElsewhere } = measurePage({ parts: [{ id: 'JID', density: null }], switchesAfterFirst: true });
+    expect(await kit.call('partStudio.massProperties', {})).toMatchObject({ value: { mass: null, centroid: [20, 10, 12.5] } });
+    expect(sent.map((s) => s.fields.useDensities)).toEqual([true, false]);
+    expect(sentElsewhere).toEqual([]);
+  });
+
   it('answers nothing of everything in a Part Studio with no parts, without asking Onshape', async () => {
     const { kit, sent } = measurePage({ parts: [] });
     expect(await kit.call('partStudio.massProperties', {})).toEqual({ value: { mass: 0, volume: 0, area: 0, centroid: [0, 0, 0], inertia: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], withoutMaterial: [] } });
@@ -143,6 +160,18 @@ describe('assembly.massProperties', () => {
     const { kit, sent } = measurePage({ elementType: 1 });
     expect(await kit.call('assembly.massProperties', {})).toMatchObject({ value: { mass: 0.314, volume: 40000, withoutMaterial: [] } });
     expect(sent.map((s) => [s.name, s.fields.elementId, (s.fields.occurrences as { path: string[] }[]).map((o) => o.path), s.fields.useDensities])).toEqual([['ui.assembly.GBTUiAssemblyMassPropCall', 'a1', [['I1'], ['I2']], true]]);
+  });
+
+  it('a tab with no 3D view leaves the functions on, and says so when one is called', async () => {
+    const { kit } = measurePage({ elementType: 1, noViewer: true });
+    expect(kit.selfTest().filter((r) => !r.ok).map((r) => r.piece)).not.toEqual(expect.arrayContaining([expect.stringMatching(/measure|mass|View/)]));
+    expect(await kit.call('assembly.massProperties', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('3D view') } });
+  });
+
+  it('waits for the view to draw an Assembly that just opened, rather than answer it empty', async () => {
+    const { kit } = measurePage({ elementType: 1, assemblyLoadIn: 50 });
+    expect(await kit.call('assembly.massProperties', {})).toMatchObject({ value: { mass: 0.314 } });
+    expect(await measurePage({ elementType: 1, assemblyLoadIn: 50 }).kit.call('assembly.measure', { entities: [{ instance: 'I1', id: 'JIO' }] })).toHaveProperty('value');
   });
 
   it('answers the instances asked for, names those with no material, and refuses one the Assembly does not have', async () => {

@@ -61,6 +61,7 @@ try {
   assert.deepEqual([one.mass, one.centroid], [0.157, [120, 10, 12.5]]);
   await evaluate(`return await cadflow.assembly.change([{ suppress: '${b}' }]);`);
   assert.equal(((await evaluate('return await cadflow.assembly.massProperties();')) as { mass: number }).mass, 0.157, 'A suppressed instance counts for nothing.');
+  assert.match(String(await evaluate(`try { return await cadflow.assembly.massProperties(['${b}']); } catch (e) { return String(e); }`)), /suppressed instance is not shown/, 'Asking for a suppressed instance says why it is not there.');
   console.log(`  in the Assembly: ${apart.find((m) => m.type === 'minDistance')?.value} mm apart, ${whole.mass} kg; suppressed, one part's mass`);
   await app.screenshot('measured');
   console.log('measuring: passed');
