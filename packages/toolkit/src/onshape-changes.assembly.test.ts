@@ -332,7 +332,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
           // replicate on a mate to match that it was not given.
           const kind = inner.getMessageName();
           const seeds = paths(kind.includes('Pattern') ? 'seeds' : 'seedInstances');
-          const failing = kind.includes('Mirror') && !named('mirrorPlane')?.filled ? 'Mirror plane is missing.' : kind.includes('Replicate') && !(named('seedMate')?.queries as Fields[]).length ? 'Missing mate to be matched.' : '';
+          const failing = kind.includes('Mirror') && !named('mirrorPlane')?.filled ? 'Mirror plane is missing.' : kind.includes('Replicate') && ((named('seedMate')?.queries as Fields[] | undefined) ?? []).length === 0 ? 'Missing mate to be matched.' : '';
           s.parametric[`P${++ids}`] = { name: `${String(inner.name)} ${Object.keys(s.parametric).length + 1}`, parameters, failing, seeds };
         } else if (node.getMessageName() === 'assembly.GBTMMateRelation') {
           // A gear turns one mate with another: Onshape builds one only between mates that turn.
