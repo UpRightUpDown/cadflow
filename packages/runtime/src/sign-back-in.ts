@@ -155,7 +155,6 @@ export class SignBackIn {
     state.back = undefined;
     if (back && back !== url) state.tab.load(back);
     for (const other of this.#tabs.values()) {
-      if (other.at && !isSignInPage(other.at)) other.back = undefined;
       if (other === state || other.sent || !other.at || !isSignInPage(other.at)) continue;
       other.sent = true;
       other.typed = undefined;

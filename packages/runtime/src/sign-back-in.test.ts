@@ -467,6 +467,42 @@ describe('SignBackIn', () => {
     expect(onshape.events).toEqual([`load ${doc}`]);
   });
 
+  it('leaves a tab that signed in before where the person went when they follow a link off the sign-in page', async () => {
+    const { onshape, signer } = setUp({}, null);
+    await signer.navigated(1, doc);
+    await signer.navigated(1, signin);
+    signer.typed(1, login);
+    signer.requested('POST', session, 200, 1);
+    await signer.navigated(1, home);
+    await signer.navigated(1, doc);
+    signer.signedOut();
+    onshape.events.length = 0;
+    // The answer to the earlier sign-in does not count for this visit to the sign-in page.
+    await signer.navigated(1, signin);
+    await signer.navigated(1, forgot);
+    expect(onshape.events).toEqual([]);
+  });
+
+  it('takes a tab that went to Forgot password while another tab signed in to its document when it signs in itself', async () => {
+    const { onshape, signer } = setUp({}, null);
+    const other = fakeOnshape();
+    signer.attach(2, other.tab);
+    await signer.navigated(1, doc);
+    await signer.navigated(1, signin);
+    await signer.navigated(1, forgot);
+    await signer.navigated(2, signin);
+    signer.typed(2, login);
+    signer.requested('POST', session, 200, 2);
+    await signer.navigated(2, home);
+    // Back on the sign-in page, the person signs this tab in by hand.
+    signer.signedOut();
+    await signer.navigated(1, signin);
+    signer.typed(1, login);
+    signer.requested('POST', session, 200, 1);
+    await signer.navigated(1, home);
+    expect(onshape.events).toEqual([`load ${doc}`]);
+  });
+
   it('takes a tab sent back after another tab signed in to its document again next time', async () => {
     const { signer } = setUp({}, null);
     const other = fakeOnshape();
