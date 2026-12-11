@@ -142,6 +142,8 @@ describe('onshapeScreen, the selection', () => {
       { selectionId: 'JIF', type: 9, entityMetaData: { bodyId: 'JID', featureIds: ['Fextrude'], geometries: [{ point: new Float32Array([0.04, 0, 0.0125]) }] } },
       { selectionId: 'JID', type: 2, name: 'Part 1' },
       { selectionId: 'Fextrude', type: 1, featureType: 'extrude' },
+      // A round face's radius is the tenth of its parameters, which may be the last.
+      { selectionId: 'JHole', type: 0, entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, featureIds: ['Fhole'], geometries: [{ surfaceType: 1, surfaceParameters: new Float32Array([0.01, 0.01, 0, 0, 0, 1, 1, 0, 0, 0.003]) }] } },
     ]);
     expect(screen.call('selection.items', {})).toEqual({
       value: [
@@ -151,6 +153,7 @@ describe('onshapeScreen, the selection', () => {
         { kind: 'point', id: 'JIF', point: [40, 0, 12.5] },
         { kind: 'part', id: 'JID', name: 'Part 1' },
         { kind: 'feature', id: 'Fextrude', type: 'extrude' },
+        { kind: 'face', id: 'JHole', surface: 'cylinder', origin: [10, 10, 0], axis: [0, 0, 1], radius: 3, part: 'JID', feature: 'Fhole' },
       ],
     });
   });

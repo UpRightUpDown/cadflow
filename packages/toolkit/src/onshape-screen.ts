@@ -238,7 +238,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
       const values = geometry.surfaceParameters;
       const direction = three(values, 3);
       const facing = direction && surface === 'plane' && geometry.flipComputedNormals === true ? direction.map((n) => -n || 0) : direction;
-      const radius = three(values, 9)?.[0] ?? Number.NaN;
+      const radius = Number((values as ArrayLike<unknown> | undefined)?.[9]);
       const origin = millimetres(values, 0);
       return {
         kind: 'face',
@@ -246,7 +246,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         surface,
         ...(surface !== 'other' && origin && !onInstance ? { origin } : {}),
         ...(facing && surface !== 'other' && !onInstance ? (surface === 'plane' ? { normal: facing } : { axis: facing }) : {}),
-        ...(surface !== 'plane' && surface !== 'other' && Number.isFinite(radius) && radius > 0 ? { radius: radius * 1000 } : {}),
+        ...(surface !== 'plane' && surface !== 'other' && Number.isFinite(radius) && radius > 0 ? { radius: toMillimetres(radius) } : {}),
       };
     }
     if (typeof geometry?.edgeType === 'number') return { kind: 'edge', id, curve: geometry.edgeType === 1 ? 'line' : geometry.edgeType === 3 ? 'circle' : 'other' };
