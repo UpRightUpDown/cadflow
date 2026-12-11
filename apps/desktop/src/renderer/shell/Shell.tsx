@@ -28,7 +28,7 @@ export function Shell() {
       )}
       {state.tabs.length === 0 && (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-          <p className="text-md text-foreground">No tabs are open</p>
+          <p className="text-md font-semibold text-foreground">No tabs are open</p>
           <p className="max-w-[44ch] text-sm text-muted-foreground">A tab holds one page: an Onshape document, or anything else on the web.</p>
           <Button onClick={() => run('tabs.new')} className="mt-1">
             <Plus className="size-4" strokeWidth={1.75} />

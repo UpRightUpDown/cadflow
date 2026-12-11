@@ -155,7 +155,7 @@ export function PackagesScreen({ state }: { state: ShellState }) {
       {state.packages.length > 0 && found.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No package matches "{search}".</p>}
       {sections.map((section) => (
         <section key={section.title} aria-labelledby={`packages-${section.title}`} className="flex flex-col">
-          <h2 id={`packages-${section.title}`} className="mt-2 text-sm font-semibold text-foreground">
+          <h2 id={`packages-${section.title}`} className="mt-2 text-md font-semibold text-foreground">
             {section.title}
           </h2>
           {section.note && <p className="mt-0.5 text-xs text-muted-foreground">{section.note}</p>}

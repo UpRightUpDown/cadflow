@@ -125,7 +125,7 @@ export function SettingsScreen({ state }: { state: ShellState }) {
       {groups.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No setting matches "{search}".</p>}
       {groups.map((group) => (
         <section key={group} className="flex flex-col">
-          <h2 className="mt-2 text-sm font-semibold text-foreground">{group}</h2>
+          <h2 className="mt-2 text-md font-semibold text-foreground">{group}</h2>
           <div className="divide-y divide-border">
             {found
               .filter((s) => s.group === group)

@@ -162,7 +162,7 @@ export function GetPackages({ installs }: { installs: PackageInfo[] }) {
 
   return (
     <section aria-labelledby="get-packages" className="flex flex-col gap-2">
-      <h2 id="get-packages" className="text-sm font-semibold text-foreground">
+      <h2 id="get-packages" className="text-md font-semibold text-foreground">
         Get a package
       </h2>
       <form
