@@ -469,7 +469,8 @@ export interface BillOfMaterialsRow {
  * - `mirror` copies instances across a plane through a face of an instance.
  * - `update` moves an instance that is `outOfDate` to the newest version of the document it comes
  *   from, as the Reference manager's selective update does. An instance already at the newest
- *   version is left as it is. One that follows a tab of this workspace has no version and is refused.
+ *   version is left as it is. One that follows a tab of this workspace, standard content, or one
+ *   from a revision is refused.
  *
  * A pattern or mirror is known by its id, which the step answers in `added` and under its
  * `ref`, and `assembly.tree` lists in `patterns`; `delete` and `suppress` take it.
@@ -1346,12 +1347,12 @@ export interface AssemblyTools {
    * @places assembly
    * @throws invalid-args A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, or a parameter does not exist or a value does not fit it. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
-   * @throws busy A mate or other feature is open for editing in Onshape, or Onshape is still busy with an earlier change. Close it, or try again in a moment.
+   * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, or Onshape has not yet checked an instance's versions. Close it, or try again in a moment.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place The tab on screen is not an Assembly, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-   * @throws failed Onshape did not answer in time, had not yet checked an instance's versions, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
+   * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { refs } = await cadflow.assembly.change([

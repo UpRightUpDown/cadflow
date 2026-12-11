@@ -247,15 +247,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     },
     // Suppression in an Assembly, built by the Assembly itself as its tree builds it. Its message
     // class is one every change needs.
+    assemblySuppression: () => {
+      findClasses();
+      if (!has(active(), 'createToggleSuppressionMessage')) throw shapeless();
+    },
     // Onshape's word on each version an instance comes from, kept on the document model, and the
     // Reference manager's own update.
     instanceUpdates: () => {
       classesFor('instanceUpdates');
       if (!('externalOutOfDateReferenceData' in ((use('documentController') as Any).documentModel as object))) throw shapeless();
-    },
-    assemblySuppression: () => {
-      findClasses();
-      if (!has(active(), 'createToggleSuppressionMessage')) throw shapeless();
     },
     // An Assembly's own features beyond mates and connectors, each built from its spec as Onshape's
     // assembly toolbar builds it.
@@ -2083,23 +2083,27 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         });
       } else if ('update' in change) {
         use('instanceUpdates');
+        const given = instance(change.update);
         // An instance this step inserts comes from this workspace, so only one already there can
         // come from a version.
-        const id = known.has(change.update) ? null : instance(change.update)();
-        const source = () => {
-          const node = assembly().tree.get(pathOf(id!) ?? id!) as { referenceData?: { documentId?: string; elementId?: string; versionId?: string } } | undefined;
-          if (!node) throw gone(id!);
-          return node.referenceData ?? {};
-        };
+        const id = known.has(change.update) ? null : given();
+        type Node = { referenceData?: { documentId?: string; elementId?: string; versionId?: string }; standardContent?: boolean; revisionData?: { isValidRevisionReference?: () => boolean } };
+        const node = () => (assembly().tree.get(pathOf(id!) ?? id!) as Node | undefined) ?? (() => { throw gone(id!); })();
+        const source = () => node().referenceData ?? {};
         if (id === null || !source().versionId) throw new RangeError(`${id === null ? change.update : instanceName(id)} follows its tab in this workspace, so it has no version to update.`);
+        // Onshape offers no update of standard content, and keeps a revision apart from versions.
+        if (node().standardContent === true) throw new RangeError(`${instanceName(id)} is standard content, which Onshape does not update.`);
+        if (node().revisionData?.isValidRevisionReference?.() === true) throw new RangeError(`${instanceName(id)} comes from a revision, and cadflow updates only instances from versions.`);
         type Version = { isOutOfDate?: boolean; latestVersionId?: string | null; latestVersionName?: string };
         const versionOf = () => {
           const { versionId, elementId: tab } = source();
           const all = ((use('documentController') as Any).documentModel as { externalOutOfDateReferenceData?: { versionIdAndElementIdToVersionInfo?: Record<string, Version> } | null }).externalOutOfDateReferenceData;
           const found = all?.versionIdAndElementIdToVersionInfo?.[`${versionId}${tab ?? ''}`];
-          if (!found) throw fail('failed', `Onshape has not yet checked whether ${instanceName(id!)} has a newer version. Try again in a moment.`);
+          if (!found) throw fail('busy', `Onshape has not yet checked whether ${instanceName(id)} has a newer version. Try again in a moment.`);
           return found;
         };
+        // Checked now too, so a step Onshape is not ready for sends nothing.
+        versionOf();
         let to = '';
         prepared.push({
           start() {
@@ -2114,7 +2118,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               toState: make('ui.externalreference.GBTChangeReferenceToVersion', { versionId: to, allowRevisionToVersion: true }),
             });
             const message = make('ui.assembly.GBTUiUpdateExternalReferences', { elementId, changeItems: [item] });
-            message.editDescription = label(message.constructEditMessage('Update version', `${instanceName(id!)} to ${latest.latestVersionName || to}`));
+            message.editDescription = label(message.constructEditMessage('Update version', `${instanceName(id)} to ${latest.latestVersionName || to}`));
             return sends(message);
           },
           landed: () => source().versionId === to,

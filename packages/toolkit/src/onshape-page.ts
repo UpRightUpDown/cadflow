@@ -426,7 +426,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           commonFlags?: number;
           partOrFeatureId?: string;
           referenceData?: { documentId?: string; elementId?: string; versionId?: string };
-          standardContentParametersId?: string;
+          standardContent?: boolean;
+          revisionData?: { isValidRevisionReference?: () => boolean };
           indexInParent?: number;
           mateType?: string;
           mateConnectors?: string[];
@@ -437,11 +438,11 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const documentId = String(get(use('documentModel'), 'documentId'));
         // Onshape's own word on each version an instance comes from, by the version's id and the
         // tab's, as its instance list marks it. Onshape fills it a moment after the Assembly opens,
-        // and never marks standard content.
+        // and never marks standard content or an instance from a revision this way.
         const versions = (use('documentModel') as { externalOutOfDateReferenceData?: { versionIdAndElementIdToVersionInfo?: Record<string, { isOutOfDate?: boolean } | undefined> } | null }).externalOutOfDateReferenceData?.versionIdAndElementIdToVersionInfo ?? {};
         const outOfDate = (node: TreeNode) => {
           const from = node.referenceData;
-          return !node.standardContentParametersId && !!from?.versionId && versions[`${from.versionId}${from.elementId ?? ''}`]?.isOutOfDate === true;
+          return node.standardContent !== true && node.revisionData?.isValidRevisionReference?.() !== true && !!from?.versionId && versions[`${from.versionId}${from.elementId ?? ''}`]?.isOutOfDate === true;
         };
         const kind = (node: TreeNode | undefined) => node?.getMessageName().replace('assembly.tree.GBTAssemblyTree', '');
         // An instance or folder at the top sits by its own id; one in a folder by the folder's path,

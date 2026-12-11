@@ -24,6 +24,10 @@ interface Instance {
   suppressed?: boolean;
   // The version of another document it comes from; none when it follows a tab of this workspace.
   version?: string;
+  // Standard content, from a revision, or from a version Onshape has yet to check.
+  standard?: boolean;
+  revision?: boolean;
+  unchecked?: boolean;
 }
 interface Feature {
   featureType: 'mate' | 'mateConnector' | 'mateGroup';
@@ -479,6 +483,8 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
             indexInParent: rank(instance.folder, instance.order),
             type: instance.assembly ? 1 : 0,
             referenceData: { documentId: instance.version ? 'd2' : '', elementId: instance.source ?? 'p1', versionId: instance.version ?? '' },
+            standardContent: instance.standard === true,
+            revisionData: { isValidRevisionReference: () => instance.revision === true },
           }));
       for (const id of Object.keys(state.features)) tree.set(`mateList.${id}`, make('assembly.tree.GBTAssemblyTreeFolder'));
       for (const [id, f] of Object.entries(state.parametric)) {
@@ -512,7 +518,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
   const versions = { v1: 'V1', v2: 'V2' };
   const documentModel = {
     get externalOutOfDateReferenceData() {
-      const used = Object.values(state.instances).filter((i) => i.version);
+      const used = Object.values(state.instances).filter((i) => i.version && !i.unchecked);
       const info = (i: Instance) => (i.version === 'v2' ? { isOutOfDate: false, latestVersionId: null, latestVersionName: '' } : { isOutOfDate: true, latestVersionId: 'v2', latestVersionName: versions.v2 });
       return { versionIdAndElementIdToVersionInfo: Object.fromEntries(used.map((i) => [`${i.version}${i.source ?? 'p1'}`, { id: i.version, name: versions[i.version as keyof typeof versions], ...info(i) }])) };
     },
@@ -1145,6 +1151,9 @@ describe('onshapeChanges in an Assembly', () => {
     Object.assign(page.state().instances, {
       Mold: { name: 'Gear <1>', at: [0, 0, 0], fixed: false, hidden: false, order: 1, source: 'p9', version: 'v1' },
       Mnew: { name: 'Gear <2>', at: [0, 0, 0], fixed: false, hidden: false, order: 2, source: 'p9', version: 'v2' },
+      Mstd: { name: 'Bolt <1>', at: [0, 0, 0], fixed: false, hidden: false, order: 3, source: 'p8', version: 'v1', standard: true },
+      Mrev: { name: 'Gear <3>', at: [0, 0, 0], fixed: false, hidden: false, order: 4, source: 'p7', version: 'v1', revision: true },
+      Mnot: { name: 'Gear <4>', at: [0, 0, 0], fixed: false, hidden: false, order: 5, source: 'p6', version: 'v1', unchecked: true },
     });
     const made = await step(page, [{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'here' } }], changing);
     if (!('value' in made)) throw new Error(made.error.message);
@@ -1160,7 +1169,13 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.writes().length).toBe(before);
     // One that follows a tab of this workspace has no version to update.
     expect(await step(page, [{ update: made.value.refs.here! }], changing)).toEqual({
-      error: { code: 'invalid-args', message: 'Part 1 <3> follows its tab in this workspace, so it has no version to update.' },
+      error: { code: 'invalid-args', message: 'Part 1 <6> follows its tab in this workspace, so it has no version to update.' },
+    });
+    expect(await step(page, [{ update: 'Mstd' }], changing)).toEqual({ error: { code: 'invalid-args', message: 'Bolt <1> is standard content, which Onshape does not update.' } });
+    expect(await step(page, [{ update: 'Mrev' }], changing)).toEqual({ error: { code: 'invalid-args', message: 'Gear <3> comes from a revision, and cadflow updates only instances from versions.' } });
+    // Before Onshape has checked a version, nothing of the step is sent.
+    expect(await step(page, [{ update: 'Mold' }, { update: 'Mnot' }], changing)).toEqual({
+      error: { code: 'busy', message: 'Onshape has not yet checked whether Gear <4> has a newer version. Try again in a moment.' },
     });
     expect(page.writes().length).toBe(before);
     // Without Onshape's update message, only updating is off.

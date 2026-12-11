@@ -424,6 +424,8 @@ describe('onshapePage', () => {
       ['mateList.F1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 1', mateType: 'FASTENED', mateConnectors: ['C1', 'C2'], status: { statusType: 3, statusMsg: 'Mate cannot resolve mate connectors.', suppressed: false } })],
       ['mateList.F1.C1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: ['Ma'] })],
       ['mateList.C2', node('assembly.tree.GBTAssemblyTreeMateConnector', { displayName: 'Top', occurrences: ['Mb'] })],
+      // Standard content, which Onshape never marks out of date.
+      ['Me', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Bolt <1>', partOrFeatureId: 'JBD', referenceData: { documentId: 'd3', elementId: 'p3', versionId: 'v1' }, standardContent: true })],
       ['G1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Pair' })],
       ['G1.Mc', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <2>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
       ['Mb.Md', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Inside a subassembly' })],
@@ -431,7 +433,7 @@ describe('onshapePage', () => {
       ['P1.I1', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <3>' })],
     ]);
     Object.assign(element, { definition: { assemblyTree: { pathToNodes: tree } } });
-    Object.assign(model, { externalOutOfDateReferenceData: { versionIdAndElementIdToVersionInfo: { v1p2: { isOutOfDate: true, latestVersionId: 'v2' } } } });
+    Object.assign(model, { externalOutOfDateReferenceData: { versionIdAndElementIdToVersionInfo: { v1p2: { isOutOfDate: true, latestVersionId: 'v2' }, v1p3: { isOutOfDate: true, latestVersionId: 'v2' } } } });
     const transform = (x: number) => ({ m03: x, m13: 0.02, m23: -0.0125 });
     const occurrences = {
       Ma: { occurrenceData: { transform: transform(0), isFixed: true, isHidden: false } },
@@ -444,6 +446,7 @@ describe('onshapePage', () => {
         instances: [
           { id: 'Ma', name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], fixed: true, hidden: false, suppressed: false, folder: null },
           { id: 'Mb', name: 'Gear <1>', source: { documentId: 'd2', elementId: 'p2', partId: 'JKD', versionId: 'v1' }, outOfDate: true, position: [60, 20, -12.5], fixed: false, hidden: true, suppressed: true, folder: null },
+          { id: 'Me', name: 'Bolt <1>', source: { documentId: 'd3', elementId: 'p3', partId: 'JBD', versionId: 'v1' }, outOfDate: false, position: [0, 0, 0], fixed: false, hidden: false, suppressed: false, folder: null },
           { id: 'Mc', name: 'Part 1 <2>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], fixed: false, hidden: false, suppressed: false, folder: 'G1' },
         ],
         folders: [{ id: 'G1', name: 'Pair', folder: null, holds: ['Mc'] }],
