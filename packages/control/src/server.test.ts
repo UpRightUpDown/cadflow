@@ -21,6 +21,8 @@ const echo = defineOperation({
   errors: { 'too-long': 'The text is too long.' },
 });
 
+const slow = defineOperation({ ...echo, name: 'test.slow', description: 'Answer with the text once the test says so.' });
+
 const running: Array<ControlServer | ControlClient> = [];
 afterEach(async () => {
   await Promise.all(running.splice(0).map((r) => r.close()));
@@ -41,7 +43,7 @@ async function start() {
   });
   running.push(server);
   const file = controlFile.parse(JSON.parse(readFileSync(join(userFolder, 'control.json'), 'utf8')));
-  return { server, userFolder, file, lines };
+  return { server, userFolder, file, lines, operations };
 }
 
 // Opens a raw WebSocket and answers with the HTTP status the upgrade got, or 101 if it opened.
@@ -146,6 +148,24 @@ describe('the control server', () => {
       /already/,
     );
     expect(controlFile.parse(JSON.parse(readFileSync(join(userFolder, 'control.json'), 'utf8')))).toEqual(file);
+  });
+
+  it('answers a call still running before it closes, as app.quit does', async () => {
+    const { server, userFolder, operations } = await start();
+    let finish = (_text: string) => {};
+    const started = new Promise<void>((resolve) => {
+      operations.handle(slow, () => {
+        resolve();
+        return new Promise((done) => (finish = (text) => done({ text })));
+      });
+    });
+    const client = await ControlClient.connect(userFolder);
+    const answer = client.call(slow, { text: 'bye' });
+    await started;
+    const closing = server.close();
+    finish('bye');
+    expect(await answer).toEqual({ text: 'bye' });
+    await closing;
   });
 
   it('removes the control file when it closes', async () => {

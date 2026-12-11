@@ -106,7 +106,7 @@ export function registerBrowserOperations(
   operations.handle(windowScreenshot, () => windowPicture(shell()));
   operations.handle(logsRead, (args) => log.read(args));
   operations.handle(appQuit, async (_args, caller) => {
-    // The command quits on the next turn, after this answer is on its way.
+    // Outside control answers this before it closes, even while cadflow is already closing.
     const { stoppedBy } = await commands.run('app.quit', { source: sourceOf(caller) }).catch(() => (quit(), {} as { stoppedBy?: string }));
     return stoppedBy ? { stoppedBy } : {};
   });
