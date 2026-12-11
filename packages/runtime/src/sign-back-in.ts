@@ -117,8 +117,8 @@ export class SignBackIn {
 
   /** The person had the saved login deleted: nothing signs in on its own until they sign in by hand. */
   forget(): void {
-    this.#store.forget();
     for (const state of this.#tabs.values()) state.typed = undefined;
+    this.#store.forget();
   }
 
   /** The requests `requested` needs to hear about, as Electron's web request filter takes them. */
