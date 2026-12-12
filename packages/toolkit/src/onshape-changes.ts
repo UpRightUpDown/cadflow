@@ -135,6 +135,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     ],
     featureFolders: ['partstudiofolders.GBTUiCreateFolder', 'partstudiofolders.GBTUiDeleteFolder'],
     assemblyFolders: ['ui.assembly.GBTUiCreateAssemblyFolder', 'ui.assembly.GBTUiAssemblyRestructure'],
+    instanceUpdates: [
+      'ui.assembly.GBTUiUpdateExternalReferences',
+      'ui.externalreference.GBTChangeReferenceItem',
+      'ui.externalreference.GBTChangeReferenceMatchVersion',
+      'ui.externalreference.GBTChangeReferenceToVersion',
+    ],
     assemblyFeatures: [
       'assembly.GBTMMateGroup',
       'assembly.GBTAssemblyPattern',
@@ -244,6 +250,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     assemblySuppression: () => {
       findClasses();
       if (!has(active(), 'createToggleSuppressionMessage')) throw shapeless();
+    },
+    // Onshape's word on each version an instance comes from, kept on the document model, and the
+    // Reference manager's own update.
+    instanceUpdates: () => {
+      classesFor('instanceUpdates');
+      if (!('externalOutOfDateReferenceData' in ((use('documentController') as Any).documentModel as object))) throw shapeless();
     },
     // An Assembly's own features beyond mates and connectors, each built from its spec as Onshape's
     // assembly toolbar builds it.
@@ -2069,6 +2081,48 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           },
           landed: async () => (await configure()).already,
         });
+      } else if ('update' in change) {
+        use('instanceUpdates');
+        const given = instance(change.update);
+        // An instance this step inserts comes from this workspace, so only one already there can
+        // come from a version.
+        const id = known.has(change.update) ? null : given();
+        type Node = { referenceData?: { documentId?: string; elementId?: string; versionId?: string }; standardContent?: boolean; revisionData?: { isValidRevisionReference?: () => boolean } };
+        const node = () => (assembly().tree.get(pathOf(id!) ?? id!) as Node | undefined) ?? (() => { throw gone(id!); })();
+        const source = () => node().referenceData ?? {};
+        if (id === null || !source().versionId) throw new RangeError(`${id === null ? change.update : instanceName(id)} follows its tab in this workspace, so it has no version to update.`);
+        // Onshape offers no update of standard content, and keeps a revision apart from versions.
+        if (node().standardContent === true) throw new RangeError(`${instanceName(id)} is standard content, which Onshape does not update.`);
+        if (node().revisionData?.isValidRevisionReference?.() === true) throw new RangeError(`${instanceName(id)} comes from a revision, and cadflow updates only instances from versions.`);
+        type Version = { isOutOfDate?: boolean; latestVersionId?: string | null; latestVersionName?: string };
+        const versionOf = () => {
+          const { versionId, elementId: tab } = source();
+          const all = ((use('documentController') as Any).documentModel as { externalOutOfDateReferenceData?: { versionIdAndElementIdToVersionInfo?: Record<string, Version> } | null }).externalOutOfDateReferenceData;
+          const found = all?.versionIdAndElementIdToVersionInfo?.[`${versionId}${tab ?? ''}`];
+          if (!found) throw fail('busy', `Onshape has not yet checked whether ${instanceName(id)} has a newer version. Try again in a moment.`);
+          return found;
+        };
+        // Checked now too, so a step Onshape has not checked at all sends nothing.
+        versionOf();
+        let to = '';
+        prepared.push({
+          start() {
+            const latest = versionOf();
+            if (!latest.isOutOfDate || !latest.latestVersionId) return null;
+            const { documentId, versionId, elementId: tab } = source();
+            to = latest.latestVersionId;
+            // As the Reference manager's selective update sends it, for this instance alone.
+            const item = make('ui.externalreference.GBTChangeReferenceItem', {
+              nodeIds: [id],
+              matchCriteria: make('ui.externalreference.GBTChangeReferenceMatchVersion', { documentId, versionId, elementId: tab ?? '' }),
+              toState: make('ui.externalreference.GBTChangeReferenceToVersion', { versionId: to, allowRevisionToVersion: true }),
+            });
+            const message = make('ui.assembly.GBTUiUpdateExternalReferences', { elementId, changeItems: [item] });
+            message.editDescription = label(message.constructEditMessage('Update version', `${instanceName(id)} to ${latest.latestVersionName || to}`));
+            return sends(message);
+          },
+          landed: () => source().versionId === to,
+        });
       } else if ('folder' in change) {
         use('assemblyFolders');
         const { name, holds: held, ref } = change.folder;
@@ -2480,14 +2534,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'instanceUpdates'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
     if (kind === 'assembly') {
       const features = changes.some((c) => ['group', 'pattern', 'mirror'].some((k) => k in c));
       const suppression = changes.some((c) => 'suppress' in c);
-      return [...(folders ? ['assemblyFolders'] : []), ...(features ? ['assemblyFeatures'] : []), ...(suppression ? ['assemblySuppression'] : [])];
+      const updates = changes.some((c) => 'update' in c);
+      return [...(folders ? ['assemblyFolders'] : []), ...(features ? ['assemblyFeatures'] : []), ...(suppression ? ['assemblySuppression'] : []), ...(updates ? ['instanceUpdates'] : [])];
     }
     const parts = changes.filter((c) => 'part' in c);
     const custom = parts.some((c) => typeof c.material === 'object' && c.material !== null && 'custom' in c.material);

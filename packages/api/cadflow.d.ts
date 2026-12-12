@@ -467,6 +467,10 @@ export interface BillOfMaterialsRow {
  * - `pattern` copies instances `count` times in all, seeds included: `linear` along an edge of an
  *   instance, `distance` apart, or `circular` round an edge, over `angle`, a full turn if left out.
  * - `mirror` copies instances across a plane through a face of an instance.
+ * - `update` moves an instance that is `outOfDate` to the newest version of the document it comes
+ *   from, as the Reference manager's selective update does. An instance already at the newest
+ *   version is left as it is. One that follows a tab of this workspace, standard content, or one
+ *   from a revision is refused.
  *
  * A pattern or mirror is known by its id, which the step answers in `added` and under its
  * `ref`, and `assembly.tree` lists in `patterns`; `delete` and `suppress` take it.
@@ -496,6 +500,7 @@ export type AssemblyChange =
   | { show: string }
   | { delete: string }
   | { configure: string; values: { [input: string]: string } }
+  | { update: string }
   | { folder: { name: string; holds: string[]; ref?: string } }
   | { unpack: string };
 
@@ -505,8 +510,17 @@ export interface Instance {
   id: string;
   /** The name shown in the instance list, such as `Part 1 <1>`. */
   name: string;
-  /** Where it comes from: the document and tab, and the part's id, empty for an Assembly. */
-  source: { documentId: string; elementId: string; partId: string };
+  /**
+   * Where it comes from: the document and tab, the part's id, empty for an Assembly, and the
+   * version of the document, empty when it follows a tab of this workspace.
+   */
+  source: { documentId: string; elementId: string; partId: string; versionId: string };
+  /**
+   * Whether it comes from a version of a document that has a newer version, as Onshape's instance
+   * list marks it. Onshape checks a moment after the Assembly opens, and false until then.
+   * `assembly.change` with `update` moves it to the newest version.
+   */
+  outOfDate: boolean;
   /** Where its origin is, in millimetres. */
   position: Point;
   /** Whether it is fixed where it is. */
@@ -1333,7 +1347,7 @@ export interface AssemblyTools {
    * @places assembly
    * @throws invalid-args A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, or a parameter does not exist or a value does not fit it. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
-   * @throws busy A mate or other feature is open for editing in Onshape, or Onshape is still busy with an earlier change. Close it, or try again in a moment.
+   * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, or Onshape has not yet checked an instance's versions. Close it, or try again in a moment.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place The tab on screen is not an Assembly, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
