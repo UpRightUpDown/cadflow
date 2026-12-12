@@ -12,8 +12,8 @@
  */
 export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly';
 
-/** A setting's value: `true` or `false` for an on/off setting, and text for the rest. */
-export type SettingValue = boolean | string;
+/** A setting's value: `true` or `false` for an on/off setting, a number for a number, a list of texts for several choices and a list, and text for the rest. */
+export type SettingValue = boolean | string | number | string[];
 
 /** A value that travels as JSON, as a command's arguments and answer do. */
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };

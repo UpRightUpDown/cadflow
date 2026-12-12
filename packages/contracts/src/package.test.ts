@@ -62,3 +62,56 @@ describe('a manifest with host code', () => {
     expect(problems(chosen)).toEqual([expect.stringMatching(/^settings\.0\.default: /)]);
   });
 });
+
+describe('the settings a manifest declares', () => {
+  const withSettings = (settings: unknown[]) => ({ ...acmeManifest, settings });
+  const problems = (settings: unknown[]) => manifest.safeParse(withSettings(settings)).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
+  const standards = [
+    { value: 'iso', label: 'ISO' },
+    { value: 'din', label: 'DIN' },
+  ];
+
+  it('takes a number with a unit, several choices, a key, a colour and a list', () => {
+    expect(
+      problems([
+        { id: 'acme.clearance', title: 'Hole clearance', type: 'number', default: 0.2, min: 0, max: 5, step: 0.05, unit: 'mm' },
+        { id: 'acme.standards', title: 'Standards', type: 'choices', options: standards, default: ['iso'] },
+        { id: 'acme.insert', title: 'Quick insert', type: 'key', default: 'Alt+Shift+I' },
+        { id: 'acme.highlight', title: 'Highlight', type: 'colour', default: '#e0792f' },
+        { id: 'acme.prefixes', title: 'Part prefixes', type: 'list', default: ['BP-', 'VND_'] },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('keeps a number default between its least and greatest', () => {
+    expect(problems([{ id: 'acme.n', title: 'N', type: 'number', default: 9, min: 0, max: 5 }])).toEqual([expect.stringMatching(/^settings\.0\.default: /)]);
+    expect(problems([{ id: 'acme.n', title: 'N', type: 'number', default: 1, min: 5, max: 0 }])).toContain('settings.0.max: max must not be less than min');
+  });
+
+  it('takes only options as the default of several choices, each once', () => {
+    expect(problems([{ id: 'acme.s', title: 'S', type: 'choices', options: standards, default: ['ansi'] }])).toEqual([expect.stringMatching(/^settings\.0\.default: /)]);
+    expect(problems([{ id: 'acme.s', title: 'S', type: 'choices', options: standards, default: ['iso', 'iso'] }])).toEqual([expect.stringMatching(/^settings\.0\.default: /)]);
+  });
+
+  it('takes a colour as #rrggbb only', () => {
+    expect(problems([{ id: 'acme.c', title: 'C', type: 'colour', default: 'orange' }])).toEqual([expect.stringMatching(/^settings\.0\.default: /)]);
+  });
+
+  it('puts a setting in a section, shown only when another setting of the package has a value', () => {
+    expect(
+      problems([
+        { id: 'acme.export', title: 'Export on save', type: 'boolean', default: false, section: 'Export' },
+        { id: 'acme.format', title: 'Format', type: 'text', default: 'step', section: 'Export', when: { setting: 'acme.export', is: true } },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('refuses a setting shown when a setting the package lacks, or itself, has a value', () => {
+    expect(problems([{ id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.export', is: true } }])).toEqual([
+      'settings.0.when.setting: acme.export is not a setting of this package',
+    ]);
+    expect(problems([{ id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.format', is: '' } }])).toEqual([
+      'settings.0.when.setting: A setting cannot wait on itself',
+    ]);
+  });
+});

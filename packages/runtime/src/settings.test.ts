@@ -224,4 +224,61 @@ describe('Settings', () => {
     expect(JSON.parse(readFileSync(path, 'utf8').replace('// mine', ''))).toEqual({ 'acme.notesy.view': 1, 'tabs.restore': false });
     expect(settings.get('tabs.restore')).toBe(false);
   });
+  describe('the types a package can declare', () => {
+    const common = { description: '', group: 'Acme', package: 'acme' };
+    const kinds: SettingDefinition[] = [
+      { ...common, id: 'acme.clearance', title: 'Clearance', type: 'number', default: 0.2, min: 0, max: 5 },
+      { ...common, id: 'acme.standards', title: 'Standards', type: 'choices', options: [{ value: 'iso', label: 'ISO' }, { value: 'din', label: 'DIN' }], default: ['iso'] },
+      { ...common, id: 'acme.insert', title: 'Insert', type: 'key', default: '' },
+      { ...common, id: 'acme.highlight', title: 'Highlight', type: 'colour', default: '#e0792f' },
+      { ...common, id: 'acme.prefixes', title: 'Prefixes', type: 'list', default: ['BP-'] },
+    ];
+    const defined = () => {
+      const { settings } = settingsIn();
+      settings.define(kinds);
+      return settings;
+    };
+
+    it('takes a value of each type that fits and saves it', () => {
+      const settings = defined();
+      for (const [id, value] of [
+        ['acme.clearance', 1.5],
+        ['acme.standards', ['din', 'iso']],
+        ['acme.insert', 'Alt+Shift+I'],
+        ['acme.highlight', '#00ff88'],
+        ['acme.prefixes', ['BP-', 'VND_']],
+      ] as const) {
+        settings.set(id, value as never);
+        expect(settings.get(id)).toEqual(value);
+      }
+    });
+
+    it('refuses a value that does not fit', () => {
+      const settings = defined();
+      for (const [id, value] of [
+        ['acme.clearance', 6],
+        ['acme.clearance', '1'],
+        ['acme.standards', ['ansi']],
+        ['acme.standards', ['iso', 'iso']],
+        ['acme.insert', 'Hyper+Q'],
+        ['acme.highlight', 'orange'],
+        ['acme.prefixes', ['']],
+        ['acme.prefixes', 'BP-'],
+      ] as const) {
+        expect(() => settings.set(id, value as never), `${id} ${JSON.stringify(value)}`).toThrow(/is not a value/);
+      }
+    });
+
+    it('sees a list that holds what the default holds as unchanged, and tells listeners only of a real change', () => {
+      const settings = defined();
+      const heard: string[][] = [];
+      settings.onChange((ids) => heard.push(ids));
+      settings.set('acme.prefixes', ['BP-']);
+      expect(settings.list().find((s) => s.id === 'acme.prefixes')?.changed).toBe(false);
+      expect(heard).toEqual([]);
+      settings.set('acme.prefixes', ['BP-', 'X']);
+      expect(heard).toEqual([['acme.prefixes']]);
+      expect(settings.list().find((s) => s.id === 'acme.prefixes')?.changed).toBe(true);
+    });
+  });
 });

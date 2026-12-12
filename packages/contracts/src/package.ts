@@ -78,7 +78,30 @@ const settingCommon = {
     .describe(
       "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
     ),
+  section: z
+    .string()
+    .min(1)
+    .max(60)
+    .optional()
+    .describe("A heading the Settings screen puts it under, inside your package's settings, such as Export. Settings with the same section sit together"),
+  when: z
+    .object({
+      setting: ownId.describe('Another setting of your package, such as acme.export'),
+      is: z.union([z.boolean(), z.string(), z.number()]).describe('The value it must have. For a setting that holds several values, one of them'),
+    })
+    .strict()
+    .optional()
+    .describe('Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way'),
 };
+
+const option = z
+  .object({
+    value: z.string().min(1).max(60).describe('What your code reads'),
+    label: z.string().min(1).max(80).describe('What the person sees'),
+  })
+  .strict()
+  .describe('One choice');
+const options = z.array(option).min(1).max(50).describe('The choices, in the order shown');
 
 const manifestSetting = z.discriminatedUnion('type', [
   z
@@ -92,19 +115,7 @@ const manifestSetting = z.discriminatedUnion('type', [
     .object({
       ...settingCommon,
       type: z.literal('choice').describe('One of a list'),
-      options: z
-        .array(
-          z
-            .object({
-              value: z.string().min(1).max(60).describe('What your code reads'),
-              label: z.string().min(1).max(80).describe('What the person sees'),
-            })
-            .strict()
-            .describe('One choice'),
-        )
-        .min(1)
-        .max(50)
-        .describe('The choices, in the order shown'),
+      options,
       default: z.string().describe('The value chosen until the person changes it. It must be one of the options'),
     })
     .strict()
@@ -130,6 +141,87 @@ const manifestSetting = z.discriminatedUnion('type', [
     .meta({
       description: 'A line of text. Your code reads the text',
       examples: [{ id: 'acme.prefix', title: 'Notice prefix', type: 'text', default: 'Acme' }],
+    }),
+  z
+    .object({
+      ...settingCommon,
+      type: z.literal('number').describe('A number, with a unit if it has one'),
+      default: z.number().describe('The number until the person changes it'),
+      min: z.number().optional().describe('The least number the person can give'),
+      max: z.number().optional().describe('The greatest number the person can give'),
+      step: z.number().positive().optional().describe('How far the arrows on the Settings screen move it, such as 0.1. The person can still type any number'),
+      unit: z.string().min(1).max(12).optional().describe('What the Settings screen shows after the number, such as mm. Your code reads the number alone'),
+    })
+    .strict()
+    .refine((s) => s.min === undefined || s.max === undefined || s.min <= s.max, { message: 'max must not be less than min', path: ['max'] })
+    .refine((s) => (s.min === undefined || s.default >= s.min) && (s.max === undefined || s.default <= s.max), { message: 'The default must be between min and max', path: ['default'] })
+    .meta({
+      description: 'A number. Your code reads the number',
+      examples: [{ id: 'acme.clearance', title: 'Hole clearance', type: 'number', default: 0.2, min: 0, step: 0.05, unit: 'mm' }],
+    }),
+  z
+    .object({
+      ...settingCommon,
+      type: z.literal('choices').describe('Any number of a list'),
+      options,
+      default: z.array(z.string()).describe('The values chosen until the person changes them. Each must be one of the options'),
+    })
+    .strict()
+    .refine((s) => s.default.every((value) => s.options.some((o) => o.value === value)) && new Set(s.default).size === s.default.length, {
+      message: 'Each default must be one of the options, once',
+      path: ['default'],
+    })
+    .meta({
+      description: "Several choices from a list. Your code reads the chosen options' values",
+      examples: [
+        {
+          id: 'acme.standards',
+          title: 'Standards to offer',
+          type: 'choices',
+          options: [
+            { value: 'iso', label: 'ISO' },
+            { value: 'din', label: 'DIN' },
+          ],
+          default: ['iso'],
+        },
+      ],
+    }),
+  z
+    .object({
+      ...settingCommon,
+      type: z.literal('key').describe('Keys the person presses'),
+      default: z.string().max(60).default('').describe('The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none'),
+    })
+    .strict()
+    .meta({
+      description:
+        'Keys the person records on the Settings screen, such as keys your own panel listens for. Your code reads them as the Keys screen writes them, or an empty text for none. cadflow runs nothing on them: a key that runs a command belongs in the command\'s keys',
+      examples: [{ id: 'acme.insert', title: 'Quick-insert key', type: 'key', default: 'Alt+Shift+I' }],
+    }),
+  z
+    .object({
+      ...settingCommon,
+      type: z.literal('colour').describe('A colour'),
+      default: z
+        .string()
+        .regex(/^#[0-9a-f]{6}$/, 'Write a colour as # and six hex digits in lowercase, such as #e0792f')
+        .describe('The colour until the person changes it, such as #e0792f'),
+    })
+    .strict()
+    .meta({
+      description: 'A colour. Your code reads it as # and six hex digits in lowercase',
+      examples: [{ id: 'acme.highlight', title: 'Highlight colour', type: 'colour', default: '#e0792f' }],
+    }),
+  z
+    .object({
+      ...settingCommon,
+      type: z.literal('list').describe('A list of texts the person builds up'),
+      default: z.array(z.string().min(1).max(500)).max(200).describe('The list until the person changes it'),
+    })
+    .strict()
+    .meta({
+      description: 'A list of texts the person adds to and takes from. Your code reads the texts in order',
+      examples: [{ id: 'acme.prefixes', title: 'Part prefixes', type: 'list', default: ['BP-'] }],
     }),
   z
     .object({
@@ -342,6 +434,11 @@ export const manifest = z
       if (!was.startsWith(`${m.id}.`)) context.addIssue({ code: 'custom', path: ['settings', index, 'was'], message: `Start it with the package's id: ${m.id}.` });
       if (ids.has(was)) context.addIssue({ code: 'custom', path: ['settings', index, 'was'], message: `${was} is still a setting of this package` });
       if (m.settings.findIndex((s) => s.was === was) !== index) context.addIssue({ code: 'custom', path: ['settings', index, 'was'], message: `${was} is named as an old id twice` });
+    }
+    for (const [index, { id, when }] of m.settings.entries()) {
+      if (when === undefined) continue;
+      if (when.setting === id) context.addIssue({ code: 'custom', path: ['settings', index, 'when', 'setting'], message: 'A setting cannot wait on itself' });
+      else if (!ids.has(when.setting)) context.addIssue({ code: 'custom', path: ['settings', index, 'when', 'setting'], message: `${when.setting} is not a setting of this package` });
     }
     // Only host code can use what asks names, run a host function or a command in the app place.
     if (!m.host) {

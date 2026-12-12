@@ -4,6 +4,8 @@ import type { Problem } from '@cadflow/contracts/operations';
 import { reservedIds } from '@cadflow/contracts/package';
 import type { SettingInfo, SettingValue } from '@cadflow/contracts/shell';
 import { JsoncFile } from './jsonc-file.ts';
+import { parseKeys } from './keys.ts';
+import { sameValue } from './setting-value.ts';
 import { OperationError } from './operations.ts';
 
 interface Common {
@@ -15,13 +17,25 @@ interface Common {
   package?: string;
   /** Its id in an earlier version of its package, whose value it takes once. */
   was?: string;
+  /** A heading inside its group. */
+  section?: string;
+  /** Shown on the Settings screen only while another setting has this value, or holds it. */
+  when?: { setting: string; is: boolean | string | number };
 }
 
-/** A setting someone can change. Only the types cadflow's own settings need so far. */
+type Option = { value: string; label: string };
+
+/** A setting someone can change: cadflow's own, and the types a package's manifest declares. */
 export type SettingDefinition =
   | (Common & { type: 'boolean'; default: boolean })
-  | (Common & { type: 'choice'; options: { value: string; label: string }[]; default: string })
+  | (Common & { type: 'choice'; options: Option[]; default: string })
+  | (Common & { type: 'choices'; options: Option[]; default: string[] })
   | (Common & { type: 'text'; default: string; check?: (value: string) => boolean })
+  | (Common & { type: 'number'; default: number; min?: number; max?: number; step?: number; unit?: string })
+  /** Keys as the Keys screen writes them, or empty for none. */
+  | (Common & { type: 'key'; default: string })
+  | (Common & { type: 'colour'; default: string })
+  | (Common & { type: 'list'; default: string[] })
   /** A folder the person chooses, as its full path, or empty while none is chosen. */
   | (Common & { type: 'folder'; default: ''; write: boolean; check?: (value: string) => boolean });
 
@@ -31,12 +45,24 @@ const header = `// cadflow's settings. Each entry is "setting id": value; a sett
 }
 `;
 
+const texts = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === 'string');
+
 function fits(definition: SettingDefinition, value: unknown): value is SettingValue {
   switch (definition.type) {
     case 'boolean':
       return typeof value === 'boolean';
     case 'choice':
       return typeof value === 'string' && definition.options.some((option) => option.value === value);
+    case 'choices':
+      return texts(value) && new Set(value).size === value.length && value.every((v) => definition.options.some((option) => option.value === v));
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value) && value >= (definition.min ?? -Infinity) && value <= (definition.max ?? Infinity);
+    case 'key':
+      return typeof value === 'string' && value.length <= 60 && (value === '' || parseKeys(value, '') !== null);
+    case 'colour':
+      return typeof value === 'string' && /^#[0-9a-f]{6}$/.test(value);
+    case 'list':
+      return texts(value) && value.length <= 200 && value.every((v) => v.length > 0 && v.length <= 500);
     case 'text':
       return typeof value === 'string' && value.length <= 2000 && (definition.check?.(value) ?? true);
     case 'folder':
@@ -101,7 +127,7 @@ export class Settings {
     }
     this.#raw = raw;
     this.problems = problems.toSorted((a, b) => (a.line ?? 0) - (b.line ?? 0));
-    const changed = [...this.#definitions.keys()].filter((id) => !this.#known.has(id) || this.#value(id, values) !== this.#value(id, this.#values));
+    const changed = [...this.#definitions.keys()].filter((id) => !this.#known.has(id) || !sameValue(this.#value(id, values), this.#value(id, this.#values)));
     this.#known = new Set(this.#definitions.keys());
     this.#values = values;
     if (changed.length > 0) for (const listener of this.#listeners) listener(changed);
@@ -242,6 +268,6 @@ export class Settings {
   #info(definition: SettingDefinition): SettingInfo {
     const value = this.get(definition.id);
     const { check: _check, ...shown } = definition as SettingDefinition & { check?: unknown };
-    return { ...shown, value, changed: value !== definition.default };
+    return { ...shown, value, changed: !sameValue(value, definition.default) };
   }
 }
