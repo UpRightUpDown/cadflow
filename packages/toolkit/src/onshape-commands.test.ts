@@ -172,6 +172,22 @@ afterEach(() => {
 });
 
 describe('onshapeCommands', () => {
+  // The place is read through btTs, Onshape's own namespace, which a release may drop. Without it the
+  // tab cannot be told apart from one that is no Part Studio, so the self-test looks for everything.
+  it('turns off what it finds through btTs when Onshape drops it, rather than call the tab the wrong place', async () => {
+    const { root } = page();
+    delete (root as { btTs?: unknown }).btTs;
+    const commands = onshapeCommands({ fail: [] }, root);
+    expect(commands.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['toolbar', 'dialogs', 'connection', 'commandBus', 'featureSpecs', 'workspace']);
+    for (const name of ['onshape.commands', 'onshape.run', 'onshape.closeDialog', 'onshape.pin']) {
+      expect(await commands.call(name, { id: 'extrude' })).toMatchObject({ error: { code: 'not-available' } });
+    }
+  });
+
+  it('turns nothing off on a tab that is no Part Studio or Assembly', () => {
+    expect(onshapeCommands({ fail: [] }, page({ place: 2 }).root).selfTest()).toEqual([]);
+  });
+
   it('passes a function of the toolkit under it, such as onshape.undo, on to it', async () => {
     const calls: string[] = [];
     const under = { call: (name: string) => (calls.push(name), { value: { entries: [] } }) } as unknown as OnshapePage;
@@ -667,6 +683,5 @@ describe('onshapeCommands', () => {
     const elsewhere = page({ place: 3 });
     expect(onshapeCommands({ fail: [] }, elsewhere.root).call('onshape.commands', {})).toEqual({ error: { code: 'wrong-place', message: expect.any(String) } });
     expect(onshapeCommands({ fail: [] }, root).call('onshape.nothing', {})).toEqual({ error: { code: 'unknown-function', message: expect.any(String) } });
-    expect(onshapeCommands({ fail: [] }, {}).selfTest()).toEqual([]);
   });
 });

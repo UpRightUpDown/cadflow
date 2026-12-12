@@ -18,6 +18,9 @@ watchSignIn(document, (login) => ipcRenderer.send(channels.signIn, login));
 let shapes: Record<string, IconNode> | undefined;
 const iconShapes = () => (shapes ??= Object.assign(Object.create(null) as Record<string, IconNode>, JSON.parse(icons) as Record<string, IconNode>));
 
+// A page that went while a step waited leaves its tab awake; the new one has nothing waiting yet.
+ipcRenderer.send(channels.awake, false);
+
 startPage({
   send: (message) => ipcRenderer.send(channels.page, message),
   onMessage: (listener) => ipcRenderer.on(channels.page, (_event, message: MainToPage) => listener(message)),
@@ -34,6 +37,7 @@ startPage({
   run: async (id, script) => {
     await webFrame.executeJavaScriptInIsolatedWorld(id, [script]);
   },
+  awake: (on) => ipcRenderer.send(channels.awake, on),
   screen: { library, icon: (name) => iconShapes()[name] ?? null, dom: pageDom({ typing: packageTyping, holding: (on) => ipcRenderer.send(channels.holding, on) }) },
   // A Drawing's editor is a frame of Onshape's drawing app's own origin. It is the same site as the
   // page, so it shares this process and its frame is reachable here. The code answers null in any
