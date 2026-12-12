@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
+import { packagesEval } from '@cadflow/contracts/package-dev';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
@@ -39,6 +40,15 @@ try {
   assert.deepEqual(await tree(), ['Part 1 <1> at 0,0,-25', 'Part 1 <2> at 0,0,0', 'Acme pair: fastened, ok']);
   console.log(`  inserted and fastened ${JSON.stringify(pair)}`);
   await app.screenshot('pair-added');
+
+  // The top part isolated with Onshape's own Isolate, the base faded behind it, and the isolate ended.
+  const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.pairs', code })).result;
+  const panelOpen = "return [...document.querySelectorAll('*')].some((e) => e.children.length === 0 && e.textContent.trim() === 'Isolate' && e.getBoundingClientRect().width > 0);";
+  await evaluate(`await cadflow.view.isolate([${JSON.stringify(pair.top)}], { opacity: 0.3 }); await new Promise((r) => setTimeout(r, 500)); return null;`);
+  assert.equal(await evaluate(panelOpen), true, "Onshape's Isolate panel did not open.");
+  await app.screenshot('pair-isolated');
+  await evaluate('await cadflow.view.isolate([]); await new Promise((r) => setTimeout(r, 500)); return null;');
+  assert.equal(await evaluate(panelOpen), false);
 
   // A connector 50 mm up the base, and a third part onto it.
   const stacked = (await run('acme.pairs.stack', pair)) as { third: string; connector: string; position: number[] };

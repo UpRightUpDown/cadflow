@@ -15,7 +15,7 @@ export interface OnshapeView {
    * Runs `view.highlight`, `view.isolate` or `view.endEffects`, each with the `owner` the page
    * runtime gives. Any other name answers `unknown-function`. Never throws.
    */
-  call(name: string, args: unknown): ToolkitAnswer;
+  call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
 }
 
 export function onshapeView(options: { fail: string[] }, root: unknown = globalThis): OnshapeView {
@@ -48,6 +48,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   };
   const any = root as Any;
   class Missing extends Error {}
+  // An id Onshape does not show yet: just after a tab opens, its parts are drawn a moment later.
+  class NotShown extends RangeError {}
   class Refused extends Error {
     code = 'failed';
   }
@@ -163,7 +165,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       if (typeof item !== 'string') throw new RangeError('In a Part Studio, name an item by its id alone, such as "JHD".');
       made = kit.selections.createSelectionFromDeterministicId(item);
     }
-    if (!made) throw new RangeError(`Onshape shows nothing with the id ${named(item)} in this tab.`);
+    if (!made) throw new NotShown(`Onshape shows nothing with the id ${named(item)} in this tab.`);
     return made;
   }
 
@@ -348,6 +350,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     },
   };
 
+  let waiting: Promise<ToolkitAnswer> | null = null;
   return {
     selfTest(commit = true) {
       const here = place();
@@ -372,15 +375,36 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       if (name !== 'view.endEffects' && place() === 'none') {
         return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and the tab on screen is neither.` } };
       }
-      try {
-        sameTab();
-        return { value: fn(owner, given) };
-      } catch (error) {
-        if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
-        if (error instanceof Refused) return { error: { code: error.code, message: error.message } };
-        if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: ${error.message} Onshape itself is fine.` } };
-        return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
-      }
+      const attempt = (): { answer: ToolkitAnswer; notShown: boolean } => {
+        try {
+          sameTab();
+          return { answer: { value: fn(owner, given) }, notShown: false };
+        } catch (error) {
+          const notShown = error instanceof NotShown;
+          if (error instanceof RangeError) return { answer: { error: { code: 'invalid-args', message: error.message } }, notShown };
+          if (error instanceof Refused) return { answer: { error: { code: error.code, message: error.message } }, notShown };
+          if (error instanceof Missing) return { answer: { error: { code: 'not-available', message: `${name} is off: ${error.message} Onshape itself is fine.` } }, notShown };
+          return { answer: { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } }, notShown };
+        }
+      };
+      // An item not shown yet is tried again for a while. Calls made meanwhile wait their turn, so
+      // they land in the order they were made, an end of effects too.
+      const settle = async (): Promise<ToolkitAnswer> => {
+        for (const until = Date.now() + 10_000; ; await new Promise((done) => setTimeout(done, 250))) {
+          const { answer, notShown } = attempt();
+          if (!notShown || Date.now() >= until) return answer;
+        }
+      };
+      const queue = (run: Promise<ToolkitAnswer>): Promise<ToolkitAnswer> => {
+        waiting = run;
+        void run.finally(() => {
+          if (waiting === run) waiting = null;
+        });
+        return run;
+      };
+      if (waiting) return queue(waiting.then(settle));
+      const now = attempt();
+      return now.notShown ? queue(settle()) : now.answer;
     },
   };
 }
