@@ -451,6 +451,22 @@ export interface OtherDocumentTab {
 }
 
 /**
+ * A component of Onshape's standard content, by the four choices of the Insert dialog's Standard
+ * content tab, as Onshape names them: `{ standard: 'ISO', category: 'Nuts', type: 'Hex nuts',
+ * component: 'Hex flange nut ISO 4161' }`.
+ */
+export interface StandardContent {
+  /** The standard, such as `ISO` or `ANSI inch`. */
+  standard: string;
+  /** The category in that standard, such as `Nuts`. */
+  category: string;
+  /** The type in that category, such as `Hex nuts`. */
+  type: string;
+  /** The component of that type, as the dialog lists it. */
+  component: string;
+}
+
+/**
  * One change to the Assembly. An instance, mate or mate connector is named by its id, as
  * `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
  *
@@ -458,7 +474,7 @@ export interface OtherDocumentTab {
  *   Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or
  *   `onto` a connector, which fastens the new instance's origin to it. `from` can also be a tab in a
  *   version of another document, by the ids in its address, as Onshape's Insert dialog inserts from
- *   other documents.
+ *   other documents, or a component of Onshape's standard content, inserted whole.
  * - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a
  *   fastened mate between two origins brings them together, whatever their `at`. To keep a gap,
  *   mate onto a connector placed there, or give the mate an offset with `edit`.
@@ -493,9 +509,14 @@ export interface OtherDocumentTab {
  * from a Part Studio whose inputs are all lists. From another document, Onshape names neither the
  * inputs nor the options, so give their ids: Onshape offers a configured Part Studio's parts only
  * for a configuration, and passes over an input id it does not have.
+ *
+ * Standard content takes its `configuration` by the dialog's names or Onshape's ids for its
+ * parameters, such as `{ Size: 'M8', Finish: 'Zinc' }`. cadflow sets the lists and text; the rest,
+ * such as material, keep the component's defaults. A name Onshape does not offer at any level is
+ * refused before anything is made, with the names it does offer.
  */
 export type AssemblyChange =
-  | { insert: { from: string | OtherDocumentTab; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: string }; ref?: string } }
+  | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: string }; ref?: string } }
   | { suppress: string }
   | { unsuppress: string }
   | { group: { holds: string[]; name?: string; ref?: string } }

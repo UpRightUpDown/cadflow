@@ -6,7 +6,7 @@
 // and its one way of sending a step. It takes a plan from part-studio-changes.ts or
 // assembly-changes.ts, which was checked before it got here.
 
-import type { PlannedAssemblyChange, PlannedConnector } from './assembly-changes.ts';
+import type { PlannedAssemblyChange, PlannedConnector, StandardContent } from './assembly-changes.ts';
 import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
 import type { OtherDocumentTab, PlannedChange, PlannedValue } from './part-studio-changes.ts';
 
@@ -33,7 +33,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   const fail = (code: string, message: string) => Object.assign(new Failure(message), { code });
   const codeOf = (failure: Failure) => (failure as Failure & { code: string }).code;
   const has = (value: unknown, ...names: string[]) =>
-    typeof value === 'object' && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
+    (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
   const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
   const btTs = () => any.btTs as Any | undefined;
   const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
@@ -257,6 +257,29 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       classesFor('assemblyFolders');
       if (!has(active(), 'createDeleteFolderMessage')) throw shapeless();
     },
+    // Onshape's standard content, as its Insert dialog makes it: its own AngularJS service reads the
+    // choices and makes the content, and its own reader and parser turn the answer into the insert.
+    standardContent: () => {
+      if (standardContent) return standardContent;
+      const angular = any.angular as { element?: (at: unknown) => { injector?: () => { get: (name: string) => unknown } | undefined } } | undefined;
+      const injector = typeof angular?.element === 'function' ? angular.element((any.document as { body?: unknown } | undefined)?.body).injector?.() : undefined;
+      let service: unknown;
+      try {
+        service = injector?.get('StandardContentService');
+      } catch {
+        // Not there.
+      }
+      if (service == null) throw new Missing("Onshape's standard content service was not found.");
+      if (!has(service, 'getHierarchy', 'getContentForId', 'createContentForId')) throw shapeless();
+      const exported = (needle: string, fits: (value: unknown) => boolean) =>
+        modulesWith(needle)
+          .flatMap((id) => Object.values(findRequire()(id)))
+          .find(fits);
+      const Reader = exported('extractSerializeVersion(){', (value) => typeof value === 'function' && has((value as { prototype?: unknown }).prototype, 'readMessage', 'extractSerializeVersion'));
+      const parser = exported('static parseInsertableRestResponse(', (value) => has(value, 'parseInsertableRestResponse'));
+      if (!Reader || !parser) throw new Missing("Onshape's reader of standard content was not found.");
+      return (standardContent = { service, Reader: Reader as new (bytes: Uint8Array) => { readMessage(): unknown }, parser });
+    },
     undoList: () => {
       const list = ((use('documentController') as Any).commandToolbarController as Any | undefined)?.commandToolbarModel as Any | undefined;
       if (list == null) throw new Missing('Not found.');
@@ -265,6 +288,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     },
   };
   let materialBuilder: unknown;
+  let standardContent: { service: unknown; Reader: new (bytes: Uint8Array) => { readMessage(): unknown }; parser: unknown } | undefined;
   const off = new Map<string, string>();
   function use(piece: string): unknown {
     if (off.has(piece)) throw new Missing(off.get(piece));
@@ -1526,7 +1550,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   }
 
   // What a Part Studio or an Assembly is given to insert, found as Onshape's Insert dialog finds it.
-  type Insertable = { offer: Msg; configuration: Msg[] };
+  type Insertable = { offer: Msg; configuration: Msg[]; standardContentParametersId?: string };
   function insertables(elementId: string, into: Kind) {
     // What the Part Studios and Assemblies of this document offer to insert, asked once per tab,
     // with the configuration they are offered in: a configured Part Studio offers its parts only for
@@ -1568,7 +1592,99 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
       return { offer: matching[0]!, configuration };
     };
-    const insertable = async (from: string | OtherDocumentTab, part: string | undefined, asked: Record<string, string> = {}) => {
+    // Standard content, as its Insert dialog makes it: each choice checked against what the one before
+    // offers, the parameters solved one at a time in the dialog's order, since one can change what
+    // the next offers, and the content made. Each read is a call on the person's own session that
+    // Onshape limits per account, so a step makes no more of them than the dialog would.
+    const standardInsertable = async (from: StandardContent, asked: Record<string, string>): Promise<Insertable> => {
+      const { service, Reader, parser } = use('standardContent') as NonNullable<typeof standardContent>;
+      const read = <T>(observable: unknown) =>
+        new Promise<T>((resolve, reject) => {
+          let done = false;
+          const timer = setTimeout(() => {
+            done = true;
+            subscription?.unsubscribe();
+            reject(fail('failed', 'Onshape did not answer in time.'));
+          }, answerWithin);
+          const settle = (fn: () => void) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            fn();
+          };
+          const subscription = call(observable, 'subscribe', {
+            next: (value: unknown) => settle(() => resolve((value ?? {}) as T)),
+            error: (error: { status?: unknown; error?: { message?: unknown } } | null) =>
+              settle(() =>
+                reject(
+                  error?.status === 429
+                    ? fail('busy', 'Onshape is limiting how often this account reads standard content. Try again in a while.')
+                    : fail('rejected', `Onshape refused it: ${typeof error?.error?.message === 'string' ? error.error.message : `status ${String(error?.status)}`}`),
+                ),
+              ),
+          }) as { unsubscribe(): void } | undefined;
+        });
+      type Level = { standard?: unknown; category?: unknown; types?: unknown; type?: unknown; componentDocumentId?: unknown };
+      const level = (asking: Record<string, string>) => read<Level>(call(service, 'getHierarchy', { standard: null, category: null, types: null, type: null, ...asking }));
+      const pick = (given: string, offered: unknown, what: string, plural: string, where: string) => {
+        const names = Array.isArray(offered) ? offered.map(String) : [];
+        if (!names.includes(given)) throw new RangeError(`${where} has no ${what} ${given}. Its ${plural} are ${names.join(', ') || 'none'}.`);
+      };
+      const { standard, category, type, component } = from;
+      pick(standard, (await level({})).standard, 'standard', 'standards', "Onshape's standard content");
+      pick(category, (await level({ standard })).category, 'category', 'categories', standard);
+      pick(type, (await level({ standard, category })).types, 'type', 'types', category);
+      pick(component, (await level({ standard, category, types: type })).type, 'component', 'components', type);
+      const typeId = (await level({ standard, category, types: type, type: component })).componentDocumentId;
+      if (typeof typeId !== 'string' || !typeId) throw fail('rejected', `Onshape answered, but named no content for ${component}.`);
+
+      type Parameter = { parameterId: string; displayName: string; defaultValue: unknown; parameterValues?: unknown; valueFieldType?: unknown; visible?: unknown; isCustomParameter?: unknown; isDrivingConfiguration?: unknown };
+      const target = { targetDocumentId: String(documentModel().get('documentId')), targetElementId: elementId, parametersId: '', parametersIdVersion: '' };
+      // As the dialog sends them: only what it reads back, with a check box as Onshape writes one.
+      const minimal = (all: Parameter[]) =>
+        all.map(({ parameterId, defaultValue, visible, isCustomParameter, isDrivingConfiguration }) => ({
+          parameterId,
+          defaultValue: typeof defaultValue === 'boolean' ? (defaultValue ? 'checked' : 'unchecked') : defaultValue,
+          visible,
+          isCustomParameter,
+          isDrivingConfiguration,
+        }));
+      const solve = async (given: Parameter[] | null) => {
+        const answer = await read<{ parameters?: unknown }>(call(service, 'getContentForId', typeId, { parameters: given && minimal(given), ...target }, false));
+        if (!Array.isArray(answer.parameters)) throw fail('rejected', `Onshape answered, but gave no parameters for ${component}.`);
+        return answer.parameters as Parameter[];
+      };
+      let parameters = await solve(null);
+      // cadflow sets a choice from a list and text; a material is set on the part afterwards.
+      const settable = (p: Parameter) => p.valueFieldType === 0 || p.valueFieldType === 1;
+      const find = (key: string) => parameters.find((p) => p.parameterId === key) ?? parameters.find((p) => p.displayName === key);
+      const optionsOf = (p: Parameter) => (Array.isArray(p.parameterValues) ? p.parameterValues.map(String).filter((o) => o.trim() !== '') : []);
+      const order = (key: string) => parameters.findIndex((p) => p === find(key));
+      for (const key of Object.keys(asked)) {
+        const p = find(key);
+        if (!p || !settable(p)) throw new RangeError(`${component} has no parameter ${key} that cadflow sets. Its parameters are ${parameters.filter(settable).map((q) => q.displayName).join(', ')}.`);
+      }
+      for (const key of Object.keys(asked).toSorted((a, b) => order(a) - order(b))) {
+        const p = find(key)!;
+        const options = optionsOf(p);
+        // Onshape writes some options with spaces around them, which its dialog does not show.
+        const value = options.length === 0 ? asked[key]! : options.find((o) => o.trim() === asked[key]!.trim());
+        if (value === undefined) throw new RangeError(`${p.displayName} has no option ${asked[key]}. Its options are ${options.map((o) => o.trim()).join(', ')}.`);
+        parameters = await solve(parameters.map((q) => (q === p ? { ...q, defaultValue: value } : q)));
+      }
+      for (const key of Object.keys(asked)) {
+        const p = find(key);
+        if (String(p?.defaultValue).trim() !== asked[key]!.trim()) throw fail('rejected', `Onshape did not keep ${p?.displayName ?? key} ${asked[key]} for ${component}.`);
+      }
+      const made = await read<{ insertableComponent?: unknown; insertableData?: unknown }>(call(service, 'createContentForId', typeId, { parameters: minimal(parameters), ...target }));
+      if (made.insertableComponent == null || typeof made.insertableData !== 'string') throw fail('rejected', `Onshape answered, but made no ${component} to insert.`);
+      const data = new Reader(Uint8Array.from(atob(made.insertableData), (c) => c.charCodeAt(0))).readMessage() as { configuration?: unknown; standardContentParametersId?: unknown };
+      const offer = (call(parser, 'parseInsertableRestResponse', [made.insertableComponent]) as Msg[] | undefined)?.[0];
+      if (!offer || !Array.isArray(data.configuration) || typeof data.standardContentParametersId !== 'string') throw fail('rejected', `Onshape made ${component}, but not in the shape cadflow expects.`);
+      return { offer, configuration: data.configuration as Msg[], standardContentParametersId: data.standardContentParametersId };
+    };
+    const insertable = async (from: string | OtherDocumentTab | StandardContent, part: string | undefined, asked: Record<string, string> = {}): Promise<Insertable> => {
+      if (typeof from === 'object' && 'standard' in from) return standardInsertable(from, asked);
       if (typeof from !== 'string') return otherInsertable(from, part, asked);
       // A Part Studio takes parts only from other Part Studios.
       const kinds = into === 'assembly' ? [0, 1] : [0];
@@ -1766,13 +1882,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     for (const change of plan) {
       if ('insert' in change) {
         const { from, part, ref, at, onto } = change.insert;
-        const { offer, configuration } = await insertable(from, part, change.insert.configuration);
+        const { offer, configuration, standardContentParametersId } = await insertable(from, part, change.insert.configuration);
         const made = keep(ref, 'instance');
         // Only an Assembly is inserted with no part.
-        if (part === undefined) made.assembly = true;
+        if (offer.getMessageName() === 'ui.document.GBTUiInsertableAssembly') made.assembly = true;
         prepared.push({
           start: () => {
-            const message = make('ui.assembly.GBTUiAssemblyInsertOccurrence', { elementId, startDrag: false, applyFilters: true, filterState: [0], insertables: [offer], configuration });
+            const message = make('ui.assembly.GBTUiAssemblyInsertOccurrence', { elementId, startDrag: false, applyFilters: true, filterState: [0], insertables: [offer], configuration, ...(standardContentParametersId ? { standardContentParametersId } : {}) });
             Object.assign(message.initialTransform as object, { m00: 1, m11: 1, m22: 1, m03: at[0], m13: at[1], m23: at[2] });
             message.editDescription = label(message.constructEditMessage('Insert', String(call(offer, 'getInsertableName'))));
             return {
@@ -2551,14 +2667,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'standardContent'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
     if (kind === 'assembly') {
       const features = changes.some((c) => ['group', 'pattern', 'mirror'].some((k) => k in c));
       const suppression = changes.some((c) => 'suppress' in c);
-      return [...(folders ? ['assemblyFolders'] : []), ...(features ? ['assemblyFeatures'] : []), ...(suppression ? ['assemblySuppression'] : [])];
+      const standard = changes.some((c) => typeof (c.insert as { from?: unknown } | undefined)?.from === 'object' && 'standard' in ((c.insert as { from: object }).from ?? {}));
+      return [...(folders ? ['assemblyFolders'] : []), ...(features ? ['assemblyFeatures'] : []), ...(suppression ? ['assemblySuppression'] : []), ...(standard ? ['standardContent'] : [])];
     }
     const parts = changes.filter((c) => 'part' in c);
     const custom = parts.some((c) => typeof c.material === 'object' && c.material !== null && 'custom' in c.material);
