@@ -4,7 +4,7 @@ import { Script } from 'node:vm';
 import type { Problem } from '@cadflow/contracts/operations';
 import { getNodeValue, parse } from 'jsonc-parser';
 import { z } from 'zod';
-import { manifest as manifestSchema, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
+import { manifest as manifestSchema, panelCommands, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
 import type { Frame, JsonObject, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import type { Commands } from './commands.ts';
@@ -665,7 +665,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: m.commands.map((c) => ({ id: c.id, title: c.title })) }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: m.commands.map((c) => ({ id: c.id, title: c.title })), panels: m.panels }];
     });
   }
 
@@ -929,6 +929,22 @@ ${code}
                 }),
           }),
         );
+      }
+      // Each panel's commands run in the tab like the package's own; the page draws or closes it.
+      for (const panel of m.panels) {
+        const [show, close] = panelCommands(panel.id);
+        for (const [id, verb, open] of [[show, 'Show', false], [close, 'Close', true]] as const) {
+          removes.push(
+            this.#commands.register({
+              id,
+              title: `${verb} ${panel.title}`,
+              package: p.id,
+              available: () => this.pages.canRun(p.id, ['onshape']) && this.pages.panelOpen(panel.id) === open,
+              capture: () => this.pages.activeId(),
+              run: (args: JsonObject, page: unknown) => this.pages.run(p.id, id, args, page as number | null),
+            }),
+          );
+        }
       }
       p.removeCommands = removes;
     } catch (error) {

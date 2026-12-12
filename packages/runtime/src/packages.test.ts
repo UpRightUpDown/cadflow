@@ -333,6 +333,31 @@ describe('Packages', () => {
     await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'not-available' });
   });
 
+  it("gives each panel a command to show it and one to close it, offered as the tab on screen says it is shut or open", async () => {
+    const panelled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.side', title: 'Acme', place: 'side' }] };
+    const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.panels"] }', more: { panels: panelled } });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const listed = (id: string) => commands.list([]).find((c) => c.id === id);
+    expect(listed('acme.panels.side.show')).toMatchObject({ title: 'Show Acme', package: 'acme.panels', available: false });
+    packages.pages.receive(1, { type: 'started', package: 'acme.panels', revision: tab.last('packages')!.packages[0]!.revision });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    expect(listed('acme.panels.side.show')?.available).toBe(true);
+    expect(listed('acme.panels.side.close')).toMatchObject({ title: 'Close Acme', available: false });
+
+    const shown = commands.run('acme.panels.side.show', { source: 'outside' });
+    expect(tab.last('run')).toMatchObject({ package: 'acme.panels', command: 'acme.panels.side.show' });
+    packages.pages.receive(1, { type: 'result', call: tab.last('run')!.call });
+    await shown;
+    // The page says what is open; an id that is not one of the package's panels is not believed.
+    packages.pages.receive(1, { type: 'panels', package: 'acme.panels', open: ['acme.panels.side', 'acme.views.other'] });
+    expect(listed('acme.panels.side.show')?.available).toBe(false);
+    expect(listed('acme.panels.side.close')?.available).toBe(true);
+    packages.pages.receive(1, { type: 'panels', package: 'acme.panels', open: [] });
+    expect(listed('acme.panels.side.close')?.available).toBe(false);
+  });
+
   it('turns a package off in a page where its code failed, names the file and line, and lets a reload try again', () => {
     const { commands, packages, logged } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);
