@@ -22,6 +22,8 @@ interface Instance {
   source?: string;
   configuration?: Record<string, string>;
   suppressed?: boolean;
+  // Standard content: the parameters Onshape made it with.
+  standard?: string;
 }
 interface Feature {
   featureType: 'mate' | 'mateConnector' | 'mateGroup';
@@ -49,6 +51,94 @@ interface State {
 // Another document the account can open: a version of it holding a configured Part Studio of
 // bolts and an Assembly.
 const other = { documentId: 'dddddddddddddddddddddddd', versionId: 'bbbbbbbbbbbbbbbbbbbbbbbb', studio: 'eeeeeeeeeeeeeeeeeeeeeeee', assembly: 'cccccccccccccccccccccccc' };
+
+// Onshape's standard content as its AngularJS service answers it, live: each level of the hierarchy
+// names the choices of the next, a component's parameters are solved one call at a time, and the
+// content it makes comes back as a REST insertable and encoded data, read with the page's own
+// reader and parser.
+const catalogue: Record<string, Record<string, Record<string, Record<string, string>>>> = {
+  'ANSI inch': { 'Bolts & screws': { 'Hex bolts': { 'Hex bolt': 'ansi-hex-bolt' } } },
+  ISO: { Nuts: { 'Hex nuts': { 'Hex flange nut ISO 4161': 'iso-flange-nut', 'Hex nut grade A & B ISO 4032': 'iso-hex-nut' } } },
+};
+const observable = (answer: () => unknown) => ({
+  subscribe: ({ next, error }: { next: (value: unknown) => void; error: (e: unknown) => void }) => {
+    const timer = setTimeout(() => {
+      try {
+        next(answer());
+      } catch (failure) {
+        error(failure);
+      }
+    }, 1);
+    return { unsubscribe: () => clearTimeout(timer) };
+  },
+});
+function standardContent(options: { rateLimited?: boolean } = {}) {
+  const calls: string[] = [];
+  const names = (o: object | undefined) => Object.keys(o ?? {});
+  const limit = () => {
+    if (options.rateLimited) throw { status: 429, error: { message: 'Too many requests' } };
+  };
+  type Q = { standard: string | null; category: string | null; types: string | null; type: string | null };
+  const solved = (id: string, given: Record<string, string>) => {
+    const size = ['M5', 'M6', 'M8'].includes(given.SizeId ?? '') ? given.SizeId! : 'M5';
+    const finish = ['Plain', ' Zinc'].includes(given.finish ?? '') ? given.finish! : 'Plain';
+    return [
+      { parameterId: 'SizeId', displayName: 'Size', defaultValue: size, parameterValues: ['M5', 'M6', 'M8'], valueFieldType: 0, visible: true, isCustomParameter: false, isDrivingConfiguration: true },
+      { parameterId: 'material', displayName: 'Material', defaultValue: '{"id":"Steel"}', parameterValues: ['{"id":"Steel"}'], valueFieldType: 4, visible: true, isCustomParameter: true, isDrivingConfiguration: true },
+      { parameterId: 'finish', displayName: 'Finish', defaultValue: finish, parameterValues: ['Plain', ' Zinc'], valueFieldType: 0, visible: true, isCustomParameter: true, isDrivingConfiguration: true },
+      { parameterId: 'description', displayName: 'Description', defaultValue: given.description ?? `${id} ${size}`, parameterValues: [`${id} ${size}`], valueFieldType: 1, visible: true, isCustomParameter: true, isDrivingConfiguration: false },
+    ];
+  };
+  const given = (data: { parameters: { parameterId: string; defaultValue: string }[] | null }) => Object.fromEntries((data.parameters ?? []).map((p) => [p.parameterId, p.defaultValue]));
+  const service = {
+    getHierarchy: (q: Q) =>
+      observable(() => {
+        calls.push('getHierarchy');
+        limit();
+        if (!q.standard) return { standard: names(catalogue), category: names(catalogue['ANSI inch']), types: [], type: [] };
+        const categories = catalogue[q.standard];
+        if (!q.category) return { standard: null, category: names(categories), types: [], type: [] };
+        const types = categories?.[q.category];
+        if (!q.types) return { category: null, types: names(types), type: [] };
+        const components = types?.[q.types];
+        return { types: null, type: names(components), componentDocumentId: q.type ? (components?.[q.type] ?? null) : null };
+      }),
+    getContentForId: (id: string, data: { parameters: { parameterId: string; defaultValue: string }[] | null }) =>
+      observable(() => {
+        calls.push('getContentForId');
+        return { parameters: solved(id, given(data)) };
+      }),
+    createContentForId: (id: string, data: { parameters: { parameterId: string; defaultValue: string }[] | null }) =>
+      observable(() => {
+        calls.push('createContentForId');
+        const made = Object.fromEntries(solved(id, given(data)).map((p) => [p.parameterId, p.defaultValue]));
+        const encoded = JSON.stringify({ configuration: [{ parameterId: 'MajorDiameter', value: Number(made.SizeId!.slice(1)), expression: `${made.SizeId!.slice(1)} mm` }], standardContentParametersId: `${id} ${made.SizeId} ${made.finish!.trim()}` });
+        return { insertableComponent: { elementName: id === 'iso-flange-nut' ? 'Hex flange nut ISO 4161' : id }, insertableData: btoa(encoded) };
+      }),
+  };
+  class Reader {
+    bytes: Uint8Array;
+    constructor(bytes: Uint8Array) {
+      this.bytes = bytes;
+    }
+    extractSerializeVersion() {
+      return 1;
+    }
+    readMessage() {
+      return JSON.parse(new TextDecoder().decode(this.bytes)) as unknown;
+    }
+  }
+  // A class with a static method, as Onshape's build has it.
+  class Parser {
+    static parseInsertableRestResponse(list: { elementName: string }[]) {
+      return list.map((c) => make('ui.document.GBTUiInsertablePartStudio', { standard: true, source: 'standard', getInsertableName: () => c.elementName }));
+    }
+  }
+  // The modules Onshape's build writes them in, found by their own text.
+  const modules = { '20': new Function('return class { extractSerializeVersion(){ return 1 } readMessage(){} }'), '21': new Function('return class { static parseInsertableRestResponse(e){ return e } }') };
+  const exports: Record<string, Record<string, unknown>> = { '20': { CJP: Reader }, '21': { L: Parser } };
+  return { service, modules, exports, calls };
+}
 
 let ids = 0;
 function classOf(name: string) {
@@ -174,7 +264,7 @@ const assemblySpecs = [
   { featureType: 'assemblyMirror', featureTypeName: 'Mirror', parameters: [queries('seedInstances'), queries('mirrorPlane')] },
 ].map((gbtSpec) => ({ gbtSpec }));
 
-function assembly(options: { without?: string[]; refuseConfiguration?: boolean; refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number } = {}) {
+function assembly(options: { without?: string[]; refuseConfiguration?: boolean; refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; listLag?: number; rateLimited?: boolean } = {}) {
   const sent: string[] = [];
   let state: State = { instances: {}, features: {}, folders: {}, parametric: {} };
   const entries: { description: string; after: State }[] = [];
@@ -286,9 +376,10 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         const id = `M${++ids}`;
         const t = message.initialTransform as Record<string, number>;
         const whole = (message.insertables as Message[])[0]!.getMessageName() === 'ui.document.GBTUiInsertableAssembly';
-        const name = `${whole ? 'Assembly 2' : 'Part 1'} <${Object.keys(s.instances).length + 1}>`;
+        const offer = (message.insertables as Message[])[0]! as Message & { standard?: boolean; getInsertableName(): string };
+        const name = `${whole ? 'Assembly 2' : offer.standard ? offer.getInsertableName() : 'Part 1'} <${Object.keys(s.instances).length + 1}>`;
         const configuration = Object.fromEntries((message.configuration as Fields[]).filter((p) => p.value !== 'Small').map((p) => [String(p.parameterId), String(p.value)]));
-        s.instances[id] = { name, at: [t.m03!, t.m13!, t.m23!], fixed: false, hidden: false, order: ++ids, ...(whole ? { assembly: true } : {}), source: String((message.insertables as Fields[])[0]!.source ?? 'p1'), configuration };
+        s.instances[id] = { name, at: [t.m03!, t.m13!, t.m23!], fixed: false, hidden: false, order: ++ids, ...(whole ? { assembly: true } : {}), source: String((message.insertables as Fields[])[0]!.source ?? 'p1'), configuration, ...(message.standardContentParametersId ? { standard: String(message.standardContentParametersId) } : {}) };
         record(String(message.editDescription));
         return { error: '', insertedOccurrences: [{ path: [id] }] };
       }
@@ -536,7 +627,10 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
     },
   };
   const exported = Object.fromEntries([...classes].filter(([name]) => !options.without?.includes(name)).map(([, c], i) => [`x${i}`, c]));
-  const require = Object.assign((id: string) => (id === '7' ? exported : {}), { m: { '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') } });
+  const standard = standardContent({ rateLimited: options.rateLimited });
+  const require = Object.assign((id: string) => (id === '7' ? exported : (standard.exports[id] ?? {})), {
+    m: { '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }'), ...standard.modules },
+  });
   const chunks: unknown[] = [];
   chunks.push = (chunk: unknown) => {
     (chunk as [unknown, unknown, (r: unknown) => void])[2](require);
@@ -557,6 +651,17 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
   };
   const root = {
     webpackChunkNewton: chunks,
+    document: { body: {} },
+    angular: {
+      element: () => ({
+        injector: () => ({
+          get: (name: string) => {
+            if (name !== 'StandardContentService' || options.without?.includes('StandardContentService')) throw new Error(`Unknown provider: ${name}Provider`);
+            return standard.service;
+          },
+        }),
+      }),
+    },
     btTs: {
       ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
       elements: {
@@ -589,7 +694,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
   };
   // An edit from another tab or person: the model's version moves, with no call from this tab.
   const remoteEdit = () => view();
-  return { root, sent, writes, lists, tree, undo, redo, callPending, remoteEdit, overlapping, state: () => state };
+  return { root, sent, writes, lists, tree, undo, redo, callPending, remoteEdit, overlapping, state: () => state, standardCalls: standard.calls };
 }
 
 const plan = (changes: unknown) => {
@@ -689,6 +794,45 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.state().instances[answer.value.refs.bolt!]).toMatchObject({ source: other.studio, configuration: { List_bolt: 'M4' } });
     expect(page.state().instances[answer.value.refs.box!]).toMatchObject({ source: other.assembly, assembly: true });
     expect(page.lists.undoStrings).toEqual(['Insert : Gearbox (Acme)', 'Insert : Bolt (Acme)']);
+  });
+
+  it("inserts Onshape's standard content as its Insert dialog makes it, in the size and finish asked for, as one step", async () => {
+    const page = assembly();
+    const nut = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
+    // Description is text, which Onshape answers with a value listed, and takes whatever is given.
+    const answer = await step(page, [{ insert: { from: nut, configuration: { Finish: 'Zinc', Size: 'M8', Description: 'Flange nut for the lid' }, ref: 'nut', at: [10, 0, 0] } }, { fix: 'nut' }]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(page.state().instances[answer.value.refs.nut!]).toMatchObject({ name: 'Hex flange nut ISO 4161 <1>', at: [0.01, 0, 0], fixed: true, standard: 'iso-flange-nut M8 Zinc', configuration: { MajorDiameter: '8' } });
+    expect(page.writes()).toEqual(['ui.assembly.GBTUiAssemblyInsertOccurrence', 'ui.assembly.GBTUiChangeOccurrenceFixedStatus']);
+    // The hierarchy level by level, the component solved, each parameter in the dialog's order, and the content made.
+    expect(page.standardCalls).toEqual(['getHierarchy', 'getHierarchy', 'getHierarchy', 'getHierarchy', 'getHierarchy', 'getContentForId', 'getContentForId', 'getContentForId', 'getContentForId', 'createContentForId']);
+  });
+
+  it('refuses standard content Onshape does not offer, naming what it does, before anything is made or sent', async () => {
+    const page = assembly();
+    const nut = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
+    const refused = async (from: object, configuration?: Record<string, string>) => {
+      const answer = await step(page, [{ insert: { from: { ...nut, ...from }, ...(configuration ? { configuration } : {}) } }]);
+      return 'error' in answer ? answer.error.message : 'inserted';
+    };
+    expect(await refused({ standard: 'JIS' })).toBe("Onshape's standard content has no standard JIS. Its standards are ANSI inch, ISO.");
+    expect(await refused({ category: 'Washers' })).toBe('ISO has no category Washers. Its categories are Nuts.');
+    expect(await refused({ type: 'Square nuts' })).toBe('Nuts has no type Square nuts. Its types are Hex nuts.');
+    expect(await refused({ component: 'Wing nut' })).toBe('Hex nuts has no component Wing nut. Its components are Hex flange nut ISO 4161, Hex nut grade A & B ISO 4032.');
+    expect(await refused({}, { Size: 'M99' })).toBe('Size has no option M99. Its options are M5, M6, M8.');
+    expect(await refused({}, { Material: 'Oak' })).toBe('Hex flange nut ISO 4161 has no parameter Material that cadflow sets. Its parameters are Size, Finish, Description.');
+    expect(page.standardCalls).not.toContain('createContentForId');
+    expect(page.writes()).toEqual([]);
+  });
+
+  it("stops at Onshape's limit on standard content reads without trying again, and turns off only standard content when its service is missing", async () => {
+    const nut = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
+    const limited = assembly({ rateLimited: true });
+    expect(await step(limited, [{ insert: { from: nut } }])).toEqual({ error: { code: 'busy', message: 'Onshape is limiting how often this account reads standard content. Try again in a while.' } });
+    expect(limited.standardCalls).toEqual(['getHierarchy']);
+    const without = assembly({ without: ['StandardContentService'] });
+    expect(await step(without, [{ insert: { from: nut } }])).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('standard content service was not found') } });
+    expect(await step(without, [{ insert: { from: 'Part Studio 1', part: 'Part 1' } }])).toHaveProperty('value');
   });
 
   it('refuses an insert from another document that Onshape offers nothing for, before anything is sent', async () => {
