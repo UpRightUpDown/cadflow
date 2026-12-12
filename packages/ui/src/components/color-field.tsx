@@ -209,6 +209,10 @@ export function ColorField({
               max={360}
               step={1}
               value={[hsv.h]}
+              // Only the main button moves the hue; Radix skips a press already prevented.
+              onPointerDown={(event) => {
+                if (event.button !== 0) event.preventDefault();
+              }}
               // A hue drag let go of while the picker fades out counts nothing.
               onValueChange={([h]) => {
                 if (open) preview({ ...hsv, h: h ?? hsv.h });
