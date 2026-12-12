@@ -37,7 +37,7 @@ The toolkit never guesses. If it is not sure it understands Onshape's page, it d
 
 Left out on purpose: a package template or scaffold, editor plugins, a log screen or console, telemetry or a server of cadflow's own, and going back to an earlier version of a package.
 
-No package code runs in Onshape's own world, the one the toolkit uses. Code there holds the person's session: it could call Onshape's REST API as them, fake clicks and send anything anywhere, and no line on a review makes that safe to agree to. A package that needs more of Onshape gets it as a toolkit primitive, and one that needs a site outside Onshape names it in `asks` and reaches it from its host.
+No package code runs in Onshape's own world, the one the toolkit uses. Code there holds the person's session: it could make its own requests to Onshape as them, fake clicks and send anything anywhere, and no line on a review makes that safe to agree to. A package that needs more of Onshape gets it as a toolkit primitive, and one that needs a site outside Onshape names it in `asks` and reaches it from its host.
 
 ## Processes
 
