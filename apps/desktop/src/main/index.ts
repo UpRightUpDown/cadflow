@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
-import { typedSignIn } from '@cadflow/contracts/page';
+import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
 import { shellCall, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
@@ -17,6 +17,7 @@ import { Settings } from '@cadflow/runtime/settings';
 import { SignBackIn } from '@cadflow/runtime/sign-back-in';
 import { isNew, userFolder } from '@cadflow/runtime/user-folder';
 import { registerBrowserCommands } from './browser-commands.ts';
+import { keepAwake } from './awake.ts';
 import { browserSettings } from './browser-settings.ts';
 import { cookiesToEncrypt, encryptStoredCookies, keepSessionCookies } from './cookies.ts';
 import { registerDocs } from './docs.ts';
@@ -347,6 +348,11 @@ const packageWatcher = packages.watch(fileChanged);
 ipcMain.on(channels.page, (event, message: unknown) => {
   if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender)) return;
   packages.pages.receive(event.sender.id, message);
+});
+ipcMain.on(channels.awake, (event, message: unknown) => {
+  const awake = tabAwake.safeParse(message);
+  if (event.senderFrame !== event.sender.mainFrame || shell?.isShell(event.sender) || !awake.success) return;
+  keepAwake(event.sender, 'step', awake.data);
 });
 ipcMain.on(channels.signIn, (event, message: unknown) => {
   const login = typedSignIn.safeParse(message);

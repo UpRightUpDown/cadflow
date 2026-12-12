@@ -14,7 +14,7 @@ for (const theme of ['light', 'dark'] as const) {
     await app.client.call(tabsOpen, { url: 'https://en.wikipedia.org/wiki/Gear' });
     await app.windowShot('shell');
 
-    await app.client.call(shellShow, { screen: 'palette' });
+    await app.record('palette-opens', () => app.client.call(shellShow, { screen: 'palette' }));
     await app.windowShot('palette');
 
     // Your binding on keys cadflow already uses: both show the clash, and yours runs.

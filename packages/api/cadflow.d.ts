@@ -395,6 +395,15 @@ export interface Folder {
   holds: string[];
 }
 
+/** Where a step of `partStudio.change` or `assembly.change` goes. */
+export interface StepOptions {
+  /**
+   * The id of the tab to change, as in its address after `/e/` or as `document.info()` gives it
+   * while that tab is on screen. Without it, the step goes to the tab on screen.
+   */
+  elementId?: string;
+}
+
 /** What `partStudio.change` and `assembly.change` answer: what the step added. */
 export interface ChangeResult {
   /** The ids of the features, sketches and folders, or the instances, mates, mate connectors and folders, the step added, in order. */
@@ -809,6 +818,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.documents.versions': { args: { document: string }; result: DocumentVersion[] };
   /** The same as `cadflow.documents.contents(document, version)`. */
   'cadflow.documents.contents': { args: { document: string; version: string }; result: VersionTab[] };
+  /** The same as `cadflow.document.featureStudios()`. */
+  'cadflow.document.featureStudios': { args: Record<string, never>; result: FeatureStudio[] };
   /** The same as `cadflow.variableStudio.variables()`. */
   'cadflow.variableStudio.variables': { args: Record<string, never>; result: StudioVariable[] };
   /** The same as `cadflow.variableStudio.setVariable(name, expression)`. */
@@ -825,8 +836,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.partStudio.configuration': { args: Record<string, never>; result: Configuration };
   /** The same as `cadflow.partStudio.featureTypes()`. */
   'cadflow.partStudio.featureTypes': { args: Record<string, never>; result: FeatureType[] };
-  /** The same as `cadflow.partStudio.change(changes)`. */
-  'cadflow.partStudio.change': { args: { changes: Change[] }; result: ChangeResult };
+  /** The same as `cadflow.partStudio.change(changes, { elementId })`. */
+  'cadflow.partStudio.change': { args: { changes: Change[]; elementId?: string }; result: ChangeResult };
   /** The same as `cadflow.assembly.tree()`. */
   'cadflow.assembly.tree': { args: Record<string, never>; result: AssemblyTree };
   /** The same as `cadflow.assembly.configuration(instance)`. */
@@ -835,8 +846,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.assembly.billOfMaterials': { args: Record<string, never>; result: BillOfMaterialsRow[] };
   /** The same as `cadflow.assembly.setPartNumber(row, partNumber)`. */
   'cadflow.assembly.setPartNumber': { args: { row: string; partNumber: string }; result: BillOfMaterialsRow };
-  /** The same as `cadflow.assembly.change(changes)`. */
-  'cadflow.assembly.change': { args: { changes: AssemblyChange[] }; result: ChangeResult };
+  /** The same as `cadflow.assembly.change(changes, { elementId })`. */
+  'cadflow.assembly.change': { args: { changes: AssemblyChange[]; elementId?: string }; result: ChangeResult };
   /** The same as `cadflow.view.turnTo(view)`. */
   'cadflow.view.turnTo': { args: { view: StandardView }; result: { view: StandardView } };
   /** The same as `cadflow.view.fit()`. */
@@ -1098,6 +1109,30 @@ export interface DocumentTools {
    * cadflow.log(`Made ${studio.name}.`);
    */
   addVariableStudio(): Promise<{ elementId: string; name: string }>;
+  /**
+   * Answers the text of every Feature Studio in the workspace, open or not, from any tab of the
+   * document, through Onshape's search across Feature Studios. It reads what Onshape's server holds,
+   * so typing in a Feature Studio's editor shows once the editor has sent it. It changes nothing.
+   * @places onshape
+   * @throws rejected Onshape refused the search. The message says why.
+   * @throws failed Onshape did not answer in time, did not search every Feature Studio, or answered only part of a text.
+   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot search Feature Studios.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const studios = await cadflow.document.featureStudios();
+   * cadflow.log(studios.map((s) => `${s.name}: ${s.text.split('\n').length} lines`).join(', ') || 'No Feature Studios.');
+   */
+  featureStudios(): Promise<FeatureStudio[]>;
+}
+
+/** A Feature Studio of the document and its FeatureScript. */
+export interface FeatureStudio {
+  /** Its tab's id, as in its address after `/e/`. */
+  elementId: string;
+  /** Its tab's name, such as `Feature Studio 1`. */
+  name: string;
+  /** Its whole text, or `''` when it has none. */
+  text: string;
 }
 
 /**
@@ -1354,15 +1389,20 @@ export interface PartStudioTools {
    * back only the step's own entries in Onshape's undo list: if you edited the model meanwhile, it
    * takes back nothing and says so. A change the model already shows, such as a rename to the same
    * name, sends nothing. The step goes to the Part Studio on screen when you call, and to no other.
-   * @places partStudio
-   * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, or a name points at no feature. The message names it.
+   *
+   * With `elementId`, the step goes to that Part Studio, from any tab of the document. If it is not on
+   * screen, Onshape shows it for the step and then goes back to the tab you were on, unless you went
+   * to another meanwhile. Onshape's address and the window's title follow it for that moment; packages
+   * get no `place.changed`. Ctrl+Z in each tab takes back that tab's own steps.
+   * @places onshape
+   * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
-   * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. Close it, or try again in a moment.
+   * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
-   * @throws wrong-place The tab on screen is not a Part Studio, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
+   * @throws wrong-place Without `elementId`, the tab on screen is not a Part Studio. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-   * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
+   * @throws failed Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { refs } = await cadflow.partStudio.change([
@@ -1373,7 +1413,7 @@ export interface PartStudioTools {
    * cadflow.log(`Added ${refs.sketch} and ${refs.block}.`);
    * await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.sketch }]);
    */
-  change(changes: Change[]): Promise<ChangeResult>;
+  change(changes: Change[], options?: StepOptions): Promise<ChangeResult>;
 }
 
 /** The Assembly on screen. Part of the toolkit. Reading never changes the model. */
@@ -1446,16 +1486,17 @@ export interface AssemblyTools {
    * `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back,
    * each change goes through Onshape's page as its own tools send it, the step goes through the
    * `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that
-   * did not fail before, is taken back whole. Parts and Assemblies come from this document.
-   * @places assembly
-   * @throws invalid-args A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, or a parameter does not exist or a value does not fit it. The message names it.
+   * did not fail before, is taken back whole. Parts and Assemblies come from this document. With
+   * `elementId`, the step goes to that Assembly from any tab of the document, as `partStudio.change` does.
+   * @places onshape
+   * @throws invalid-args A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, a parameter does not exist or a value does not fit it, or `elementId` is no Assembly of the document. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
-   * @throws busy A mate or other feature is open for editing in Onshape, or Onshape is still busy with an earlier change. Close it, or try again in a moment.
+   * @throws busy A mate or other feature is open for editing in Onshape, or Onshape is still busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
-   * @throws wrong-place The tab on screen is not an Assembly, no workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
+   * @throws wrong-place Without `elementId`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
    * @throws not-available Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-   * @throws failed Onshape did not answer in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
+   * @throws failed Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { refs } = await cadflow.assembly.change([
@@ -1467,7 +1508,7 @@ export interface AssemblyTools {
    * cadflow.log(`Fastened ${refs.lid} to ${refs.base}.`);
    * await cadflow.assembly.change([{ delete: refs.joint }, { delete: refs.lid }, { delete: refs.base }]);
    */
-  change(changes: AssemblyChange[]): Promise<ChangeResult>;
+  change(changes: AssemblyChange[], options?: StepOptions): Promise<ChangeResult>;
 }
 
 /** The 3D view. Part of the toolkit. Turning the view never changes the model. */
