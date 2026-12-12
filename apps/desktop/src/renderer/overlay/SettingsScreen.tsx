@@ -1,10 +1,13 @@
-import { X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { settingsChooseFolder, settingsReset, settingsSet, type SettingInfo, type ShellState } from '@cadflow/contracts/shell';
 import { Kbd } from '@cadflow/ui/components/kbd';
 import { Button } from '@cadflow/ui/components/button';
+import { Checkbox } from '@cadflow/ui/components/checkbox';
+import { ColorField } from '@cadflow/ui/components/color-field';
 import { Input } from '@cadflow/ui/components/input';
+import { ListField } from '@cadflow/ui/components/list-field';
 import { NativeSelect } from '@cadflow/ui/components/native-select';
+import { NumberField } from '@cadflow/ui/components/number-field';
 import { Switch } from '@cadflow/ui/components/switch';
 import { call, failureMessage } from '../bridge.ts';
 import { KeyRecorder } from './KeyRecorder.tsx';
@@ -100,28 +103,21 @@ function NumberSetting({ setting, onError }: { setting: SettingInfo; onError: On
     );
   };
   return (
-    <div className="flex items-center gap-2">
-      <Input
-        id={setting.id}
-        type="number"
-        className="w-24 tabular-nums"
-        value={draft ?? String(setting.value)}
-        min={setting.min}
-        max={setting.max}
-        step={setting.step ?? 'any'}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={save}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') save();
-          if (event.key === 'Escape' && draft !== null) {
-            event.preventDefault();
-            setDraft(null);
-            onError(null);
-          }
-        }}
-      />
-      {setting.unit && <span className="text-xs text-muted-foreground">{setting.unit}</span>}
-    </div>
+    <NumberField
+      id={setting.id}
+      unit={setting.unit}
+      value={draft ?? String(setting.value)}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') save();
+        if (event.key === 'Escape' && draft !== null) {
+          event.preventDefault();
+          setDraft(null);
+          onError(null);
+        }
+      }}
+    />
   );
 }
 
@@ -132,12 +128,10 @@ function ChoicesSetting({ setting, set }: { setting: SettingInfo; set: (value: s
     <div id={setting.id} role="group" aria-label={setting.title} className="flex max-w-72 flex-wrap justify-end gap-x-4 gap-y-1">
       {setting.options?.map((option) => (
         <label key={option.value} className="flex h-7 items-center gap-1.5 text-sm text-foreground">
-          <input
-            type="checkbox"
-            className="size-3.5 accent-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          <Checkbox
             checked={chosen.includes(option.value)}
-            onChange={(event) => {
-              const next = event.target.checked ? [...chosen, option.value] : chosen.filter((v) => v !== option.value);
+            onCheckedChange={(checked) => {
+              const next = checked === true ? [...chosen, option.value] : chosen.filter((v) => v !== option.value);
               set((setting.options ?? []).map((o) => o.value).filter((v) => next.includes(v)));
             }}
           />
@@ -190,86 +184,21 @@ function KeySetting({ setting, platform, onError }: { setting: SettingInfo; plat
   );
 }
 
-// The system's colour picker. It is kept when the picker closes, not on each step while it is open.
-function ColourSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = useState<string | null>(null);
-  const [shownValue, setShownValue] = useState(setting.value);
-  if (shownValue !== setting.value) {
-    setShownValue(setting.value);
-    setDraft(null);
-  }
-  useEffect(() => {
-    const picker = input.current;
-    if (!picker) return;
-    const keep = () =>
-      call(settingsSet, { id: setting.id, value: picker.value }).then(
-        () => (setDraft(null), onError(null)),
-        (error: unknown) => (setDraft(null), onError(failureMessage(error))),
-      );
-    picker.addEventListener('change', keep);
-    return () => picker.removeEventListener('change', keep);
-  }, [setting.id, onError]);
-  const colour = draft ?? String(setting.value);
-  return (
-    <div className="flex items-center gap-2">
-      <span className="font-mono text-xs text-muted-foreground">{colour}</span>
-      <input
-        ref={input}
-        id={setting.id}
-        type="color"
-        className="h-7 w-10 cursor-pointer rounded-md border border-input bg-surface p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        value={colour}
-        onChange={(event) => setDraft(event.target.value)}
-      />
-    </div>
-  );
+// cadflow's own colour picker, the same on every system. It reports a colour once it is chosen.
+function ColourSetting({ setting, set }: { setting: SettingInfo; set: (value: string) => void }) {
+  return <ColorField id={setting.id} aria-label={setting.title} value={String(setting.value)} onValueChange={set} />;
 }
 
-// A list the person builds up: each text with a button that takes it out, and a box that adds one.
-function ListSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
-  const [draft, setDraft] = useState('');
-  const items = Array.isArray(setting.value) ? setting.value : [];
-  // What was typed stays in the box until the list with it is saved.
-  const save = (value: string[]) =>
-    call(settingsSet, { id: setting.id, value }).then(
-      () => (onError(null), true),
-      (error: unknown) => (onError(failureMessage(error)), false),
-    );
-  const add = () => {
-    const text = draft.trim();
-    if (text === '') return;
-    if (items.includes(text)) return onError(`${text} is in the list already.`);
-    void save([...items, text]).then((saved) => saved && setDraft(''));
-  };
+// A list the person builds up: each text a chip that can be taken out, and a box that adds one.
+function ListSetting({ setting, set, onError }: { setting: SettingInfo; set: (value: string[]) => void; onError: OnError }) {
   return (
-    <div className="flex max-w-80 flex-wrap items-center justify-end gap-1.5">
-      {items.map((item, i) => (
-        <span key={`${i}-${item}`} className="inline-flex h-6 max-w-48 items-center gap-0.5 rounded-sm bg-muted pr-0.5 pl-2 text-xs text-foreground">
-          <span className="truncate">{item}</span>
-          {/* Pressing it would leave the box first and add what was typed to the list it is about to replace. */}
-          <Button variant="ghost" size="icon-sm" aria-label={`Take ${item} out`} onMouseDown={(event) => event.preventDefault()} onClick={() => void save(items.filter((_, j) => j !== i))}>
-            <X aria-hidden className="size-3" strokeWidth={1.75} />
-          </Button>
-        </span>
-      ))}
-      <Input
-        id={setting.id}
-        className="w-32"
-        placeholder="Add…"
-        maxLength={500}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') add();
-          if (event.key === 'Escape' && draft !== '') {
-            event.preventDefault();
-            setDraft('');
-          }
-        }}
-        onBlur={add}
-      />
-    </div>
+    <ListField
+      id={setting.id}
+      className="max-w-80 justify-end"
+      items={Array.isArray(setting.value) ? setting.value : []}
+      // Said here in words: the runtime's refusal would print the whole list.
+      onItemsChange={(items) => (items.some((item) => item.length > 500) ? onError('An item can be at most 500 characters.') : set([...items]))}
+    />
   );
 }
 
@@ -322,8 +251,8 @@ function SettingRow({ setting, platform }: { setting: SettingInfo; platform: str
         {setting.type === 'number' && <NumberSetting setting={setting} onError={setError} />}
         {setting.type === 'choices' && <ChoicesSetting setting={setting} set={(value) => void set(value)} />}
         {setting.type === 'key' && <KeySetting setting={setting} platform={platform} onError={setError} />}
-        {setting.type === 'colour' && <ColourSetting setting={setting} onError={setError} />}
-        {setting.type === 'list' && <ListSetting setting={setting} onError={setError} />}
+        {setting.type === 'colour' && <ColourSetting setting={setting} set={(value) => void set(value)} />}
+        {setting.type === 'list' && <ListSetting setting={setting} set={(value) => void set(value)} onError={setError} />}
       </div>
     </div>
   );
