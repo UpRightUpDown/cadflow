@@ -9,6 +9,7 @@
     "cadflow/tooltips-from-ui": "error",
     "cadflow/icon-stroke": "error",
     "cadflow/no-barrel-files": "error",
-    "cadflow/no-fake-input": "error"
+    "cadflow/no-fake-input": "error",
+    "cadflow/no-wait-in-tests": "error"
   }
 }

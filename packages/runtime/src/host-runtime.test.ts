@@ -189,8 +189,7 @@ describe('what host code can reach', () => {
       };
       const looked = [look()];
       setTimeout(() => looked.push(look()), 0);
-      ${go('looked.push(look()); return { looked, found };')}`);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+      ${go('await new Promise((ran) => setTimeout(ran, 0)); looked.push(look()); return { looked, found };')}`);
     expect(await h.call()).toEqual({ value: { looked: ['looked', 'looked', 'looked'], found: [] } });
   });
 });

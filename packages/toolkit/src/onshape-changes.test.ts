@@ -1,3 +1,5 @@
+/* oxlint-disable cadflow/no-wait-in-tests -- the fake Onshape page answers and fills its lists after
+   lags each test sets, and these waits sit those lags out. */
 import { describe, expect, it, vi } from 'vitest';
 import { onshapeChanges } from './onshape-changes.ts';
 import { planChanges, type PlannedChange } from './part-studio-changes.ts';
