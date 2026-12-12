@@ -325,7 +325,8 @@ Answers the text of every Feature Studio in the workspace, open or not, from any
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `failed`: Onshape did not answer in time, refused the search, or answered only part of a text. The message says why.
+- `rejected`: Onshape refused the search. The message says why.
+- `failed`: Onshape did not answer in time, did not search every Feature Studio, or answered only part of a text.
 - `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot search Feature Studios.
 - `off`: Your package was turned off or stopped while its code still ran.
 

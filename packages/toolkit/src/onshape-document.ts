@@ -515,23 +515,23 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   // so its one match is the text. A studio with no text has no match.
   async function featureStudios(): Promise<unknown> {
     const model = use('documentModel') as Model & { getElements(): { get(key: string): unknown }[] };
+    const connection = use('featureStudioSearch');
+    // The studios there are as the search goes: one added while it waits was not searched.
+    const studios = model.getElements().filter((tab) => tab.get('elementType') === 3);
     const search = Object.assign(new (messageClass('ui.featurescript.GBTUiFSSearchRequest'))(), { searchString: '[\\s\\S]+', regularExpression: true, caseSensitive: true });
-    const answer = ((await ask(use('featureStudioSearch'), search, 'Read the Feature Studios again.')) ?? {}) as { complete?: unknown; elementIdToMatches?: Record<string, { startIndex?: unknown; endIndex?: unknown; matchingLines?: unknown }[]> };
+    const answer = ((await ask(connection, search, 'Read the Feature Studios again.')) ?? {}) as { complete?: unknown; elementIdToMatches?: Record<string, { startIndex?: unknown; endIndex?: unknown; matchingLines?: unknown }[]> };
     if (answer.complete !== true) throw fail('failed', "Onshape's search did not reach every Feature Studio.");
-    return model
-      .getElements()
-      .filter((tab) => tab.get('elementType') === 3)
-      .map((tab) => {
-        const elementId = String(tab.get('elementId'));
-        const name = String(tab.get('name'));
-        const matches = answer.elementIdToMatches?.[elementId] ?? [];
-        if (matches.length === 0) return { elementId, name, text: '' };
-        const [match] = matches;
-        const text = match?.matchingLines;
-        // One match from the start, as long as the text it holds: anything else is part of the text.
-        if (matches.length !== 1 || match?.startIndex !== 0 || typeof text !== 'string' || match.endIndex !== text.length) throw fail('failed', `Onshape's search answered only part of ${name}'s text.`);
-        return { elementId, name, text };
-      });
+    return studios.map((tab) => {
+      const elementId = String(tab.get('elementId'));
+      const name = String(tab.get('name'));
+      const matches = answer.elementIdToMatches?.[elementId] ?? [];
+      if (matches.length === 0) return { elementId, name, text: '' };
+      const [match] = matches;
+      const text = match?.matchingLines;
+      // One match from the start, as long as the text it holds: anything else is part of the text.
+      if (matches.length !== 1 || match?.startIndex !== 0 || typeof text !== 'string' || match.endIndex !== text.length) throw fail('failed', `Onshape's search answered only part of ${name}'s text.`);
+      return { elementId, name, text };
+    });
   }
 
   const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {

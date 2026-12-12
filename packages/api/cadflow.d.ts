@@ -1099,7 +1099,8 @@ export interface DocumentTools {
    * document, through Onshape's search across Feature Studios. It reads what Onshape's server holds,
    * so typing in a Feature Studio's editor shows once the editor has sent it. It changes nothing.
    * @places onshape
-   * @throws failed Onshape did not answer in time, refused the search, or answered only part of a text. The message says why.
+   * @throws rejected Onshape refused the search. The message says why.
+   * @throws failed Onshape did not answer in time, did not search every Feature Studio, or answered only part of a text.
    * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot search Feature Studios.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
