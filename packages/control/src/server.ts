@@ -134,7 +134,8 @@ export async function startControlServer(options: {
   const unsubscribe = programs.subscribe(() => {
     if (held.size === 0) return;
     const paired = new Set(programs.list().map((p) => p.id));
-    for (const [socket, id] of held) if (!paired.has(id)) socket.close(1008, 'The program was unpaired');
+    // Cut, not closed: a program that never answers a close would otherwise hold the socket open.
+    for (const [socket, id] of held) if (!paired.has(id)) socket.terminate();
   });
 
   return {
@@ -222,6 +223,8 @@ function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, pro
       return send({ jsonrpc: '2.0', id: null, error: { code: rpcCodes.invalidRequest, message } });
     }
     const { id, method, params } = request.data;
+    // A program unpaired since it connected runs nothing more, even before its socket is gone.
+    if (caller.program && !programs.list().some((p) => p.id === caller.program)) return socket.terminate();
     logCall(operations, method, 'JSON-RPC', log);
     if (caller.program) programs.acted(caller.program);
     track(() => operations.call(method, params, caller).then(

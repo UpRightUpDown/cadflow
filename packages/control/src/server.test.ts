@@ -241,6 +241,20 @@ describe('the control server', () => {
       expect(await upgradeStatus(started.file.port, { Authorization: `Bearer ${token}` })).toBe(401);
     });
 
+    it('runs nothing a revoked program sends while its connection is still closing', async () => {
+      const started = await start();
+      const shouted: string[] = [];
+      started.operations.handle(slow, ({ text }) => (shouted.push(text), { text }));
+      const { token, program } = await paired(started, 'read');
+      const socket = new WebSocket(`ws://127.0.0.1:${started.file.port}/rpc`, { headers: { Authorization: `Bearer ${token}` } });
+      await new Promise((resolve) => socket.on('open', resolve));
+      started.programs.revoke(program.id);
+      // Sent before the program has heard of the close, as one that ignores it would.
+      socket.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'test.slow', params: { text: 'after' } }));
+      await new Promise((resolve) => socket.on('close', resolve));
+      expect(shouted).toEqual([]);
+    });
+
     it('answers a program the person turns away', async () => {
       const started = await start();
       const asked = new Promise<void>((resolve) => started.programs.subscribe(() => started.programs.waiting && resolve()));
