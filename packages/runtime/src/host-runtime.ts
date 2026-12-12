@@ -212,8 +212,9 @@ const fromContext = z.discriminatedUnion('op', [
 ]);
 type FromContext = z.infer<typeof fromContext>;
 
-// A message from the context larger than this is dropped: a file or request body of up to 50 MB fits.
-const largestMessage = 64 * 1024 * 1024;
+// A message from the context larger than this is dropped: a file or request body of up to 50 MB
+// fits, and so does an answer of up to 50 MB as base64.
+const largestMessage = 80 * 1024 * 1024;
 const largestFile = 50 * 1024 * 1024;
 const largestOutput = 10 * 1024 * 1024;
 const requestLimit = 60_000;

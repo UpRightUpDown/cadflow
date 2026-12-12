@@ -1,11 +1,12 @@
 // A picture from a site outside Onshape, on the scratch document. Acme catalogue's manifest names
 // localhost, where this run serves a part's picture. Its host fetches the picture as base64, and its
-// page code, which has no network, shows it in a panel as a data: address. The same picture at an
-// address the manifest does not name is refused.
+// page code, which has no network, shows it in a panel as a data: address. Page code cannot load the
+// picture by its address, and the host is refused it at an address the manifest does not name.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { deflateSync, crc32 } from 'node:zlib';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { packagesEval } from '@cadflow/contracts/package-dev';
 import { commandsRun } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
@@ -58,8 +59,18 @@ try {
   console.log(`  the catalogue's picture came through the host as ${picture.length} bytes and drew in the document`);
   await app.windowShot('picture');
 
+  // Page code still has no network: the same picture by its address does not load, even from the
+  // site the manifest names.
+  const loads = (await client.call(packagesEval, {
+    id: 'acme.catalogue',
+    code: `const image = new Image(); return await new Promise((done) => { image.onload = () => done(true); image.onerror = () => done(false); image.src = 'http://localhost:${port}/bolt.png'; });`,
+  })).result;
+  assert.equal(loads, false);
+  console.log('  page code could not load the picture by its address');
+
   // The same picture at an address the manifest does not name.
-  await assert.rejects(show(`http://127.0.0.1:${port}/bolt.png`), (error: { code: string; message: string }) => {
+  await assert.rejects(show(`http://127.0.0.1:${port}/bolt.png`), (error: { message: string }) => {
+    assert.match(error.message, /did not name 127\.0\.0\.1/);
     console.log(`  refused an address it did not name: ${error.message}`);
     return true;
   });

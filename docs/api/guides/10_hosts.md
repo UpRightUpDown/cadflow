@@ -72,13 +72,15 @@ try {
 }
 ```
 
-A picture, or any other answer that is not text, comes through as base64 when host code asks for `answerAs: 'base64'`. Page code then shows it as a `data:` address, the only kind of picture it can show:
+A picture, or any other answer that is not text, comes through as base64 when host code asks for `answerAs: 'base64'`:
+
+```ts host
+cadflow.functions.handle('acme.picture', async () => (await cadflow.net.fetch('https://example.com/bolt.png', { answerAs: 'base64' })).text);
+```
+
+Page code then shows it as a `data:` address, the only kind of picture it can show:
 
 ```ts
-// In host code, with example.com in the manifest's network.
-cadflow.functions.handle('acme.picture', async () => (await cadflow.net.fetch('https://example.com/bolt.png', { answerAs: 'base64' })).text);
-
-// In page code.
 const picture = await cadflow.functions.call('acme.picture');
 const { React } = cadflow.screen;
 cadflow.screen.show({ place: 'side', title: 'Bolt' }, React.createElement('img', { src: `data:image/png;base64,${picture}`, alt: 'Bolt' }));

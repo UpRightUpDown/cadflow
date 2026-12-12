@@ -2578,6 +2578,14 @@ The manifest of acme, the made-up package every example uses:
       "errors": {
         "no-folder": "No parts folder is chosen."
       }
+    },
+    {
+      "id": "acme.picture",
+      "description": "Answers a bolt's picture from example.com, as base64.",
+      "host": true,
+      "result": {
+        "type": "string"
+      }
     }
   ],
   "events": [

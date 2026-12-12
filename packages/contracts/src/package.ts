@@ -283,6 +283,7 @@ export const acmeManifest = {
       result: { type: 'array', items: { type: 'string' } },
       errors: { 'no-folder': 'No parts folder is chosen.' },
     },
+    { id: 'acme.picture', description: "Answers a bolt's picture from example.com, as base64.", host: true, result: { type: 'string' } },
   ],
   events: [
     { id: 'acme.turning', kind: 'before', description: 'Acme is about to turn the view. Pass on another view, or stop the turn.', data: { type: 'object', properties: { view: { type: 'string' } }, required: ['view'] } },
