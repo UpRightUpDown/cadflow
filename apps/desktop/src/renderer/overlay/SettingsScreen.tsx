@@ -313,7 +313,7 @@ export function SettingsScreen({ state }: { state: ShellState }) {
               if (rows.length === 0) return null;
               return (
                 <div key={section ?? ''} className="flex flex-col">
-                  {section && <h3 className="mt-4 text-sm font-semibold text-foreground">{section}</h3>}
+                  {section && <h3 className="mt-4 text-sm font-semibold text-muted-foreground">{section}</h3>}
                   <div className="divide-y divide-border">
                     {rows.map((setting) => (
                       <SettingRow key={setting.id} setting={setting} platform={state.platform} />
