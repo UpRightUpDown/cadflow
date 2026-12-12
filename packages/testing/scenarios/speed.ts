@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { commandsRun } from '@cadflow/contracts/shell';
-import { findPage, type Page } from '../src/devtools.ts';
+import { findPage, waitFor, type Page } from '../src/devtools.ts';
 import { launchApp, launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -24,14 +24,25 @@ const record = (name: keyof typeof targets, what: string, times: number[]) => {
   console.log(`  ${what}: median ${Math.round(median)} ms, target ${targets[name]} ms (each try: ${times.map(Math.round).join(', ')})`);
 };
 
-// Arms the page to note the start of the first frame it draws once `condition` holds, as a time
-// this process's Date.now() can be compared with. A hidden page draws no frames, so a tab's first
-// frame after it shows is the one that shows it.
-const armDrawn = (page: Page, condition: string) =>
-  page.read<void>(`void (window.cadflowDrawn = new Promise((done) => {
-    const check = () => (${condition}) ? done(performance.timeOrigin + performance.now()) : requestAnimationFrame(check);
+// Arms the page to note when it has drawn the first frame in which `condition` holds, as a time
+// this process's Date.now() can be compared with. A message posted from a frame's callbacks runs
+// once that frame's rendering is done, so slow work anywhere in the frame counts. A hidden page
+// draws no frames, so a tab's first frame after it shows is the one that shows it.
+// It first waits for `before` to hold, re-checked as the page changes or hides, so what is left of
+// the last try, such as the closed palette's box before it unmounts, cannot end this one at once.
+const armDrawn = (page: Page, before: string, condition: string) =>
+  page.read<void>(`new Promise((ready) => {
+    const settled = () => (${before}) && (observer.disconnect(), document.removeEventListener('visibilitychange', settled), ready());
+    const observer = new MutationObserver(settled);
+    observer.observe(document, { subtree: true, childList: true });
+    document.addEventListener('visibilitychange', settled);
+    settled();
+  }).then(() => void (window.cadflowDrawn = new Promise((done) => {
+    const after = new MessageChannel();
+    after.port1.onmessage = () => done(performance.timeOrigin + performance.now());
+    const check = () => (${condition}) ? after.port2.postMessage(null) : requestAnimationFrame(check);
     requestAnimationFrame(check);
-  }))`);
+  })))`);
 const drawn = (page: Page) => page.read<number>('window.cadflowDrawn');
 const element = (address: string) => address.split('/e/')[1]!;
 
@@ -42,10 +53,12 @@ for (let i = 0; i < 5; i++) {
   const app = await launchApp({ devtools: true });
   try {
     const shell = await findPage(join(app.run, 'profile'), 'the shell page', (url) => /index\.html#?$/.test(url));
-    const painted = await shell.read<number>(`new Promise((done) => new PerformanceObserver((list) => {
+    // The page can be found while it is still loading, which ends a read sent to it; the paint is
+    // kept in the page's timeline, so reading again loses nothing.
+    const painted = await waitFor('the shell to draw', () => shell.read<number>(`new Promise((done) => new PerformanceObserver((list) => {
       const paint = list.getEntriesByName('first-contentful-paint')[0];
       if (paint) done(performance.timeOrigin + paint.startTime);
-    }).observe({ type: 'paint', buffered: true }))`);
+    }).observe({ type: 'paint', buffered: true }))`));
     shell.close();
     starts.push(painted - before);
   } finally {
@@ -63,8 +76,8 @@ try {
   // slowest, as the overlay's code warms up.
   const overlay = await findPage(profile, 'the overlay page', (url) => url.endsWith('index.html#overlay'));
   const palette: number[] = [];
-  for (let i = 0; i < 10; i++) {
-    await armDrawn(overlay, `document.querySelector('[cmdk-input]')`);
+  for (let i = 0; i < 9; i++) {
+    await armDrawn(overlay, `!document.querySelector('[cmdk-input]')`, `document.querySelector('[cmdk-input]')`);
     const before = Date.now();
     await client.call(commandsRun, { id: 'palette.open' });
     palette.push((await drawn(overlay)) - before);
@@ -87,10 +100,10 @@ try {
 
   // Tab switch: from switching between the two Onshape tabs to the first frame of the one shown.
   const switches: number[] = [];
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 19; i++) {
     const to = i % 2 === 0 ? studio.id : assembly.id;
     const page = pages.get(to)!;
-    await armDrawn(page, `document.visibilityState === 'visible'`);
+    await armDrawn(page, `document.visibilityState === 'hidden'`, `document.visibilityState === 'visible'`);
     const before = Date.now();
     await client.call(tabsSwitch, { id: to });
     switches.push((await drawn(page)) - before);
@@ -101,7 +114,7 @@ try {
   // Command: a package's command that reads the Part Studio, from running it to its answer.
   await client.call(tabsSwitch, { id: studio.id });
   const commands: number[] = [];
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 9; i++) {
     const before = performance.now();
     const { result } = await client.call(commandsRun, { id: 'acme.blocks.list' });
     commands.push(performance.now() - before);
@@ -114,7 +127,7 @@ try {
 
 const missed = Object.entries(targets).filter(([name, target]) => measured[name]! > target);
 assert.deepEqual(
-  missed.map(([name, target]) => `${name}: ${Math.round(measured[name]!)} ms, target ${target} ms`),
+  missed.map(([name, target]) => `${name}: ${measured[name]!.toFixed(1)} ms, target ${target} ms`),
   [],
   'cadflow missed a speed target.',
 );
