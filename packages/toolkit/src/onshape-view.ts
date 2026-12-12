@@ -134,7 +134,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
 
   const off = new Map<string, string>();
   function use(piece: string): unknown {
-    if (off.has(piece)) throw new Missing(off.get(piece));
+    if (off.has(piece)) throw new Missing(`Onshape's page has changed and cadflow could not find the ${piece}.`);
     if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
     return pieces[piece]!.find();
   }
@@ -355,7 +355,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     selfTest(commit = true) {
       const here = place();
       return Object.entries(pieces)
-        .filter(([, piece]) => piece.places.includes(here))
+        // The place is read through btTs, which a release may drop: then every piece is looked for.
+        .filter(([, piece]) => piece.places.includes(here) || (here === 'none' && !btTs()))
         .map(([name]) => {
           try {
             use(name);
@@ -372,7 +373,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
       const given = typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {};
       const owner = typeof given.owner === 'string' ? given.owner : '';
-      if (name !== 'view.endEffects' && place() === 'none') {
+      // Without btTs the place cannot be read, and the call answers that its pieces are missing.
+      if (name !== 'view.endEffects' && place() === 'none' && btTs()) {
         return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and the tab on screen is neither.` } };
       }
       const attempt = (): { answer: ToolkitAnswer; notShown: boolean } => {
