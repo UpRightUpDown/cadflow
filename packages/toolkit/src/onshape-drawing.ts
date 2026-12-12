@@ -203,9 +203,9 @@ export function withDrawing(
   // Runs and cancels go one at a time: two runs at once would both find no command open, and the
   // second's ^C^C would cancel the first.
   let acting: Promise<unknown> = Promise.resolve();
-  const ask = async (name: string, args: unknown): Promise<ToolkitAnswer> => {
+  const ask = async (name: string, args: unknown, element = page.element()): Promise<ToolkitAnswer> => {
     if (!frame) return { error: { code: 'not-available', message: `${name} is off: cadflow cannot reach a Drawing's editor in this tab. Onshape itself is fine.` } };
-    const request: DrawingRequest = { name, args: typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}, fail, off, element: page.element() };
+    const request: DrawingRequest = { name, args: typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}, fail, off, element };
     let raw: unknown;
     try {
       raw = await frame(`(${onshapeDrawing.toString()})(${JSON.stringify(request)})`);
@@ -223,7 +223,9 @@ export function withDrawing(
       const here = page.place();
       if (here !== 'drawing') return { error: { code: 'wrong-place', message: `${name} works only in a Drawing, and the tab on screen is not one.` } };
       if (name !== 'drawing.run' && name !== 'drawing.cancel') return ask(name, args);
-      const answer = acting.then(() => ask(name, args));
+      // A call waiting its turn still acts on the Drawing it was made in, though another is shown by then.
+      const element = page.element();
+      const answer = acting.then(() => ask(name, args, element));
       acting = answer;
       return answer;
     },

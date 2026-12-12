@@ -128,12 +128,12 @@ describe('onshapeDrawing', () => {
 });
 
 // The page's toolkit, as far as withDrawing uses it: the place on screen, and its own functions.
-function pageKit(place: ReturnType<OnshapePage['place']>): OnshapePage {
+function pageKit(place: ReturnType<OnshapePage['place']>, shown = () => 'e1'): OnshapePage {
   return {
     ready: () => true,
     selfTest: () => [{ piece: 'documentModel', ok: true }],
     place: () => place,
-    element: () => 'e1',
+    element: shown,
     workspace: () => 'w1',
     call: (name) => ({ value: `page ${name}` }),
     watch: () => null,
@@ -189,6 +189,29 @@ describe('withDrawing', () => {
     expect(first).toEqual({ value: { id: 'OSCREATEHATCH' } });
     expect(second).toMatchObject({ error: { code: 'busy' } });
     expect(open.ran).toEqual(['^C^C_OSCREATEHATCH']);
+  });
+
+  it('acts on the Drawing a waiting call was made in, after another Drawing is shown', async () => {
+    const a = editor();
+    const b = editor();
+    b.root.location.search = '?documentId=d1&elementId=e2';
+    let shown = 'e1';
+    // As the tab does: each Drawing's editor stays in a frame of its own, and the first answer wins.
+    const frames = [inFrame(a.root), inFrame(b.root)];
+    const kit = withDrawing(pageKit('drawing', () => shown), async (code) => {
+      for (const frame of frames) {
+        const found = await frame(code);
+        if (found != null) return found;
+      }
+      return null;
+    }, []);
+    const run = kit.call('drawing.run', { id: 'OSCREATEHATCH' });
+    const cancel = kit.call('drawing.cancel', {});
+    shown = 'e2';
+    expect(await run).toEqual({ value: { id: 'OSCREATEHATCH' } });
+    expect(await cancel).toEqual({ value: { cancelled: true } });
+    expect(a.ran).toEqual(['^C^C_OSCREATEHATCH', '^C^C']);
+    expect(b.ran).toEqual([]);
   });
 
   it('turns nothing off while the editor has not loaded, and works once it has', async () => {
