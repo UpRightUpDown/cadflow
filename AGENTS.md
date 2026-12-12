@@ -6,7 +6,7 @@ The principles that settle arguments, highest first:
 
 - **Onshape keeps working.** If part of cadflow fails, that part turns itself off and Onshape carries on as it would in a browser.
 - **The base is a blank slate.** cadflow adds no CAD command, no key that acts on a model and nothing drawn over Onshape.
-- **Through the page's own channels.** cadflow acts through Onshape's own page code and WebSocket. Nothing fakes a click or calls Onshape's REST API.
+- **Through the page's own channels.** cadflow acts through Onshape's code, services and WebSocket. Nothing fakes a click or makes its own request.
 - **Every action has a name.** Anything a person can do is a command that the palette, a key, a package and outside control can all run.
 
 ## Taste
