@@ -82,13 +82,16 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return nodes;
       },
     },
-    // The Part Studio's parts, as its part list shows them.
+    // The Part Studio's parts, as its part list holds them, hidden ones too.
     parts: {
       places: ['partStudio'],
       find: () => {
-        const element = use('activeElement');
-        if (!isFunction(element, 'getVisibleBodiesParts')) throw new Missing('Not found.');
-        return element;
+        const found = ((((any.btTs as Any | undefined)?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller as Any | undefined;
+        const controller = typeof found?.getOpenDocumentController === 'function' ? (found.getOpenDocumentController as () => unknown)() : undefined;
+        const list = isFunction(controller, 'getActivePartListController') ? (controller as { getActivePartListController: () => { partListModel?: unknown } | null }).getActivePartListController()?.partListModel : undefined;
+        if (list == null) throw new Missing('Not found.');
+        if (!isFunction(list, 'getPartsArray')) throw new Missing('Found, but not in the shape cadflow expects.');
+        return list;
       },
     },
     // The canvas says which standard view it shows, once a turn has finished.
@@ -373,9 +376,19 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       places: ['partStudio'],
       needs: ['activeElement', 'parts'],
       run: () => {
-        type Part = { id: string; name: string; material?: { id?: string; name?: string; libraryName?: string; properties?: Record<string, { value?: string; units?: string }> }; appearance?: { color?: Uint8Array; opacity?: number } };
+        type Part = {
+          id: string;
+          name: string;
+          isHidden?: boolean;
+          isFlattenedSheetMetalBody?: boolean;
+          isBendCenterLineBody?: boolean;
+          material?: { id?: string; name?: string; libraryName?: string; properties?: Record<string, { value?: string; units?: string }> };
+          appearance?: { color?: Uint8Array; opacity?: number };
+        };
         const hex = (color: Uint8Array) => `#${Array.from(color, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
-        return ((use('parts') as { getVisibleBodiesParts: () => Part[] }).getVisibleBodiesParts()).map((part) => {
+        // The list draws a sheet metal part's flat and bend lines under the part, not as parts.
+        const listed = (use('parts') as { getPartsArray: () => Part[] }).getPartsArray().filter((part) => !part.isFlattenedSheetMetalBody && !part.isBendCenterLineBody);
+        return listed.map((part) => {
           const m = part.material;
           const density = m?.properties?.DENS;
           // A colour of the part's own; without one Onshape draws it in a colour of its choosing.
@@ -386,6 +399,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             material: m?.id ? { name: String(m.name ?? ''), library: m.libraryName || null, density: density?.units === 'kg/m^3' ? Number(density.value) : null } : null,
             color: own ? hex(own.color!) : null,
             opacity: own ? Math.round(((own.opacity ?? 255) / 255) * 100) / 100 : 1,
+            hidden: part.isHidden === true,
           };
         });
       },

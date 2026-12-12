@@ -212,7 +212,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       classesFor('partProperties');
       const partList = call(use('documentController'), 'getActivePartListController');
       if (partList == null) throw new Missing('The part list was not found.');
-      if (!has(partList, 'createRenameMessage')) throw shapeless();
+      if (!has(partList, 'createRenameMessage') || !has((partList as Any).partListModel, 'getPartsArray')) throw shapeless();
       return partList;
     },
     // The material dialog's own service builds a material of the package's own, so it is sent exactly
@@ -478,9 +478,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
     return { inside, ends, names, order };
   };
-  // The Part Studio's parts, as its part list shows them.
-  type PartModel = Msg & { id: string; name: string; isHidden: boolean; visibility: number; material: Msg; appearance: { color: Uint8Array; opacity: number } };
-  const partsNow = () => call(element(), 'getVisibleBodiesParts') as PartModel[];
+  // The Part Studio's parts, as its part list holds them, hidden ones too, leaving out the sheet
+  // metal flat and bend lines it draws but lists under their part.
+  type PartModel = Msg & { id: string; name: string; isHidden: boolean; visibility: number; material: Msg; appearance: { color: Uint8Array; opacity: number }; isFlattenedSheetMetalBody?: boolean; isBendCenterLineBody?: boolean };
+  const partsNow = () =>
+    ((use('partProperties') as { partListModel: { getPartsArray(): PartModel[] } }).partListModel.getPartsArray()).filter((p) => !p.isFlattenedSheetMetalBody && !p.isBendCenterLineBody);
   // A material's own words, for telling one material from another.
   const materialKey = (m: Msg) => {
     const properties = Object.values((m.properties ?? {}) as Record<string, Msg>).map((p) => [p.name, p.value, p.units]);
@@ -1013,7 +1015,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       // once the part list shows the part as it was before the step's first change to it.
       const state = () => {
         const p = part(id);
-        return JSON.stringify([p.name, materialKey(p.material), Array.from(p.appearance?.color ?? []), p.appearance?.opacity]);
+        return JSON.stringify([p.name, materialKey(p.material), Array.from(p.appearance?.color ?? []), p.appearance?.opacity, p.isHidden]);
       };
       const strictly = (landed: () => boolean, start: () => Started | null): Prepared => ({
         start() {
@@ -1080,6 +1082,20 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             if (shows()) return null;
             const { color, opacity } = wanted();
             return batch('Change part appearance', (property) => Object.assign(property.appearance as object, { color: new Uint8Array(color), opacity }));
+          }),
+        );
+      }
+      if (change.hidden !== undefined) {
+        // The part list's own hide and show: a bare part property with the visibility alone.
+        const wanted = change.hidden;
+        const shows = () => part(id).isHidden === wanted;
+        prepared.push(
+          strictly(shows, () => {
+            if (shows()) return null;
+            const message = make('ui.GBTUiPartProperty', { elementId, isHidden: wanted, visibility: wanted ? 0 : 1 });
+            (message.partQuery as Msg).transientId = [id];
+            message.editDescription = label(message.constructEditMessage(wanted ? 'Hide' : 'Show', part(id).name));
+            return sends(message);
           }),
         );
       }

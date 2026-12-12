@@ -43,7 +43,7 @@ export type PlannedChange =
   | { delete: string }
   | { variable: string; expression: string }
   | { deleteVariable: string }
-  | { part: string; name?: string; material?: PlannedMaterial; color?: [number, number, number]; opacity?: number }
+  | { part: string; name?: string; material?: PlannedMaterial; color?: [number, number, number]; opacity?: number; hidden?: boolean }
   | { folder: { name: string; holds: string[]; ref?: string } }
   | { unpack: string }
   | { addInput: { name: string; options: string[]; ref?: string } }
@@ -113,6 +113,7 @@ const kinds = {
     material: z.union([z.strictObject({ name, density: z.number().finite().positive() }), z.strictObject({ from: id })]).optional(),
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb, such as #ff0000').optional(),
     opacity: z.number().min(0).max(1).optional(),
+    hidden: z.boolean().optional(),
   }),
   folder: z.strictObject({ folder: z.strictObject({ name, holds: z.array(id).min(1).max(500), ref: id.optional() }) }),
   unpack: z.strictObject({ unpack: id }),
@@ -318,17 +319,18 @@ function planOne(change: unknown): PlannedChange {
 
 // Onshape keeps a colour as three bytes and its opacity as one, from 0 to 255.
 function planPart(c: z.infer<typeof kinds.part>): PlannedChange {
-  const { part, material, color, opacity } = c;
+  const { part, material, color, opacity, hidden } = c;
   // Onshape keeps a part's name without spaces around it.
   const newName = c.name?.trim();
   if (newName === '') throw about('give a part a name that is not only spaces.');
-  if (newName === undefined && material === undefined && color === undefined && opacity === undefined) throw about('give a part change at least one of name, material, color or opacity.');
+  if (newName === undefined && material === undefined && color === undefined && opacity === undefined && hidden === undefined) throw about('give a part change at least one of name, material, color, opacity or hidden.');
   return {
     part,
     ...(newName !== undefined ? { name: newName } : {}),
     ...(material ? { material: 'from' in material ? { from: material.from } : { custom: material } } : {}),
     ...(color ? { color: [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)) as [number, number, number] } : {}),
     ...(opacity !== undefined ? { opacity: Math.round(opacity * 255) } : {}),
+    ...(hidden !== undefined ? { hidden } : {}),
   };
 }
 
