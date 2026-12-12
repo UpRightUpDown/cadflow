@@ -35,7 +35,8 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
   const pollAgainEvery = 2 * 60_000;
   const largest = 50 * 1024 * 1024;
   // Callers stop waiting at 60 s, counted from before the call reached the page, so a little less here.
-  // A file ready later has no one to take it, so its notification stays in Onshape's for the person.
+  // A file ready later may have no one to take it, so its notification stays in Onshape's for the person.
+  // Page code that waits longer still gets the file; the notification left over is accepted.
   const callersWait = 55_000;
 
   // Onshape's names for the formats, and the extension it gives each translated file.

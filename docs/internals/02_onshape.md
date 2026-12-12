@@ -145,7 +145,7 @@ Onshape's Export dialog sends no socket message: it asks its services for the fi
 - **Every other format is a translation.** `DocumentWorkspaceResource.translateFormatNew` asks for it, with the `connectionId` the notification will carry, and the page is told it is ready by a notification it polls for: the event bus hands round each poll as `USER_NOTIFICATIONS_UPDATED`. The ready file's notification has the `eventKey` `Download:<connectionId>` and its `foreignId`; a failed one is the notification under the answer's `translationEventKey`, with `stageResultMap.TRANSLATION` failing. The page downloads only a file for its own connection id, so cadflow sends one of its own and the page leaves its file alone. Broadcasting `TRANSLATE_REQUESTED`, as the dialog does, makes the page poll fast for a while.
 - **The file** is at `ExportService.makeDownloadForeignUrl`. The page downloads it through a hidden frame with `DownloadService.downloadURL`, then deletes the notification; cadflow does the same, or reads the file through `$http` to hand it to the package.
 - **What the dialog sends** is in the toolkit's code, read from the dialog's own requests. An Assembly's leaves hidden instances out. A bad part id is refused at once with Onshape's message.
-- **Callers stop waiting first.** An outside call and a command give up after a minute, and a translation can take longer. A file ready after that keeps its notification, so the person can download it from Onshape's.
+- **Callers stop waiting first.** An outside call, a command and host code give up after a minute, and a translation can take longer. A file ready after that keeps its notification, so the person can download it from Onshape's.
 
 ## The screen
 
