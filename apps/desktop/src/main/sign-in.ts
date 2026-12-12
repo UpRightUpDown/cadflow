@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { safeStorage, type WebContents } from 'electron';
 import { z } from 'zod';
 import { writeWhole } from '@cadflow/runtime/jsonc-file';
+import { OperationError } from '@cadflow/runtime/operations';
 import type { Login, LoginStore, SignInTab } from '@cadflow/runtime/sign-back-in';
 import { typedSignIn } from '@cadflow/contracts/page';
 
@@ -55,6 +56,18 @@ export function loginStore(profile: string, warn: (message: string) => void): Lo
       if (!kept.paused) write({ ...kept, paused: true });
     },
     paused: () => kept.paused === true,
+    saved: () => kept.login !== undefined,
+    // The whole file is written anew, so no copy of the encrypted login stays in it. If that
+    // fails, the login stays offered to forget and nothing signs in on its own until restart.
+    forget: () => {
+      try {
+        writeWhole(path, JSON.stringify({ paused: true }));
+        kept = { paused: true };
+      } catch (error) {
+        kept = { ...kept, paused: true };
+        throw new OperationError('failed', `The saved Onshape login could not be deleted: ${String(error)}`);
+      }
+    },
   };
 }
 

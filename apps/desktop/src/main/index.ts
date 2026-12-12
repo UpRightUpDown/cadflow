@@ -306,6 +306,7 @@ const browser = {
   installs,
   checkAll,
   tour,
+  signBackIn,
   chooseFolder: async (title = 'Choose a package folder') => {
     const window = (shell ?? openWindow()).window;
     const picked = await dialog.showOpenDialog(window, { title, properties: ['openDirectory'] });
