@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { BrowserWindow, nativeTheme, WebContentsView, type IpcMainEvent, type IpcMainInvokeEvent, type Rectangle, type WebContents } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import type { Screen, ShellEvent, ShellState, TourStep } from '@cadflow/contracts/shell';
-import { shellHeight, tabRowHeight, windowBackground, windowForeground } from '@cadflow/ui/window';
+import { shellHeight, tabRowHeight, transparent, windowBackground, windowForeground } from '@cadflow/ui/window';
 import icon from '../../../../build/icon.png?asset';
 import { isShellPage, shellPageUrl } from './own-page.ts';
 import { Tabs } from './tabs.ts';
@@ -84,7 +84,7 @@ export class ShellWindow {
     }
 
     this.#overlay = new WebContentsView({ webPreferences });
-    this.#overlay.setBackgroundColor('#00000000');
+    this.#overlay.setBackgroundColor(transparent);
     this.#overlay.setVisible(false);
     this.window.contentView.addChildView(this.#overlay);
     this.#load(this.window.webContents, '');

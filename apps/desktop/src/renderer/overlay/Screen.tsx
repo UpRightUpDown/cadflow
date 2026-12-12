@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { Problem } from '@cadflow/contracts/operations';
 import { Button } from '@cadflow/ui/components/button';
 import { Input } from '@cadflow/ui/components/input';
+import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { run } from '../bridge.ts';
 
 const close = () => run('screen.close');
@@ -39,9 +40,11 @@ export function Screen({
             <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" strokeWidth={1.75} />
             <Input autoFocus aria-label={`Search ${title.toLowerCase()}`} placeholder="Search" value={search} onChange={(event) => onSearch(event.target.value)} className="pl-7" />
           </div>
-          <Button variant="ghost" size="icon" aria-label={`Close ${title.toLowerCase()}`} title="Close (Esc)" onClick={close}>
-            <X className="size-4" strokeWidth={1.75} />
-          </Button>
+          <Tooltip label="Close" keys="Escape">
+            <Button variant="ghost" size="icon" aria-label={`Close ${title.toLowerCase()}`} onClick={close}>
+              <X className="size-4" strokeWidth={1.75} />
+            </Button>
+          </Tooltip>
         </div>
         {problems.map((problem) => (
           <p key={`${problem.file}:${problem.line ?? 0}:${problem.message}`} className="flex items-start gap-2 rounded-md bg-muted px-3 py-2 text-sm text-foreground">

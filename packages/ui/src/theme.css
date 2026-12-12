@@ -27,6 +27,7 @@
   --color-pressed: var(--pressed);
   --color-scrim: var(--scrim);
   --shadow-overlay: var(--shadow-overlay);
+  --shadow-tab: var(--shadow-tab);
   --radius-md: var(--radius);
   --radius-lg: var(--radius-lg);
   --font-sans: var(--font-sans);

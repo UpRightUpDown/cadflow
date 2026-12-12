@@ -4,6 +4,7 @@ import { Button } from '@cadflow/ui/components/button';
 import { Input } from '@cadflow/ui/components/input';
 import { NativeSelect } from '@cadflow/ui/components/native-select';
 import { Switch } from '@cadflow/ui/components/switch';
+import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, failureMessage } from '../bridge.ts';
 import { matches, Screen } from './Screen.tsx';
 
@@ -52,9 +53,9 @@ function FolderSetting({ setting, onError }: { setting: SettingInfo; onError: (m
     );
   return (
     <div className="flex items-center gap-2">
-      <span className={`max-w-56 truncate text-xs ${path ? 'text-foreground' : 'text-muted-foreground'}`} title={path || undefined}>
-        {path || 'No folder chosen'}
-      </span>
+      <Tooltip label={path} hidden={!path}>
+        <span className={`max-w-56 truncate text-xs ${path ? 'text-foreground' : 'text-muted-foreground'}`}>{path || 'No folder chosen'}</span>
+      </Tooltip>
       <Button id={setting.id} variant="outline" size="sm" onClick={() => void choose()}>
         Choose…
       </Button>
