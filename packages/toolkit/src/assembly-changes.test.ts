@@ -83,12 +83,55 @@ describe('planAssemblyChanges', () => {
     expect(failure([{ pattern: { type: 'linear', seeds: ['a'], axis: { instance: 'a', id: 'JHl' }, count: 3 } }]).message).toMatch(/^Change 1, pattern/);
   });
 
+  it('plans mate relations by the names Onshape gives their types, with a ratio or a distance per turn', () => {
+    expect(
+      planAssemblyChanges([
+        { relation: { type: 'gear', mates: ['m1', 'm2'], ratio: 2, ref: 'g' } },
+        { relation: { type: 'linear', mates: ['m1', 'm2'], reverse: true, name: 'Follow' } },
+        { relation: { type: 'rackAndPinion', mates: ['s', 'r'], perTurn: '10 mm' } },
+        { relation: { type: 'screw', mates: ['c'], perTurn: '1.5 mm' } },
+      ]),
+    ).toEqual({
+      plan: [
+        { relation: { type: 'GEAR', mates: ['m1', 'm2'], ratio: 2, ref: 'g' } },
+        { relation: { type: 'LINEAR', mates: ['m1', 'm2'], reverse: true, name: 'Follow' } },
+        { relation: { type: 'RACK_AND_PINION', mates: ['s', 'r'], perTurn: '10 mm' } },
+        { relation: { type: 'SCREW', mates: ['c'], perTurn: '1.5 mm' } },
+      ],
+    });
+    expect(failure([{ relation: { type: 'screw', mates: ['a', 'b'], perTurn: '1 mm' } }]).message).toBe('Change 1: a screw relation takes one cylindrical mate.');
+    expect(failure([{ relation: { type: 'gear', mates: ['a'] } }]).message).toBe('Change 1: a gear relation takes two mates.');
+    expect(failure([{ relation: { type: 'gear', mates: ['a', 'a'] } }]).message).toBe('Change 1: a gear relation takes two different mates.');
+    expect(failure([{ relation: { type: 'rackAndPinion', mates: ['a', 'b'] } }]).message).toBe("Change 1: give a rackAndPinion relation its distance per turn, such as perTurn: '10 mm'.");
+    expect(failure([{ relation: { type: 'gear', mates: ['a', 'b'], perTurn: '10 mm' } }]).message).toBe('Change 1: a gear relation takes a ratio, not perTurn.');
+    expect(failure([{ relation: { type: 'screw', mates: ['a'], perTurn: '1 mm', ratio: 2 } }]).message).toBe('Change 1: a screw relation takes perTurn, not a ratio.');
+    expect(failure([{ relation: { type: 'gear', mates: ['a', 'b'], ratio: 0 } }]).message).toMatch(/^Change 1, relation\.ratio: /);
+  });
+
+  it('plans replicating instances onto the matching faces of others', () => {
+    expect(planAssemblyChanges([{ replicate: { seeds: ['bolt'], mate: 'f', targets: ['plate'], ref: 'r' } }])).toEqual({ plan: [{ replicate: { seeds: ['bolt'], mate: 'f', targets: ['plate'], ref: 'r' } }] });
+    expect(failure([{ replicate: { seeds: [], mate: 'f', targets: ['plate'] } }]).message).toMatch(/^Change 1, replicate\.seeds: /);
+  });
+
+  it("plans driving a mate in metres and radians, by Onshape's numbers for its degrees of freedom", () => {
+    expect(planAssemblyChanges([{ drive: 'hinge', to: { angle: 90 } }, { drive: 'slide', to: { z: 12.5, x: -3 } }])).toEqual({
+      plan: [
+        { drive: 'hinge', values: { 3: Math.PI / 2 } },
+        { drive: 'slide', values: { 0: -0.003, 2: 0.0125 } },
+      ],
+    });
+    expect(failure([{ drive: 'hinge', to: {} }]).message).toBe('Change 1, to: give at least one of x, y, z or angle.');
+    // A value left undefined, as `to: { x: maybeX, angle }` leaves it, is left out.
+    expect(planAssemblyChanges([{ drive: 'hinge', to: { x: undefined, angle: 90 } }])).toEqual({ plan: [{ drive: 'hinge', values: { 3: Math.PI / 2 } }] });
+    expect(failure([{ drive: 'hinge', to: { x: undefined } }]).message).toBe('Change 1, to: give at least one of x, y, z or angle.');
+  });
+
   it('names the change and the field of a mistake', () => {
     expect(failure([{ move: 'a', to: [0, 0, 0], into: 'f' }]).message).toMatch(/^Change 1/);
     expect(failure([{ folder: { name: 'A', holds: [] } }]).message).toMatch(/^Change 1, folder\.holds: /);
     expect(failure({ insert: {} })).toEqual({ code: 'invalid-args', message: expect.stringContaining('a list of changes') });
     expect(failure([])).toEqual({ code: 'invalid-args', message: 'Give assembly.change at least one change.' });
-    expect(failure([{ fix: 'a' }, { glue: 'a' }]).message).toBe('Change 2 must have one of insert, suppress, unsuppress, group, pattern, mirror, mate, connector, edit, rename, move, fix, unfix, hide, show, delete, folder, unpack or configure.');
+    expect(failure([{ fix: 'a' }, { glue: 'a' }]).message).toBe('Change 2 must have one of insert, suppress, unsuppress, group, pattern, mirror, mate, relation, replicate, drive, connector, edit, rename, move, fix, unfix, hide, show, delete, folder, unpack or configure.');
     expect(failure([{ mate: { type: 'welded', between: [{ origin: 'a' }, { origin: 'b' }] } }]).message).toMatch(/^Change 1, mate\.type: /);
     expect(failure([{ insert: { from: 'Part Studio 1', at: [0, 0, 0], onto: { origin: 'a' } } }]).message).toBe('Change 1: give an insert at or onto, not both.');
     expect(failure([{ mate: { type: 'fastened', between: [{ origin: 'a' }, { origin: 'a' }] } }]).message).toBe('Change 1: a mate joins two different connectors.');

@@ -430,6 +430,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           mateType?: string;
           mateConnectors?: string[];
           occurrences?: string[];
+          relationType?: string;
+          mates?: string[];
         };
         const tree = use('assemblyTree') as Map<string, TreeNode>;
         const occurrences = use('occurrences') as Record<string, { occurrenceData?: { transform: Record<string, number>; isFixed: boolean; isHidden: boolean } }>;
@@ -485,23 +487,29 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const features = top.filter(([path]) => /^mateList\.[^.]+$/.test(path)).map(([path, node]) => [path.slice('mateList.'.length), node] as const);
         // Each of a mate's connectors is its own, under it, or one at the top of the Assembly.
         const owner = (mate: string, connector: string) => (tree.get(`mateList.${mate}.${connector}`) ?? tree.get(`mateList.${connector}`))?.occurrences?.[0] ?? null;
+        // Onshape's names for kinds, such as PIN_SLOT, in the api's words, such as pinSlot.
+        const camel = (type: string | undefined) =>
+          String(type ?? '')
+            .toLowerCase()
+            .replace(/_(.)/g, (_, letter: string) => letter.toUpperCase());
         const mates = features
           .filter(([, node]) => kind(node) === 'Mate')
           .map(([id, node]) => ({
             id,
             name: String(node.displayName ?? ''),
-            type: String(node.mateType ?? '')
-              .toLowerCase()
-              .replace(/_(.)/g, (_, letter: string) => letter.toUpperCase()),
+            type: camel(node.mateType),
             ...state(node),
             instances: (node.mateConnectors ?? []).map((connector) => owner(id, connector)),
           }));
         const connectors = features.filter(([, node]) => kind(node) === 'MateConnector').map(([id, node]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node) }));
+        const relations = features
+          .filter(([, node]) => kind(node) === 'MateRelation')
+          .map(([id, node]) => ({ id, name: String(node.displayName ?? ''), type: camel(node.relationType), mates: [...(node.mates ?? [])], ...state(node) }));
         // Patterns, mirrors and replicates sit at the top by their own ids, with what they make under them.
         const patterns = top
           .filter(([path, node]) => !path.includes('.') && kind(node) === 'ParametricInstance')
           .map(([path, node]) => ({ id: path, name: String(node.displayName ?? ''), ...state(node, flagged(node)) }));
-        return { instances, mates, connectors, folders, patterns };
+        return { instances, mates, connectors, relations, folders, patterns };
       },
     },
     'view.turnTo': {
