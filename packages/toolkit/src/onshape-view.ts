@@ -232,7 +232,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     });
 
   // Onshape keeps metres; the api speaks millimetres, rounded to a nanometre.
-  const mm = (metres: number) => Math.round(metres * 1e6) / 1e3;
+  // Adding 0 makes -0 plain 0.
+  const mm = (metres: number) => Math.round(metres * 1e6) / 1e3 + 0;
   const vectorOf = (given: unknown, what: string): Vector => {
     if (!Array.isArray(given) || given.length !== 3 || !given.every((n) => typeof n === 'number' && Number.isFinite(n))) throw new RangeError(`${what} is three numbers, such as [0, 0, 1].`);
     return given as Vector;
@@ -242,7 +243,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     if (length < 1e-9) throw new RangeError(`${what} must not be [0, 0, 0].`);
     return v.map((n) => n / length) as Vector;
   };
-  const round = (v: ArrayLike<number>) => Array.from(v, (n) => Math.round(n * 1e9) / 1e9) as Vector;
+  const round = (v: ArrayLike<number>) => Array.from(v, (n) => Math.round(n * 1e9) / 1e9 + 0) as Vector;
   const cross = (a: Vector, b: Vector): Vector => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const near = (a: ArrayLike<number>, b: ArrayLike<number>, within: number) => Array.from(a).every((n, i) => Math.abs(n - b[i]!) <= within);
@@ -259,6 +260,19 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       height: perspective ? null : mm(camera.top - camera.bottom),
     };
   }
+
+  // Whether the view shows a camera, in metres: where it looks from and along, its up, its projection,
+  // and the height an orthographic view shows.
+  const shows = (viewer: Viewer, want: { eye: ArrayLike<number>; direction: ArrayLike<number>; up: ArrayLike<number>; perspective: boolean; height: number }) => () => {
+    const c = viewer.getCamera();
+    // An orthographic view shows the same from anywhere along its direction, and Onshape moves its
+    // eye there to keep the model in front of it.
+    const moved = Array.from(c.eye, (n, i) => n - want.eye[i]!) as Vector;
+    const along = want.perspective ? 0 : dot(moved, Array.from(want.direction) as Vector);
+    const off = moved.map((n, i) => n - along * want.direction[i]!);
+    const extent = want.perspective || Math.abs(c.top - c.bottom - want.height) <= 1e-6 * want.height;
+    return c.isPerspective() === want.perspective && near(off, [0, 0, 0], 1e-6) && near(c.direction, want.direction, 1e-6) && near(c.up, want.up, 1e-6) && extent;
+  };
 
   // A camera as a named view holds it: its frame, column by column, the right, up and back
   // directions and the eye, and the view's extent for an orthographic view.
@@ -288,20 +302,11 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       isPerspective: perspective,
       angle: now.getPerspectiveCamera().angle,
     });
-    const there = () => {
-      const c = viewer.getCamera();
-      // An orthographic view shows the same from anywhere along its direction, and Onshape moves its
-      // eye there to keep the model in front of it.
-      const moved = Array.from(c.eye, (n, i) => n - eye[i]!);
-      const along = perspective ? 0 : dot(moved as Vector, direction);
-      const off = moved.map((n, i) => n - along * direction[i]!);
-      return c.isPerspective() === perspective && near(off, [0, 0, 0], 1e-6) && near(c.direction, direction, 1e-6) && near(c.up, up, 1e-6);
-    };
-    if (!(await until(there, turnsWithin))) throw fail('failed', 'Onshape did not turn the view to that camera. It may still be loading the model: try again.');
+    if (!(await until(shows(viewer, { eye, direction, up, perspective, height: 2 * half }), turnsWithin))) throw fail('failed', 'Onshape did not turn the view to that camera. It may still be loading the model: try again.');
     return cameraNow();
   }
 
-  type NamedView = Any & { viewMatrix: number[]; sectionPlaneParameters?: { center: Any; normal: Any; tangent: Any }[] };
+  type NamedView = Any & { viewMatrix: number[]; cameraViewport: number[]; isPerspective: boolean; sectionPlaneParameters?: { center: Any; normal: Any; tangent: Any }[] };
   async function namedViews(): Promise<Record<string, NamedView>> {
     const connection = use('namedViews');
     const ask = Object.assign(new (messageClass('ui.GBTUiGetNamedViewsCall'))(), { elementId: documentModel().getActiveElement()?.get('elementId') });
@@ -325,8 +330,9 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       const v4 = (p: Any) => new Float64Array([Number(p.x), Number(p.y), Number(p.z), 0]);
       call(sections, 'loadSectionPlanesFromParameters', planes.map((p) => ({ center: v3(p.center), normal: v4(p.normal), tangent: v4(p.tangent) })), documentController().elementConnection, viewer);
     }
-    const eye = view.viewMatrix.slice(12, 15);
-    if (!(await until(() => near(viewer.getCamera().eye, eye, 1e-6), turnsWithin))) throw fail('failed', `Onshape did not turn the view to ${args.name}. It may still be loading the model: try again.`);
+    const m = view.viewMatrix;
+    const camera = { eye: m.slice(12, 15), direction: m.slice(8, 11).map((n) => -n), up: m.slice(4, 7), perspective: view.isPerspective === true, height: view.cameraViewport[0]! - view.cameraViewport[1]! };
+    if (!(await until(shows(viewer, camera), turnsWithin))) throw fail('failed', `Onshape did not turn the view to ${args.name}. It may still be loading the model: try again.`);
     return { name: args.name };
   }
 
@@ -370,16 +376,23 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     return { planes: sectionNow() };
   }
 
-  // What cadflow holds in the view for each caller, latest last, so the latest wins where two
-  // set the same thing. Taking a caller's back puts the view as the others, or Onshape, have it.
+  // What cadflow holds in the view for each caller: each graphics value by its constant, and each part
+  // of a look by its part and field, with when it was set, so where two callers set the same value the
+  // latest wins. Taking a caller's back puts the view as the others, or Onshape, have it.
   type Look = { color?: string; opacity?: number; hidden?: boolean };
-  const held = new Map<string, { graphics: Record<string, unknown>; looks: Map<string, Look> }>();
+  type Setting = { value: unknown; at: number };
+  const held = new Map<string, { graphics: Map<string, Setting>; looks: Map<string, Map<string, Setting>> }>();
+  let setAt = 0;
   const holding = (by: string) => {
-    const was = held.get(by) ?? { graphics: {}, looks: new Map<string, Look>() };
-    held.delete(by);
-    held.set(by, was);
-    return was;
+    if (!held.has(by)) held.set(by, { graphics: new Map(), looks: new Map() });
+    return held.get(by)!;
   };
+  // The latest value of each setting across every caller.
+  function latest(of: (holds: NonNullable<ReturnType<typeof held.get>>) => Map<string, Setting>): Map<string, unknown> {
+    const best = new Map<string, Setting>();
+    for (const holds of held.values()) for (const [key, setting] of of(holds)) if ((best.get(key)?.at ?? -1) < setting.at) best.set(key, setting);
+    return new Map([...best].map(([key, setting]) => [key, setting.value]));
+  }
   const byOf = (args: Any) => {
     if (typeof args.by !== 'string') throw new RangeError('The caller was not given.');
     return args.by;
@@ -400,10 +413,18 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   const originals = new Map<string, unknown>();
   let editConstant: Constants['editConstant'] | null = null;
   const redraw = { skipReinitializeGlyphs: true, skipResetMbdAtlas: true, skipClearLoadDisplays: true };
+  // The appearance constants are the page's, not a tab's, so once found they are put back even from a
+  // tab with no 3D view, such as a Drawing.
+  let constants: Constants | null = null;
   function applyGraphics(): void {
-    const manager = use('graphics') as Constants;
-    const wanted = new Map<string, unknown>();
-    for (const { graphics } of held.values()) for (const [key, value] of Object.entries(graphics)) wanted.set(key, value);
+    let manager: Constants;
+    try {
+      manager = constants = use('graphics') as Constants;
+    } catch (error) {
+      if (!constants) throw error;
+      manager = constants;
+    }
+    const wanted = latest((holds) => holds.graphics);
     for (const key of wanted.keys()) if (!originals.has(key)) originals.set(key, manager.constants[key]);
     for (const [key, value] of originals) manager.constants[key] = wanted.has(key) ? wanted.get(key) : value;
     for (const key of originals.keys()) if (!wanted.has(key)) originals.delete(key);
@@ -426,13 +447,17 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       manager.editConstant = editConstant;
       editConstant = null;
     }
-    (use('viewCamera') as Viewer).onAppearanceConstantsUpdated(redraw);
+    try {
+      (use('viewCamera') as Viewer).onAppearanceConstantsUpdated(redraw);
+    } catch {
+      // No 3D view on this tab: one draws with the constants as they are when it shows.
+    }
   }
   function setGraphics(args: Any): unknown {
     const by = byOf(args);
     const given = args.graphics;
     if (given === null) {
-      if (held.has(by)) held.get(by)!.graphics = {};
+      held.get(by)?.graphics.clear();
       applyGraphics();
       return graphicsNow();
     }
@@ -450,7 +475,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       }
     }
     use('viewCamera');
-    Object.assign(holding(by).graphics, values);
+    for (const [key, value] of Object.entries(values)) holding(by).graphics.set(key, { value, at: ++setAt });
     applyGraphics();
     return graphicsNow();
   }
@@ -486,15 +511,22 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     }
     const element = documentModel().getActiveElement()?.get('elementId');
     const wanted = new Map<string, Look>();
-    for (const { looks } of held.values()) for (const [key, look] of looks) wanted.set(key, { ...wanted.get(key), ...look });
+    for (const holds of held.values()) for (const key of holds.looks.keys()) wanted.set(key, Object.fromEntries(latest((h) => h.looks.get(key) ?? new Map())) as Look);
     let changed = false;
     for (const key of new Set([...wanted.keys(), ...before.keys()])) {
       const [onTab, part] = [key.slice(0, key.indexOf('/')), key.slice(key.indexOf('/') + 1)];
       if (onTab !== String(element)) continue;
       const now = drawnNow(studio, part);
       if (!now) continue;
-      // Drawn otherwise than cadflow left it: Onshape drew it again, as it is in the model.
-      if (!drawnByUs.has(key) || !same(now, drawnByUs.get(key)!)) before.set(key, now);
+      // What is drawn otherwise than cadflow left it, Onshape or the person drew again: that is the
+      // part's own now. Onshape draws a part's colour and opacity together, and its visibility apart.
+      const ours = drawnByUs.get(key);
+      const was = before.get(key);
+      if (!ours || !was) before.set(key, now);
+      else {
+        const appearance = now.opacity === ours.opacity && now.color.every((n, i) => n === ours.color[i]) ? was : now;
+        before.set(key, { color: appearance.color, opacity: appearance.opacity, hidden: now.hidden === ours.hidden ? was.hidden : now.hidden });
+      }
       const look = wanted.get(key);
       const target = look
         ? { color: look.color ? hex(look.color) : before.get(key)!.color, opacity: look.opacity === undefined ? before.get(key)!.opacity : Math.round(look.opacity * 255), hidden: look.hidden ?? before.get(key)!.hidden }
@@ -540,7 +572,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     const element = documentModel().getActiveElement()?.get('elementId');
     const key = lookKey(element, args.part);
     const look = args.look;
-    if (look === null) holding(by).looks.delete(key);
+    if (look === null) held.get(by)?.looks.delete(key);
     else {
       if (typeof look !== 'object' || Array.isArray(look) || Object.keys(look as Any).length === 0) throw new RangeError('Give setPartLook a look with at least one of color, opacity and hidden, or null to take yours back.');
       const { color, opacity, hidden, ...rest } = look as Any;
@@ -549,7 +581,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       if (opacity !== undefined && !(typeof opacity === 'number' && opacity >= 0 && opacity <= 1)) throw new RangeError('opacity is a number from 0, clear, to 1, solid.');
       if (hidden !== undefined && typeof hidden !== 'boolean') throw new RangeError('hidden is true or false.');
       if (!drawnNow(studio, args.part)) throw fail('not-found', `The Part Studio on screen has no part ${args.part} to show. partStudio.parts() lists its parts.`);
-      holding(by).looks.set(key, { ...(color === undefined ? {} : { color }), ...(opacity === undefined ? {} : { opacity }), ...(hidden === undefined ? {} : { hidden }) });
+      const fields = Object.entries({ color, opacity, hidden }).filter(([, value]) => value !== undefined);
+      holding(by).looks.set(key, new Map(fields.map(([field, value]) => [field, { value, at: ++setAt }])));
     }
     applyLooks();
     return {};
@@ -562,7 +595,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       try {
         step();
       } catch {
-        // A piece that went missing leaves nothing of cadflow's to put back.
+        // A piece never found leaves nothing of cadflow's to put back.
       }
     }
     return {};
@@ -602,7 +635,13 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     },
     call(name, args) {
       const given = typeof args === 'object' && args !== null ? (args as Any) : {};
-      if (name === 'view.release') return { value: release(given) };
+      if (name === 'view.release') {
+        try {
+          return { value: release(given) };
+        } catch (error) {
+          return { error: { code: 'invalid-args', message: error instanceof Error ? error.message : String(error) } };
+        }
+      }
       const fn = Object.hasOwn(functions, name) ? functions[name]! : null;
       if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
       const here = place();

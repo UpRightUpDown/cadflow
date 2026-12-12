@@ -1523,6 +1523,14 @@ describe('onshapeChanges', () => {
     expect(page.sent).toHaveLength(sent);
   });
 
+  it('keeps a hidden part hidden when its colour or material changes', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', hidden: true }]) });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', color: '#ff0000', material: { name: 'Oak', density: 700 } }]) })).toMatchObject({ value: {} });
+    expect(page.partsNow()).toEqual([{ name: 'Part 1', material: 'Oak', color: [255, 0, 0], opacity: 255, hidden: true }]);
+  });
+
   it("keeps a part's colour when only its opacity changes, copies a material, and sends nothing for what a part already has", async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);

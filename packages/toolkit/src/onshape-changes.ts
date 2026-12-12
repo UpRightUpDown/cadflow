@@ -1003,7 +1003,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const prepared: Prepared[] = [];
       // One part's property call, as Onshape's dialogs build it.
       const batch = (what: string, set: (property: Msg) => void) => {
-        const property = make('ui.GBTUiPartProperty', { elementId, visibility: part(id).visibility });
+        const property = make('ui.GBTUiPartProperty', { elementId, isHidden: part(id).isHidden, visibility: part(id).visibility });
         (property.partQuery as Msg).transientId = [id];
         set(property);
         const message = make('ui.GBTUiBatchPartPropertyChange', { elementId, partPropertyCalls: [property] });

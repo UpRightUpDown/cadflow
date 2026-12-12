@@ -29,11 +29,13 @@ function page(elementType = 0) {
   const camera = { eye: [0.1, -0.1, 0.1], direction: [-0.577, 0.577, -0.577], up: [0, 0, 1], top: 0.1, bottom: -0.1, isPerspective: () => false, getPerspectiveCamera: () => ({ angle: 45 }), getOrthographicCamera: () => camera };
   const viewer = {
     getCamera: () => camera,
-    animateToView: (view: { viewMatrix: number[] }) => {
+    animateToView: (view: { viewMatrix: number[]; cameraViewport: number[] }) => {
       const m = view.viewMatrix;
       const direction = m.slice(8, 11).map((n) => -n);
       // An orthographic view shows the same from anywhere along its direction, and Onshape moves its eye.
       Object.assign(camera, { up: m.slice(4, 7), direction, eye: m.slice(12, 15).map((n, i) => n + 0.05 * direction[i]!) });
+      // Its extent comes a moment after its turn.
+      setTimeout(() => Object.assign(camera, { top: view.cameraViewport[0], bottom: view.cameraViewport[1] }), 20);
     },
     getRenderingMode: () => mode,
     requestDraw: () => undefined,
@@ -46,16 +48,18 @@ function page(elementType = 0) {
     // Onshape keeps its mode while an analysis needs it.
     updateRenderingMode: (n: number) => (mode = n === 5 && locked ? mode : n),
     elementConnection: {},
-    connection: { callAndPromise: () => Promise.resolve({ namedViews: {} }) },
+    connection: { callAndPromise: () => Promise.resolve({ namedViews: { Below: { viewMatrix: [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, -0.2, 1], cameraViewport: [0.05, -0.05, 0.05, -0.05], isPerspective: false } } }) },
   };
   let locked = false;
+  // A tab with no 3D view, such as a Drawing, has no active viewer.
+  let shown = true;
   const element = { get: (key: string) => ({ elementId: 'e1', elementType })[key] };
   const root = {
     btTs: {
       ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => undefined, getActiveElement: () => element }) } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
       graphics: {
         camera: {
-          getActiveViewer: () => viewer,
+          getActiveViewer: () => (shown ? viewer : null),
           loadSectionPlanesFromParameters: (planes: unknown[]) => sections.splice(0, sections.length, ...planes),
           removeSectionPlanes: () => sections.splice(0),
           getCurrentSectionPlaneParameters: () => sections,
@@ -64,11 +68,19 @@ function page(elementType = 0) {
       },
     },
     BTAppearanceConstants: { getManager: () => manager },
+    // Onshape's webpack, with the module of message classes found by its text, made at run time so its
+    // source stays as written.
+    webpackChunkNewton: {
+      push: ([, , take]: [unknown, unknown, (require: unknown) => void]) => {
+        const require = () => ({ GetNamedViews: class { getMessageName() { return 'ui.GBTUiGetNamedViewsCall'; } } });
+        take(Object.assign(require, { m: { 1: new Function('return { getMessageName(){return"ui.GBTUiAddFeatureCall"} };') } }));
+      },
+    },
   };
   // Onshape draws a part again as it is in the model, as after a rebuild.
   const rebuild = () => (bodyMetaData.JID = { appearance: { color: new Uint8Array([157, 207, 237]), opacity: 255 } });
   const frame = () => [...draws].forEach((fn) => fn());
-  return { root, manager, saved, camera, sections, visibility, rebuild, frame, look: () => ({ color: Array.from(bodyMetaData.JID!.appearance.color), opacity: bodyMetaData.JID!.appearance.opacity, hidden: visibility.JID === 0 }), lock: () => (locked = true) };
+  return { root, manager, saved, camera, sections, visibility, rebuild, frame, look: () => ({ color: Array.from(bodyMetaData.JID!.appearance.color), opacity: bodyMetaData.JID!.appearance.opacity, hidden: visibility.JID === 0 }), lock: () => (locked = true), hideViewer: () => (shown = false) };
 }
 
 describe('onshapeView', () => {
@@ -122,12 +134,63 @@ describe('onshapeView', () => {
     expect(p.look()).toEqual({ color: [157, 207, 237], opacity: 128, hidden: false });
   });
 
+  it('orders what two callers hold by each value, not by caller', () => {
+    const p = page();
+    const view = onshapeView({ fail: [] }, p.root);
+    view.call('view.setGraphics', { by: 'acme.one', graphics: { lineWidth: 2 } });
+    view.call('view.setGraphics', { by: 'acme.two', graphics: { lineWidth: 3 } });
+    view.call('view.setGraphics', { by: 'acme.one', graphics: { shininess: 40 } });
+    expect(p.manager.constants).toMatchObject({ DEFAULT_LINE_WIDTH: 3, DEFAULT_SHININESS: 400 });
+    view.call('view.setPartLook', { by: 'acme.one', part: 'JID', look: { color: '#ff0000' } });
+    view.call('view.setPartLook', { by: 'acme.two', part: 'JID', look: { color: '#00ff00' } });
+    view.call('view.setPartLook', { by: 'acme.one', part: 'JID', look: { color: '#ff0000', opacity: 0.5 } });
+    expect(p.look()).toMatchObject({ color: [255, 0, 0], opacity: 128 });
+  });
+
+  it("puts back only the part of a look Onshape or the person changed, and keeps the rest cadflow's", () => {
+    const p = page();
+    const view = onshapeView({ fail: [] }, p.root);
+    // The person hides the part in Onshape while cadflow holds its colour.
+    view.call('view.setPartLook', { by: 'acme.look', part: 'JID', look: { color: '#ff0000' } });
+    p.visibility.JID = 0;
+    p.frame();
+    view.call('view.release', { by: 'acme.look' });
+    expect(p.look()).toEqual({ color: [157, 207, 237], opacity: 255, hidden: true });
+    // Onshape draws the colour again from the model while cadflow holds the part hidden.
+    p.visibility.JID = 1;
+    view.call('view.setPartLook', { by: 'acme.look', part: 'JID', look: { color: '#ff0000', hidden: true } });
+    p.rebuild();
+    p.frame();
+    view.call('view.release', { by: 'acme.look' });
+    expect(p.look()).toEqual({ color: [157, 207, 237], opacity: 255, hidden: false });
+  });
+
+  it('takes back graphics values when the caller lets go on a tab with no 3D view', () => {
+    const p = page();
+    const view = onshapeView({ fail: [] }, p.root);
+    const own = p.manager.editConstant;
+    view.call('view.setGraphics', { by: 'acme.look', graphics: { lineWidth: 3 } });
+    p.hideViewer();
+    view.call('view.release', { by: 'acme.look' });
+    expect(p.manager.constants).toMatchObject({ DEFAULT_LINE_WIDTH: 1 });
+    expect(p.manager.editConstant).toBe(own);
+    expect(view.call('view.release', {})).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it('shows a named view and answers once Onshape shows it', async () => {
+    const view = onshapeView({ fail: [] }, page().root);
+    await expect(view.call('view.namedViews', {})).resolves.toEqual({ value: ['Below'] });
+    await expect(view.call('view.showNamedView', { name: 'Below' })).resolves.toEqual({ value: { name: 'Below' } });
+    await expect(view.call('view.camera', {})).toMatchObject({ value: { eye: [0, 0, -150], direction: [0, 0, 1], height: 100 } });
+  });
+
   it('turns the camera in millimetres and answers once Onshape shows it', async () => {
     const p = page();
     const view = onshapeView({ fail: [] }, p.root);
     await expect(view.call('view.setCamera', { camera: { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1] } })).resolves.toEqual({
       value: { eye: [0, -150, 0], direction: [0, 1, 0], up: [0, 0, 1], perspective: false, height: 200 },
     });
+    await expect(view.call('view.setCamera', { camera: { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1], height: 300 } })).resolves.toMatchObject({ value: { height: 300 } });
     await expect(view.call('view.setCamera', { camera: { eye: [0, 0, 0], direction: [0, 0, 0], up: [0, 0, 1] } })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
   });
 

@@ -34,7 +34,14 @@ try {
   const set = (await evaluate(`return await cadflow.view.setCamera(${JSON.stringify(camera)});`)) as { height: number };
   assert.ok(Math.abs(set.height - 200) < 0.01, JSON.stringify(set));
   console.log(`  camera set and read back: ${JSON.stringify(await evaluate('return await cadflow.view.camera();'))}`);
-  console.log(`  named views: ${JSON.stringify(await evaluate('return await cadflow.view.namedViews();'))}`);
+  const named = (await evaluate('return await cadflow.view.namedViews();')) as string[];
+  console.log(`  named views: ${JSON.stringify(named)}`);
+  // The scratch document may have none; a view of its own would need saving, which cadflow does not do.
+  if (named[0] !== undefined) {
+    assert.deepEqual(await evaluate(`return await cadflow.view.showNamedView(${JSON.stringify(named[0])});`), { name: named[0] });
+    await shot('named-view');
+    await evaluate(`return await cadflow.view.setCamera(${JSON.stringify(camera)});`);
+  }
   await shot('camera');
 
   assert.deepEqual(await evaluate("return await cadflow.view.setRenderMode('wireframe');"), { mode: 'wireframe' });
@@ -69,6 +76,12 @@ try {
   await shot('look-let-go');
   await evaluate(`return await cadflow.partStudio.change([{ part: '${part.id}', color: '${color}' }]);`);
   assert.equal(((await evaluate("return await cadflow.view.setPartLook('nope', { hidden: true });")) as { code: string }).code, 'not-found');
+
+  // Hidden in the view alone: the parts list still shows the part as shown.
+  assert.deepEqual(await evaluate(`return await cadflow.view.setPartLook('${part.id}', { hidden: true });`), {});
+  assert.equal(((await evaluate(`return (await cadflow.partStudio.parts()).find((p) => p.id === '${part.id}');`)) as { hidden: boolean }).hidden, false);
+  await shot('look-hidden');
+  assert.deepEqual(await evaluate(`return await cadflow.view.setPartLook('${part.id}', null);`), {});
 
   await evaluate(`return await cadflow.partStudio.change([{ part: '${part.id}', hidden: true }]);`);
   const hidden = (await evaluate(`return (await cadflow.partStudio.parts()).find((p) => p.id === '${part.id}');`)) as { hidden: boolean };
