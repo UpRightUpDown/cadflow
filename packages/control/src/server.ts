@@ -157,6 +157,11 @@ export async function startControlServer(options: {
   };
 }
 
+// A paired program runs nothing once the person unpairs it, whatever it was let in with.
+function stillPaired(caller: Caller, programs: Programs): boolean {
+  return caller.program === undefined || programs.list().some((p) => p.id === caller.program);
+}
+
 function digest(text: string): Buffer {
   return createHash('sha256').update(text).digest();
 }
@@ -224,7 +229,7 @@ function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, pro
     }
     const { id, method, params } = request.data;
     // A program unpaired since it connected runs nothing more, even before its socket is gone.
-    if (caller.program && !programs.list().some((p) => p.id === caller.program)) return socket.terminate();
+    if (!stillPaired(caller, programs)) return socket.terminate();
     logCall(operations, method, 'JSON-RPC', log);
     if (caller.program) programs.acted(caller.program);
     track(() => operations.call(method, params, caller).then(
@@ -257,6 +262,8 @@ async function serveMcp(request: IncomingMessage, response: ServerResponse, oper
   const server = new McpServer({ name: 'cadflow', version: '1' }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: operations.list().filter((d) => allows(caller.access, d.access)).map(toolOf) }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+    // The request was let in before its body arrived, and the program may be unpaired since.
+    if (!stillPaired(caller, programs)) return { isError: true, content: [{ type: 'text', text: 'not-allowed: The program was unpaired.' }] };
     logCall(operations, params.name, 'MCP', log);
     if (caller.program) programs.acted(caller.program);
     try {
