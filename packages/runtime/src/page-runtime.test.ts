@@ -754,6 +754,16 @@ describe('startPage', () => {
       ]);
     });
 
+    it('measures and reads mass properties through the toolkit', async () => {
+      const read = await changing('', 'Promise.all([cadflow.partStudio.measure(["JIO", "JIW"]), cadflow.partStudio.massProperties(), cadflow.assembly.measure([{ instance: "M1", id: "JIO" }]), cadflow.assembly.massProperties(["M1"])])');
+      expect(read.plans).toEqual([
+        { name: 'partStudio.measure', args: { ids: ['JIO', 'JIW'] } },
+        { name: 'partStudio.massProperties', args: {} },
+        { name: 'assembly.measure', args: { entities: [{ instance: 'M1', id: 'JIO' }] } },
+        { name: 'assembly.massProperties', args: { instances: ['M1'] } },
+      ]);
+    });
+
     it("reads and sets the document's units and opens a workspace through the toolkit", async () => {
       const read = await changing('', 'Promise.all([cadflow.document.units(), cadflow.document.setUnits({ length: "millimeter" }), cadflow.document.switchWorkspace("e92963ac762de8cd0e8c40cf")])');
       expect(read.plans).toEqual([

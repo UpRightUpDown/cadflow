@@ -16,11 +16,15 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.partStudio.variables()` | Answers the variables Variable features set, with their types and expressions | A Part Studio |
 | `cadflow.partStudio.configuration()` | Answers the Part Studio's configuration inputs and the option each list is set to | A Part Studio |
 | `cadflow.partStudio.featureTypes()` | Answers the kinds of feature the Part Studio offers, with each one's parameters | A Part Studio |
+| `cadflow.partStudio.measure(ids)` | Measures faces, edges and points, as Onshape's Measure tool does | A Part Studio |
+| `cadflow.partStudio.massProperties(parts)` | Answers the mass, volume, area, centroid and inertia of parts together, or of every part | A Part Studio |
 | `cadflow.partStudio.change(changes)` | Adds, edits, renames, moves, suppresses and deletes features, sketches, variables and configuration inputs, as one step | A Part Studio |
 | `cadflow.assembly.tree()` | Answers the Assembly's instances, mates and mate connectors, with where each instance is | An Assembly |
 | `cadflow.assembly.configuration(instance)` | Answers an instance's configuration inputs and the option each list is set to | An Assembly |
 | `cadflow.assembly.billOfMaterials()` | Answers the Bill of Materials: each part in each configuration, with its part number | An Assembly |
 | `cadflow.assembly.setPartNumber(row, number)` | Sets a part's number in one configuration, as the Bill of Materials does | An Assembly |
+| `cadflow.assembly.measure(entities)` | Measures faces, edges and points of instances, as Onshape's Measure tool does | An Assembly |
+| `cadflow.assembly.massProperties(instances)` | Answers the mass properties of instances together, or of the whole Assembly | An Assembly |
 | `cadflow.assembly.change(changes)` | Inserts parts and Assemblies, mates, groups, patterns and mirrors, makes mate connectors, moves, fixes, hides, suppresses, configures and deletes, as one step | An Assembly |
 | `cadflow.document.addVariableStudio()` | Adds a Variable Studio to the document | Any Onshape document |
 | `cadflow.variableStudio.variables()` | Answers the variables of the Variable Studio on screen | A Variable Studio |
@@ -51,6 +55,17 @@ cadflow.commands.handle('acme.count', async () => {
 ```
 
 A feature's `state` is `ok`, `info`, `warning`, `error` or `suppressed`. The default planes and the origin are not in the list.
+
+## Measure, and read mass properties
+
+`measure` answers what Onshape's Measure tool shows for faces, edges and points, by the ids `selection.changed` and `screen.pick` give: distances with the points they run between, lengths, angles and areas. `massProperties` answers what its Mass properties tool shows. Both are worked out by Onshape's server from the model, in millimetres, kilograms and degrees whatever the document's units. A part with no material has no mass, so `mass` is then null and `withoutMaterial` names it:
+
+```ts
+cadflow.commands.handle('acme.weigh', async () => {
+  const { mass, withoutMaterial } = await cadflow.partStudio.massProperties();
+  cadflow.notify(mass === null ? `Give ${withoutMaterial.length} parts a material first.` : `The parts weigh ${mass} kg.`);
+});
+```
 
 ## Control the view
 
