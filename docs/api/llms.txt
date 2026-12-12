@@ -16,7 +16,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - [Build your first package](guides/01_first-package.md): Before you begin; What a package is; Write the manifest; Write the page code; Build it; Install it; Turn it on and run it.
 - [Add commands and settings](guides/02_commands-and-settings.md): Add a command; Keys; What a command answers; Add a setting; Read a setting; When the package stops.
 - [Use the toolkit](guides/03_toolkit.md): What the toolkit has; Read the document and the model; Control the view; Run Onshape's own commands; Places and errors; When Onshape changes.
-- [Drive cadflow from outside](guides/04_outside-control.md): How a client finds cadflow; The command line; MCP; JSON-RPC; Read the docs of the running cadflow; Access.
+- [Drive cadflow from outside](guides/04_outside-control.md): How a client finds cadflow; The command line; MCP; JSON-RPC; Follow what happens; Read the docs of the running cadflow; Access.
 - [Change and check a package](guides/05_the-loop.md): Before you begin; Load your working folder; Change the code; Run the command and read the answer; Read the package's log; Find what broke; Run code in the package's world; Look at it; Finish; Not built yet.
 - [Hear and change what happens](guides/06_events.md): Listen for an event; The events; Wrap another package's command; The order handlers run in; When a handler fails; Check it.
 - [Call another package](guides/07_calling.md): Offer a function; Call a function; Required and optional packages; Send your own events; Get a package's types and docs; Let outside programs call a function.

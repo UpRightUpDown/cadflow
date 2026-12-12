@@ -11,6 +11,12 @@ The server listens on 127.0.0.1 only, so another computer cannot reach it. Any p
 - A request with an `Origin` header is refused. Browsers send one on every WebSocket and every POST, so a web page open in any browser on this computer can never act, even with a guessed token.
 - Every call's arguments are checked against the operation's Zod schema before its handler runs, and its answer is checked before it leaves. An error the operation does not document reaches the caller as `internal`, with no detail, because the detail may name files or internals; the detail goes to the log.
 
+## Events
+
+Outside control reads events rather than subscribing to them. The main process keeps the latest events in memory, numbered, and `events.read` answers those after a number, waiting for the next when asked, as `logs.read` does for the log. So the three clients share one operation with one access level, a program that reconnects carries on from its number, and nothing is kept for a client between calls.
+
+Packages' events live in the page runtime, and a tab watches Onshape's model and selection only while someone hears them. A program that read `model.changed` or `selection.changed` in the last half minute counts: the main process asks every tab to watch for those, and each tab sends them back. A follower asks again well inside that time, so tabs keep watching while it follows and stop soon after it goes.
+
 ## The token
 
 Each start makes a new random token and writes it, with the port, to `control.json` in the user folder. The file is written whole, by rename, and removed when cadflow closes. After a crash the stale file stays until the next start replaces it.
