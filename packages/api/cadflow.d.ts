@@ -1143,7 +1143,7 @@ export interface DocumentsTools {
    * Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's
    * parts. A configured Part Studio's parts are those of its default configuration. When one of its
    * configuration inputs is not a list, cadflow cannot build that configuration, and its `parts` is
-   * null. Each configured Part Studio takes one more call to Onshape.
+   * null. Each configured Part Studio takes two more calls to Onshape.
    * @places onshape
    * @throws invalid-args `document` or `version` is not an id, 24 letters and digits.
    * @throws not-allowed The person cannot open that document or version, or it does not exist.

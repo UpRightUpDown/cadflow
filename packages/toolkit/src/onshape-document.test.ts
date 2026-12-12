@@ -554,7 +554,7 @@ describe("a Variable Studio's variables", () => {
 // A stand-in for the services Onshape's Insert dialog finds other documents with: the document list,
 // a document's versions, what a version offers to insert, and its encoding of a configuration. Their
 // answers have the shapes Onshape's own services give, as the documents scenario checks.
-function otherDocuments(options: { refuse?: number; never?: boolean } = {}) {
+function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefuses?: number } = {}) {
   const asked: { name: string; args: unknown[] }[] = [];
   const answer = (name: string, args: unknown[], value: unknown) => {
     asked.push({ name, args });
@@ -617,11 +617,13 @@ function otherDocuments(options: { refuse?: number; never?: boolean } = {}) {
         },
         DocumentInsertableService: {
           getInsertables: (...args: unknown[]) => answer('getInsertables', args, args[4] === 'p2' ? { items: ['configured'] } : { items: ['version'] }),
-          restResponseToWebsocketResponse: (raw: { items: string[] }) => ({ contents: raw.items[0] === 'configured' ? [part('p2', 'JKD', 'M3 bolt'), part('p2', 'JLD', 'M3 nut')] : version }),
+          // The configured read also answers a part of another tab, which is not the studio's.
+          restResponseToWebsocketResponse: (raw: { items: string[] }) => ({ contents: raw.items[0] === 'configured' ? [part('p2', 'JKD', 'M3 bolt'), part('p2', 'JLD', 'M3 nut'), part('p1', 'JHD', 'Plate')] : version }),
         },
         ConfigurationEncodingService: {
           encodeElementBTMConfiguration: (...args: unknown[]) => {
             asked.push({ name: 'encode', args });
+            if (options.encodeRefuses) return Promise.reject({ status: options.encodeRefuses, error: { message: 'Too many requests.' } });
             return Promise.resolve((args[2] as ParameterEnum[]).map((p) => `${p.parameterId}=${p.value}`).join(';'));
           },
         },
@@ -718,6 +720,11 @@ describe('other documents, when Onshape refuses', () => {
     const { root, asked } = otherDocuments({ refuse: 429 });
     expect(await otherCall(root, 'documents.find')).toMatchObject({ error: { code: 'busy' } });
     expect(asked).toHaveLength(1);
+  });
+
+  it('gives the same codes when Onshape refuses to encode a configuration', async () => {
+    expect(await otherCall(otherDocuments({ encodeRefuses: 429 }).root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'busy' } });
+    expect(await otherCall(otherDocuments({ encodeRefuses: 403 }).root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-allowed' } });
   });
 
   it('fails when Onshape never answers', async () => {

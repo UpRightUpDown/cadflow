@@ -26,8 +26,10 @@ try {
   await logLine(client, 'acme.views: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
 
-  const listed = (await evaluate('return await cadflow.documents.find({ limit: 5 });')) as { id: string; name: string; latestVersion: unknown }[];
+  const listed = (await evaluate('return await cadflow.documents.find({ limit: 5 });')) as { id: string; name: string; modifiedAt: string; latestVersion: unknown }[];
   assert.ok(listed.length > 0 && listed.length <= 5 && listed.every((d) => /^[0-9a-f]{24}$/.test(d.id)), `The newest changed documents: ${JSON.stringify(listed)}`);
+  const times = listed.map((d) => Date.parse(d.modifiedAt));
+  assert.ok(times.every((t, i) => i === 0 || t <= times[i - 1]!), `The most recently changed come first: ${JSON.stringify(listed.map((d) => d.modifiedAt))}`);
   const found = (await evaluate(`return await cadflow.documents.find({ search: 'cadflow Development' });`)) as { id: string; name: string }[];
   assert.ok(found.some((d) => d.id === scratch.document), `A search by its name finds the scratch document: ${JSON.stringify(found.map((d) => d.name))}`);
   console.log(`  listed ${listed.length} documents; a search found ${found.length}, the scratch document among them`);

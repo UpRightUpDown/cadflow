@@ -373,7 +373,7 @@ cadflow.log(`${first.name} has ${versions.length} versions.`);
 contents(document: string, version: string): Promise<VersionTab[]>;
 ```
 
-Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's parts. A configured Part Studio's parts are those of its default configuration. When one of its configuration inputs is not a list, cadflow cannot build that configuration, and its `parts` is null. Each configured Part Studio takes one more call to Onshape.
+Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's parts. A configured Part Studio's parts are those of its default configuration. When one of its configuration inputs is not a list, cadflow cannot build that configuration, and its `parts` is null. Each configured Part Studio takes two more calls to Onshape.
 
 **Works in:** any Onshape document.
 

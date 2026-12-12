@@ -525,20 +525,19 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   // server for the person, as their session. Every account's calls share one allowance, so each read
   // is asked once and never tried again.
   const isId = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{24}$/.test(value);
+  // Onshape's refusal by its status, the same for every service a read asks.
+  const refusal = (error: unknown, what: string) => {
+    const status = (error as { status?: unknown } | null)?.status;
+    const said = (error as { error?: { message?: unknown } } | null)?.error?.message;
+    if (status === 429) return fail('busy', 'Onshape says this account has asked too much for now. Try again in a while.');
+    if (status === 403 || status === 404) return fail('not-allowed', `The person cannot open ${what}, or it does not exist.`);
+    return fail('rejected', `Onshape refused to read ${what}: ${typeof said === 'string' ? said : `status ${String(status)}`}.`);
+  };
   const served = (observable: () => unknown, what: string): Promise<unknown> =>
     bounded(
       () =>
         new Promise((resolve, reject) =>
-          (observable() as { subscribe(o: { next(v: unknown): void; error(e: unknown): void }): unknown }).subscribe({
-            next: resolve,
-            error: (error: unknown) => {
-              const status = (error as { status?: unknown } | null)?.status;
-              const said = (error as { error?: { message?: unknown } } | null)?.error?.message;
-              if (status === 429) return reject(fail('busy', 'Onshape says this account has asked too much for now. Try again in a while.'));
-              if (status === 403 || status === 404) return reject(fail('not-allowed', `The person cannot open ${what}, or it does not exist.`));
-              reject(fail('rejected', `Onshape refused to read ${what}: ${typeof said === 'string' ? said : `status ${String(status)}`}.`));
-            },
-          }),
+          (observable() as { subscribe(o: { next(v: unknown): void; error(e: unknown): void }): unknown }).subscribe({ next: resolve, error: (error: unknown) => reject(refusal(error, what)) }),
         ),
       `It read nothing of ${what}.`,
     );
@@ -594,8 +593,10 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
         continue;
       }
       const values = inputs.map((input) => Object.assign(new (messageClass('bsedit.GBTMParameterEnum'))(), { parameterId: input.parameterId, enumName: input.enumName, value: input.defaultValue, namespace: '' }));
-      const configuration = await bounded(() => call(encoding, 'encodeElementBTMConfiguration', args.document, elementId, values, true), `It read nothing of ${what}.`);
-      tabs.push({ elementId, name, type: 'partStudio', parts: partsIn(await read(elementId, configuration)) });
+      const encoded = () => Promise.resolve(call(encoding, 'encodeElementBTMConfiguration', args.document, elementId, values, true)).catch((error: unknown) => Promise.reject(refusal(error, what)));
+      const configuration = await bounded(encoded, `It read nothing of ${what}.`);
+      const own = (await read(elementId, configuration)).filter((o) => o.element?.elementId === elementId);
+      tabs.push({ elementId, name, type: 'partStudio', parts: partsIn(own) });
     }
     return tabs;
   }
