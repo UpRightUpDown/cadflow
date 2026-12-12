@@ -201,7 +201,8 @@ function ColourSetting({ setting, onError }: { setting: SettingInfo; onError: On
   const set = (value: string) =>
     call(settingsSet, { id: setting.id, value }).then(
       () => onError(null),
-      (error: unknown) => (onError(failureMessage(error)), setRefused((n) => n + 1)),
+      // The fresh field takes focus back, so Esc still reaches the screen.
+      (error: unknown) => (onError(failureMessage(error)), setRefused((n) => n + 1), requestAnimationFrame(() => document.getElementById(setting.id)?.focus())),
     );
   return <ColorField key={refused} id={setting.id} aria-label={setting.title} value={String(setting.value)} onValueChange={(value) => void set(value)} />;
 }
