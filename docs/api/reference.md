@@ -515,7 +515,7 @@ Exports the Part Studio on screen, or some of its parts, to a file, as Onshape's
 - `rejected`: Onshape refused the export or could not make the file, such as for a part that is not there. The message is Onshape's own.
 - `too-large`: The file is larger than 50 MB.
 - `not-available`: Onshape's page has changed and cadflow cannot export. Onshape's own Export dialog may still work.
-- `failed`: Onshape did not make the file in time. A file it makes later is in Onshape's notifications.
+- `failed`: Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program or a command, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -671,18 +671,18 @@ await cadflow.assembly.change([{ delete: refs.joint }, { delete: refs.lid }, { d
 export(options: ExportOptions): Promise<ExportedFile>;
 ```
 
-Exports the Assembly on screen to a file, as `partStudio.export` exports a Part Studio. An Assembly is exported whole.
+Exports the Assembly on screen to a file, as `partStudio.export` exports a Part Studio. An Assembly is exported whole, leaving out hidden instances, as Onshape's dialog does.
 
 **Works in:** an Assembly.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `wrong-place`: The tab on screen is not an Assembly.
-- `invalid-args`: A format, part id, unit or resolution is not one this function takes, or units or a resolution were given for a format other than STL.
-- `rejected`: Onshape refused the export or could not make the file, such as for a part that is not there. The message is Onshape's own.
+- `invalid-args`: A format, unit or resolution is not one this function takes, units or a resolution were given for a format other than STL, or parts were given: an Assembly is exported whole.
+- `rejected`: Onshape refused the export or could not make the file, such as for an Assembly with nothing visible in it. The message is Onshape's own.
 - `too-large`: The file is larger than 50 MB.
 - `not-available`: Onshape's page has changed and cadflow cannot export. Onshape's own Export dialog may still work.
-- `failed`: Onshape did not make the file in time. A file it makes later is in Onshape's notifications.
+- `failed`: Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program or a command, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**

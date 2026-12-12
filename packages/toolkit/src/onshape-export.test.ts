@@ -116,6 +116,25 @@ describe('onshapeExport', () => {
     expect(p.saved).toHaveLength(1);
     // A whole Part Studio names no parts.
     expect(p.posted[0]!.body).not.toHaveProperty('partIds');
+    expect(p.posted[0]!.body).toMatchObject({ excludeHiddenEntities: 'false' });
+  });
+
+  it('exports an Assembly to STL, leaving hidden instances out as the dialog does', async () => {
+    const p = page({ elementType: 1 });
+    expect(await onshapeExport({ fail: [] }, p.root).call('assembly.export', { format: 'stl' })).toMatchObject({ value: { name: 'Part Studio 1.stl' } });
+    expect(p.posted[0]!.body).toMatchObject({ excludeHiddenEntities: 'true' });
+  });
+
+  it('leaves the notification of a file ready after the caller stopped waiting', async () => {
+    vi.useFakeTimers();
+    const p = page({ translation: 'never' });
+    const answer = onshapeExport({ fail: [] }, p.root).call('partStudio.export', { format: 'step' });
+    await vi.advanceTimersByTimeAsync(61_000);
+    const [listener] = p.listeners;
+    listener!({ notifications: [{ btNotification: { eventKey: `Download:${String(p.translated[0]!.connectionId)}` }, connectionId: p.translated[0]!.connectionId, foreignId: 'f1', documentId: 'd1', id: 'n1' }] });
+    await vi.runAllTimersAsync();
+    expect(await answer).toHaveProperty('value');
+    expect(p.deleted).toEqual([]);
   });
 
   it('exports to STEP by Onshape’s translation, and answers the file once its own notification comes', async () => {
@@ -133,8 +152,9 @@ describe('onshapeExport', () => {
 
   it('saves a STEP file through Onshape’s own download when asked', async () => {
     const p = page({ elementType: 1 });
-    expect(await onshapeExport({ fail: [] }, p.root).call('assembly.export', { format: 'parasolid', save: true })).toEqual({ value: { name: 'Part Studio 1' } });
-    expect(p.translated[0]).toMatchObject({ formatName: 'PARASOLID' });
+    expect(await onshapeExport({ fail: [] }, p.root).call('assembly.export', { format: 'parasolid', save: true })).toEqual({ value: { name: 'Part Studio 1.x_t' } });
+    // An Assembly's hidden instances stay out, as in the dialog.
+    expect(p.translated[0]).toMatchObject({ formatName: 'PARASOLID', partIds: '', excludeHiddenEntities: true });
     expect(p.downloads).toEqual(['https://cad.onshape.com:/api/documents/d/d1/foreigndata/f1']);
     expect(p.fetched).toEqual([]);
   });
@@ -179,7 +199,9 @@ describe('onshapeExport', () => {
 
   it('is off when Onshape’s export service is missing or works another way', async () => {
     expect(await onshapeExport({ fail: [] }, page({ noExport: true }).root).call('partStudio.export', { format: 'stl' })).toMatchObject({ error: { code: 'not-available' } });
+    // Onshape making STL another way turns off only STL.
     expect(await onshapeExport({ fail: [] }, page({ secure: false }).root).call('partStudio.export', { format: 'stl' })).toMatchObject({ error: { code: 'not-available' } });
+    expect(await onshapeExport({ fail: [] }, page({ secure: false }).root).call('partStudio.export', { format: 'step' })).toHaveProperty('value');
     expect(await onshapeExport({ fail: ['translation'] }, page().root).call('partStudio.export', { format: 'step' })).toMatchObject({ error: { code: 'not-available' } });
     expect(onshapeExport({ fail: [] }, page({ noExport: true }).root).selfTest(false)).toContainEqual(expect.objectContaining({ piece: 'exportService', ok: false }));
   });

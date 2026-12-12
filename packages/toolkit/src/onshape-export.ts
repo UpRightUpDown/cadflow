@@ -34,9 +34,13 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
   // again keeps it polling fast while a translation runs.
   const pollAgainEvery = 2 * 60_000;
   const largest = 50 * 1024 * 1024;
+  // An outside program's call and a package's command stop waiting after this long. A file ready
+  // later has no one to take it, so its notification stays in Onshape's for the person to download.
+  const callersWait = 60_000;
 
-  // Onshape's names for the formats, and those its dialog makes with one request instead of a translation.
+  // Onshape's names for the formats, and the extension it gives each translated file.
   const formats: Record<string, string> = { stl: 'STL', step: 'STEP', parasolid: 'PARASOLID', iges: 'IGES' };
+  const extensions: Record<string, string> = { STEP: 'step', PARASOLID: 'x_t', IGES: 'iges' };
   const stlUnits = ['millimeter', 'centimeter', 'meter', 'inch', 'foot'];
   // What the dialog sends for each STL resolution: Onshape's export tolerances in radians and
   // metres, and its dialog's facet widths, which it keeps in inches.
@@ -56,12 +60,11 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
       return model;
     },
     // The dialog's own service: it makes the export's address, sends the request for a file made at
-    // once, and saves what comes back. Onshape may send that request another way, which cadflow does not know.
+    // once, and saves what comes back.
     exportService: () => {
       const found = injector().ExportService as Any | undefined;
       if (found == null) throw new Missing('Not found.');
-      if (!has(found, 'makePostExportUrl', 'makeDownloadForeignUrl') || !has(found.$http, 'post', 'get') || !has(found.DownloadService, 'downloadFile', 'downloadURL')) throw shapeless();
-      if (!has(found.CapabilitiesService, 'checkUseDocumentExportSecureEndpointCurrentlyEnabled') || call(found.CapabilitiesService, 'checkUseDocumentExportSecureEndpointCurrentlyEnabled') !== true) throw shapeless();
+      if (!has(found, 'makePostExportUrl', 'makeDownloadForeignUrl') || !has(found.$http, 'post', 'get') || !has(found.DownloadService, 'downloadFile', 'downloadURL') || !has(found.CapabilitiesService, 'checkUseDocumentExportSecureEndpointCurrentlyEnabled')) throw shapeless();
       return found;
     },
     // A translation, as the dialog asks for one, the page's event bus, which hands round each poll
@@ -156,12 +159,17 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
     const workspaceId = String(model.get('workspaceId'));
     const elementId = String(tab.get('elementId'));
     const name = String(tab.get('name'));
-    const partIds = parts === undefined ? {} : { partIds: (parts as string[]).join(',') };
+    const partIds = parts === undefined ? '' : (parts as string[]).join(',');
+    // Hidden instances stay out of an Assembly's file, as the dialog leaves them out unless asked.
+    const excludeHidden = place === 'assembly';
+    const started = Date.now();
     const where = [any.location as Any].map((l) => [String(l.protocol), String(l.hostname), String(l.port)])[0]!;
     const save = args.save === true;
 
     if (format === 'STL') {
-      // The dialog's STL is made at once: its address and request, as its own service makes and sends them.
+      // The dialog's STL is made at once: its address and request, as its own service makes and sends
+      // them. Only the address that answers the file itself is known to cadflow.
+      if (call(service.CapabilitiesService, 'checkUseDocumentExportSecureEndpointCurrentlyEnabled') !== true) throw new Missing('Onshape makes STL files another way, which cadflow does not know.');
       const address = String(call(service, 'makePostExportUrl', ...where, documentId, elementId, workspaceId, format, String(model.get('microversionId'))));
       const [base, query = ''] = address.split('?', 2);
       const asked = Object.fromEntries(new URLSearchParams(query));
@@ -182,9 +190,9 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
         storeInDocument: 'false',
         linkDocumentId: documentId,
         linkDocumentWorkspaceId: workspaceId,
-        ...(encoding ? { configuration: encoding } : {}),
-        ...partIds,
-        excludeHiddenEntities: 'false',
+        configuration: encoding,
+        ...(partIds ? { partIds } : {}),
+        excludeHiddenEntities: String(excludeHidden),
       };
       let response: Response;
       try {
@@ -220,6 +228,7 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
     }) as { unsubscribe(): void };
     const poll = setInterval(() => call(bus, 'broadcast', 'TRANSLATE_REQUESTED'), pollAgainEvery);
     try {
+      // Everything the dialog sends, at the dialog's defaults.
       const body = {
         elementId,
         elementIds: null,
@@ -232,11 +241,38 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
         linkDocumentWorkspaceId: workspaceId,
         connectionId,
         stepVersionString: format === 'STEP' ? 'AP242' : '',
+        stepParasolidPreprocessingOption: 0,
+        urdfMeshFormat: 0,
+        mergeFastenedComponents: false,
+        urdfStlEncoding: 1,
         versionString: '',
-        ...partIds,
+        partIds,
+        includeExportIds: false,
+        exportCompositeConstituentsWithOriginalBodyIds: false,
         grouping: true,
+        ignoreExportRulesForContents: true,
         destinationName: name,
-        ...(encoding ? { configuration: encoding } : {}),
+        configuration: encoding,
+        cloudStorageAccountId: null,
+        emailLink: false,
+        emailTo: null,
+        emailSubject: null,
+        emailMessage: null,
+        sendCopyToMe: null,
+        passwordRequired: null,
+        password: null,
+        validForDays: null,
+        fromUserId: null,
+        useIgesCompatibilityMode: false,
+        useGltfCompression: false,
+        useGlbCompression: false,
+        unit: '',
+        partsExportFilter: { _serializedByteLength: 0, skipAllMesh: false, skipPartialMesh: false, skipCurves: false },
+        excludeHiddenEntities: excludeHidden,
+        rhinoVersion: null,
+        annotationsFontHeightInMillimeters: null,
+        includeDerivedTolerances: false,
+        includeJsonData: false,
       };
       let accepted: unknown;
       try {
@@ -248,16 +284,18 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
       call(bus, 'broadcast', 'TRANSLATE_REQUESTED');
       const done = await bounded(() => ready, makeWithin, 'Onshape may still make the file: it will be in Onshape’s notifications.');
       if (done instanceof Failure) throw done;
-      // The page deletes a download notification it used; so does cadflow.
-      try {
-        call(call(notifications, 'delete', { notificationId: done.id }), 'subscribe', { next: () => undefined, error: () => undefined });
-      } catch {
-        // Left in Onshape's notifications, which is all.
+      // The page deletes a download notification it used; so does cadflow, unless the caller may have stopped waiting.
+      if (Date.now() - started < callersWait) {
+        try {
+          call(call(notifications, 'delete', { notificationId: done.id }), 'subscribe', { next: () => undefined, error: () => undefined });
+        } catch {
+          // Left in Onshape's notifications, which is all.
+        }
       }
       const address = String(call(service, 'makeDownloadForeignUrl', ...where, done.documentId, done.foreignId));
       if (save) {
         call(service.DownloadService, 'downloadURL', address, () => undefined);
-        return { name };
+        return { name: `${name}.${extensions[format]}` };
       }
       let response: Response;
       try {
@@ -265,7 +303,7 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
       } catch (error) {
         throw await refusal(error);
       }
-      return file(response, name);
+      return file(response, `${name}.${extensions[format]}`);
     } finally {
       clearInterval(poll);
       subscription.unsubscribe();

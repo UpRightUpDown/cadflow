@@ -1316,7 +1316,7 @@ export interface PartStudioTools {
    * @throws rejected Onshape refused the export or could not make the file, such as for a part that is not there. The message is Onshape's own.
    * @throws too-large The file is larger than 50 MB.
    * @throws not-available Onshape's page has changed and cadflow cannot export. Onshape's own Export dialog may still work.
-   * @throws failed Onshape did not make the file in time. A file it makes later is in Onshape's notifications.
+   * @throws failed Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program or a command, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { name, data } = await cadflow.partStudio.export({ format: 'stl', units: 'millimeter' });
@@ -1420,14 +1420,14 @@ export interface AssemblyTools {
   change(changes: AssemblyChange[], options?: StepOptions): Promise<ChangeResult>;
   /**
    * Exports the Assembly on screen to a file, as `partStudio.export` exports a Part Studio. An
-   * Assembly is exported whole.
+   * Assembly is exported whole, leaving out hidden instances, as Onshape's dialog does.
    * @places assembly
    * @throws wrong-place The tab on screen is not an Assembly.
-   * @throws invalid-args A format, part id, unit or resolution is not one this function takes, or units or a resolution were given for a format other than STL.
-   * @throws rejected Onshape refused the export or could not make the file, such as for a part that is not there. The message is Onshape's own.
+   * @throws invalid-args A format, unit or resolution is not one this function takes, units or a resolution were given for a format other than STL, or parts were given: an Assembly is exported whole.
+   * @throws rejected Onshape refused the export or could not make the file, such as for an Assembly with nothing visible in it. The message is Onshape's own.
    * @throws too-large The file is larger than 50 MB.
    * @throws not-available Onshape's page has changed and cadflow cannot export. Onshape's own Export dialog may still work.
-   * @throws failed Onshape did not make the file in time. A file it makes later is in Onshape's notifications.
+   * @throws failed Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program or a command, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { name } = await cadflow.assembly.export({ format: 'step' });

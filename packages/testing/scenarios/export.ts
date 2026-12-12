@@ -1,6 +1,6 @@
 // Export on the scratch document's branch. A package makes a block and exports it to STL, made at
 // once, and to STEP, made by Onshape's translation, and gets each file back; a part that is not
-// there is refused with Onshape's message. Then it puts the part in the Assembly and exports that.
+// there is refused with Onshape's message. Then it puts the part in the Assembly and exports that to STEP and STL.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesEval } from '@cadflow/contracts/package-dev';
@@ -60,6 +60,11 @@ try {
   const whole = (await evaluate("return await cadflow.assembly.export({ format: 'step' });")) as Exported;
   assert.ok(bytes(whole).toString('latin1').startsWith('ISO-10303-21;'), JSON.stringify(whole).slice(0, 300));
   console.log(`  Assembly STEP: ${whole.name}, ${bytes(whole).length} bytes`);
+  const mesh = (await evaluate("return await cadflow.assembly.export({ format: 'stl' });")) as Exported;
+  const meshTriangles = bytes(mesh).readUInt32LE(80);
+  assert.equal(bytes(mesh).length, 84 + 50 * meshTriangles, JSON.stringify(mesh).slice(0, 300));
+  assert.ok(meshTriangles >= 12, `${meshTriangles} triangles`);
+  console.log(`  Assembly STL: ${mesh.name}, ${meshTriangles} triangles`);
   console.log('export: passed');
 } finally {
   await app.quit();
