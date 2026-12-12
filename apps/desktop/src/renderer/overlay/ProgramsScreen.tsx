@@ -105,7 +105,7 @@ export function ProgramsScreen({ state }: { state: ShellState }) {
   return (
     <Screen title="Programs" search={search} onSearch={setSearch} problems={[]}>
       {state.pairing && <Asking key={`${state.pairing.name}:${state.pairing.access}`} waiting={state.pairing} />}
-      {state.programs.length === 0 && (
+      {state.programs.length === 0 && !state.pairing && (
         <p className="py-8 text-center text-sm text-muted-foreground">No programs are paired. A program asks to pair, or you run cadflow pair, and it waits here for you.</p>
       )}
       {state.programs.length > 0 && found.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No program matches "{search}".</p>}
