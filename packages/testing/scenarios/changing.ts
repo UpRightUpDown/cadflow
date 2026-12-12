@@ -1,6 +1,7 @@
 // Changing the model in the run's branch of the scratch document, after the features the branch
 // starts with. Acme blocks adds a block as one step, edits, renames, suppresses and deletes it;
-// Onshape rejects an extrude of nothing and a step is taken back whole; Globex limits changes a
+// Onshape rejects an extrude of nothing and a step is taken back whole; it inserts a part from the
+// version the branch was made from; Globex limits changes a
 // depth and stops a step through model.changing.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
@@ -8,6 +9,7 @@ import { packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { parseAddress } from '../src/scratch-branch.ts';
 
 const app = await launchOnshape({
   packages: ['acme.blocks', 'globex.limits'],
@@ -17,7 +19,7 @@ const app = await launchOnshape({
 });
 const { document } = app;
 const { client } = app;
-const run = async (id: string, args?: Record<string, string>) => (await client.call(commandsRun, { id, ...(args ? { args } : {}) })).result;
+const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
 const all = async () => (await run('acme.blocks.list')) as string[];
 // The features the run added, after those the branch starts with. A block that meets the branch's
 // own part builds with a note from Onshape, shown as info: it is built all the same.
@@ -25,6 +27,8 @@ let start: string[] = [];
 const features = async () => (await all()).slice(start.length).map((feature) => feature.replace(/: info$/, ': ok'));
 // Every block the run added, so the end takes away what is left even when a check fails.
 const added: { block: string; sketch: string }[] = [];
+// Every part the run inserted, likewise.
+const inserted: string[] = [];
 
 try {
   const mark = await logMark(client);
@@ -81,6 +85,24 @@ try {
   assert.deepEqual(await features(), []);
   console.log('  deleted the block and its sketch');
 
+  // Part 1 from the version this branch was made from, by Onshape's ids, as from another document:
+  // a Derived feature, as the Insert dialog makes. Its input is given by id, which is all the
+  // socket offers.
+  const { document: documentId, element: elementId } = parseAddress(document);
+  const from = { documentId, versionId: app.startVersion, elementId };
+  const part = (await run('acme.blocks.insert', { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' } })) as { id: string };
+  inserted.push(part.id);
+  const derived = await features();
+  assert.equal(derived.length, 1, `One feature was added: ${derived.join(', ')}`);
+  assert.match(derived[0]!, /: ok$/);
+  console.log(`  inserted from a version: ${derived[0]}`);
+  await app.screenshot('derived-from-version');
+  const unconfigured = (await run('acme.blocks.insert', { from, part: 'Part 1' })) as { code: string; message: string };
+  assert.equal(unconfigured.code, 'invalid-args');
+  console.log(`  refused with no configuration: ${unconfigured.message}`);
+  await run('acme.blocks.delete', { id: inserted.pop() });
+  assert.deepEqual(await features(), []);
+
   // Globex limits changes the depth of Acme's extrude before it is sent, then stops a step.
   await client.call(packagesTurnOn, { id: 'globex.limits' });
   await logLine(client, 'globex.limits: Started in a tab', mark);
@@ -100,6 +122,7 @@ try {
   await client.call(settingsSet, { id: 'globex.limits.stop', value: false });
 } finally {
   // Leaves the Part Studio as it was.
+  for (const id of inserted) await run('acme.blocks.delete', { id }).catch((error: unknown) => console.log(`  could not delete ${id}: ${String(error)}`));
   for (const ids of added.toReversed()) await run('acme.blocks.remove', ids).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(ids)}: ${String(error)}`));
   console.log(`  left: ${JSON.stringify(await features().catch(() => 'unknown'))}`);
   await app.quit();

@@ -46,6 +46,10 @@ interface State {
   parametric: Record<string, Parametric>;
 }
 
+// Another document the account can open: a version of it holding a configured Part Studio of
+// bolts and an Assembly.
+const other = { documentId: 'dddddddddddddddddddddddd', versionId: 'bbbbbbbbbbbbbbbbbbbbbbbb', studio: 'eeeeeeeeeeeeeeeeeeeeeeee', assembly: 'cccccccccccccccccccccccc' };
+
 let ids = 0;
 function classOf(name: string) {
   const made = class {
@@ -255,6 +259,18 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
     switch (name) {
       case 'ui.document.GBTUiQueryInsertablesForConfiguration': {
         const from = String(message.sourceElementId);
+        // Another document, as Onshape answers it: never with its Part Studio's inputs, and with a
+        // configured Part Studio's parts only for a configuration, whose unknown inputs it ignores.
+        if (message.sourceDocumentId) {
+          if (message.sourceDocumentId !== other.documentId || message.sourceVersionId !== other.versionId || ![other.studio, other.assembly].includes(from)) {
+            throw new Error('Onshape encountered a problem with your last operation. If the problem persists, contact support.');
+          }
+          const where = { documentId: other.documentId, documentVersionId: other.versionId };
+          if (from === other.assembly) return { contents: [make('ui.document.GBTUiInsertableAssembly', { ...where, source: from, getInsertableName: () => 'Gearbox' })] };
+          const options = (message.configuration as Fields[]).filter((p) => p.parameterId === 'List_bolt').map((p) => String(p.value));
+          const parts = options.length === 1 && ['M3', 'M4'].includes(options[0]!) ? [make('ui.document.GBTUiInsertablePart', { ...where, deterministicId: 'JHD', partName: 'Bolt', source: from, getInsertableName: () => 'Bolt' })] : [];
+          return { contents: [...((message.configuration as Fields[]).length > 0 && options.length !== 1 ? [] : parts), ...((message.configuration as Fields[]).length === 0 ? [make('ui.document.GBTUiInsertablePartStudio', { ...where, configurationParameters: [] })] : [])] };
+        }
         const studio = make('ui.document.GBTUiInsertablePartStudio', { configurationParameters: inputs[from]?.() ?? [] });
         // A configured Part Studio offers its parts only for a configuration that sets every input, as Onshape's does.
         const configured = (message.configuration as Fields[]).length === (inputs[from]?.().length ?? 0);
@@ -660,6 +676,42 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.state().instances[answer.value.refs.big!]!.configuration).toEqual({ List_size: 'Large' });
     expect(await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', configuration: { Size: 'Huge' } } }])).toMatchObject({ error: { code: 'invalid-args', message: 'Size has no option Huge. Its options are Small, Large.' } });
     expect(await step(page, [{ insert: { from: 'Sizes', part: 'Part 1', configuration: { Colour: 'Red' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('no configuration input Colour') } });
+  });
+
+  it("inserts a part or an Assembly from a version of another document, configured by Onshape's ids, as one step", async () => {
+    const page = assembly();
+    const from = { documentId: other.documentId, versionId: other.versionId, elementId: other.studio };
+    const answer = await step(page, [
+      { insert: { from, part: 'Bolt', configuration: { List_bolt: 'M4' }, ref: 'bolt' } },
+      { insert: { from: { ...from, elementId: other.assembly }, ref: 'box', at: [100, 0, 0] } },
+    ]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(page.state().instances[answer.value.refs.bolt!]).toMatchObject({ source: other.studio, configuration: { List_bolt: 'M4' } });
+    expect(page.state().instances[answer.value.refs.box!]).toMatchObject({ source: other.assembly, assembly: true });
+    expect(page.lists.undoStrings).toEqual(['Insert : Gearbox (Acme)', 'Insert : Bolt (Acme)']);
+  });
+
+  it('refuses an insert from another document that Onshape offers nothing for, before anything is sent', async () => {
+    const page = assembly();
+    const from = { documentId: other.documentId, versionId: other.versionId, elementId: other.studio };
+    const refused = async (insert: Record<string, unknown>) => {
+      const answer = await step(page, [{ insert: { from, ...insert } }]);
+      return 'error' in answer ? answer.error : answer;
+    };
+    expect(await refused({ part: 'Bolt' })).toEqual({
+      code: 'invalid-args',
+      message: "Onshape offers no parts of that tab without a configuration. Give its inputs and the options to insert by their ids, as `configuration`.",
+    });
+    expect(await refused({ part: 'Bolt', configuration: { List_bolt: 'M99' } })).toEqual({ code: 'invalid-args', message: 'Onshape offers no parts of that tab in that configuration. Check the ids of its inputs and options.' });
+    expect(await refused({ part: 'Nut', configuration: { List_bolt: 'M3' } })).toEqual({ code: 'invalid-args', message: 'That tab has no part named Nut. Its parts are Bolt.' });
+    expect(await refused({ configuration: { List_bolt: 'M3' } })).toEqual({ code: 'invalid-args', message: 'That tab is a Part Studio: name the part to insert, such as part: "Bolt".' });
+    expect(await step(page, [{ insert: { from: { ...from, elementId: other.assembly }, part: 'Bolt' } }])).toEqual({ error: { code: 'invalid-args', message: 'That tab is an Assembly: it is inserted whole, with no part.' } });
+    for (const configuration of [undefined, { List_bolt: 'M3' }]) {
+      expect(await step(page, [{ insert: { from: { ...from, versionId: 'aaaaaaaaaaaaaaaaaaaaaaaa' }, part: 'Bolt', configuration } }])).toEqual({
+        error: { code: 'invalid-args', message: 'Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.' },
+      });
+    }
+    expect(page.writes()).toEqual([]);
   });
 
   it("undoes a whole step and redoes it with Onshape's own undo and redo, as Ctrl+Z and Ctrl+Y do", async () => {

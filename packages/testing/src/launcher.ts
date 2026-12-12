@@ -95,13 +95,14 @@ export async function launchApp(
 
 /**
  * Starts the built app signed in to Onshape, as launchApp does, with a branch of the scratch
- * document of its own to change: the addresses of its Part Studio and its Assembly in that branch.
+ * document of its own to change: the addresses of its Part Studio and its Assembly in that branch,
+ * and the id of the version the branch was made from, which a scenario can insert from.
  * The scratch document's tabs are named by CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY,
  * and quitting deletes the branch.
  */
 export async function launchOnshape(
   options: Omit<Parameters<typeof launchApp>[0] & {}, 'onshape'> = {},
-): Promise<LaunchedApp & { run: string; document: string; assembly: string }> {
+): Promise<LaunchedApp & { run: string; document: string; assembly: string; startVersion: string }> {
   const document = process.env.CADFLOW_SCENARIO_DOCUMENT;
   const assembly = process.env.CADFLOW_SCENARIO_ASSEMBLY;
   if (!document || !assembly) throw new Error('This scenario needs the scratch document: set CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY to the addresses of its Part Studio and Assembly.');
@@ -109,8 +110,9 @@ export async function launchOnshape(
   const app = await launchApp({ ...options, onshape: true });
   const profile = join(app.run, 'profile');
   let branch: string;
+  let startVersion: string;
   try {
-    branch = await makeBranch(app.client, profile, document, `scenario ${basename(app.run)}`);
+    ({ workspace: branch, version: startVersion } = await makeBranch(app.client, profile, document, `scenario ${basename(app.run)}`));
   } catch (error) {
     await app.quit().catch(() => undefined);
     throw error;
@@ -119,6 +121,7 @@ export async function launchOnshape(
     ...app,
     document: inWorkspace(document, branch),
     assembly: inWorkspace(assembly, branch),
+    startVersion,
     async quit() {
       try {
         await deleteBranch(app.client, profile, document, branch);

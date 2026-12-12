@@ -327,6 +327,10 @@ export interface NewFolder {
  * - `rename` renames a feature or a folder.
  * - `part` sets a part's name, material, colour and opacity.
  * - `folder` makes a folder, and `unpack` takes a folder away, leaving what it held where it was.
+ * - `insert` adds a part from another Part Studio of this document, by the tab's name or id, or from
+ *   a tab in a version of another document, by the ids in its address, as a Derived feature, the
+ *   way Onshape's Insert dialog does. `name` renames the feature. A part from a configured Part
+ *   Studio is inserted in the `configuration` asked for, as an Assembly's `insert` is.
  *
  * A Part Studio's configuration: `addInput` adds a list input with its options, the first its
  * default; `addOption` adds an option to an input; `renameInput` and `deleteInput` rename and delete
@@ -364,7 +368,8 @@ export type Change =
   | { renameInput: string; name: string }
   | { deleteInput: string }
   | { configuration: { [input: string]: string } }
-  | { useVariableStudio: string };
+  | { useVariableStudio: string }
+  | { insert: { from: string | OtherDocumentTab; part: string; configuration?: { [input: string]: string }; name?: string; ref?: string } };
 
 /** A part in the Part Studio on screen. */
 export interface Part {
@@ -435,13 +440,25 @@ export interface BillOfMaterialsRow {
   source: { elementId: string; partId: string; configuration: string };
 }
 
+/** A tab in a version of another document, by Onshape's ids, as in its address: `/documents/<documentId>/v/<versionId>/e/<elementId>`. */
+export interface OtherDocumentTab {
+  /** The document's id. */
+  documentId: string;
+  /** The id of the version to insert from: Onshape inserts from another document only at a version. */
+  versionId: string;
+  /** The tab's id: a Part Studio or an Assembly. */
+  elementId: string;
+}
+
 /**
  * One change to the Assembly. An instance, mate or mate connector is named by its id, as
  * `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
  *
  * - `insert` puts a part from a Part Studio of this document, by the part's name or id, or a whole
  *   Assembly of this document, by the tab's name or id, `at` a point (the origin if left out) or
- *   `onto` a connector, which fastens the new instance's origin to it.
+ *   `onto` a connector, which fastens the new instance's origin to it. `from` can also be a tab in a
+ *   version of another document, by the ids in its address, as Onshape's Insert dialog inserts from
+ *   other documents.
  * - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a
  *   fastened mate between two origins brings them together, whatever their `at`. To keep a gap,
  *   mate onto a connector placed there, or give the mate an offset with `edit`.
@@ -473,10 +490,12 @@ export interface BillOfMaterialsRow {
  *
  * A part from a configured Part Studio is inserted in the `configuration` asked for, by each input's
  * id or name and an option's id or name; inputs left out take their defaults. cadflow inserts only
- * from a Part Studio whose inputs are all lists.
+ * from a Part Studio whose inputs are all lists. From another document, Onshape names neither the
+ * inputs nor the options, so give their ids: Onshape offers a configured Part Studio's parts only
+ * for a configuration, and passes over an input id it does not have.
  */
 export type AssemblyChange =
-  | { insert: { from: string; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: string }; ref?: string } }
+  | { insert: { from: string | OtherDocumentTab; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: string }; ref?: string } }
   | { suppress: string }
   | { unsuppress: string }
   | { group: { holds: string[]; name?: string; ref?: string } }

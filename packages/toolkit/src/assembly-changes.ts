@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { parameters, parseChange, planParameters, planStep, Unplannable, type PlannedValue } from './part-studio-changes.ts';
+import { insertFrom, parameters, parseChange, planParameters, planStep, Unplannable, type OtherDocumentTab, type PlannedValue } from './part-studio-changes.ts';
 
 // The changes a package asks for with `cadflow.assembly.change`, as packages write them (the types
 // are in packages/api/cadflow.d.ts), checked where they enter and planned in Onshape's terms for
@@ -15,7 +15,7 @@ type Point = [number, number, number];
 /** A face or edge of an instance at the top of the Assembly, by the instance's id and Onshape's id of the face or edge. */
 type PlannedEntity = { instance: string; id: string };
 export type PlannedAssemblyChange =
-  | { insert: { from: string; part?: string; ref?: string; at: Point; onto?: PlannedConnector; configuration?: Record<string, string> } }
+  | { insert: { from: string | OtherDocumentTab; part?: string; ref?: string; at: Point; onto?: PlannedConnector; configuration?: Record<string, string> } }
   | { suppress: string; suppressed: boolean }
   | { group: { holds: string[]; name?: string; ref?: string } }
   | { pattern: { type: 'LINEAR'; seeds: string[]; direction: PlannedEntity; distance: string; count: number; ref?: string } }
@@ -47,7 +47,7 @@ const quantity = z.string().min(1).max(100);
 // One schema per kind of change, picked by the key the change has, so a mistake is named precisely.
 const kinds = {
   insert: z.strictObject({
-    insert: z.strictObject({ from: name, part: name.optional(), ref: id.optional(), at: point.optional(), onto: connector.optional(), configuration: z.record(id, name).optional() }),
+    insert: z.strictObject({ from: insertFrom, part: name.optional(), ref: id.optional(), at: point.optional(), onto: connector.optional(), configuration: z.record(id, name).optional() }),
   }),
   suppress: z.strictObject({ suppress: id }),
   unsuppress: z.strictObject({ unsuppress: id }),
