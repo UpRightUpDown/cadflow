@@ -94,7 +94,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({
     id: 'updates.check',
     title: 'Check for updates',
-    available: () => settings.get('updates.mode') !== 'off' && (update().state === 'idle' || update().failed === 'check'),
+    available: () => updates.canUpdate && settings.get('updates.mode') !== 'off' && (update().state === 'idle' || update().failed === 'check'),
     run: async () => {
       const result = await browser.checkAll({ asked: true });
       if (result === 'current') browser.say('cadflow is up to date.');

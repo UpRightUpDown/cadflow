@@ -16,6 +16,14 @@ const installRecord = z.object({ to: z.string() });
 /** What a check found: an update, none, or nothing because it failed. */
 export type CheckResult = 'found' | 'current' | 'failed';
 
+// Whether version a comes before version b, by their numbers. Enough for cadflow's x.y.z versions.
+const older = (a: string, b: string) => {
+  const parts = (v: string) => v.split(/[.-]/).map((part) => Number.parseInt(part, 10) || 0);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+  return false;
+};
+
 const firstLine = (error: unknown) => (error instanceof Error ? error.message : String(error)).split('\n')[0]?.trim() ?? '';
 
 /**
@@ -72,6 +80,11 @@ export class Updates {
     this.#readInstallRecord(options.version);
   }
 
+  /** Whether this run can update itself: an installed cadflow, or one pointed at a test feed. */
+  get canUpdate(): boolean {
+    return this.#packaged || this.#testFeed !== null;
+  }
+
   /** Looks for an update. One already on offer stays, and a check that fails says so only when `asked`. */
   check({ asked = false }: { asked?: boolean } = {}): Promise<CheckResult> {
     const { state, failed } = this.state;
@@ -109,9 +122,13 @@ export class Updates {
     if (state !== 'ready' || !version) return;
     const updater = await this.#load();
     if (!updater) return;
-    // A feed out of reach leaves the downloaded update to install.
-    const newest = await this.#look(updater).catch(() => null);
-    if (newest && newest !== version) return this.#fetch(updater, newest);
+    // A feed out of reach leaves the downloaded update to install; one that no longer offers it does not.
+    const newest = await this.#look(updater).catch(() => version);
+    if (!newest) {
+      this.#log.write('info', 'updates', `The feed no longer offers cadflow ${version}, so it is not installed.`);
+      return this.#set({ state: 'idle' });
+    }
+    if (newest !== version) return this.#fetch(updater, newest);
     if (this.#testFeed) {
       this.#log.write('info', 'updates', 'An update from a test feed is never installed.');
       return;
@@ -142,17 +159,10 @@ export class Updates {
     }
   }
 
-  // Asks the feed for its newest version: the version, or null when this one is the newest.
+  // Asks the feed for its newest version: the version, or null when the running one is the newest.
   async #look(updater: AppUpdater): Promise<string | null> {
-    const found: { version: string | null } = { version: null };
-    const listener = ({ version }: { version: string }) => (found.version = version);
-    updater.on('update-available', listener);
-    try {
-      await updater.checkForUpdates();
-    } finally {
-      updater.off('update-available', listener);
-    }
-    return found.version;
+    const result = await updater.checkForUpdates();
+    return result?.isUpdateAvailable ? result.updateInfo.version : null;
   }
 
   async #fetch(updater: AppUpdater, known: string): Promise<void> {
@@ -188,7 +198,7 @@ export class Updates {
     const path = this.#recordPath();
     try {
       const { to } = installRecord.parse(JSON.parse(readFileSync(path, 'utf8')));
-      if (to === running) return;
+      if (!older(running, to)) return;
       this.#log.write('warn', 'updates', `cadflow ${to} did not install. cadflow ${running} is still running.`);
       this.state = { state: 'failed', version: to, failed: 'install' };
     } catch {

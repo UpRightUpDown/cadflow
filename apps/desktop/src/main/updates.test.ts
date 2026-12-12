@@ -9,7 +9,7 @@ import type { Log } from '@cadflow/runtime/log';
 import { Updates } from './updates.ts';
 
 // An updater whose feed offers `feed.version`. It downloads only when asked, as cadflow sets it.
-function fakeUpdater(feed = { version: '0.2.0' }) {
+function fakeUpdater(feed: { version: string | null } = { version: '0.2.0' }) {
   const updater = Object.assign(new EventEmitter(), {
     autoDownload: true,
     autoInstallOnAppQuit: true,
@@ -17,8 +17,7 @@ function fakeUpdater(feed = { version: '0.2.0' }) {
     quitAndInstall: vi.fn<(isSilent?: boolean, isForceRunAfter?: boolean) => void>(),
     checkForUpdates: async () => {
       updater.checks++;
-      updater.emit('update-available', { version: feed.version });
-      return { updateInfo: { version: feed.version } };
+      return { isUpdateAvailable: feed.version !== null, updateInfo: { version: feed.version ?? '0.1.0' } };
     },
     downloadUpdate: vi.fn<() => Promise<string[]>>(async () => {
       updater.emit('download-progress', { percent: 45.2 });
@@ -29,7 +28,7 @@ function fakeUpdater(feed = { version: '0.2.0' }) {
   return updater;
 }
 
-function setUp(options: { platform?: string; env?: NodeJS.ProcessEnv; configDir?: string; version?: string; updater?: ReturnType<typeof fakeUpdater> } = {}) {
+function setUp(options: { packaged?: boolean; platform?: string; env?: NodeJS.ProcessEnv; configDir?: string; version?: string; updater?: ReturnType<typeof fakeUpdater> } = {}) {
   const updater = options.updater ?? fakeUpdater();
   const openPage = vi.fn<(url: string) => void>();
   const written: string[] = [];
@@ -37,7 +36,7 @@ function setUp(options: { platform?: string; env?: NodeJS.ProcessEnv; configDir?
   const updates: Updates = new Updates({
     log: { write: (_level: string, _source: string, message: string) => written.push(message) } as unknown as Log,
     onChange: () => states.push(updates.state),
-    packaged: true,
+    packaged: options.packaged ?? true,
     env: options.env ?? {},
     home: tmpdir(),
     configDir: options.configDir ?? mkdtempSync(join(tmpdir(), 'cadflow-updates-')),
@@ -132,6 +131,23 @@ describe('Updates', () => {
     expect(updater.autoInstallOnAppQuit).toBe(false);
   });
 
+  it('installs nothing at restart when the feed no longer offers the downloaded version', async () => {
+    const feed: { version: string | null } = { version: '0.2.0' };
+    const { updates, updater } = setUp({ updater: fakeUpdater(feed) });
+    await updates.check();
+    await updates.download();
+    feed.version = null;
+    await updates.restart();
+    expect(updater.quitAndInstall).not.toHaveBeenCalled();
+    expect(updates.state).toEqual({ state: 'idle' });
+  });
+
+  it('cannot be asked to check when it runs from source', () => {
+    const { updates } = setUp({ packaged: false });
+    expect(updates.canUpdate).toBe(false);
+    expect(setUp().updates.canUpdate).toBe(true);
+  });
+
   it('says on the next start that an update did not install, and offers it again', async () => {
     const configDir = mkdtempSync(join(tmpdir(), 'cadflow-updates-'));
     const first = setUp({ configDir });
@@ -150,6 +166,9 @@ describe('Updates', () => {
     const third = setUp({ configDir, version: '0.2.0' });
     expect(third.updates.state).toEqual({ state: 'idle' });
     expect(existsSync(record)).toBe(false);
+    // A folder that stayed closed after its install, and starts later on a newer version, says nothing either.
+    writeFileSync(record, JSON.stringify({ to: '0.2.0' }));
+    expect(setUp({ configDir, version: '0.10.0' }).updates.state).toEqual({ state: 'idle' });
   });
 
   it('offers the download again after it fails, and leaves no promise unhandled', async () => {
@@ -182,12 +201,7 @@ describe('Updates', () => {
   });
 
   it('answers current when there is no update', async () => {
-    const updater = fakeUpdater();
-    updater.checkForUpdates = async () => {
-      updater.emit('update-not-available', { version: '0.1.0' });
-      return { updateInfo: { version: '0.1.0' } };
-    };
-    const { updates } = setUp({ updater });
+    const { updates } = setUp({ updater: fakeUpdater({ version: null }) });
     expect(await updates.check({ asked: true })).toBe('current');
     expect(updates.state).toEqual({ state: 'idle' });
   });
