@@ -9,6 +9,9 @@ import type { SettingValue } from './shell.ts';
 /** The login a person sent on Onshape's sign-in page (channels.signIn). */
 export const typedSignIn = z.object({ email: z.string().min(1).max(320), password: z.string().min(1).max(1024) });
 
+/** Whether a step or one of Onshape's commands waits on Onshape in a tab now (channels.awake). */
+export const tabAwake = z.boolean();
+
 export type PagePlace = z.infer<typeof pagePlace>;
 
 /** A package that is on, as a page gets it. */

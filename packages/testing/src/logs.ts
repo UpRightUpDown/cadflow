@@ -1,5 +1,6 @@
 import { logsRead } from '@cadflow/contracts/operations';
 import type { ControlClient } from '@cadflow/control/client';
+import { noteCheck } from './evidence.ts';
 
 /** The seq of the latest log line, to wait for lines written after it. */
 export async function logMark(client: ControlClient): Promise<number> {
@@ -13,7 +14,10 @@ export async function logMark(client: ControlClient): Promise<number> {
 export async function logLine(client: ControlClient, text: string, after: number): Promise<string> {
   for (;;) {
     const { lines, next } = await client.call(logsRead, { after, grep: text, wait: true });
-    if (lines[0]) return `${lines[0].source}: ${lines[0].message}`;
+    if (lines[0]) {
+      noteCheck({ what: `the log said "${text}"`, where: '' }, true);
+      return `${lines[0].source}: ${lines[0].message}`;
+    }
     after = next;
   }
 }
