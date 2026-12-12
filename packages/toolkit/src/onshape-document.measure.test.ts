@@ -163,13 +163,16 @@ describe('assembly.massProperties', () => {
     expect(sent.map((s) => [s.name, s.fields.elementId, (s.fields.occurrences as { path: string[] }[]).map((o) => o.path), s.fields.useDensities])).toEqual([['ui.assembly.GBTUiAssemblyMassPropCall', 'a1', [['I1'], ['I2']], true]]);
   });
 
-  it('sends on the Assembly\'s own connection even if another tab shows while it is drawn', async () => {
+  it('sends on the tab\'s own connection even if another tab shows while it is drawn', async () => {
     for (const [name, args] of [['assembly.massProperties', {}], ['assembly.measure', { entities: [{ instance: 'I1', id: 'JIO' }] }]] as const) {
       const { kit, sent, sentElsewhere } = measurePage({ elementType: 1, assemblyLoadIn: 60, switchesIn: 20 });
       expect(await kit.call(name, args)).toHaveProperty('value');
       expect(sent).toHaveLength(1);
       expect(sentElsewhere).toEqual([]);
     }
+    const { kit, sentElsewhere } = measurePage({ partsLoadIn: 60, switchesIn: 20 });
+    await kit.call('partStudio.massProperties', {});
+    expect(sentElsewhere).toEqual([]);
   });
 
   it('a tab with no 3D view leaves the functions on, and says so when one is called', async () => {

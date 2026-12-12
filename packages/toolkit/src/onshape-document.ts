@@ -652,6 +652,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const tab = tabOf(0, 'a Part Studio');
     if (!has(tab, 'getVisibleBodiesParts')) throw shapeless();
     const elementId = String(tab.get('elementId'));
+    const connection = use('massProperties');
     // A Part Studio that just opened has no parts until the 3D view shows it.
     const shown = () => (modelView() as { displayedPartStudio?: { id?: unknown } }).displayedPartStudio?.id === elementId;
     if (!(await until(shown, showsWithin))) throw fail('failed', 'Onshape did not show the Part Studio in time.');
@@ -660,7 +661,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const missing = asked.find((id) => !parts.includes(id));
     if (missing) throw new RangeError(`The Part Studio has no part ${missing}. Read the parts with partStudio.parts().`);
     if (asked.length === 0) return nothing;
-    return massProperties(use('massProperties'), (useDensities) => Object.assign(new (messageClass('ui.GBTUiMassPropCall'))(), { elementId, entityIds: asked, useDensities }));
+    return massProperties(connection, (useDensities) => Object.assign(new (messageClass('ui.GBTUiMassPropCall'))(), { elementId, entityIds: asked, useDensities }));
   }
   async function assemblyMass(args: Any): Promise<unknown> {
     const elementId = String(tabOf(1, 'an Assembly').get('elementId'));
