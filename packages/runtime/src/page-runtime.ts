@@ -234,7 +234,7 @@ const bootstrap = `(() => {
       change: (changes) => toolkit('assembly.change', { changes }),
     }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
-    selection: Object.freeze({ items: () => toolkit('selection.items'), pointer: () => toolkit('selection.pointer') }),
+    selection: Object.freeze({ items: () => toolkit('selection.items'), pointer: () => toolkit('selection.pointer'), set: (ids, options) => toolkit('selection.set', options && options.add !== undefined ? { ids, add: options.add } : { ids }) }),
     onshape: Object.freeze({
       commands: () => toolkit('onshape.commands'),
       run: (id, values) => toolkit('onshape.run', values === undefined ? { id } : { id, values }),

@@ -42,7 +42,7 @@ export interface OnshapeScreen {
   geometry(id: string): ToolkitAnswer;
   /** The point in the model under a point of the page, in millimetres, or null over empty space. Never throws. */
   pointAt(x: number, y: number): ToolkitAnswer;
-  /** Runs one of the reads a package calls by name, `selection.items` or `selection.pointer`, as `OnshapePage.call` does. Never throws. */
+  /** Runs one of the functions a package calls by name, `selection.items`, `selection.pointer` or `selection.set`, as `OnshapePage.call` does. Never throws. */
   call(name: string, args: unknown): ToolkitAnswer;
   /** Gives the document's right edge `width` CSS pixels for cadflow's column, or all of it back with 0. */
   makeRoom(width: number): void;
@@ -141,6 +141,15 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     // Onshape's lists of what is under the pointer and what is selected, whose entries carry each item's geometry.
     hover: { places: ['partStudio', 'assembly'], find: () => selectionList('getPreselectionList') },
     selected: { places: ['partStudio', 'assembly'], find: () => selectionList('getSelectionList') },
+    // Onshape's selection manager, which makes a selection from an id as a click does.
+    selecting: {
+      places: ['partStudio'],
+      find: () => {
+        const manager = (any.btTs as Any | undefined)?.selectionMgr;
+        if (!has(manager, 'createSelectionFromDeterministicId', 'addSelectionsToSelectionList', 'clearSelection')) throw new Missing('Not found.');
+        return manager;
+      },
+    },
     // Onshape says its theme on the page's body.
     theme: {
       places: ['onshape', 'partStudio', 'assembly'],
@@ -301,8 +310,24 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     return point.length === 3 && point.every(Number.isFinite) ? point.map(toMillimetres) : null;
   }
 
-  // The reads a package calls by name, with the pieces and places each needs, as onshapePage's functions.
-  const reads: Record<string, { needs: string[]; run: () => unknown }> = {
+  class Invalid extends Error {}
+  // Selects what the ids name, in place of what was selected or added to it, as clicks would. Every
+  // id is made a selection first, so an id Onshape does not know changes nothing.
+  function select(args: Record<string, unknown>): unknown {
+    const { ids, add = false } = args;
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) throw new Invalid('ids must be a list of Onshape ids, such as ["JHD"].');
+    if (typeof add !== 'boolean') throw new Invalid('add must be true or false.');
+    const manager = use('selecting');
+    const made = ids.map((id: string) => ({ id, selection: call(manager, 'createSelectionFromDeterministicId', id) }));
+    const unknown = made.filter((each) => each.selection == null).map((each) => each.id);
+    if (unknown.length > 0) throw new Invalid(`This Part Studio has no face, edge, vertex or part with the id ${unknown.join(', ')}.`);
+    if (!add) call(manager, 'clearSelection');
+    if (made.length > 0) call(manager, 'addSelectionsToSelectionList', made.map((each) => each.selection));
+    return (use('selected') as { models: Record<string, unknown>[] }).models.map(read);
+  }
+
+  // The functions a package calls by name, with the pieces and places each needs, as onshapePage's functions.
+  const reads: Record<string, { needs: string[]; places?: string[]; run: (args: Record<string, unknown>) => unknown }> = {
     'selection.items': { needs: ['selected'], run: () => (use('selected') as { models: Record<string, unknown>[] }).models.map(read) },
     'selection.pointer': {
       needs: ['hover', 'pointDepth', 'view'],
@@ -311,6 +336,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         return { item: entry ? read(entry) : null, at: entry && pointer ? pointUnder(pointer.x, pointer.y) : null };
       },
     },
+    'selection.set': { needs: ['selecting', 'selected'], places: ['partStudio'], run: select },
   };
 
   // Each package's toolbar section and menu entries, put back whenever Onshape draws again.
@@ -560,16 +586,19 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         return unavailable('Reading the point under the pointer', error);
       }
     },
-    call(name) {
+    call(name, args) {
       const fn = Object.hasOwn(reads, name) ? reads[name]! : undefined;
       if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
       const here = place();
-      if (here !== 'partStudio' && here !== 'assembly') return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and the tab on screen is ${here === 'onshape' ? 'an Onshape document' : 'not an Onshape document'}.` } };
+      const places = fn.places ?? ['partStudio', 'assembly'];
+      const named: Record<string, string> = { partStudio: 'a Part Studio', assembly: 'an Assembly', onshape: 'an Onshape document' };
+      if (!places.includes(here)) return { error: { code: 'wrong-place', message: `${name} works only in ${places.map((p) => named[p]).join(' or ')}, and the tab on screen is ${named[here] ?? 'not an Onshape document'}.` } };
       const missing = fn.needs.find((piece) => off.has(piece) || options.fail.includes(piece));
       if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
       try {
-        return { value: fn.run() };
+        return { value: fn.run(typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}) };
       } catch (error) {
+        if (error instanceof Invalid) return { error: { code: 'invalid-args', message: error.message } };
         return unavailable(name, error);
       }
     },
