@@ -1,6 +1,7 @@
 // The slice of oxlint's ESLint-compatible plugin api these rules use.
 interface RuleContext {
   filename: string;
+  sourceCode: { getAllComments(): object[] };
   report(problem: { node: object; message: string }): void;
 }
 

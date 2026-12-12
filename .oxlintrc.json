@@ -37,6 +37,7 @@
     "cadflow/layer-imports": "error",
     "cadflow/onshape-only-in-toolkit": "error",
     "cadflow/no-wedging-messages": "error",
+    "cadflow/reasoned-suppression": "error",
     "react/react-in-jsx-scope": "off"
   },
   "overrides": [
