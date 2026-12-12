@@ -212,17 +212,20 @@ function ColourSetting({ setting, onError }: { setting: SettingInfo; onError: On
 
 // A list the person builds up: each text a chip that can be taken out, and a box that adds one.
 function ListSetting({ setting, set, onError }: { setting: SettingInfo; set: (value: string[]) => void; onError: OnError }) {
-  // A text too long is refused before ListField adds it, so it stays in the box to be shortened.
+  // A text too long, or one past a full list, is refused before ListField adds it, so it stays in the box.
   // Said here in words: the runtime's refusal would print the whole list.
   const tooLong = (event: KeyboardEvent<HTMLDivElement>) => {
     const box = event.target;
     if (!(box instanceof HTMLInputElement) || event.nativeEvent.isComposing) return;
     // Esc empties the box, and any Enter that gets through is about new text, so the message goes.
-    if (event.key === 'Escape' || (event.key === 'Enter' && box.value.trim().length <= 500)) return onError(null);
+    if (event.key === 'Escape') return onError(null);
     if (event.key !== 'Enter') return;
+    const items = Array.isArray(setting.value) ? setting.value : [];
+    const text = box.value.trim();
+    if (text.length <= 500 && (text === '' || items.includes(text) || items.length < 200)) return onError(null);
     event.preventDefault();
     event.stopPropagation();
-    onError('An item can be at most 500 characters.');
+    onError(text.length > 500 ? 'An item can be at most 500 characters.' : 'A list can hold at most 200 items.');
   };
   return (
     <div className="contents" onKeyDownCapture={tooLong}>

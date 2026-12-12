@@ -53,7 +53,7 @@ Declare each setting in the manifest's `settings`, with an id that starts with y
 - `text`, a line of text. Your code reads the text.
 - `number`, a number, between `min` and `max` when you give them, with a `unit` such as `mm` shown after it. Your code reads the number.
 - `key`, keys the person presses, for keys your own panel listens for. Your code reads them as the Keys screen writes them, such as `Alt+Shift+I`. A key that runs a command belongs in the command's `keys` instead.
-- `colour`, a colour from the system's picker. Your code reads it as `#rrggbb`.
+- `colour`, a colour from cadflow's own picker. Your code reads it as `#rrggbb`.
 - `list`, texts the person adds one at a time and takes out. Your code reads the list.
 - `folder`, a folder the person chooses, which your host code may read. [Run code outside the page](10_hosts.md) says more.
 
