@@ -237,3 +237,18 @@ describe('view.isolate', () => {
     expect(view.call('view.isolate', { owner: 'acme', items: ['JJD'], opacity: 2 })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 });
+
+// btTs is Onshape's own namespace and may go in a release. The place then reads as none, so the
+// view looks for its pieces anyway, turns them off and says which is missing.
+describe('the view without btTs', () => {
+  it('turns its pieces off and answers not-available, rather than call the tab the wrong place', () => {
+    const view = onshapeView({ fail: [] }, {});
+    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'occurrences', 'isolate']);
+    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the highlights') } });
+    expect(view.call('view.isolate', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  it('turns nothing off on a tab that is no Part Studio or Assembly', () => {
+    expect(page(2).view.selfTest()).toEqual([]);
+  });
+});
