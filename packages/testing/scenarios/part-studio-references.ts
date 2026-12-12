@@ -96,8 +96,12 @@ const read = `
   return { failing: !!node.get('hasRegenError'), entries: reference.configuration.map((c) => [c.getMessageName() === 'bsedit.GBTMParameterConfigured' ? 'passed through' : 'option', c.parameterId, c.value ?? c.values?.[0]?.value?.value ?? null, c.configurationParameterId ?? null]) };
 `;
 /* oxlint-enable cadflow/onshape-only-in-toolkit */
-const inPage = <T>(url: string, body: string, given: unknown = null) =>
-  onOnshape(client, profile, (page) => page.read<T>(`(async (given) => { ${prelude} ${body} })(${JSON.stringify(given)})`), url);
+const inPage = async <T>(url: string, body: string, given: unknown = null) => {
+  const answer = await onOnshape(client, profile, (page) => page.read<T>(`(async (given) => { ${prelude} ${body} })(${JSON.stringify(given)})`), url);
+  // Closing the setup's tab leaves another on screen.
+  if (tab !== undefined) await client.call(tabsSwitch, { id: tab });
+  return answer;
+};
 // The reference's entries as Onshape holds them, one per input of the Part Studio it points at.
 const entries = (featureId: string) => inPage<{ entries: Entry[]; failing: boolean }>(document, read, featureId);
 
@@ -125,8 +129,8 @@ try {
   console.log(`  made a Part Studio with Length ${JSON.stringify(options)} and a block`);
 
   // Derived 1 in Part Studio 1 takes its parts at Short, as Onshape's dialog makes it.
-  await client.call(tabsSwitch, { id: partStudio });
   tab = partStudio;
+  await client.call(tabsSwitch, { id: tab });
   const derived = await inPage<string>(document, derive, { source: sourceId, input: length, option: short });
   assert.deepEqual((await entries(derived)).entries, [['option', length, short, null]]);
   console.log('  Derived 1 takes its parts at Short');
