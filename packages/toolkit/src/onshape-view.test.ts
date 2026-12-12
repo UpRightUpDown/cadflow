@@ -301,6 +301,8 @@ describe('view.isolate', () => {
 describe('the view without btTs', () => {
   it('turns its pieces off and answers not-available, rather than call the tab the wrong place', () => {
     const view = onshapeView({ fail: [] }, {});
+    // Before the self-test, as while a document still loads, the tab is no place yet.
+    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'occurrences', 'isolate']);
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the highlights') } });
     expect(view.call('view.isolate', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'not-available' } });
