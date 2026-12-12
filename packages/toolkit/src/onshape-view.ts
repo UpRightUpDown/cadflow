@@ -122,6 +122,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         if (
           !has(isolate, 'isInIsolateMode', 'isolateSelections', 'clearAllIsolateNoAnimation', 'getContextSliderConfig', 'getContextTranslucencySliderConfig') ||
           !has(current, 'enableTranslucentMode', 'disableTranslucentMode', 'updateActiveModeOpacity') ||
+          // Its panel tells cadflow's isolate from the person's: null until an isolate opens one.
+          !('dialog' in (current as object)) ||
           typeof preferences.isolateGhostSliderValue !== 'number' ||
           typeof preferences.isolateTranslucentSliderValue !== 'number'
         ) {
@@ -189,8 +191,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         try {
           made = selectionOf(item, kit);
         } catch (error) {
-          if (error instanceof NotShown) continue;
-          throw error;
+          if (error instanceof Missing) throw error;
+          continue;
         }
         const key = made.getIdForCollection();
         // The same item filled by one package and outlined by another shows filled.
@@ -280,12 +282,21 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       asked[key] = Math.round(opacity * sliderMax * 1000) / 1000;
     }
     if (typeof selectable === 'boolean') asked.isolateEnableSelectionDesire = selectable;
-    // A second isolate by the same package adds to what goes back at the end.
-    const set: Partial<Preferences> = { ...isolating?.set, ...asked };
-    const was: Partial<Preferences> = { ...isolating?.was };
+    // A second isolate by the same package adds to what goes back at the end, but a preference the
+    // person changed since is theirs.
+    const set: Partial<Preferences> = {};
+    const was: Partial<Preferences> = {};
+    for (const key of Object.keys(isolating?.set ?? {}) as (keyof Preferences)[]) {
+      if (kit.preferences[key] !== isolating!.set[key]) continue;
+      (set as Record<string, unknown>)[key] = isolating!.set[key];
+      (was as Record<string, unknown>)[key] = isolating!.was[key];
+    }
     for (const key of Object.keys(asked) as (keyof Preferences)[]) if (!(key in was)) (was as Record<string, unknown>)[key] = kit.preferences[key];
-    // Its own isolate replaced is not let go of: the old dialog closing changes nothing.
-    isolating = null;
+    Object.assign(set, asked);
+    // Held before anything changes, with no panel yet, so what was set goes back even if Onshape
+    // refuses the isolate. Its own isolate replaced is not let go of.
+    const held: Held = { owner, set, was, dialog: null };
+    isolating = held;
     if (kit.isolate.isInIsolateMode()) kit.isolate.clearAllIsolateNoAnimation();
     // The viewer's preferences in this page only: Onshape saves them to the account through its
     // settings service, which cadflow never calls.
@@ -293,8 +304,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     kit.isolate.isolateSelections(selected);
     const current = kit.isolate.currentIsolateManager;
     const dialog = current.dialog ?? null;
-    const held: Held = { owner, set, was, dialog };
-    isolating = held;
+    held.dialog = dialog;
     // The person closing the panel ends it: what cadflow set goes back at once.
     dialog?.destroySubject?.subscribe(() => {
       if (isolating === held) letGo(kit.preferences);

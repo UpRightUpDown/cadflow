@@ -283,6 +283,32 @@ describe('view.isolate', () => {
     expect(preferences).toEqual({ isolateGhostSliderValue: 1.2, isolateTranslucentSliderValue: 30, isolateMakeTranslucentModeEnabled: false, isolateEnableSelectionDesire: false });
   });
 
+  it('keeps a setting the person changed during the isolate, when the package isolates again', () => {
+    const { view, preferences } = page();
+    view.call('view.isolate', { owner: 'acme', items: ['JJD'], opacity: 0.5 });
+    preferences.isolateGhostSliderValue = 3;
+    view.call('view.isolate', { owner: 'acme', items: ['JHD'], opacity: 0.25 });
+    view.call('view.isolate', { owner: 'acme', items: [] });
+    expect(preferences.isolateGhostSliderValue).toBe(3);
+  });
+
+  it('puts the settings back when Onshape refuses the isolate', () => {
+    const { view, isolate, preferences } = page();
+    isolate.isolateSelections = () => {
+      throw new Error('No.');
+    };
+    expect(view.call('view.isolate', { owner: 'acme', items: ['JJD'], opacity: 0.25 })).toMatchObject({ error: { code: 'failed' } });
+    view.call('view.endEffects', { owner: 'acme' });
+    expect(preferences.isolateGhostSliderValue).toBe(1.2);
+  });
+
+  it("turns isolate off when Onshape's isolate has no panel to tell cadflow's isolate by", () => {
+    const { view, isolate } = page();
+    delete (isolate.currentIsolateManager as { dialog?: unknown }).dialog;
+    expect(view.selfTest().find((check) => check.piece === 'isolate')).toMatchObject({ ok: false });
+    expect(view.call('view.isolate', { owner: 'acme', items: ['JJD'] })).toMatchObject({ error: { code: 'not-available' } });
+  });
+
   it("does nothing on an empty list from a package that isolates nothing, even while another does", () => {
     const { view, isolate } = page();
     view.call('view.isolate', { owner: 'acme', items: ['JJD'] });
