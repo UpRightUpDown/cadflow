@@ -269,6 +269,18 @@ describe('network', () => {
     expect(await h.call({ url: `http://localhost:${port}/away` })).toEqual({ value: 'not-allowed' });
     expect(await h.call({ url: 'file:///C:/Windows/win.ini' })).toEqual({ value: 'not-allowed' });
   });
+
+  it('answers the body as base64 when asked, so bytes that are not text arrive whole', async () => {
+    const picture = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe]);
+    server = createServer((_request, response) => response.writeHead(200, { 'content-type': 'image/png' }).end(picture));
+    const port = await new Promise<number>((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port)));
+    const h = host(go("const r = await cadflow.net.fetch(args.url, args.as ? { answerAs: args.as } : undefined); return r.text;"), {
+      grants: { data: null, folders: [], network: ['localhost'], programs: [] },
+    });
+    const url = `http://localhost:${port}/part.png`;
+    expect(await h.call({ url, as: 'base64' })).toEqual({ value: picture.toString('base64') });
+    expect(await h.call({ url })).toEqual({ value: picture.toString('utf8') });
+  });
 });
 
 describe('programs', () => {

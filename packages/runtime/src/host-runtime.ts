@@ -131,8 +131,8 @@ const bootstrap = `'use strict';
       }),
       net: freeze({
         fetch: (url, init) => {
-          const { method, headers, body } = init || {};
-          return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }) });
+          const { method, headers, body, answerAs } = init || {};
+          return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }), ...(answerAs === undefined ? {} : { answerAs: S(answerAs) }) });
         },
       }),
       programs: freeze({
@@ -207,7 +207,7 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('files.list'), id, path: z.unknown() }),
   z.object({ op: z.literal('files.remove'), id, path: z.unknown() }),
   z.object({ op: z.literal('files.write'), id, path: z.unknown(), text: z.string() }),
-  z.object({ op: z.literal('fetch'), id, url: z.string(), method: z.string(), headers: z.unknown(), body: z.string().optional() }),
+  z.object({ op: z.literal('fetch'), id, url: z.string(), method: z.string(), headers: z.unknown(), body: z.string().optional(), answerAs: z.string().optional() }),
   z.object({ op: z.literal('run'), id, name: z.string(), args: z.unknown(), input: z.string().optional() }),
 ]);
 type FromContext = z.infer<typeof fromContext>;
@@ -453,6 +453,8 @@ const headersOf = z.record(z.string(), z.string());
 async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }>): Promise<{ status: number; ok: boolean; headers: Record<string, string>; text: string }> {
   const headers = headersOf.safeParse(m.headers);
   if (!headers.success) throw new OperationError('invalid-args', 'Give headers as an object of texts.');
+  const answerAs = m.answerAs ?? 'text';
+  if (answerAs !== 'text' && answerAs !== 'base64') throw new OperationError('invalid-args', "Give answerAs as 'text' or 'base64'.");
   let url: URL;
   try {
     url = new URL(m.url);
@@ -476,15 +478,15 @@ async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }
       }
       continue;
     }
-    const text = await capped(response);
+    const text = (await capped(response)).toString(answerAs === 'base64' ? 'base64' : 'utf8');
     return { status: response.status, ok: response.ok, headers: Object.fromEntries(response.headers), text };
   }
   throw new OperationError('failed', `${m.url} redirected more than ${mostRedirects} times.`);
 }
 
-async function capped(response: Response): Promise<string> {
+async function capped(response: Response): Promise<Buffer> {
   const reader = response.body?.getReader();
-  if (!reader) return '';
+  if (!reader) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
@@ -497,7 +499,7 @@ async function capped(response: Response): Promise<string> {
     }
     chunks.push(value);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
 }
 
 /**

@@ -55,7 +55,7 @@ export interface FetchAnswer {
   ok: boolean;
   /** The headers, by lowercase name. */
   headers: { [name: string]: string };
-  /** The body, read as UTF-8 text. */
+  /** The body, read as UTF-8 text, or as base64 when you asked for `answerAs: 'base64'`. */
   text: string;
 }
 
@@ -67,6 +67,8 @@ export interface FetchOptions {
   headers?: { [name: string]: string };
   /** The body, as text. Send JSON with `JSON.stringify`. */
   body?: string;
+  /** How to read the answer's body: `text`, the default, or `base64` for bytes such as a picture, which page code can show as a `data:` address. */
+  answerAs?: 'text' | 'base64';
 }
 
 /** What a program did, as `programs.run` answers it. */
@@ -1544,8 +1546,8 @@ export type ScreenNode = ScreenElement | string | number | boolean | null | unde
 /** A component: a function that takes its props and answers what to draw. */
 export type Component<P> = (props: P) => ScreenNode;
 
-/** What a plain element such as `div` or `span` takes. `className` takes the layout classes the guide lists. */
-export type ElementProps = { className?: string; title?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; [attribute: `aria-${string}`]: string | boolean | undefined };
+/** What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows only a `data:` address in `src`, since page code has no network. */
+export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; [attribute: `aria-${string}`]: string | boolean | undefined };
 
 /**
  * React 19, as `cadflow.screen.React`. Your package's page code gets its own copy, apart from every

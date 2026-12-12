@@ -1402,7 +1402,7 @@ What a request answered, as `net.fetch` gives it.
 | `status` | `number` | The status, such as 200. |
 | `ok` | `boolean` | Whether the status is from 200 to 299. |
 | `headers` | `{ [name: string]: string }` | The headers, by lowercase name. |
-| `text` | `string` | The body, read as UTF-8 text. |
+| `text` | `string` | The body, read as UTF-8 text, or as base64 when you asked for `answerAs: 'base64'`. |
 
 ### FetchOptions
 
@@ -1413,6 +1413,7 @@ What a request sends, beside its address.
 | `method` | `string` | Such as `POST`. Without it, `GET`. |
 | `headers` | `{ [name: string]: string }` | The headers to send, by name. |
 | `body` | `string` | The body, as text. Send JSON with `JSON.stringify`. |
+| `answerAs` | `'text' \| 'base64'` | How to read the answer's body: `text`, the default, or `base64` for bytes such as a picture, which page code can show as a `data:` address. |
 
 ### ProgramAnswer
 
@@ -2025,10 +2026,10 @@ export type Component<P> = (props: P) => ScreenNode;
 
 ### ElementProps
 
-What a plain element such as `div` or `span` takes. `className` takes the layout classes the guide lists.
+What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows only a `data:` address in `src`, since page code has no network.
 
 ```ts
-export type ElementProps = { className?: string; title?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; [attribute: `aria-${string}`]: string | boolean | undefined };
+export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; [attribute: `aria-${string}`]: string | boolean | undefined };
 ```
 
 ### ReactApi
