@@ -835,6 +835,16 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.view.turnTo': { args: { view: StandardView }; result: { view: StandardView } };
   /** The same as `cadflow.view.fit()`. */
   'cadflow.view.fit': { args: Record<string, never>; result: Record<string, never> };
+  /** The same as `cadflow.drawing.selection()`. */
+  'cadflow.drawing.selection': { args: Record<string, never>; result: string[] };
+  /** The same as `cadflow.drawing.entities()`. */
+  'cadflow.drawing.entities': { args: Record<string, never>; result: DrawingEntity[] };
+  /** The same as `cadflow.drawing.commands()`. */
+  'cadflow.drawing.commands': { args: Record<string, never>; result: string[] };
+  /** The same as `cadflow.drawing.run(id)`. */
+  'cadflow.drawing.run': { args: { id: string }; result: { id: string } };
+  /** The same as `cadflow.drawing.cancel()`. */
+  'cadflow.drawing.cancel': { args: Record<string, never>; result: { cancelled: boolean } };
   /** The same as `cadflow.onshape.commands()`. */
   'cadflow.onshape.commands': { args: Record<string, never>; result: OnshapeCommand[] };
   /** The same as `cadflow.onshape.run(id, values)`. */
@@ -1396,6 +1406,91 @@ export interface OnshapeCommand {
   feature?: string;
 }
 
+/** One thing on the sheet a Drawing shows. */
+export interface DrawingEntity {
+  /** Its handle, which the Drawing keeps for as long as the entity exists, such as `'100000EA'`. */
+  handle: string;
+  /** Its kind, as the Drawing names it: `OnshapeViewObject` for a view, or a CAD kind such as `AcDbLine`, `AcDbMText` or `AcDbCircle`. */
+  type: string;
+  /** The name of its layer, such as `Viewports` or `TITLE_BLOCK`. */
+  layer: string;
+  /** Whether the Drawing hides it. */
+  hidden: boolean;
+}
+
+/**
+ * The Drawing on screen. Part of the toolkit. A Drawing's editor is a program of its own, in a
+ * frame of its own: cadflow reads what it holds and runs its commands as their buttons do, through
+ * the editor's own code.
+ */
+export interface DrawingTools {
+  /**
+   * Answers the handles of what is selected in the Drawing on screen.
+   * @places drawing
+   * @throws wrong-place The tab on screen is not a Drawing.
+   * @throws not-available The Drawing has not loaded yet, or it has changed and cadflow cannot find its selection.
+   * @throws failed The Drawing answered in a shape cadflow does not expect.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const selected = await cadflow.drawing.selection();
+   * cadflow.log(`${selected.length} selected`);
+   */
+  selection(): Promise<string[]>;
+  /**
+   * Answers what is on the sheet the Drawing shows, once it has loaded: its views, lines, notes and
+   * the title block's own entities.
+   * @places drawing
+   * @throws wrong-place The tab on screen is not a Drawing.
+   * @throws not-available The Drawing has not loaded yet, or it has changed and cadflow cannot find its entities.
+   * @throws failed The Drawing did not finish loading its sheet in time, or answered in a shape cadflow does not expect.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const views = (await cadflow.drawing.entities()).filter((entity) => entity.type === 'OnshapeViewObject');
+   * cadflow.log(`${views.length} views on this sheet`);
+   */
+  entities(): Promise<DrawingEntity[]>;
+  /**
+   * Lists the ids of the Drawing's own commands, as its command line knows them, such as
+   * `OSCREATEHATCH` or `OSNOTE`. Onshape's own start with `OS`.
+   * @places drawing
+   * @throws wrong-place The tab on screen is not a Drawing.
+   * @throws not-available The Drawing has not loaded yet, or it has changed and cadflow cannot find its commands.
+   * @throws failed The Drawing did not list its commands in time, or answered in a shape cadflow does not expect.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const commands = await cadflow.drawing.commands();
+   * cadflow.log(commands.filter((id) => id.startsWith('OS')).join(', '));
+   */
+  commands(): Promise<string[]>;
+  /**
+   * Runs one of the Drawing's commands by its id, as its toolbar button does, and answers once the
+   * Drawing has started it. Most open a dialog or wait for the person to pick on the sheet.
+   * @places drawing
+   * @throws command-not-found The Drawing offers no command with that id.
+   * @throws invalid-args The id is not text in the form `drawing.commands` lists.
+   * @throws busy A command is already open in the Drawing. Finish or cancel it first.
+   * @throws wrong-place The tab on screen is not a Drawing.
+   * @throws not-available The Drawing has not loaded yet, or it has changed and cadflow cannot run its commands.
+   * @throws failed The Drawing did not start the command in time.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * await cadflow.drawing.run('OSCREATEHATCH');
+   */
+  run(id: string): Promise<{ id: string }>;
+  /**
+   * Cancels the command open in the Drawing, as Escape does, and answers whether one was open.
+   * @places drawing
+   * @throws wrong-place The tab on screen is not a Drawing.
+   * @throws not-available The Drawing has not loaded yet, or it has changed and cadflow cannot reach its commands.
+   * @throws failed The Drawing has not closed the command in time.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { cancelled } = await cadflow.drawing.cancel();
+   * cadflow.log(cancelled ? 'Cancelled.' : 'Nothing was open.');
+   */
+  cancel(): Promise<{ cancelled: boolean }>;
+}
+
 /**
  * Onshape's own commands: what its toolbar and tool search offer. Part of the toolkit. Running one
  * does what its button does, through Onshape's own code, so most open Onshape's dialog for the
@@ -1908,6 +2003,8 @@ export interface Cadflow {
   readonly variableStudio: VariableStudioTools;
   /** Turn and fit the 3D view. */
   readonly view: ViewTools;
+  /** Read the Drawing on screen and run its own commands. */
+  readonly drawing: DrawingTools;
   /** Run Onshape's own commands and fill in their dialogs. */
   readonly onshape: OnshapeTools;
   /** Show your interface: React, cadflow's components and icons, in places on screen, with ready-made messages, a pick and input over the view. In page code. */
