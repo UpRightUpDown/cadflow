@@ -251,7 +251,7 @@ Onshape's renderer is its own WebGL2 engine, reached through the viewer, `getOpe
 
 - Selection lists drive highlights: `manager.handleSelectionListHighlights(name, list, type)` registers a list of the page's own and highlights it natively, with types such as `PRE`, `ENTITY`, `PART`, `SECONDARY` and `ERROR`. Resetting a list clears every highlight of its type, so take entries out one by one.
 - `viewer.getReferenceHighlights().updateHighlightColor(type, [r, g, b])` recolours a type on the page; with no colour it restores it. `btTs.selectionMgr.setCommentHighlightForDeterministicIds(ids, path)` highlights any entities, and `clearCommentHighlights()` clears them.
-- `setOccurrenceAlphaModifier(occurrence, alpha)` fades a part, which still takes clicks unless it is also hidden from picks. The fade is lost on a rebuild and when another element is shown.
+- `setOccurrenceAlphaModifier(occurrence, alpha)` keeps an alpha for an occurrence, which still takes clicks unless it is also hidden from picks. In a Part Studio it draws no differently: an opaque body stays opaque. The alpha is lost on a rebuild and when another element is shown.
 - `BTAppearanceConstants.getManager().editConstant(...)` writes to the person's local storage and lasts across reloads: do not use it.
 
 ### Drawing in the scene
