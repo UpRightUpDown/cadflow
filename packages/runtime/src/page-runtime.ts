@@ -223,6 +223,11 @@ const bootstrap = `(() => {
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
       addVariableStudio: () => toolkit('document.addVariableStudio'),
     }),
+    documents: Object.freeze({
+      find: (options) => toolkit('documents.find', options === undefined ? {} : options),
+      versions: (document) => toolkit('documents.versions', { document }),
+      contents: (document, version) => toolkit('documents.contents', { document, version }),
+    }),
     variableStudio: Object.freeze({ variables: () => toolkit('variableStudio.variables'), setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }) }),
     partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), change: (changes) => toolkit('partStudio.change', { changes }) }),
     assembly: Object.freeze({

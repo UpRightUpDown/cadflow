@@ -313,6 +313,90 @@ const studio = await cadflow.document.addVariableStudio();
 cadflow.log(`Made ${studio.name}.`);
 ```
 
+### cadflow.documents.find
+
+```ts
+find(options?: { search?: string; limit?: number }): Promise<OtherDocument[]>;
+```
+
+Answers documents the person can open that have something to insert, as the Insert dialog's list shows them: the most recently changed first, or those matching `search` by name. The document open in the tab is among them.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `search` is not text, or `limit` is not a whole number from 1 to 100.
+- `busy`: Onshape says the person's account has asked too much for now. Try again in a while.
+- `rejected`: Onshape refused the call. The message says why.
+- `failed`: Onshape did not answer in time.
+- `not-available`: Onshape's page has changed and cadflow cannot list documents.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const found = await cadflow.documents.find({ search: 'bracket', limit: 5 });
+cadflow.log(found.map((d) => d.name).join(', '));
+```
+
+### cadflow.documents.versions
+
+```ts
+versions(document: string): Promise<DocumentVersion[]>;
+```
+
+Answers a document's versions, oldest first. Only a version of another document can be read or inserted, so a document with none answers `[]`.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `document` is not a document id, 24 letters and digits as in its address after `/documents/`.
+- `not-allowed`: The person cannot open that document, or it does not exist.
+- `busy`: Onshape says the person's account has asked too much for now. Try again in a while.
+- `rejected`: Onshape refused the call. The message says why.
+- `failed`: Onshape did not answer in time.
+- `not-available`: Onshape's page has changed and cadflow cannot read versions.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [first] = await cadflow.documents.find();
+const versions = await cadflow.documents.versions(first.id);
+cadflow.log(`${first.name} has ${versions.length} versions.`);
+```
+
+### cadflow.documents.contents
+
+```ts
+contents(document: string, version: string): Promise<VersionTab[]>;
+```
+
+Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's parts. A configured Part Studio's parts are those of its default configuration. When one of its configuration inputs is not a list, cadflow cannot build that configuration, and its `parts` is null. Each configured Part Studio takes one more call to Onshape.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `document` or `version` is not an id, 24 letters and digits.
+- `not-allowed`: The person cannot open that document or version, or it does not exist.
+- `busy`: Onshape says the person's account has asked too much for now. Try again in a while.
+- `rejected`: Onshape refused the call. The message says why.
+- `failed`: Onshape did not answer in time.
+- `not-available`: Onshape's page has changed and cadflow cannot read other documents.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [first] = await cadflow.documents.find();
+if (first.latestVersion) {
+  const tabs = await cadflow.documents.contents(first.id, first.latestVersion.id);
+  for (const tab of tabs) cadflow.log(`${tab.name}: ${tab.type === 'partStudio' ? (tab.parts ?? []).length : 0} parts`);
+}
+```
+
 ### cadflow.partStudio.features
 
 ```ts
@@ -1927,6 +2011,9 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.document.setUnits` | `{ args: { units: Partial<Units> }; result: Units }` | The same as `cadflow.document.setUnits(units)`. |
 | `cadflow.document.switchWorkspace` | `{ args: { workspace: string }; result: { workspaceId: string } }` | The same as `cadflow.document.switchWorkspace(workspace)`. |
 | `cadflow.document.addVariableStudio` | `{ args: Record<string, never>; result: { elementId: string; name: string } }` | The same as `cadflow.document.addVariableStudio()`. |
+| `cadflow.documents.find` | `{ args: { search?: string; limit?: number }; result: OtherDocument[] }` | The same as `cadflow.documents.find(options)`. |
+| `cadflow.documents.versions` | `{ args: { document: string }; result: DocumentVersion[] }` | The same as `cadflow.documents.versions(document)`. |
+| `cadflow.documents.contents` | `{ args: { document: string; version: string }; result: VersionTab[] }` | The same as `cadflow.documents.contents(document, version)`. |
 | `cadflow.variableStudio.variables` | `{ args: Record<string, never>; result: StudioVariable[] }` | The same as `cadflow.variableStudio.variables()`. |
 | `cadflow.variableStudio.setVariable` | `{ args: { name: string; expression: string }; result: StudioVariable }` | The same as `cadflow.variableStudio.setVariable(name, expression)`. |
 | `cadflow.partStudio.features` | `{ args: Record<string, never>; result: Feature[] }` | The same as `cadflow.partStudio.features()`. |
@@ -1965,6 +2052,57 @@ Who called one of your functions: a package's id, or `outside` for an outside pr
 | Field | Type | Meaning |
 |---|---|---|
 | `caller` | `string` | The calling package's id, such as `initech.report`, or `outside`. |
+
+### OtherDocument
+
+A document the person can open, as `cadflow.documents.find` answers it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, as in its address after `/documents/`. |
+| `name` | `string` | Its name. |
+| `modifiedAt` | `string` | When it last changed, as an ISO 8601 time. |
+| `latestVersion` | `{ id: string; name: string } \| null` | Its newest version, which the Insert dialog offers first, or null when it has none. |
+
+### DocumentVersion
+
+A version of a document.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id, as in the address after `/v/`. |
+| `name` | `string` | Its name, such as `V1`. |
+| `createdAt` | `string` | When it was made, as an ISO 8601 time. |
+| `description` | `string` | Its description, or `''`. |
+
+### VersionPartStudio
+
+A Part Studio in a version of a document.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `elementId` | `string` | The tab's id, as in the address after `/e/`. |
+| `name` | `string` | Its name, such as `Part Studio 1`. |
+| `type` | `'partStudio'` | What kind of tab it is. |
+| `parts` | `{ id: string; name: string }[] \| null` | Its parts, by id and name, or null when cadflow cannot read them. |
+
+### VersionAssembly
+
+An Assembly in a version of a document.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `elementId` | `string` | The tab's id, as in the address after `/e/`. |
+| `name` | `string` | Its name, such as `Assembly 1`. |
+| `type` | `'assembly'` | What kind of tab it is. |
+
+### VersionTab
+
+A Part Studio or Assembly in a version of a document.
+
+```ts
+export type VersionTab = VersionPartStudio | VersionAssembly;
+```
 
 ### StudioVariable
 

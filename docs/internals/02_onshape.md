@@ -130,6 +130,14 @@ The Bill of Materials comes over the element's connection as its pane gets it. `
 - **The toolbar** is rows of `.toolbar-item` in `.custom-toolbar`; undo and redo sit in a row of their own, so the toolkit adds to the row with the most items. A section is a `.toolset-seperator` (Onshape's spelling) and a `.toolset` of `.tool` elements. Onshape draws the toolbar again as the person works, so a section is put back after any change to the page.
 - **The right-click menu** is a `ul.context-menu-root` of `li.context-menu-item`, made each time it opens; entries go after a `context-menu-separator` at its end. It exists only while open, so the self-test cannot look for it: if Onshape changes it, entries stop showing and nothing says so.
 
+## Other documents
+
+Other documents are read in `onshape-document.ts` through the services Onshape's Insert dialog uses, which ask Onshape's server as the person: `DocumentService.queryDocumentsForInsertables` lists and searches documents, `DocumentService.DocumentVersionResource.query` lists a document's versions, and `DocumentInsertableService.getInsertables` reads a version, its answer turned into the socket's own insertable messages by the same service's `restResponseToWebsocketResponse`.
+
+- **A version's own read lists no parts of a configured Part Studio.** Its parts come only when that tab is asked for with a configuration, which `ConfigurationEncodingService.encodeElementBTMConfiguration` encodes from a `bsedit.GBTMParameterEnum` per list input, as the dialog does. An empty configuration encodes to `default`, which brings no parts. A Part Studio without a configuration brings its parts as its `children`.
+- **Refusals are statuses.** A document or version the person cannot open answers 403 or 404, and an account that has asked too much 429. Every tab and computer on the account shares that allowance, so nothing is asked twice.
+- **Over the socket alone**, `ui.document.GBTUiQueryInsertablesForConfiguration` with `sourceDocumentId`, `sourceVersionId` and `sourceElementId` reads one tab of another document's version. Without the tab, or for a workspace, Onshape refuses it with its support message, so it cannot list anything.
+
 ## Traps
 
 - **Messages that wedge an element.** `assembly.GBTUniqueMatrixTransformOccurrences`, and `ui.assembly.drag.GBTUiAssemblyDragEnd` sent after a `ui.assembly.drag.GBTUiAssemblyTranslationStart` with `measureDuringDragCall: null`, are never answered. Every later call to that element then waits for minutes, and a reload does not help. Never send them. In code, the `no-wedging-messages` lint rule refuses the first, and refuses a drag start with `measureDuringDragCall: null`, which is what leaves the second unanswered. Put a timeout on every call.

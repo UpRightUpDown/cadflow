@@ -763,6 +763,19 @@ describe('startPage', () => {
       ]);
     });
 
+    it('reads other documents through the toolkit, directly and as functions', async () => {
+      const d = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+      const v = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+      const read = await changing('', `Promise.all([cadflow.documents.find(), cadflow.documents.find({ search: 'bolt' }), cadflow.documents.versions('${d}'), cadflow.documents.contents('${d}', '${v}'), cadflow.functions.call('cadflow.documents.versions', { document: '${d}' })])`);
+      expect(read.plans).toEqual([
+        { name: 'documents.find', args: {} },
+        { name: 'documents.find', args: { search: 'bolt' } },
+        { name: 'documents.versions', args: { document: d } },
+        { name: 'documents.contents', args: { document: d, version: v } },
+        { name: 'documents.versions', args: { document: d } },
+      ]);
+    });
+
     it('runs the chain for a change made through cadflow.functions.call too', async () => {
       const { plans, out } = await changing("cadflow.events.on('model.changing', () => ({ stopped: true }));", `cadflow.functions.call('cadflow.partStudio.change', { changes: ${JSON.stringify(extrude)} })`);
       expect(out).toMatchObject({ code: 'cancelled' });

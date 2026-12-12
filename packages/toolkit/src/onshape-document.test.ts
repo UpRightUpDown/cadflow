@@ -550,3 +550,190 @@ describe("a Variable Studio's variables", () => {
     expect(await kit({ elementType: 0 }).call('variableStudio.variables', {})).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Variable Studio') } });
   });
 });
+
+// A stand-in for the services Onshape's Insert dialog finds other documents with: the document list,
+// a document's versions, what a version offers to insert, and its encoding of a configuration. Their
+// answers have the shapes Onshape's own services give, as the documents scenario checks.
+function otherDocuments(options: { refuse?: number; never?: boolean } = {}) {
+  const asked: { name: string; args: unknown[] }[] = [];
+  const answer = (name: string, args: unknown[], value: unknown) => {
+    asked.push({ name, args });
+    return {
+      subscribe({ next, error }: { next: (v: unknown) => void; error: (e: unknown) => void }) {
+        if (options.never) return;
+        if (options.refuse) setTimeout(() => error({ status: options.refuse, error: { message: 'Not found.' } }), 0);
+        else setTimeout(() => next(value), 0);
+      },
+    };
+  };
+  class ParameterEnum {
+    parameterId = '';
+    enumName = '';
+    value = '';
+    namespace = '';
+    getMessageName() {
+      return 'bsedit.GBTMParameterEnum';
+    }
+  }
+  class AddFeature {
+    getMessageName() {
+      return 'ui.GBTUiAddFeatureCall';
+    }
+  }
+  const message = (name: string, fields: Record<string, unknown>) => ({ getMessageName: () => name, ...fields });
+  const element = (elementId: string, name: string) => ({ elementId, name });
+  const part = (studio: string, id: string, name: string) => message('ui.document.GBTUiInsertablePart', { element: element(studio, 'Bracket'), deterministicId: id, partName: name, children: [] });
+  const size = { parameterId: 'List_size', parameterName: 'Size', enumName: 'List_size_conf', defaultValue: 'Small', getMessageName: () => 'bsedit.GBTMConfigurationParameterEnum' };
+  // A version's own answer lists its tabs; a Part Studio without a configuration holds its parts.
+  const version = [
+    message('ui.document.GBTUiInsertableAssembly', { element: element('a1', 'Frame'), children: [] }),
+    message('ui.document.GBTUiInsertablePartStudio', { element: element('p1', 'Bracket'), configurationParameters: [], children: [part('p1', 'JHD', 'Plate')] }),
+    message('ui.document.GBTUiInsertablePartStudio', { element: element('p2', 'Bolts'), configurationParameters: [size], children: [] }),
+    message('ui.document.GBTUiInsertablePartStudio', { element: element('p3', 'Spring'), configurationParameters: [{ parameterId: 'Length', parameterName: 'Length', getMessageName: () => 'bsedit.GBTMConfigurationParameterQuantity' }], children: [] }),
+    message('ui.document.GBTUiInsertableVariableStudio', { element: element('v1', 'Sizes'), children: [] }),
+  ];
+  const require = Object.assign((id: string) => ({ m1: { a: AddFeature, b: ParameterEnum } })[id]!, {
+    m: { m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') },
+  });
+  const root = {
+    webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
+    btTs: {
+      injector: {
+        DocumentService: {
+          queryDocumentsForInsertables: (params: Record<string, unknown>) =>
+            answer('queryDocumentsForInsertables', [params], {
+              items: [
+                { resourceType: 'document', id: 'd2', name: 'Fasteners', modifiedAt: '2026-12-01T10:00:00.000+00:00', recentVersion: { id: 'v2', name: 'Release', href: null } },
+                { resourceType: 'document', id: 'd3', name: 'Sketches', modifiedAt: '2026-11-01T10:00:00.000+00:00', recentVersion: null },
+              ],
+            }),
+          DocumentVersionResource: {
+            query: (params: Record<string, unknown>) =>
+              answer('DocumentVersionResource.query', [params], [
+                { id: 'v1', name: 'Start', createdAt: '2026-10-01T10:00:00.000+00:00', description: '' },
+                { id: 'v2', name: 'Release', createdAt: '2026-12-01T10:00:00.000+00:00', description: 'For the frame' },
+              ]),
+          },
+        },
+        DocumentInsertableService: {
+          getInsertables: (...args: unknown[]) => answer('getInsertables', args, args[4] === 'p2' ? { items: ['configured'] } : { items: ['version'] }),
+          restResponseToWebsocketResponse: (raw: { items: string[] }) => ({ contents: raw.items[0] === 'configured' ? [part('p2', 'JKD', 'M3 bolt'), part('p2', 'JLD', 'M3 nut')] : version }),
+        },
+        ConfigurationEncodingService: {
+          encodeElementBTMConfiguration: (...args: unknown[]) => {
+            asked.push({ name: 'encode', args });
+            return Promise.resolve((args[2] as ParameterEnum[]).map((p) => `${p.parameterId}=${p.value}`).join(';'));
+          },
+        },
+      },
+    },
+  };
+  return { root, asked };
+}
+
+const otherCall = (root: unknown, name: string, args: Record<string, unknown> = {}) => onshapeDocument({ fail: [] }, root).call(name, args);
+const d = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+const v = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+
+describe('documents.find', () => {
+  it('lists documents as the Insert dialog does, with the version each one offers first', async () => {
+    const { root, asked } = otherDocuments();
+    expect(await otherCall(root, 'documents.find')).toEqual({
+      value: [
+        { id: 'd2', name: 'Fasteners', modifiedAt: '2026-12-01T10:00:00.000+00:00', latestVersion: { id: 'v2', name: 'Release' } },
+        { id: 'd3', name: 'Sketches', modifiedAt: '2026-11-01T10:00:00.000+00:00', latestVersion: null },
+      ],
+    });
+    expect(asked[0]!.args[0]).toMatchObject({ offset: 0, limit: 20 });
+    expect(asked[0]!.args[0]).not.toHaveProperty('q');
+  });
+
+  it('searches by the text given, and asks for no more than it may', async () => {
+    const { root, asked } = otherDocuments();
+    await otherCall(root, 'documents.find', { search: 'bolt', limit: 5 });
+    expect(asked[0]!.args[0]).toMatchObject({ q: 'bolt', limit: 5 });
+    expect(await otherCall(root, 'documents.find', { limit: 500 })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await otherCall(root, 'documents.find', { search: 3 })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(asked).toHaveLength(1);
+  });
+});
+
+describe('documents.versions', () => {
+  it("lists a document's versions, oldest first, as Onshape keeps them", async () => {
+    const { root, asked } = otherDocuments();
+    expect(await otherCall(root, 'documents.versions', { document: d })).toEqual({
+      value: [
+        { id: 'v1', name: 'Start', createdAt: '2026-10-01T10:00:00.000+00:00', description: '' },
+        { id: 'v2', name: 'Release', createdAt: '2026-12-01T10:00:00.000+00:00', description: 'For the frame' },
+      ],
+    });
+    expect(asked[0]!.args[0]).toEqual({ documentId: d, offset: 0 });
+  });
+
+  it('refuses what is not a document id before asking Onshape', async () => {
+    const { root, asked } = otherDocuments();
+    expect(await otherCall(root, 'documents.versions', { document: 'Fasteners' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(asked).toEqual([]);
+  });
+});
+
+describe('documents.contents', () => {
+  it("lists a version's Part Studios and Assemblies, with each Part Studio's parts", async () => {
+    const { root } = otherDocuments();
+    expect(await otherCall(root, 'documents.contents', { document: d, version: v })).toEqual({
+      value: [
+        { elementId: 'a1', name: 'Frame', type: 'assembly' },
+        { elementId: 'p1', name: 'Bracket', type: 'partStudio', parts: [{ id: 'JHD', name: 'Plate' }] },
+        { elementId: 'p2', name: 'Bolts', type: 'partStudio', parts: [{ id: 'JKD', name: 'M3 bolt' }, { id: 'JLD', name: 'M3 nut' }] },
+        { elementId: 'p3', name: 'Spring', type: 'partStudio', parts: null },
+      ],
+    });
+  });
+
+  it("asks for a configured Part Studio's parts in its default configuration, as the Insert dialog does", async () => {
+    const { root, asked } = otherDocuments();
+    await otherCall(root, 'documents.contents', { document: d, version: v });
+    expect(asked.map((a) => a.name)).toEqual(['getInsertables', 'encode', 'getInsertables']);
+    expect(asked[0]!.args.slice(0, 3)).toEqual([d, 'v', v]);
+    expect(asked[1]!.args.slice(0, 2)).toEqual([d, 'p2']);
+    expect(asked[2]!.args.slice(0, 6)).toEqual([d, 'v', v, expect.anything(), 'p2', 'List_size=Small']);
+  });
+
+  it('refuses ids that are not ids before asking Onshape', async () => {
+    const { root, asked } = otherDocuments();
+    expect(await otherCall(root, 'documents.contents', { document: d })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('version') } });
+    expect(await otherCall(root, 'documents.contents', { document: 'x', version: v })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(asked).toEqual([]);
+  });
+});
+
+describe('other documents, when Onshape refuses', () => {
+  it('says the person cannot open what Onshape does not find', async () => {
+    const { root } = otherDocuments({ refuse: 404 });
+    expect(await otherCall(root, 'documents.versions', { document: d })).toMatchObject({ error: { code: 'not-allowed' } });
+    expect(await otherCall(root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-allowed' } });
+  });
+
+  it('is busy, and asks once only, when Onshape says the account has made too many requests', async () => {
+    const { root, asked } = otherDocuments({ refuse: 429 });
+    expect(await otherCall(root, 'documents.find')).toMatchObject({ error: { code: 'busy' } });
+    expect(asked).toHaveLength(1);
+  });
+
+  it('fails when Onshape never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const answer = otherCall(otherDocuments({ never: true }).root, 'documents.find');
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is off when Onshape's document services cannot be found, and names them", async () => {
+    const kit = onshapeDocument({ fail: [] }, { btTs: { injector: {} } });
+    expect(kit.selfTest().find((check) => check.piece === 'documentServices')).toMatchObject({ ok: false });
+    expect(await kit.call('documents.find', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('documentServices') } });
+  });
+});
