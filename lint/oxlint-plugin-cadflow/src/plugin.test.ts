@@ -53,8 +53,12 @@ describe('oxlint-plugin-cadflow', () => {
 
   it('reports a suppression or @pending tag with no reason', () => {
     const found = lines('suppressions.ts').join('\n');
-    const flagged = [...found.matchAll(/suppressions\.ts:(\d+):.*reasoned-suppression/g)].map((match) => Number(match[1]));
+    const flagged = [...found.matchAll(/suppressions\.ts:(\d+):.*reasoned-suppression/g)].map((match) => Number(match[1])).toSorted((a, b) => a - b);
     expect(flagged).toEqual([1, 3, 5, 8, 14]);
+  });
+
+  it('reports a disable comment that names no rule, though it turns reasoned-suppression off', () => {
+    expect(lines('unlimited-disable.ts').join('\n')).toMatch(/no-abusive-eslint-disable/);
   });
 
   it('passes clean code', () => {

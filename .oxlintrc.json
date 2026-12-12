@@ -24,6 +24,9 @@
     "**/fixtures/**",
     "docs/api/**"
   ],
+  "options": {
+    "reportUnusedDisableDirectives": "error"
+  },
   "rules": {
     "typescript/no-explicit-any": "error",
     "typescript/ban-ts-comment": "error",
@@ -38,6 +41,7 @@
     "cadflow/onshape-only-in-toolkit": "error",
     "cadflow/no-wedging-messages": "error",
     "cadflow/reasoned-suppression": "error",
+    "unicorn/no-abusive-eslint-disable": "error",
     "react/react-in-jsx-scope": "off"
   },
   "overrides": [

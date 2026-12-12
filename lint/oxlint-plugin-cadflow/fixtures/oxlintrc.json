@@ -1,10 +1,12 @@
 {
+  "plugins": ["unicorn"],
   "jsPlugins": ["../src/plugin.ts"],
   "categories": { "correctness": "off" },
   "rules": {
     "cadflow/layer-imports": "error",
     "cadflow/onshape-only-in-toolkit": "error",
     "cadflow/no-wedging-messages": "error",
-    "cadflow/reasoned-suppression": "error"
+    "cadflow/reasoned-suppression": "error",
+    "unicorn/no-abusive-eslint-disable": "error"
   }
 }

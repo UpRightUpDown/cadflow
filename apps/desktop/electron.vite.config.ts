@@ -8,9 +8,10 @@ import { packageScreen } from './screen-build.ts';
 // carries no node_modules.
 export default defineConfig({
   main: {
+    // Inputs are relative to this folder, where electron-vite runs, so knip can read them too.
     // The installed app carries the `cadflow` command line too; its launchers in bin run it. host.js
     // is what each package's host process runs.
-    build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), cli: resolve('../../packages/control/bin/cadflow.ts'), host: resolve('src/main/host.ts') } } },
+    build: { rollupOptions: { input: { index: 'src/main/index.ts', cli: '../../packages/control/bin/cadflow.ts', host: 'src/main/host.ts' } } },
   },
   preload: {
     // Sandboxed pages can only run a preload that is one CommonJS file. A tab's preload carries the
@@ -19,14 +20,14 @@ export default defineConfig({
     build: {
       isolatedEntries: true,
       rollupOptions: {
-        input: { shell: resolve('src/preload/shell.ts'), page: resolve('src/preload/page.ts') },
+        input: { shell: 'src/preload/shell.ts', page: 'src/preload/page.ts' },
         output: { format: 'cjs', entryFileNames: '[name].cjs' },
       },
     },
   },
   renderer: {
     root: resolve('src/renderer'),
-    build: { rollupOptions: { input: { index: resolve('src/renderer/index.html') } } },
+    build: { rollupOptions: { input: { index: 'src/renderer/index.html' } } },
     plugins: [react(), tailwindcss(), packageScreen()],
   },
 });
