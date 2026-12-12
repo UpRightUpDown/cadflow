@@ -520,7 +520,8 @@ export function startPage(host: PageHost): void {
       }
       return;
     }
-    const until = pending ?? Date.now() + settleFor;
+    // A Drawing's editor loads in its frame after the page is ready, as slowly as the page itself.
+    const until = pending ?? Date.now() + (place === 'drawing' ? readyFor : settleFor);
     testUntil.set(place, until);
     if (place === 'drawing' && drawingTest) return testDrawing(drawingTest, until);
     if (toolkit.selfTest(false).every((found) => found.ok) || Date.now() >= until) {

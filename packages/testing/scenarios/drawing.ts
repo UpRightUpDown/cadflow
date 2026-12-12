@@ -83,6 +83,7 @@ try {
   await client.call(tabsSwitch, { id: partStudio });
   assert.equal(await offered('acme.sheet'), false);
   await client.call(tabsSwitch, { id: tab });
+  assert.equal(await offered('acme.sheet'), true);
 } finally {
   await app.quit();
 }

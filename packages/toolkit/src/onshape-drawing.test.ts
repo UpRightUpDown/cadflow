@@ -46,17 +46,24 @@ function editor(origin = 'https://production-drawing-usw2a-1.onshape.com') {
     getXeCommandProcessor: () => ({ getCommandStarted: () => started, getCommandCounter: () => counter }),
   };
   const app = { RequestCommandList: () => Promise.resolve(commands), IsEntitiesLoaded: () => true, getXeActiveDocument: () => doc };
-  const root = { location: { origin }, getXeApplication: () => app, getXeActiveDocument: () => doc };
+  const root = { location: { origin, search: '?documentId=d1&elementId=e1' }, getXeApplication: () => app, getXeActiveDocument: () => doc };
   return { root, ran, selected, start: () => ((started = true), counter++) };
 }
 
-const ask = (root: unknown, name: string, args: Record<string, unknown> = {}, fail: string[] = []) => onshapeDrawing({ name, args, fail, off: {} } satisfies DrawingRequest, root);
+const ask = (root: unknown, name: string, args: Record<string, unknown> = {}, fail: string[] = []) => onshapeDrawing({ name, args, fail, off: {}, element: 'e1' } satisfies DrawingRequest, root);
 
 describe('onshapeDrawing', () => {
   it('answers nothing in a frame that is not a Drawing editor', async () => {
     expect(await ask(editor('https://example.com').root, 'drawing.selection')).toBeNull();
     expect(await ask(editor('https://cad.onshape.com').root, 'drawing.selection')).toBeNull();
     expect(await ask({}, 'drawing.selection')).toBeNull();
+  });
+
+  it("answers only in the editor of the Drawing on screen, not one the tab showed before", async () => {
+    const before = editor();
+    before.root.location.search = '?documentId=d1&elementId=e0';
+    expect(await ask(before.root, 'drawing.selection')).toBeNull();
+    expect(await ask(editor().root, 'drawing.selection')).toEqual({ value: ['100000EA'] });
   });
 
   it('reads the selection as the handles the editor keeps', async () => {
@@ -134,7 +141,7 @@ function pageKit(place: ReturnType<OnshapePage['place']>): OnshapePage {
 }
 
 // A frame of its own, whose globals are the editor's, as the Drawing's frame is.
-const inFrame = (root: object) => async (code: string) => runInNewContext(code, { ...root, setTimeout });
+const inFrame = (root: object) => async (code: string) => runInNewContext(code, { ...root, setTimeout, URLSearchParams });
 
 describe('withDrawing', () => {
   it("runs the frame toolkit's own text in the Drawing's frame", async () => {
@@ -173,5 +180,14 @@ describe('withDrawing', () => {
     const checks = await withDrawing(pageKit('drawing'), async () => null, []).drawingTest(false);
     expect(checks.length).toBeGreaterThan(3);
     expect(checks.every((c) => !c.ok)).toBe(true);
+  });
+
+  it('turns nothing off while the editor has not loaded, and works once it has', async () => {
+    let loaded = false;
+    const frame = inFrame(editor().root);
+    const kit = withDrawing(pageKit('drawing'), async (code) => (loaded ? frame(code) : null), []);
+    expect((await kit.drawingTest(true)).every((c) => !c.ok)).toBe(true);
+    loaded = true;
+    expect(await kit.call('drawing.selection', {})).toEqual({ value: ['100000EA'] });
   });
 });

@@ -15,6 +15,8 @@ export interface DrawingRequest {
   fail: string[];
   /** Pieces the self-test turned off in this tab, with why. */
   off: Record<string, string>;
+  /** The Drawing on screen. A tab keeps the editor of each Drawing it has shown, each in its own frame. */
+  element: string | null;
 }
 type Check = { piece: string; ok: boolean; message?: string };
 export type DrawingAnswer = { value: unknown } | { error: { code: string; message: string } };
@@ -27,6 +29,9 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
   // Only the drawing app's own origin; never Onshape's page or another site's frame.
   const origin = (any.location as { origin?: unknown } | undefined)?.origin;
   if (typeof origin !== 'string' || !/^https:\/\/[a-z0-9-]*drawing[a-z0-9-]*\.onshape\.com$/.test(origin)) return null;
+  // Only the editor of the Drawing on screen, which its frame's address names.
+  const search = (any.location as { search?: unknown } | undefined)?.search;
+  if (typeof search !== 'string' || new URLSearchParams(search).get('elementId') !== request.element) return null;
 
   class Missing extends Error {}
   class Failed extends Error {}
@@ -197,7 +202,7 @@ export function withDrawing(
   const off: Record<string, string> = {};
   const ask = async (name: string, args: unknown): Promise<ToolkitAnswer> => {
     if (!frame) return { error: { code: 'not-available', message: `${name} is off: cadflow cannot reach a Drawing's editor in this tab. Onshape itself is fine.` } };
-    const request: DrawingRequest = { name, args: typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}, fail, off };
+    const request: DrawingRequest = { name, args: typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}, fail, off, element: page.element() };
     let raw: unknown;
     try {
       raw = await frame(`(${onshapeDrawing.toString()})(${JSON.stringify(request)})`);
@@ -219,7 +224,8 @@ export function withDrawing(
     async drawingTest(commit = true) {
       const found = await ask('drawing.selfTest', {});
       const checks: ToolkitCheck[] = 'value' in found ? (found.value as ToolkitCheck[]) : pieceNames.map((piece) => ({ piece, ok: false, message: found.error.message }));
-      if (commit) for (const check of checks) if (!check.ok) off[check.piece] = check.message ?? 'Not found.';
+      // An editor that has not loaded yet is not a changed one: nothing is turned off for it.
+      if (commit && 'value' in found) for (const check of checks) if (!check.ok) off[check.piece] = check.message ?? 'Not found.';
       return checks;
     },
   };

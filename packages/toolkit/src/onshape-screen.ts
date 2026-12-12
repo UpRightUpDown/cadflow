@@ -100,7 +100,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
   const pieces: Record<string, { places: string[]; find: () => unknown }> = {
     // The 3D view's canvas, and the area the document takes, which gives up room for cadflow's column.
     view: { places: ['partStudio', 'assembly'], find: element('canvas#canvas') },
-    documentArea: { places: ['onshape', 'partStudio', 'assembly', 'drawing'], find: element('.document-and-user-splitter-container > .document-content-container') },
+    documentArea: { places: ['onshape', 'partStudio', 'assembly'], find: element('.document-and-user-splitter-container > .document-content-container') },
     // The viewer's camera, which says where a point in the model falls on the canvas.
     camera: {
       places: ['partStudio', 'assembly'],
@@ -140,7 +140,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     },
     // Onshape says its theme on the page's body.
     theme: {
-      places: ['onshape', 'partStudio', 'assembly', 'drawing'],
+      places: ['onshape', 'partStudio', 'assembly'],
       find: () => {
         const body = doc.body;
         if (!body || body.dataset.osTheme === undefined) throw new Missing('Not found.');
