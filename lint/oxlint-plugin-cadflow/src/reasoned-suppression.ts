@@ -7,10 +7,10 @@ interface Comment {
 // `oxlint-disable-next-line rule -- why` and the eslint- spelling oxlint also honours. An enable
 // comment ends a suppression, so it needs no reason.
 // The comment may run over several lines.
-export const suppression = /^\s*\*?\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?\b[\s\S]*?(?:--\s*(\S[\s\S]*))?$/;
+const suppression = /^\s*\*?\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?\b[\s\S]*?(?:--\s*(\S[\s\S]*))?$/;
 
 // knip skips an export tagged @pending (see knip.jsonc); the reason says which sibling PR uses it.
-export const pending = /(?<![\w.])@pending\b(?:[ \t]+([^\s*][^\n]*))?/;
+const pending = /(?<![\w.])@pending\b(?:[ \t]+([^\s*][^\n]*))?/;
 
 // What a comment's text lacks, or undefined when it needs no reason or gives one.
 export function missingReason(text: string): string | undefined {
