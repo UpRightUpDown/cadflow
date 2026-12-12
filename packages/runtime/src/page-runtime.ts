@@ -1,5 +1,5 @@
 import type { WatchedOutside } from '@cadflow/contracts/events';
-import { eventKinds } from '@cadflow/contracts/package';
+import { eventKinds, panelCommands } from '@cadflow/contracts/package';
 import { type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { sameValue } from './setting-value.ts';
@@ -983,6 +983,16 @@ export function startPage(host: PageHost): void {
 
   async function runCommand(call: number, pkg: string, command: string, args: JsonObject): Promise<void> {
     let run = running.get(pkg);
+    // A panel's commands are the screen's: it shows the panel with the package's code or closes it.
+    if (run?.pkg.panels.some((p) => panelCommands(p.id).includes(command as never))) {
+      await run.ready;
+      run = running.get(pkg) ?? run;
+      const begun = performance.now();
+      const answer = screen.panelCommand(run.pkg, command) ?? { error: { code: 'no-handler', message: `${command} is not one of ${pkg}'s panels any more.` } };
+      trace({ package: pkg, revision: run.pkg.revision, kind: 'command', name: command, ms: since(begun), ...('error' in answer ? { error: answer.error } : {}) });
+      host.send('error' in answer ? { type: 'error', call, ...answer.error } : { type: 'result', call });
+      return;
+    }
     // A command that comes as the package starts, as during a reload, waits until its code has run,
     // and for a newer start that replaced it meanwhile.
     while (run && !run.handlers.has(command)) {

@@ -665,7 +665,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: m.commands.map((c) => ({ id: c.id, title: c.title })), panels: m.panels }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: [...m.commands, ...panelCommandsOf(m)].map((c) => ({ id: c.id, title: c.title })), panels: m.panels }];
     });
   }
 
@@ -931,20 +931,18 @@ ${code}
         );
       }
       // Each panel's commands run in the tab like the package's own; the page draws or closes it.
-      for (const panel of m.panels) {
-        const [show, close] = panelCommands(panel.id);
-        for (const [id, verb, open] of [[show, 'Show', false], [close, 'Close', true]] as const) {
-          removes.push(
-            this.#commands.register({
-              id,
-              title: `${verb} ${panel.title}`,
-              package: p.id,
-              available: () => this.pages.canRun(p.id, ['onshape']) && this.pages.panelOpen(panel.id) === open,
-              capture: () => this.pages.activeId(),
-              run: (args: JsonObject, page: unknown) => this.pages.run(p.id, id, args, page as number | null),
-            }),
-          );
-        }
+      for (const c of panelCommandsOf(m)) {
+        removes.push(
+          this.#commands.register({
+            id: c.id,
+            title: c.title,
+            package: p.id,
+            ...(c.keys ? { keys: c.keys } : {}),
+            available: () => this.pages.canRun(p.id, ['onshape']) && this.pages.panelOpen(c.panel) === c.open,
+            capture: () => this.pages.activeId(),
+            run: (args: JsonObject, page: unknown) => this.pages.run(p.id, c.id, args, page as number | null),
+          }),
+        );
       }
       p.removeCommands = removes;
     } catch (error) {
@@ -1067,4 +1065,15 @@ ${code}
       ...(this.refusedUpdate(p.id) ? { refused: this.refusedUpdate(p.id) } : {}),
     };
   }
+}
+
+/** The command that shows each panel and the one that closes it, which run only while it is shut or open. */
+function panelCommandsOf(m: Manifest): { id: string; title: string; panel: string; open: boolean; keys?: string[] }[] {
+  return m.panels.flatMap((panel) => {
+    const [show, close] = panelCommands(panel.id);
+    return [
+      { id: show, title: `Show ${panel.title}`, panel: panel.id, open: false, ...(panel.keys ? { keys: panel.keys } : {}) },
+      { id: close, title: `Close ${panel.title}`, panel: panel.id, open: true },
+    ];
+  });
 }

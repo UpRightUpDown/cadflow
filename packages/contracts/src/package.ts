@@ -77,6 +77,11 @@ const manifestPanel = z
     title: z.string().min(1).max(60).describe('The title cadflow draws on the panel, and names its commands with: Show Acme and Close Acme'),
     place: z.enum(['side', 'float']).describe('side is a column beside the document, where panels stack; float is over a corner of the 3D view'),
     corner: corner.optional().describe('For a float panel: the corner of the 3D view it sits in. bottom-right unless you name one'),
+    keys: z
+      .array(z.string().min(1).max(60).describe('Such as Alt+Shift+M, written as the Keys screen shows keys'))
+      .max(4)
+      .optional()
+      .describe('Suggested keys for the command that shows it. The person can change them'),
   })
   .strict()
   .refine((p) => p.place === 'float' || p.corner === undefined, { message: 'Only a float panel has a corner', path: ['corner'] })

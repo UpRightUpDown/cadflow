@@ -334,13 +334,19 @@ describe('Packages', () => {
   });
 
   it("gives each panel a command to show it and one to close it, offered as the tab on screen says it is shut or open", async () => {
-    const panelled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.side', title: 'Acme', place: 'side' }] };
+    const panelled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.side', title: 'Acme', place: 'side', keys: ['Alt+A'] }] };
     const { commands, packages } = setUp({ packagesJson: '{ "on": ["acme.panels"] }', more: { panels: panelled } });
     const tab = page(packages, 1);
     packages.pages.setActive(() => 1);
     packages.pages.receive(1, { type: 'hello' });
     const listed = (id: string) => commands.list([]).find((c) => c.id === id);
     expect(listed('acme.panels.side.show')).toMatchObject({ title: 'Show Acme', package: 'acme.panels', available: false });
+    expect(commands.suggested()).toContainEqual({ command: 'acme.panels.side.show', keys: 'Alt+A', package: 'acme.panels' });
+    // The page counts them as the package's commands, for its toolbar, menu and top row.
+    expect(tab.last('packages')!.packages[0]!.commands).toEqual([
+      { id: 'acme.panels.side.show', title: 'Show Acme' },
+      { id: 'acme.panels.side.close', title: 'Close Acme' },
+    ]);
     packages.pages.receive(1, { type: 'started', package: 'acme.panels', revision: tab.last('packages')!.packages[0]!.revision });
     packages.pages.receive(1, { type: 'place', place: 'partStudio' });
     expect(listed('acme.panels.side.show')?.available).toBe(true);

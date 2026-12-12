@@ -8,13 +8,12 @@ export type Point = [number, number, number];
 export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
 /**
- * Where a host element goes. `side` is a column beside the document; `float` a stack in a corner of
- * the 3D view; `point` follows a point in the model and `pointer` the pointer; `prompt` and
- * `message` are the ready-made bars at the top and bottom of the view.
+ * Where a host element goes. `panel` is one the manifest declares, in the column beside the document
+ * or a stack in a corner of the 3D view; `point` follows a point in the model and `pointer` the
+ * pointer; `prompt` and `message` are the ready-made bars at the top and bottom of the view.
  */
 export type PlaceSpec =
-  | { place: 'side' }
-  | { place: 'float'; corner: Corner }
+  | { place: 'panel'; id: string }
   | { place: 'point'; at: Point }
   | { place: 'pointer' }
   | { place: 'prompt' }
@@ -32,8 +31,16 @@ export type IconNode = [string, Record<string, string>][];
 
 /** The screen part of the object a package's world gets. Each call is as that package. */
 export interface ScreenRaw {
-  /** Makes a host element at a place and answers the value of its `data-cadflow-screen`; the world attaches its shadow root. */
-  place(spec: PlaceSpec): ToolkitAnswer;
+  /**
+   * Makes a host element at a place and answers the value of its `data-cadflow-screen`; the world
+   * attaches its shadow root. For a panel, `close` does what its close button does.
+   */
+  place(spec: PlaceSpec, close?: () => void): ToolkitAnswer;
+  /**
+   * Hands over the code that shows a declared panel, which its show command runs, and answers the
+   * panel as the manifest declares it.
+   */
+  panel(id: string, show: () => void): ToolkitAnswer;
   /** Moves a `point` host to another point. */
   move(id: string, at: Point): void;
   remove(id: string): void;

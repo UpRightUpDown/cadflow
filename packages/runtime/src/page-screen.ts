@@ -1,3 +1,4 @@
+import { panelCommands } from '@cadflow/contracts/package';
 import type { Frame, PagePackage, PageMessage } from '@cadflow/contracts/page';
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
 import type { OnshapeScreen, Rect } from '@cadflow/toolkit/onshape-screen';
@@ -55,6 +56,9 @@ interface Host {
   at?: Point;
   /** For a point: the tab of the document it is in, so it shows only there. */
   element?: string | null;
+  /** For a panel: its id, and what its close button does. */
+  panel?: string;
+  close?: () => void;
 }
 
 interface Entries {
@@ -80,6 +84,7 @@ const fail = (code: string, message: string): ToolkitAnswer => ({ error: { code,
 const ok: ToolkitAnswer = { value: undefined };
 const isText = (value: unknown, max: number): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= max;
 const iconName = /^[a-z0-9-]{1,60}$/;
+const notPanel = (pkg: PagePackage, id: unknown) => fail('invalid-args', `${String(id)} is not one of ${pkg.id}'s panels. Declare it in the manifest's panels.`);
 
 /**
  * The packages' interfaces in one tab: where each host element goes, who holds
@@ -89,6 +94,8 @@ const iconName = /^[a-z0-9-]{1,60}$/;
 export class PageScreen {
   readonly #hosts = new Map<string, Host>();
   readonly #off = new Set<string>();
+  // The code that shows each declared panel, as its package's world handed it over.
+  readonly #panels = new Map<string, { pkg: string; show: () => void }>();
   // What each package asked for in Onshape's toolbar and menu, kept to apply once the toolkit is ready.
   readonly #ui = { toolbar: new Map<string, Entries>(), menu: new Map<string, Entries>() };
   readonly #topRows = new Set<string>();
@@ -133,7 +140,21 @@ export class PageScreen {
       !alive() ? fail('off', `${pkg.name} is turned off.`) : this.#off.has(pkg.id) ? fail('screen-off', `${pkg.name}'s interface was turned off in this tab after it failed.`) : !this.#dom ? fail('not-available', 'This page has no screen.') : null;
     const own = (command: unknown) => typeof command === 'string' && pkg.commands.some((c) => c.id === command);
     return {
-      place: (spec) => gone() ?? { value: this.#place(pkg.id, spec) },
+      place: (spec, close) => {
+        const stopped = gone();
+        if (stopped) return stopped;
+        if (spec?.place === 'panel' && !pkg.panels.some((p) => p.id === spec.id)) return notPanel(pkg, spec.id);
+        return { value: this.#place(pkg, spec, typeof close === 'function' ? close : undefined) };
+      },
+      panel: (id, show) => {
+        const stopped = gone();
+        if (stopped) return stopped;
+        const declared = pkg.panels.find((p) => p.id === id);
+        if (!declared) return notPanel(pkg, id);
+        if (typeof show !== 'function') return fail('invalid-args', 'Give panel the code that draws it.');
+        this.#panels.set(id, { pkg: pkg.id, show });
+        return { value: { title: declared.title, place: declared.place, ...(declared.place === 'float' ? { corner: declared.corner } : {}) } };
+      },
       move: (id, at) => {
         const host = this.#hosts.get(id);
         if (host?.pkg !== pkg.id || host.slot !== 'point') return;
@@ -182,8 +203,38 @@ export class PageScreen {
     };
   }
 
+  /**
+   * Runs a panel's show or close command, or answers null for a command that is no panel's. Showing
+   * runs the package's own code; closing does what the panel's close button does.
+   */
+  panelCommand(pkg: PagePackage, command: string): ToolkitAnswer | null {
+    const declared = pkg.panels.find((p) => panelCommands(p.id).includes(command as never));
+    if (!declared) return null;
+    const open = [...this.#hosts].find(([, host]) => host.panel === declared.id);
+    if (command.endsWith('.close')) {
+      if (!open) return ok;
+      try {
+        open[1].close?.();
+      } catch {
+        // The package's world is gone; the panel still goes.
+      }
+      this.#remove(open[0]);
+      return ok;
+    }
+    if (open) return ok;
+    const drawn = this.#panels.get(declared.id);
+    if (!drawn || this.#off.has(pkg.id)) return fail('no-handler', `${declared.id} has no code in this tab: the package did not hand it to cadflow.screen.panel.`);
+    try {
+      drawn.show();
+    } catch (error) {
+      return fail('failed', `${pkg.name} could not show ${declared.title}: ${String((error as Error)?.message ?? error)}`);
+    }
+    return ok;
+  }
+
   /** Takes away everything of a package: it stopped, or its interface failed. */
   stop(pkg: string): void {
+    for (const [id, panel] of this.#panels) if (panel.pkg === pkg) this.#panels.delete(id);
     for (const [id, host] of this.#hosts) if (host.pkg === pkg) this.#remove(id);
     if (this.#holder?.pkg === pkg) this.#release(false);
     for (const where of ['toolbar', 'menu'] as const) {
@@ -215,15 +266,23 @@ export class PageScreen {
     kit[where](pkg, entries?.made ?? [], entries?.run ?? (() => {}));
   }
 
-  #place(pkg: string, spec: PlaceSpec): string {
-    const slot: Slot = spec.place === 'float' ? spec.corner : spec.place;
+  #place(pkg: PagePackage, spec: PlaceSpec, close: (() => void) | undefined): string {
+    const panel = spec.place === 'panel' ? pkg.panels.find((p) => p.id === spec.id)! : null;
+    const slot: Slot = panel ? (panel.place === 'float' ? (panel.corner ?? 'bottom-right') : 'side') : (spec.place as Exclude<Slot, Corner | 'side'>);
     const id = this.#dom!.host(slot);
-    this.#hosts.set(id, { pkg, slot, ...(spec.place === 'point' ? { at: spec.at, element: this.#element() } : {}) });
+    this.#hosts.set(id, { pkg: pkg.id, slot, ...(spec.place === 'point' ? { at: spec.at, element: this.#element() } : {}), ...(panel ? { panel: panel.id, ...(close ? { close } : {}) } : {}) });
     this.#dom!.theme(this.#theme);
-    if (spec.place === 'side') this.#makeRoom();
+    if (slot === 'side') this.#makeRoom();
+    if (panel) this.#tellPanels(pkg.id);
     this.#watch();
     this.#refresh();
     return id;
+  }
+
+  // The main process offers a panel's show or close command by whether it is open here.
+  #tellPanels(pkg: string): void {
+    const open = [...this.#hosts.values()].flatMap((host) => (host.pkg === pkg && host.panel ? [host.panel] : []));
+    this.#send({ type: 'panels', package: pkg, open });
   }
 
   #remove(id: string): void {
@@ -232,6 +291,7 @@ export class PageScreen {
     this.#hosts.delete(id);
     this.#dom?.remove(id);
     if (host.slot === 'side') this.#makeRoom();
+    if (host.panel) this.#tellPanels(host.pkg);
     this.#watch();
   }
 
