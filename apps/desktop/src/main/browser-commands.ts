@@ -4,15 +4,17 @@ import { OperationError } from '@cadflow/runtime/operations';
 import type { Settings } from '@cadflow/runtime/settings';
 import type { ShellWindow } from './shell-window.ts';
 import type { Tour } from './tour.ts';
-import type { Updates } from './updates.ts';
+import type { CheckResult, Updates } from './updates.ts';
 
 export interface Browser {
   shell: () => ShellWindow;
   settings: Settings;
   updates: Updates;
   quit: () => void;
-  /** Looks for updates of cadflow and of the packages installed from GitHub. */
-  checkAll: () => Promise<void>;
+  /** Looks for updates of cadflow and of the packages installed from GitHub, and answers what it found for cadflow. */
+  checkAll: (options?: { asked?: boolean }) => Promise<CheckResult>;
+  /** Shows one quiet message. */
+  say: (text: string) => void;
   chooseFolder: () => Promise<string | null>;
   installs: PackageInstalls;
   tour: Tour;
@@ -88,15 +90,23 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   });
   add({ id: 'bars.hide', title: 'Hide the tabs and address bar', available: () => !shell().hidden, run: () => settings.set('shell.hidden', true) });
   add({ id: 'bars.show', title: 'Show the tabs and address bar', available: () => shell().hidden, run: () => settings.set('shell.hidden', false) });
+  const update = () => updates.state;
   add({
     id: 'updates.check',
     title: 'Check for updates',
-    available: () => settings.get('updates.mode') !== 'off' && updates.state.state === 'idle',
-    run: () => browser.checkAll(),
+    available: () => settings.get('updates.mode') !== 'off' && (update().state === 'idle' || update().failed === 'check'),
+    run: async () => {
+      const result = await browser.checkAll({ asked: true });
+      if (result === 'current') browser.say('cadflow is up to date.');
+    },
   });
-  const ready = (install: 'restart' | 'download') => updates.state.state === 'ready' && updates.state.install === install;
-  add({ id: 'updates.restart', title: 'Restart to update', available: () => ready('restart'), run: () => updates.apply() });
-  add({ id: 'updates.download', title: 'Download the update', available: () => ready('download'), run: () => updates.apply() });
+  add({
+    id: 'updates.download',
+    title: 'Download the update',
+    available: () => update().state === 'available' || (update().state === 'failed' && update().failed !== 'check'),
+    run: () => updates.download(),
+  });
+  add({ id: 'updates.restart', title: 'Restart to update', available: () => update().state === 'ready', run: () => updates.restart() });
   // The tour points at the shell's rows, so it cannot start while they are hidden.
   const touring = () => browser.tour.step !== null;
   add({ id: 'tour.start', title: 'Take the tour', available: () => !shell().hidden, run: () => browser.tour.start() });
