@@ -364,6 +364,26 @@ describe('Packages', () => {
     expect(listed('acme.panels.side.close')?.available).toBe(false);
   });
 
+  it('forgets a panel that closed while its package was broken, so it can be shown again once it is fixed', () => {
+    const panelled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.side', title: 'Acme', place: 'side' }] };
+    const { folder, commands, packages } = setUp({ packagesJson: '{ "on": ["acme.panels"] }', more: { panels: panelled } });
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    packages.pages.receive(1, { type: 'panels', package: 'acme.panels', open: ['acme.panels.side'] });
+    // A rebuild breaks it: the page stops it in place, and its panel goes.
+    writeFileSync(join(folder, 'packages', 'panels', 'page.js'), 'function (');
+    packages.load();
+    packages.pages.receive(1, { type: 'panels', package: 'acme.panels', open: [] });
+    writeFileSync(join(folder, 'packages', 'panels', 'page.js'), '// fixed');
+    packages.load();
+    packages.pages.receive(1, { type: 'started', package: 'acme.panels', revision: tab.last('packages')!.packages[0]!.revision });
+    const available = (id: string) => commands.list([]).find((c) => c.id === id)?.available;
+    expect(available('acme.panels.side.show')).toBe(true);
+    expect(available('acme.panels.side.close')).toBe(false);
+  });
+
   it('turns a package off in a page where its code failed, names the file and line, and lets a reload try again', () => {
     const { commands, packages, logged } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
     const tab = page(packages, 1);

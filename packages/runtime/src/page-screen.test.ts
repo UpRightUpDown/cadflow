@@ -87,9 +87,8 @@ describe('PageScreen', () => {
     const { screen, hosts, sent } = page();
     const closed: string[] = [];
     const side = drawn(screen, 'acme.a.side', () => closed.push('side'));
-    expect(side.declared).toEqual({ value: { title: 'Side', place: 'side' } });
-    const float = drawn(screen, 'acme.a.float');
-    expect(float.declared).toEqual({ value: { title: 'Float', place: 'float', corner: 'top-left' } });
+    expect(side.declared).toEqual({ value: { title: 'Side' } });
+    drawn(screen, 'acme.a.float');
 
     expect(screen.panelCommand(pkg('acme.a'), 'acme.a.side.show')).toEqual({ value: undefined });
     expect(screen.panelCommand(pkg('acme.a'), 'acme.a.float.show')).toEqual({ value: undefined });

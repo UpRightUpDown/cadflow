@@ -938,7 +938,7 @@ ${code}
             title: c.title,
             package: p.id,
             ...(c.keys ? { keys: c.keys } : {}),
-            available: () => this.pages.canRun(p.id, ['onshape']) && this.pages.panelOpen(c.panel) === c.open,
+            available: () => this.pages.canRun(p.id, ['onshape']) && this.pages.panelOpen(p.id, c.panel) === c.open,
             capture: () => this.pages.activeId(),
             run: (args: JsonObject, page: unknown) => this.pages.run(p.id, c.id, args, page as number | null),
           }),

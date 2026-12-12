@@ -138,7 +138,6 @@ function showKeys() {
     },
   });
   keys.show();
-  keys.render();
   return { holding: true };
 }
 

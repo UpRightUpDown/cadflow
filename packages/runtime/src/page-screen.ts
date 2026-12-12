@@ -153,7 +153,7 @@ export class PageScreen {
         if (!declared) return notPanel(pkg, id);
         if (typeof show !== 'function') return fail('invalid-args', 'Give panel the code that draws it.');
         this.#panels.set(id, { pkg: pkg.id, show });
-        return { value: { title: declared.title, place: declared.place, ...(declared.place === 'float' ? { corner: declared.corner ?? 'bottom-right' } : {}) } };
+        return { value: { title: declared.title } };
       },
       move: (id, at) => {
         const host = this.#hosts.get(id);
@@ -222,8 +222,9 @@ export class PageScreen {
       return ok;
     }
     if (open) return ok;
+    if (this.#off.has(pkg.id)) return fail('screen-off', `${pkg.name}'s interface was turned off in this tab after it failed.`);
     const drawn = this.#panels.get(declared.id);
-    if (!drawn || this.#off.has(pkg.id)) return fail('no-handler', `${declared.id} has no code in this tab: the package did not hand it to cadflow.screen.panel.`);
+    if (!drawn) return fail('no-handler', `${declared.id} has no code in this tab: the package did not hand it to cadflow.screen.panel.`);
     try {
       drawn.show();
     } catch (error) {
