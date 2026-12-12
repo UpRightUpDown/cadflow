@@ -426,7 +426,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
             .map((f) => ({
               configurableNodeId: f.nodeId,
               referenceParameterNodeId: f.parameters[0]!.nodeId,
-              parameterIdToConfiguration: Object.fromEntries(
+              parameterIdToConfiguration: new Map(
                 nowConfig()
                   .inputs.filter((i) => i.name === 'Size')
                   .map((i) => {

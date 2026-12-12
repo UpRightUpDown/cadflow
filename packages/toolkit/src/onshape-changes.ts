@@ -977,7 +977,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const references = () => ((node(featureId).get('featureMsg') as Msg).parameters as Msg[]).filter((p) => Array.isArray(p.configuration));
       const passed = () => references().some((p) => (p.configuration as Msg[]).some((c) => c.configurationParameterId === inputId));
       type Match = { status?: unknown; referenceConfigurationParameterId?: unknown; toolTipMessages?: unknown };
-      type Reference = { configurableNodeId?: unknown; referenceParameterNodeId?: unknown; parameterIdToConfiguration?: Record<string, Match | undefined> };
+      type Reference = { configurableNodeId?: unknown; referenceParameterNodeId?: unknown; parameterIdToConfiguration?: Map<string, Match> };
       return {
         async start() {
           const input = inputNow(inputId);
@@ -986,11 +986,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           if (passed()) return null;
           const answer = (await send(make('ui.configuration.GBTUiGetConfigurationInputReferences', { elementId }))) as { references?: Reference[] } | null;
           const nodeId = node(featureId).get('nodeId');
-          const found = (answer?.references ?? []).filter((r) => r.configurableNodeId === nodeId).map((r) => ({ reference: r, match: r.parameterIdToConfiguration?.[inputId] }));
+          const found = (answer?.references ?? []).filter((r) => r.configurableNodeId === nodeId).map((r) => ({ reference: r, match: r.parameterIdToConfiguration?.get(inputId) }));
           const matched = found.filter(({ match }) => match?.status === 1 && typeof match.referenceConfigurationParameterId === 'string');
           if (matched.length === 0) {
             const why = found.flatMap(({ match }) => (Array.isArray(match?.toolTipMessages) ? match.toolTipMessages.map(String) : []));
-            throw fail('rejected', `Onshape cannot pass ${input.getDisplayName()} through to ${nameOf(featureId)}: ${why.join(' ') || 'the Part Studio it points at has no input of that name.'}`);
+            const none = found.some(({ match }) => match) ? 'Onshape gives no reason.' : 'the Part Studio it points at has no input of that name.';
+            throw fail('rejected', `Onshape cannot pass ${input.getDisplayName()} through to ${nameOf(featureId)}: ${why.join(' ') || none}`);
           }
           const message = make('ui.configuration.GBTUiConfigurePassThroughParameters', {
             elementId,
