@@ -222,7 +222,7 @@ cadflow.commands.handle('acme.bracket', async () => {
 });
 ```
 
-A material is one of your own, `{ name, density }` with the density in kilograms per cubic metre, as Onshape's Custom tab makes one, or a copy of another part's, `{ from: '<part id>' }`, which keeps the library it came from. Onshape's material libraries are read over its REST API, which cadflow does not use, so a package cannot pick a library material by name. A part's number and description are set over the same REST API, so cadflow neither reads nor sets them. `color` is `#rrggbb`, and `opacity` runs from 0, clear, to 1.
+A material is one of your own, `{ name, density }` with the density in kilograms per cubic metre, as Onshape's Custom tab makes one, or a copy of another part's, `{ from: '<part id>' }`, which keeps the library it came from. A package cannot pick a library material by name, and cadflow neither reads nor sets a part's description. A part's number is set through an Assembly's Bill of Materials. `color` is `#rrggbb`, and `opacity` runs from 0, clear, to 1.
 
 ## Folders
 
