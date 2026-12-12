@@ -1,5 +1,5 @@
 import { Popover as PopoverPrimitive, Slider as SliderPrimitive } from 'radix-ui';
-import { useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { cn } from '../cn.ts';
 import { Input } from './input.tsx';
 
@@ -40,7 +40,7 @@ const hues = `linear-gradient(to right, ${[0, 60, 120, 180, 240, 300, 360].map((
 
 // A colour shown in place of `value`: one being dragged in the picker, or one just chosen that the
 // screen has not answered yet. It holds only while `value` is still the one it started from.
-type Held = { from: string; color: string };
+type Held = { from: string; color: string; chosen: boolean };
 
 /**
  * A colour: a swatch that opens cadflow's own picker, the same on every system, and its hex, which
@@ -69,19 +69,25 @@ export function ColorField({
   // The picker works in hue, saturation and brightness, so a grey keeps the hue it was dragged from.
   const [hsv, setHsv] = useState<Hsv>(() => hexToHsv(value));
   const [byPointer, setByPointer] = useState(false);
+  // The pointer dragging in the area. Closing the picker forgets it, so a release that lands while
+  // the picker is still fading out counts nothing.
+  const dragging = useRef<number | null>(null);
 
   // Once `value` moves on, the held colour is spent; kept, it would come back with a Reset to `from`.
   if (held && held.from !== value) setHeld(null);
   const shown = held?.from === value ? held.color : value;
+  // A colour from outside, such as a Reset, moves the picker too. One the picker made already
+  // matches, so a grey keeps its hue.
+  if (hsvToHex(hsv) !== shown) setHsv(hexToHsv(shown));
 
   const choose = (color: string) => {
-    setHeld({ from: value, color });
+    setHeld({ from: value, color, chosen: true });
     if (color !== value) onValueChange(color);
   };
   const preview = (next: Hsv) => {
     setHsv(next);
     const color = hsvToHex(next);
-    setHeld(color === value ? null : { from: value, color });
+    setHeld(color === value ? null : { from: value, color, chosen: false });
   };
 
   const typed = draft === null ? null : parseColor(draft);
@@ -112,8 +118,11 @@ export function ColorField({
   return (
     <div className={cn('inline-flex items-center gap-2', className)}>
       <PopoverPrimitive.Root
+        // A drag the picker closed on, by Esc, never counted, so it goes.
         onOpenChange={(open) => {
-          if (open && hsvToHex(hsv) !== shown) setHsv(hexToHsv(shown));
+          if (open) return;
+          dragging.current = null;
+          if (held && !held.chosen) setHeld(null);
         }}
       >
         <PopoverPrimitive.Trigger asChild disabled={disabled}>
@@ -152,18 +161,23 @@ export function ColorField({
               aria-valuetext={`Saturation ${Math.round(hsv.s * 100)}%, brightness ${Math.round(hsv.v * 100)}%`}
               onPointerDown={(event) => {
                 event.currentTarget.setPointerCapture(event.pointerId);
+                dragging.current = event.pointerId;
                 preview(fromPointer(event));
               }}
               onPointerMove={(event) => {
-                if (event.currentTarget.hasPointerCapture(event.pointerId)) preview(fromPointer(event));
+                if (dragging.current === event.pointerId) preview(fromPointer(event));
               }}
               onPointerUp={(event) => {
-                if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                if (dragging.current !== event.pointerId) return;
+                dragging.current = null;
                 const next = fromPointer(event);
                 preview(next);
                 choose(hsvToHex(next));
               }}
-              onPointerCancel={() => setHeld(null)}
+              onPointerCancel={() => {
+                dragging.current = null;
+                setHeld(null);
+              }}
               onKeyDown={areaKeys}
               className="relative h-32 w-full cursor-crosshair touch-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
               style={{ background: `linear-gradient(to top, black, transparent), linear-gradient(to right, white, transparent), hsl(${hsv.h} 100% 50%)` }}
