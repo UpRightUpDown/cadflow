@@ -426,27 +426,47 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         const meta = entry?.entityMetaData as Record<string, unknown> | undefined;
         const geometry = (Array.isArray(meta?.geometries) ? meta.geometries[0] : undefined) as Record<string, unknown> | undefined;
         // Only the faces, edges and vertices of parts: planes and sketches have no body.
-        if (!meta || !geometry || meta.bodyId == null) return { value: null };
+        if (!entry || !meta || !geometry || meta.bodyId == null) return { value: null };
+        // In an Assembly the geometry is the Part Studio's, and the instance's transform (column-major,
+        // in metres) puts it where the instance is. One that cannot be read leaves positions out, and
+        // a vertex, which is only its position, is then not an item.
+        const path = ((entry.occurrence as { path?: unknown } | undefined)?.path ?? []) as unknown[];
+        const inAssembly = Array.isArray(path) && path.length > 0 && path.every((step) => typeof step === 'string');
+        const m = inAssembly
+          ? safely(() => {
+              const occurrence = (entry.sourcePick as { occurrenceId?: unknown } | undefined)?.occurrenceId;
+              const data = call(call(viewer(), 'getOccurrenceDataManager'), 'getOccurrenceData', occurrence) as { transform?: ArrayLike<number> } | null;
+              const values = data?.transform ? Array.from(data.transform) : [];
+              return values.length === 16 && values.every(Number.isFinite) ? values : null;
+            }, null)
+          : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+        const at = (values: unknown[], from: number): number[] | undefined => {
+          const p = millimetres(values, from);
+          return p && m ? [0, 1, 2].map((i) => m[i]! * p[0]! + m[4 + i]! * p[1]! + m[8 + i]! * p[2]! + m[12 + i]! * 1000 || 0) : undefined;
+        };
+        const turned = (d: number[]) => (m ? [0, 1, 2].map((i) => m[i]! * d[0]! + m[4 + i]! * d[1]! + m[8 + i]! * d[2]! || 0) : undefined);
+        const base = { id, ...(inAssembly ? { path } : {}) };
         if (typeof geometry.surfaceType === 'number') {
           const surface = (['plane', 'cylinder', 'cone', 'sphere', 'torus'] as const)[geometry.surfaceType] ?? 'other';
           const values = Array.isArray(geometry.surfaceParameters) ? (geometry.surfaceParameters as unknown[]) : [];
           const direction = values.slice(3, 6).map(Number);
-          const facing = direction.length === 3 && direction.every(Number.isFinite) ? (surface === 'plane' && geometry.flipComputedNormals === true ? direction.map((n) => -n || 0) : direction) : undefined;
+          const facing = direction.length === 3 && direction.every(Number.isFinite) ? turned(surface === 'plane' && geometry.flipComputedNormals === true ? direction.map((n) => -n || 0) : direction) : undefined;
+          const origin = surface === 'other' ? undefined : at(values, 0);
           const radius = Number(values[9]);
           return {
             value: {
               kind: 'face',
-              id,
+              ...base,
               surface,
-              ...(surface !== 'other' && millimetres(values, 0) ? { origin: millimetres(values, 0) } : {}),
+              ...(origin ? { origin } : {}),
               ...(facing && surface !== 'other' ? (surface === 'plane' ? { normal: facing } : { axis: facing }) : {}),
               ...(surface !== 'plane' && surface !== 'other' && Number.isFinite(radius) && radius > 0 ? { radius: radius * 1000 } : {}),
             },
           };
         }
-        if (typeof geometry.edgeType === 'number') return { value: { kind: 'edge', id, curve: geometry.edgeType === 1 ? 'line' : geometry.edgeType === 3 ? 'circle' : 'other' } };
-        const point = Array.isArray(geometry.point) ? millimetres(geometry.point as unknown[], 0) : undefined;
-        return { value: point ? { kind: 'vertex', id, point } : null };
+        if (typeof geometry.edgeType === 'number') return { value: { kind: 'edge', ...base, curve: geometry.edgeType === 1 ? 'line' : geometry.edgeType === 3 ? 'circle' : 'other' } };
+        const point = Array.isArray(geometry.point) ? at(geometry.point as unknown[], 0) : undefined;
+        return { value: point ? { kind: 'vertex', ...base, point } : null };
       } catch (error) {
         return unavailable('Reading what is under the pointer', error);
       }

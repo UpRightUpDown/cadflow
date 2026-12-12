@@ -91,3 +91,28 @@ describe('onshapeScreen without btTs', () => {
     expect(screen.pointAt(1, 1)).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the pointDepth') } });
   });
 });
+
+describe('onshapeScreen.geometry', () => {
+  // Onshape's hover in an Assembly: the face as its Part Studio has it, in metres, and the instance
+  // it is on, whose transform (column-major, in metres) puts it where the instance is.
+  function assembly(transform: number[]) {
+    const model = {
+      selectionId: 'JIC',
+      occurrence: { path: ['M0AdgIf7eXytCL8vM'] },
+      sourcePick: { occurrenceId: 20 },
+      entityMetaData: { bodyId: 'JID', geometries: [{ surfaceType: 0, surfaceParameters: [0.02, 0, 0.025, 0, 1, 0, 0, 0, 1], flipComputedNormals: false }] },
+    };
+    const viewer = { getOccurrenceDataManager: () => ({ getOccurrenceData: (id: number) => (id === 20 ? { transform } : null) }) };
+    const root = {
+      document: { querySelector: () => null, querySelectorAll: () => [], body: null, documentElement: {} },
+      btTs: { selectionMgr: { getPreselectionList: () => ({ models: [model] }) }, graphics: { viewer: { getActiveViewer: () => viewer } } },
+    };
+    return onshapeScreen({ fail: [] }, root);
+  }
+
+  it('answers a face in an Assembly where its instance puts it, with the path to the instance', () => {
+    // Turned a quarter about z, and 25 mm down.
+    const answer = assembly([0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, -0.025, 1]).geometry('JIC');
+    expect(answer).toEqual({ value: { kind: 'face', id: 'JIC', path: ['M0AdgIf7eXytCL8vM'], surface: 'plane', origin: [0, 20, 0], normal: [-1, 0, 0] } });
+  });
+});

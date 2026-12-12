@@ -15,7 +15,7 @@ import tokens from '@cadflow/ui/tokens.css?raw';
 import type { Corner, PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cadflow/runtime/screen-types';
 import css from './screen.css?inline';
 import { propertyDefaults, shadowTokens } from './styles.ts';
-import { describe, type Item, type Kind } from './items.ts';
+import { describe, pickRules, same, type Item, type Kind } from './items.ts';
 
 type Answer = { value: unknown } | { error: { code: string; message: string } };
 type Node = React.ReactNode;
@@ -59,11 +59,13 @@ function makeScreen(raw: ScreenRaw) {
   }
 
   // Places a host element, gives it a closed shadow root that only this world holds, and draws into it.
-  function mount(spec: PlaceSpec, draw: () => Node) {
+  // `through` lets the pointer pass to the view, for a label that stands where the person clicks.
+  function mount(spec: PlaceSpec, draw: () => Node, through = false) {
     if (off) throw off;
     const id = unwrap<string>(raw.place(spec));
-    const host = document.querySelector(`[data-cadflow-screen="${id}"]`);
+    const host = document.querySelector<HTMLElement>(`[data-cadflow-screen="${id}"]`);
     if (!host) throw coded('failed', 'cadflow could not find the place it made for this interface.');
+    if (through) host.style.pointerEvents = 'none';
     const shadow = host.attachShadow({ mode: 'closed' });
     shadow.adoptedStyleSheets = [sheet];
     const container = document.createElement('div');
@@ -119,6 +121,16 @@ function makeScreen(raw: ScreenRaw) {
     return <div className="screen-enter max-w-64 rounded-md border border-border bg-surface px-2 py-1 text-xs text-surface-foreground shadow-overlay">{children}</div>;
   }
 
+  // A point label stands above its point, with a dot on the point itself.
+  function Pinned({ children }: { children: Node }) {
+    return (
+      <div className="flex flex-col items-center">
+        <Label>{children}</Label>
+        <span aria-hidden className="mt-1 size-2 rounded-full border-2 border-surface bg-primary" />
+      </div>
+    );
+  }
+
   const corners: Corner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
   const isPoint = (at: unknown): at is Point => Array.isArray(at) && at.length === 3 && at.every((n) => typeof n === 'number' && Number.isFinite(n));
 
@@ -144,14 +156,7 @@ function makeScreen(raw: ScreenRaw) {
       shown.close();
       if ('onClose' in where && typeof where.onClose === 'function') where.onClose();
     };
-    // A point label stands above its point, with a dot on the point itself.
-    const pinned = (content: Node) => (
-      <div className="flex flex-col items-center">
-        <Label>{content}</Label>
-        <span aria-hidden className="mt-1 size-2 rounded-full border-2 border-surface bg-primary" />
-      </div>
-    );
-    const draw = () => ('title' in where ? <Frame title={where.title} onClose={byPerson}>{current}</Frame> : where.place === 'point' ? pinned(current) : <Label>{current}</Label>);
+    const draw = () => ('title' in where ? <Frame title={where.title} onClose={byPerson}>{current}</Frame> : where.place === 'point' ? <Pinned>{current}</Pinned> : <Label>{current}</Label>);
     shown = mount(spec, draw);
     return Object.freeze({
       render(next: Node) {
@@ -315,10 +320,16 @@ function makeScreen(raw: ScreenRaw) {
     });
   }
 
-  function PromptBar({ text }: { text: string }) {
+  function PromptBar({ text, status, finish }: { text: string; status?: string | undefined; finish?: boolean | undefined }) {
     return (
       <div role="status" className="screen-enter flex items-center gap-3 rounded-lg border border-border bg-surface py-1.5 pr-2 pl-3 text-sm text-surface-foreground shadow-overlay">
         <span>{text}</span>
+        {status === undefined ? null : <span className="text-muted-foreground tabular-nums">{status}</span>}
+        {finish ? (
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Kbd keys="Enter" /> to finish
+          </span>
+        ) : null}
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Kbd keys="Esc" /> to cancel
         </span>
@@ -326,42 +337,109 @@ function makeScreen(raw: ScreenRaw) {
     );
   }
 
-  const kinds: Kind[] = ['face', 'edge', 'vertex'];
-  function pick(options: { kind: Kind; prompt: string; filter?: (item: Item) => unknown }): Promise<Item & { at: Point | null }> {
-    if (typeof options !== 'object' || options === null || !kinds.includes(options.kind)) return Promise.reject(invalid(`kind must be one of ${kinds.join(', ')}.`));
-    if (typeof options.prompt !== 'string' || options.prompt.trim() === '') return Promise.reject(invalid('Give pick a prompt, such as "Pick a face to measure".'));
-    if (options.filter !== undefined && typeof options.filter !== 'function') return Promise.reject(invalid('filter must be a function.'));
-    const { kind, prompt, filter } = options;
+  type Picked = Item & { at: Point | null };
+  function pick(options: { kind: Kind | Kind[]; prompt: string; filter?: (item: Item) => unknown; count?: unknown }): Promise<Picked | Picked[]> {
+    let rules: ReturnType<typeof pickRules>;
+    try {
+      rules = pickRules(options);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const { kinds, min, max, many } = rules;
+    const { prompt, filter } = options;
+    const wanted = kinds.join(' or ');
     return new Promise((resolve, reject) => {
       // What is under the pointer: the item and whether it can be picked, once known.
       let hover: { item: Item | null; ok: boolean } | null = null;
       let pending = false;
+      let adding = false;
+      let enter = false;
+      let rereading = false;
+      let again = false;
       let asked = 0;
       let done = false;
       let release = () => {};
+      // The items picked so far, each with its numbered label where it was clicked.
+      const picked: { item: Picked; mark: ReturnType<typeof mount> | null }[] = [];
+      const isPicked = (item: Item) => picked.findIndex((entry) => same(entry.item, item));
+      // What the item with Onshape's id under the pointer is, and whether it can be picked.
+      const judge = async (id: string) => {
+        const answer = await raw.geometry(id);
+        const item = 'value' in answer ? (answer.value as Item | null) : null;
+        let ok = item !== null && kinds.includes(item.kind);
+        if (ok && filter) ok = Boolean(await filter(item!));
+        return { item, ok };
+      };
       const hint = () => {
         if (!hover) return null;
-        if (!hover.item || hover.item.kind !== kind) return <span className="text-muted-foreground">Not a {kind}</span>;
+        if (!hover.item || !kinds.includes(hover.item.kind)) return <span className="text-muted-foreground">Not {kinds[0] === 'edge' ? 'an' : 'a'} {wanted}</span>;
+        if (isPicked(hover.item) >= 0) return <span className="text-muted-foreground">{describe(hover.item)}, picked: click to take it off</span>;
         return hover.ok ? describe(hover.item) : <span className="text-muted-foreground">{describe(hover.item)} cannot be picked</span>;
       };
       let label: ReturnType<typeof mount> | null = null;
       let bar: ReturnType<typeof mount> | null = null;
+      const redraw = () => {
+        bar?.render();
+        label?.render();
+        for (const entry of picked) entry.mark?.render();
+      };
       const finish = (settle: () => void) => {
         if (done) return;
         done = true;
         release();
         label?.close();
         bar?.close();
+        for (const entry of picked) entry.mark?.close();
         settle();
       };
+      // In an Assembly, moving onto the same face of another instance of the part sends no news, as
+      // the id under the pointer is the same: while the pointer moves, the item is read again, one
+      // read at a time and a task later, once Onshape has had the move, and judged again only when it
+      // is another one. A move while the item is being read or judged reads once more after.
+      const reread = () => {
+        if (pending || rereading) return void (again = true);
+        again = false;
+        const shown = hover?.item;
+        if (!shown?.path) return;
+        rereading = true;
+        const mine = asked;
+        setTimeout(() => {
+          if (done) return;
+          void (async () => {
+            const read = await raw.geometry(shown.id);
+            const fresh = 'value' in read ? (read.value as Item | null) : null;
+            const now = fresh && !same(fresh, shown) ? await judge(shown.id) : null;
+            rereading = false;
+            if (done) return;
+            if (mine === asked && now?.item && !same(now.item, shown)) {
+              hover = now;
+              label?.render();
+            }
+            if (again) reread();
+          })().catch((error: unknown) => finish(() => reject(error)));
+        }, 0);
+      };
+      const answer = () => finish(() => resolve(many ? picked.map((entry) => entry.item) : picked[0]!.item));
       try {
-        bar = mount({ place: 'prompt' }, () => <PromptBar text={prompt} />);
+        bar = mount({ place: 'prompt' }, () => {
+          if (!many) return <PromptBar text={prompt} />;
+          const of = max === Infinity ? '' : ` of ${max === min ? max : `up to ${max}`}`;
+          return <PromptBar text={prompt} status={`${picked.length}${of} picked`} finish={picked.length >= min} />;
+        });
         label = mount({ place: 'pointer' }, () => {
           const shown = hint();
           return shown === null ? null : <Label>{shown}</Label>;
         });
         release = take((event) => {
           if (event.type === 'end') return finish(() => reject(off ?? coded('cancelled', 'The person pressed Esc.')));
+          if (event.type === 'key') {
+            // An Enter while a click is still being added counts once that click has settled.
+            if (many && event.key === 'Enter') {
+              if (adding) enter = true;
+              else if (picked.length >= min) answer();
+            }
+            return;
+          }
           if (event.type === 'over') {
             const mine = ++asked;
             // Until the new item is known and the filter answered, a click picks nothing: never the item before.
@@ -369,22 +447,45 @@ function makeScreen(raw: ScreenRaw) {
             hover = null;
             label?.render();
             if (event.id === null) return;
-            void raw.geometry(event.id).then(async (answer) => {
-              const item = 'value' in answer ? (answer.value as Item | null) : null;
-              let ok = item !== null && item.kind === kind;
-              if (ok && filter) ok = Boolean(await filter(item!));
+            void judge(event.id).then((judged) => {
               if (mine !== asked || done) return;
               pending = false;
-              hover = { item, ok };
+              hover = judged;
               label?.render();
+              if (again) reread();
             }).catch((error: unknown) => finish(() => reject(error)));
             return;
           }
-          // The click takes the item Onshape shows under the pointer as it happens, and only once its filter said yes.
-          if (event.type === 'pointer' && event.phase === 'click' && !pending && hover?.ok && hover.item && event.over === hover.item.id) {
-            const picked = hover.item;
-            void raw.pointAt(event.x, event.y).then((answer) => finish(() => resolve({ ...picked, at: 'value' in answer ? (answer.value as Point | null) : null })));
-          }
+          if (event.type === 'pointer' && event.phase === 'move') return reread();
+          // The click takes the item Onshape shows under the pointer as it happens, and only once its
+          // filter said yes. It reads the item again, for an instance the rereads have not caught up
+          // with; once the pointer has gone, the click keeps what it was over.
+          if (event.type !== 'pointer' || event.phase !== 'click' || pending || adding || !hover?.item || event.over !== hover.item.id) return;
+          adding = true;
+          const before = hover;
+          void (async () => {
+            const read = await raw.geometry(before.item!.id);
+            const fresh = 'value' in read ? (read.value as Item | null) : null;
+            const now = !fresh || same(fresh, before.item!) ? before : await judge(before.item!.id);
+            const item = now.item;
+            if (done) return;
+            const index = item ? isPicked(item) : -1;
+            if (index >= 0) picked.splice(index, 1)[0]!.mark?.close();
+            else if (item && now.ok) {
+              const point = await raw.pointAt(event.x, event.y);
+              if (done) return;
+              const entry: (typeof picked)[number] = { item: { ...item, at: 'value' in point ? (point.value as Point | null) : null }, mark: null };
+              picked.push(entry);
+              if (picked.length >= max) return answer();
+              if (entry.item.at) entry.mark = mount({ place: 'point', at: entry.item.at }, () => <Pinned>{picked.indexOf(entry) + 1}</Pinned>, true);
+            }
+            adding = false;
+            if (enter) {
+              enter = false;
+              if (many && picked.length >= min) return answer();
+            }
+            redraw();
+          })().catch((error: unknown) => finish(() => reject(error)));
         });
       } catch (error) {
         finish(() => reject(error));
