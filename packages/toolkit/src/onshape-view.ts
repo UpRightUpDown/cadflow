@@ -289,7 +289,12 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     });
     const there = () => {
       const c = viewer.getCamera();
-      return c.isPerspective() === perspective && near(c.eye, eye, 1e-6) && near(c.direction, direction, 1e-6) && near(c.up, up, 1e-6);
+      // An orthographic view shows the same from anywhere along its direction, and Onshape moves its
+      // eye there to keep the model in front of it.
+      const moved = Array.from(c.eye, (n, i) => n - eye[i]!);
+      const along = perspective ? 0 : dot(moved as Vector, direction);
+      const off = moved.map((n, i) => n - along * direction[i]!);
+      return c.isPerspective() === perspective && near(off, [0, 0, 0], 1e-6) && near(c.direction, direction, 1e-6) && near(c.up, up, 1e-6);
     };
     if (!(await until(there, turnsWithin))) throw fail('failed', 'Onshape did not turn the view to that camera. It may still be loading the model: try again.');
     return cameraNow();
@@ -400,7 +405,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     for (const { graphics } of held.values()) for (const [key, value] of Object.entries(graphics)) wanted.set(key, value);
     for (const key of wanted.keys()) if (!originals.has(key)) originals.set(key, manager.constants[key]);
     for (const [key, value] of originals) manager.constants[key] = wanted.has(key) ? wanted.get(key) : value;
-    for (const key of [...originals.keys()]) if (!wanted.has(key)) originals.delete(key);
+    for (const key of originals.keys()) if (!wanted.has(key)) originals.delete(key);
     // Onshape saves all its constants each time the person changes one, so while cadflow holds
     // any, a save goes with Onshape's own values for them, and the person's change is kept as theirs.
     if (originals.size > 0 && !editConstant) {

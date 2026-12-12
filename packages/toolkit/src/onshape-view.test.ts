@@ -31,7 +31,9 @@ function page(elementType = 0) {
     getCamera: () => camera,
     animateToView: (view: { viewMatrix: number[] }) => {
       const m = view.viewMatrix;
-      Object.assign(camera, { up: m.slice(4, 7), direction: m.slice(8, 11).map((n) => -n), eye: m.slice(12, 15) });
+      const direction = m.slice(8, 11).map((n) => -n);
+      // An orthographic view shows the same from anywhere along its direction, and Onshape moves its eye.
+      Object.assign(camera, { up: m.slice(4, 7), direction, eye: m.slice(12, 15).map((n, i) => n + 0.05 * direction[i]!) });
     },
     getRenderingMode: () => mode,
     requestDraw: () => undefined,
@@ -124,7 +126,7 @@ describe('onshapeView', () => {
     const p = page();
     const view = onshapeView({ fail: [] }, p.root);
     await expect(view.call('view.setCamera', { camera: { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1] } })).resolves.toEqual({
-      value: { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1], perspective: false, height: 200 },
+      value: { eye: [0, -150, 0], direction: [0, 1, 0], up: [0, 0, 1], perspective: false, height: 200 },
     });
     await expect(view.call('view.setCamera', { camera: { eye: [0, 0, 0], direction: [0, 0, 0], up: [0, 0, 1] } })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
   });

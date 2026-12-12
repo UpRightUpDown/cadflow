@@ -1480,7 +1480,9 @@ export interface ViewTools {
   /**
    * Turns the view to look from a camera, as a named view does, and answers the camera once Onshape
    * shows it. `up` need not be square to `direction`: the view keeps as much of it as it can. Left
-   * out, `perspective` and `height` stay as the view has them.
+   * out, `perspective` and `height` stay as the view has them. A view that is not in perspective
+   * looks the same from anywhere along its direction, and Onshape may move its eye there: the answer
+   * says where it is.
    * @places partStudio, assembly
    * @throws invalid-args A direction is `[0, 0, 0]`, `up` is along `direction`, or a field is not a camera's.
    * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
