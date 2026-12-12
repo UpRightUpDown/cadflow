@@ -295,7 +295,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   const queried = (queries: Msg[]) => {
     const named = queries.map((q) => {
       const ids = ((q.deterministicIds ?? []) as string[]).map((id) => ({ id }));
-      if (classOf(q) === 'IndividualSketchRegionQuery') return ids.length > 0 ? ids : [{ sketchRegions: String(q.featureId) }];
+      if (classOf(q) === 'IndividualSketchRegionQuery') return ids.length > 0 ? ids : typeof q.featureId === 'string' && q.featureId !== '' ? [{ sketchRegions: q.featureId }] : undefined;
       return classOf(q) === 'IndividualQuery' && ids.length > 0 ? ids : undefined;
     });
     return named.every((n) => n !== undefined) ? named.flat() : undefined;
@@ -390,6 +390,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         // The plane's columns are its x, its y and its normal, then its origin.
         const origin = [m.m03!, m.m13!, m.m23!];
         const [x, y] = [[m.m00!, m.m10!, m.m20!], [m.m01!, m.m11!, m.m21!]];
+        if (![...origin, ...x, ...y].every(Number.isFinite)) throw new Missing('Found the sketch, but not in the shape cadflow expects.');
         // The view draws in single precision, so a ten-thousandth of a millimetre is as close as it goes.
         const round = (mm: number) => Math.round(mm * 1e4) / 1e4 + 0;
         const managers = use('sketchGeometry') as { getManager: () => { displayedPartStudio?: { sketchComponent?: unknown } } | null };
