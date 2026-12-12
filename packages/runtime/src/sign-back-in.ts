@@ -1,4 +1,4 @@
-import { isOnshapePage, isSignIn, isSignInPage, isSignOut, onshapeHome, readSignInForm, sessionRequests, watchSignInForm, type Point, type SignInForm, type WatchedPage } from '@cadflow/toolkit/onshape-sign-in';
+import { isAccountPage, isOnshapePage, isSignIn, isSignInPage, isSignOut, onshapeHome, readSignInForm, sessionRequests, watchSignInForm, type Point, type SignInForm, type WatchedPage } from '@cadflow/toolkit/onshape-sign-in';
 
 // cadflow keeps the person signed in to Onshape as a browser's password manager would. The
 // login the person last signed in with by hand is saved; when a tab lands on Onshape's sign-in
@@ -118,9 +118,12 @@ export class SignBackIn {
     const state = id === undefined ? undefined : this.#tabs.get(id);
     if (!state || !isSignIn(method, url)) return;
     state.answer = status;
-    if (status >= 200 && status < 300 && state.typed && !state.driven) this.#store.save(state.typed);
+    const ok = status >= 200 && status < 300;
+    if (ok && state.typed && !state.driven) this.#store.save(state.typed);
     state.typed = undefined;
     state.ours = undefined;
+    // The page can move on before this answer is heard; it still counts as signing in there.
+    if (ok && state.at && isOnshapePage(state.at)) this.#signedIn(state, state.at);
   }
 
   /** Tab `id` is at `url` now. Answers once any sign-in it starts has finished. */
@@ -132,14 +135,21 @@ export class SignBackIn {
     state.sent = false;
     if (!isSignInPage(url)) [state.left, state.ours] = [false, undefined];
     if (isSignInPage(url)) {
-      if (from && isOnshapePage(from)) state.back = from;
+      if (from && !isSignInPage(from)) state.answer = undefined;
+      // Back from a page such as Forgot password, the tab still goes to the document it had.
+      if (from && isOnshapePage(from) && !isAccountPage(from)) state.back = from;
       return this.#start();
     }
-    if (from && isSignInPage(from) && isOnshapePage(url)) this.#signedIn(state, url);
+    if (from && isSignInPage(from)) {
+      // Only Onshape taking a login signs the tab in; a link off the page is the person's choice.
+      const answer = state.answer;
+      if (answer !== undefined && answer >= 200 && answer < 300 && isOnshapePage(url)) this.#signedIn(state, url);
+    }
     return this.#running ?? Promise.resolve();
   }
 
   // The tab got past the sign-in page: it goes back where it was, and so does every other tab there.
+  // A tab that left the sign-in page by a link stays where it is.
   #signedIn(state: TabState, url: string): void {
     const back = state.back;
     state.back = undefined;
