@@ -24,14 +24,21 @@ const record = (name: keyof typeof targets, what: string, times: number[]) => {
   console.log(`  ${what}: median ${Math.round(median)} ms, target ${targets[name]} ms (each try: ${times.map(Math.round).join(', ')})`);
 };
 
+// A wait inside a page that never comes true would hang the run without a word; this names it.
+const within = <T>(what: string, wait: Promise<T>, ms = 10_000): Promise<T> => {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error(`Gave up waiting for ${what}.`)), ms)));
+  return Promise.race([wait, late]).finally(() => clearTimeout(timer));
+};
+
 // Arms the page to note when it has drawn the first frame in which `condition` holds, as a time
 // this process's Date.now() can be compared with. A message posted from a frame's callbacks runs
 // once that frame's rendering is done, so slow work anywhere in the frame counts. A hidden page
 // draws no frames, so a tab's first frame after it shows is the one that shows it.
 // It first waits for `before` to hold, re-checked as the page changes or hides, so what is left of
 // the last try, such as the closed palette's box before it unmounts, cannot end this one at once.
-const armDrawn = (page: Page, before: string, condition: string) =>
-  page.read<void>(`new Promise((ready) => {
+const armDrawn = (page: Page, what: string, before: string, condition: string) =>
+  within(what, page.read<void>(`new Promise((ready) => {
     const settled = () => (${before}) && (observer.disconnect(), document.removeEventListener('visibilitychange', settled), ready());
     const observer = new MutationObserver(settled);
     observer.observe(document, { subtree: true, childList: true });
@@ -42,8 +49,8 @@ const armDrawn = (page: Page, before: string, condition: string) =>
     after.port1.onmessage = () => done(performance.timeOrigin + performance.now());
     const check = () => (${condition}) ? after.port2.postMessage(null) : requestAnimationFrame(check);
     requestAnimationFrame(check);
-  })))`);
-const drawn = (page: Page) => page.read<number>('window.cadflowDrawn');
+  })))`));
+const drawn = (page: Page, what: string) => within(what, page.read<number>('window.cadflowDrawn'));
 const element = (address: string) => address.split('/e/')[1]!;
 
 // Start: from starting the app to the shell's first frame with something in it.
@@ -55,10 +62,10 @@ for (let i = 0; i < 5; i++) {
     const shell = await findPage(join(app.run, 'profile'), 'the shell page', (url) => /index\.html#?$/.test(url));
     // The page can be found while it is still loading, which ends a read sent to it; the paint is
     // kept in the page's timeline, so reading again loses nothing.
-    const painted = await waitFor('the shell to draw', () => shell.read<number>(`new Promise((done) => new PerformanceObserver((list) => {
+    const painted = await waitFor('the shell to draw', () => within('the shell to draw', shell.read<number>(`new Promise((done) => new PerformanceObserver((list) => {
       const paint = list.getEntriesByName('first-contentful-paint')[0];
       if (paint) done(performance.timeOrigin + paint.startTime);
-    }).observe({ type: 'paint', buffered: true }))`));
+    }).observe({ type: 'paint', buffered: true }))`)));
     shell.close();
     starts.push(painted - before);
   } finally {
@@ -77,10 +84,10 @@ try {
   const overlay = await findPage(profile, 'the overlay page', (url) => url.endsWith('index.html#overlay'));
   const palette: number[] = [];
   for (let i = 0; i < 9; i++) {
-    await armDrawn(overlay, `!document.querySelector('[cmdk-input]')`, `document.querySelector('[cmdk-input]')`);
+    await armDrawn(overlay, 'the last palette to close', `!document.querySelector('[cmdk-input]')`, `document.querySelector('[cmdk-input]')`);
     const before = Date.now();
     await client.call(commandsRun, { id: 'palette.open' });
-    palette.push((await drawn(overlay)) - before);
+    palette.push((await drawn(overlay, 'the palette to draw')) - before);
     await client.call(commandsRun, { id: 'screen.close' });
   }
   overlay.close();
@@ -103,10 +110,10 @@ try {
   for (let i = 0; i < 19; i++) {
     const to = i % 2 === 0 ? studio.id : assembly.id;
     const page = pages.get(to)!;
-    await armDrawn(page, `document.visibilityState === 'hidden'`, `document.visibilityState === 'visible'`);
+    await armDrawn(page, 'the tab to hide', `document.visibilityState === 'hidden'`, `document.visibilityState === 'visible'`);
     const before = Date.now();
     await client.call(tabsSwitch, { id: to });
-    switches.push((await drawn(page)) - before);
+    switches.push((await drawn(page, 'the tab to draw')) - before);
   }
   for (const page of pages.values()) page.close();
   record('tabSwitch', 'tab switch', switches);
