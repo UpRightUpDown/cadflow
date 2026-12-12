@@ -228,7 +228,7 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     if (entries.length > 200) throw new RangeError('values holds at most 200 parameters.');
     for (const [key, value] of entries) {
       if (Array.isArray(value)) {
-        throw new RangeError(`values.${key} is geometry, and a dialog takes only values a person could type. Let the person pick it in the dialog, or make the feature with it through cadflow.onshape.commit(id, values).`);
+        throw new RangeError(`values.${key} is geometry, and a dialog takes only values a person could type. Select it with cadflow.selection.set before you run the command, let the person pick it in the dialog, or make the feature with it through cadflow.onshape.commit(id, values).`);
       }
       if (typeof value === 'boolean') continue;
       if (typeof value !== 'string' || value.length > 2000) throw new RangeError(`values.${key} must be text, such as "25 mm" or "BLIND", or true or false.`);

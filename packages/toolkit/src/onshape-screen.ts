@@ -310,17 +310,16 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     return point.length === 3 && point.every(Number.isFinite) ? point.map(toMillimetres) : null;
   }
 
-  class Invalid extends Error {}
   // Selects what the ids name, in place of what was selected or added to it, as clicks would. Every
   // id is made a selection first, so an id Onshape does not know changes nothing.
   function select(args: Record<string, unknown>): unknown {
     const { ids, add = false } = args;
-    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) throw new Invalid('ids must be a list of Onshape ids, such as ["JHD"].');
-    if (typeof add !== 'boolean') throw new Invalid('add must be true or false.');
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string' && id !== '')) throw new RangeError('ids must be a list of Onshape ids, such as ["JHD"].');
+    if (typeof add !== 'boolean') throw new RangeError('add must be true or false.');
     const manager = use('selecting');
     const made = ids.map((id: string) => ({ id, selection: call(manager, 'createSelectionFromDeterministicId', id) }));
     const unknown = made.filter((each) => each.selection == null).map((each) => each.id);
-    if (unknown.length > 0) throw new Invalid(`This Part Studio has no face, edge, vertex or part with the id ${unknown.join(', ')}.`);
+    if (unknown.length > 0) throw new RangeError(`This Part Studio has no face, edge, vertex or part with the id ${unknown.join(', ')}.`);
     if (!add) call(manager, 'clearSelection');
     if (made.length > 0) call(manager, 'addSelectionsToSelectionList', made.map((each) => each.selection));
     return (use('selected') as { models: Record<string, unknown>[] }).models.map(read);
@@ -598,7 +597,7 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
       try {
         return { value: fn.run(typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}) };
       } catch (error) {
-        if (error instanceof Invalid) return { error: { code: 'invalid-args', message: error.message } };
+        if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
         return unavailable(name, error);
       }
     },

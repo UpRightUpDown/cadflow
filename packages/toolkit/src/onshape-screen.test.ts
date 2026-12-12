@@ -221,6 +221,7 @@ describe('onshapeScreen, setting the selection', () => {
     const { screen } = onshape(0, []);
     expect(screen.call('selection.set', { ids: 'JII' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(screen.call('selection.set', { ids: [3] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(screen.call('selection.set', { ids: [''] })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('list of Onshape ids') } });
     expect(screen.call('selection.set', { ids: ['JII'], add: 'yes' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 

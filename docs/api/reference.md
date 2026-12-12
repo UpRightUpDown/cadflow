@@ -788,7 +788,7 @@ if (item && at) cadflow.log(`Over a ${item.kind} at ${at.map((n) => n.toFixed(1)
 set(ids: string[], options?: { add?: boolean }): Promise<Selected[]>;
 ```
 
-Selects faces, edges, vertices and parts by Onshape's ids for them, such as `selection.items` and `partStudio.parts` give, in place of what was selected, as clicking each would. With `add`, adds them to what is selected. No ids clears the selection. Answers what is selected then. A selection fills the box of an open dialog that takes one, as a click would.
+Selects faces, edges, vertices and parts by Onshape's ids for them, such as `selection.items` and `partStudio.parts` give, in place of what was selected, as clicking each would. With `add`, adds them to what is selected. No ids clears the selection. Answers what is selected then. A selection fills the box of an open dialog that takes one, as a click would, and an item the box does not take is left out of it and of the answer.
 
 **Works in:** a Part Studio.
 

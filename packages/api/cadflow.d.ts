@@ -1388,7 +1388,7 @@ export interface ViewTools {
   fit(): Promise<Record<string, never>>;
 }
 
-/** What is selected in the Part Studio or Assembly on screen, and what is under the pointer. Part of the toolkit. Only `set` changes the selection, and the selection is never the model. */
+/** What is selected in the Part Studio or Assembly on screen, and what is under the pointer. Part of the toolkit. Only `set` changes the selection, and selecting never changes the model. */
 export interface SelectionTools {
   /**
    * Answers what is selected, in the order it was selected, each by its kind.
@@ -1420,7 +1420,8 @@ export interface SelectionTools {
    * Selects faces, edges, vertices and parts by Onshape's ids for them, such as `selection.items`
    * and `partStudio.parts` give, in place of what was selected, as clicking each would. With `add`,
    * adds them to what is selected. No ids clears the selection. Answers what is selected then. A
-   * selection fills the box of an open dialog that takes one, as a click would.
+   * selection fills the box of an open dialog that takes one, as a click would, and an item the box
+   * does not take is left out of it and of the answer.
    * @places partStudio
    * @throws invalid-args An id is not one this Part Studio has drawn, or `ids` is not a list of ids. Nothing was selected.
    * @throws wrong-place The tab on screen is not a Part Studio.
