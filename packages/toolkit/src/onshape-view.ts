@@ -396,8 +396,9 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
       const given = typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {};
       const owner = typeof given.owner === 'string' ? given.owner : '';
-      // Without btTs the place cannot be read, and the call answers that its pieces are missing.
-      if (name !== 'view.endEffects' && place() === 'none' && btTs()) {
+      // btTs comes only once a document loads. Once the self-test found it gone and turned the
+      // pieces off, the call answers that they are missing; before that the tab is no place yet.
+      if (name !== 'view.endEffects' && place() === 'none' && (btTs() || off.size === 0)) {
         return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and the tab on screen is neither.` } };
       }
       const attempt = (): { answer: ToolkitAnswer; notShown: boolean } => {
