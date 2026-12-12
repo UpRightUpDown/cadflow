@@ -153,7 +153,7 @@ export class PageScreen {
         if (!declared) return notPanel(pkg, id);
         if (typeof show !== 'function') return fail('invalid-args', 'Give panel the code that draws it.');
         this.#panels.set(id, { pkg: pkg.id, show });
-        return { value: { title: declared.title, place: declared.place, ...(declared.place === 'float' ? { corner: declared.corner } : {}) } };
+        return { value: { title: declared.title, place: declared.place, ...(declared.place === 'float' ? { corner: declared.corner ?? 'bottom-right' } : {}) } };
       },
       move: (id, at) => {
         const host = this.#hosts.get(id);

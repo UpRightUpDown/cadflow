@@ -85,7 +85,6 @@ const manifestPanel = z
   })
   .strict()
   .refine((p) => p.place === 'float' || p.corner === undefined, { message: 'Only a float panel has a corner', path: ['corner'] })
-  .transform((p) => (p.place === 'float' ? { ...p, corner: p.corner ?? 'bottom-right' } : p))
   .meta({
     description:
       'A panel your page code draws with cadflow.screen.panel. cadflow adds a command to show it and one to close it, which the palette, keys and outside programs run',
@@ -380,6 +379,7 @@ export const acmeManifest = {
     { id: 'acme.turn', title: 'Turn to the chosen view', places: ['partStudio', 'assembly'], keys: ['Alt+Shift+V'] },
     { id: 'acme.tally', title: 'Tally the parts list', places: ['app'] },
   ],
+  panels: [{ id: 'acme.panel', title: 'Acme', place: 'side' }],
   settings: [
     {
       id: 'acme.view',

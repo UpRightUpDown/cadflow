@@ -128,7 +128,7 @@ describe('a manifest with panels', () => {
   const problems = (value: unknown) => manifest.safeParse(value).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
   const withPanels = (panels: unknown[], more: object = {}) => ({ ...acmeManifest, panels, ...more });
 
-  it('takes side and float panels, a float in a corner of its own or the bottom right', () => {
+  it('takes side and float panels, a float in a corner of its own or none', () => {
     const parsed = manifest.parse(
       withPanels([
         { id: 'acme.panel', title: 'Acme', place: 'side' },
@@ -136,7 +136,7 @@ describe('a manifest with panels', () => {
         { id: 'acme.note', title: 'Note', place: 'float' },
       ]),
     );
-    expect(parsed.panels.map((p) => p.corner)).toEqual([undefined, 'top-left', 'bottom-right']);
+    expect(parsed.panels.map((p) => p.corner)).toEqual([undefined, 'top-left', undefined]);
   });
 
   it("starts each panel's id with the package's, once, and leaves the commands it makes free", () => {

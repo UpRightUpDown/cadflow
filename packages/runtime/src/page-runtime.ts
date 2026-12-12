@@ -224,7 +224,7 @@ const bootstrap = `(() => {
   const noScreen = (name) => () => { throw Object.assign(new Error('cadflow.screen.' + name + ' needs a tab where cadflow can show an interface.'), { code: 'not-available' }); };
   const screen = typeof makeScreen === 'function'
     ? makeScreen(raw.screen)
-    : Object.freeze(Object.fromEntries(['show', 'progress', 'ask', 'pick', 'takeInput', 'topRow', 'toolbar', 'menu'].map((name) => [name, noScreen(name)])));
+    : Object.freeze(Object.fromEntries(['show', 'panel', 'progress', 'ask', 'pick', 'takeInput', 'topRow', 'toolbar', 'menu'].map((name) => [name, noScreen(name)])));
   globalThis.cadflow = Object.freeze({
     screen,
     commands: Object.freeze({ handle: (id, fn) => { unwrap(raw.handle(String(id), answering(fn))); } }),

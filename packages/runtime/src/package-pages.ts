@@ -524,8 +524,8 @@ export class PackagePages {
         break;
       case 'panels': {
         const declared = this.#source().find((p) => p.id === message.package)?.panels.map((p) => p.id) ?? [];
-        for (const id of declared) page.panels.delete(id);
-        for (const id of message.open) if (declared.includes(id)) page.panels.add(id);
+        for (const panel of declared) page.panels.delete(panel);
+        for (const panel of message.open) if (declared.includes(panel)) page.panels.add(panel);
         break;
       }
       case 'runCommand': {

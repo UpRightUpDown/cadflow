@@ -1,5 +1,6 @@
 // The screen pieces a package uses, on the scratch document. Acme blocks adds a block; Acme measure
-// shows its panel beside the document, pins a label to the block's top face, shows a progress note
+// shows its panel beside the document by the command its manifest's panel makes, closes it by the
+// other one as its close button does, and shows it again; then it pins a label to the block's top face, shows a progress note
 // and puts a section in Onshape's toolbar; Globex panel's component breaks, which turns off only
 // Globex's interface. Then Acme measure starts a pick, and turning it off ends the pick and takes
 // its toolbar section away. The run takes its block out again at the end. Outside control sends no
@@ -11,7 +12,7 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { packagesEval } from '@cadflow/contracts/package-dev';
-import { commandsRun } from '@cadflow/contracts/shell';
+import { commandsList, commandsRun } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { whileRunning } from '../src/running.ts';
@@ -26,6 +27,12 @@ const app = await launchOnshape({
 const { document } = app;
 const { client } = app;
 const run = async (id: string) => (await client.call(commandsRun, { id })).result;
+// Which of a panel's two commands can run now, so which way it is: shut or open.
+const panelIs = async (id: string) => {
+  const { commands } = await client.call(commandsList, {});
+  const can = (command: string) => commands.find((c) => c.id === command)?.available;
+  return can(`${id}.close`) ? 'open' : can(`${id}.show`) ? 'shut' : 'neither';
+};
 const evaluate = async (id: string, code: string) => (await client.call(packagesEval, { id, code })).result;
 // The centre of one of cadflow's elements on the page, read in a package's world, which shares the page's DOM.
 const centre = async (selector: string, id = 'acme.measure') =>
@@ -52,10 +59,22 @@ try {
   block = (await run('acme.blocks.add')) as { block: string; sketch: string };
   await evaluate('acme.measure', "await cadflow.view.turnTo('front'); await cadflow.view.turnTo('isometric'); await cadflow.view.fit(); return null;");
 
-  // The panel beside the document, and the document making room for it.
-  assert.deepEqual(await run('acme.measure.panel'), { shown: true });
+  // The panel beside the document, and the document making room for it, shown and closed by its
+  // commands; closing by command runs the package's onClose as the close button does.
+  assert.equal(await panelIs('acme.measure.panel'), 'shut');
+  await run('acme.measure.panel.show');
+  await appears('[data-cadflow-screen]');
+  assert.equal(await panelIs('acme.measure.panel'), 'open');
   await drawn();
   await app.windowShot('panel');
+  const closing = await logMark(client);
+  await run('acme.measure.panel.close');
+  await logLine(client, 'The measure panel closed.', closing);
+  assert.equal(await panelIs('acme.measure.panel'), 'shut');
+  await drawn();
+  await app.windowShot('panel-closed');
+  await run('acme.measure.panel.show');
+  await drawn();
 
   // A label pinned to the middle of the block's top face.
   await evaluate('acme.measure', "globalThis.pinned = cadflow.screen.show({ place: 'point', at: [20, 10, 25] }, 'Top face'); return null;");
@@ -76,14 +95,14 @@ try {
   assert.ok(await centre('[data-cadflow-tool="acme.measure"] .tool'), "Acme's toolbar section was not found.");
 
   // Globex's component throws: its interface goes, Acme's stays, and Globex's commands still run.
-  assert.deepEqual(await run('globex.panel.show'), { shown: true });
+  await run('globex.panel.watch.show');
   await drawn('globex.panel');
   await app.screenshot('globex');
   const broke = await logMark(client);
   await run('globex.panel.break');
   console.log(`  ${await logLine(client, 'Its interface was turned off', broke)}`);
   assert.deepEqual(await run('globex.panel.ping'), { running: true });
-  assert.deepEqual(await run('acme.measure.panel'), { shown: true });
+  assert.equal(await panelIs('acme.measure.panel'), 'open');
   await drawn();
   await app.windowShot('globex-broken');
 
