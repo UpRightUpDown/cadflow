@@ -271,10 +271,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
       if (service == null) throw new Missing("Onshape's standard content service was not found.");
       if (!has(service, 'getHierarchy', 'getContentForId', 'createContentForId')) throw shapeless();
-      const exported = (needle: string, fits: (value: unknown) => boolean) =>
-        modulesWith(needle)
-          .flatMap((id) => Object.values(findRequire()(id)))
-          .find(fits);
+      // Each needle names one module, as the material builder's does.
+      const exported = (needle: string, fits: (value: unknown) => boolean) => {
+        const found = modulesWith(needle);
+        return found.length === 1 ? Object.values(findRequire()(found[0]!)).find(fits) : undefined;
+      };
       const Reader = exported('extractSerializeVersion(){', (value) => typeof value === 'function' && has((value as { prototype?: unknown }).prototype, 'readMessage', 'extractSerializeVersion'));
       const parser = exported('static parseInsertableRestResponse(', (value) => has(value, 'parseInsertableRestResponse'));
       if (!Reader || !parser) throw new Missing("Onshape's reader of standard content was not found.");
@@ -1671,11 +1672,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (!p || !settable(p)) throw new RangeError(`${component} has no parameter ${key} that cadflow sets. Its parameters are ${parameters.filter(settable).map((q) => q.displayName).join(', ')}.`);
       }
       for (const key of Object.keys(asked).toSorted((a, b) => order(a) - order(b))) {
-        const p = find(key)!;
+        // Solving one parameter can take away another.
+        const p = find(key);
+        if (!p) throw fail('rejected', `Onshape took away ${key} from ${component} with the parameters before it.`);
         const options = optionsOf(p);
-        // Onshape writes some options with spaces around them, which its dialog does not show.
-        const value = options.length === 0 ? asked[key]! : options.find((o) => o.trim() === asked[key]!.trim());
-        if (value === undefined) throw new RangeError(`${p.displayName} has no option ${asked[key]}. Its options are ${options.map((o) => o.trim()).join(', ')}.`);
+        // Text takes what is given. Onshape writes some options with spaces around them, which its dialog does not show.
+        const value = p.valueFieldType === 1 ? asked[key]! : options.find((o) => o.trim() === asked[key]!.trim());
+        if (value === undefined) throw new RangeError(`${p.displayName} has no option ${asked[key]}. Its options are ${options.map((o) => o.trim()).join(', ') || 'none'}.`);
         parameters = await solve(parameters.map((q) => (q === p ? { ...q, defaultValue: value } : q)));
       }
       for (const key of Object.keys(asked)) {
@@ -1684,10 +1687,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
       const made = await read<{ insertableComponent?: unknown; insertableData?: unknown }>(call(service, 'createContentForId', typeId, { parameters: minimal(parameters), ...target }));
       if (made.insertableComponent == null || typeof made.insertableData !== 'string') throw fail('rejected', `Onshape answered, but made no ${component} to insert.`);
-      const data = new Reader(Uint8Array.from(atob(made.insertableData), (c) => c.charCodeAt(0))).readMessage() as { configuration?: unknown; standardContentParametersId?: unknown };
+      const data = new Reader(Uint8Array.from(atob(made.insertableData), (c) => c.charCodeAt(0))).readMessage() as { configuration?: unknown; standardContentParametersId?: unknown } | null;
       const offer = (call(parser, 'parseInsertableRestResponse', [made.insertableComponent]) as Msg[] | undefined)?.[0];
-      if (!offer || !Array.isArray(data.configuration) || typeof data.standardContentParametersId !== 'string') throw fail('rejected', `Onshape made ${component}, but not in the shape cadflow expects.`);
-      return { offer, configuration: data.configuration as Msg[], standardContentParametersId: data.standardContentParametersId };
+      if (!offer || !Array.isArray(data?.configuration) || typeof data?.standardContentParametersId !== 'string') throw fail('rejected', `Onshape made ${component}, but not in the shape cadflow expects.`);
+      return { offer, configuration: data!.configuration as Msg[], standardContentParametersId: data!.standardContentParametersId };
     };
     const insertable = async (from: string | OtherDocumentTab | StandardContent, part: string | undefined, asked: Record<string, string> = {}): Promise<Insertable> => {
       if (typeof from === 'object' && 'standard' in from) return standardInsertable(from, asked);

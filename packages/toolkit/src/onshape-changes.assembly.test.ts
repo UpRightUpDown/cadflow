@@ -86,7 +86,7 @@ function standardContent(options: { rateLimited?: boolean } = {}) {
       { parameterId: 'SizeId', displayName: 'Size', defaultValue: size, parameterValues: ['M5', 'M6', 'M8'], valueFieldType: 0, visible: true, isCustomParameter: false, isDrivingConfiguration: true },
       { parameterId: 'material', displayName: 'Material', defaultValue: '{"id":"Steel"}', parameterValues: ['{"id":"Steel"}'], valueFieldType: 4, visible: true, isCustomParameter: true, isDrivingConfiguration: true },
       { parameterId: 'finish', displayName: 'Finish', defaultValue: finish, parameterValues: ['Plain', ' Zinc'], valueFieldType: 0, visible: true, isCustomParameter: true, isDrivingConfiguration: true },
-      { parameterId: 'description', displayName: 'Description', defaultValue: `${id} ${size}`, parameterValues: [''], valueFieldType: 1, visible: true, isCustomParameter: true, isDrivingConfiguration: false },
+      { parameterId: 'description', displayName: 'Description', defaultValue: given.description ?? `${id} ${size}`, parameterValues: [`${id} ${size}`], valueFieldType: 1, visible: true, isCustomParameter: true, isDrivingConfiguration: false },
     ];
   };
   const given = (data: { parameters: { parameterId: string; defaultValue: string }[] | null }) => Object.fromEntries((data.parameters ?? []).map((p) => [p.parameterId, p.defaultValue]));
@@ -799,12 +799,13 @@ describe('onshapeChanges in an Assembly', () => {
   it("inserts Onshape's standard content as its Insert dialog makes it, in the size and finish asked for, as one step", async () => {
     const page = assembly();
     const nut = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
-    const answer = await step(page, [{ insert: { from: nut, configuration: { Finish: 'Zinc', Size: 'M8' }, ref: 'nut', at: [10, 0, 0] } }, { fix: 'nut' }]);
+    // Description is text, which Onshape answers with a value listed, and takes whatever is given.
+    const answer = await step(page, [{ insert: { from: nut, configuration: { Finish: 'Zinc', Size: 'M8', Description: 'Flange nut for the lid' }, ref: 'nut', at: [10, 0, 0] } }, { fix: 'nut' }]);
     if (!('value' in answer)) throw new Error(answer.error.message);
     expect(page.state().instances[answer.value.refs.nut!]).toMatchObject({ name: 'Hex flange nut ISO 4161 <1>', at: [0.01, 0, 0], fixed: true, standard: 'iso-flange-nut M8 Zinc', configuration: { MajorDiameter: '8' } });
     expect(page.writes()).toEqual(['ui.assembly.GBTUiAssemblyInsertOccurrence', 'ui.assembly.GBTUiChangeOccurrenceFixedStatus']);
     // The hierarchy level by level, the component solved, each parameter in the dialog's order, and the content made.
-    expect(page.standardCalls).toEqual(['getHierarchy', 'getHierarchy', 'getHierarchy', 'getHierarchy', 'getHierarchy', 'getContentForId', 'getContentForId', 'getContentForId', 'createContentForId']);
+    expect(page.standardCalls).toEqual(['getHierarchy', 'getHierarchy', 'getHierarchy', 'getHierarchy', 'getHierarchy', 'getContentForId', 'getContentForId', 'getContentForId', 'getContentForId', 'createContentForId']);
   });
 
   it('refuses standard content Onshape does not offer, naming what it does, before anything is made or sent', async () => {
