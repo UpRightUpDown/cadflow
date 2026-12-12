@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseSync } from 'oxc-parser';
 import { describe, expect, it } from 'vitest';
 import { missingReason } from './reasoned-suppression.ts';
 
 const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
-const comments = /\/\/([^\n]*)|\/\*([\s\S]*?)\*\//g;
 
 describe('reasoned-suppression', () => {
   it('flags a bare disable comment, which lint itself cannot see', () => {
@@ -21,9 +21,10 @@ describe('reasoned-suppression', () => {
       .filter((file) => file !== '' && !file.startsWith('lint/oxlint-plugin-cadflow/fixtures/'));
     const found: string[] = [];
     for (const file of files) {
-      for (const match of readFileSync(join(root, file), 'utf8').matchAll(comments)) {
-        const message = missingReason(match[1] ?? match[2] ?? '');
-        if (message !== undefined) found.push(`${file}: ${match[0].slice(0, 80)}: ${message}`);
+      // A parser, so text inside a string is never read as a comment.
+      for (const comment of parseSync(file, readFileSync(join(root, file), 'utf8')).comments) {
+        const message = missingReason(comment.value);
+        if (message !== undefined) found.push(`${file}:${comment.start}: ${comment.value.slice(0, 80)}: ${message}`);
       }
     }
     expect(found).toEqual([]);

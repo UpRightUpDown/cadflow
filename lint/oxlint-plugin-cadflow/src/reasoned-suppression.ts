@@ -9,7 +9,7 @@ interface Comment {
 // The comment may run over several lines.
 const suppression = /^\s*\*?\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?\b[\s\S]*?(?:--\s*(\S[\s\S]*))?$/;
 
-// knip skips an export tagged @pending (see knip.jsonc); the reason says which sibling PR uses it.
+// knip skips an export tagged @pending (see knip.ts); the reason says which sibling PR uses it.
 const pending = /(?<![\w.])@pending\b(?:[ \t]+([^\s*][^\n]*))?/;
 
 // What a comment's text lacks, or undefined when it needs no reason or gives one.
