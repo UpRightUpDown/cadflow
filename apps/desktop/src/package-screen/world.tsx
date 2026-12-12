@@ -404,6 +404,7 @@ function makeScreen(raw: ScreenRaw) {
         rereading = true;
         const mine = asked;
         setTimeout(() => {
+          if (done) return;
           void (async () => {
             const read = await raw.geometry(shown.id);
             const fresh = 'value' in read ? (read.value as Item | null) : null;
