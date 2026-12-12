@@ -133,7 +133,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       'ui.configuration.GBTUiDeleteConfigurationParameters',
       'ui.configuration.GBTUiChangeCurrentConfiguration',
     ],
-    passThrough: ['ui.configuration.GBTUiGetConfigurationInputReferences', 'ui.configuration.GBTUiConfigurePassThroughParameters', 'ui.configuration.GBTUiConfigurePassThroughParameter'],
+    references: [
+      'ui.GBTUiBeginEdit',
+      'ui.GBTUiSpecifyFeature',
+      'ui.configuration.GBTUiGetConfigurationInputReferences',
+      'ui.configuration.GBTUiConfigurePassThroughParameters',
+      'ui.configuration.GBTUiConfigurePassThroughParameter',
+    ],
     featureFolders: ['partstudiofolders.GBTUiCreateFolder', 'partstudiofolders.GBTUiDeleteFolder'],
     assemblyFolders: ['ui.assembly.GBTUiCreateAssemblyFolder', 'ui.assembly.GBTUiAssemblyRestructure'],
     assemblyFeatures: [
@@ -227,8 +233,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return (materialBuilder = builder);
     },
     featureFolders: () => classesFor('featureFolders'),
-    // Passing an input through, as Onshape's Input propagation dialog does.
-    passThrough: () => classesFor('passThrough'),
+    // A Part Studio reference's inputs, set as a Derived feature's dialog sets them and passed
+    // through as Onshape's Input propagation dialog does.
+    references: () => classesFor('references'),
     // The Variable Studios a Part Studio uses, as its variable table lists and adds them.
     variableStudios: () => {
       classesFor('variableStudios');
@@ -771,12 +778,34 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           return {
             description: label(`Edit : ${nameOf(featureId)}`),
             async send() {
-              const edits = wanted.map((w) => {
-                const edit = make('diff.GBTTreeEditChange', { newNode: w });
-                (edit.oldNode as Msg).nodeId = w.nodeId;
+              const change = (newNode: Msg) => {
+                const edit = make('diff.GBTTreeEditChange', { newNode });
+                (edit.oldNode as Msg).nodeId = newNode.nodeId;
                 return edit;
+              };
+              const reference = (w: Msg) => Array.isArray(w.configuration);
+              if (!wanted.some(reference)) {
+                await send(make('ui.GBTUiQuickEditFeature', { elementId, featureChange: make('diff.GBTTreeEditList', { edits: wanted.map(change) }), editDescription: this.description }));
+                return;
+              }
+              // The feature list's copy of a Part Studio reference has lost which parts it takes, so,
+              // as its dialog does, only the inputs that change are sent, in the feature's open edit.
+              use('references');
+              const edits = wanted.flatMap((w) => {
+                if (!reference(w)) return [change(w)];
+                const before = (current().find((p) => p.parameterId === w.parameterId)!.configuration as Msg[]).map((c) => [c.nodeId, holds(c)]);
+                return (w.configuration as Msg[]).filter((c) => !before.some(([nodeId, held]) => nodeId === c.nodeId && held === holds(c))).map(change);
               });
-              await send(make('ui.GBTUiQuickEditFeature', { elementId, featureChange: make('diff.GBTTreeEditList', { edits }), editDescription: this.description }));
+              const featureNodeId = node(featureId).get('nodeId');
+              await send(make('ui.GBTUiBeginEdit', { elementId, nodeId: featureNodeId, rollbackState: 1 }));
+              try {
+                await send(make('ui.GBTUiSpecifyFeature', { elementId, featureNodeId, featureChange: make('diff.GBTTreeEditList', { edits }), editDescription: 'Change configuration : Part Studio' }));
+                await send(make('ui.GBTUiCommit', { elementId, featureNodeId, editDescription: this.description }));
+              } catch (error) {
+                // Without its commit the feature's edit stays open on the server: close it.
+                await send(make('ui.GBTUiCancel', { elementId, featureNodeId })).catch(() => {});
+                throw error;
+              }
             },
           };
         },
@@ -2556,7 +2585,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'passThrough', 'variableStudios'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'references', 'variableStudios'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
@@ -2570,7 +2599,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const passes = changes.some((c) => 'passThrough' in c);
     const configured = passes || changes.some((c) => ['addInput', 'addOption', 'renameInput', 'deleteInput', 'configuration'].some((k) => k in c));
     const studios = changes.some((c) => 'useVariableStudio' in c);
-    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(folders ? ['featureFolders'] : []), ...(configured ? ['configurations'] : []), ...(passes ? ['passThrough'] : []), ...(studios ? ['variableStudios'] : [])];
+    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(folders ? ['featureFolders'] : []), ...(configured ? ['configurations'] : []), ...(passes ? ['references'] : []), ...(studios ? ['variableStudios'] : [])];
   };
   const functions: Record<string, Kind> = { 'partStudio.change': 'partStudio', 'assembly.change': 'assembly' };
   const answerOf = (name: string, run: Promise<unknown>): Promise<ToolkitAnswer> =>

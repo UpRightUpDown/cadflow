@@ -64,6 +64,8 @@ const names = [
   'ui.GBTUiRenameFeature',
   'ui.GBTUiUndo',
   'ui.GBTUiRedo',
+  'ui.GBTUiBeginEdit',
+  'ui.GBTUiSpecifyFeature',
   'bsedit.GBTMIndividualQuery',
   'bsedit.GBTMIndividualSketchRegionQuery',
   'bsedit.GBTMSketchCurveSegment',
@@ -215,6 +217,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     }, 5);
   let at = 0;
   let pending: Feature | null = null;
+  // A feature's edit opened as its dialog opens it, with the changes specified so far.
+  let open: Feature[] | null = null;
   const copy = (list: Feature[]) => list.map((f) => ({ ...f, parameters: f.parameters.map((p) => (p as { clone(): Fields }).clone()) }));
   const now = () => (at === 0 ? base : entries[at - 1]!.after);
   // What the feature list shows, which can trail the undo list by `listLag`.
@@ -294,7 +298,25 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       case 'ui.GBTUiAddFeatureCall':
         pending = ((message.newFeature as Fields).edits as Fields[])[0]!.newNode as unknown as Feature;
         return;
+      case 'ui.GBTUiBeginEdit':
+        open = byNode(message.nodeId) ? list : null;
+        return;
+      // An edit specified in an open feature changes any node of it, such as one input of a Part Studio reference.
+      case 'ui.GBTUiSpecifyFeature':
+        for (const edit of (message.featureChange as Fields).edits as Fields[]) {
+          const target = (edit.oldNode as Fields).nodeId;
+          for (const parameter of open?.find((f) => f.nodeId === message.featureNodeId)?.parameters ?? []) {
+            if (parameter.nodeId === target) Object.assign(parameter, edit.newNode);
+            if (Array.isArray(parameter.configuration)) parameter.configuration = (parameter.configuration as Fields[]).map((c) => (c.nodeId === target ? (edit.newNode as Fields) : c));
+          }
+        }
+        return;
       case 'ui.GBTUiCommit':
+        if (open?.some((f) => f.nodeId === message.featureNodeId)) {
+          const edited = open;
+          open = null;
+          return record(String(message.editDescription), edited);
+        }
         if (!pending || pending.nodeId !== message.featureNodeId) return;
         // Onshape numbers the name a new feature brings.
         list.push({ ...copy([pending])[0]!, name: `${pending.name} ${list.filter((f) => f.featureType === pending!.featureType).length + 1}` });
@@ -302,6 +324,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
         return record(String(message.editDescription), list);
       case 'ui.GBTUiCancel':
         pending = null;
+        open = null;
         return;
       case 'ui.GBTUiQuickEditFeature': {
         let changed = false;
@@ -881,7 +904,9 @@ describe('onshapeChanges', () => {
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
     const entry = () => (page.now()[0]!.parameters[0]!.configuration as Fields[])[0]!;
     expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
-    expect(page.sent).toEqual(['ui.GBTUiQuickEditFeature']);
+    // As its dialog sends it: Onshape's copy of the reference in the feature list has lost which parts
+    // it takes, so only the input's own node is sent, in the feature's open edit.
+    expect(page.sent).toEqual(['ui.GBTUiBeginEdit', 'ui.GBTUiSpecifyFeature', 'ui.GBTUiCommit']);
     expect(entry()).toMatchObject({ parameterId: 'List_src', value: 'Large', enumName: 'List_src_conf', namespace: 'eP2::mM1' });
     expect(page.lists.undoStrings).toEqual(['Edit : Derived 1 (Acme)']);
     // What it holds already sends nothing.
