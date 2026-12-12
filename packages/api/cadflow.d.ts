@@ -835,6 +835,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.view.turnTo': { args: { view: StandardView }; result: { view: StandardView } };
   /** The same as `cadflow.view.fit()`. */
   'cadflow.view.fit': { args: Record<string, never>; result: Record<string, never> };
+  /** The same as `cadflow.view.highlight(items, options)`. */
+  'cadflow.view.highlight': { args: { items: ViewItem[]; outline?: boolean }; result: { items: ViewItem[] } };
+  /** The same as `cadflow.view.isolate(items, options)`. */
+  'cadflow.view.isolate': { args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: { items: ViewItem[] } };
   /** The same as `cadflow.onshape.commands()`. */
   'cadflow.onshape.commands': { args: Record<string, never>; result: OnshapeCommand[] };
   /** The same as `cadflow.onshape.run(id, values)`. */
@@ -1353,7 +1357,36 @@ export interface AssemblyTools {
   change(changes: AssemblyChange[]): Promise<ChangeResult>;
 }
 
-/** The 3D view. Part of the toolkit. Turning the view never changes the model. */
+/**
+ * Something in the 3D view: in a Part Studio, the id of a part, face or edge, as `selection.changed`
+ * and `partStudio.parts` give it; in an Assembly, an instance's id, or a face or edge of an instance.
+ */
+export type ViewItem = string | InstanceEntity;
+
+/** How `view.highlight` draws: filled, or with `outline` only the edges around each item. */
+export interface HighlightOptions {
+  /** Draws only the edges around each item. */
+  outline?: boolean;
+}
+
+/**
+ * How `view.isolate` shows the rest of the model, as the controls of Onshape's Isolate panel set it.
+ * What you leave out stays as the person last set it in that panel.
+ */
+export interface IsolateOptions {
+  /** How much of the rest shows, from 0, unseen, to 1, as solid as Onshape's slider allows. */
+  opacity?: number;
+  /** Shows the inside of the rest, as the panel's Show internal geometry does. */
+  internal?: boolean;
+  /** Lets the person pick the rest, as the panel's Select transparent geometry does. */
+  selectable?: boolean;
+}
+
+/**
+ * The 3D view. Part of the toolkit. Nothing here changes the model. A highlight or isolate is
+ * your package's until you replace it or clear it with an empty list, and ends by itself when your
+ * package stops or another tab shows.
+ */
 export interface ViewTools {
   /**
    * Turns the view to a standard view, as Onshape's view cube does, and answers once Onshape
@@ -1380,6 +1413,42 @@ export interface ViewTools {
    * await cadflow.view.fit();
    */
   fit(): Promise<Record<string, never>>;
+  /**
+   * Highlights items in the 3D view in Onshape's own highlight, in place of your package's last
+   * highlight. It is the blue Onshape uses for a comment's items, apart from the person's selection.
+   * Each package's highlight shows beside the others'. An empty list clears yours. Answers the
+   * items shown.
+   * @places partStudio, assembly
+   * @throws invalid-args An item is not one Onshape shows in this tab, or is not in a shape this function takes. Nothing of the call shows.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its highlights.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const [part] = await cadflow.partStudio.parts();
+   * await cadflow.view.highlight([part.id], { outline: true });
+   * cadflow.log(`Outlined ${part.name}.`);
+   * await cadflow.view.highlight([]);
+   */
+  highlight(items: ViewItem[], options?: HighlightOptions): Promise<{ items: ViewItem[] }>;
+  /**
+   * Isolates items with Onshape's own Isolate: they show as they are, and the rest of the model
+   * fades, with Onshape's Isolate panel open. Give parts in a Part Studio and instances in an
+   * Assembly. Each call replaces your last isolate, and an empty list ends it. The person can change
+   * the panel's controls or close it, which ends your isolate. What you set of the panel's controls
+   * lasts only while your isolate shows and is never saved to the person's account.
+   * @places partStudio, assembly
+   * @throws invalid-args An item is not one Onshape shows in this tab, or an option is not in the shape this function takes.
+   * @throws busy The person, or another package, is isolating something in this tab.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its isolate.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const [part] = await cadflow.partStudio.parts();
+   * await cadflow.view.isolate([part.id], { opacity: 0.3 });
+   * cadflow.log(`Isolated ${part.name}.`);
+   * await cadflow.view.isolate([]);
+   */
+  isolate(items: ViewItem[], options?: IsolateOptions): Promise<{ items: ViewItem[] }>;
 }
 
 /** One of Onshape's own commands, as Onshape's tool search offers it in the tab on screen. */
@@ -1906,7 +1975,7 @@ export interface Cadflow {
   readonly assembly: AssemblyTools;
   /** Read and set the variables of the Variable Studio on screen. */
   readonly variableStudio: VariableStudioTools;
-  /** Turn and fit the 3D view. */
+  /** Turn and fit the 3D view, and highlight or isolate what is in it. */
   readonly view: ViewTools;
   /** Run Onshape's own commands and fill in their dialogs. */
   readonly onshape: OnshapeTools;

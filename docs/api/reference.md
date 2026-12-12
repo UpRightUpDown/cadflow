@@ -735,6 +735,59 @@ Zooms the view so the whole model fits, as Onshape's own zoom to fit does.
 await cadflow.view.fit();
 ```
 
+### cadflow.view.highlight
+
+```ts
+highlight(items: ViewItem[], options?: HighlightOptions): Promise<{ items: ViewItem[] }>;
+```
+
+Highlights items in the 3D view in Onshape's own highlight, in place of your package's last highlight. It is the blue Onshape uses for a comment's items, apart from the person's selection. Each package's highlight shows beside the others'. An empty list clears yours. Answers the items shown.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: An item is not one Onshape shows in this tab, or is not in a shape this function takes. Nothing of the call shows.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find its highlights.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [part] = await cadflow.partStudio.parts();
+await cadflow.view.highlight([part.id], { outline: true });
+cadflow.log(`Outlined ${part.name}.`);
+await cadflow.view.highlight([]);
+```
+
+### cadflow.view.isolate
+
+```ts
+isolate(items: ViewItem[], options?: IsolateOptions): Promise<{ items: ViewItem[] }>;
+```
+
+Isolates items with Onshape's own Isolate: they show as they are, and the rest of the model fades, with Onshape's Isolate panel open. Give parts in a Part Studio and instances in an Assembly. Each call replaces your last isolate, and an empty list ends it. The person can change the panel's controls or close it, which ends your isolate. What you set of the panel's controls lasts only while your isolate shows and is never saved to the person's account.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: An item is not one Onshape shows in this tab, or an option is not in the shape this function takes.
+- `busy`: The person, or another package, is isolating something in this tab.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find its isolate.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [part] = await cadflow.partStudio.parts();
+await cadflow.view.isolate([part.id], { opacity: 0.3 });
+cadflow.log(`Isolated ${part.name}.`);
+await cadflow.view.isolate([]);
+```
+
 ### cadflow.onshape.commands
 
 ```ts
@@ -1943,6 +1996,8 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.assembly.change` | `{ args: { changes: AssemblyChange[] }; result: ChangeResult }` | The same as `cadflow.assembly.change(changes)`. |
 | `cadflow.view.turnTo` | `{ args: { view: StandardView }; result: { view: StandardView } }` | The same as `cadflow.view.turnTo(view)`. |
 | `cadflow.view.fit` | `{ args: Record<string, never>; result: Record<string, never> }` | The same as `cadflow.view.fit()`. |
+| `cadflow.view.highlight` | `{ args: { items: ViewItem[]; outline?: boolean }; result: { items: ViewItem[] } }` | The same as `cadflow.view.highlight(items, options)`. |
+| `cadflow.view.isolate` | `{ args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: { items: ViewItem[] } }` | The same as `cadflow.view.isolate(items, options)`. |
 | `cadflow.onshape.commands` | `{ args: Record<string, never>; result: OnshapeCommand[] }` | The same as `cadflow.onshape.commands()`. |
 | `cadflow.onshape.run` | `{ args: { id: string; values?: { [id: string]: string \| boolean } }; result: { dialog: boolean } }` | The same as `cadflow.onshape.run(id, values)`. |
 | `cadflow.onshape.commit` | `{ args: { id: string; values?: Parameters }; result: ChangeResult }` | The same as `cadflow.onshape.commit(id, values)`. |
@@ -1976,6 +2031,32 @@ A variable of a Variable Studio, as its table lists it.
 | `type` | `string` | What it holds, such as `length`, `angle`, `number` or `any`. |
 | `expression` | `string` | Its expression, as Onshape keeps it, such as `'40 mm'`. |
 | `description` | `string` | Its description, or `''`. |
+
+### ViewItem
+
+Something in the 3D view: in a Part Studio, the id of a part, face or edge, as `selection.changed` and `partStudio.parts` give it; in an Assembly, an instance's id, or a face or edge of an instance.
+
+```ts
+export type ViewItem = string | InstanceEntity;
+```
+
+### HighlightOptions
+
+How `view.highlight` draws: filled, or with `outline` only the edges around each item.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `outline` | `boolean` | Draws only the edges around each item. |
+
+### IsolateOptions
+
+How `view.isolate` shows the rest of the model, as the controls of Onshape's Isolate panel set it. What you leave out stays as the person last set it in that panel.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `opacity` | `number` | How much of the rest shows, from 0, unseen, to 1, as solid as Onshape's slider allows. |
+| `internal` | `boolean` | Shows the inside of the rest, as the panel's Show internal geometry does. |
+| `selectable` | `boolean` | Lets the person pick the rest, as the panel's Select transparent geometry does. |
 
 ### OnshapeCommand
 

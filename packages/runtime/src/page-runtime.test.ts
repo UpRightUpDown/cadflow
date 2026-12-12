@@ -6,6 +6,7 @@ import { onshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument } from '@cadflow/toolkit/onshape-document';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
 import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
+import { onshapeView } from '@cadflow/toolkit/onshape-view';
 import { startPage, type PageHost } from './page-runtime.ts';
 
 // The toolkit's screen part, with nothing on screen unless a test says otherwise.
@@ -37,7 +38,7 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
       const page: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, ...toolkit };
       // Changing the model, Onshape's own commands and the document's settings answer as the rest of this toolkit does.
       if (make === onshapeScreen) return screenKit();
-      return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
+      return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument || make === onshapeView ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
     }) as never,
     world: async (id, name, api, scripts) => {
       if (worldsWait) await worldsWait();
@@ -284,6 +285,33 @@ describe('startPage', () => {
     );
     await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
     expect(page.of('result')[0]?.value).toEqual({ features: [{ id: 'F1' }], code: 'not-available' });
+  });
+
+  it("puts a package's view effects under its own name, and ends them when it stops", async () => {
+    const calls: { name: string; args: unknown }[] = [];
+    let shown = 'e1';
+    const page = tab({ element: () => shown, call: (name, args) => (calls.push({ name, args }), { value: {} }) });
+    await page.send(
+      packages([
+        pkg(
+          'acme.a',
+          `cadflow.commands.handle('acme.a.go', async () => {
+             await cadflow.view.highlight(['JHD'], { outline: true, owner: 'initech' });
+             await cadflow.view.isolate(['JJD'], { opacity: 0.5 });
+             return cadflow.functions.call('cadflow.view.endEffects', {}).catch((e) => e.code);
+           });`,
+        ),
+      ]),
+    );
+    await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
+    expect(page.of('result')[0]?.value).toBe('function-not-found');
+    expect(calls.filter((c) => c.name.startsWith('view.'))).toEqual([
+      { name: 'view.highlight', args: { items: ['JHD'], outline: true, owner: 'acme.a' } },
+      { name: 'view.isolate', args: { items: ['JJD'], opacity: 0.5, owner: 'acme.a' } },
+    ]);
+    calls.length = 0;
+    await page.send(packages([]));
+    expect(calls).toEqual([{ name: 'view.endEffects', args: { owner: 'acme.a' } }]);
   });
 
   it('reports the place, and a piece still missing once the self-test stops looking', async () => {
