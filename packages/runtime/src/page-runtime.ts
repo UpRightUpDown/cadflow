@@ -4,6 +4,7 @@ import type { SettingValue } from '@cadflow/contracts/shell';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/toolkit/onshape-document';
+import { onshapeView, withView, type OnshapeView } from '@cadflow/toolkit/onshape-view';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
 import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
 import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
@@ -23,6 +24,7 @@ export interface PageHost {
   toolkit(make: typeof onshapeChanges, fail: string[]): OnshapeChanges;
   toolkit(make: typeof onshapeCommands, fail: string[]): OnshapeCommands;
   toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
+  toolkit(make: typeof onshapeView, fail: string[]): OnshapeView;
   toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
   world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[]): Promise<void>;
@@ -232,7 +234,21 @@ const bootstrap = `(() => {
       setPartNumber: (row, partNumber) => toolkit('assembly.setPartNumber', { row, partNumber }),
       change: (changes) => toolkit('assembly.change', { changes }),
     }),
-    view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
+    view: Object.freeze({
+      turnTo: (view) => toolkit('view.turnTo', { view }),
+      fit: () => toolkit('view.fit'),
+      camera: () => toolkit('view.camera'),
+      setCamera: (camera) => toolkit('view.setCamera', { camera }),
+      namedViews: () => toolkit('view.namedViews'),
+      showNamedView: (name) => toolkit('view.showNamedView', { name }),
+      renderMode: () => toolkit('view.renderMode'),
+      setRenderMode: (mode) => toolkit('view.setRenderMode', { mode }),
+      section: () => toolkit('view.section'),
+      setSection: (planes) => toolkit('view.setSection', { planes }),
+      graphics: () => toolkit('view.graphics'),
+      setGraphics: (graphics) => toolkit('view.setGraphics', { graphics }),
+      setPartLook: (part, look) => toolkit('view.setPartLook', { part, look }),
+    }),
     onshape: Object.freeze({
       commands: () => toolkit('onshape.commands'),
       run: (id, values) => toolkit('onshape.run', values === undefined ? { id } : { id, values }),
@@ -539,6 +555,7 @@ export function startPage(host: PageHost): void {
     if (!run.alive) return;
     run.alive = false;
     screen.stop(run.pkg.id);
+    toolkit?.call('view.release', { by: run.pkg.id });
     run.handlers.clear();
     run.functions.clear();
     listeners.forget(run.pkg.id);
@@ -608,6 +625,9 @@ export function startPage(host: PageHost): void {
       const given = { elementId: toolkit.element(), workspaceId: workspaceNow() };
       return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
+    // What a caller holds in the view is theirs, and is taken back when they stop.
+    if (name === 'view.setGraphics' || name === 'view.setPartLook') return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), by: pkg.id });
+    if (name === 'view.release') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     const planner = Object.hasOwn(planners, name) ? planners[name]! : null;
     if (!planner) return toolkit.call(name, args);
     const { place: where, plan } = planner;
@@ -985,9 +1005,12 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          const page = withDocument(
-            withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
-            host.toolkit(onshapeDocument, message.toolkit.fail),
+          const page = withView(
+            withDocument(
+              withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
+              host.toolkit(onshapeDocument, message.toolkit.fail),
+            ),
+            host.toolkit(onshapeView, message.toolkit.fail),
           );
           const kit = host.toolkit(onshapeScreen, message.toolkit.fail);
           screenKit = kit;

@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import { onshapeView } from './onshape-view.ts';
+
+// Plain objects with the shapes the view's functions look for. They test cadflow's own rules: what
+// it holds, puts back and never saves. Whether Onshape's page has these shapes is checked against
+// the real page by the view scenario.
+function page(elementType = 0) {
+  const saved: Record<string, unknown>[] = [];
+  const manager = {
+    constants: { AMBIENT_OCCLUSION_EFFECT_FACTOR: 1.5, DEFAULT_SHININESS: 30, DEFAULT_SPECULAR: '#999999', PERSPECTIVE_CAMERA_FIELD_OF_VIEW: 45, DEFAULT_LINE_WIDTH: 1 } as Record<string, unknown>,
+    // As Onshape's: it saves every constant to the person's local storage.
+    editConstant(key: string, value: unknown) {
+      this.constants[key] = value;
+      saved.push({ ...this.constants });
+    },
+  };
+  const draws = new Set<() => void>();
+  let mode = 0;
+  const visibility: Record<string, number> = { JID: 1 };
+  const bodyMetaData: Record<string, { appearance: { color: Uint8Array; opacity: number } }> = { JID: { appearance: { color: new Uint8Array([157, 207, 237]), opacity: 255 } } };
+  const studio = {
+    changePartColor: (part: string, color: Uint8Array) => (bodyMetaData[part]!.appearance.color = color),
+    changePartOpacity: (part: string, opacity: number) => (bodyMetaData[part]!.appearance.opacity = opacity),
+    bodyComponent: {
+      bodyMetaData,
+      getBodyOccurrenceData: (part: string) => (part in visibility ? { getVisibility: () => visibility[part]!, setVisibility: (v: number) => (visibility[part] = v) } : null),
+    },
+  };
+  const camera = { eye: [0.1, -0.1, 0.1], direction: [-0.577, 0.577, -0.577], up: [0, 0, 1], top: 0.1, bottom: -0.1, isPerspective: () => false, getPerspectiveCamera: () => ({ angle: 45 }), getOrthographicCamera: () => camera };
+  const viewer = {
+    getCamera: () => camera,
+    animateToView: (view: { viewMatrix: number[] }) => {
+      const m = view.viewMatrix;
+      Object.assign(camera, { up: m.slice(4, 7), direction: m.slice(8, 11).map((n) => -n), eye: m.slice(12, 15) });
+    },
+    getRenderingMode: () => mode,
+    requestDraw: () => undefined,
+    onAppearanceConstantsUpdated: () => undefined,
+    getEventDispatcher: () => ({ on: (_: string, fn: () => void) => draws.add(fn), off: (_: string, fn: () => void) => draws.delete(fn) }),
+    getModelViewManagers: () => ({ getManager: () => ({ getDisplayedPartStudio: () => studio }) }),
+  };
+  const sections: unknown[] = [];
+  const controller = {
+    // Onshape keeps its mode while an analysis needs it.
+    updateRenderingMode: (n: number) => (mode = n === 5 && locked ? mode : n),
+    elementConnection: {},
+    connection: { callAndPromise: () => Promise.resolve({ namedViews: {} }) },
+  };
+  let locked = false;
+  const element = { get: (key: string) => ({ elementId: 'e1', elementType })[key] };
+  const root = {
+    btTs: {
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => undefined, getActiveElement: () => element }) } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
+      graphics: {
+        camera: {
+          getActiveViewer: () => viewer,
+          loadSectionPlanesFromParameters: (planes: unknown[]) => sections.splice(0, sections.length, ...planes),
+          removeSectionPlanes: () => sections.splice(0),
+          getCurrentSectionPlaneParameters: () => sections,
+          getMaxSectionPlanes: () => 3,
+        },
+      },
+    },
+    BTAppearanceConstants: { getManager: () => manager },
+  };
+  // Onshape draws a part again as it is in the model, as after a rebuild.
+  const rebuild = () => (bodyMetaData.JID = { appearance: { color: new Uint8Array([157, 207, 237]), opacity: 255 } });
+  const frame = () => [...draws].forEach((fn) => fn());
+  return { root, manager, saved, camera, sections, visibility, rebuild, frame, look: () => ({ color: Array.from(bodyMetaData.JID!.appearance.color), opacity: bodyMetaData.JID!.appearance.opacity, hidden: visibility.JID === 0 }), lock: () => (locked = true) };
+}
+
+describe('onshapeView', () => {
+  it('sets the render mode by its plain name, and says so when Onshape keeps its own', () => {
+    const p = page();
+    const view = onshapeView({ fail: [] }, p.root);
+    expect(view.call('view.setRenderMode', { mode: 'translucent' })).toEqual({ value: { mode: 'translucent' } });
+    expect(view.call('view.renderMode', {})).toEqual({ value: { mode: 'translucent' } });
+    expect(view.call('view.setRenderMode', { mode: 'sketchy' })).toMatchObject({ error: { code: 'invalid-args' } });
+    p.lock();
+    expect(view.call('view.setRenderMode', { mode: 'wireframe' })).toMatchObject({ error: { code: 'rejected' } });
+  });
+
+  it('holds graphics values in the view only, keeps them out of what Onshape saves, and puts Onshape\'s back when the caller lets go', () => {
+    const p = page();
+    const view = onshapeView({ fail: [] }, p.root);
+    expect(view.call('view.setGraphics', { by: 'acme.look', graphics: { lineWidth: 3, ambientOcclusion: 100 } })).toMatchObject({ value: { lineWidth: 3, ambientOcclusion: 100, shininess: 3 } });
+    expect(p.manager.constants).toMatchObject({ DEFAULT_LINE_WIDTH: 3, AMBIENT_OCCLUSION_EFFECT_FACTOR: 4 });
+    expect(p.saved).toEqual([]);
+    // The person changes a setting in Onshape's dialog meanwhile: theirs is saved, and cadflow's is not.
+    p.manager.editConstant('DEFAULT_SHININESS', 50);
+    expect(p.saved).toEqual([expect.objectContaining({ DEFAULT_LINE_WIDTH: 1, AMBIENT_OCCLUSION_EFFECT_FACTOR: 1.5, DEFAULT_SHININESS: 50 })]);
+    expect(p.manager.constants).toMatchObject({ DEFAULT_LINE_WIDTH: 3, DEFAULT_SHININESS: 50 });
+    view.call('view.release', { by: 'acme.look' });
+    expect(p.manager.constants).toMatchObject({ DEFAULT_LINE_WIDTH: 1, AMBIENT_OCCLUSION_EFFECT_FACTOR: 1.5, DEFAULT_SHININESS: 50 });
+    expect(view.call('view.setGraphics', { by: 'acme.look', graphics: { lineWidth: 9 } })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it("draws a part's look, puts it back after Onshape draws the part again, and takes it back when the caller lets go", () => {
+    const p = page();
+    const view = onshapeView({ fail: [] }, p.root);
+    expect(view.call('view.setPartLook', { by: 'acme.look', part: 'JID', look: { color: '#e63c3c', opacity: 0.4, hidden: true } })).toEqual({ value: {} });
+    expect(p.look()).toEqual({ color: [230, 60, 60], opacity: 102, hidden: true });
+    p.rebuild();
+    p.visibility.JID = 1;
+    p.frame();
+    expect(p.look()).toEqual({ color: [230, 60, 60], opacity: 102, hidden: true });
+    view.call('view.release', { by: 'acme.look' });
+    expect(p.look()).toEqual({ color: [157, 207, 237], opacity: 255, hidden: false });
+    expect(view.call('view.setPartLook', { by: 'acme.look', part: 'NOPE', look: { hidden: true } })).toMatchObject({ error: { code: 'not-found' } });
+    expect(onshapeView({ fail: [] }, page(1).root).call('view.setPartLook', { by: 'acme.look', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'wrong-place' } });
+  });
+
+  it('keeps what two callers set apart: the latest wins, and letting one go leaves the other', () => {
+    const p = page();
+    const view = onshapeView({ fail: [] }, p.root);
+    view.call('view.setPartLook', { by: 'acme.one', part: 'JID', look: { color: '#ff0000' } });
+    view.call('view.setPartLook', { by: 'acme.two', part: 'JID', look: { opacity: 0.5 } });
+    expect(p.look()).toEqual({ color: [255, 0, 0], opacity: 128, hidden: false });
+    view.call('view.release', { by: 'acme.one' });
+    expect(p.look()).toEqual({ color: [157, 207, 237], opacity: 128, hidden: false });
+  });
+
+  it('turns the camera in millimetres and answers once Onshape shows it', async () => {
+    const p = page();
+    const view = onshapeView({ fail: [] }, p.root);
+    await expect(view.call('view.setCamera', { camera: { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1] } })).resolves.toEqual({
+      value: { eye: [0, -200, 0], direction: [0, 1, 0], up: [0, 0, 1], perspective: false, height: 200 },
+    });
+    await expect(view.call('view.setCamera', { camera: { eye: [0, 0, 0], direction: [0, 0, 0], up: [0, 0, 1] } })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it('cuts the view with planes given in millimetres, and with none takes the cut away', () => {
+    const p = page();
+    const view = onshapeView({ fail: [] }, p.root);
+    view.call('view.setSection', { planes: [{ point: [0, 0, 10], normal: [0, 0, -2] }] });
+    expect(p.sections).toHaveLength(1);
+    expect(Array.from((p.sections[0] as { center: Float64Array }).center)).toEqual([0, 0, 0.01]);
+    expect(Array.from((p.sections[0] as { normal: Float64Array }).normal)).toEqual([0, 0, -1, 0]);
+    view.call('view.setSection', { planes: [] });
+    expect(p.sections).toEqual([]);
+    expect(view.call('view.setSection', { planes: [{ point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }] })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it('turns off only the functions whose piece is missing', () => {
+    const view = onshapeView({ fail: ['graphics'] }, page().root);
+    expect(view.selfTest().find((check) => check.piece === 'graphics')).toMatchObject({ ok: false });
+    expect(view.call('view.setGraphics', { by: 'acme.look', graphics: { lineWidth: 2 } })).toMatchObject({ error: { code: 'not-available' } });
+    expect(view.call('view.setRenderMode', { mode: 'shaded' })).toEqual({ value: { mode: 'shaded' } });
+  });
+});
