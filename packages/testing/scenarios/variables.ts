@@ -10,9 +10,9 @@ import assert from 'node:assert/strict';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
-import { waitFor } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.variables', 'acme.pairs', 'globex.limits'],
@@ -30,11 +30,8 @@ const expressions = async () => (await listed()).variables.map((v) => `#${v.name
 // Waits for something Onshape shows a moment after it is asked.
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, what: string): Promise<T> {
   let last: T | undefined;
-  try {
-    return (await waitFor(what, async () => ((last = await read()), done(last) && { value: last }), 15_000)).value;
-  } catch {
-    throw new Error(`${what} did not happen; last read ${JSON.stringify(last)}.`);
-  }
+  const shown = await poll(() => `${what}; last read ${JSON.stringify(last)}`, async () => ((last = await read()), done(last) && { value: last }), 15_000);
+  return shown.value;
 }
 // The Part Studio's tab, where the run's variable is.
 let partStudio: number | null = null;

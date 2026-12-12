@@ -10,9 +10,9 @@ import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall, packagesAllowOutside, packagesDocs, packagesList, packagesTurnOff, packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet, shellShow } from '@cadflow/contracts/shell';
-import { waitFor } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.views', 'globex.watch', 'initech.report'],
@@ -98,7 +98,7 @@ try {
   const file = join(app.userFolder, 'packages.json');
   const text = readFileSync(file, 'utf8');
   writeFileSync(file, text.replace(/\}\s*$/, ',\n  "outside": ["acme.views"]\n}\n'));
-  await waitFor('packages.json to be read again', async () => (await info('acme.views')).outside, 5_000);
+  await poll('packages.json to be read again', async () => (await info('acme.views')).outside, 5_000);
   await app.windowShot('packages-outside-on');
   await client.call(shellShow, { screen: null });
   const counted = await client.call(functionsCall, { id: 'acme.views.count' });

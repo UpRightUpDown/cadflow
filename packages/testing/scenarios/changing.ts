@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
-import { waitFor } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.blocks', 'globex.limits'],
@@ -33,7 +33,7 @@ try {
   await logLine(client, 'acme.blocks: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
   // The feature list fills in after the tab opens: the branch starts with features of its own.
-  start = await waitFor('the scratch Part Studio to show its features', async () => { const shown = await all(); return shown.length > 0 && shown; }, 10_000);
+  start = await poll('the scratch Part Studio to show its features', async () => { const shown = await all(); return shown.length > 0 && shown; }, 10_000);
   console.log(`  the branch starts with: ${start.join(', ')}`);
 
   // A sketch with a rectangle and two dimensions, then its extrude, as one step.
