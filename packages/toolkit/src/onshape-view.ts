@@ -306,7 +306,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     return cameraNow();
   }
 
-  type NamedView = Any & { viewMatrix: number[]; cameraViewport: number[]; isPerspective: boolean; sectionPlaneParameters?: { center: Any; normal: Any; tangent: Any }[] };
+  type NamedView = Any & { viewMatrix: number[]; cameraViewport?: number[]; isPerspective: boolean; sectionPlaneParameters?: { center: Any; normal: Any; tangent: Any }[] };
   async function namedViews(): Promise<Record<string, NamedView>> {
     const connection = use('namedViews');
     const ask = Object.assign(new (messageClass('ui.GBTUiGetNamedViewsCall'))(), { elementId: documentModel().getActiveElement()?.get('elementId') });
@@ -331,7 +331,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       call(sections, 'loadSectionPlanesFromParameters', planes.map((p) => ({ center: v3(p.center), normal: v4(p.normal), tangent: v4(p.tangent) })), documentController().elementConnection, viewer);
     }
     const m = view.viewMatrix;
-    const camera = { eye: m.slice(12, 15), direction: m.slice(8, 11).map((n) => -n), up: m.slice(4, 7), perspective: view.isPerspective === true, height: view.cameraViewport[0]! - view.cameraViewport[1]! };
+    const camera = { eye: m.slice(12, 15), direction: m.slice(8, 11).map((n) => -n), up: m.slice(4, 7), perspective: view.isPerspective === true, height: view.isPerspective === true ? 0 : view.cameraViewport![0]! - view.cameraViewport![1]! };
     if (!(await until(shows(viewer, camera), turnsWithin))) throw fail('failed', `Onshape did not turn the view to ${args.name}. It may still be loading the model: try again.`);
     return { name: args.name };
   }
@@ -436,9 +436,10 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       manager.editConstant = (key, value) => {
         const ours = new Map([...originals.keys()].map((k) => [k, manager.constants[k]]));
         for (const [k, v] of originals) manager.constants[k] = v;
-        if (originals.has(key)) originals.set(key, value);
         try {
           own.call(manager, key, value);
+          // Saved: the person's value is Onshape's own now, shown once cadflow lets go of its own.
+          if (originals.has(key)) originals.set(key, value);
         } finally {
           for (const [k, v] of ours) manager.constants[k] = v;
         }
@@ -517,7 +518,14 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       const [onTab, part] = [key.slice(0, key.indexOf('/')), key.slice(key.indexOf('/') + 1)];
       if (onTab !== String(element)) continue;
       const now = drawnNow(studio, part);
-      if (!now) continue;
+      if (!now) {
+        // A part no longer in the model on screen has nothing to put back.
+        if (!wanted.has(key)) {
+          before.delete(key);
+          drawnByUs.delete(key);
+        }
+        continue;
+      }
       // What is drawn otherwise than cadflow left it, Onshape or the person drew again: that is the
       // part's own now. Onshape draws a part's colour and opacity together, and its visibility apart.
       const ours = drawnByUs.get(key);
@@ -542,7 +550,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       }
     }
     if (changed) (use('viewCamera') as Viewer).requestDraw();
-    watch(wanted.size > 0);
+    // A part on another tab gets its own look back when that tab shows again.
+    watch(wanted.size > 0 || before.size > 0);
   }
   function watch(on: boolean): void {
     const viewer = on ? (use('viewCamera') as Viewer) : null;
@@ -566,7 +575,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   }
   function setPartLook(args: Any): unknown {
     const by = byOf(args);
-    if (place() !== 'partStudio') throw fail('wrong-place', 'view.setPartLook works only in a Part Studio.');
+    const here = place();
+    if (here !== 'partStudio' && here !== 'unknown') throw fail('wrong-place', 'view.setPartLook works only in a Part Studio.');
     if (typeof args.part !== 'string') throw new RangeError("Give setPartLook a part's id, as partStudio.parts() lists it.");
     const studio = use('partLooks') as PartStudio;
     const element = documentModel().getActiveElement()?.get('elementId');
@@ -582,6 +592,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       if (hidden !== undefined && typeof hidden !== 'boolean') throw new RangeError('hidden is true or false.');
       if (!drawnNow(studio, args.part)) throw fail('not-found', `The Part Studio on screen has no part ${args.part} to show. partStudio.parts() lists its parts.`);
       const fields = Object.entries({ color, opacity, hidden }).filter(([, value]) => value !== undefined);
+      if (fields.length === 0) throw new RangeError('Give setPartLook a look with at least one of color, opacity and hidden, or null to take yours back.');
       holding(by).looks.set(key, new Map(fields.map(([field, value]) => [field, { value, at: ++setAt }])));
     }
     applyLooks();
@@ -607,7 +618,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     'view.setCamera': { needs: ['viewCamera'], run: setCamera },
     'view.namedViews': { needs: ['viewCamera', 'namedViews'], run: async () => Object.keys(await namedViews()) },
     'view.showNamedView': { needs: ['viewCamera', 'namedViews', 'sections'], run: showNamedView },
-    'view.renderMode': { needs: ['viewCamera'], run: () => ({ mode: modeName((use('viewCamera') as Viewer).getRenderingMode()) }) },
+    'view.renderMode': { needs: ['viewCamera', 'renderModes'], run: () => ({ mode: modeName((use('viewCamera') as Viewer).getRenderingMode()) }) },
     'view.setRenderMode': { needs: ['viewCamera', 'renderModes'], run: setRenderMode },
     'view.section': { needs: ['viewCamera', 'sections'], run: () => ({ planes: sectionNow() }) },
     'view.setSection': { needs: ['viewCamera', 'sections'], run: setSection },
