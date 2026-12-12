@@ -9,6 +9,7 @@ import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesEval } from '@cadflow/contracts/package-dev';
 import { onOnshape } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
+import { poll } from '../src/poll.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { parseAddress } from '../src/scratch-branch.ts';
 
@@ -135,11 +136,7 @@ try {
   assert.deepEqual((await entries(derived)).entries, [['option', length, short, null]]);
   console.log('  Derived 1 takes its parts at Short');
   // cadflow's own tab hears of the feature a moment after the setup's tab makes it.
-  for (const end = Date.now() + 30_000; ; await new Promise((resolve) => setTimeout(resolve, 250))) {
-    const features = (await evaluate('return await cadflow.partStudio.features();')) as { id: string; state: string }[];
-    if (features.some((f) => f.id === derived && f.state === 'ok')) break;
-    if (Date.now() > end) throw new Error(`Part Studio 1 does not show the Derived feature: ${JSON.stringify(features)}.`);
-  }
+  await poll('Part Studio 1 to show the Derived feature', async () => ((await evaluate('return await cadflow.partStudio.features();')) as { id: string; state: string }[]).some((f) => f.id === derived && f.state === 'ok'), 30_000);
 
   // The package sets Long.
   await change([{ edit: derived, parameters: { partStudio: { [length]: long } } }]);
