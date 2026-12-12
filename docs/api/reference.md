@@ -338,6 +338,63 @@ const failing = features.filter((feature) => feature.state === 'error');
 cadflow.log(`${failing.length} of ${features.length} features failed.`);
 ```
 
+### cadflow.partStudio.feature
+
+```ts
+feature(id: string): Promise<FeatureDetails>;
+```
+
+Answers one of Onshape's own features of the Part Studio on screen with its parameters, by the values a change sets them to.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The Part Studio has no feature with this id, or it is a custom feature, from a Feature Studio, which cadflow does not read.
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find the feature list.
+- `failed`: Onshape refused the call. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const extrude = (await cadflow.partStudio.features()).find((feature) => feature.type === 'extrude');
+if (extrude) {
+  const { parameters } = await cadflow.partStudio.feature(extrude.id);
+  cadflow.log(`${extrude.name} is ${parameters.depth} deep.`);
+}
+```
+
+### cadflow.partStudio.sketch
+
+```ts
+sketch(id: string): Promise<SketchRead>;
+```
+
+Answers a sketch of the Part Studio on screen: its lines, circles, arcs and points where Onshape solved them to, and its constraints and dimensions.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The Part Studio has no feature with this id, or it is not a sketch.
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find the feature list or where the 3D view draws sketches.
+- `failed`: Onshape has not built the sketch, as when it is suppressed or below the rollback bar, so cadflow cannot say where its entities are.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const first = (await cadflow.partStudio.features()).find((feature) => feature.type === 'newSketch');
+if (first) {
+  const sketch = await cadflow.partStudio.sketch(first.id);
+  const dimensions = sketch.constraints.filter((c) => c.value !== undefined);
+  cadflow.log(`${sketch.name} has ${sketch.entities.length} entities and ${dimensions.length} dimensions.`);
+}
+```
+
 ### cadflow.partStudio.parts
 
 ```ts
@@ -1456,6 +1513,14 @@ One feature in a Part Studio's feature list.
 | `type` | `string` | The kind of feature, such as `extrude` or `newSketch`. |
 | `state` | `FeatureState` | Whether it built, built with a warning, failed or is suppressed. |
 
+### FeatureDetails
+
+A feature with its parameters, as `partStudio.feature` reads it. Each parameter holds the value a change would set it to, so a value read can be given back to `partStudio.change`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `parameters` | `Parameters` | Its parameters, by id. A quantity is its expression as it was typed, such as `'25 mm'` or `'#depth * 2'`. Geometry is Onshape's ids for it, or `sketchRegions` for every region of a sketch. A parameter cadflow cannot read so that setting it back keeps it, such as a reference to another document or a list whose items' selections Onshape does not give, is left out. |
+
 ### Geometry
 
 Geometry a change points at: one of the default planes, an item by Onshape's id for it (the ids `selection.changed` gives, such as `JHK` for a face), or every region of a sketch, by its feature id or by the `ref` an earlier change in the same step gave it.
@@ -1595,6 +1660,39 @@ A constraint or dimension in a sketch, naming the entities or points it holds. A
 ```ts
 export type SketchConstraint = { coincident: [string, string] } | { parallel: [string, string] } | { perpendicular: [string, string] } | { equal: [string, string] } | { concentric: [string, string] } | { tangent: [string, string] } | { horizontal: string } | { vertical: string } | { fix: string } | { length: string; value: string } | { radius: string; value: string } | { diameter: string; value: string } | { distance: [string, string]; value: string; direction?: 'minimum' | 'horizontal' | 'vertical' };
 ```
+
+### SketchEntityRead
+
+An entity of a sketch, as `partStudio.sketch` reads it, where Onshape solved it to. Positions are millimetres in the sketch's own plane, as the 3D view draws them, to a ten-thousandth of a millimetre. A line and a circle read as a new sketch takes them. An arc runs from `from` to `to`, counter-clockwise unless `clockwise`. A point is a point of its own, not an end of a curve. Ellipses, splines, conics, text and images are `other`, with their kind and no positions.
+
+```ts
+export type SketchEntityRead = | { line: string; from: [number, number]; to: [number, number]; construction: boolean } | { circle: string; center: [number, number]; radius: number; construction: boolean } | { arc: string; center: [number, number]; radius: number; from: [number, number]; to: [number, number]; clockwise: boolean; construction: boolean } | { point: string; at: [number, number] } | { other: string; kind: 'ellipse' | 'spline' | 'conic' | 'text' | 'image' | 'curve'; construction: boolean };
+```
+
+### SketchConstraintRead
+
+A constraint or dimension of a sketch, as `partStudio.sketch` reads it. A dimension has a `value`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | Its id in the sketch. |
+| `type` | `string` | Onshape's kind of constraint, such as `coincident`, `tangent`, `distance`, `angle` or `diameter`. One cadflow does not know is `other`. |
+| `holds` | `string[]` | The entities and points of the sketch it holds, such as `line1` or `line1.start`. |
+| `external` | `string[]` | Onshape's ids for what it holds outside the sketch, such as an edge of a part. |
+| `value` | `string` | A dimension's expression, as it was typed, such as `'40 mm'` or `'#width'`. |
+| `direction` | `string` | Which way a distance measures: `minimum`, `horizontal` or `vertical`. |
+
+### SketchRead
+
+A sketch, as `partStudio.sketch` reads it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | The sketch's feature id. |
+| `name` | `string` | Its name in the feature list. |
+| `plane` | `{ origin: [number, number, number]; x: [number, number, number]; y: [number, number, number] }` | Its plane in the model: where its origin is, in millimetres, and which way its x and y point. A point `[a, b]` of the sketch is at `origin + a * x + b * y`. |
+| `entities` | `SketchEntityRead[]` | Its entities, in the order Onshape keeps them. |
+| `constraints` | `SketchConstraintRead[]` | Its constraints and dimensions, in the order Onshape keeps them. |
 
 ### NewSketch
 
@@ -1930,6 +2028,8 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.variableStudio.variables` | `{ args: Record<string, never>; result: StudioVariable[] }` | The same as `cadflow.variableStudio.variables()`. |
 | `cadflow.variableStudio.setVariable` | `{ args: { name: string; expression: string }; result: StudioVariable }` | The same as `cadflow.variableStudio.setVariable(name, expression)`. |
 | `cadflow.partStudio.features` | `{ args: Record<string, never>; result: Feature[] }` | The same as `cadflow.partStudio.features()`. |
+| `cadflow.partStudio.feature` | `{ args: { id: string }; result: FeatureDetails }` | The same as `cadflow.partStudio.feature(id)`. |
+| `cadflow.partStudio.sketch` | `{ args: { id: string }; result: SketchRead }` | The same as `cadflow.partStudio.sketch(id)`. |
 | `cadflow.partStudio.parts` | `{ args: Record<string, never>; result: Part[] }` | The same as `cadflow.partStudio.parts()`. |
 | `cadflow.partStudio.folders` | `{ args: Record<string, never>; result: Folder[] }` | The same as `cadflow.partStudio.folders()`. |
 | `cadflow.partStudio.variables` | `{ args: Record<string, never>; result: Variable[] }` | The same as `cadflow.partStudio.variables()`. |

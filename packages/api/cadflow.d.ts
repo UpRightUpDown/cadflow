@@ -121,6 +121,20 @@ export interface Feature {
 }
 
 /**
+ * A feature with its parameters, as `partStudio.feature` reads it. Each parameter holds the value a
+ * change would set it to, so a value read can be given back to `partStudio.change`.
+ */
+export interface FeatureDetails extends Feature {
+  /**
+   * Its parameters, by id. A quantity is its expression as it was typed, such as `'25 mm'` or
+   * `'#depth * 2'`. Geometry is Onshape's ids for it, or `sketchRegions` for every region of a
+   * sketch. A parameter cadflow cannot read so that setting it back keeps it, such as a reference to
+   * another document or a list whose items' selections Onshape does not give, is left out.
+   */
+  parameters: Parameters;
+}
+
+/**
  * Geometry a change points at: one of the default planes, an item by Onshape's id for it (the ids
  * `selection.changed` gives, such as `JHK` for a face), or every region of a sketch, by its feature
  * id or by the `ref` an earlier change in the same step gave it.
@@ -262,6 +276,58 @@ export type SketchEntity = { line: string; from: [number, number]; to: [number, 
  * or entities, at the shortest, or only across (`horizontal`) or up (`vertical`).
  */
 export type SketchConstraint = { coincident: [string, string] } | { parallel: [string, string] } | { perpendicular: [string, string] } | { equal: [string, string] } | { concentric: [string, string] } | { tangent: [string, string] } | { horizontal: string } | { vertical: string } | { fix: string } | { length: string; value: string } | { radius: string; value: string } | { diameter: string; value: string } | { distance: [string, string]; value: string; direction?: 'minimum' | 'horizontal' | 'vertical' };
+
+/**
+ * An entity of a sketch, as `partStudio.sketch` reads it, where Onshape solved it to. Positions are
+ * millimetres in the sketch's own plane, as the 3D view draws them, to a ten-thousandth of a
+ * millimetre. A line and a circle read as a new sketch takes them. An arc runs from `from` to `to`,
+ * counter-clockwise unless `clockwise`. A point is a point of its own, not an end of a curve.
+ * Ellipses, splines, conics, text and images are `other`, with their kind and no positions.
+ */
+export type SketchEntityRead =
+  | { line: string; from: [number, number]; to: [number, number]; construction: boolean }
+  | { circle: string; center: [number, number]; radius: number; construction: boolean }
+  | { arc: string; center: [number, number]; radius: number; from: [number, number]; to: [number, number]; clockwise: boolean; construction: boolean }
+  | { point: string; at: [number, number] }
+  | { other: string; kind: 'ellipse' | 'spline' | 'conic' | 'text' | 'image' | 'curve'; construction: boolean };
+
+/**
+ * A constraint or dimension of a sketch, as `partStudio.sketch` reads it. A dimension has a `value`.
+ */
+export interface SketchConstraintRead {
+  /** Its id in the sketch. */
+  id: string;
+  /**
+   * Onshape's kind of constraint, such as `coincident`, `tangent`, `distance`, `angle` or
+   * `diameter`. One cadflow does not know is `other`.
+   */
+  type: string;
+  /** The entities and points of the sketch it holds, such as `line1` or `line1.start`. */
+  holds: string[];
+  /** Onshape's ids for what it holds outside the sketch, such as an edge of a part. */
+  external?: string[];
+  /** A dimension's expression, as it was typed, such as `'40 mm'` or `'#width'`. */
+  value?: string;
+  /** Which way a distance measures: `minimum`, `horizontal` or `vertical`. */
+  direction?: string;
+}
+
+/** A sketch, as `partStudio.sketch` reads it. */
+export interface SketchRead {
+  /** The sketch's feature id. */
+  id: string;
+  /** Its name in the feature list. */
+  name: string;
+  /**
+   * Its plane in the model: where its origin is, in millimetres, and which way its x and y point.
+   * A point `[a, b]` of the sketch is at `origin + a * x + b * y`.
+   */
+  plane: { origin: [number, number, number]; x: [number, number, number]; y: [number, number, number] };
+  /** Its entities, in the order Onshape keeps them. */
+  entities: SketchEntityRead[];
+  /** Its constraints and dimensions, in the order Onshape keeps them. */
+  constraints: SketchConstraintRead[];
+}
 
 /**
  * A sketch to add at the end of the feature list. It goes `on` a default plane or a planar face.
@@ -809,6 +875,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.variableStudio.setVariable': { args: { name: string; expression: string }; result: StudioVariable };
   /** The same as `cadflow.partStudio.features()`. */
   'cadflow.partStudio.features': { args: Record<string, never>; result: Feature[] };
+  /** The same as `cadflow.partStudio.feature(id)`. */
+  'cadflow.partStudio.feature': { args: { id: string }; result: FeatureDetails };
+  /** The same as `cadflow.partStudio.sketch(id)`. */
+  'cadflow.partStudio.sketch': { args: { id: string }; result: SketchRead };
   /** The same as `cadflow.partStudio.parts()`. */
   'cadflow.partStudio.parts': { args: Record<string, never>; result: Part[] };
   /** The same as `cadflow.partStudio.folders()`. */
@@ -1156,6 +1226,41 @@ export interface PartStudioTools {
    * cadflow.log(`${failing.length} of ${features.length} features failed.`);
    */
   features(): Promise<Feature[]>;
+  /**
+   * Answers one of Onshape's own features of the Part Studio on screen with its parameters, by
+   * the values a change sets them to.
+   * @places partStudio
+   * @throws invalid-args The Part Studio has no feature with this id, or it is a custom feature, from a Feature Studio, which cadflow does not read.
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws not-available Onshape's page has changed and cadflow cannot find the feature list.
+   * @throws failed Onshape refused the call. The message says why.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const extrude = (await cadflow.partStudio.features()).find((feature) => feature.type === 'extrude');
+   * if (extrude) {
+   *   const { parameters } = await cadflow.partStudio.feature(extrude.id);
+   *   cadflow.log(`${extrude.name} is ${parameters.depth} deep.`);
+   * }
+   */
+  feature(id: string): Promise<FeatureDetails>;
+  /**
+   * Answers a sketch of the Part Studio on screen: its lines, circles, arcs and points where
+   * Onshape solved them to, and its constraints and dimensions.
+   * @places partStudio
+   * @throws invalid-args The Part Studio has no feature with this id, or it is not a sketch.
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws not-available Onshape's page has changed and cadflow cannot find the feature list or where the 3D view draws sketches.
+   * @throws failed Onshape has not built the sketch, as when it is suppressed or below the rollback bar, so cadflow cannot say where its entities are.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const first = (await cadflow.partStudio.features()).find((feature) => feature.type === 'newSketch');
+   * if (first) {
+   *   const sketch = await cadflow.partStudio.sketch(first.id);
+   *   const dimensions = sketch.constraints.filter((c) => c.value !== undefined);
+   *   cadflow.log(`${sketch.name} has ${sketch.entities.length} entities and ${dimensions.length} dimensions.`);
+   * }
+   */
+  sketch(id: string): Promise<SketchRead>;
   /**
    * Answers the parts of the Part Studio on screen, with each one's name, material, colour and
    * opacity, in the order of its parts list.
