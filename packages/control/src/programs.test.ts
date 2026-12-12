@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -110,6 +110,14 @@ describe('Programs', () => {
     time.pass(60_000);
     programs.acted(program.id);
     expect(new Programs(userFolder).list()[0]?.lastActed).toBe('2026-12-12T10:01:05.000Z');
+  });
+
+  it('pairs nothing from a file with a broken digest, and still refuses a wrong token', async () => {
+    const userFolder = folder();
+    writeFileSync(join(userFolder, 'programs.json'), JSON.stringify({ programs: [{ id: 'a', name: 'A', access: 'full', digest: 'abc', paired: '2026-12-12T10:00:00Z', lastActed: null }] }));
+    const programs = new Programs(userFolder);
+    expect(programs.list()).toEqual([]);
+    expect(programs.find('anything')).toBeNull();
   });
 
   it('tells its listeners of each change', async () => {

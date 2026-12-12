@@ -292,6 +292,14 @@ describe('the control server', () => {
       });
       expect(JSON.parse(reply)).toMatchObject({ approved: false });
       expect(started.programs.waiting).toBeNull();
+      // A name that would write lines of its own into the log is refused.
+      const twoLines = new WebSocket(`ws://127.0.0.1:${started.file.port}/pair`);
+      const refused = await new Promise<string>((resolve) => {
+        twoLines.on('open', () => twoLines.send(JSON.stringify({ name: 'Helper\nPaired Evil with full access.', access: 'read' })));
+        twoLines.on('message', (data) => resolve(String(data)));
+      });
+      expect(JSON.parse(refused)).toMatchObject({ approved: false });
+      expect(started.programs.waiting).toBeNull();
     });
   });
 });

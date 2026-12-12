@@ -8,7 +8,7 @@ const access = z.enum(['read', 'act', 'full']);
 
 /** What a program sends first on `/pair`: who it is and the access it asks for. */
 export const pairAsk = z.object({
-  name: z.string().trim().min(1).max(60).describe('The name the person sees, such as "Bill of materials script"'),
+  name: z.string().trim().min(1).max(60).regex(/^[^\n\r\u2028\u2029]*$/, 'Keep it on one line').describe('The name the person sees, such as "Bill of materials script"'),
   access: access.describe('read only looks, act also runs commands and changes tabs and models, full also installs packages'),
 });
 export type PairAsk = z.infer<typeof pairAsk>;

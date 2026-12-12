@@ -17,7 +17,7 @@ const saved = z.object({
       id: z.string(),
       name: z.string(),
       access: z.enum(['read', 'act', 'full']),
-      digest: z.string(),
+      digest: z.string().regex(/^[0-9a-f]{64}$/),
       paired: z.string(),
       lastActed: z.string().nullable(),
     }),
@@ -147,13 +147,13 @@ export class Programs {
     if (!program) return;
     const now = this.#now();
     program.lastActed = now.toISOString();
-    if (now.getTime() - (this.#lastSaved.get(id) ?? -Infinity) >= actedSaveEvery) {
-      this.#lastSaved.set(id, now.getTime());
-      try {
-        this.#save(this.#programs);
-      } catch {
-        // Only the time is lost.
-      }
+    // Saved, and shown, at most once a minute: a program that calls often must not redraw the shell each time.
+    if (now.getTime() - (this.#lastSaved.get(id) ?? -Infinity) < actedSaveEvery) return;
+    this.#lastSaved.set(id, now.getTime());
+    try {
+      this.#save(this.#programs);
+    } catch {
+      // Only the time is lost.
     }
     this.#changed();
   }
