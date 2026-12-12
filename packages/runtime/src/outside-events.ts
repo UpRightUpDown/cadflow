@@ -1,27 +1,27 @@
 import type { z } from 'zod';
-import { watchedOutside, type eventsRead, type OutsideEvent, type OutsideEventName, type WatchedOutside } from '@cadflow/contracts/events';
+import { heardOnDemand, type eventsRead, type HeardOnDemand, type OutsideEvent, type OutsideEventName } from '@cadflow/contracts/events';
 
 type ReadArgs = z.output<typeof eventsRead.args>;
 
 const kept = 1000;
 const longestWait = 25_000;
-// A program following events asks again at least every 25 seconds, so tabs keep watching between.
+// A program following events asks again soon after each answer, so tabs keep watching between.
 const watchFor = 30_000;
 
 /**
  * What happened in cadflow, kept in memory for outside control to read and follow, as the log is.
- * The model and the selection are watched in a tab only while a program reads them.
+ * The model, the selection and the person going idle are watched only while a program reads them.
  */
 export class OutsideEvents {
-  readonly #onWatch: (names: WatchedOutside[]) => void;
+  readonly #onWatch: (names: HeardOnDemand[]) => void;
   readonly #now: () => Date;
   #events: OutsideEvent[] = [];
   #seq = 0;
   #waiters = new Set<() => void>();
   #closed = false;
-  readonly #asked = new Map<WatchedOutside, NodeJS.Timeout>();
+  readonly #asked = new Map<HeardOnDemand, NodeJS.Timeout>();
 
-  constructor(options: { onWatch: (names: WatchedOutside[]) => void; now?: () => Date }) {
+  constructor(options: { onWatch: (names: HeardOnDemand[]) => void; now?: () => Date }) {
     this.#onWatch = options.onWatch;
     this.#now = options.now ?? (() => new Date());
   }
@@ -33,9 +33,9 @@ export class OutsideEvents {
     for (const wake of this.#waiters) wake();
   }
 
-  /** The watched events some program read lately, which tabs send out. */
-  watching(): WatchedOutside[] {
-    return watchedOutside.filter((name) => this.#asked.has(name));
+  /** The events looked for on demand that some program read lately. */
+  watching(): HeardOnDemand[] {
+    return heardOnDemand.filter((name) => this.#asked.has(name));
   }
 
   async read(args: ReadArgs): Promise<{ events: OutsideEvent[]; next: number }> {
@@ -54,6 +54,8 @@ export class OutsideEvents {
       const timer = setTimeout(done, longestWait);
       this.#waiters.add(check);
     });
+    // Counted again from the answer, so a program that takes a while before reading again still hears.
+    this.#ask(args.names);
     return this.#match(args);
   }
 
@@ -67,7 +69,7 @@ export class OutsideEvents {
   #ask(names: readonly OutsideEventName[] | undefined): void {
     if (this.#closed) return;
     const before = this.watching().join();
-    for (const name of watchedOutside) {
+    for (const name of heardOnDemand) {
       if (names && !names.includes(name)) continue;
       clearTimeout(this.#asked.get(name));
       this.#asked.set(
@@ -81,9 +83,11 @@ export class OutsideEvents {
     if (this.watching().join() !== before) this.#onWatch(this.watching());
   }
 
-  #match({ after, names, limit }: ReadArgs): { events: OutsideEvent[]; next: number } {
-    const found = this.#events.filter((event) => (after === undefined || event.seq > after) && (names === undefined || names.includes(event.name)));
+  #match({ after: asked, names, limit }: ReadArgs): { events: OutsideEvent[]; next: number } {
     const latest = this.#seq - 1;
+    // A number past the latest comes from before cadflow started again, when the numbers began anew.
+    const after = asked !== undefined && asked > latest ? -1 : asked;
+    const found = this.#events.filter((event) => (after === undefined || event.seq > after) && (names === undefined || names.includes(event.name)));
     if (after === undefined) return { events: found.slice(-limit), next: latest };
     const events = found.slice(0, limit);
     return { events, next: found.length > limit ? (events.at(-1)?.seq ?? latest) : latest };

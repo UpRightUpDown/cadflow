@@ -396,6 +396,8 @@ export class PackagePages {
         page.started.clear();
         page.failed.clear();
         page.checks = null;
+        // A page loaded anew is nowhere until it says where it is.
+        if (page.place !== 'none') this.#outside('place.changed', { place: 'none' }, id);
         page.place = 'none';
         this.#send(page);
         if (this.#outsideWatch.length > 0) page.link.send({ type: 'outside', events: this.#outsideWatch });

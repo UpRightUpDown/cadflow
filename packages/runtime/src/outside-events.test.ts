@@ -65,7 +65,23 @@ describe('OutsideEvents', () => {
     expect(kept[0]?.seq).toBe(5);
   });
 
-  it('asks tabs to watch the model and selection while a program reads them, for 30 seconds after', async () => {
+  it('reads from the start for a number from an earlier run, which is past the latest', async () => {
+    const list = events();
+    list.add('tab.opened', {}, 1);
+    expect((await read(list, { after: 500 })).events.map((e) => e.seq)).toEqual([0]);
+  });
+
+  it('counts the 30 seconds from when a waiting read answers', async () => {
+    vi.useFakeTimers();
+    const list = events();
+    const waiting = read(list, { after: -1, names: ['model.changed'], wait: true });
+    await vi.advanceTimersByTimeAsync(25_000);
+    await waiting;
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(list.watching()).toEqual(['model.changed']);
+  });
+
+  it('asks tabs to watch the model and selection, and the idle watch to run, while a program reads them, for 30 seconds after', async () => {
     vi.useFakeTimers();
     const watching: string[][] = [];
     const list = events((names) => watching.push(names));
@@ -75,7 +91,7 @@ describe('OutsideEvents', () => {
     expect(watching).toEqual([['model.changed']]);
     expect(list.watching()).toEqual(['model.changed']);
     await read(list);
-    expect(watching.at(-1)).toEqual(['model.changed', 'selection.changed']);
+    expect(watching.at(-1)).toEqual(['model.changed', 'selection.changed', 'person.idle', 'person.active']);
     await vi.advanceTimersByTimeAsync(29_000);
     await read(list, { names: ['selection.changed'] });
     await vi.advanceTimersByTimeAsync(2_000);

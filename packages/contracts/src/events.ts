@@ -29,6 +29,10 @@ export type OutsideEventName = z.infer<typeof outsideEventName>;
 export const watchedOutside = ['model.changed', 'selection.changed'] as const satisfies readonly OutsideEventName[];
 export type WatchedOutside = (typeof watchedOutside)[number];
 
+/** The events cadflow looks for only while someone hears them: a tab's, and the person going idle. */
+export const heardOnDemand = [...watchedOutside, 'person.idle', 'person.active'] as const satisfies readonly OutsideEventName[];
+export type HeardOnDemand = (typeof heardOnDemand)[number];
+
 export const outsideEvent = z.object({
   seq: z.number().int(),
   time: z.string(),

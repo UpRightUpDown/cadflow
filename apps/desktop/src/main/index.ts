@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
-import { eventsRead } from '@cadflow/contracts/events';
+import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
 import type { Tab } from '@cadflow/contracts/operations';
 import { typedSignIn } from '@cadflow/contracts/page';
 import { shellCall, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
@@ -75,10 +75,18 @@ if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
 
 const commands = new Commands();
 // What happened, for outside control to read. Tabs watch the model and selection only while a program reads them.
-const outsideEvents = new OutsideEvents({ onWatch: (names) => packages.pages.watchOutside(names) });
+const outsideEvents = new OutsideEvents({
+  onWatch: (names) => {
+    packages.pages.watchOutside(names.filter((name): name is WatchedOutside => (watchedOutside as readonly string[]).includes(name)));
+    watchIdle();
+  },
+});
 commands.onFinished((event) => outsideEvents.add('command.finished', { ...event }));
 // The person counts as idle after five minutes with no input anywhere on the computer.
 const idle = new IdleWatch({ idleSeconds: () => powerMonitor.getSystemIdleTime(), after: 300, every: 5000, emit: (name) => packages.pages.emit(name, {}) });
+// Looked for while a package listens or an outside program reads it.
+const watchIdle = () =>
+  idle.update(packages.pages.listens('person.idle') || packages.pages.listens('person.active') || outsideEvents.watching().some((name) => name === 'person.idle' || name === 'person.active'));
 const settings = new Settings(browserSettings, join(folder, 'settings.json'));
 // Signs a tab back in to Onshape with the login the person last signed in with, when a session ends.
 const signBackIn = new SignBackIn(loginStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)), {
@@ -93,7 +101,7 @@ const packages = new Packages({
   keymap,
   log: (level, source, message) => log.write(level, source, message),
   onChange: () => {
-    idle.update(packages.pages.listens('person.idle') || packages.pages.listens('person.active'));
+    watchIdle();
     push();
   },
   // A test run can make the toolkit miss a piece of Onshape's page, as an Onshape release might.
@@ -108,11 +116,14 @@ const packages = new Packages({
   },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
-// A page is known by its contents; outside control knows tabs by their ids.
+// A page is known by its contents; outside control knows tabs by their ids. The tab a page was in
+// is kept until the page is gone, since a closing tab leaves the list before its page detaches.
+const tabOfPage = new Map<number, number>();
 packages.pages.setOutside((name, event, page) => {
   const tabs = shell?.tabs;
-  const tab = page === undefined ? undefined : tabs?.list().find((t) => tabs.contentsOf(t.id)?.id === page)?.id;
-  outsideEvents.add(name, event, tab);
+  const live = page === undefined ? undefined : tabs?.list().find((t) => tabs.contentsOf(t.id)?.id === page)?.id;
+  if (page !== undefined && live !== undefined) tabOfPage.set(page, live);
+  outsideEvents.add(name, event, page === undefined ? undefined : (live ?? tabOfPage.get(page)));
 });
 const installs = new PackageInstalls({
   userFolder: folder,
@@ -289,6 +300,7 @@ function openWindow(): ShellWindow {
       signBackIn.attach(id, signInTab(contents));
       contents.once('destroyed', () => {
         packages.pages.detach(id);
+        tabOfPage.delete(id);
         signBackIn.detach(id);
       });
     },

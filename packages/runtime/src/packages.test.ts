@@ -1039,6 +1039,21 @@ describe('outside control', () => {
     ]);
   });
 
+  it('hears the place go to none when a tab loads a page anew, and not when it was nowhere', () => {
+    const { packages } = setUp();
+    const heard: [string, unknown, number | undefined][] = [];
+    packages.pages.setOutside((name, event, page) => heard.push([name, event, page]));
+    page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'hello' });
+    expect(heard.filter(([name]) => name === 'place.changed')).toEqual([
+      ['place.changed', { place: 'partStudio' }, 1],
+      ['place.changed', { place: 'none' }, 1],
+    ]);
+  });
+
   it('asks every tab to watch the model and selection while a program reads them, and hears what each sends back', () => {
     const { packages } = setUp();
     const heard: [string, unknown, number | undefined][] = [];
