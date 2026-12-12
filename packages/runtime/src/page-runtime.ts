@@ -4,7 +4,8 @@ import type { SettingValue } from '@cadflow/contracts/shell';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/toolkit/onshape-document';
-import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
+import { withDrawing } from '@cadflow/toolkit/onshape-drawing';
+import { onshapePage, type OnshapePage, type ToolkitAnswer, type ToolkitCheck, type Watch } from '@cadflow/toolkit/onshape-page';
 import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
 import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { planChanges } from '@cadflow/toolkit/part-studio-changes';
@@ -33,6 +34,11 @@ export interface PageHost {
    * code, Lucide's icons by name, and the page's DOM. A page without it gives packages no screen.
    */
   screen?: { library: string; icon(name: string): IconNode | null; dom: PageDom };
+  /**
+   * Runs `code` in each frame of the tab cadflow can reach and answers the first answer that is
+   * not null, or null. A Drawing's editor is such a frame. A page without it reaches no Drawing.
+   */
+  drawing?(code: string): Promise<unknown>;
 }
 
 /** The object a package's world gets. The bootstrap below wraps it into `cadflow`. */
@@ -233,6 +239,7 @@ const bootstrap = `(() => {
       change: (changes) => toolkit('assembly.change', { changes }),
     }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
+    drawing: Object.freeze({ selection: () => toolkit('drawing.selection'), entities: () => toolkit('drawing.entities'), commands: () => toolkit('drawing.commands'), run: (id) => toolkit('drawing.run', { id }), cancel: () => toolkit('drawing.cancel') }),
     onshape: Object.freeze({
       commands: () => toolkit('onshape.commands'),
       run: (id, values) => toolkit('onshape.run', values === undefined ? { id } : { id, values }),
@@ -332,6 +339,8 @@ export function startPage(host: PageHost): void {
   let nextWorld = 1000;
   let toolkit: OnshapePage | null = null;
   let screenKit: OnshapeScreen | null = null;
+  // The self-test of a Drawing's editor, which waits on its frame, so it runs apart from the page's.
+  let drawingTest: ((commit?: boolean) => Promise<ToolkitCheck[]>) | null = null;
   // Packages' interfaces in this tab: what each placed, and who holds the keyboard and pointer.
   const screen = new PageScreen({
     dom: host.screen?.dom,
@@ -500,6 +509,7 @@ export function startPage(host: PageHost): void {
     }
     const until = pending ?? Date.now() + settleFor;
     testUntil.set(place, until);
+    if (place === 'drawing' && drawingTest) return testDrawing(drawingTest, until);
     if (toolkit.selfTest(false).every((found) => found.ok) || Date.now() >= until) {
       tested.add(place);
       host.send({ type: 'checks', checks: toolkit.selfTest(true) });
@@ -507,6 +517,25 @@ export function startPage(host: PageHost): void {
     }
     clearTimeout(retest);
     retest = setTimeout(check, readyEvery);
+  }
+
+  // A Drawing's editor loads in its frame a while after the tab shows, and answers only through it.
+  let drawingTesting = false;
+  function testDrawing(test: (commit?: boolean) => Promise<ToolkitCheck[]>, until: number): void {
+    if (drawingTesting) return;
+    drawingTesting = true;
+    void test(false).then(async (found) => {
+      drawingTesting = false;
+      if (!toolkit || place !== 'drawing' || tested.has('drawing')) return;
+      if ([...toolkit.selfTest(false), ...found].every((check) => check.ok) || Date.now() >= until) {
+        tested.add('drawing');
+        const frame = await test(true);
+        host.send({ type: 'checks', checks: [...toolkit.selfTest(true), ...frame] });
+        return;
+      }
+      clearTimeout(retest);
+      retest = setTimeout(check, readyEvery);
+    });
   }
 
   // Looks for the document every so often until it opens or the time is up, then tests once.
@@ -982,10 +1011,15 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          const page = withDocument(
-            withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
-            host.toolkit(onshapeDocument, message.toolkit.fail),
+          const page = withDrawing(
+            withDocument(
+              withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
+              host.toolkit(onshapeDocument, message.toolkit.fail),
+            ),
+            host.drawing ? (code) => host.drawing!(code) : undefined,
+            message.toolkit.fail,
           );
+          drawingTest = page.drawingTest;
           const kit = host.toolkit(onshapeScreen, message.toolkit.fail);
           screenKit = kit;
           toolkit = { ...page, selfTest: (commit) => [...page.selfTest(commit), ...kit.selfTest(commit)] };

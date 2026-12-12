@@ -1,5 +1,7 @@
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { onshapeDrawing, type DrawingRequest } from './onshape-drawing.ts';
+import { onshapeDrawing, withDrawing, type DrawingRequest } from './onshape-drawing.ts';
+import type { OnshapePage } from './onshape-page.ts';
 
 // Plain objects with the shapes the toolkit looks for in a Drawing's editor. These test the
 // toolkit's own rules; whether the editor has these shapes is checked live by the drawing scenario.
@@ -106,14 +108,70 @@ describe('onshapeDrawing', () => {
 
   it('turns off only what needs a missing piece', async () => {
     const { root } = editor();
-    expect(await ask(root, 'drawing.commands', {}, ['commandList'])).toMatchObject({ error: { code: 'not-available' } });
-    expect(await ask(root, 'drawing.selection', {}, ['commandList'])).toEqual({ value: ['100000EA'] });
+    expect(await ask(root, 'drawing.commands', {}, ['drawingCommands'])).toMatchObject({ error: { code: 'not-available' } });
+    expect(await ask(root, 'drawing.selection', {}, ['drawingCommands'])).toEqual({ value: ['100000EA'] });
   });
 
   it('self-tests every piece and says what it could not find', async () => {
     const { root } = editor();
-    const checks = (await ask(root, 'drawing.selfTest', {}, ['entities'])) as { value: { piece: string; ok: boolean }[] };
-    expect(checks.value.filter((c) => !c.ok).map((c) => c.piece)).toEqual(['entities']);
+    const checks = (await ask(root, 'drawing.selfTest', {}, ['drawingEntities'])) as { value: { piece: string; ok: boolean }[] };
+    expect(checks.value.filter((c) => !c.ok).map((c) => c.piece)).toEqual(['drawingEntities']);
     expect(checks.value.length).toBeGreaterThan(3);
+  });
+});
+
+// The page's toolkit, as far as withDrawing uses it: the place on screen, and its own functions.
+function pageKit(place: ReturnType<OnshapePage['place']>): OnshapePage {
+  return {
+    ready: () => true,
+    selfTest: () => [{ piece: 'documentModel', ok: true }],
+    place: () => place,
+    element: () => 'e1',
+    workspace: () => 'w1',
+    call: (name) => ({ value: `page ${name}` }),
+    watch: () => null,
+  };
+}
+
+// A frame of its own, whose globals are the editor's, as the Drawing's frame is.
+const inFrame = (root: object) => async (code: string) => runInNewContext(code, { ...root, setTimeout });
+
+describe('withDrawing', () => {
+  it("runs the frame toolkit's own text in the Drawing's frame", async () => {
+    const kit = withDrawing(pageKit('drawing'), inFrame(editor().root), []);
+    expect(await kit.call('drawing.selection', {})).toEqual({ value: ['100000EA'] });
+  });
+
+  it('leaves every other function to the page', () => {
+    const kit = withDrawing(pageKit('drawing'), async () => null, []);
+    expect(kit.call('document.info', {})).toEqual({ value: 'page document.info' });
+  });
+
+  it('works only in a Drawing, and sends nothing elsewhere', async () => {
+    let sent = 0;
+    const kit = withDrawing(pageKit('partStudio'), async () => (sent++, { value: [] }), []);
+    expect(await kit.call('drawing.selection', {})).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(sent).toBe(0);
+  });
+
+  it("says when the Drawing's editor is not there, or answers in a shape it should not", async () => {
+    expect(await withDrawing(pageKit('drawing'), async () => null, []).call('drawing.selection', {})).toMatchObject({ error: { code: 'not-available' } });
+    expect(await withDrawing(pageKit('drawing'), undefined, []).call('drawing.selection', {})).toMatchObject({ error: { code: 'not-available' } });
+    const odd = withDrawing(pageKit('drawing'), async () => ({ value: [{ not: 'a handle' }] }), []);
+    expect(await odd.call('drawing.selection', {})).toMatchObject({ error: { code: 'failed' } });
+  });
+
+  it("keeps off what the frame's self-test could not find, until the page loads again", async () => {
+    const kit = withDrawing(pageKit('drawing'), inFrame(editor().root), ['drawingEntities']);
+    const checks = await kit.drawingTest(true);
+    expect(checks.filter((c) => !c.ok).map((c) => c.piece)).toEqual(['drawingEntities']);
+    expect(await kit.call('drawing.entities', {})).toMatchObject({ error: { code: 'not-available' } });
+    expect(await kit.call('drawing.selection', {})).toEqual({ value: ['100000EA'] });
+  });
+
+  it("reports every piece missing when no frame holds the Drawing's editor", async () => {
+    const checks = await withDrawing(pageKit('drawing'), async () => null, []).drawingTest(false);
+    expect(checks.length).toBeGreaterThan(3);
+    expect(checks.every((c) => !c.ok)).toBe(true);
   });
 });

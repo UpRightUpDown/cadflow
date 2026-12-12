@@ -26,7 +26,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
 
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
 // `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.
-function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>) {
+function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, drawing?: PageHost['drawing']) {
   const sent: PageMessage[] = [];
   let listener: (message: MainToPage) => void = () => {};
   const worlds: { id: number; name: string; context: Record<string, unknown> }[] = [];
@@ -48,6 +48,7 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     run: async (id, { code, url }) => {
       runInContext(code, worlds.find((w) => w.id === id)!.context, { filename: url });
     },
+    ...(drawing ? { drawing } : {}),
   };
   startPage(host);
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -300,6 +301,22 @@ describe('startPage', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("waits for a Drawing's editor to load in its frame, then reports its pieces with the page's", async () => {
+    let loaded = false;
+    // The frame answers its self-test once the editor has loaded; before, no frame holds it.
+    const frame = async (code: string) => (loaded ? (code.includes('{"name":"drawing.selfTest"') ? { value: [{ piece: 'drawingEditor', ok: true }] } : { value: ['100000EA'] }) : null);
+    const page = tab({ place: () => 'drawing', selfTest: () => [{ piece: 'documentModel', ok: true }] }, undefined, frame);
+    await page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => cadflow.drawing.selection());")]));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(page.of('checks')).toEqual([]);
+    loaded = true;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'documentModel', ok: true }, { piece: 'drawingEditor', ok: true }] }]);
+    await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect([...page.of('result'), ...page.of('error')]).toEqual([{ type: 'result', call: 1, value: ['100000EA'] }]);
   });
 
   describe('events', () => {

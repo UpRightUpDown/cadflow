@@ -5,6 +5,9 @@
 // there as text, so it must use nothing from outside its own body and keeps nothing between calls:
 // what the self-test turned off comes back in with each request.
 
+import { z } from 'zod';
+import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
+
 export interface DrawingRequest {
   name: string;
   args: Record<string, unknown>;
@@ -26,14 +29,9 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
   if (typeof origin !== 'string' || !/^https:\/\/[a-z0-9-]*drawing[a-z0-9-]*\.onshape\.com$/.test(origin)) return null;
 
   class Missing extends Error {}
-  class Failed extends Error {
-    constructor(
-      readonly code: string,
-      message: string,
-    ) {
-      super(message);
-    }
-  }
+  class Failed extends Error {}
+  // An error that answers with its own code. No class fields: the function is copied as text.
+  const failed = (code: string, message: string) => Object.assign(new Failed(message), { code });
   const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
   const document = () => {
     const doc = typeof any.getXeActiveDocument === 'function' ? (any.getXeActiveDocument as () => unknown)() : undefined;
@@ -42,29 +40,29 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
   };
   // Each piece is one thing found in the editor, with the shape it must have.
   const pieces: Record<string, () => unknown> = {
-    editor: () => {
+    drawingEditor: () => {
       const doc = document();
       if (!fn(doc, 'RunCmd', 'getXeMainSelectionSet', 'getXeDatabase', 'getXeCommandProcessor')) throw shapeless();
       return doc;
     },
-    selection: () => {
+    drawingSelection: () => {
       const set = document().getXeMainSelectionSet!();
       if (!fn(set, 'getHandles')) throw shapeless();
       return set;
     },
-    entities: () => {
+    drawingEntities: () => {
       const database = document().getXeDatabase!();
       const entities = fn(database, 'getXeEntities') ? (database as { getXeEntities: () => unknown }).getXeEntities() : null;
       if (!fn(entities, 'getByHandle')) throw shapeless();
       return entities;
     },
-    commandList: () => {
+    drawingCommands: () => {
       const app = typeof any.getXeApplication === 'function' ? (any.getXeApplication as () => unknown)() : undefined;
       if (app == null) throw new Missing('Not found.');
       if (!fn(app, 'RequestCommandList')) throw shapeless();
       return app;
     },
-    commandProcessor: () => {
+    drawingCommandProcessor: () => {
       const processor = document().getXeCommandProcessor!();
       if (!fn(processor, 'getCommandStarted', 'getCommandCounter')) throw shapeless();
       return processor;
@@ -79,65 +77,65 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
   const settle = async (done: () => boolean, why: string, within: number) => {
     const until = Date.now() + within;
     while (!done()) {
-      if (Date.now() >= until) throw new Failed('failed', why);
+      if (Date.now() >= until) throw failed('failed', why);
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
   };
   // Waits for an answer of the editor's that may never come.
   const bounded = <T>(promise: Promise<T>, why: string, within: number) =>
-    Promise.race([promise, new Promise<never>((_, reject) => setTimeout(() => reject(new Failed('failed', why)), within))]);
+    Promise.race([promise, new Promise<never>((_, reject) => setTimeout(() => reject(failed('failed', why)), within))]);
   type Processor = { getCommandStarted(): boolean; getCommandCounter(): number };
   const commands = async () => {
-    const list = await bounded((use('commandList') as { RequestCommandList: () => Promise<unknown> }).RequestCommandList(), 'The Drawing did not list its commands in time. Try again in a moment.', 10_000);
+    const list = await bounded((use('drawingCommands') as { RequestCommandList: () => Promise<unknown> }).RequestCommandList(), 'The Drawing did not list its commands in time. Try again in a moment.', 10_000);
     if (!Array.isArray(list)) throw new Missing('Found the command list, but not in the shape cadflow expects.');
     return list.filter((id): id is string => typeof id === 'string');
   };
 
   const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {
     'drawing.selection': {
-      needs: ['editor', 'selection'],
+      needs: ['drawingEditor', 'drawingSelection'],
       run: () => {
-        const handles = use<{ getHandles: () => unknown }>('selection').getHandles();
+        const handles = use<{ getHandles: () => unknown }>('drawingSelection').getHandles();
         return Array.isArray(handles) ? handles.filter((h): h is string => typeof h === 'string') : [];
       },
     },
     // The editor holds the entities of the sheet it shows, each by its handle, as a field of its own.
     'drawing.entities': {
-      needs: ['editor', 'entities'],
+      needs: ['drawingEditor', 'drawingEntities'],
       run: async () => {
         const app = typeof any.getXeApplication === 'function' ? ((any.getXeApplication as () => unknown)() as Any) : null;
         // A sheet's entities come in a while after it shows.
         if (fn(app, 'IsEntitiesLoaded')) await settle(() => (app as { IsEntitiesLoaded: () => boolean }).IsEntitiesLoaded(), 'The Drawing did not finish loading its sheet in time. Try again in a moment.', 15_000);
         type Entity = { getHandle(): string; getClass(): string; getLayerObject?(): { m_Name?: unknown } | undefined; IsHidden?(): boolean };
-        const entities = use<Any & { getByHandle: (handle: string) => unknown }>('entities');
+        const entities = use<Any & { getByHandle: (handle: string) => unknown }>('drawingEntities');
         return Object.values(entities)
           .filter((value): value is Entity => fn(value, 'getHandle', 'getClass') && entities.getByHandle((value as Entity).getHandle()) === value)
           .map((entity) => ({ handle: entity.getHandle(), type: String(entity.getClass()), layer: String(entity.getLayerObject?.()?.m_Name ?? ''), hidden: entity.IsHidden?.() === true }));
       },
     },
-    'drawing.commands': { needs: ['editor', 'commandList'], run: commands },
+    'drawing.commands': { needs: ['drawingEditor', 'drawingCommands'], run: commands },
     // Running one is its button: the toolbar sends the same macro, which cancels nothing here
     // because a command already open is refused first.
     'drawing.run': {
-      needs: ['editor', 'commandList', 'commandProcessor'],
+      needs: ['drawingEditor', 'drawingCommands', 'drawingCommandProcessor'],
       run: async (args) => {
         const id = args.id;
         if (typeof id !== 'string' || !/^[+-]?[A-Za-z0-9_@]+$/.test(id)) throw new RangeError('id must be one of the ids drawing.commands lists.');
-        if (!(await commands()).includes(id)) throw new Failed('command-not-found', `The Drawing offers no command ${id}. Use drawing.commands to list them.`);
-        const processor = use<Processor>('commandProcessor');
-        if (processor.getCommandStarted()) throw new Failed('busy', 'A command is open in the Drawing. Finish or cancel it, then try again.');
+        if (!(await commands()).includes(id)) throw failed('command-not-found', `The Drawing offers no command ${id}. Use drawing.commands to list them.`);
+        const processor = use<Processor>('drawingCommandProcessor');
+        if (processor.getCommandStarted()) throw failed('busy', 'A command is open in the Drawing. Finish or cancel it, then try again.');
         const before = processor.getCommandCounter();
-        void use<{ RunCmd: (macro: string) => unknown }>('editor').RunCmd(`^C^C_${id}`);
+        void use<{ RunCmd: (macro: string) => unknown }>('drawingEditor').RunCmd(`^C^C_${id}`);
         await settle(() => processor.getCommandCounter() !== before, `The Drawing did not start ${id}. It may still be busy: try again.`, 5000);
         return { id };
       },
     },
     'drawing.cancel': {
-      needs: ['editor', 'commandProcessor'],
+      needs: ['drawingEditor', 'drawingCommandProcessor'],
       run: async () => {
-        const processor = use<Processor>('commandProcessor');
+        const processor = use<Processor>('drawingCommandProcessor');
         if (!processor.getCommandStarted()) return { cancelled: false };
-        void use<{ RunCmd: (macro: string) => unknown }>('editor').RunCmd('^C^C');
+        void use<{ RunCmd: (macro: string) => unknown }>('drawingEditor').RunCmd('^C^C');
         await settle(() => !processor.getCommandStarted(), 'The Drawing was sent the cancel but has not closed its command yet.', 3000);
         return { cancelled: true };
       },
@@ -166,7 +164,63 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
   } catch (error) {
     if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
     if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: ${error.message} Onshape itself is fine.` } };
-    if (error instanceof Failed) return { error: { code: error.code, message: error.message } };
+    if (error instanceof Failed) return { error: { code: (error as Failed & { code: string }).code, message: error.message } };
     return { error: { code: 'failed', message: `The Drawing refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
   }
+}
+
+// What a Drawing's frame may answer: it is another origin's page, so nothing it says is taken unchecked.
+const handle = z.string().max(64);
+const values: Record<string, z.ZodType> = {
+  'drawing.selection': z.array(handle),
+  'drawing.entities': z.array(z.object({ handle, type: z.string().max(200), layer: z.string().max(200), hidden: z.boolean() }).strict()),
+  'drawing.commands': z.array(z.string().max(200)),
+  'drawing.run': z.object({ id: z.string().max(200) }).strict(),
+  'drawing.cancel': z.object({ cancelled: z.boolean() }).strict(),
+  'drawing.selfTest': z.array(z.object({ piece: z.string().max(60), ok: z.boolean(), message: z.string().max(300).optional() }).strict()),
+};
+const answer = (value: z.ZodType) => z.union([z.object({ value }).strict(), z.object({ error: z.object({ code: z.string().max(60), message: z.string().max(1000) }).strict() }).strict()]);
+const pieceNames = ['drawingEditor', 'drawingSelection', 'drawingEntities', 'drawingCommands', 'drawingCommandProcessor'];
+
+/**
+ * The page's toolkit with the Drawing's functions added: each runs `onshapeDrawing` in the frame
+ * that holds the Drawing's editor, through `frame`, which answers the first frame's non-null
+ * answer, or null. `drawingTest` is the frame's self-test, which runs apart from the page's
+ * because it waits on the frame.
+ */
+export function withDrawing(
+  page: OnshapePage,
+  frame: ((code: string) => Promise<unknown>) | undefined,
+  fail: string[],
+): OnshapePage & { drawingTest(commit?: boolean): Promise<ToolkitCheck[]> } {
+  // What the frame's self-test could not find stays off until the page loads again.
+  const off: Record<string, string> = {};
+  const ask = async (name: string, args: unknown): Promise<ToolkitAnswer> => {
+    if (!frame) return { error: { code: 'not-available', message: `${name} is off: cadflow cannot reach a Drawing's editor in this tab. Onshape itself is fine.` } };
+    const request: DrawingRequest = { name, args: typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}, fail, off };
+    let raw: unknown;
+    try {
+      raw = await frame(`(${onshapeDrawing.toString()})(${JSON.stringify(request)})`);
+    } catch {
+      raw = null;
+    }
+    if (raw == null) return { error: { code: 'not-available', message: `${name} is off: the Drawing's editor has not loaded in this tab, or cadflow cannot reach it. Onshape itself is fine.` } };
+    const checked = answer(values[name] ?? z.unknown()).safeParse(raw);
+    return checked.success ? (checked.data as ToolkitAnswer) : { error: { code: 'failed', message: `The Drawing answered ${name} in a shape cadflow does not expect, so cadflow did not use it.` } };
+  };
+  return {
+    ...page,
+    call: (name, args) => {
+      if (!name.startsWith('drawing.') || name === 'drawing.selfTest') return page.call(name, args);
+      const here = page.place();
+      if (here !== 'drawing') return { error: { code: 'wrong-place', message: `${name} works only in a Drawing, and the tab on screen is not one.` } };
+      return ask(name, args);
+    },
+    async drawingTest(commit = true) {
+      const found = await ask('drawing.selfTest', {});
+      const checks: ToolkitCheck[] = 'value' in found ? (found.value as ToolkitCheck[]) : pieceNames.map((piece) => ({ piece, ok: false, message: found.error.message }));
+      if (commit) for (const check of checks) if (!check.ok) off[check.piece] = check.message ?? 'Not found.';
+      return checks;
+    },
+  };
 }
