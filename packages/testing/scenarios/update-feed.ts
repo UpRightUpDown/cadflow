@@ -1,6 +1,7 @@
-// The update check runs 30 seconds after start against a feed on this computer, downloads the
-// update, checks its SHA-512, and the shell offers "Restart to update". A test feed's update is
-// never installed. Takes about 35 seconds.
+// The update check runs 30 seconds after start against a feed on this computer and the toolbar
+// offers the update. The feed fails the first download, and cadflow offers it again; the second
+// arrives slowly, so the button's progress shows. cadflow checks its SHA-512 and offers "Restart to
+// update". A test feed's update is never installed. Takes about 40 seconds.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
@@ -24,11 +25,24 @@ path: ${name}
 sha512: ${sha512}
 releaseDate: '2026-12-06T00:00:00.000Z'
 `;
+let downloads = 0;
 const site = await serveSite({
   '/latest.yml': (_request, response) => response.writeHead(200, { 'content-type': 'text/yaml' }).end(manifest),
   '/latest-mac.yml': (_request, response) => response.writeHead(200, { 'content-type': 'text/yaml' }).end(manifest),
   '/latest-linux.yml': (_request, response) => response.writeHead(200, { 'content-type': 'text/yaml' }).end(manifest),
-  [`/${name}`]: (_request, response) => response.writeHead(200, { 'content-type': 'application/octet-stream' }).end(installer),
+  [`/${name}`]: (_request, response) => {
+    if (++downloads === 1) return response.writeHead(404).end();
+    response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(installer.length) });
+    const chunk = installer.length / 8;
+    let sent = 0;
+    const next = () => {
+      response.write(installer.subarray(sent, sent + chunk));
+      sent += chunk;
+      if (sent >= installer.length) response.end();
+      else setTimeout(next, 400);
+    };
+    next();
+  },
 });
 
 const run = mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
@@ -41,10 +55,21 @@ const app = await launchApp({
 try {
   await app.client.call(tabsOpen, { url: 'https://example.com' });
   const started = Date.now();
-  console.log(`  ${await logLine(app.client, 'Downloading cadflow', -1)}`);
-  console.log(`  ${await logLine(app.client, 'is ready', -1)} (${Math.round((Date.now() - started) / 1000)} s after the tab opened)`);
-  const restart = (await app.client.call(commandsList, {})).commands.find((c) => c.id === 'updates.restart');
-  assert.equal(restart?.available, true);
+  console.log(`  ${await logLine(app.client, 'cadflow 9.9.9 is out', -1)} (${Math.round((Date.now() - started) / 1000)} s after the tab opened)`);
+  const available = async (id: string) => (await app.client.call(commandsList, {})).commands.find((c) => c.id === id)?.available;
+  assert.equal(await available('updates.download'), true);
+  await app.windowShot('update-found');
+  await app.client.call(commandsRun, { id: 'updates.download' });
+  console.log(`  ${await logLine(app.client, 'download of cadflow 9.9.9 failed', -1)}`);
+  assert.equal(await available('updates.download'), true);
+  await app.windowShot('download-failed');
+  const downloading = app.client.call(commandsRun, { id: 'updates.download' });
+  await logLine(app.client, 'Downloading cadflow', -1);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await app.windowShot('downloading');
+  await downloading;
+  console.log(`  ${await logLine(app.client, 'is downloaded', -1)}`);
+  assert.equal(await available('updates.restart'), true);
   await app.windowShot('restart-to-update');
   await app.client.call(commandsRun, { id: 'updates.restart' });
   console.log(`  ${await logLine(app.client, 'never installed', -1)}`);

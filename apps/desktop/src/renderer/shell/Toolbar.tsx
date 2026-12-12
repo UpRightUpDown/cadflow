@@ -7,6 +7,7 @@ import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, run, useShellEvent } from '../bridge.ts';
 import { shownAddress } from './address.ts';
 import { TopRow } from './TopRow.tsx';
+import { UpdateButton } from './UpdateButton.tsx';
 
 export function keysOf(state: ShellState, id: string): string | undefined {
   return state.commands.find((command) => command.id === id)?.keys[0];
@@ -92,16 +93,6 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
           className="h-8 w-full min-w-0 rounded-lg border border-transparent bg-field px-3 text-sm text-foreground outline-none transition-[background-color,border-color] duration-150 ease-out hover:duration-0 placeholder:text-muted-foreground hover:border-border focus:border-ring focus:bg-surface disabled:opacity-40"
         />
       </form>
-      {state.update.state === 'ready' && (
-        <Button
-          variant="quiet"
-          size="sm"
-          onClick={() => run(state.update.install === 'download' ? 'updates.download' : 'updates.restart')}
-          title={`cadflow ${state.update.version ?? ''} is ready`}
-        >
-          {state.update.install === 'download' ? 'Download update' : 'Restart to update'}
-        </Button>
-      )}
       {state.notice && (
         <p
           role="status"
@@ -128,6 +119,7 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
         </Button>
       )}
       <TopRow items={state.topRow} />
+      <UpdateButton state={state} keysOf={keysOf} />
       {/* Leftward: above it, the system draws the window's buttons over the tab strip. */}
       <Tooltip side="left" label="Show all commands" keys={keysOf(state, 'palette.open')}>
         <Button variant="ghost" size="icon" aria-label="Show all commands" data-tour="palette keys packages" onClick={() => run('palette.open')}>

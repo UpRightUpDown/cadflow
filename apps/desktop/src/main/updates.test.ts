@@ -20,7 +20,7 @@ function fakeUpdater(feed = { version: '0.2.0' }) {
       updater.emit('update-available', { version: feed.version });
       return { updateInfo: { version: feed.version } };
     },
-    downloadUpdate: vi.fn(async () => {
+    downloadUpdate: vi.fn<() => Promise<string[]>>(async () => {
       updater.emit('download-progress', { percent: 45.2 });
       updater.emit('update-downloaded', { version: feed.version });
       return [];
