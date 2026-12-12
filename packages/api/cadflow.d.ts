@@ -811,6 +811,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.partStudio.features': { args: Record<string, never>; result: Feature[] };
   /** The same as `cadflow.partStudio.parts()`. */
   'cadflow.partStudio.parts': { args: Record<string, never>; result: Part[] };
+  /** The same as `cadflow.partStudio.geometry(ids)`. */
+  'cadflow.partStudio.geometry': { args: { ids: string[] }; result: (Item | null)[] };
   /** The same as `cadflow.partStudio.folders()`. */
   'cadflow.partStudio.folders': { args: Record<string, never>; result: Folder[] };
   /** The same as `cadflow.partStudio.variables()`. */
@@ -1170,6 +1172,31 @@ export interface PartStudioTools {
    * cadflow.log(`${bare.length} of ${parts.length} parts have no material.`);
    */
   parts(): Promise<Part[]>;
+  /**
+   * Answers what each face, edge and vertex is, by Onshape's id for it, in the order of `ids`: a
+   * face's surface, position, normal or axis and radius, whether a cylinder is a hole and where it
+   * starts and stops, a straight edge's ends and length, a circle's centre, axis and radius, and a
+   * vertex's point. An id that is not a face, edge or vertex of a part of the Part Studio on screen,
+   * such as a default plane's, answers null. cadflow reads them as the 3D view drew them, and waits
+   * for the view to show the model as it is now.
+   * @places partStudio
+   * @throws invalid-args `ids` is not a list of text.
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+   * @throws failed The 3D view did not catch up with the model in time. The message says so.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * cadflow.events.on('selection.changed', async ({ ids }) => {
+   *   for (const item of await cadflow.partStudio.geometry(ids)) {
+   *     if (item?.kind === 'face' && item.hole && item.radius !== undefined && item.ends) {
+   *       const [top, bottom] = item.ends;
+   *       const depth = Math.hypot(top[0] - bottom[0], top[1] - bottom[1], top[2] - bottom[2]);
+   *       cadflow.log(`A hole ${item.radius * 2} mm across and ${depth} mm deep, along ${item.axis?.join(', ')}.`);
+   *     }
+   *   }
+   * });
+   */
+  geometry(ids: string[]): Promise<(Item | null)[]>;
   /**
    * Answers the folders of the feature list of the Part Studio on screen, in its order, with what
    * each holds.
@@ -1660,11 +1687,21 @@ export interface ProgressNote {
 export type PickKind = 'face' | 'edge' | 'vertex';
 
 /**
- * A face, edge or vertex of a part, as `screen.pick` answers it, with Onshape's id for it, such as
- * `selection.changed` gives. Positions are points in the model, directions are unit vectors, and a
- * radius is in millimetres. A field Onshape does not know for the item is left out.
+ * A face, edge or vertex of a part, as `screen.pick` and `partStudio.geometry` answer it, with
+ * Onshape's id for it, such as `selection.changed` gives. Positions are points in the model,
+ * directions are unit vectors, and a radius or length is in millimetres. A field cadflow does not
+ * know for the item is left out.
+ *
+ * A round face's `axis` runs through `origin`. A cylinder's `hole` is true when the part is outside
+ * it, as in a hole, and false when the part is inside it, as in a boss or a shaft; its `ends` are the
+ * two points on its axis where the face starts and stops, so a hole's depth is the distance between
+ * them. A circle's `axis` points along its plane's normal, one way or the other: Onshape keeps no
+ * direction for it.
  */
-export type Item = { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number } | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; center?: Point; axis?: Point; radius?: number } | { kind: 'vertex'; id: string; point: Point };
+export type Item =
+  | { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number; hole?: boolean; ends?: [Point, Point] }
+  | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; from?: Point; to?: Point; length?: number; center?: Point; axis?: Point; radius?: number }
+  | { kind: 'vertex'; id: string; point: Point };
 
 /** The item of a kind: a face for `face`, and so on. */
 export type ItemOf<K extends PickKind> = Extract<Item, { kind: K }>;

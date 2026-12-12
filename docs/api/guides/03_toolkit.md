@@ -12,6 +12,7 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.document.switchWorkspace(id)` | Opens another workspace of the document in this tab | Any Onshape document |
 | `cadflow.partStudio.features()` | Answers the Part Studio's features in order, with their names, kinds and states | A Part Studio |
 | `cadflow.partStudio.parts()` | Answers the Part Studio's parts, with each one's name, material, colour and opacity | A Part Studio |
+| `cadflow.partStudio.geometry(ids)` | Answers what each face, edge and vertex is by its id: a face's surface, normal or axis and radius, whether a cylinder is a hole and where it starts and stops, an edge's ends or circle, a vertex's point | A Part Studio |
 | `cadflow.partStudio.folders()` | Answers the folders of the feature list, in order, with what each holds | A Part Studio |
 | `cadflow.partStudio.variables()` | Answers the variables Variable features set, with their types and expressions | A Part Studio |
 | `cadflow.partStudio.configuration()` | Answers the Part Studio's configuration inputs and the option each list is set to | A Part Studio |

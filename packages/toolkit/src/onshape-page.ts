@@ -180,6 +180,19 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return service;
       },
     },
+    // What the 3D view keeps of the Part Studio it last drew, which it has only once drawn: so the
+    // piece is the manager, and a read waits for the Part Studio.
+    partGeometry: {
+      places: ['partStudio'],
+      find: () => {
+        const viewer = use('viewer');
+        const managers = isFunction(viewer, 'getModelViewManagers', 'hasPendingBodiesToLoad') ? (viewer as { getModelViewManagers: () => unknown }).getModelViewManagers() : null;
+        const manager = isFunction(managers, 'getManager') ? (managers as { getManager: () => unknown }).getManager() : null;
+        if (manager == null || typeof manager !== 'object') throw new Missing('Not found.');
+        if (!('displayedPartStudio' in manager)) throw new Missing('Found, but not in the shape cadflow expects.');
+        return { viewer, manager };
+      },
+    },
     // The viewer's own ways to turn and fit the view, each found apart, so losing one leaves the other.
     standardViews: {
       places: ['partStudio', 'assembly'],
@@ -387,6 +400,116 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             color: own ? hex(own.color!) : null,
             opacity: own ? Math.round(((own.opacity ?? 255) / 255) * 100) / 100 : 1,
           };
+        });
+      },
+    },
+    // Each face, edge and vertex of a part, from what the 3D view keeps of it: nothing is asked of
+    // Onshape's server. Onshape keeps metres; the api speaks millimetres.
+    'partStudio.geometry': {
+      places: ['partStudio'],
+      needs: ['activeElement', 'viewer', 'partGeometry'],
+      run: (args) => {
+        const ids = args.ids;
+        if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) throw new RangeError('ids must be a list of ids, such as selection.changed gives.');
+        type Studio = { id?: unknown; microversionIdAndConfiguration?: { microversion?: { theId?: unknown } }; bodyComponent?: { idToMetaData?: Record<string, Meta | undefined> } };
+        type Meta = { bodyId?: unknown; geometries?: Record<string, unknown>[]; meshIncrement?: { points?: ArrayLike<number> } };
+        type Vec = number[];
+        // Ids are only unique within a tab, so the read is of the tab on screen as it was asked.
+        const elementId = get(use('activeElement'), 'elementId');
+        const found = () => use('partGeometry') as { viewer: { hasPendingBodiesToLoad: () => boolean }; manager: { displayedPartStudio?: Studio | null } };
+        // The view draws another tab, or a change, a moment after the feature list shows it.
+        const current = () => {
+          const element = use('activeElement');
+          if (get(element, 'elementId') !== elementId) throw new Refused('The tab on screen changed while cadflow read its geometry.');
+          const { viewer, manager } = found();
+          const studio = manager.displayedPartStudio;
+          const version = (get(element, 'microversionId') as { theId?: unknown } | undefined)?.theId;
+          if (studio == null || studio.id !== elementId) return false;
+          // The tab's own Part Studio in another shape is Onshape's page changing, not the view catching up.
+          if (typeof studio.bodyComponent?.idToMetaData !== 'object' || studio.bodyComponent.idToMetaData === null || typeof studio.microversionIdAndConfiguration?.microversion?.theId !== 'string') {
+            throw new Missing("Found the 3D view's geometry, but not in the shape cadflow expects.");
+          }
+          return studio.microversionIdAndConfiguration.microversion.theId === version && !viewer.hasPendingBodiesToLoad();
+        };
+        // To a tenth of a micrometre and a millionth of a unit vector: past what Onshape draws from.
+        const round = (n: number, scale: number) => Math.round(n * scale) / scale + 0;
+        const finite = (v: Vec) => v.length === 3 && v.every(Number.isFinite);
+        const mm = (v: Vec) => v.map((n) => round(n * 1000, 1e4));
+        const unit = (v: Vec) => {
+          const size = Math.hypot(...v);
+          return v.map((n) => round(n / size, 1e6));
+        };
+        const sub = (a: Vec, b: Vec) => a.map((n, i) => n - b[i]!);
+        const dot = (a: Vec, b: Vec) => a.reduce((sum, n, i) => sum + n * b[i]!, 0);
+        const cross = (a: Vec, b: Vec) => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
+        const along = (a: Vec, t: number, v: Vec) => a.map((n, i) => n + t * v[i]!);
+        const pointsOf = (meta: Meta) => {
+          const flat = Array.from(meta.meshIncrement?.points ?? [], Number);
+          return Array.from({ length: Math.floor(flat.length / 3) }, (_, i) => flat.slice(i * 3, i * 3 + 3));
+        };
+        const furthest = (points: Vec[], from: (p: Vec) => number) => points.reduce((best, p) => (from(p) > from(best) ? p : best), points[0]!);
+        const read = (id: string, meta: Meta | undefined) => {
+          const geometry = meta?.geometries?.[0];
+          // Only the faces, edges and vertices of parts: planes and sketches have no body.
+          if (!meta || !geometry || meta.bodyId == null) return null;
+          if (typeof geometry.surfaceType === 'number') {
+            const surface = (['plane', 'cylinder', 'cone', 'sphere', 'torus'] as const)[geometry.surfaceType] ?? 'other';
+            if (surface === 'other') return { kind: 'face', id, surface };
+            const values = Array.isArray(geometry.surfaceParameters) || ArrayBuffer.isView(geometry.surfaceParameters) ? Array.from(geometry.surfaceParameters as ArrayLike<number>, Number) : [];
+            const origin = values.slice(0, 3);
+            const direction = values.slice(3, 6);
+            const radius = values[9]!;
+            // A part Onshape does not give is left out.
+            const at = finite(origin) ? { origin: mm(origin) } : {};
+            const facing = finite(direction) && Math.hypot(...direction) > 0;
+            // Onshape's surface faces one way, and the face the other when this is set: on a
+            // plane its normal turns over, and on a cylinder the material is outside it, a hole.
+            const flipped = geometry.flipComputedNormals === true;
+            if (surface === 'plane') return { kind: 'face', id, surface, ...at, ...(facing ? { normal: unit(direction.map((n) => (flipped ? -n : n))) } : {}) };
+            const shape = { kind: 'face', id, surface, ...at, ...(facing ? { axis: unit(direction) } : {}), ...(Number.isFinite(radius) && radius > 0 ? { radius: round(radius * 1000, 1e4) } : {}) };
+            if (surface !== 'cylinder') return shape;
+            if (!finite(origin) || !facing) return { ...shape, hole: flipped };
+            // Where the face starts and stops along its axis, from the points it is drawn with.
+            const axis = unit(direction);
+            let [low, high] = [Infinity, -Infinity];
+            for (const p of pointsOf(meta)) {
+              const span = dot(sub(p, origin), axis);
+              [low, high] = [Math.min(low, span), Math.max(high, span)];
+            }
+            if (!Number.isFinite(low) || !Number.isFinite(high)) return { ...shape, hole: flipped };
+            return { ...shape, hole: flipped, ends: [mm(along(origin, low, axis)), mm(along(origin, high, axis))] };
+          }
+          if (typeof geometry.edgeType === 'number') {
+            const curve = geometry.edgeType === 1 ? 'line' : geometry.edgeType === 3 ? 'circle' : 'other';
+            // An edge is kept only as the points it is drawn with, in an order that changes once drawn.
+            const points = pointsOf(meta);
+            if (curve === 'other' || points.length < 2) return { kind: 'edge', id, curve };
+            const start = points[0]!;
+            const far = furthest(points, (p) => Math.hypot(...sub(p, start)));
+            if (curve === 'line') {
+              // The two ends are the points furthest apart along it.
+              const from = furthest(points, (p) => Math.hypot(...sub(p, far)));
+              return { kind: 'edge', id, curve, from: mm(from), to: mm(far), length: round(Math.hypot(...sub(far, from)) * 1000, 1e4) };
+            }
+            // A circle is exact as the circle through three of its points far apart.
+            const line = unit(sub(far, start));
+            const third = furthest(points, (p) => Math.hypot(...cross(sub(p, start), line)));
+            const [ab, ac] = [sub(far, start), sub(third, start)];
+            const normal = cross(ab, ac);
+            const across = dot(normal, normal);
+            if (across === 0) return { kind: 'edge', id, curve };
+            const center = along(start, 1, cross(normal, ab).map((n, i) => (n * dot(ac, ac) + cross(ac, normal)[i]! * dot(ab, ab)) / (2 * across)));
+            // Onshape keeps no direction for the circle: its axis points along the positive side of its largest part.
+            const axis = unit(normal);
+            const biggest = axis.reduce((best, n, i) => (Math.abs(n) > Math.abs(axis[best]!) ? i : best), 0);
+            return { kind: 'edge', id, curve, center: mm(center), axis: axis[biggest]! < 0 ? axis.map((n) => -n + 0) : axis, radius: round(Math.hypot(...sub(start, center)) * 1000, 1e4) };
+          }
+          const point = pointsOf(meta)[0];
+          return point ? { kind: 'vertex', id, point: mm(point) } : null;
+        };
+        return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(() => {
+          const idToMetaData = found().manager.displayedPartStudio!.bodyComponent!.idToMetaData!;
+          return (ids as string[]).map((id) => read(id, Object.hasOwn(idToMetaData, id) ? idToMetaData[id] : undefined));
         });
       },
     },

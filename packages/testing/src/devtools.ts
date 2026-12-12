@@ -118,6 +118,13 @@ export class Page {
   }
 }
 
+/** The page already open at an address starting with `address`, for reading what outside control does not offer. */
+export async function openedPage(profile: string, address: string): Promise<Page> {
+  const port = await devtoolsPort(profile);
+  const target = await waitFor(`a page at ${address}`, async () => (await pages(port)).find((t) => t.url.startsWith(address)), 10_000);
+  return Page.open(target.webSocketDebuggerUrl);
+}
+
 /** Opens an Onshape page in a tab of its own, hands the page to `act`, and closes the tab. */
 export async function onOnshape<T>(client: ControlClient, profile: string, act: (page: Page) => Promise<T>, url = onshapeHome): Promise<T> {
   const port = await devtoolsPort(profile);
