@@ -64,17 +64,28 @@ function page(elementType = 0) {
     isInIsolateMode() {
       return this.isolated.length > 0;
     },
-    isolateSelections(list: SelectionList) {
+    // Each isolate opens a new Isolate panel, which tells when it closes.
+    isolateSelections(list: { models: { getIdForCollection(): string }[] }) {
       this.isolated = list.models.map((s) => s.getIdForCollection());
       this.dialogOpen = true;
+      const closed: (() => void)[] = [];
+      this.currentIsolateManager.dialog = { destroySubject: { subscribe: (fn: () => void) => closed.push(fn) }, closed };
+    },
+    // The person isolates parts of their own, from Onshape's menu.
+    personIsolates(ids: string[]) {
+      this.isolateSelections({ models: ids.map((id) => ({ getIdForCollection: () => id })) });
     },
     clearAllIsolateNoAnimation() {
       this.isolated = [];
       this.dialogOpen = false;
+      const { dialog } = this.currentIsolateManager;
+      this.currentIsolateManager.dialog = null;
+      for (const fn of dialog?.closed ?? []) fn();
     },
     getContextSliderConfig: () => ({ sliderMax: 4 }),
     getContextTranslucencySliderConfig: () => ({ sliderMax: 100 }),
     currentIsolateManager: {
+      dialog: null as { destroySubject: { subscribe(fn: () => void): void }; closed: (() => void)[] } | null,
       translucent: false,
       isInPickingMode: false,
       enableTranslucentMode() {
@@ -92,7 +103,8 @@ function page(elementType = 0) {
     getViewerPreferences: () => preferences,
     requestDraw: () => {},
   };
-  const element = { get: (key: string) => ({ elementId: 'e1', elementType })[key] };
+  const tab = { id: 'e1' };
+  const element = { get: (key: string) => ({ elementId: tab.id, elementType })[key] };
   const root = {
     btTs: {
       ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => null, getActiveElement: () => element }) } } } },
@@ -112,7 +124,7 @@ function page(elementType = 0) {
       .filter(([name]) => name.startsWith('cadflow'))
       .flatMap(([, { selectionList, highlightType }]) => selectionList.models.map((s) => `${highlightType} ${s.getIdForCollection()}${s.suppressInteriorHighlight ? ' outline' : ''}`))
       .toSorted();
-  return { view: onshapeView({ fail: [] }, root), shown, isolate, preferences, comments, redrawn, known };
+  return { view: onshapeView({ fail: [] }, root), shown, isolate, preferences, comments, redrawn, known, tab };
 }
 
 describe('view.highlight', () => {
@@ -161,6 +173,27 @@ describe('view.highlight', () => {
     expect(await first).toEqual({ value: { items: ['JKL'] } });
     expect(await second).toEqual({ value: { items: ['JHD'] } });
     expect(shown()).toEqual(['COMMENT JHD outline']);
+  });
+
+  it("drops an item gone since from the highlight, without holding up another package's", () => {
+    const { view, shown, known } = page();
+    view.call('view.highlight', { owner: 'acme', items: ['JHC', 'JHD'] });
+    known.delete('JHC');
+    expect(view.call('view.highlight', { owner: 'initech', items: ['JJD'] })).toEqual({ value: { items: ['JJD'] } });
+    expect(shown()).toEqual(['COMMENT JHD', 'COMMENT JJD']);
+    view.call('view.endEffects', { owner: 'acme' });
+    expect(shown()).toEqual(['COMMENT JJD']);
+  });
+
+  it('shows nothing when the tab changes while it waits for an item', async () => {
+    vi.useFakeTimers();
+    const { view, shown, known, tab } = page();
+    const answer = view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
+    tab.id = 'e2';
+    known.add('JKL');
+    await vi.advanceTimersByTimeAsync(250);
+    expect(await answer).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(shown()).toEqual([]);
   });
 
   it('names an instance, or a face of one, in an Assembly', () => {
@@ -212,24 +245,49 @@ describe('view.isolate', () => {
 
   it("is busy while the person, or another package, isolates something", () => {
     const { view, isolate } = page();
-    isolate.isolated = ['JHD'];
+    isolate.personIsolates(['JHD']);
     expect(view.call('view.isolate', { owner: 'acme', items: ['JJD'] })).toMatchObject({ error: { code: 'busy' } });
-    isolate.isolated = [];
+    isolate.clearAllIsolateNoAnimation();
     view.call('view.isolate', { owner: 'acme', items: ['JJD'] });
     expect(view.call('view.isolate', { owner: 'initech', items: ['JHD'] })).toEqual({
       error: { code: 'busy', message: 'acme already isolates parts in this tab. It must end its isolate first.' },
     });
   });
 
-  it('lets go once the person closes the isolate, and leaves a setting the person changed since', () => {
+  it('lets go as soon as the person closes the isolate, and leaves a setting the person changed since', () => {
     const { view, isolate, preferences } = page();
-    view.call('view.isolate', { owner: 'acme', items: ['JJD'], opacity: 0.5 });
+    view.call('view.isolate', { owner: 'acme', items: ['JJD'], opacity: 0.5, selectable: true });
     // The person moves the slider, then closes Onshape's isolate panel.
     preferences.isolateGhostSliderValue = 3;
     isolate.clearAllIsolateNoAnimation();
+    expect(preferences).toMatchObject({ isolateGhostSliderValue: 3, isolateEnableSelectionDesire: false });
     expect(view.call('view.isolate', { owner: 'initech', items: ['JHD'] })).toEqual({ value: { items: ['JHD'] } });
-    view.call('view.endEffects', {});
-    expect(preferences.isolateGhostSliderValue).toBe(3);
+  });
+
+  it("never ends the person's own isolate, made after they closed the package's", () => {
+    const { view, isolate } = page();
+    view.call('view.isolate', { owner: 'acme', items: ['JJD'] });
+    isolate.clearAllIsolateNoAnimation();
+    isolate.personIsolates(['JHD']);
+    view.call('view.isolate', { owner: 'acme', items: [] });
+    view.call('view.endEffects', { owner: 'acme' });
+    expect(isolate.isolated).toEqual(['JHD']);
+    expect(view.call('view.isolate', { owner: 'acme', items: ['JJD'] })).toMatchObject({ error: { code: 'busy' } });
+  });
+
+  it('puts back what every isolate of a package set, when it isolates again before it ends', () => {
+    const { view, preferences } = page();
+    view.call('view.isolate', { owner: 'acme', items: ['JJD'], opacity: 0.5, selectable: true });
+    view.call('view.isolate', { owner: 'acme', items: ['JHD'], internal: true, opacity: 0.1 });
+    view.call('view.isolate', { owner: 'acme', items: [] });
+    expect(preferences).toEqual({ isolateGhostSliderValue: 1.2, isolateTranslucentSliderValue: 30, isolateMakeTranslucentModeEnabled: false, isolateEnableSelectionDesire: false });
+  });
+
+  it("does nothing on an empty list from a package that isolates nothing, even while another does", () => {
+    const { view, isolate } = page();
+    view.call('view.isolate', { owner: 'acme', items: ['JJD'] });
+    expect(view.call('view.isolate', { owner: 'initech', items: [] })).toEqual({ value: { items: [] } });
+    expect(isolate.isolated).toEqual(['JJD']);
   });
 
   it('refuses an opacity outside 0 to 1', () => {

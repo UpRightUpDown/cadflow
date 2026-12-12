@@ -44,7 +44,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     clearAllIsolateNoAnimation(): void;
     getContextSliderConfig(): { sliderMax: number };
     getContextTranslucencySliderConfig(): { sliderMax: number };
-    currentIsolateManager: { enableTranslucentMode(): void; disableTranslucentMode(exit: boolean, keepRequest: boolean): void; updateActiveModeOpacity(): void; isInPickingMode: boolean };
+    currentIsolateManager: { dialog?: { destroySubject?: { subscribe(fn: () => void): unknown } } | null; enableTranslucentMode(): void; disableTranslucentMode(exit: boolean, keepRequest: boolean): void; updateActiveModeOpacity(): void; isInPickingMode: boolean };
   };
   const any = root as Any;
   class Missing extends Error {}
@@ -184,7 +184,14 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     const desired = new Map<string, Selection>();
     for (const { items: given, outline } of wanted.values()) {
       for (const item of given) {
-        const made = selectionOf(item, kit);
+        // An item gone since, such as a deleted part, drops out without holding up the rest.
+        let made: Selection;
+        try {
+          made = selectionOf(item, kit);
+        } catch (error) {
+          if (error instanceof NotShown) continue;
+          throw error;
+        }
         const key = made.getIdForCollection();
         // The same item filled by one package and outlined by another shows filled.
         if (desired.has(key) && !outline) desired.get(key)!.suppressInteriorHighlight = false;
@@ -225,16 +232,24 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
 
   // Onshape's isolate holds one set at a time, so one owner holds it, and what cadflow set of the
   // panel's preferences, never saved to the person's account, goes back when it ends.
-  let isolating: { owner: string; set: Partial<Preferences>; was: Partial<Preferences> } | null = null;
-  function endIsolate(kit: { isolate: Isolate; preferences: Preferences; viewer: { requestDraw(): void } }): void {
+  // The isolate is cadflow's while Onshape shows the dialog it opened: each isolate opens a new one.
+  type Held = { owner: string; set: Partial<Preferences>; was: Partial<Preferences>; dialog: unknown };
+  let isolating: Held | null = null;
+  type IsolateKit = { isolate: Isolate; preferences: Preferences; viewer: { requestDraw(): void } };
+  // Lets go of the isolate and puts back what cadflow set, apart from what the person changed since.
+  function letGo(preferences: Preferences): void {
     if (!isolating) return;
     const { set, was } = isolating;
     isolating = null;
-    if (kit.isolate.isInIsolateMode()) kit.isolate.clearAllIsolateNoAnimation();
-    // A preference the person changed since is theirs.
     for (const key of Object.keys(set) as (keyof Preferences)[]) {
-      if (kit.preferences[key] === set[key]) (kit.preferences as Record<string, unknown>)[key] = was[key];
+      if (preferences[key] === set[key]) (preferences as Record<string, unknown>)[key] = was[key];
     }
+  }
+  function endIsolate(kit: IsolateKit): void {
+    if (!isolating) return;
+    const ours = kit.isolate.isInIsolateMode() && kit.isolate.currentIsolateManager.dialog === isolating.dialog;
+    letGo(kit.preferences);
+    if (ours) kit.isolate.clearAllIsolateNoAnimation();
     kit.viewer.requestDraw();
   }
 
@@ -244,35 +259,46 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     if (opacity !== undefined && (typeof opacity !== 'number' || !(opacity >= 0 && opacity <= 1))) throw new RangeError('opacity is a number from 0, unseen, to 1, as solid as Onshape allows.');
     if (internal !== undefined && typeof internal !== 'boolean') throw new RangeError('internal is true or false.');
     if (selectable !== undefined && typeof selectable !== 'boolean') throw new RangeError('selectable is true or false.');
-    const kit = use('isolate') as { isolate: Isolate; preferences: Preferences; viewer: { requestDraw(): void } };
-    // The person closed the isolate, or Onshape left it: cadflow holds it no longer.
-    if (isolating && !kit.isolate.isInIsolateMode()) endIsolate(kit);
-    if (isolating && isolating.owner !== owner) throw refused('busy', `${isolating.owner} already isolates parts in this tab. It must end its isolate first.`);
-    if (!isolating && kit.isolate.isInIsolateMode()) throw refused('busy', 'The person is isolating parts in this tab. cadflow leaves their isolate alone.');
+    const kit = use('isolate') as IsolateKit;
+    // The person closed cadflow's isolate, or Onshape ended it: cadflow holds it no longer.
+    if (isolating && (!kit.isolate.isInIsolateMode() || kit.isolate.currentIsolateManager.dialog !== isolating.dialog)) letGo(kit.preferences);
+    // An empty list ends only the caller's own isolate.
     if (given.length === 0) {
-      endIsolate(kit);
+      if (isolating?.owner === owner) endIsolate(kit);
       return { items: [] };
     }
+    if (isolating && isolating.owner !== owner) throw refused('busy', `${isolating.owner} already isolates parts in this tab. It must end its isolate first.`);
+    if (!isolating && kit.isolate.isInIsolateMode()) throw refused('busy', 'The person is isolating parts in this tab. cadflow leaves their isolate alone.');
     const highlights = use('highlights') as Highlights;
     const selected = new highlights.selections.SelectionList('cadflow-isolate');
     selected.add(given.map((item) => selectionOf(item, highlights)));
     const translucent = internal ?? kit.preferences.isolateMakeTranslucentModeEnabled;
-    const set: Partial<Preferences> = { isolateMakeTranslucentModeEnabled: translucent };
+    const asked: Partial<Preferences> = { isolateMakeTranslucentModeEnabled: translucent };
     if (typeof opacity === 'number') {
       const key = translucent ? 'isolateTranslucentSliderValue' : 'isolateGhostSliderValue';
       const { sliderMax } = translucent ? kit.isolate.getContextTranslucencySliderConfig() : kit.isolate.getContextSliderConfig();
-      set[key] = Math.round(opacity * sliderMax * 1000) / 1000;
+      asked[key] = Math.round(opacity * sliderMax * 1000) / 1000;
     }
-    if (typeof selectable === 'boolean') set.isolateEnableSelectionDesire = selectable;
-    const was: Partial<Preferences> = isolating?.was ?? {};
-    for (const key of Object.keys(set) as (keyof Preferences)[]) if (!(key in was)) (was as Record<string, unknown>)[key] = kit.preferences[key];
+    if (typeof selectable === 'boolean') asked.isolateEnableSelectionDesire = selectable;
+    // A second isolate by the same package adds to what goes back at the end.
+    const set: Partial<Preferences> = { ...isolating?.set, ...asked };
+    const was: Partial<Preferences> = { ...isolating?.was };
+    for (const key of Object.keys(asked) as (keyof Preferences)[]) if (!(key in was)) (was as Record<string, unknown>)[key] = kit.preferences[key];
+    // Its own isolate replaced is not let go of: the old dialog closing changes nothing.
+    isolating = null;
+    if (kit.isolate.isInIsolateMode()) kit.isolate.clearAllIsolateNoAnimation();
     // The viewer's preferences in this page only: Onshape saves them to the account through its
     // settings service, which cadflow never calls.
-    Object.assign(kit.preferences, set);
-    if (kit.isolate.isInIsolateMode()) kit.isolate.clearAllIsolateNoAnimation();
-    isolating = { owner, set, was };
+    Object.assign(kit.preferences, asked);
     kit.isolate.isolateSelections(selected);
     const current = kit.isolate.currentIsolateManager;
+    const dialog = current.dialog ?? null;
+    const held: Held = { owner, set, was, dialog };
+    isolating = held;
+    // The person closing the panel ends it: what cadflow set goes back at once.
+    dialog?.destroySubject?.subscribe(() => {
+      if (isolating === held) letGo(kit.preferences);
+    });
     if (translucent) current.enableTranslucentMode();
     else current.disableTranslucentMode(false, true);
     current.isInPickingMode = kit.preferences.isolateEnableSelectionDesire;
@@ -281,7 +307,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     return { items: given };
   }
 
-  // Effects belong to the tab they were shown in. When another shows, Onshape has dropped them.
+  // Effects belong to the tab they were shown in, and end when another shows.
   function sameTab(): void {
     const element = activeElement()?.get('elementId') ?? null;
     if (element === shownIn) return;
@@ -295,15 +321,12 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         // Onshape made its view manager anew.
       }
     }
+    // Onshape ends an isolate when the tab changes, but keeps a registered highlight list.
     if (isolating) {
-      // Onshape keeps an isolate per tab, and this tab's may be the person's: only the preferences go back.
-      const { set, was } = isolating;
-      isolating = null;
       try {
-        const { preferences } = use('isolate') as { preferences: Preferences };
-        for (const key of Object.keys(set) as (keyof Preferences)[]) if (preferences[key] === set[key]) (preferences as Record<string, unknown>)[key] = was[key];
+        letGo((use('isolate') as IsolateKit).preferences);
       } catch {
-        // Nothing to put back.
+        isolating = null;
       }
     }
   }
@@ -341,7 +364,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       }
       if (isolating && (all || isolating.owner === owner)) {
         try {
-          endIsolate(use('isolate') as { isolate: Isolate; preferences: Preferences; viewer: { requestDraw(): void } });
+          endIsolate(use('isolate') as IsolateKit);
         } catch {
           isolating = null;
         }
@@ -391,8 +414,13 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       };
       // An item not shown yet is tried again for a while. Calls made meanwhile wait their turn, so
       // they land in the order they were made, an end of effects too.
+      const tab = activeElement()?.get('elementId') ?? null;
       const settle = async (): Promise<ToolkitAnswer> => {
         for (const until = Date.now() + 10_000; ; await new Promise((done) => setTimeout(done, 250))) {
+          // A call made for one tab never lands in another.
+          if (name !== 'view.endEffects' && (activeElement()?.get('elementId') ?? null) !== tab) {
+            return { error: { code: 'wrong-place', message: `The tab on screen changed before Onshape showed the items, so ${name} showed nothing.` } };
+          }
           const { answer, notShown } = attempt();
           if (!notShown || Date.now() >= until) return answer;
         }
