@@ -26,7 +26,7 @@ async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, wha
 try {
   await client.call(tabsOpen, { url: document });
   // A Part Studio's feature list is empty for a moment after its tab opens.
-  const before = await until(features, (list) => (list?.length ?? 0) > 0, 'the Part Studio showing its features');
+  const before = (await until(features, (list) => (list?.length ?? 0) > 0, 'the Part Studio showing its features')) ?? [];
   assert.equal(await stoppable(), false, 'Stop the change in progress can run with no step running.');
 
   const changes = Array.from({ length: 12 }, (_, i) => ({ addVariable: { name: `stop${i + 1}`, expression: `${i + 1} mm` } }));
