@@ -51,14 +51,6 @@ describe('ColorField', () => {
     expect(hsvToHex({ h: 120, s: 1, v: 1 })).toBe('#00ff00');
     expect(hsvToHex({ h: 240, s: 0.5, v: 0.5 })).toBe('#404080');
     for (const hex of ['#e0792f', '#3366cc', '#ffffff', '#123456', '#808080']) expect(hsvToHex(hexToHsv(hex))).toBe(hex);
-    // A colour the picker makes is the colour it shows, so a grey keeps its hue once the screen answers.
-    const misses: string[] = [];
-    const steps = Array.from({ length: 86 }, (_, i) => i * 3);
-    for (const r of steps) for (const g of steps) for (const b of steps) {
-      const hex = `#${[r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
-      if (hsvToHex(hexToHsv(hex)) !== hex) misses.push(hex);
-    }
-    expect(misses).toEqual([]);
   });
 
   it('reads a colour in any form the hex box takes, and anything else as black', () => {

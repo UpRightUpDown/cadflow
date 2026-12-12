@@ -78,35 +78,43 @@ export function ColorField({
   const [sent, setSent] = useState<readonly string[]>([]);
   const [synced, setSynced] = useState(value);
 
-  // Once `value` moves on, the held colour is spent; kept, it would come back with a Reset to `from`.
-  if (held && held.from !== value) setHeld(null);
-  const shown = held?.from === value ? held.color : value;
-  // A colour from outside, such as a Reset, moves the picker. An answer to one this field sent does
-  // not: the picker may already be steps past it, and a grey keeps its hue.
+  // When `value` moves on, a colour from outside, such as a Reset, moves the picker and drops the
+  // held colour. An answer to one this field sent leaves the picker alone, since it may already be
+  // steps past it, and the newer colour stays shown while it is dragged or still on its way.
   if (value !== synced) {
     setSynced(value);
     const at = sent.indexOf(parseColor(value) ?? '');
-    setSent(at === -1 ? [] : sent.slice(at + 1));
+    const later = at === -1 ? [] : sent.slice(at + 1);
+    setSent(later);
     if (at === -1) setHsv(hexToHsv(value));
+    setHeld(held && at !== -1 && (later.length > 0 || !held.chosen) ? { ...held, from: value } : null);
   }
+  const shown = held?.from === value ? held.color : value;
 
   const choose = (color: string) => {
     setHeld({ from: value, color, chosen: true });
-    if (color === value) return;
+    if (color === parseColor(value)) return;
     setSent((before) => [...before, color]);
     onValueChange(color);
   };
-  // A drag that never counted goes, and the picker goes back to the colour it came from.
+  // A drag that never counted goes, and the picker goes back to the last colour chosen: one still on
+  // its way to the screen, or else `value`.
   const drop = () => {
     dragging.current = null;
     if (!held || held.chosen) return;
-    setHeld(null);
-    setHsv(hexToHsv(value));
+    const back = sent.at(-1);
+    setHeld(back ? { from: value, color: back, chosen: true } : null);
+    setHsv(hexToHsv(back ?? value));
   };
   const preview = (next: Hsv) => {
     setHsv(next);
     const color = hsvToHex(next);
-    setHeld(color === value ? null : { from: value, color, chosen: false });
+    // Radix commits a hue key step before it reports the change; the step stays chosen.
+    setHeld((before) =>
+      color === parseColor(value)
+        ? null
+        : { from: value, color, chosen: before?.from === value && before.color === color && before.chosen },
+    );
   };
 
   const typed = draft === null ? null : parseColor(draft);
@@ -208,7 +216,7 @@ export function ColorField({
               min={0}
               max={360}
               step={1}
-              value={[hsv.h]}
+              value={[Math.round(hsv.h)]}
               // Only the main button moves the hue; Radix skips a press already prevented.
               onPointerDown={(event) => {
                 if (event.button !== 0) event.preventDefault();
