@@ -8,10 +8,12 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { WebSocketServer, type WebSocket } from 'ws';
 import { z } from 'zod';
 import { rpcCodes, rpcRequest, type RpcResponse } from '@cadflow/contracts/control';
-import type { OperationDefinition } from '@cadflow/contracts/operation';
+import { allows, type Access, type OperationDefinition } from '@cadflow/contracts/operation';
+import { pairAsk, type PairAnswer } from '@cadflow/contracts/programs';
 import { OperationError, type Operations } from '@cadflow/runtime/operations';
 import { connectIfRunning } from './client.ts';
 import { readControlFile, removeControlFile, writeControlFile } from './control-file.ts';
+import { Programs } from './programs.ts';
 
 export interface ControlServer {
   address: string;
@@ -26,36 +28,50 @@ type Track = (work: () => Promise<unknown>) => void;
 
 type Log = (level: 'info' | 'warn' | 'error', message: string) => void;
 
-// The token from the control file grants full access. Pairing clients at lower levels, with the
-// person's approval, comes with the shell's screens (docs/internals/04_control.md).
-const caller = { access: 'full', via: 'outside' } as const;
+/** Who is calling: the holder of the control file's token, or a paired program at its own access. */
+interface Caller {
+  access: Access;
+  via: 'outside';
+  program?: string;
+}
+
+const owner: Caller = { access: 'full', via: 'outside' };
+
+// How long a program on /pair has to say who it is.
+const askWait = 10_000;
 
 /**
  * Serves the operations to outside programs: JSON-RPC 2.0 over a WebSocket at `/rpc` and MCP over
  * Streamable HTTP at `/mcp`, both on 127.0.0.1 and both behind the token it writes to the user
- * folder's control file.
+ * folder's control file or a paired program's token. A program asks to pair at `/pair`.
  */
 export async function startControlServer(options: {
   operations: Operations;
   userFolder: string;
+  /** The paired programs. Left out, they are read from the user folder. */
+  programs?: Programs;
   log: Log;
 }): Promise<ControlServer> {
   const { operations, userFolder, log } = options;
+  const programs = options.programs ?? new Programs(userFolder);
   const token = randomBytes(32).toString('base64url');
   const tokenDigest = digest(token);
 
   // Refuses before anything else is read: a request from a web page (browsers always send Origin),
-  // then one without the token. The token is compared in constant time and never logged.
-  function refusal(request: IncomingMessage): [number, string] | null {
+  // then one without a token cadflow gave. Tokens are compared in constant time and never logged.
+  function admit(request: IncomingMessage): Caller | [number, string] {
     if (request.headers.origin !== undefined) return [403, 'Requests from web pages are refused.'];
     const given = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
-    if (given === undefined || !timingSafeEqual(digest(given), tokenDigest)) {
-      return [401, 'Send the token from control.json as "Authorization: Bearer <token>".'];
-    }
-    return null;
+    if (given !== undefined && timingSafeEqual(digest(given), tokenDigest)) return owner;
+    const program = given === undefined ? null : programs.find(given);
+    if (program) return { access: program.access, via: 'outside', program: program.id };
+    return [401, 'Send the token from control.json, or a paired program\'s token, as "Authorization: Bearer <token>".'];
   }
 
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+  const pairing = new WebSocketServer({ noServer: true, maxPayload: 4096 });
+  pairing.on('connection', (socket) => servePair(socket, programs, log));
+  const held = new Map<WebSocket, string>();
   // Each call counts from before it starts, as app.quit can begin closing cadflow at once.
   const answering = new Set<Promise<void>>();
   const track: Track = (work) => {
@@ -63,27 +79,36 @@ export async function startControlServer(options: {
     answering.add(done);
     void done.finally(() => answering.delete(done));
   };
-  sockets.on('connection', (socket) => serveRpc(socket, operations, log, track));
+  sockets.on('connection', (socket: WebSocket, caller: Caller) => {
+    if (caller.program) {
+      held.set(socket, caller.program);
+      socket.once('close', () => held.delete(socket));
+    }
+    serveRpc(socket, operations, caller, programs, log, track);
+  });
 
   const http = createServer((request, response) => {
-    const refused = refusal(request);
-    if (refused) {
-      log('warn', `Refused an MCP request: ${refused[1]}`);
-      return reply(response, ...refused);
+    const caller = admit(request);
+    if (Array.isArray(caller)) {
+      log('warn', `Refused an MCP request: ${caller[1]}`);
+      return reply(response, ...caller);
     }
     if (new URL(request.url ?? '/', 'http://127.0.0.1').pathname !== '/mcp') return reply(response, 404, 'Not found.');
-    track(() => serveMcp(request, response, operations, log));
+    track(() => serveMcp(request, response, operations, caller, programs, log));
   });
 
   http.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
-    const refused = refusal(request) ?? (path === '/rpc' ? null : ([404, 'Not found.'] as [number, string]));
+    // Asking to pair needs no token; it still refuses a web page.
+    const caller = path === '/pair' ? (request.headers.origin === undefined ? null : ([403, 'Requests from web pages are refused.'] as [number, string])) : admit(request);
+    const refused = Array.isArray(caller) ? caller : path === '/rpc' || path === '/pair' ? null : ([404, 'Not found.'] as [number, string]);
     if (refused) {
       log('warn', `Refused a connection: ${refused[1]}`);
       socket.end(`HTTP/1.1 ${refused[0]} ${refused[1]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
       return;
     }
-    sockets.handleUpgrade(request, socket, head, (ws) => sockets.emit('connection', ws, request));
+    if (caller === null) return pairing.handleUpgrade(request, socket, head, (ws) => pairing.emit('connection', ws));
+    sockets.handleUpgrade(request, socket, head, (ws) => sockets.emit('connection', ws, caller));
   });
 
   // One cadflow serves a user folder: a later one leaves the folder's control file to the first.
@@ -105,6 +130,12 @@ export async function startControlServer(options: {
     throw error;
   }
   log('info', `Outside control is listening on ${address}:${port}.`);
+  // A revoked program's open connections close at once.
+  const unsubscribe = programs.subscribe(() => {
+    if (held.size === 0) return;
+    const paired = new Set(programs.list().map((p) => p.id));
+    for (const [socket, id] of held) if (!paired.has(id)) socket.close(1008, 'The program was unpaired');
+  });
 
   return {
     address,
@@ -117,7 +148,8 @@ export async function startControlServer(options: {
       let timer: NodeJS.Timeout | undefined;
       await Promise.race([Promise.allSettled(answering), new Promise((resolve) => (timer = setTimeout(resolve, answerWait)))]);
       clearTimeout(timer);
-      for (const socket of sockets.clients) socket.close(1001, 'cadflow is closing');
+      unsubscribe();
+      for (const socket of [...sockets.clients, ...pairing.clients]) socket.close(1001, 'cadflow is closing');
       http.closeAllConnections();
       await new Promise<void>((resolve) => http.close(() => resolve()));
     },
@@ -151,8 +183,31 @@ function logCall(operations: Operations, name: string, via: string, log: Log): v
   if (access !== undefined && access !== 'read') log('info', `${name} from ${via}`);
 }
 
-function serveRpc(socket: WebSocket, operations: Operations, log: Log, track: Track): void {
-  log('info', 'A program connected over JSON-RPC.');
+// A program says who it is and what access it asks for, then waits for the person. It gets one
+// answer, and the connection closes.
+function servePair(socket: WebSocket, programs: Programs, log: Log): void {
+  const answer = (message: PairAnswer) => {
+    if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
+    socket.close();
+  };
+  const timer = setTimeout(() => answer({ approved: false, reason: 'Send who you are first, as {"name","access"}.' }), askWait);
+  const gone = new AbortController();
+  socket.once('close', () => (clearTimeout(timer), gone.abort()));
+  socket.once('message', (data) => {
+    clearTimeout(timer);
+    let ask;
+    try {
+      ask = pairAsk.parse(JSON.parse(String(data)));
+    } catch {
+      return answer({ approved: false, reason: 'Send who you are as {"name": "<name the person sees>", "access": "read" | "act" | "full"}.' });
+    }
+    log('info', `A program asks to pair with ${ask.access} access.`);
+    void programs.ask(ask, gone.signal).then(answer);
+  });
+}
+
+function serveRpc(socket: WebSocket, operations: Operations, caller: Caller, programs: Programs, log: Log, track: Track): void {
+  log('info', caller.program ? 'A paired program connected over JSON-RPC.' : 'A program connected over JSON-RPC.');
   const send = (message: RpcResponse) => socket.send(JSON.stringify(message));
   socket.on('message', (data) => {
     let json: unknown;
@@ -168,6 +223,7 @@ function serveRpc(socket: WebSocket, operations: Operations, log: Log, track: Tr
     }
     const { id, method, params } = request.data;
     logCall(operations, method, 'JSON-RPC', log);
+    if (caller.program) programs.acted(caller.program);
     track(() => operations.call(method, params, caller).then(
       (result) => send({ jsonrpc: '2.0', id, result }),
       (error: unknown) => {
@@ -194,11 +250,12 @@ function toolOf(definition: OperationDefinition) {
 
 // One MCP server and transport per request, with no session: every request carries the token and
 // nothing is kept between them.
-async function serveMcp(request: IncomingMessage, response: ServerResponse, operations: Operations, log: Log) {
+async function serveMcp(request: IncomingMessage, response: ServerResponse, operations: Operations, caller: Caller, programs: Programs, log: Log) {
   const server = new McpServer({ name: 'cadflow', version: '1' }, { capabilities: { tools: {} } });
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: operations.list().map(toolOf) }));
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: operations.list().filter((d) => allows(caller.access, d.access)).map(toolOf) }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     logCall(operations, params.name, 'MCP', log);
+    if (caller.program) programs.acted(caller.program);
     try {
       const result = (await operations.call(params.name, params.arguments, caller)) as Record<string, unknown>;
       return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };

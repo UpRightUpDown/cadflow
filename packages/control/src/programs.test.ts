@@ -52,8 +52,13 @@ describe('Programs', () => {
     const userFolder = folder();
     const { token } = await pair(new Programs(userFolder));
     expect(readFileSync(join(userFolder, 'programs.json'), 'utf8')).not.toContain(token);
-    if (process.platform !== 'win32') expect(statSync(join(userFolder, 'programs.json')).mode & 0o777).toBe(0o600);
     expect(new Programs(userFolder).find(token)).toMatchObject({ access: 'read' });
+  });
+
+  it.skipIf(process.platform === 'win32')('makes programs.json readable by its owner only', async () => {
+    const userFolder = folder();
+    await pair(new Programs(userFolder));
+    expect(statSync(join(userFolder, 'programs.json')).mode & 0o777).toBe(0o600);
   });
 
   it('stops a revoked token at once and forgets it on the next start', async () => {
@@ -97,14 +102,14 @@ describe('Programs', () => {
     const programs = new Programs(userFolder, { now: time.now });
     const { program } = await pair(programs);
     programs.acted(program.id);
-    expect(programs.list()[0].lastActed).toBe('2026-12-12T10:00:00.000Z');
+    expect(programs.list()[0]?.lastActed).toBe('2026-12-12T10:00:00.000Z');
     time.pass(5_000);
     programs.acted(program.id);
-    expect(programs.list()[0].lastActed).toBe('2026-12-12T10:00:05.000Z');
-    expect(new Programs(userFolder).list()[0].lastActed).toBe('2026-12-12T10:00:00.000Z');
+    expect(programs.list()[0]?.lastActed).toBe('2026-12-12T10:00:05.000Z');
+    expect(new Programs(userFolder).list()[0]?.lastActed).toBe('2026-12-12T10:00:00.000Z');
     time.pass(60_000);
     programs.acted(program.id);
-    expect(new Programs(userFolder).list()[0].lastActed).toBe('2026-12-12T10:01:05.000Z');
+    expect(new Programs(userFolder).list()[0]?.lastActed).toBe('2026-12-12T10:01:05.000Z');
   });
 
   it('tells its listeners of each change', async () => {
