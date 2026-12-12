@@ -21,11 +21,15 @@ function shown(setting: SettingInfo, value: SettingInfo['value']): string {
   return setting.options?.find((option) => option.value === value)?.label ?? value;
 }
 
-// Whether a setting shows: one that waits on another shows while that one has the value, or holds it.
-function showing(setting: SettingInfo, all: readonly SettingInfo[]): boolean {
+// Whether a setting shows: one that waits on another shows while that one shows and has the value,
+// or holds it. A loop of settings waiting on each other never shows.
+function showing(setting: SettingInfo, all: readonly SettingInfo[], seen: ReadonlySet<string> = new Set()): boolean {
   if (!setting.when) return true;
-  const value = all.find((s) => s.id === setting.when!.setting)?.value;
-  return Array.isArray(value) ? typeof setting.when.is === 'string' && value.includes(setting.when.is) : value === setting.when.is;
+  const target = all.find((s) => s.id === setting.when!.setting);
+  if (!target || seen.has(setting.id)) return false;
+  const value = target.value;
+  const has = Array.isArray(value) ? typeof setting.when.is === 'string' && value.includes(setting.when.is) : value === setting.when.is;
+  return has && showing(target, all, new Set([...seen, setting.id]));
 }
 
 function TextSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
@@ -80,6 +84,12 @@ function FolderSetting({ setting, onError }: { setting: SettingInfo; onError: On
 // A number is typed and kept on Enter or leaving the box, like text; the unit sits after it.
 function NumberSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
   const [draft, setDraft] = useState<string | null>(null);
+  // A new value, as after Reset, replaces what was typed.
+  const [shownValue, setShownValue] = useState(setting.value);
+  if (shownValue !== setting.value) {
+    setShownValue(setting.value);
+    setDraft(null);
+  }
   const save = () => {
     if (draft === null || draft === String(setting.value)) return setDraft(null);
     const value = Number(draft);
@@ -124,7 +134,7 @@ function ChoicesSetting({ setting, set }: { setting: SettingInfo; set: (value: s
         <label key={option.value} className="flex h-7 items-center gap-1.5 text-sm text-foreground">
           <input
             type="checkbox"
-            className="size-3.5 accent-primary"
+            className="size-3.5 accent-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
             checked={chosen.includes(option.value)}
             onChange={(event) => {
               const next = event.target.checked ? [...chosen, option.value] : chosen.filter((v) => v !== option.value);
@@ -161,6 +171,11 @@ function KeySetting({ setting, platform, onError }: { setting: SettingInfo; plat
       <Button id={setting.id} variant="outline" size="sm" onClick={() => setRecording(true)}>
         {keys ? 'Change keys' : 'Record keys'}
       </Button>
+      {keys && (
+        <Button variant="quiet" size="sm" onClick={() => call(settingsSet, { id: setting.id, value: '' }).then(() => onError(null), (error: unknown) => onError(failureMessage(error)))}>
+          Clear keys
+        </Button>
+      )}
     </div>
   );
 }
@@ -169,6 +184,11 @@ function KeySetting({ setting, platform, onError }: { setting: SettingInfo; plat
 function ColourSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
   const input = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
+  const [shownValue, setShownValue] = useState(setting.value);
+  if (shownValue !== setting.value) {
+    setShownValue(setting.value);
+    setDraft(null);
+  }
   useEffect(() => {
     const picker = input.current;
     if (!picker) return;
@@ -197,21 +217,28 @@ function ColourSetting({ setting, onError }: { setting: SettingInfo; onError: On
 }
 
 // A list the person builds up: each text with a button that takes it out, and a box that adds one.
-function ListSetting({ setting, set, onError }: { setting: SettingInfo; set: (value: string[]) => Promise<unknown>; onError: OnError }) {
+function ListSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
   const [draft, setDraft] = useState('');
   const items = Array.isArray(setting.value) ? setting.value : [];
+  // What was typed stays in the box until the list with it is saved.
+  const save = (value: string[]) =>
+    call(settingsSet, { id: setting.id, value }).then(
+      () => (onError(null), true),
+      (error: unknown) => (onError(failureMessage(error)), false),
+    );
   const add = () => {
     const text = draft.trim();
     if (text === '') return;
     if (items.includes(text)) return onError(`${text} is in the list already.`);
-    void set([...items, text]).then(() => setDraft(''));
+    void save([...items, text]).then((saved) => saved && setDraft(''));
   };
   return (
     <div className="flex max-w-80 flex-wrap items-center justify-end gap-1.5">
       {items.map((item, i) => (
         <span key={`${i}-${item}`} className="inline-flex h-6 items-center gap-0.5 rounded-sm bg-muted pr-0.5 pl-2 text-xs text-foreground">
           {item}
-          <Button variant="ghost" size="icon-sm" aria-label={`Take ${item} out`} onClick={() => void set(items.filter((_, j) => j !== i))}>
+          {/* Pressing it would leave the box first and add what was typed to the list it is about to replace. */}
+          <Button variant="ghost" size="icon-sm" aria-label={`Take ${item} out`} onMouseDown={(event) => event.preventDefault()} onClick={() => void save(items.filter((_, j) => j !== i))}>
             <X aria-hidden className="size-3" strokeWidth={1.75} />
           </Button>
         </span>
@@ -220,6 +247,7 @@ function ListSetting({ setting, set, onError }: { setting: SettingInfo; set: (va
         id={setting.id}
         className="w-32"
         placeholder="Add…"
+        maxLength={500}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
@@ -285,7 +313,7 @@ function SettingRow({ setting, platform }: { setting: SettingInfo; platform: str
         {setting.type === 'choices' && <ChoicesSetting setting={setting} set={(value) => void set(value)} />}
         {setting.type === 'key' && <KeySetting setting={setting} platform={platform} onError={setError} />}
         {setting.type === 'colour' && <ColourSetting setting={setting} onError={setError} />}
-        {setting.type === 'list' && <ListSetting setting={setting} set={set} onError={setError} />}
+        {setting.type === 'list' && <ListSetting setting={setting} onError={setError} />}
       </div>
     </div>
   );

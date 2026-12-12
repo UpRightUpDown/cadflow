@@ -243,7 +243,7 @@ describe('Settings', () => {
       const settings = defined();
       for (const [id, value] of [
         ['acme.clearance', 1.5],
-        ['acme.standards', ['din', 'iso']],
+        ['acme.standards', ['iso', 'din']],
         ['acme.insert', 'Alt+Shift+I'],
         ['acme.highlight', '#00ff88'],
         ['acme.prefixes', ['BP-', 'VND_']],
@@ -267,6 +267,28 @@ describe('Settings', () => {
       ] as const) {
         expect(() => settings.set(id, value as never), `${id} ${JSON.stringify(value)}`).toThrow(/is not a value/);
       }
+    });
+
+    it('answers keys as the Keys screen writes them, and several choices in the order of the options', () => {
+      const settings = defined();
+      settings.set('acme.insert', '  alt+shift+i ');
+      expect(settings.get('acme.insert')).toBe(process.platform === 'darwin' ? 'Option+Shift+I' : 'Alt+Shift+I');
+      settings.set('acme.standards', ['din', 'iso']);
+      expect(settings.get('acme.standards')).toEqual(['iso', 'din']);
+      settings.set('acme.standards', ['iso']);
+      expect(settings.list().find((s) => s.id === 'acme.standards')?.changed).toBe(false);
+    });
+
+    it('takes keys three presses long, however long their text', () => {
+      const settings = defined();
+      settings.set('acme.insert', 'Ctrl+Alt+Shift+PageDown Ctrl+Alt+Shift+PageDown Ctrl+Alt+Shift+PageDown');
+      expect(String(settings.get('acme.insert')).split(' ')).toHaveLength(3);
+    });
+
+    it('refuses a package whose default does not fit its own setting', () => {
+      const { settings } = settingsIn();
+      expect(() => settings.define([{ ...common, id: 'acme.k', title: 'K', type: 'key', default: 'Hyper+Q' }])).toThrow(/acme\.k/);
+      expect(() => settings.get('acme.k')).toThrow(/no setting named acme\.k/);
     });
 
     it('sees a list that holds what the default holds as unchanged, and tells listeners only of a real change', () => {

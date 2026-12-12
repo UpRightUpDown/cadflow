@@ -4,7 +4,7 @@ import type { Problem } from '@cadflow/contracts/operations';
 import { reservedIds } from '@cadflow/contracts/package';
 import type { SettingInfo, SettingValue } from '@cadflow/contracts/shell';
 import { JsoncFile } from './jsonc-file.ts';
-import { parseKeys } from './keys.ts';
+import { formatKeys, parseKeys } from './keys.ts';
 import { sameValue } from './setting-value.ts';
 import { OperationError } from './operations.ts';
 
@@ -47,6 +47,17 @@ const header = `// cadflow's settings. Each entry is "setting id": value; a sett
 
 const texts = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === 'string');
 
+// The one way to write a value that has several: keys as the Keys screen writes them, and choices
+// in the order of the options, so the same keys or ticks are always the same value.
+function normal(definition: SettingDefinition, value: SettingValue): SettingValue {
+  if (definition.type === 'key' && typeof value === 'string' && value !== '') {
+    const chords = parseKeys(value, process.platform);
+    return chords ? formatKeys(chords, process.platform) : value;
+  }
+  if (definition.type === 'choices' && Array.isArray(value)) return definition.options.map((o) => o.value).filter((v) => value.includes(v));
+  return value;
+}
+
 function fits(definition: SettingDefinition, value: unknown): value is SettingValue {
   switch (definition.type) {
     case 'boolean':
@@ -58,7 +69,8 @@ function fits(definition: SettingDefinition, value: unknown): value is SettingVa
     case 'number':
       return typeof value === 'number' && Number.isFinite(value) && value >= (definition.min ?? -Infinity) && value <= (definition.max ?? Infinity);
     case 'key':
-      return typeof value === 'string' && value.length <= 60 && (value === '' || parseKeys(value, '') !== null);
+      // parseKeys holds a value to three presses.
+      return typeof value === 'string' && (value === '' || parseKeys(value, process.platform) !== null);
     case 'colour':
       return typeof value === 'string' && /^#[0-9a-f]{6}$/.test(value);
     case 'list':
@@ -151,6 +163,10 @@ export class Settings {
    */
   define(definitions: readonly SettingDefinition[], carry = true): () => void {
     for (const d of definitions) if (this.#definitions.has(d.id)) throw new Error(`There is already a setting named ${d.id}.`);
+    for (const d of definitions) {
+      const fallback: unknown = d.default;
+      if (!fits(d, fallback)) throw new Error(`The default of ${d.id}, ${JSON.stringify(fallback)}, is not a value it takes.`);
+    }
     for (const d of definitions) this.#definitions.set(d.id, d);
     this.load(this.#text);
     if (carry) this.#carry(definitions);
@@ -221,7 +237,7 @@ export class Settings {
   set(id: string, value: SettingValue): SettingInfo {
     const definition = this.#definition(id);
     if (!fits(definition, value)) throw new OperationError('invalid-value', `${JSON.stringify(value)} is not a value ${id} takes.`);
-    this.#save([id], value);
+    this.#save([id], normal(definition, value));
     return this.#info(definition);
   }
 
@@ -256,7 +272,8 @@ export class Settings {
   }
 
   #value(id: string, values: Map<string, SettingValue>): SettingValue {
-    return values.get(id) ?? this.#definition(id).default;
+    const definition = this.#definition(id);
+    return normal(definition, values.get(id) ?? definition.default);
   }
 
   #definition(id: string): SettingDefinition {
@@ -268,6 +285,7 @@ export class Settings {
   #info(definition: SettingDefinition): SettingInfo {
     const value = this.get(definition.id);
     const { check: _check, ...shown } = definition as SettingDefinition & { check?: unknown };
-    return { ...shown, value, changed: !sameValue(value, definition.default) };
+    const fallback = normal(definition, definition.default);
+    return { ...shown, default: fallback, value, changed: !sameValue(value, fallback) };
   }
 }

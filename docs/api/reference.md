@@ -2375,7 +2375,7 @@ Keys the person records on the Settings screen, such as keys your own panel list
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `settings[].type` | `"key"` | yes | Keys the person presses. |
-| `settings[].default` | `string` | no | The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none. Without it: `""`. |
+| `settings[].default` | `string` | yes | The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none. |
 
 ```json
 {

@@ -190,7 +190,7 @@ const manifestSetting = z.discriminatedUnion('type', [
     .object({
       ...settingCommon,
       type: z.literal('key').describe('Keys the person presses'),
-      default: z.string().max(60).default('').describe('The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none'),
+      default: z.string().max(100).describe('The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none'),
     })
     .strict()
     .meta({
@@ -237,6 +237,21 @@ const manifestSetting = z.discriminatedUnion('type', [
       examples: [{ id: 'acme.parts', title: 'Parts folder', type: 'folder' }],
     }),
 ]).describe('A setting the person can change on the Settings screen. Its type decides the rest of its fields');
+
+// Whether a setting can ever have a value, or hold it among several, as a when condition asks.
+function canHave(setting: z.infer<typeof manifestSetting>, is: boolean | string | number): boolean {
+  switch (setting.type) {
+    case 'boolean':
+      return typeof is === 'boolean';
+    case 'number':
+      return typeof is === 'number';
+    case 'choice':
+    case 'choices':
+      return setting.options.some((o) => o.value === is);
+    default:
+      return typeof is === 'string';
+  }
+}
 
 const objectType = valueType.refine((type) => type.type === 'object', 'Give an object type: { "type": "object", "properties": { ... } }');
 // The codes cadflow gives a call itself, which a function's own errors cannot reuse.
@@ -439,6 +454,9 @@ export const manifest = z
       if (when === undefined) continue;
       if (when.setting === id) context.addIssue({ code: 'custom', path: ['settings', index, 'when', 'setting'], message: 'A setting cannot wait on itself' });
       else if (!ids.has(when.setting)) context.addIssue({ code: 'custom', path: ['settings', index, 'when', 'setting'], message: `${when.setting} is not a setting of this package` });
+      else if (!canHave(m.settings.find((s) => s.id === when.setting)!, when.is)) {
+        context.addIssue({ code: 'custom', path: ['settings', index, 'when', 'is'], message: `${when.setting} never has the value ${JSON.stringify(when.is)}` });
+      }
     }
     // Only host code can use what asks names, run a host function or a command in the app place.
     if (!m.host) {

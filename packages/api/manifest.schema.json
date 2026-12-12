@@ -740,16 +740,16 @@
                 "description": "Keys the person presses"
               },
               "default": {
-                "default": "",
-                "description": "The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none",
                 "type": "string",
-                "maxLength": 60
+                "maxLength": 100,
+                "description": "The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none"
               }
             },
             "required": [
               "id",
               "title",
-              "type"
+              "type",
+              "default"
             ],
             "additionalProperties": false,
             "description": "Keys the person records on the Settings screen, such as keys your own panel listens for. Your code reads them as the Keys screen writes them, or an empty text for none. cadflow runs nothing on them: a key that runs a command belongs in the command's keys",

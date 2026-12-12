@@ -106,6 +106,15 @@ describe('the settings a manifest declares', () => {
     ).toEqual([]);
   });
 
+  it('refuses a setting shown when another has a value that setting can never have', () => {
+    const exported = { id: 'acme.export', title: 'Export', type: 'boolean', default: false };
+    const standard = { id: 'acme.standard', title: 'Standard', type: 'choices', options: standards, default: [] };
+    const waiting = (is: unknown, on = 'acme.export') => ({ id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: on, is } });
+    expect(problems([exported, waiting('true')])).toEqual(['settings.1.when.is: acme.export never has the value "true"']);
+    expect(problems([standard, waiting('ansi', 'acme.standard')])).toEqual(['settings.1.when.is: acme.standard never has the value "ansi"']);
+    expect(problems([standard, waiting('din', 'acme.standard')])).toEqual([]);
+  });
+
   it('refuses a setting shown when a setting the package lacks, or itself, has a value', () => {
     expect(problems([{ id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.export', is: true } }])).toEqual([
       'settings.0.when.setting: acme.export is not a setting of this package',
