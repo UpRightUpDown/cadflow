@@ -803,6 +803,12 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.document.switchWorkspace': { args: { workspace: string }; result: { workspaceId: string } };
   /** The same as `cadflow.document.addVariableStudio()`. */
   'cadflow.document.addVariableStudio': { args: Record<string, never>; result: { elementId: string; name: string } };
+  /** The same as `cadflow.documents.find(options)`. */
+  'cadflow.documents.find': { args: { search?: string; limit?: number }; result: OtherDocument[] };
+  /** The same as `cadflow.documents.versions(document)`. */
+  'cadflow.documents.versions': { args: { document: string }; result: DocumentVersion[] };
+  /** The same as `cadflow.documents.contents(document, version)`. */
+  'cadflow.documents.contents': { args: { document: string; version: string }; result: VersionTab[] };
   /** The same as `cadflow.variableStudio.variables()`. */
   'cadflow.variableStudio.variables': { args: Record<string, never>; result: StudioVariable[] };
   /** The same as `cadflow.variableStudio.setVariable(name, expression)`. */
@@ -1093,6 +1099,117 @@ export interface DocumentTools {
    */
   addVariableStudio(): Promise<{ elementId: string; name: string }>;
 }
+
+/**
+ * Other documents the person can open, read as Onshape's Insert dialog reads them. Part of the
+ * toolkit. Each read asks Onshape's server as the person, and every tab and computer signed in to
+ * their account shares one allowance of such calls, so read what you need once rather than often.
+ */
+export interface DocumentsTools {
+  /**
+   * Answers documents the person can open that have something to insert, as the Insert dialog's
+   * list shows them: the most recently changed first, or those matching `search` by name. The
+   * document open in the tab is among them.
+   * @places onshape
+   * @throws invalid-args `search` is not text, or `limit` is not a whole number from 1 to 100.
+   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws rejected Onshape refused the call. The message says why.
+   * @throws failed Onshape did not answer in time.
+   * @throws not-available Onshape's page has changed and cadflow cannot list documents.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const found = await cadflow.documents.find({ search: 'bracket', limit: 5 });
+   * cadflow.log(found.map((d) => d.name).join(', '));
+   */
+  find(options?: { search?: string; limit?: number }): Promise<OtherDocument[]>;
+  /**
+   * Answers a document's versions, oldest first. Only a version of another document can be read or
+   * inserted, so a document with none answers `[]`.
+   * @places onshape
+   * @throws invalid-args `document` is not a document id, 24 letters and digits as in its address after `/documents/`.
+   * @throws not-allowed The person cannot open that document, or it does not exist.
+   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws rejected Onshape refused the call. The message says why.
+   * @throws failed Onshape did not answer in time.
+   * @throws not-available Onshape's page has changed and cadflow cannot read versions.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const [first] = await cadflow.documents.find();
+   * const versions = await cadflow.documents.versions(first.id);
+   * cadflow.log(`${first.name} has ${versions.length} versions.`);
+   */
+  versions(document: string): Promise<DocumentVersion[]>;
+  /**
+   * Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's
+   * parts. A configured Part Studio's parts are those of its default configuration. When one of its
+   * configuration inputs is not a list, cadflow cannot build that configuration, and its `parts` is
+   * null. Each configured Part Studio takes two more calls to Onshape.
+   * @places onshape
+   * @throws invalid-args `document` or `version` is not an id, 24 letters and digits.
+   * @throws not-allowed The person cannot open that document or version, or it does not exist.
+   * @throws busy Onshape says the person's account has asked too much for now. Try again in a while.
+   * @throws rejected Onshape refused the call. The message says why.
+   * @throws failed Onshape did not answer in time.
+   * @throws not-available Onshape's page has changed and cadflow cannot read other documents.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const [first] = await cadflow.documents.find();
+   * if (first.latestVersion) {
+   *   const tabs = await cadflow.documents.contents(first.id, first.latestVersion.id);
+   *   for (const tab of tabs) cadflow.log(`${tab.name}: ${tab.type === 'partStudio' ? (tab.parts ?? []).length : 0} parts`);
+   * }
+   */
+  contents(document: string, version: string): Promise<VersionTab[]>;
+}
+
+/** A document the person can open, as `cadflow.documents.find` answers it. */
+export interface OtherDocument {
+  /** Its id, as in its address after `/documents/`. */
+  id: string;
+  /** Its name. */
+  name: string;
+  /** When it last changed, as an ISO 8601 time. */
+  modifiedAt: string;
+  /** Its newest version, which the Insert dialog offers first, or null when it has none. */
+  latestVersion: { id: string; name: string } | null;
+}
+
+/** A version of a document. */
+export interface DocumentVersion {
+  /** Its id, as in the address after `/v/`. */
+  id: string;
+  /** Its name, such as `V1`. */
+  name: string;
+  /** When it was made, as an ISO 8601 time. */
+  createdAt: string;
+  /** Its description, or `''`. */
+  description: string;
+}
+
+/** A Part Studio in a version of a document. */
+export interface VersionPartStudio {
+  /** The tab's id, as in the address after `/e/`. */
+  elementId: string;
+  /** Its name, such as `Part Studio 1`. */
+  name: string;
+  /** What kind of tab it is. */
+  type: 'partStudio';
+  /** Its parts, by id and name, or null when cadflow cannot read them. */
+  parts: { id: string; name: string }[] | null;
+}
+
+/** An Assembly in a version of a document. */
+export interface VersionAssembly {
+  /** The tab's id, as in the address after `/e/`. */
+  elementId: string;
+  /** Its name, such as `Assembly 1`. */
+  name: string;
+  /** What kind of tab it is. */
+  type: 'assembly';
+}
+
+/** A Part Studio or Assembly in a version of a document. */
+export type VersionTab = VersionPartStudio | VersionAssembly;
 
 /** A variable of a Variable Studio, as its table lists it. */
 export interface StudioVariable {
@@ -1900,6 +2017,8 @@ export interface Cadflow {
   readonly functions: Functions;
   /** Read the document open in the tab. */
   readonly document: DocumentTools;
+  /** Read other documents the person can open. */
+  readonly documents: DocumentsTools;
   /** Read and change the Part Studio on screen. */
   readonly partStudio: PartStudioTools;
   /** Read and change the Assembly on screen. */

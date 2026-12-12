@@ -1,5 +1,5 @@
 // The document's own settings: its units and which of its workspaces is open, its Variable Studios,
-// and an Assembly's Bill of Materials. The toolkit's code for them, so it names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
+// and an Assembly's Bill of Materials; and other documents, read as Onshape's Insert dialog reads them. The toolkit's code for them, so it names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
 //
 // Like `onshapePage`, `onshapeDocument` runs in the page's own world, copied there as text: it must
 // use nothing from outside its own body. It is a function of its own so that a piece only it needs
@@ -13,7 +13,8 @@ export interface OnshapeDocument {
   /**
    * Runs `document.units`, `document.setUnits`, `document.switchWorkspace`,
    * `document.addVariableStudio`, `variableStudio.variables`, `variableStudio.setVariable`,
-   * `assembly.billOfMaterials` or `assembly.setPartNumber`. Any other name answers `unknown-function`.
+   * `assembly.billOfMaterials`, `assembly.setPartNumber`, `documents.find`, `documents.versions` or
+   * `documents.contents`. Any other name answers `unknown-function`.
    * Never throws.
    */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
@@ -138,6 +139,23 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       const controller = documentController();
       if (!has(controller, 'insertNewVariableStudio')) throw shapeless();
       return controller;
+    },
+    // The services Onshape's Insert dialog lists documents and their versions with.
+    documentServices: () => {
+      const found = (btTs()?.injector as Any | undefined)?.DocumentService as Any | undefined;
+      if (found == null) throw new Missing('Not found.');
+      if (!has(found, 'queryDocumentsForInsertables') || !has(found.DocumentVersionResource, 'query')) throw shapeless();
+      return found;
+    },
+    // The services the Insert dialog reads what a version offers with, in the shapes Onshape's
+    // socket answers in, and its encoding of a Part Studio's configuration.
+    insertables: () => {
+      const injector = btTs()?.injector as Any | undefined;
+      const found = injector?.DocumentInsertableService;
+      if (found == null || injector?.ConfigurationEncodingService == null) throw new Missing('Not found.');
+      if (!has(found, 'getInsertables', 'restResponseToWebsocketResponse') || !has(injector.ConfigurationEncodingService, 'encodeElementBTMConfiguration')) throw shapeless();
+      messageClass('bsedit.GBTMParameterEnum');
+      return { insertables: found, encoding: injector.ConfigurationEncodingService };
     },
     // Onshape's own navigation, which its Versions and history panel uses to open a workspace.
     navigation: () => {
@@ -287,7 +305,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       }
       answer.then(
         (value) => (clearTimeout(timer), resolve(value)),
-        (error: unknown) => (clearTimeout(timer), reject(fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))),
+        (error: unknown) => (clearTimeout(timer), reject(error instanceof Failure ? error : fail('rejected', `Onshape refused it: ${error instanceof Error ? error.message : String(error)}`))),
       );
     });
   const ask = (connection: unknown, message: unknown, what: string): Promise<unknown> => bounded(() => call(connection, 'callAndPromise', message), what);
@@ -503,7 +521,90 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     return { elementId, name: String(made()!.get('name')) };
   }
 
+  // Other documents, read through the services Onshape's Insert dialog uses, which ask Onshape's
+  // server for the person, as their session. Every account's calls share one allowance, so each read
+  // is asked once and never tried again.
+  const isId = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{24}$/.test(value);
+  // Onshape's refusal by its status, the same for every service a read asks.
+  const refusal = (error: unknown, what: string) => {
+    const status = (error as { status?: unknown } | null)?.status;
+    const said = (error as { error?: { message?: unknown } } | null)?.error?.message ?? (error instanceof Error ? error.message : undefined);
+    if (status === 429) return fail('busy', 'Onshape says this account has asked too much for now. Try again in a while.');
+    if (status === 403 || status === 404) return fail('not-allowed', `The person cannot open ${what}, or it does not exist.`);
+    return fail('rejected', `Onshape refused to read ${what}: ${typeof said === 'string' ? said.replace(/\.$/, '') : `status ${String(status)}`}.`);
+  };
+  const served = (observable: () => unknown, what: string): Promise<unknown> =>
+    bounded(
+      () =>
+        new Promise((resolve, reject) =>
+          (observable() as { subscribe(o: { next(v: unknown): void; error(e: unknown): void }): unknown }).subscribe({ next: resolve, error: (error: unknown) => reject(refusal(error, what)) }),
+        ),
+      `It read nothing of ${what}.`,
+    );
+  async function findDocuments(args: Any): Promise<unknown> {
+    if (args.search !== undefined && typeof args.search !== 'string') throw new RangeError('search is the text to look for, such as "bracket".');
+    const limit = args.limit ?? 20;
+    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('limit is how many documents to answer, from 1 to 100.');
+    const search = typeof args.search === 'string' ? args.search.trim() : '';
+    // The Insert dialog's own query: the documents with something to insert, newest change first.
+    const query: Any = { offset: 0, limit, filter: 0, includeParts: true, includeAssemblies: true, includeNonEmptyPartStudios: true, ...(search ? { q: search } : {}) };
+    const services = use('documentServices') as Any;
+    const answer = (await served(() => call(services, 'queryDocumentsForInsertables', query), 'the list of documents')) as { items?: Any[] };
+    return (answer.items ?? [])
+      .filter((item) => item.resourceType === 'document')
+      .map((item) => {
+        const latest = item.recentVersion as Any | null | undefined;
+        return { id: String(item.id), name: String(item.name), modifiedAt: String(item.modifiedAt), latestVersion: latest ? { id: String(latest.id), name: String(latest.name) } : null };
+      });
+  }
+  async function versionsOf(args: Any): Promise<unknown> {
+    if (!isId(args.document)) throw new RangeError('document is a document id, 24 letters and digits as in its address after /documents/.');
+    const services = use('documentServices') as Any;
+    const answer = (await served(() => call(services.DocumentVersionResource, 'query', { documentId: args.document, offset: 0 }), 'that document')) as Any[] | { items?: Any[] };
+    return (Array.isArray(answer) ? answer : (answer.items ?? [])).map((v) => ({ id: String(v.id), name: String(v.name), createdAt: String(v.createdAt), description: String(v.description ?? '') }));
+  }
+  async function contentsOf(args: Any): Promise<unknown> {
+    if (!isId(args.document)) throw new RangeError('document is a document id, 24 letters and digits as in its address after /documents/.');
+    if (!isId(args.version)) throw new RangeError('version is a version id of that document, 24 letters and digits, as documents.versions answers it.');
+    const { insertables, encoding } = use('insertables') as { insertables: Any; encoding: Any };
+    const filter = { includeParts: true, includeAssemblies: true, includePartStudios: true };
+    const what = 'that version';
+    type Offer = Any & { getMessageName(): string; element?: { elementId?: unknown; name?: unknown }; children?: Offer[] };
+    const read = async (...more: unknown[]) =>
+      ((call(insertables, 'restResponseToWebsocketResponse', await served(() => call(insertables, 'getInsertables', args.document, 'v', args.version, filter, ...more), what)) as { contents?: Offer[] }).contents ?? []);
+    const partsIn = (offers: Offer[]): { id: string; name: string }[] =>
+      offers.flatMap((o) => [...(o.getMessageName() === 'ui.document.GBTUiInsertablePart' ? [{ id: String(o.deterministicId), name: String(o.partName) }] : []), ...partsIn(o.children ?? [])]);
+    const tabs = [];
+    for (const offer of await read()) {
+      const elementId = String(offer.element?.elementId);
+      const name = String(offer.element?.name);
+      const kind = offer.getMessageName();
+      if (kind === 'ui.document.GBTUiInsertableAssembly') tabs.push({ elementId, name, type: 'assembly' });
+      if (kind !== 'ui.document.GBTUiInsertablePartStudio') continue;
+      const inputs = Array.isArray(offer.configurationParameters) ? (offer.configurationParameters as Offer[]) : [];
+      if (inputs.length === 0) {
+        tabs.push({ elementId, name, type: 'partStudio', parts: partsIn(offer.children ?? []) });
+        continue;
+      }
+      // A configured Part Studio offers its parts only for a configuration, so they are asked for in
+      // its default one, built as the Insert dialog builds it. Only lists have a default to build.
+      if (!inputs.every((input) => input.getMessageName() === 'bsedit.GBTMConfigurationParameterEnum')) {
+        tabs.push({ elementId, name, type: 'partStudio', parts: null });
+        continue;
+      }
+      const values = inputs.map((input) => Object.assign(new (messageClass('bsedit.GBTMParameterEnum'))(), { parameterId: input.parameterId, enumName: input.enumName, value: input.defaultValue, namespace: '' }));
+      const encoded = () => Promise.resolve(call(encoding, 'encodeElementBTMConfiguration', args.document, elementId, values, true)).catch((error: unknown) => Promise.reject(refusal(error, what)));
+      const configuration = await bounded(encoded, `It read nothing of ${what}.`);
+      const own = (await read(elementId, configuration)).filter((o) => o.element?.elementId === elementId);
+      tabs.push({ elementId, name, type: 'partStudio', parts: partsIn(own) });
+    }
+    return tabs;
+  }
+
   const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {
+    'documents.find': { needs: ['documentServices'], run: findDocuments },
+    'documents.versions': { needs: ['documentServices'], run: versionsOf },
+    'documents.contents': { needs: ['insertables'], run: contentsOf },
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
     'document.setUnits': { needs: ['documentModel', 'units', 'unitsMessage', 'connection'], run: setUnits },
     'document.switchWorkspace': { needs: ['documentModel', 'navigation'], run: switchWorkspace },
@@ -558,7 +659,7 @@ export function withDocument(page: OnshapePage, document: OnshapeDocument): Onsh
     watch: (kind, fn) => page.watch(kind, fn),
     selfTest: (commit) => [...page.selfTest(commit), ...document.selfTest(commit)],
     call: (name, args) =>
-      ['document.units', 'document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'variableStudio.variables', 'variableStudio.setVariable', 'assembly.billOfMaterials', 'assembly.setPartNumber'].includes(name)
+      ['document.units', 'document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'variableStudio.variables', 'variableStudio.setVariable', 'assembly.billOfMaterials', 'assembly.setPartNumber', 'documents.find', 'documents.versions', 'documents.contents'].includes(name)
         ? document.call(name, args)
         : page.call(name, args),
   };
