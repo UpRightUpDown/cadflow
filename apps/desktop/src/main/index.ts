@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
+import { eventsRead } from '@cadflow/contracts/events';
+import type { Tab } from '@cadflow/contracts/operations';
 import { typedSignIn } from '@cadflow/contracts/page';
 import { shellCall, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
@@ -11,6 +13,7 @@ import { watchFiles, writeWhole } from '@cadflow/runtime/jsonc-file';
 import { Keymap } from '@cadflow/runtime/keymap';
 import { Log } from '@cadflow/runtime/log';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
+import { OutsideEvents } from '@cadflow/runtime/outside-events';
 import { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { Packages } from '@cadflow/runtime/packages';
 import { Settings } from '@cadflow/runtime/settings';
@@ -27,6 +30,7 @@ import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
 import { offScreenBounds, readSessionFile } from './session-state.ts';
 import { ShellWindow } from './shell-window.ts';
+import { tabEvents } from './tab-events.ts';
 import { loginStore, signInTab } from './sign-in.ts';
 import { Tour } from './tour.ts';
 import { UpdateSchedule, type UpdateMode } from './update-schedule.ts';
@@ -70,6 +74,9 @@ const encrypting = cookiesToEncrypt(app.getPath('userData'), app.isPackaged, (me
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
 
 const commands = new Commands();
+// What happened, for outside control to read. Tabs watch the model and selection only while a program reads them.
+const outsideEvents = new OutsideEvents({ onWatch: (names) => packages.pages.watchOutside(names) });
+commands.onFinished((event) => outsideEvents.add('command.finished', { ...event }));
 // The person counts as idle after five minutes with no input anywhere on the computer.
 const idle = new IdleWatch({ idleSeconds: () => powerMonitor.getSystemIdleTime(), after: 300, every: 5000, emit: (name) => packages.pages.emit(name, {}) });
 const settings = new Settings(browserSettings, join(folder, 'settings.json'));
@@ -101,6 +108,12 @@ const packages = new Packages({
   },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
+// A page is known by its contents; outside control knows tabs by their ids.
+packages.pages.setOutside((name, event, page) => {
+  const tabs = shell?.tabs;
+  const tab = page === undefined ? undefined : tabs?.list().find((t) => tabs.contentsOf(t.id)?.id === page)?.id;
+  outsideEvents.add(name, event, tab);
+});
 const installs = new PackageInstalls({
   userFolder: folder,
   packages,
@@ -216,6 +229,9 @@ const keys = new KeyInput({
   isShell: (contents) => shell?.isShell(contents) ?? false,
 });
 
+// The tabs as last listed, so a change to them can be told to outside control as events.
+let listed: Tab[] = [];
+
 function openWindow(): ShellWindow {
   const screens = screen.getAllDisplays().map((display) => display.bounds);
   const saved = readSessionFile(sessionFile, screen.getAllDisplays().map((display) => display.workArea));
@@ -279,6 +295,9 @@ function openWindow(): ShellWindow {
     onChange: () => {
       push();
       if (shell === opened) saveSession(opened);
+      const now = opened.tabs.list();
+      for (const event of tabEvents(listed, now)) outsideEvents.add(event.name, event.data, event.tab);
+      listed = now;
     },
     // No address: one can carry private details, and the log is kept for days.
     onPageClosed: () => log.write('info', 'cadflow', 'A page closed its own tab.'),
@@ -315,6 +334,7 @@ const browser = {
 registerBrowserCommands(commands, browser);
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
+operations.handle(eventsRead, (args) => outsideEvents.read(args));
 
 // A mistake in a file the person edits is logged once each time it appears.
 let lastProblems = '';
@@ -325,6 +345,7 @@ function fileChanged(): void {
   push();
 }
 settings.onChange((ids) => {
+  for (const id of ids) outsideEvents.add('setting.changed', { id, value: settings.get(id) });
   log.write('info', 'settings', `Changed: ${ids.join(', ')}.`);
   if (ids.includes('shell.hidden')) shell?.setHidden(settings.get('shell.hidden') === true);
   if (ids.includes('updates.mode')) schedule.setMode(settings.get('updates.mode') as UpdateMode);
@@ -428,6 +449,8 @@ app.on('will-quit', (event) => {
   packageWatcher?.close();
   packages.closeWatchers();
   packages.hosts.stopAll();
+  // A program waiting for the next event is answered now, so closing does not wait on it.
+  outsideEvents.close();
   void Promise.allSettled([control?.close(), session.defaultSession.cookies.flushStore()]).then(async () => {
     await log.close();
     closed = true;

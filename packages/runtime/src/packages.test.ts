@@ -1020,7 +1020,7 @@ describe('outside control', () => {
 
   it('hears the place, documents opening and closing and the events cadflow sends, with no package listening', () => {
     const { packages } = setUp();
-    const heard: unknown[] = [];
+    const heard: [string, unknown, number | undefined][] = [];
     packages.pages.setOutside((name, event, page) => heard.push([name, event, page]));
     const tab = page(packages, 1);
     packages.pages.receive(1, { type: 'hello' });
@@ -1041,7 +1041,7 @@ describe('outside control', () => {
 
   it('asks every tab to watch the model and selection while a program reads them, and hears what each sends back', () => {
     const { packages } = setUp();
-    const heard: unknown[] = [];
+    const heard: [string, unknown, number | undefined][] = [];
     packages.pages.setOutside((name, event, page) => heard.push([name, event, page]));
     const tab = page(packages, 1);
     packages.pages.receive(1, { type: 'hello' });

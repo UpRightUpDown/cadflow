@@ -59,14 +59,14 @@ describe('Commands', () => {
       },
     });
     await commands.run('acme.turn', { args: { view: 'top' }, source: 'key' });
-    await expect(commands.run('acme.fail', { source: 'outside' })).rejects.toThrow();
+    await expect(commands.run('acme.fail', { source: 'outside' })).rejects.toThrow('No view is open.');
     commands.setChain(async () => ({ value: undefined, stoppedBy: 'globex.watch' }));
-    await commands.run('acme.turn', { source: 'palette' });
-    await expect(commands.run('acme.none', { source: 'key' })).rejects.toThrow();
+    await commands.run('acme.turn', { source: 'shell' });
+    await expect(commands.run('acme.none', { source: 'key' })).rejects.toThrow('There is no command named acme.none.');
     expect(finished).toEqual([
       { command: 'acme.turn', source: 'key' },
       { command: 'acme.fail', source: 'outside', error: { code: 'no-view', message: 'No view is open.' } },
-      { command: 'acme.turn', source: 'palette', stoppedBy: 'globex.watch' },
+      { command: 'acme.turn', source: 'shell', stoppedBy: 'globex.watch' },
     ]);
   });
 
