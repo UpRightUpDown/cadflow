@@ -1,3 +1,4 @@
+import type { WatchedOutside } from '@cadflow/contracts/events';
 import { eventKinds } from '@cadflow/contracts/package';
 import { type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
@@ -428,13 +429,23 @@ export function startPage(host: PageHost): void {
 
   // Onshape's page is watched only for the events someone listens for, and only where they happen.
   const watches = new Map<Watch, () => void>();
+  // What an outside program reads that only this page sees; the main process says while it does.
+  let outsideReads: WatchedOutside[] = [];
   // What is under the pointer: the latest Onshape said, and the latest packages were told.
   let pointerOver: string | null = null;
   let pointerTold: string | null = null;
   let pointerFrame = false;
   function emitWatched(kind: Watch, data: unknown): void {
-    if (kind === 'selection') return listeners.emit('selection.changed', { ids: (data as { ids: string[] }).ids });
-    if (kind === 'model') return listeners.emit('model.changed', { elementId: (data as { elementId: string }).elementId });
+    if (kind === 'selection') {
+      const event = { ids: (data as { ids: string[] }).ids };
+      if (outsideReads.includes('selection.changed')) host.send({ type: 'watched', name: 'selection.changed', event });
+      return listeners.emit('selection.changed', event);
+    }
+    if (kind === 'model') {
+      const event = { elementId: (data as { elementId: string }).elementId };
+      if (outsideReads.includes('model.changed')) host.send({ type: 'watched', name: 'model.changed', event });
+      return listeners.emit('model.changed', event);
+    }
     // At most once a frame, and only when what is under the pointer changed.
     pointerOver = (data as { over: string | null }).over;
     if (pointerFrame) return;
@@ -450,7 +461,7 @@ export function startPage(host: PageHost): void {
   }
   function watch(restart = false): void {
     for (const [name, kind] of Object.entries(watched) as [EventName, Watch][]) {
-      const wanted = toolkit !== null && (place === 'partStudio' || place === 'assembly') && listeners.listens(name);
+      const wanted = toolkit !== null && (place === 'partStudio' || place === 'assembly') && (listeners.listens(name) || (outsideReads as EventName[]).includes(name));
       const stop = watches.get(kind);
       if (stop && (!wanted || restart)) {
         watches.delete(kind);
@@ -1058,6 +1069,10 @@ export function startPage(host: PageHost): void {
         break;
       case 'navigated':
         if (toolkit) watchPlace();
+        break;
+      case 'outside':
+        outsideReads = message.events;
+        watch();
         break;
     }
   });
