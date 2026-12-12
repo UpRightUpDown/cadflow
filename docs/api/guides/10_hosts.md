@@ -72,6 +72,18 @@ try {
 }
 ```
 
+A picture, or any other answer that is not text, comes through as base64 when host code asks for `answerAs: 'base64'`. Page code then shows it as a `data:` address, the only kind of picture it can show:
+
+```ts
+// In host code, with example.com in the manifest's network.
+cadflow.functions.handle('acme.picture', async () => (await cadflow.net.fetch('https://example.com/bolt.png', { answerAs: 'base64' })).text);
+
+// In page code.
+const picture = await cadflow.functions.call('acme.picture');
+const { React } = cadflow.screen;
+cadflow.screen.show({ place: 'side', title: 'Bolt' }, React.createElement('img', { src: `data:image/png;base64,${picture}`, alt: 'Bolt' }));
+```
+
 In host code, `cadflow` has `files`, `net` and `programs`, and the parts that need no page: commands, functions, settings, `notify` and `log`. The toolkit and events work only in page code, and throw `not-available` in the host; files, the network and programs throw it in page code. Host code calls its own page functions, and those of the packages it needs, in the tab on screen.
 
 Host code is plain JavaScript with nothing else in scope: no `require`, `process` or `fetch`. It cannot make code from text with `eval` or `new Function`, and cadflow refuses host code that holds an `import()`, even in a string. Bundle what it uses into the one file, and use `cadflow` for anything outside its own memory. A path, an address or a program outside what your manifest asks for is refused with `not-allowed`.

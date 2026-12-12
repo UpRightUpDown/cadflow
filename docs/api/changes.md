@@ -38,3 +38,4 @@ There is one version of the api, the current one: cadflow keeps no old behaviour
 - Removed: `cadflow.settings.onChange`. Listen for `setting.changed` instead, which comes once for each setting that changed.
 - New: `cadflow.onshape` runs Onshape's own commands. `commands` lists what Onshape's tool search offers in the tab on screen, `run` runs one as its button does and fills in its dialog, `commit` makes one of Onshape's own Part Studio features as a step of `partStudio.change`, and `closeDialog` closes the open dialog without its changes. `cadflow.functions.call` offers each as `cadflow.onshape.<name>`.
 - New: `cadflow.onshape.undo` and `cadflow.onshape.redo` undo and redo as Onshape's Ctrl+Z and Ctrl+Y do, whole steps included, and answer the entries they took back or put back.
+- New: `cadflow.net.fetch` takes `answerAs: 'base64'` and answers bytes, such as a picture, as base64 in `text`. Page code shows a picture with an `img` whose `src` is a `data:` address.

@@ -37,6 +37,8 @@ The toolkit never guesses. If it is not sure it understands Onshape's page, it d
 
 Left out on purpose: a package template or scaffold, editor plugins, a log screen or console, telemetry or a server of cadflow's own, and going back to an earlier version of a package.
 
+No package code runs in Onshape's own world, the one the toolkit uses. Code there holds the person's session: it could call Onshape's REST API as them, fake clicks and send anything anywhere, and no line on a review makes that safe to agree to. A package that needs more of Onshape gets it as a toolkit primitive, and one that needs a site outside Onshape names it in `asks` and reaches it from its host.
+
 ## Processes
 
 | Process | Runs | Trust |
@@ -54,7 +56,7 @@ Chromium's profile (cookies, so the Onshape sign-in, and caches) lives in the op
 
 The main process reads every package's manifest and code from the user folder, so it can list and check a package without running it. While a package is on, its commands join the one command registry and its code goes to every tab showing an Onshape document, and to no other page.
 
-In each tab, the preload's page runtime starts each package in an isolated world of its own, with a content security policy that refuses the package's own network requests. A package's world gets one object, `cadflow`, whose calls go through the runtime: commands, its own settings, notices, the log and the toolkit. The runtime tags every message to the main process with the package it came from, so one package cannot speak as another. The main process checks each message against its schema where it arrives, because a tab runs Onshape's code and every package's.
+In each tab, the preload's page runtime starts each package in an isolated world of its own, with a content security policy that refuses the package's own network requests and allows only `data:` pictures. A package's world gets one object, `cadflow`, whose calls go through the runtime: commands, its own settings, notices, the log and the toolkit. The runtime tags every message to the main process with the package it came from, so one package cannot speak as another. The main process checks each message against its schema where it arrives, because a tab runs Onshape's code and every package's.
 
 Nothing can stop code that is already running in an isolated world: its timers and listeners outlive the world's link to cadflow. So a tab that loses a package whose code it was given, because the person turned the package off, its folder went, or the tab left the Onshape documents in place, loads again. A package that is still on but changed or broke, as while a developer rebuilds it, stops or restarts in a new world in place, so the document stays open. Its world keeps track of the timers, animation frames, event listeners and mutation observers its code starts and ends them when it stops; this trusts the package, which is still on, and is why turning one off reloads instead. Code that failed as it started is not run again in that tab until it changes.
 
