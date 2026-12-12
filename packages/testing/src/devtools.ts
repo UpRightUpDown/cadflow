@@ -118,6 +118,13 @@ export class Page {
   }
 }
 
+/** The page of the cadflow started on `profile` whose address passes `match`, once there is one. */
+export async function findPage(profile: string, what: string, match: (url: string) => boolean): Promise<Page> {
+  const port = await devtoolsPort(profile);
+  const target = await waitFor(what, async () => (await pages(port)).find((each) => match(each.url)));
+  return Page.open(target.webSocketDebuggerUrl);
+}
+
 /** Opens an Onshape page in a tab of its own, hands the page to `act`, and closes the tab. */
 export async function onOnshape<T>(client: ControlClient, profile: string, act: (page: Page) => Promise<T>, url = onshapeHome): Promise<T> {
   const port = await devtoolsPort(profile);
