@@ -515,7 +515,7 @@ Exports the Part Studio on screen, or some of its parts, to a file, as Onshape's
 - `rejected`: Onshape refused the export or could not make the file, such as for a part that is not there. The message is Onshape's own.
 - `too-large`: The file is larger than 50 MB.
 - `not-available`: Onshape's page has changed and cadflow cannot export. Onshape's own Export dialog may still work.
-- `failed`: Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program or a command, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
+- `failed`: Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -682,7 +682,7 @@ Exports the Assembly on screen to a file, as `partStudio.export` exports a Part 
 - `rejected`: Onshape refused the export or could not make the file, such as for an Assembly with nothing visible in it. The message is Onshape's own.
 - `too-large`: The file is larger than 50 MB.
 - `not-available`: Onshape's page has changed and cadflow cannot export. Onshape's own Export dialog may still work.
-- `failed`: Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program or a command, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
+- `failed`: Onshape did not make the file in time, or the file took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. A file Onshape makes later is in its notifications, to download there.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**

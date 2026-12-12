@@ -13,7 +13,7 @@ const disposition = (name: string) => `attachment; filename*=UTF-8''${encodeURIC
 
 type Listener = (event: unknown) => void;
 
-function page(options: { elementType?: number; secure?: boolean; refuse?: string; translation?: 'done' | 'failed' | 'never'; size?: number; noExport?: boolean } = {}) {
+function page(options: { elementType?: number; secure?: boolean; refuse?: string; translation?: 'done' | 'failed' | 'never'; size?: number; noExport?: boolean; fetchAfter?: number } = {}) {
   const posted: { url: string; body: Record<string, unknown>; config: unknown }[] = [];
   const fetched: string[] = [];
   const translated: Record<string, unknown>[] = [];
@@ -44,7 +44,7 @@ function page(options: { elementType?: number; secure?: boolean; refuse?: string
       },
       get: (url: string) => {
         fetched.push(url);
-        return Promise.resolve(answer(step, 'Part Studio 1.step'));
+        return new Promise((resolve) => setTimeout(() => resolve(answer(step, 'Part Studio 1.step')), options.fetchAfter ?? 0));
       },
     },
     CapabilitiesService: { checkUseDocumentExportSecureEndpointCurrentlyEnabled: () => options.secure ?? true },
@@ -137,6 +137,18 @@ describe('onshapeExport', () => {
     expect(p.deleted).toEqual([]);
   });
 
+  it('leaves the notification when the file arrived only after the caller stopped waiting', async () => {
+    vi.useFakeTimers();
+    const p = page({ translation: 'never', fetchAfter: 20_000 });
+    const answer = onshapeExport({ fail: [] }, p.root).call('partStudio.export', { format: 'step' });
+    await vi.advanceTimersByTimeAsync(50_000);
+    const [listener] = p.listeners;
+    listener!({ notifications: [{ btNotification: { eventKey: `Download:${String(p.translated[0]!.connectionId)}` }, connectionId: p.translated[0]!.connectionId, foreignId: 'f1', documentId: 'd1', id: 'n1' }] });
+    await vi.runAllTimersAsync();
+    expect(await answer).toHaveProperty('value');
+    expect(p.deleted).toEqual([]);
+  });
+
   it('exports to STEP by Onshape’s translation, and answers the file once its own notification comes', async () => {
     const p = page();
     const answer = await onshapeExport({ fail: [] }, p.root).call('partStudio.export', { format: 'step', parts: ['JHD'] });
@@ -200,7 +212,7 @@ describe('onshapeExport', () => {
   it('is off when Onshape’s export service is missing or works another way', async () => {
     expect(await onshapeExport({ fail: [] }, page({ noExport: true }).root).call('partStudio.export', { format: 'stl' })).toMatchObject({ error: { code: 'not-available' } });
     // Onshape making STL another way turns off only STL.
-    expect(await onshapeExport({ fail: [] }, page({ secure: false }).root).call('partStudio.export', { format: 'stl' })).toMatchObject({ error: { code: 'not-available' } });
+    expect(await onshapeExport({ fail: [] }, page({ secure: false }).root).call('partStudio.export', { format: 'stl' })).toEqual({ error: { code: 'not-available', message: 'STL export is off: Onshape makes STL files another way, which cadflow does not know. Onshape itself is fine.' } });
     expect(await onshapeExport({ fail: [] }, page({ secure: false }).root).call('partStudio.export', { format: 'step' })).toHaveProperty('value');
     expect(await onshapeExport({ fail: ['translation'] }, page().root).call('partStudio.export', { format: 'step' })).toMatchObject({ error: { code: 'not-available' } });
     expect(onshapeExport({ fail: [] }, page({ noExport: true }).root).selfTest(false)).toContainEqual(expect.objectContaining({ piece: 'exportService', ok: false }));

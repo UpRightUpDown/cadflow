@@ -34,9 +34,9 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
   // again keeps it polling fast while a translation runs.
   const pollAgainEvery = 2 * 60_000;
   const largest = 50 * 1024 * 1024;
-  // An outside program's call and a package's command stop waiting after this long. A file ready
-  // later has no one to take it, so its notification stays in Onshape's for the person to download.
-  const callersWait = 60_000;
+  // Callers stop waiting at 60 s, counted from before the call reached the page, so a little less here.
+  // A file ready later has no one to take it, so its notification stays in Onshape's for the person.
+  const callersWait = 55_000;
 
   // Onshape's names for the formats, and the extension it gives each translated file.
   const formats: Record<string, string> = { stl: 'STL', step: 'STEP', parasolid: 'PARASOLID', iges: 'IGES' };
@@ -169,7 +169,7 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
     if (format === 'STL') {
       // The dialog's STL is made at once: its address and request, as its own service makes and sends
       // them. Only the address that answers the file itself is known to cadflow.
-      if (call(service.CapabilitiesService, 'checkUseDocumentExportSecureEndpointCurrentlyEnabled') !== true) throw new Missing('Onshape makes STL files another way, which cadflow does not know.');
+      if (call(service.CapabilitiesService, 'checkUseDocumentExportSecureEndpointCurrentlyEnabled') !== true) throw fail('not-available', 'STL export is off: Onshape makes STL files another way, which cadflow does not know. Onshape itself is fine.');
       const address = String(call(service, 'makePostExportUrl', ...where, documentId, elementId, workspaceId, format, String(model.get('microversionId'))));
       const [base, query = ''] = address.split('?', 2);
       const asked = Object.fromEntries(new URLSearchParams(query));
@@ -284,7 +284,22 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
       call(bus, 'broadcast', 'TRANSLATE_REQUESTED');
       const done = await bounded(() => ready, makeWithin, 'Onshape may still make the file: it will be in Onshape’s notifications.');
       if (done instanceof Failure) throw done;
-      // The page deletes a download notification it used; so does cadflow, unless the caller may have stopped waiting.
+      const address = String(call(service, 'makeDownloadForeignUrl', ...where, done.documentId, done.foreignId));
+      let answer: { name: string; data?: string };
+      if (save) {
+        call(service.DownloadService, 'downloadURL', address, () => undefined);
+        answer = { name: `${name}.${extensions[format]}` };
+      } else {
+        let response: Response;
+        try {
+          response = await bounded(() => call(service.$http, 'get', address, { responseType: 'blob' }) as Promise<Response>, makeWithin, 'Export again.');
+        } catch (error) {
+          throw await refusal(error);
+        }
+        answer = await file(response, `${name}.${extensions[format]}`);
+      }
+      // The page deletes a download notification it used; so does cadflow once the file is in hand,
+      // unless the caller may have stopped waiting and the notification is the only way left to it.
       if (Date.now() - started < callersWait) {
         try {
           call(call(notifications, 'delete', { notificationId: done.id }), 'subscribe', { next: () => undefined, error: () => undefined });
@@ -292,18 +307,7 @@ export function onshapeExport(options: { fail: string[] }, root: unknown = globa
           // Left in Onshape's notifications, which is all.
         }
       }
-      const address = String(call(service, 'makeDownloadForeignUrl', ...where, done.documentId, done.foreignId));
-      if (save) {
-        call(service.DownloadService, 'downloadURL', address, () => undefined);
-        return { name: `${name}.${extensions[format]}` };
-      }
-      let response: Response;
-      try {
-        response = await bounded(() => call(service.$http, 'get', address, { responseType: 'blob' }) as Promise<Response>, makeWithin, 'Export again.');
-      } catch (error) {
-        throw await refusal(error);
-      }
-      return file(response, `${name}.${extensions[format]}`);
+      return answer;
     } finally {
       clearInterval(poll);
       subscription.unsubscribe();
