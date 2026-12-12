@@ -4,6 +4,7 @@ import { keysAdd, keysChange, keysRemove, type Binding, type CommandInfo, type S
 import { chordFromInput, formatKeys, type Chord } from '@cadflow/runtime/keys';
 import { Button } from '@cadflow/ui/components/button';
 import { Kbd } from '@cadflow/ui/components/kbd';
+import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, failureMessage } from '../bridge.ts';
 import { matches, Screen } from './Screen.tsx';
 
@@ -156,9 +157,9 @@ export function KeysScreen({ state }: { state: ShellState }) {
           const adding = editing?.command === command.id && editing.replacing === null;
           return (
             <div key={command.id} className="group grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_88px_72px] items-start gap-x-4 py-0.5">
-              <span className="pt-1 text-sm text-foreground" title={command.id}>
-                {command.title}
-              </span>
+              <Tooltip label={command.id} side="top">
+                <span className="justify-self-start pt-1 text-sm text-foreground">{command.title}</span>
+              </Tooltip>
               <div className="col-span-3 flex flex-col gap-0.5">
                 {bindings.map((binding, index) => (
                   <div key={idOf(binding)} className="grid grid-cols-[minmax(0,1.4fr)_88px_72px] items-start gap-x-4">

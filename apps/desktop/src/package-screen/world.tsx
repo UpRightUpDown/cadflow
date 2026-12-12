@@ -106,6 +106,7 @@ function makeScreen(raw: ScreenRaw) {
       <section className="screen-enter flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface text-surface-foreground shadow-overlay">
         <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3">
           <h2 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
+          {/* oxlint-disable-next-line cadflow/tooltips-from-ui -- this draws in a closed shadow root in Onshape's page, which the shared tooltip's portal cannot reach. */}
           <Button variant="ghost" size="icon-sm" aria-label={`Close ${title}`} title="Close" onClick={onClose}>
             <Icon name="x" size={14} />
           </Button>

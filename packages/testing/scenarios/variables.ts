@@ -12,6 +12,7 @@ import { packagesTurnOn } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape({
   packages: ['acme.variables', 'acme.pairs', 'globex.limits'],
@@ -28,13 +29,9 @@ const listed = async () => (await run('acme.variables.list')) as Listed;
 const expressions = async () => (await listed()).variables.map((v) => `#${v.name} = ${v.expression}`);
 // Waits for something Onshape shows a moment after it is asked.
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, what: string): Promise<T> {
-  const end = Date.now() + 15_000;
-  for (;;) {
-    const value = await read();
-    if (done(value)) return value;
-    if (Date.now() > end) throw new Error(`${what} did not happen; last read ${JSON.stringify(value)}.`);
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
+  let last: T | undefined;
+  const shown = await poll(() => `${what}; last read ${JSON.stringify(last)}`, async () => ((last = await read()), done(last) && { value: last }), 15_000);
+  return shown.value;
 }
 // The Part Studio's tab, where the run's variable is.
 let partStudio: number | null = null;

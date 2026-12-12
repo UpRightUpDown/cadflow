@@ -87,6 +87,5 @@ Before changing code under `packages/` or `apps/`, check that folder for an `AGE
 
 ## Code
 
-- No barrel files. Import from the file that defines the thing.
 - Data that enters cadflow from outside its own code is checked with a Zod schema where it enters.
 - A rule that has to be remembered gets forgotten. When the same mistake happens twice, make it a lint rule or a check and delete the sentence that described it.
