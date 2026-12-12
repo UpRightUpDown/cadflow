@@ -286,6 +286,9 @@ export class Settings {
     const value = this.get(definition.id);
     const { check: _check, ...shown } = definition as SettingDefinition & { check?: unknown };
     const fallback = normal(definition, definition.default);
-    return { ...shown, default: fallback, value, changed: !sameValue(value, fallback) };
+    // Keys waited on are compared with keys as they are answered, in the same spelling.
+    const target = definition.when && this.#definitions.get(definition.when.setting);
+    const when = definition.when && target?.type === 'key' && typeof definition.when.is === 'string' ? { ...definition.when, is: normal(target, definition.when.is) as string } : definition.when;
+    return { ...shown, ...(when ? { when } : {}), default: fallback, value, changed: !sameValue(value, fallback) };
   }
 }

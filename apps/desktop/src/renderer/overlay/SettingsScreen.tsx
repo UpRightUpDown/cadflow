@@ -172,7 +172,17 @@ function KeySetting({ setting, platform, onError }: { setting: SettingInfo; plat
         {keys ? 'Change keys' : 'Record keys'}
       </Button>
       {keys && (
-        <Button variant="quiet" size="sm" onClick={() => call(settingsSet, { id: setting.id, value: '' }).then(() => onError(null), (error: unknown) => onError(failureMessage(error)))}>
+        <Button
+          variant="quiet"
+          size="sm"
+          onClick={() =>
+            call(settingsSet, { id: setting.id, value: '' }).then(
+              // The button goes once there are no keys, so focus moves to the one that records them.
+              () => (onError(null), document.getElementById(setting.id)?.focus()),
+              (error: unknown) => onError(failureMessage(error)),
+            )
+          }
+        >
           Clear keys
         </Button>
       )}

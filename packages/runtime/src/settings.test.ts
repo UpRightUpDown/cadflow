@@ -279,6 +279,13 @@ describe('Settings', () => {
       expect(settings.list().find((s) => s.id === 'acme.standards')?.changed).toBe(false);
     });
 
+    it('writes the keys a setting waits on as it writes the keys themselves', () => {
+      const { settings } = settingsIn();
+      settings.define([...kinds, { ...common, id: 'acme.panel', title: 'Panel', type: 'text', default: '', when: { setting: 'acme.insert', is: 'mod+k' } }]);
+      settings.set('acme.insert', 'Mod+K');
+      expect(settings.list().find((s) => s.id === 'acme.panel')?.when?.is).toBe(settings.get('acme.insert'));
+    });
+
     it('takes keys three presses long, however long their text', () => {
       const settings = defined();
       settings.set('acme.insert', 'Ctrl+Alt+Shift+PageDown Ctrl+Alt+Shift+PageDown Ctrl+Alt+Shift+PageDown');
