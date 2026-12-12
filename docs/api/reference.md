@@ -2751,6 +2751,19 @@ Errors:
 
 - `tab-not-found`: No open tab has that id.
 
+### events.read
+
+Read what happened in cadflow since it started: tabs opened, closed, switched and navigated, commands finished, documents opened and closed, packages and settings changed, the place, the model and the selection changed, and the person going idle and coming back. Pass `next` back as `after` with `wait` to follow them. model.changed and selection.changed come only while a program reads them. Access: read.
+
+Arguments:
+
+- `after` (optional): `number`. Only events after this seq. Without it, the latest events.
+- `names` (optional): `("tab.opened" | "tab.closed" | "tab.switched" | "tab.navigated" | "command.finished" | "document.opened" | "document.closed" | "package.changed" | "setting.changed" | "person.idle" | "person.active" | "place.changed" | "model.changed" | "selection.changed")[]`. Only these events. Without it, every one.
+- `limit` (optional): `number`. Without it: `200`.
+- `wait` (optional): `boolean`. If no event matches yet, wait for one, for up to 25 seconds. Without it: `false`.
+
+Answers: `{ events: ({ seq: number; time: string; name: "tab.opened" | "tab.closed" | "tab.switched" | "tab.navigated" | "command.finished" | "document.opened" | "document.closed" | "package.changed" | "setting.changed" | "person.idle" | "person.active" | "place.changed" | "model.changed" | "selection.changed"; tab?: number; data: { [key: string]: JSON } })[]; next: number }`
+
 ### commands.list
 
 List every command, with its keys and whether it can run now. Access: read.
