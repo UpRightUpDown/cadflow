@@ -6,11 +6,11 @@
 // every function @places and an @example that runs in the made-up package acme.
 
 /**
- * A place a function or command works in. `onshape` is any Onshape document. `partStudio` and
- * `assembly` are the kind of tab the document shows. `app` is your host code, which runs in your
+ * A place a function or command works in. `onshape` is any Onshape document. `partStudio`,
+ * `assembly` and `drawing` are the kind of tab the document shows. `app` is your host code, which runs in your
  * package's host with or without a document open: a command in the app place runs there.
  */
-export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly';
+export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'drawing';
 
 /** A setting's value: `true` or `false` for an on/off setting, and text for the rest. */
 export type SettingValue = boolean | string;

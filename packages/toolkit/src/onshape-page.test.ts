@@ -27,7 +27,7 @@ function selectionList() {
   };
 }
 
-function page(elementType = 0) {
+function page(elementType = 0, dataType = '') {
   const turned: string[] = [];
   const nodes = [
     backbone({ featureId: 'Origin', name: 'Origin', featureType: 'origin', isDefaultFeature: true, hasRegenError: 0, suppressed: false }),
@@ -39,7 +39,7 @@ function page(elementType = 0) {
   ];
   const changes = new Map<string, Set<() => void>>();
   const element = {
-    ...backbone({ elementId: 'e1', name: 'Part Studio 1', elementType, microversionId: { theId: 'm1' } }),
+    ...backbone({ elementId: 'e1', name: 'Part Studio 1', elementType, dataType, microversionId: { theId: 'm1' } }),
     nodes,
     getVisibleBodiesParts: () => [] as unknown[],
     on: (name: string, fn: () => void) => changes.set(name, (changes.get(name) ?? new Set()).add(fn)),
@@ -101,7 +101,9 @@ describe('onshapePage', () => {
   it('knows the place from the tab of the document on screen', () => {
     expect(onshapePage({ fail: [] }, page(0).root).place()).toBe('partStudio');
     expect(onshapePage({ fail: [] }, page(1).root).place()).toBe('assembly');
+    // Every app tab is type 5; a Drawing is the one whose data is Onshape's drawing app's.
     expect(onshapePage({ fail: [] }, page(5).root).place()).toBe('onshape');
+    expect(onshapePage({ fail: [] }, page(5, 'onshape-app/drawing').root).place()).toBe('drawing');
     expect(onshapePage({ fail: [] }, {}).place()).toBe('none');
   });
 

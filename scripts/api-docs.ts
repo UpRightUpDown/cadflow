@@ -98,7 +98,7 @@ export function manifestProblems(schema: Schema): string[] {
   return problems;
 }
 
-const placeNames: Record<string, string> = { app: 'host code', onshape: 'any Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly' };
+const placeNames: Record<string, string> = { app: 'host code', onshape: 'any Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly', drawing: 'a Drawing' };
 const fence = (lang: string, code: string) => `\`\`\`${lang}\n${code}\n\`\`\``;
 const cell = (text: string) => text.replaceAll('|', '\\|');
 
