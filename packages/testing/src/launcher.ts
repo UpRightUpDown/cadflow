@@ -35,7 +35,7 @@ export const examplePackages = join(import.meta.dirname, '../packages');
  * pictures show the shell as a person has it after the tour.
  */
 export async function launchApp(
-  options: { run?: string; env?: NodeJS.ProcessEnv; onshape?: boolean; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
+  options: { run?: string; env?: NodeJS.ProcessEnv; onshape?: boolean; devtools?: boolean; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
 ): Promise<LaunchedApp & { run: string }> {
   const run = options.run ?? mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
   const userFolder = join(run, 'user');
@@ -53,8 +53,9 @@ export async function launchApp(
   const show = env.CADFLOW_SHOW_WINDOW === '1';
   const profile = join(run, 'profile');
   // A restart on the same run must read the port this start writes, not the last one's.
-  if (options.onshape) forgetDevtoolsPort(profile);
-  const { client, child } = await launch({ userFolder, profile, detached: false, show, env, args: options.onshape ? devtoolsArgs : [] });
+  const devtools = options.onshape || options.devtools;
+  if (devtools) forgetDevtoolsPort(profile);
+  const { client, child } = await launch({ userFolder, profile, detached: false, show, env, args: devtools ? devtoolsArgs : [] });
   if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   try {
