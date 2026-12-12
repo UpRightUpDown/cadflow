@@ -1451,6 +1451,31 @@ describe('onshapeChanges', () => {
     expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
   });
 
+  it('says how far a step has got after each change', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const seen: [number, number][] = [];
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block), progress: (done: number, of: number) => seen.push([done, of]) });
+    expect(seen).toEqual([
+      [0, 2],
+      [1, 2],
+      [2, 2],
+    ]);
+  });
+
+  it('stops a step before its next change when asked, takes back what it made and says how far it got', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    expect(changes.call('step.stop', {})).toEqual({ value: { stopped: false } });
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block), progress: (done: number) => done === 1 && changes.call('step.stop', {}) });
+    expect(answer).toEqual({ error: { code: 'cancelled', message: 'Stopped after 1 of 2 changes. cadflow took them back.' } });
+    expect(page.features()).toEqual([]);
+    expect(page.lists.undoStrings).toEqual([]);
+    expect(page.sent.filter((name) => name === 'ui.GBTUiAddFeatureCall')).toHaveLength(1);
+    // A stop asked while no step runs stops nothing later.
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
+  });
+
   it('takes back the first change when the second is answered but not made', async () => {
     const page = studio({ drop: ['ui.GBTUiFeatureSuppressionStatus'] });
     const changes = onshapeChanges({ fail: [] }, page.root);

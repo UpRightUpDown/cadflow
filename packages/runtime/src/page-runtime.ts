@@ -719,13 +719,16 @@ export function startPage(host: PageHost): void {
     const visit = tab !== undefined && tab !== elementId;
     // What the toolkit did is the answer, whatever a handler returns after passing the step on.
     let done: ToolkitAnswer | undefined;
+    // The main process hears how far the step has got, so the person sees it and can stop it.
+    const progress = (doneSoFar: number, of: number) => host.send({ type: 'step', step: { package: pkg.id, place: where, done: doneSoFar, of } });
     const send = (event: { changes?: unknown }) =>
       inTurn(async () => {
         if (!alive(pkg)) return off(pkg.name);
         if (visit) visiting++;
         try {
-          return await toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, workspaceId, by: pkg.name, ...(tab === undefined ? {} : { tab }) });
+          return await toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, workspaceId, by: pkg.name, progress, ...(tab === undefined ? {} : { tab }) });
         } finally {
+          host.send({ type: 'step', step: null });
           // Onshape may have set up what is watched anew as it went back.
           if (visit && --visiting === 0) {
             watch(true);
@@ -1168,6 +1171,9 @@ export function startPage(host: PageHost): void {
       case 'event':
         listeners.emit(message.name, message.event);
         break;
+      case 'stopStep':
+        toolkit?.call('step.stop', {});
+        return;
       case 'navigated':
         if (toolkit) watchPlace();
         break;

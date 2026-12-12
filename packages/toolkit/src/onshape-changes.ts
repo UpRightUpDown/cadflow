@@ -476,6 +476,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   const idle = () => Object.keys(((use('connection') as Any).connection as { waitingPromises: object }).waitingPromises).length === 0;
   // A step is being sent: its changes are in the undo list or on their way.
   let running = false;
+  // Whether the person asked the running step to stop: it stops before its next change.
+  let stopAsked = false;
   function watch(raw: Any): void {
     if (watched.has(raw)) return;
     const observable = call(raw, 'getMessagesToServerObservable');
@@ -2664,7 +2666,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return { entries };
   }
 
-  async function runStep(kind: Kind, plan: PlannedChange[] | PlannedAssemblyChange[], target: string, by: string): Promise<{ added: string[]; refs: Record<string, string> }> {
+  async function runStep(kind: Kind, plan: PlannedChange[] | PlannedAssemblyChange[], target: string, by: string, progress: (done: number, of: number) => void): Promise<{ added: string[]; refs: Record<string, string> }> {
     if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
     const where = tabName[kind];
     // The step was asked for in the tab that was on screen then; a step that waited its turn may find another, or none.
@@ -2734,8 +2736,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         return false;
       }
     };
+    progress(0, prepared.length);
     try {
       for (const [index, pending] of prepared.entries()) {
+        if (stopAsked) throw fail('cancelled', index === 0 ? 'Stopped before the first change, so nothing was changed.' : `Stopped after ${index} of ${prepared.length} changes.`);
         if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
         let started: Started | null = null;
         let versionBefore = '';
@@ -2836,6 +2840,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         }
         made.push(started.description);
         madeBy.push(pending);
+        progress(index + 1, prepared.length);
       }
       // A variable set to what it already held sends nothing, and must build all the same.
       const mustBuild = new Set(prepared.map((pending) => pending.mustBuild?.()).filter((id) => id !== undefined));
@@ -2888,6 +2893,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       } finally {
         clearInterval(looking);
       }
+      if (error instanceof Failure && codeOf(error) === 'cancelled' && made.length > 0) throw fail('cancelled', `${error.message} cadflow took them back.`);
       throw error;
     }
     await remember(elementId, made, before, othersAtStart);
@@ -3047,6 +3053,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       });
     },
     call(name, args) {
+      if (name === 'step.stop') {
+        if (running) stopAsked = true;
+        return { value: { stopped: running } };
+      }
       if (name === 'assembly.configuration') return readConfiguration(args);
       if (name === 'assembly.mateValues') return readMateValues(args);
       if (name === 'onshape.undo' || name === 'onshape.redo') return undoCall(name, args);
@@ -3055,7 +3065,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const missing = broken(name, [...needs[kind], ...extrasFor(kind, (args as { plan?: unknown } | null)?.plan)]);
       if (missing) return missing;
       const where = kind === 'partStudio' ? 'a Part Studio' : 'an Assembly';
-      const { plan, elementId, by, workspaceId, tab } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown; tab?: unknown };
+      const { plan, elementId, by, workspaceId, tab, progress } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown; tab?: unknown; progress?: unknown };
       if (tab !== undefined && typeof tab !== 'string') return { error: { code: 'invalid-args', message: `Give ${name} the id of ${where} as its tab, or no tab for the one on screen.` } };
       // A step to another tab opens it for the step, and the tab on screen can be any.
       const given = typeof tab === 'string';
@@ -3071,8 +3081,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const target = typeof tab === 'string' ? tab : elementId;
       const run = queue.then(async () => {
         running = true;
+        stopAsked = false;
         stepWorkspace = workspaceId;
         let went = false;
+        // How far the step has got goes to whoever asked, and a fault there never stops the step.
+        const report = (done: number, of: number) => {
+          try {
+            if (typeof progress === 'function') progress(done, of);
+          } catch {
+            // Only the report is lost.
+          }
+        };
         try {
           if (given) {
             const found = (call(documentModel(), 'getElements') as Node[]).find((t) => t.get('elementId') === tab);
@@ -3087,7 +3106,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             went = true;
             await open(target, kind);
           }
-          return await runStep(kind, plan, target, typeof by === 'string' ? by : 'cadflow');
+          return await runStep(kind, plan, target, typeof by === 'string' ? by : 'cadflow', report);
         } finally {
           // Back to the tab the person was on, unless they went to another meanwhile. The step's
           // answer stands whatever happens on the way back.
@@ -3100,6 +3119,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           };
           if (went && (onTab(target) || none())) await open(elementId, null).catch(() => {});
           running = false;
+          stopAsked = false;
           stepWorkspace = undefined;
         }
       });
@@ -3118,6 +3138,6 @@ export function withChanges(page: OnshapePage, changes: OnshapeChanges): Onshape
     workspace: () => page.workspace(),
     watch: (kind, fn) => page.watch(kind, fn),
     selfTest: (commit) => [...page.selfTest(commit), ...changes.selfTest(commit)],
-    call: (name, args) => (['partStudio.change', 'assembly.change', 'assembly.configuration', 'assembly.mateValues', 'onshape.undo', 'onshape.redo'].includes(name) ? changes.call(name, args) : page.call(name, args)),
+    call: (name, args) => (['partStudio.change', 'assembly.change', 'assembly.configuration', 'assembly.mateValues', 'onshape.undo', 'onshape.redo', 'step.stop'].includes(name) ? changes.call(name, args) : page.call(name, args)),
   };
 }

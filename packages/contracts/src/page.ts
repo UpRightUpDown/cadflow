@@ -86,7 +86,9 @@ export type MainToPage =
   /** The events an outside program reads that only the page sees: it watches for them and answers `watched`. */
   | { type: 'outside'; events: WatchedOutside[] }
   /** Runs code in a package's world, for an outside program. The page answers `result` or `error`, as for `run`. */
-  | { type: 'eval'; call: number; package: string; code: string };
+  | { type: 'eval'; call: number; package: string; code: string }
+  /** Stops the step of changes running in this page before its next change. */
+  | { type: 'stopStep' };
 
 const packageId = z.string().max(60);
 /** A text cut to `max` characters, for what a page or a host sends. */
@@ -176,6 +178,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('topRow'), package: packageId, item: topRowItem.nullable() }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.
   z.object({ type: z.literal('runCommand'), package: packageId, command: z.string().max(200) }),
+  // How far the step of changes running in this page has got, or null once it ends.
+  z.object({ type: z.literal('step'), step: z.object({ package: packageId, place: z.enum(['partStudio', 'assembly']), done: z.number().int().nonnegative(), of: z.number().int().nonnegative() }).nullable() }),
 ]);
 export type TraceEntry = z.input<typeof traceEntry>;
 export type PageMessage = z.infer<typeof pageMessage>;
