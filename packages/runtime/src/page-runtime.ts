@@ -493,8 +493,9 @@ export function startPage(host: PageHost): void {
       listeners.emit('place.changed', { place, previous });
       watch(true);
       screen.placeChanged();
-      // An effect names items of the tab it was shown in.
-      endEffects();
+      // An effect names items of the tab it was shown in. Coming from no place, an effect is one
+      // made in this tab already, before the place was looked at again.
+      if (previous !== 'none') endEffects();
     } else if (shown !== element) {
       // Another tab of the same kind, such as a second Part Studio: what is watched is its own.
       element = shown;

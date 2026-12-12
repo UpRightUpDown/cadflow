@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { onshapeView } from './onshape-view.ts';
 
 // Plain objects with the shapes the toolkit looks for in Onshape's 3D view. These test the
@@ -112,7 +112,7 @@ function page(elementType = 0) {
       .filter(([name]) => name.startsWith('cadflow'))
       .flatMap(([, { selectionList, highlightType }]) => selectionList.models.map((s) => `${highlightType} ${s.getIdForCollection()}${s.suppressInteriorHighlight ? ' outline' : ''}`))
       .toSorted();
-  return { view: onshapeView({ fail: [] }, root), shown, isolate, preferences, comments, redrawn };
+  return { view: onshapeView({ fail: [] }, root), shown, isolate, preferences, comments, redrawn, known };
 }
 
 describe('view.highlight', () => {
@@ -135,12 +135,32 @@ describe('view.highlight', () => {
     expect(shown()).toEqual(['COMMENT JHD outline']);
   });
 
-  it('refuses an id Onshape does not know, and shows nothing of that call', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('refuses an id Onshape still does not show after a while, and shows nothing of that call', async () => {
+    vi.useFakeTimers();
     const { view, shown } = page();
-    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD', 'nope'] })).toEqual({
+    const answer = view.call('view.highlight', { owner: 'acme', items: ['JHD', 'nope'] });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await answer).toEqual({
       error: { code: 'invalid-args', message: 'Onshape shows nothing with the id nope in this tab.' },
     });
     expect(shown()).toEqual([]);
+  });
+
+  it('waits for an item Onshape draws a moment later, as just after the tab opens, and keeps later calls in order', async () => {
+    vi.useFakeTimers();
+    const { view, shown, known } = page();
+    const first = view.call('view.highlight', { owner: 'acme', items: ['JKL'] });
+    const second = view.call('view.highlight', { owner: 'acme', items: ['JHD'], outline: true });
+    expect(shown()).toEqual([]);
+    known.add('JKL');
+    await vi.advanceTimersByTimeAsync(250);
+    expect(await first).toEqual({ value: { items: ['JKL'] } });
+    expect(await second).toEqual({ value: { items: ['JHD'] } });
+    expect(shown()).toEqual(['COMMENT JHD outline']);
   });
 
   it('names an instance, or a face of one, in an Assembly', () => {

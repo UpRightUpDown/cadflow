@@ -314,6 +314,21 @@ describe('startPage', () => {
     expect(calls).toEqual([{ name: 'view.endEffects', args: { owner: 'acme.a' } }]);
   });
 
+  it('ends view effects when the tab on screen changes, and keeps one made as the tab first showed', async () => {
+    const calls: string[] = [];
+    let place: 'none' | 'partStudio' | 'assembly' = 'none';
+    const page = tab({ place: () => place, call: (name) => (calls.push(name), { value: {} }) });
+    await page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => cadflow.view.isolate(['JHD']));")]));
+    // Onshape's tab shows, and a package isolates before cadflow has looked at the place again.
+    place = 'partStudio';
+    await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
+    await page.send({ type: 'navigated' });
+    expect(calls.filter((name) => name.startsWith('view.'))).toEqual(['view.isolate']);
+    place = 'assembly';
+    await page.send({ type: 'navigated' });
+    expect(calls.filter((name) => name.startsWith('view.'))).toEqual(['view.isolate', 'view.endEffects']);
+  });
+
   it('reports the place, and a piece still missing once the self-test stops looking', async () => {
     vi.useFakeTimers();
     try {
