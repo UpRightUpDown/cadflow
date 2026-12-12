@@ -182,6 +182,15 @@ describe('withDrawing', () => {
     expect(checks.every((c) => !c.ok)).toBe(true);
   });
 
+  it('runs one command at a time, so a second run at once is refused rather than cancel the first', async () => {
+    const open = editor();
+    const kit = withDrawing(pageKit('drawing'), inFrame(open.root), []);
+    const [first, second] = await Promise.all([kit.call('drawing.run', { id: 'OSCREATEHATCH' }), kit.call('drawing.run', { id: 'OSNOTE' })]);
+    expect(first).toEqual({ value: { id: 'OSCREATEHATCH' } });
+    expect(second).toMatchObject({ error: { code: 'busy' } });
+    expect(open.ran).toEqual(['^C^C_OSCREATEHATCH']);
+  });
+
   it('turns nothing off while the editor has not loaded, and works once it has', async () => {
     let loaded = false;
     const frame = inFrame(editor().root);

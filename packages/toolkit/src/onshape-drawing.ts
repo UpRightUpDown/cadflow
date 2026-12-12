@@ -200,6 +200,9 @@ export function withDrawing(
 ): OnshapePage & { drawingTest(commit?: boolean): Promise<ToolkitCheck[]> } {
   // What the frame's self-test could not find stays off until the page loads again.
   const off: Record<string, string> = {};
+  // Runs and cancels go one at a time: two runs at once would both find no command open, and the
+  // second's ^C^C would cancel the first.
+  let acting: Promise<unknown> = Promise.resolve();
   const ask = async (name: string, args: unknown): Promise<ToolkitAnswer> => {
     if (!frame) return { error: { code: 'not-available', message: `${name} is off: cadflow cannot reach a Drawing's editor in this tab. Onshape itself is fine.` } };
     const request: DrawingRequest = { name, args: typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}, fail, off, element: page.element() };
@@ -219,7 +222,10 @@ export function withDrawing(
       if (!name.startsWith('drawing.') || name === 'drawing.selfTest') return page.call(name, args);
       const here = page.place();
       if (here !== 'drawing') return { error: { code: 'wrong-place', message: `${name} works only in a Drawing, and the tab on screen is not one.` } };
-      return ask(name, args);
+      if (name !== 'drawing.run' && name !== 'drawing.cancel') return ask(name, args);
+      const answer = acting.then(() => ask(name, args));
+      acting = answer;
+      return answer;
     },
     async drawingTest(commit = true) {
       const found = await ask('drawing.selfTest', {});
