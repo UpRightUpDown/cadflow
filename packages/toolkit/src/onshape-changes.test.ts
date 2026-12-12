@@ -1067,6 +1067,20 @@ describe('onshapeChanges', () => {
     expect(entry()).toMatchObject({ parameterId: 'List_src', value: 'Small', enumName: 'List_src_conf', namespace: 'eP2::mM1' });
   });
 
+  it('waits for the feature list to show a reference change, so the next step reads it as it is', async () => {
+    const page = studio({ derived: true, listLag: 250 });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    const entry = () => (page.now()[0]!.parameters[0]!.configuration as Fields[])[0]!;
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Small' } } }])).toHaveProperty('value');
+    expect(entry()).toMatchObject({ value: 'Small' });
+    expect(await run([{ addInput: { name: 'Size', options: ['Small', 'Large'], ref: 'size' } }, { passThrough: 'size', to: 'FD' }])).toHaveProperty('value');
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
+    expect((entry() as { getMessageName(): string }).getMessageName()).toBe('bsedit.GBTMParameterEnum');
+    expect(entry()).toMatchObject({ value: 'Large' });
+  });
+
   it("refuses to pass an input through that Onshape cannot match, or to a feature with no Part Studio reference, and takes the step back", async () => {
     const page = studio({ derived: true });
     const changes = onshapeChanges({ fail: [] }, page.root);

@@ -783,7 +783,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const current = () => (node(featureId).get('featureMsg') as Msg).parameters as Msg[];
       let wanted: Msg[] = [];
       const matches = () => wanted.every((w) => holds(w) === holds(current().find((p) => p.parameterId === w.parameterId)!));
+      // A Part Studio reference's edit counts once the feature list shows it, as the next change reads
+      // the reference's inputs there.
+      const references = existing !== undefined && current().some((p) => Object.hasOwn(parameters, String(p.parameterId)) && Array.isArray(p.configuration));
       return {
+        ...(references ? { showsFirst: true as const } : {}),
         start() {
           wanted = current()
             .filter((p) => Object.hasOwn(parameters, String(p.parameterId)))
@@ -1033,6 +1037,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           };
         },
         landed: passed,
+        // The next change reads the reference's inputs in the feature list.
+        showsFirst: true,
       };
     };
     const usingStudio = (given: string): Prepared => {
