@@ -782,6 +782,34 @@ const { item, at } = await cadflow.selection.pointer();
 if (item && at) cadflow.log(`Over a ${item.kind} at ${at.map((n) => n.toFixed(1)).join(', ')} mm.`);
 ```
 
+### cadflow.selection.set
+
+```ts
+set(ids: string[], options?: { add?: boolean }): Promise<Selected[]>;
+```
+
+Selects faces, edges, vertices and parts by Onshape's ids for them, such as `selection.items` and `partStudio.parts` give, in place of what was selected, as clicking each would. With `add`, adds them to what is selected. No ids clears the selection. Answers what is selected then. A selection fills the box of an open dialog that takes one, as a click would, and an item the box does not take is left out of it and of the answer.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: An id is not one this Part Studio has drawn, or `ids` is not a list of ids. Nothing was selected.
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find the selection.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const [part] = await cadflow.partStudio.parts();
+if (part) {
+  const selected = await cadflow.selection.set([part.id]);
+  cadflow.log(`Selected ${selected.length} item.`);
+  await cadflow.selection.set([]);
+}
+```
+
 ### cadflow.onshape.commands
 
 ```ts
@@ -1992,6 +2020,7 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.view.fit` | `{ args: Record<string, never>; result: Record<string, never> }` | The same as `cadflow.view.fit()`. |
 | `cadflow.selection.items` | `{ args: Record<string, never>; result: Selected[] }` | The same as `cadflow.selection.items()`. |
 | `cadflow.selection.pointer` | `{ args: Record<string, never>; result: { item: Selected \| null; at: Point \| null } }` | The same as `cadflow.selection.pointer()`. |
+| `cadflow.selection.set` | `{ args: { ids: string[]; add?: boolean }; result: Selected[] }` | The same as `cadflow.selection.set(ids, { add })`. |
 | `cadflow.onshape.commands` | `{ args: Record<string, never>; result: OnshapeCommand[] }` | The same as `cadflow.onshape.commands()`. |
 | `cadflow.onshape.run` | `{ args: { id: string; values?: { [id: string]: string \| boolean } }; result: { dialog: boolean } }` | The same as `cadflow.onshape.run(id, values)`. |
 | `cadflow.onshape.commit` | `{ args: { id: string; values?: Parameters }; result: ChangeResult }` | The same as `cadflow.onshape.commit(id, values)`. |

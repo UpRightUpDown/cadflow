@@ -60,6 +60,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - `cadflow.view.fit`: Zooms the view so the whole model fits, as Onshape's own zoom to fit does.
 - `cadflow.selection.items`: Answers what is selected, in the order it was selected, each by its kind.
 - `cadflow.selection.pointer`: Answers what is under the pointer in the 3D view, or null, and `at`, the point in the model under the pointer, or null over empty space and before the pointer has moved over the page.
+- `cadflow.selection.set`: Selects faces, edges, vertices and parts by Onshape's ids for them, such as `selection.items` and `partStudio.parts` give, in place of what was selected, as clicking each would.
 - `cadflow.onshape.commands`: Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features, an Assembly's tools, or a sketch's tools while one is open.
 - `cadflow.onshape.run`: Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does.
 - `cadflow.onshape.commit`: Makes the feature one of Onshape's own Part Studio feature commands makes, with `values`, as one step of `partStudio.change`, with no dialog: one Ctrl+Z takes it back, the step goes through `model.changing`, and a feature Onshape leaves failing is taken back.

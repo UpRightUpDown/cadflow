@@ -29,6 +29,7 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.view.fit()` | Zooms the view so the whole model fits | A Part Studio or an Assembly |
 | `cadflow.selection.items()` | Answers what is selected, each by its kind: face, edge, vertex, point, part, instance, pattern, feature or folder | A Part Studio or an Assembly |
 | `cadflow.selection.pointer()` | Answers what is under the pointer, by its kind, and the point in the model under it | A Part Studio or an Assembly |
+| `cadflow.selection.set(ids, { add })` | Selects faces, edges, vertices and parts by id, as clicks would, and answers what is selected | A Part Studio |
 | `cadflow.onshape.commands()` | Answers the commands Onshape's tool search offers here, by id and name | A Part Studio or an Assembly |
 | `cadflow.onshape.run(id, values)` | Runs one of Onshape's commands as its button does, and fills in its dialog | A Part Studio or an Assembly |
 | `cadflow.onshape.commit(id, values)` | Makes the feature one of Onshape's feature commands makes, as one step | A Part Studio |

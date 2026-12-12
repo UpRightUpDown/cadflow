@@ -4,7 +4,7 @@ import { pageMessage, type MainToPage, type PageMessage, type PagePackage } from
 import { onshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument } from '@cadflow/toolkit/onshape-document';
-import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
+import type { OnshapePage, ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
 import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { startPage, type PageHost } from './page-runtime.ts';
 
@@ -36,8 +36,8 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     onMessage: (fn) => (listener = fn),
     toolkit: ((make: unknown) => {
       const page: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, ...toolkit };
-      // Changing the model, Onshape's own commands and the document's settings answer as the rest of this toolkit does.
-      if (make === onshapeScreen) return screenKit();
+      // Changing the model, Onshape's own commands, the document's settings and the selection answer as the rest of this toolkit does.
+      if (make === onshapeScreen) return screenKit({ call: (name, args) => page.call(name, args) as ToolkitAnswer });
       return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
     }) as never,
     world: async (id, name, api, scripts) => {
@@ -285,6 +285,17 @@ describe('startPage', () => {
     );
     await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
     expect(page.of('result')[0]?.value).toEqual({ features: [{ id: 'F1' }], code: 'not-available' });
+  });
+
+  it('hands the toolkit the ids to select, and add only when given', async () => {
+    const asked: [string, unknown][] = [];
+    const page = tab({ call: (name, args) => (asked.push([name, args]), { value: [] }) });
+    await page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', async () => { await cadflow.selection.set(['JHD']); await cadflow.selection.set([], { add: true }); });")]));
+    await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
+    expect(asked.filter(([name]) => name === 'selection.set')).toEqual([
+      ['selection.set', { ids: ['JHD'] }],
+      ['selection.set', { ids: [], add: true }],
+    ]);
   });
 
   it('reports the place, and a piece still missing once the self-test stops looking', async () => {
