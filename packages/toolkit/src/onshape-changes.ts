@@ -14,9 +14,10 @@ export interface OnshapeChanges {
   /** Looks for every piece changing the place on screen needs, as `OnshapePage.selfTest` does. */
   selfTest(commit?: boolean): ToolkitCheck[];
   /**
-   * Runs `partStudio.change` or `assembly.change` with `{ plan, elementId, by }`: the step goes
+   * Runs `partStudio.change` or `assembly.change` with `{ plan, elementId, by, tab? }`: the step goes
    * only to the tab with that id, the one on screen when it was asked for, and its undo entries
-   * name `by`. Any other name answers `unknown-function`. Never throws.
+   * name `by`. With `tab`, the step goes to that tab instead: Onshape opens it for the step and
+   * then goes back to `elementId`. Any other name answers `unknown-function`. Never throws.
    */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
 }
@@ -257,6 +258,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       classesFor('assemblyFolders');
       if (!has(active(), 'createDeleteFolderMessage')) throw shapeless();
     },
+    // Onshape's own way to another tab, as its tab bar opens one, and what tells when it has: it
+    // registers the tab with the server and holds a promise until the server answers.
+    tabSwitch: () => {
+      const state = (btTs()?.injector as Any | undefined)?.StateService;
+      if (state == null) throw new Missing('Not found.');
+      const controller = use('documentController') as Any;
+      if (!has(state, 'goToElement') || !has(controller, 'getPendingElementChangePromise') || !has(controller.connection, 'getMessagesToServerObservable') || !has(controller.elementConnection, 'getElementId')) throw shapeless();
+      return state;
+    },
     undoList: () => {
       const list = ((use('documentController') as Any).commandToolbarController as Any | undefined)?.commandToolbarModel as Any | undefined;
       if (list == null) throw new Missing('Not found.');
@@ -281,10 +291,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // Whether the tab on screen is still this one: none on screen is another.
   // The workspace a running step was asked for in: another workspace can have a tab of the same id.
   let stepWorkspace: string | undefined;
+  // Any kind of tab: a step to another tab can be asked for from a Variable Studio or a Drawing.
+  const shownId = () => (call(documentModel(), 'getActiveElement') as Node | null)?.get('elementId');
   const onTab = (elementId: string) => {
     try {
       if (stepWorkspace !== undefined && documentModel().get('workspaceId') !== stepWorkspace) return false;
-      return active().get('elementId') === elementId;
+      return shownId() === elementId;
     } catch {
       return false;
     }
@@ -499,34 +511,40 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // with a step on top of the undo list becomes an undo of the whole step. A step is on top while
   // the undo list is exactly the list as it was right after the step, no step is being sent and no
   // other edit is waiting on Onshape.
+  // Onshape keeps an undo list per tab, so each tab keeps its own steps: a step in another tab leaves
+  // this one's Ctrl+Z as it was.
   interface Step {
-    elementId: string;
     descriptions: string[];
     after: string[];
   }
-  const done: Step[] = [];
-  const undone: Step[] = [];
+  const done = new Map<string, Step[]>();
+  const undone = new Map<string, Step[]>();
+  const stepsIn = (steps: Map<string, Step[]>, elementId: unknown) => {
+    const key = String(elementId);
+    if (!steps.has(key)) steps.set(key, []);
+    return steps.get(key)!;
+  };
   const hooked = new WeakSet<object>();
   function widen(message: Msg): void {
     try {
       const lists = use('undoList') as { undoStrings: string[]; redoStrings: string[] };
       const name = message.getMessageName();
       if (name === 'ui.GBTUiUndo' && message.undoSteps === 1) {
-        const step = done.at(-1);
-        if (!step || step.elementId !== message.elementId || running || unsure || !idle() || !sameList(lists.undoStrings, step.after) || lists.undoStrings.length !== step.after.length) return;
+        const step = stepsIn(done, message.elementId).at(-1);
+        if (!step || running || unsure.has(String(message.elementId)) || !idle() || !sameList(lists.undoStrings, step.after) || lists.undoStrings.length !== step.after.length) return;
         sending.add(message);
         message.undoSteps = step.descriptions.length;
         message.editDescription = message.constructEditMessage('Undo', `${step.descriptions.length} steps`);
-        undone.push(done.pop()!);
+        stepsIn(undone, message.elementId).push(stepsIn(done, message.elementId).pop()!);
       } else if (name === 'ui.GBTUiRedo' && message.redoSteps === 1) {
-        const step = undone.at(-1);
-        if (!step || step.elementId !== message.elementId || running || unsure || !idle()) return;
+        const step = stepsIn(undone, message.elementId).at(-1);
+        if (!step || running || unsure.has(String(message.elementId)) || !idle()) return;
         const under = step.after.slice(step.descriptions.length);
         if (!sameList(lists.undoStrings, under) || lists.undoStrings.length !== under.length || !sameList(lists.redoStrings, step.descriptions)) return;
         sending.add(message);
         message.redoSteps = step.descriptions.length;
         message.editDescription = message.constructEditMessage('Redo', `${step.descriptions.length} steps`);
-        done.push(undone.pop()!);
+        stepsIn(done, message.elementId).push(stepsIn(undone, message.elementId).pop()!);
       }
     } catch {
       // Runs inside Onshape's own undo: whatever happens here, its undo goes ahead unchanged.
@@ -534,15 +552,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   }
   // Waits until Onshape shows a step's entries, so the next step starts from the undo list as it
   // is, and keeps the step for Ctrl+Z and Ctrl+Y.
-  // Whether Onshape once failed to show a step's entries in time, though nothing else was sent: then
-  // the undo list cannot be relied on in this tab, and no later step takes anything back.
-  let unsure = false;
+  // The tabs where Onshape once failed to show a step's entries in time, though nothing else was
+  // sent: there the undo list cannot be relied on, and no later step takes anything back.
+  const unsure = new Set<string>();
   async function remember(elementId: string, descriptions: string[], before: string[], othersAtStart: number): Promise<void> {
     if (descriptions.length === 0) return;
     const lists = use('undoList') as { undoStrings: string[] };
     // Another edit sent during the step is in the list too, so the list cannot show the step alone.
     const shown = (await until(() => others !== othersAtStart || aligned(lists.undoStrings, descriptions, before), 1500)) && others === othersAtStart;
-    if (!shown && others === othersAtStart) unsure = true;
+    if (!shown && others === othersAtStart) unsure.add(elementId);
     // A step of one change is kept too, so its Ctrl+Z is a step's and not another edit.
     if (!shown) return;
     const model = documentModel();
@@ -550,9 +568,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       call(model, 'on', 'beforeSendUndoRedoMessage', widen);
       hooked.add(model);
     }
-    done.push({ elementId, descriptions, after: [...lists.undoStrings] });
-    if (done.length > 50) done.shift();
-    undone.length = 0;
+    const steps = stepsIn(done, elementId);
+    steps.push({ descriptions, after: [...lists.undoStrings] });
+    if (steps.length > 50) steps.shift();
+    stepsIn(undone, elementId).length = 0;
   }
 
   // What a parameter holds, for comparing a change with what Onshape read back.
@@ -2180,6 +2199,38 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   }
 
+  // Opens a tab as Onshape's tab bar does, and waits until Onshape has registered it with the server
+  // and the server answered: only then do edits to it land and its undo list show.
+  async function open(target: string, kind: Kind | null): Promise<void> {
+    const controller = () => use('documentController') as Any & { connection: Any; elementConnection?: { getElementId?: () => unknown } };
+    let registered = false;
+    const subscription = call(call(controller().connection, 'getMessagesToServerObservable'), 'subscribe', {
+      next: (message: unknown) => {
+        try {
+          // Runs inside Onshape's sending: never throws.
+          const sent = ((message as { call?: unknown } | null)?.call ?? message) as Msg & { elementIds?: unknown };
+          if (sent.getMessageName() === 'ui.document.GBTUiElementChangeRegistration' && Array.isArray(sent.elementIds) && sent.elementIds.includes(target)) registered = true;
+        } catch {
+          // Not the registration.
+        }
+      },
+    }) as { unsubscribe(): void };
+    try {
+      // What its promise answers is not the tab being ready, so the wait below is the one that counts.
+      Promise.resolve(call(use('tabSwitch'), 'goToElement', target)).catch(() => {});
+      const there = () => {
+        try {
+          return registered && onTab(target) && call(controller(), 'getPendingElementChangePromise') == null && controller().elementConnection?.getElementId?.() === target && idle() && (kind !== 'assembly' || viewCurrent());
+        } catch {
+          return false;
+        }
+      };
+      if (!(await until(there, 20_000))) throw fail('failed', 'Onshape did not open the tab in time, so nothing was changed.');
+    } finally {
+      subscription.unsubscribe();
+    }
+  }
+
   // Onshape's own undo or redo of one entry, the message its Ctrl+Z and Ctrl+Y send, so a step on
   // top is widened to the whole step just as theirs is. Answers the entries taken back or put back,
   // newest first, as the undo list shows them.
@@ -2267,7 +2318,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const before = [...lists.undoStrings];
     const othersAtStart = others;
     const failingBefore = failingNow();
-    const sure = !unsure;
+    const sure = !unsure.has(elementId);
     const foreign = () => others !== othersAtStart;
     // Whether the model shows a change; a look that fails is not yet a showing.
     const shown = async (pending: Prepared) => {
@@ -2436,6 +2487,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return { added: [...new Set([...known.values()].filter((value) => value.type !== 'input').map((value) => value.featureId))], refs };
   }
 
+  function lookFor(piece: string): boolean {
+    try {
+      use(piece);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   // The answer for `name` when one of `pieces` is off, or null when all are there.
   function broken(name: string, pieces: string[]): ToolkitAnswer | null {
     const missing = pieces.find((piece) => off.has(piece) || options.fail.includes(piece));
@@ -2472,7 +2531,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios', 'tabSwitch'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'tabSwitch'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
@@ -2527,8 +2586,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   return {
     selfTest(commit = true) {
       const here = placeNow();
-      if (!here) return [];
-      return [...needs[here], ...extras[here]].map((piece) => {
+      // The place is read through the document controller. Without it this tab cannot be told from
+      // one that is no Part Studio or Assembly, so every piece is looked for, as onshapePage does.
+      const lost = !here && !lookFor('documentController');
+      return (here ? [...needs[here], ...extras[here]] : lost ? Object.keys(pieces) : []).map((piece) => {
         try {
           use(piece);
           return { piece, ok: true };
@@ -2547,18 +2608,50 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const missing = broken(name, [...needs[kind], ...extrasFor(kind, (args as { plan?: unknown } | null)?.plan)]);
       if (missing) return missing;
       const where = kind === 'partStudio' ? 'a Part Studio' : 'an Assembly';
-      if (placeNow() !== kind) return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and the tab on screen is not one.` } };
-      const { plan, elementId, by, workspaceId } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown };
+      const { plan, elementId, by, workspaceId, tab } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown; tab?: unknown };
+      if (tab !== undefined && typeof tab !== 'string') return { error: { code: 'invalid-args', message: `Give ${name} the id of ${where} as its tab, or no tab for the one on screen.` } };
+      // A step to another tab opens it for the step, and the tab on screen can be any.
+      const given = typeof tab === 'string';
+      const visiting = given && tab !== elementId;
+      if (visiting) {
+        const missingSwitch = broken(name, ['tabSwitch']);
+        if (missingSwitch) return missingSwitch;
+      } else if (!given && placeNow() !== kind) return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and the tab on screen is not one.` } };
       // The step belongs to the tab on screen when it was asked for; without it, it goes nowhere.
       if (typeof elementId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and none was on screen when it was asked for.` } };
       // And to the workspace open then: another workspace has its tabs by the same ids.
       if (typeof workspaceId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in an open workspace, and none was open when it was asked for.` } };
+      const target = typeof tab === 'string' ? tab : elementId;
       const run = queue.then(async () => {
         running = true;
         stepWorkspace = workspaceId;
+        let went = false;
         try {
-          return await runStep(kind, plan, elementId, typeof by === 'string' ? by : 'cadflow');
+          if (given) {
+            const found = (call(documentModel(), 'getElements') as Node[]).find((t) => t.get('elementId') === tab);
+            if (found?.get('elementType') !== (kind === 'partStudio' ? 0 : 1)) throw new RangeError(`${name} changes ${where}, and this document has no ${tabName[kind]} with the id ${tab}.`);
+          }
+          if (visiting) {
+            if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed before the step was sent, so nothing was changed.');
+            if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
+            // Leaving a tab would close a dialog open in it, and with it what the person was doing.
+            const shown = placeNow();
+            if (shown) refuseOpenEdit(shown, active());
+            went = true;
+            await open(target, kind);
+          }
+          return await runStep(kind, plan, target, typeof by === 'string' ? by : 'cadflow');
         } finally {
+          // Back to the tab the person was on, unless they went to another meanwhile. The step's
+          // answer stands whatever happens on the way back.
+          const none = () => {
+            try {
+              return shownId() == null;
+            } catch {
+              return false;
+            }
+          };
+          if (went && (onTab(target) || none())) await open(elementId, null).catch(() => {});
           running = false;
           stepWorkspace = undefined;
         }
