@@ -252,6 +252,20 @@ cadflow.commands.handle('acme.pairFolder', async () => {
 });
 ```
 
+## Change a tab that is not on screen
+
+Give a step the `elementId` of a Part Studio or Assembly of the document, and it goes there from whichever tab is on screen. Onshape shows that tab for the step, then goes back to the tab the person was on. Each tab keeps its own undo list, so the step's Ctrl+Z is in its own tab. A feature, sketch or mate dialog open in the Part Studio or Assembly on screen makes the step throw `busy`, since leaving the tab would close it. `model.changing` runs before Onshape shows the tab, so a handler that reads the model reads the tab the person is on. While the step is away, a read by another package sees the tab the step went to. This command remembers the first Part Studio it runs in, and from then on draws a circle there, from whichever tab you are in:
+
+```ts
+let home = '';
+cadflow.commands.handle('acme.circleAtHome', async () => {
+  const info = await cadflow.document.info();
+  if (!home && info.place === 'partStudio') home = info.elementId;
+  if (!home) return;
+  await cadflow.partStudio.change([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'c', center: [0, 0], radius: 10 }] } }], { elementId: home });
+});
+```
+
 ## Change or stop another package's step
 
 Every step goes through the `model.changing` before-event before anything is sent. Its handlers run as a chain, as `command.running`'s do, and get the step's `changes`, the `package` that asked and the `place` it goes to, `partStudio` or `assembly`. A handler can pass on changed `changes`, or stop the step, which then throws `cancelled` naming your package. This handler makes every extrude Initech parts adds 10 mm deep:

@@ -689,6 +689,41 @@ describe('startPage', () => {
       expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' } } } }], elementId: 'e1', by: 'acme.a' } }]);
     });
 
+    it('sends a step to the tab given, and tells packages of no move while Onshape shows that tab for it', async () => {
+      let place: 'partStudio' | 'assembly' = 'assembly';
+      let element = 'a1';
+      const plans: unknown[] = [];
+      const watching: string[] = [];
+      const page = tab({
+        place: () => place,
+        element: () => element,
+        watch: (kind) => {
+          watching.push(`start ${kind}`);
+          return () => watching.push(`stop ${kind}`);
+        },
+        // Onshape shows the tab for the step, then the tab it came from.
+        call: (name: string, args: unknown) => {
+          plans.push({ name, args });
+          [place, element] = ['partStudio', 'e2'];
+          void page.send({ type: 'navigated' });
+          return new Promise((resolve) =>
+            setTimeout(() => {
+              [place, element] = ['assembly', 'a1'];
+              resolve({ value: { added: [], refs: {} } });
+            }, 30),
+          );
+        },
+      });
+      const code = "cadflow.events.on('place.changed', (e) => cadflow.log(e.previous, 'to', e.place)); cadflow.events.on('selection.changed', () => {}); globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }], { elementId: 'e2' });";
+      await page.send(packages([pkg('acme.a', code)]));
+      expect(await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>)).toEqual({ added: [], refs: {} });
+      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: {} } }], elementId: 'a1', by: 'acme.a', tab: 'e2' } }]);
+      await page.settle();
+      expect(page.of('log').map((m) => m.message)).toEqual(['none to assembly']);
+      // What packages watch is set up again once the step is back.
+      expect(watching).toEqual(['start selection', 'stop selection', 'start selection']);
+    });
+
     it("sends an outside program's step through the same chain, as the package outside", async () => {
       const plans: unknown[] = [];
       const page = tab({ element: () => 'e1', call: (name: string, args: unknown) => (plans.push({ name, args }), { value: { added: ['F1'], refs: {} } }) });
