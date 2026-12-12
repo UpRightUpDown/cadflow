@@ -15,7 +15,8 @@ const config: KnipConfig = {
   includeSubpathExports: true,
   // An export only a sibling PR uses yet: `/** @pending #123 the parts tab reads it */`.
   tags: ['-pending'],
-  ignoreFiles: pendingFiles,
+  // ignoreIssues, not ignoreFiles: knip hints to remove an ignoreFiles entry once the file is used.
+  ignoreIssues: Object.fromEntries(pendingFiles.map((file) => [file, ['files']])),
   // A Windows tool the installer test calls.
   ignoreBinaries: ['reg'],
   workspaces: {
