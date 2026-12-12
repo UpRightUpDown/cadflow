@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { eventKinds, pagePlace, toolkitCheck, type Manifest } from './package.ts';
+import type { WatchedOutside } from './events.ts';
 import type { SettingValue } from './shell.ts';
 
 // The messages between the main process and the page runtime in each tab (channels.page). The page
@@ -79,6 +80,8 @@ export type MainToPage =
   | { type: 'proceeded'; chain: number; value?: unknown; error?: { code: string; message: string } }
   /** An after-event that happened outside this page. */
   | { type: 'event'; name: EventName; event: object }
+  /** The events an outside program reads that only the page sees: it watches for them and answers `watched`. */
+  | { type: 'outside'; events: WatchedOutside[] }
   /** Runs code in a package's world, for an outside program. The page answers `result` or `error`, as for `run`. */
   | { type: 'eval'; call: number; package: string; code: string };
 
@@ -134,6 +137,11 @@ export const pageMessage = z.discriminatedUnion('type', [
       .array(z.object({ name: z.string().max(100), filter: z.record(z.string().max(100), z.union([z.string(), z.number(), z.boolean(), z.null()])).nullable() }))
       .max(500),
   }),
+  // An event an outside program reads that only the page sees, which it was asked to watch for.
+  z.discriminatedUnion('name', [
+    z.object({ type: z.literal('watched'), name: z.literal('model.changed'), event: z.object({ elementId: z.string().max(100) }) }),
+    z.object({ type: z.literal('watched'), name: z.literal('selection.changed'), event: z.object({ ids: z.array(z.string().max(200)).max(10_000) }) }),
+  ]),
   // A chain is still running in the page: its handlers are working or waiting on the person.
   z.object({ type: z.literal('chainAlive'), chain: z.number().int() }),
   z.object({ type: z.literal('proceed'), chain: z.number().int(), event: z.record(z.string(), z.json()) }),

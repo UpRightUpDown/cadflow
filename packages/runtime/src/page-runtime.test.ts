@@ -458,6 +458,32 @@ describe('startPage', () => {
       expect(page.of('listening').at(-1)?.listeners).toEqual([{ name: 'command.running', filter: null }]);
     });
 
+    it('watches the model and selection while an outside program reads them, with no package listening, and sends each out', async () => {
+      const watching: string[] = [];
+      const told = new Map<string, (data: unknown) => void>();
+      const page = tab({
+        watch: (kind, fn) => {
+          watching.push(`start ${kind}`);
+          told.set(kind, fn);
+          return () => watching.push(`stop ${kind}`);
+        },
+      });
+      await page.send(packages([]));
+      await page.send({ type: 'outside', events: ['model.changed', 'selection.changed'] });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(watching).toEqual(['start selection', 'start model']);
+      told.get('model')?.({ elementId: 'e1' });
+      told.get('selection')?.({ ids: ['JDC'] });
+      expect(page.of('watched')).toEqual([
+        { type: 'watched', name: 'model.changed', event: { elementId: 'e1' } },
+        { type: 'watched', name: 'selection.changed', event: { ids: ['JDC'] } },
+      ]);
+      await page.send({ type: 'outside', events: ['selection.changed'] });
+      expect(watching.at(-1)).toBe('stop model');
+      told.get('model')?.({ elementId: 'e2' });
+      expect(page.of('watched')).toHaveLength(2);
+    });
+
     it('watches the model of the new tab when the person moves to another tab of the same kind', async () => {
       let element = 'e1';
       const watching: string[] = [];

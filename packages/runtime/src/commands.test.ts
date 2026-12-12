@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CommandEvent } from '@cadflow/contracts/page';
 import { Commands } from './commands.ts';
+import { OperationError } from './operations.ts';
 
 describe('Commands', () => {
   it('runs a command with its arguments and answers what it gave back', async () => {
@@ -43,6 +44,30 @@ describe('Commands', () => {
       return { value: await final(event) };
     });
     expect(await commands.run('tabs.close', { source: 'key' })).toEqual({ value: { closed: 1 } });
+  });
+
+  it('says each command that ran, was stopped or failed, with who asked, and nothing it was given or gave back', async () => {
+    const commands = new Commands();
+    const finished: unknown[] = [];
+    commands.onFinished((event) => finished.push(event));
+    commands.register({ id: 'acme.turn', title: 'Turn', run: (args) => ({ turned: args.view }) });
+    commands.register({
+      id: 'acme.fail',
+      title: 'Fail',
+      run: () => {
+        throw new OperationError('no-view', 'No view is open.');
+      },
+    });
+    await commands.run('acme.turn', { args: { view: 'top' }, source: 'key' });
+    await expect(commands.run('acme.fail', { source: 'outside' })).rejects.toThrow('No view is open.');
+    commands.setChain(async () => ({ value: undefined, stoppedBy: 'globex.watch' }));
+    await commands.run('acme.turn', { source: 'shell' });
+    await expect(commands.run('acme.none', { source: 'key' })).rejects.toThrow('There is no command named acme.none.');
+    expect(finished).toEqual([
+      { command: 'acme.turn', source: 'key' },
+      { command: 'acme.fail', source: 'outside', error: { code: 'no-view', message: 'No view is open.' } },
+      { command: 'acme.turn', source: 'shell', stoppedBy: 'globex.watch' },
+    ]);
   });
 
   it('does not offer a command that cannot run now to the chain', async () => {

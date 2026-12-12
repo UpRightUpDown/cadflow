@@ -1,7 +1,7 @@
 /**
  * Notices the person going idle, with no input anywhere on the computer for a set time, and
- * coming back. It looks every few seconds, and only while a package listens, so
- * nothing runs when nobody cares.
+ * coming back. It looks every few seconds, and only while a package listens or an outside program
+ * reads it, so nothing runs when nobody cares.
  */
 export class IdleWatch {
   readonly #options: { idleSeconds: () => number; after: number; every: number; emit: (name: 'person.idle' | 'person.active') => void };

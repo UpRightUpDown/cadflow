@@ -52,6 +52,17 @@ Open a WebSocket to `ws://127.0.0.1:<port>/rpc` with the token in the `Authoriza
 
 An answer carries `result`, or `error` with the operation's own error code in `error.data.error`.
 
+## Follow what happens
+
+`events.read` answers what happened in cadflow since it started: tabs opened, closed, switched and navigated, commands finished, documents opened and closed, packages and settings changed, the place, the model and the selection changed, and the person going idle and coming back. Each event has a `seq`. To follow them, pass the answer's `next` back as `after` with `wait` set, and the call waits until the next event comes. `names` keeps only the events you name. An outside program sees a command or a closing tab after it happens, and cannot stop or change it as a package can.
+
+```sh
+cadflow --user-folder /tmp/acme-run events --follow
+cadflow --user-folder /tmp/acme-run events --follow --name model.changed,selection.changed
+```
+
+A tab watches Onshape's model and selection only while a package listens or a program reads them, so `model.changed` and `selection.changed` come only while you follow them.
+
 ## Read the docs of the running cadflow
 
 `docs.read` answers the docs of the cadflow you are talking to, so they always match it: `llms.txt`, which says where each part of the docs is, each file it links to by the same path, the api's types in `cadflow.d.ts` and the manifest's schema in `manifest.schema.json`. From the command line, `cadflow docs` prints `llms.txt`, `cadflow docs guides/03_toolkit.md` prints a guide and `cadflow docs cadflow.d.ts` prints the types.
