@@ -37,3 +37,5 @@ Run `npx cadflow quit`. It closes the app by its window, the way a person would.
 ## Scenarios
 
 To keep a check, write a scenario in `packages/testing/scenarios/` with `launchApp()`, or `launchOnshape()` for one in Onshape, from `packages/testing/src/launcher.ts`, and run it with `npm run scenario -- <name>`. A scenario waits on answers and events, never on sleeps.
+
+For a PR's proof, run it with `--prove --gist`: it prints a gist whose `evidence.md`, with the pictures, recordings and checks, pastes under Verification. Look at every picture in it before it goes in the PR. Wrap a step that moves in `app.record('<name>', () => ...)` to get a GIF of it.
