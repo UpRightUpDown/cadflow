@@ -2,7 +2,7 @@ import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Checkbox } from './checkbox.tsx';
-import { ColorField, parseColor } from './color-field.tsx';
+import { ColorField, hexToHsv, hsvToHex, parseColor } from './color-field.tsx';
 import { addItem, ListField } from './list-field.tsx';
 import { NumberField } from './number-field.tsx';
 import { TooltipProvider } from './tooltip.tsx';
@@ -45,10 +45,18 @@ describe('ColorField', () => {
     expect(parseColor('#e0792')).toBeNull();
   });
 
-  it("opens the system's colour picker and shows the hex beside it", () => {
+  it('turns a colour into hue, saturation and brightness and back without drifting', () => {
+    expect(hexToHsv('#ff0000')).toEqual({ h: 0, s: 1, v: 1 });
+    expect(hexToHsv('#000000')).toEqual({ h: 0, s: 0, v: 0 });
+    expect(hsvToHex({ h: 120, s: 1, v: 1 })).toBe('#00ff00');
+    expect(hsvToHex({ h: 240, s: 0.5, v: 0.5 })).toBe('#404080');
+    for (const hex of ['#e0792f', '#3366cc', '#ffffff', '#123456', '#808080']) expect(hsvToHex(hexToHsv(hex))).toBe(hex);
+  });
+
+  it("opens cadflow's own picker from a swatch and shows the hex beside it", () => {
     const html = renderToStaticMarkup(h(ColorField, { id: 'mark', value: '#e0792f', onValueChange: noop }));
-    expect(html).toContain('type="color"');
-    expect(html).toContain('aria-label="Pick a colour"');
+    expect(html).not.toContain('type="color"');
+    expect(html).toMatch(/<button[^>]*aria-label="Pick a colour"[^>]*aria-haspopup="dialog"|<button[^>]*aria-haspopup="dialog"[^>]*aria-label="Pick a colour"/);
     expect(html).toMatch(/id="mark"[^>]*value="#e0792f"|value="#e0792f"[^>]*id="mark"/);
   });
 });

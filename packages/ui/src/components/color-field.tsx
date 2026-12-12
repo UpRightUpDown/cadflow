@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { Popover as PopoverPrimitive, Slider as SliderPrimitive } from 'radix-ui';
+import { useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { cn } from '../cn.ts';
 import { Input } from './input.tsx';
 
@@ -9,14 +10,43 @@ export function parseColor(text: string): string | null {
   return `#${hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex}`;
 }
 
+/** Hue in degrees, saturation and brightness from 0 to 1. */
+export type Hsv = { h: number; s: number; v: number };
+
+export function hexToHsv(hex: string): Hsv {
+  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+  const max = Math.max(r, g, b);
+  const range = max - Math.min(r, g, b);
+  let h = 0;
+  if (range > 0) {
+    if (max === r) h = ((g - b) / range + 6) % 6;
+    else if (max === g) h = (b - r) / range + 2;
+    else h = (r - g) / range + 4;
+  }
+  return { h: h * 60, s: max === 0 ? 0 : range / max, v: max };
+}
+
+export function hsvToHex({ h, s, v }: Hsv): string {
+  const channel = (n: number) => {
+    const k = (n + h / 60) % 6;
+    const value = v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
+    return Math.round(value * 255).toString(16).padStart(2, '0');
+  };
+  return `#${channel(5)}${channel(3)}${channel(1)}`;
+}
+
+const clamp = (n: number) => Math.min(1, Math.max(0, n));
+const hues = `linear-gradient(to right, ${[0, 60, 120, 180, 240, 300, 360].map((h) => `hsl(${h} 100% 50%)`).join(', ')})`;
+
 // A colour shown in place of `value`: one being dragged in the picker, or one just chosen that the
-// screen has not answered yet. It holds only while `value` is still the one it started from. Esc in
-// the picker sends the starting colour back as input, which drops a dragged one.
+// screen has not answered yet. It holds only while `value` is still the one it started from.
 type Held = { from: string; color: string };
 
 /**
- * A colour: a swatch that opens the system's colour picker, and its hex, which can be typed. A typed
- * hex counts on Enter or leaving the box, and Esc puts the last one back. `id` goes on the hex box.
+ * A colour: a swatch that opens cadflow's own picker, the same on every system, and its hex, which
+ * can be typed. A drag shows as it goes and counts once, when the pointer lets go; a key step counts
+ * at once. A typed hex counts on Enter or leaving the box, and Esc puts the last one back. `id` goes
+ * on the hex box.
  */
 export function ColorField({
   value,
@@ -36,7 +66,10 @@ export function ColorField({
   const [draft, setDraft] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
   const [held, setHeld] = useState<Held | null>(null);
-  const picker = useRef<HTMLInputElement>(null);
+  // The picker works in hue, saturation and brightness, so a grey keeps the hue it was dragged from.
+  const [hsv, setHsv] = useState<Hsv>(() => hexToHsv(value));
+  const [byPointer, setByPointer] = useState(false);
+
   // Once `value` moves on, the held colour is spent; kept, it would come back with a Reset to `from`.
   if (held && held.from !== value) setHeld(null);
   const shown = held?.from === value ? held.color : value;
@@ -45,44 +78,120 @@ export function ColorField({
     setHeld({ from: value, color });
     if (color !== value) onValueChange(color);
   };
-
-  // The picker reports every step of a drag as input; only its change, when the person lets go or
-  // closes it, is the choice. React's onChange hears both, so the change is taken from the element.
-  useEffect(() => {
-    const element = picker.current;
-    if (!element) return;
-    const chosen = () => choose(element.value);
-    element.addEventListener('change', chosen);
-    return () => element.removeEventListener('change', chosen);
-  });
+  const preview = (next: Hsv) => {
+    setHsv(next);
+    const color = hsvToHex(next);
+    setHeld(color === value ? null : { from: value, color });
+  };
 
   const typed = draft === null ? null : parseColor(draft);
   const commit = (byEnter: boolean) => {
     if (draft === null) return;
-    if (typed) choose(typed);
-    else if (byEnter) return setInvalid(true);
+    if (typed) {
+      setHsv(hexToHsv(typed));
+      choose(typed);
+    } else if (byEnter) return setInvalid(true);
     setDraft(null);
     setInvalid(false);
   };
 
+  const fromPointer = (event: PointerEvent<HTMLDivElement>): Hsv => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return { h: hsv.h, s: clamp((event.clientX - box.left) / box.width), v: clamp(1 - (event.clientY - box.top) / box.height) };
+  };
+  const areaKeys = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 0.1 : 0.01;
+    const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[event.key];
+    if (!move) return;
+    event.preventDefault();
+    const next = { h: hsv.h, s: clamp(hsv.s + move[0]!), v: clamp(hsv.v + move[1]!) };
+    preview(next);
+    choose(hsvToHex(next));
+  };
+
   return (
     <div className={cn('inline-flex items-center gap-2', className)}>
-      <span className="relative inline-flex size-7 shrink-0 rounded-md border border-input hover-fade hover:border-muted-foreground/50 has-[:active]:scale-[0.97] has-[:disabled]:pointer-events-none has-[:disabled]:opacity-40 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
-        <span aria-hidden className="m-0.5 flex-1 rounded-sm" style={{ background: shown }} />
-        <input
-          ref={picker}
-          type="color"
-          aria-label="Pick a colour"
-          value={shown}
-          disabled={disabled}
-          onChange={(event) => {
-            if (event.nativeEvent.type !== 'input') return;
-            const color = event.target.value;
-            setHeld(color === value ? null : { from: value, color });
-          }}
-          className="absolute inset-0 size-full cursor-default opacity-0 disabled:pointer-events-none"
-        />
-      </span>
+      <PopoverPrimitive.Root
+        onOpenChange={(open) => {
+          if (open && hsvToHex(hsv) !== shown) setHsv(hexToHsv(shown));
+        }}
+      >
+        <PopoverPrimitive.Trigger asChild disabled={disabled}>
+          <button
+            type="button"
+            aria-label="Pick a colour"
+            // A popover opened by the mouse grows from the swatch; one opened by a key appears at once.
+            onPointerDown={() => setByPointer(true)}
+            onKeyDown={() => setByPointer(false)}
+            className="inline-flex size-7 shrink-0 rounded-md border border-input p-0.5 outline-none hover-fade hover:border-muted-foreground/50 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+          >
+            <span aria-hidden className="flex-1 rounded-sm" style={{ background: shown }} />
+          </button>
+        </PopoverPrimitive.Trigger>
+        <PopoverPrimitive.Portal>
+          <PopoverPrimitive.Content
+            side="bottom"
+            align="start"
+            sideOffset={4}
+            collisionPadding={4}
+            aria-label="Colour"
+            data-pointer={byPointer}
+            // Esc closes the picker only; the screen behind it stays.
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') event.preventDefault();
+            }}
+            className="z-50 flex w-56 origin-(--radix-popover-content-transform-origin) flex-col gap-3 rounded-lg border border-border bg-surface p-3 shadow-overlay outline-none data-[pointer=true]:animate-tooltip-in"
+          >
+            <div
+              role="slider"
+              tabIndex={0}
+              aria-label="Saturation and brightness"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(hsv.s * 100)}
+              aria-valuetext={`Saturation ${Math.round(hsv.s * 100)}%, brightness ${Math.round(hsv.v * 100)}%`}
+              onPointerDown={(event) => {
+                event.currentTarget.setPointerCapture(event.pointerId);
+                preview(fromPointer(event));
+              }}
+              onPointerMove={(event) => {
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) preview(fromPointer(event));
+              }}
+              onPointerUp={(event) => {
+                if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                const next = fromPointer(event);
+                preview(next);
+                choose(hsvToHex(next));
+              }}
+              onPointerCancel={() => setHeld(null)}
+              onKeyDown={areaKeys}
+              className="relative h-32 w-full cursor-crosshair touch-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              style={{ background: `linear-gradient(to top, black, transparent), linear-gradient(to right, white, transparent), hsl(${hsv.h} 100% 50%)` }}
+            >
+              <span
+                aria-hidden
+                className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-thumb outline outline-1 outline-black/40"
+                style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%` }}
+              />
+            </div>
+            <SliderPrimitive.Root
+              min={0}
+              max={360}
+              step={1}
+              value={[hsv.h]}
+              onValueChange={([h]) => preview({ ...hsv, h: h ?? hsv.h })}
+              onValueCommit={([h]) => choose(hsvToHex({ ...hsv, h: h ?? hsv.h }))}
+              className="relative flex h-4 w-full touch-none items-center select-none"
+            >
+              <SliderPrimitive.Track className="relative h-3 grow rounded-full" style={{ background: hues }} />
+              <SliderPrimitive.Thumb
+                aria-label="Hue"
+                className="block size-4 rounded-full border-2 border-thumb outline outline-1 outline-black/40 focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </SliderPrimitive.Root>
+          </PopoverPrimitive.Content>
+        </PopoverPrimitive.Portal>
+      </PopoverPrimitive.Root>
       <Input
         id={id}
         aria-label={ariaLabel}
