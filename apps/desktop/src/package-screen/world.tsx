@@ -355,6 +355,7 @@ function makeScreen(raw: ScreenRaw) {
       let adding = false;
       let enter = false;
       let rereading = false;
+      let again = false;
       let asked = 0;
       let done = false;
       let release = () => {};
@@ -390,6 +391,29 @@ function makeScreen(raw: ScreenRaw) {
         bar?.close();
         for (const entry of picked) entry.mark?.close();
         settle();
+      };
+      // In an Assembly, moving onto the same face of another instance of the part sends no news, as
+      // the id under the pointer is the same: while the pointer moves, the item is read again, one
+      // read at a time, and judged again only when it is another one.
+      const reread = () => {
+        const shown = hover?.item;
+        if (!shown?.path || pending) return;
+        if (rereading) return void (again = true);
+        rereading = true;
+        again = false;
+        const mine = asked;
+        void (async () => {
+          const read = await raw.geometry(shown.id);
+          const fresh = 'value' in read ? (read.value as Item | null) : null;
+          const now = fresh && !same(fresh, shown) ? await judge(shown.id) : null;
+          rereading = false;
+          if (done || mine !== asked) return;
+          if (now?.item && !same(now.item, shown)) {
+            hover = now;
+            label?.render();
+          }
+          if (again) reread();
+        })().catch((error: unknown) => finish(() => reject(error)));
       };
       const answer = () => finish(() => resolve(many ? picked.map((entry) => entry.item) : picked[0]!.item));
       try {
@@ -427,24 +451,10 @@ function makeScreen(raw: ScreenRaw) {
             }).catch((error: unknown) => finish(() => reject(error)));
             return;
           }
-          // In an Assembly, moving onto the same face of another instance of the part sends no news, as
-          // the id under the pointer is the same: while the pointer moves, the item is read again.
-          if (event.type === 'pointer' && event.phase === 'move') {
-            const shown = hover?.item;
-            if (!shown?.path || pending || rereading) return;
-            rereading = true;
-            const mine = asked;
-            void judge(shown.id).then((now) => {
-              rereading = false;
-              if (done || mine !== asked || !now.item || same(now.item, shown)) return;
-              hover = now;
-              label?.render();
-            }).catch((error: unknown) => finish(() => reject(error)));
-            return;
-          }
+          if (event.type === 'pointer' && event.phase === 'move') return reread();
           // The click takes the item Onshape shows under the pointer as it happens, and only once its
-          // filter said yes. It reads the item again, for an instance the moves above have not caught
-          // up with; once the pointer has gone, the click keeps what it was over.
+          // filter said yes. It reads the item again, for an instance the rereads have not caught up
+          // with; once the pointer has gone, the click keeps what it was over.
           if (event.type !== 'pointer' || event.phase !== 'click' || pending || adding || !hover?.item || event.over !== hover.item.id) return;
           adding = true;
           const before = hover;
@@ -454,10 +464,9 @@ function makeScreen(raw: ScreenRaw) {
             const now = !fresh || same(fresh, before.item!) ? before : await judge(before.item!.id);
             const item = now.item;
             if (done) return;
-            if (!item) return void (adding = false);
-            const index = isPicked(item);
+            const index = item ? isPicked(item) : -1;
             if (index >= 0) picked.splice(index, 1)[0]!.mark?.close();
-            else if (now.ok) {
+            else if (item && now.ok) {
               const point = await raw.pointAt(event.x, event.y);
               if (done) return;
               const entry: (typeof picked)[number] = { item: { ...item, at: 'value' in point ? (point.value as Point | null) : null }, mark: null };
