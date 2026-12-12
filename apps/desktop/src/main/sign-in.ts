@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { writeWhole } from '@cadflow/runtime/jsonc-file';
 import type { Login, LoginStore, SignInTab } from '@cadflow/runtime/sign-back-in';
 import { typedSignIn } from '@cadflow/contracts/page';
+import { keepAwake } from './awake.ts';
 
 const file = z.object({ login: z.string().optional(), paused: z.boolean().optional() });
 
@@ -71,10 +72,10 @@ export function signInTab(contents: WebContents): SignInTab {
   const awake = () => {
     clearTimeout(idle);
     if (contents.isDestroyed()) return;
-    contents.setBackgroundThrottling(false);
+    keepAwake(contents, 'sign-in', true);
     idle = setTimeout(() => {
       if (contents.isDestroyed()) return;
-      contents.setBackgroundThrottling(true);
+      keepAwake(contents, 'sign-in', false);
       if (ours && contents.debugger.isAttached()) contents.debugger.detach();
       ours = false;
     }, 10_000);

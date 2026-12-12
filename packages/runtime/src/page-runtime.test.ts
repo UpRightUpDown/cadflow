@@ -26,7 +26,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
 
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
 // `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.
-function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>) {
+function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, awake?: (on: boolean) => void) {
   const sent: PageMessage[] = [];
   let listener: (message: MainToPage) => void = () => {};
   const worlds: { id: number; name: string; context: Record<string, unknown> }[] = [];
@@ -48,6 +48,7 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     run: async (id, { code, url }) => {
       runInContext(code, worlds.find((w) => w.id === id)!.context, { filename: url });
     },
+    ...(awake ? { awake } : {}),
   };
   startPage(host);
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -846,6 +847,27 @@ describe('startPage', () => {
       await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
       await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
       expect(calls).toEqual(['start partStudio.change', 'end partStudio.change', 'start onshape.run', 'end onshape.run', 'start onshape.closeDialog', 'end onshape.closeDialog']);
+    });
+
+    it('keeps the tab awake from the first call that waits on Onshape until the last one ends, so a tab out of sight is not held up', async () => {
+      const calls: string[] = [];
+      const page = tab(
+        {
+          element: () => 'e1',
+          call: (name: string) => {
+            if (name === 'onshape.pin') return { value: { tab: 'e1', dialog: null } };
+            calls.push(`start ${name}`);
+            return new Promise((resolve) => setTimeout(() => (calls.push(`end ${name}`), resolve({ value: {} })), 30));
+          },
+        },
+        undefined,
+        (on) => calls.push(on ? 'awake' : 'may sleep'),
+      );
+      const code = `const step = cadflow.partStudio.change([{ add: { type: 'extrude' } }]); const undone = cadflow.onshape.undo(); return [await step, await undone];`;
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
+      await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
+      await page.settle();
+      expect(calls).toEqual(['awake', 'start partStudio.change', 'end partStudio.change', 'start onshape.undo', 'end onshape.undo', 'may sleep']);
     });
 
     it('changes units and workspaces after a step before them, bound to the workspace open when each was asked for', async () => {
