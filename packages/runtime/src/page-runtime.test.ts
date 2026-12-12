@@ -4,6 +4,7 @@ import { pageMessage, type MainToPage, type PageMessage, type PagePackage } from
 import { onshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument } from '@cadflow/toolkit/onshape-document';
+import { onshapeExport } from '@cadflow/toolkit/onshape-export';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
 import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { startPage, type PageHost } from './page-runtime.ts';
@@ -35,9 +36,9 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     onMessage: (fn) => (listener = fn),
     toolkit: ((make: unknown) => {
       const page: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, ...toolkit };
-      // Changing the model, Onshape's own commands and the document's settings answer as the rest of this toolkit does.
+      // Changing the model, Onshape's own commands, the document's settings and export answer as the rest of this toolkit does.
       if (make === onshapeScreen) return screenKit();
-      return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
+      return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument || make === onshapeExport ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
     }) as never,
     world: async (id, name, api, scripts) => {
       if (worldsWait) await worldsWait();

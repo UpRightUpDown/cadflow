@@ -29,6 +29,7 @@ There is one version of the api, the current one: cadflow keeps no old behaviour
 - New: a setting may name its old id in `was`. cadflow moves the person's value to the new id once, if it fits.
 - New: dev mode. `cadflow dev <folder>` installs a working folder where it is and turns it on. A folder loaded in place is read again when its manifest, page code or source map changes, and nothing else in it.
 - New: an error names the place in your source through the page code's source map, in `packages.list`, the log and the package's log.
+- New: `cadflow.partStudio.export` and `cadflow.assembly.export` export the tab on screen to STL, STEP, Parasolid or IGES, as Onshape's Export dialog does. They answer the file in base64, or with `save` Onshape downloads it and the person chooses where.
 - New: the `packages.log` operation reads a package's log: each event it handled, command it ran and function it answered, how long each took, each call it made and each failure, with the event or arguments it was handling.
 - New: the `packages.eval` operation runs code in a package's world in a tab and answers what it returns.
 - Changed: a package's command that fails shows one notice naming the package, whether it ran from a key, the palette or outside control. So does a function that throws an error its manifest does not list.

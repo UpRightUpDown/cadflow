@@ -4,6 +4,7 @@ import type { SettingValue } from '@cadflow/contracts/shell';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/toolkit/onshape-document';
+import { onshapeExport, withExport, type OnshapeExport } from '@cadflow/toolkit/onshape-export';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
 import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
 import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
@@ -18,11 +19,12 @@ import type { IconNode, ScreenRaw } from './screen-types.ts';
 export interface PageHost {
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
-  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument` or `onshapeScreen`, in the page's own world and answers it. */
+  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument`, `onshapeExport` or `onshapeScreen`, in the page's own world and answers it. */
   toolkit(make: typeof onshapePage, fail: string[]): OnshapePage;
   toolkit(make: typeof onshapeChanges, fail: string[]): OnshapeChanges;
   toolkit(make: typeof onshapeCommands, fail: string[]): OnshapeCommands;
   toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
+  toolkit(make: typeof onshapeExport, fail: string[]): OnshapeExport;
   toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
   world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[]): Promise<void>;
@@ -231,13 +233,14 @@ const bootstrap = `(() => {
       addVariableStudio: () => toolkit('document.addVariableStudio'),
     }),
     variableStudio: Object.freeze({ variables: () => toolkit('variableStudio.variables'), setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }) }),
-    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), change: (changes, options) => step('partStudio.change', changes, options) }),
+    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), change: (changes, options) => step('partStudio.change', changes, options), export: (options) => toolkit('partStudio.export', options) }),
     assembly: Object.freeze({
       tree: () => toolkit('assembly.tree'),
       configuration: (instance) => toolkit('assembly.configuration', { instance }),
       billOfMaterials: () => toolkit('assembly.billOfMaterials'),
       setPartNumber: (row, partNumber) => toolkit('assembly.setPartNumber', { row, partNumber }),
       change: (changes, options) => step('assembly.change', changes, options),
+      export: (options) => toolkit('assembly.export', options),
     }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
     onshape: Object.freeze({
@@ -1018,9 +1021,12 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          const page = withDocument(
-            withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
-            host.toolkit(onshapeDocument, message.toolkit.fail),
+          const page = withExport(
+            withDocument(
+              withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
+              host.toolkit(onshapeDocument, message.toolkit.fail),
+            ),
+            host.toolkit(onshapeExport, message.toolkit.fail),
           );
           const kit = host.toolkit(onshapeScreen, message.toolkit.fail);
           screenKit = kit;
