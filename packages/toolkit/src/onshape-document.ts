@@ -528,10 +528,10 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   // Onshape's refusal by its status, the same for every service a read asks.
   const refusal = (error: unknown, what: string) => {
     const status = (error as { status?: unknown } | null)?.status;
-    const said = (error as { error?: { message?: unknown } } | null)?.error?.message;
+    const said = (error as { error?: { message?: unknown } } | null)?.error?.message ?? (error instanceof Error ? error.message : undefined);
     if (status === 429) return fail('busy', 'Onshape says this account has asked too much for now. Try again in a while.');
     if (status === 403 || status === 404) return fail('not-allowed', `The person cannot open ${what}, or it does not exist.`);
-    return fail('rejected', `Onshape refused to read ${what}: ${typeof said === 'string' ? said : `status ${String(status)}`}.`);
+    return fail('rejected', `Onshape refused to read ${what}: ${typeof said === 'string' ? said.replace(/\.$/, '') : `status ${String(status)}`}.`);
   };
   const served = (observable: () => unknown, what: string): Promise<unknown> =>
     bounded(

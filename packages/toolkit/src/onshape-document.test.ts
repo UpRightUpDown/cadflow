@@ -554,7 +554,7 @@ describe("a Variable Studio's variables", () => {
 // A stand-in for the services Onshape's Insert dialog finds other documents with: the document list,
 // a document's versions, what a version offers to insert, and its encoding of a configuration. Their
 // answers have the shapes Onshape's own services give, as the documents scenario checks.
-function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefuses?: number } = {}) {
+function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefuses?: number | Error } = {}) {
   const asked: { name: string; args: unknown[] }[] = [];
   const answer = (name: string, args: unknown[], value: unknown) => {
     asked.push({ name, args });
@@ -623,6 +623,7 @@ function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefus
         ConfigurationEncodingService: {
           encodeElementBTMConfiguration: (...args: unknown[]) => {
             asked.push({ name: 'encode', args });
+            if (options.encodeRefuses instanceof Error) return Promise.reject(options.encodeRefuses);
             if (options.encodeRefuses) return Promise.reject({ status: options.encodeRefuses, error: { message: 'Too many requests.' } });
             return Promise.resolve((args[2] as ParameterEnum[]).map((p) => `${p.parameterId}=${p.value}`).join(';'));
           },
@@ -725,6 +726,9 @@ describe('other documents, when Onshape refuses', () => {
   it('gives the same codes when Onshape refuses to encode a configuration', async () => {
     expect(await otherCall(otherDocuments({ encodeRefuses: 429 }).root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'busy' } });
     expect(await otherCall(otherDocuments({ encodeRefuses: 403 }).root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-allowed' } });
+    expect(await otherCall(otherDocuments({ encodeRefuses: new Error('Server broke.') }).root, 'documents.contents', { document: d, version: v })).toMatchObject({
+      error: { code: 'rejected', message: 'Onshape refused to read that version: Server broke.' },
+    });
   });
 
   it('fails when Onshape never answers', async () => {
