@@ -11,3 +11,8 @@ export const early = 1;
 debugger;
 /** @pending waits for the sibling PR that reads it */
 export const later = 2;
+/* eslint-disable
+   no-debugger
+*/
+debugger;
+/* eslint-enable no-debugger */

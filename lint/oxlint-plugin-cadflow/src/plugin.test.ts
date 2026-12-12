@@ -54,7 +54,7 @@ describe('oxlint-plugin-cadflow', () => {
   it('reports a suppression or @pending tag with no reason', () => {
     const found = lines('suppressions.ts').join('\n');
     const flagged = [...found.matchAll(/suppressions\.ts:(\d+):.*reasoned-suppression/g)].map((match) => Number(match[1]));
-    expect(flagged).toEqual([1, 3, 5, 8]);
+    expect(flagged).toEqual([1, 3, 5, 8, 14]);
   });
 
   it('passes clean code', () => {
