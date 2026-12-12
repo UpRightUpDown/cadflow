@@ -33,6 +33,11 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.onshape.closeDialog()` | Closes the dialog open in Onshape without its changes | A Part Studio or an Assembly |
 | `cadflow.onshape.undo()` | Undoes as Ctrl+Z does: the newest entry, or a whole step on top | A Part Studio or an Assembly |
 | `cadflow.onshape.redo()` | Redoes as Ctrl+Y does: the newest entry, or a whole step one undo took back | A Part Studio or an Assembly |
+| `cadflow.drawing.selection()` | Answers the handles of what is selected in the Drawing | A Drawing |
+| `cadflow.drawing.entities()` | Answers what is on the sheet: views, lines, notes, each with its kind and layer | A Drawing |
+| `cadflow.drawing.commands()` | Answers the ids of the Drawing's own commands | A Drawing |
+| `cadflow.drawing.run(id)` | Runs one of the Drawing's commands as its button does | A Drawing |
+| `cadflow.drawing.cancel()` | Cancels the command open in the Drawing, as Escape does | A Drawing |
 
 Reading the model and turning the view never change the model. [Change the model](08_changing-the-model.md) says how a package changes it.
 
