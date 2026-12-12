@@ -2900,11 +2900,11 @@ Errors:
 
 ### shell.show
 
-Show the palette, or the keys, settings or packages screen, or close the one open with null. Access: act.
+Show the palette, or the keys, settings, packages or programs screen, or close the one open with null. Access: act.
 
 Arguments:
 
-- `screen`: `"palette" | "keys" | "settings" | "packages" | null`.
+- `screen`: `"palette" | "keys" | "settings" | "packages" | "programs" | null`.
 - `search` (optional): `string`. Text to put in the screen's search box, such as a package's name.
 
 Answers: `{}`

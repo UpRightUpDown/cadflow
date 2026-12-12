@@ -3,6 +3,7 @@ import { useShellState } from '../bridge.ts';
 import { KeysScreen } from './KeysScreen.tsx';
 import { PackagesScreen } from './PackagesScreen.tsx';
 import { Palette } from './Palette.tsx';
+import { ProgramsScreen } from './ProgramsScreen.tsx';
 import { SettingsScreen } from './SettingsScreen.tsx';
 import { TourCoach } from './TourCoach.tsx';
 
@@ -28,5 +29,6 @@ function OnScreen({ state }: { state: ShellState }) {
   if (state.screen === 'keys') return <KeysScreen key={key} state={state} />;
   if (state.screen === 'settings') return <SettingsScreen key={key} state={state} />;
   if (state.screen === 'packages') return <PackagesScreen key={key} state={state} />;
+  if (state.screen === 'programs') return <ProgramsScreen key={key} state={state} />;
   return null;
 }
