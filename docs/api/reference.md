@@ -1336,10 +1336,10 @@ export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly';
 
 ### SettingValue
 
-A setting's value: `true` or `false` for an on/off setting, and text for the rest.
+A setting's value: `true` or `false` for an on/off setting, a number for a number, a list of texts for several choices and a list, and text for the rest.
 
 ```ts
-export type SettingValue = boolean | string;
+export type SettingValue = boolean | string | number | string[];
 ```
 
 ### Json
@@ -2244,6 +2244,8 @@ Each setting has these fields, and the fields of its type below.
 | `settings[].title` | `string` | yes | What the Settings screen shows, such as View to turn to. |
 | `settings[].description` | `string` | no | One or two sentences under the title on the Settings screen. Without it: `""`. |
 | `settings[].was` | `string` | no | The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help. |
+| `settings[].section` | `string` | no | A heading the Settings screen puts it under, inside your package's settings, such as Export. Settings with the same section sit together. |
+| `settings[].when` | `{ setting: string; is: boolean \| string \| number }` | no | Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way. |
 
 #### boolean
 
@@ -2307,6 +2309,118 @@ A line of text. Your code reads the text.
   "title": "Notice prefix",
   "type": "text",
   "default": "Acme"
+}
+```
+
+#### number
+
+A number. Your code reads the number.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `settings[].type` | `"number"` | yes | A number, with a unit if it has one. |
+| `settings[].default` | `number` | yes | The number until the person changes it. |
+| `settings[].min` | `number` | no | The least number the person can give. |
+| `settings[].max` | `number` | no | The greatest number the person can give. |
+| `settings[].step` | `number` | no | How far the arrows on the Settings screen move it, such as 0.1. The person can still type any number. |
+| `settings[].unit` | `string` | no | What the Settings screen shows after the number, such as mm. Your code reads the number alone. |
+
+```json
+{
+  "id": "acme.clearance",
+  "title": "Hole clearance",
+  "type": "number",
+  "default": 0.2,
+  "min": 0,
+  "step": 0.05,
+  "unit": "mm"
+}
+```
+
+#### choices
+
+Several choices from a list. Your code reads the chosen options' values.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `settings[].type` | `"choices"` | yes | Any number of a list. |
+| `settings[].options` | `object[]` | yes | The choices, in the order shown. Each entry is described below. |
+| `settings[].default` | `string[]` | yes | The values chosen until the person changes them. Each must be one of the options. |
+
+```json
+{
+  "id": "acme.standards",
+  "title": "Standards to offer",
+  "type": "choices",
+  "options": [
+    {
+      "value": "iso",
+      "label": "ISO"
+    },
+    {
+      "value": "din",
+      "label": "DIN"
+    }
+  ],
+  "default": [
+    "iso"
+  ]
+}
+```
+
+#### key
+
+Keys the person records on the Settings screen, such as keys your own panel listens for. Your code reads them as the Keys screen writes them, or an empty text for none. cadflow runs nothing on them: a key that runs a command belongs in the command's keys.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `settings[].type` | `"key"` | yes | Keys the person presses. |
+| `settings[].default` | `string` | yes | The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none. |
+
+```json
+{
+  "id": "acme.insert",
+  "title": "Quick-insert key",
+  "type": "key",
+  "default": "Alt+Shift+I"
+}
+```
+
+#### colour
+
+A colour. Your code reads it as # and six hex digits in lowercase.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `settings[].type` | `"colour"` | yes | A colour. |
+| `settings[].default` | `string` | yes | The colour until the person changes it, such as #e0792f. |
+
+```json
+{
+  "id": "acme.highlight",
+  "title": "Highlight colour",
+  "type": "colour",
+  "default": "#e0792f"
+}
+```
+
+#### list
+
+A list of texts the person adds to and takes from. Your code reads the texts in order.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `settings[].type` | `"list"` | yes | A list of texts the person builds up. |
+| `settings[].default` | `string[]` | yes | The list until the person changes it. |
+
+```json
+{
+  "id": "acme.prefixes",
+  "title": "Part prefixes",
+  "type": "list",
+  "default": [
+    "BP-"
+  ]
 }
 ```
 
@@ -2848,7 +2962,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ setting?: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "folder"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string } }`
+Answers: `{ setting?: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 
@@ -2863,7 +2977,7 @@ List cadflow's settings with their values and defaults, and any mistakes in sett
 
 Arguments: none.
 
-Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "folder"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string }[] }`
 
 ### settings.reset
 
@@ -2873,7 +2987,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "folder"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 
@@ -2887,9 +3001,9 @@ Change a setting. It applies at once and is saved to settings.json. Access: act.
 Arguments:
 
 - `id`: `string`.
-- `value`: `boolean | string`.
+- `value`: `boolean | string | number | string[]`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "folder"; options?: { value: string; label: string }[]; default: boolean | string; value: boolean | string; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 

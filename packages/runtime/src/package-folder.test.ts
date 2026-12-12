@@ -55,6 +55,13 @@ describe('readPackages', () => {
     expect(entry?.problems[0]).toMatchObject({ line: 8, message: expect.stringContaining('acme.views.') });
   });
 
+  it('names the line of a key setting whose default is not keys cadflow can read', () => {
+    const keyed = good.replace('"settings": [', '"settings": [{ "id": "acme.views.insert", "title": "Insert", "type": "key", "default": "Hyper+Q" }, ');
+    const [entry] = readPackages(folderWith({ views: { 'manifest.json': keyed, 'page.js': '' } }));
+    expect(entry?.manifest).toBeNull();
+    expect(entry?.problems).toEqual([{ file: 'packages/views/manifest.json', line: 9, message: 'settings.0.default: Hyper+Q are not keys cadflow can read. Write them as the Keys screen shows keys, such as Alt+Shift+I' }]);
+  });
+
   it("refuses a package that takes one of cadflow's own names", () => {
     const taken = good.replaceAll('acme.views', 'tabs.views');
     const [entry] = readPackages(folderWith({ views: { 'manifest.json': taken, 'page.js': '' } }));

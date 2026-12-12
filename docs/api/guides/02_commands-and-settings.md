@@ -45,17 +45,25 @@ A command runs in the tab on screen. If no tab is on screen, or the tab is not o
 
 ## Add a setting
 
-Declare each setting in the manifest's `settings`, with an id that starts with your package's id. A setting is one of three types:
+Declare each setting in the manifest's `settings`, with an id that starts with your package's id. Its `type` says what the person gives and what your code reads:
 
 - `boolean`, an on/off switch. Your code reads `true` or `false`.
 - `choice`, one of a list of `options`. Your code reads the chosen option's `value`.
+- `choices`, any number of a list of `options`. Your code reads a list of the chosen values.
 - `text`, a line of text. Your code reads the text.
+- `number`, a number, between `min` and `max` when you give them, with a `unit` such as `mm` shown after it. Your code reads the number.
+- `key`, keys the person presses, for keys your own panel listens for. Your code reads them as the Keys screen writes them, such as `Alt+Shift+I`. A key that runs a command belongs in the command's `keys` instead.
+- `colour`, a colour from cadflow's own picker. Your code reads it as `#rrggbb`.
+- `list`, texts the person adds one at a time and takes out. Your code reads the list.
+- `folder`, a folder the person chooses, which your host code may read. [Run code outside the page](10_hosts.md) says more.
 
 ```json setting
 { "id": "acme.prefix", "title": "Notice prefix", "description": "Put before each notice.", "type": "text", "default": "Acme" }
 ```
 
 The setting shows on the **Settings** screen under your package's name while the package is on. The person's value is kept in `settings.json` in the user folder, and stays there when the package is off.
+
+Give settings that belong together the same `section`, and they sit under that heading. A setting with `when` shows only while another of your settings has a value: `"when": { "setting": "acme.export", "is": true }` shows a format only while exporting is on. For a setting that holds a list, `is` is one of its values. Your code reads a hidden setting's value all the same.
 
 ## Read a setting
 

@@ -1,19 +1,41 @@
-import { useState } from 'react';
+import { useEffect, useState, type KeyboardEvent } from 'react';
 import { settingsChooseFolder, settingsReset, settingsSet, type SettingInfo, type ShellState } from '@cadflow/contracts/shell';
+import { Kbd } from '@cadflow/ui/components/kbd';
 import { Button } from '@cadflow/ui/components/button';
+import { Checkbox } from '@cadflow/ui/components/checkbox';
+import { ColorField } from '@cadflow/ui/components/color-field';
 import { Input } from '@cadflow/ui/components/input';
+import { ListField } from '@cadflow/ui/components/list-field';
 import { NativeSelect } from '@cadflow/ui/components/native-select';
+import { NumberField } from '@cadflow/ui/components/number-field';
 import { Switch } from '@cadflow/ui/components/switch';
 import { call, failureMessage } from '../bridge.ts';
+import { KeyRecorder } from './KeyRecorder.tsx';
 import { matches, Screen } from './Screen.tsx';
+
+type OnError = (message: string | null) => void;
 
 function shown(setting: SettingInfo, value: SettingInfo['value']): string {
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (typeof value === 'number') return setting.unit ? `${value} ${setting.unit}` : String(value);
+  if (Array.isArray(value)) return value.length === 0 ? 'none' : value.map((v) => setting.options?.find((option) => option.value === v)?.label ?? v).join(', ');
   if (setting.type === 'folder' && value === '') return 'no folder';
+  if (setting.type === 'key' && value === '') return 'no keys';
   return setting.options?.find((option) => option.value === value)?.label ?? value;
 }
 
-function TextSetting({ setting, onError }: { setting: SettingInfo; onError: (message: string | null) => void }) {
+// Whether a setting shows: one that waits on another shows while that one shows and has the value,
+// or holds it. A loop of settings waiting on each other never shows.
+function showing(setting: SettingInfo, all: readonly SettingInfo[], seen: ReadonlySet<string> = new Set()): boolean {
+  if (!setting.when) return true;
+  const target = all.find((s) => s.id === setting.when!.setting);
+  if (!target || seen.has(setting.id)) return false;
+  const value = target.value;
+  const has = Array.isArray(value) ? typeof setting.when.is === 'string' && value.includes(setting.when.is) : value === setting.when.is;
+  return has && showing(target, all, new Set([...seen, setting.id]));
+}
+
+function TextSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
   const [draft, setDraft] = useState<string | null>(null);
   const save = () => {
     if (draft === null || draft === setting.value) return setDraft(null);
@@ -43,7 +65,7 @@ function TextSetting({ setting, onError }: { setting: SettingInfo; onError: (mes
 
 // A folder is chosen in the system's dialog, never typed: what the person picks is what a package's
 // host may read.
-function FolderSetting({ setting, onError }: { setting: SettingInfo; onError: (message: string | null) => void }) {
+function FolderSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
   const path = String(setting.value);
   const choose = () =>
     call(settingsChooseFolder, { id: setting.id }).then(
@@ -62,7 +84,162 @@ function FolderSetting({ setting, onError }: { setting: SettingInfo; onError: (m
   );
 }
 
-function SettingRow({ setting }: { setting: SettingInfo }) {
+// A number is typed and kept on Enter or leaving the box, like text; the unit sits after it.
+function NumberSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  // A new value, as after Reset, replaces what was typed.
+  const [shownValue, setShownValue] = useState(setting.value);
+  if (shownValue !== setting.value) {
+    setShownValue(setting.value);
+    setDraft(null);
+  }
+  const save = () => {
+    if (draft === null || draft === String(setting.value)) return setDraft(null);
+    const value = Number(draft);
+    if (draft.trim() === '' || !Number.isFinite(value)) return onError(`${setting.title} takes a number.`);
+    call(settingsSet, { id: setting.id, value }).then(
+      () => (setDraft(null), onError(null)),
+      (error: unknown) => onError(failureMessage(error)),
+    );
+  };
+  return (
+    <NumberField
+      id={setting.id}
+      unit={setting.unit}
+      value={draft ?? String(setting.value)}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') save();
+        if (event.key === 'Escape' && draft !== null) {
+          event.preventDefault();
+          setDraft(null);
+          onError(null);
+        }
+        // The arrows move it by its step, held between its least and greatest; Enter or leaving keeps it.
+        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+          const from = Number(draft ?? setting.value);
+          if (!Number.isFinite(from)) return;
+          event.preventDefault();
+          const step = (setting.step ?? 1) * (event.key === 'ArrowUp' ? 1 : -1);
+          // Fifteen figures drop the float noise, so 0.2 + 0.05 shows 0.25, and keep the value's own decimals.
+          const sum = Number((from + step).toPrecision(15));
+          setDraft(String(Math.min(setting.max ?? Infinity, Math.max(setting.min ?? -Infinity, sum))));
+        }
+      }}
+    />
+  );
+}
+
+// Several choices, each a check box, kept in the options' order.
+function ChoicesSetting({ setting, set }: { setting: SettingInfo; set: (value: string[]) => void }) {
+  const chosen = Array.isArray(setting.value) ? setting.value : [];
+  return (
+    <div id={setting.id} role="group" aria-label={setting.title} className="flex max-w-72 flex-wrap justify-end gap-x-4 gap-y-1">
+      {setting.options?.map((option) => (
+        <label key={option.value} className="flex h-7 items-center gap-1.5 text-sm text-foreground">
+          <Checkbox
+            checked={chosen.includes(option.value)}
+            onCheckedChange={(checked) => {
+              const next = checked === true ? [...chosen, option.value] : chosen.filter((v) => v !== option.value);
+              set((setting.options ?? []).map((o) => o.value).filter((v) => next.includes(v)));
+            }}
+          />
+          {option.label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+// Keys are pressed, never typed, as on the Keys screen.
+function KeySetting({ setting, platform, onError }: { setting: SettingInfo; platform: string; onError: OnError }) {
+  const [recording, setRecording] = useState(false);
+  const keys = String(setting.value);
+  if (recording)
+    return (
+      <div className="w-72">
+        <KeyRecorder
+          platform={platform}
+          onDone={() => setRecording(false)}
+          keep={async (text) => {
+            await call(settingsSet, { id: setting.id, value: text });
+            onError(null);
+          }}
+        />
+      </div>
+    );
+  return (
+    <div className="flex items-center gap-2">
+      {keys ? <Kbd keys={keys} /> : <span className="text-xs text-muted-foreground">No keys</span>}
+      <Button id={setting.id} variant="outline" size="sm" onClick={() => setRecording(true)}>
+        {keys ? 'Change keys' : 'Record keys'}
+      </Button>
+      {keys && (
+        <Button
+          variant="quiet"
+          size="sm"
+          onClick={() =>
+            call(settingsSet, { id: setting.id, value: '' }).then(
+              // The button goes once there are no keys, so focus moves to the one that records them.
+              () => (onError(null), document.getElementById(setting.id)?.focus()),
+              (error: unknown) => onError(failureMessage(error)),
+            )
+          }
+        >
+          Clear keys
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// cadflow's own colour picker, the same on every system. It reports a colour once it is chosen.
+function ColourSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
+  // A refused colour draws the field afresh from the setting, so it shows what is kept.
+  const [refused, setRefused] = useState(0);
+  const set = (value: string) =>
+    call(settingsSet, { id: setting.id, value }).then(
+      () => onError(null),
+      (error: unknown) => (onError(failureMessage(error)), setRefused((n) => n + 1)),
+    );
+  // The fresh field takes back the focus the old one dropped, so Esc still reaches the screen.
+  useEffect(() => {
+    if (refused > 0 && document.activeElement === document.body) document.getElementById(setting.id)?.focus();
+  }, [refused, setting.id]);
+  return <ColorField key={refused} id={setting.id} aria-label={setting.title} value={String(setting.value)} onValueChange={(value) => void set(value)} />;
+}
+
+// A list the person builds up: each text a chip that can be taken out, and a box that adds one.
+function ListSetting({ setting, set, onError }: { setting: SettingInfo; set: (value: string[]) => void; onError: OnError }) {
+  // A text too long, or one past a full list, is refused before ListField adds it, so it stays in the box.
+  // Said here in words: the runtime's refusal would print the whole list.
+  const tooLong = (event: KeyboardEvent<HTMLDivElement>) => {
+    const box = event.target;
+    if (!(box instanceof HTMLInputElement) || event.nativeEvent.isComposing) return;
+    // Esc empties the box, and any Enter that gets through is about new text, so the message goes.
+    if (event.key === 'Escape') return onError(null);
+    if (event.key !== 'Enter') return;
+    const items = Array.isArray(setting.value) ? setting.value : [];
+    const text = box.value.trim();
+    if (text.length <= 500 && (text === '' || items.includes(text) || items.length < 200)) return onError(null);
+    event.preventDefault();
+    event.stopPropagation();
+    onError(text.length > 500 ? 'An item can be at most 500 characters.' : 'A list can hold at most 200 items.');
+  };
+  return (
+    <div className="contents" onKeyDownCapture={tooLong}>
+      <ListField
+        id={setting.id}
+        className="max-w-80 justify-end"
+        items={Array.isArray(setting.value) ? setting.value : []}
+        onItemsChange={(items) => set([...items])}
+      />
+    </div>
+  );
+}
+
+function SettingRow({ setting, platform }: { setting: SettingInfo; platform: string }) {
   const [error, setError] = useState<string | null>(null);
   const set = (value: SettingInfo['value']) =>
     call(settingsSet, { id: setting.id, value }).then(
@@ -95,7 +272,7 @@ function SettingRow({ setting }: { setting: SettingInfo }) {
           </p>
         )}
       </div>
-      <div className="flex h-7 shrink-0 items-center">
+      <div className="flex min-h-7 shrink-0 items-center">
         {setting.type === 'boolean' && <Switch id={setting.id} checked={setting.value === true} onCheckedChange={(checked) => void set(checked)} />}
         {setting.type === 'choice' && (
           <NativeSelect id={setting.id} value={String(setting.value)} onChange={(event) => void set(event.target.value)}>
@@ -108,6 +285,11 @@ function SettingRow({ setting }: { setting: SettingInfo }) {
         )}
         {setting.type === 'text' && <TextSetting setting={setting} onError={setError} />}
         {setting.type === 'folder' && <FolderSetting setting={setting} onError={setError} />}
+        {setting.type === 'number' && <NumberSetting setting={setting} onError={setError} />}
+        {setting.type === 'choices' && <ChoicesSetting setting={setting} set={(value) => void set(value)} />}
+        {setting.type === 'key' && <KeySetting setting={setting} platform={platform} onError={setError} />}
+        {setting.type === 'colour' && <ColourSetting setting={setting} onError={setError} />}
+        {setting.type === 'list' && <ListSetting setting={setting} set={(value) => void set(value)} onError={setError} />}
       </div>
     </div>
   );
@@ -118,23 +300,35 @@ export function SettingsScreen({ state }: { state: ShellState }) {
   const [search, setSearch] = useState(state.search);
   // A package's settings show while it is on; its values wait in settings.json while it is off.
   const on = new Set(state.packages.filter((p) => p.on).map((p) => p.id));
-  const found = state.settings.filter((s) => (!s.package || on.has(s.package)) && matches(search, s.title, s.description, s.group, s.id));
+  const found = state.settings.filter((s) => (!s.package || on.has(s.package)) && showing(s, state.settings) && matches(search, s.title, s.description, s.group, s.section ?? '', s.id));
   const groups = [...new Set(found.map((s) => s.group))];
   return (
     <Screen title="Settings" search={search} onSearch={setSearch} problems={state.problems.filter((p) => p.file === 'settings.json')}>
       {groups.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No setting matches "{search}".</p>}
-      {groups.map((group) => (
-        <section key={group} className="flex flex-col">
-          <h2 className="mt-2 text-md font-semibold text-foreground">{group}</h2>
-          <div className="divide-y divide-border">
-            {found
-              .filter((s) => s.group === group)
-              .map((setting) => (
-                <SettingRow key={setting.id} setting={setting} />
-              ))}
-          </div>
-        </section>
-      ))}
+      {groups.map((group) => {
+        const inGroup = found.filter((s) => s.group === group);
+        // Settings without a section come first, then each section in the order it first appears.
+        const sections = [undefined, ...new Set(inGroup.flatMap((s) => s.section ?? []))];
+        return (
+          <section key={group} className="flex flex-col">
+            <h2 className="mt-2 text-md font-semibold text-foreground">{group}</h2>
+            {sections.map((section) => {
+              const rows = inGroup.filter((s) => s.section === section);
+              if (rows.length === 0) return null;
+              return (
+                <div key={section ?? ''} className="flex flex-col">
+                  {section && <h3 className="mt-4 text-sm font-semibold text-muted-foreground">{section}</h3>}
+                  <div className="divide-y divide-border">
+                    {rows.map((setting) => (
+                      <SettingRow key={setting.id} setting={setting} platform={state.platform} />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        );
+      })}
     </Screen>
   );
 }

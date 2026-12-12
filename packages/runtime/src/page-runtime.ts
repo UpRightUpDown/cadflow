@@ -1,6 +1,7 @@
 import { eventKinds } from '@cadflow/contracts/package';
 import { type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
+import { sameValue } from './setting-value.ts';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/toolkit/onshape-document';
@@ -1011,7 +1012,7 @@ export function startPage(host: PageHost): void {
         const was = run.settings;
         run.settings = { ...message.values };
         for (const [id, value] of Object.entries(run.settings)) {
-          if (was[id] !== value) listeners.emit('setting.changed', { id, value }, run.pkg.id);
+          if (!sameValue(was[id], value)) listeners.emit('setting.changed', { id, value }, run.pkg.id);
         }
         break;
       }

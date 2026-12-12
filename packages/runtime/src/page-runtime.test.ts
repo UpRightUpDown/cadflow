@@ -269,6 +269,15 @@ describe('startPage', () => {
     expect(page.of('log')).toEqual([{ type: 'log', package: 'acme.a', level: 'info', message: 'acme.a.view is now front' }]);
   });
 
+  it('tells a package of a list setting only when what it holds changes', async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', "cadflow.events.on('setting.changed', (event) => cadflow.log(event.id, 'is now', event.value.join(' ')));")]));
+    await page.send({ type: 'settings', package: 'acme.a', values: { 'acme.a.prefixes': ['BP-'] } });
+    await page.send({ type: 'settings', package: 'acme.a', values: { 'acme.a.prefixes': ['BP-'] } });
+    await page.send({ type: 'settings', package: 'acme.a', values: { 'acme.a.prefixes': ['BP-', 'X'] } });
+    expect(page.of('log').map((entry) => (entry as { message: string }).message)).toEqual(['acme.a.prefixes is now BP-', 'acme.a.prefixes is now BP- X']);
+  });
+
   it("gives a package the toolkit, with the toolkit's errors as errors that carry a code", async () => {
     const page = tab({ call: (name) => (name === 'view.fit' ? Promise.resolve({ error: { code: 'not-available', message: 'view.fit is off.' } }) : { value: [{ id: 'F1' }] }) });
     await page.send(
