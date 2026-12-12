@@ -51,6 +51,8 @@ try {
   console.log(`  mass properties: ${JSON.stringify(bare)}; in steel ${steel.mass} kg`);
 
   await open(assembly);
+  // Just opened and empty: answered at once as nothing, not waited on.
+  assert.equal(((await evaluate('return await cadflow.assembly.massProperties();')) as { mass: number }).mass, 0, 'An empty Assembly weighs nothing.');
   await evaluate("return await cadflow.assembly.change([{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'a' } }, { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'b', at: [100, 0, 0] } }]);");
   const [a, b] = ((await evaluate('return (await cadflow.assembly.tree()).instances;')) as { id: string }[]).map((i) => i.id);
   const apart = (await outside('cadflow.assembly.measure', { entities: [{ instance: a, id: 'JIO' }, { instance: b, id: 'JIW' }] })) as { type: string; value: number }[];

@@ -571,12 +571,12 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   type Vector = { x: number; y: number; z: number };
   const point = (v: Vector) => [mm(v.x), mm(v.y), mm(v.z)];
   // The tab's own queries for what is measured, as its Measure tool builds them from the selection.
-  async function measure(elementId: string, queries: Any[], asked: string): Promise<unknown> {
+  async function measure(connection: unknown, elementId: string, queries: Any[], asked: string): Promise<unknown> {
     const message = Object.assign(new (messageClass('ui.GBTUiMeasureCall'))(), { elementId, viewerId: '', entityQueries: queries });
     // Left as a fresh message makes them, every point reads 0,0,0.
     message.measurementReference = null;
     message.customOriginCoordinateSystem = null;
-    const answer = ((await ask(use('measure'), message, 'Measure again.')) ?? {}) as { error?: unknown; measurements?: (Any & { measurementType: number; value: number; startPoint?: Vector; endPoint?: Vector })[] };
+    const answer = ((await ask(connection, message, 'Measure again.')) ?? {}) as { error?: unknown; measurements?: (Any & { measurementType: number; value: number; startPoint?: Vector; endPoint?: Vector })[] };
     if (answer.error !== 0) throw fail('rejected', `Onshape cannot measure ${asked}. It measures faces, edges and points, not whole parts.`);
     const measured = (answer.measurements ?? []).flatMap((m) => {
       const kind = measurementKinds[m.measurementType];
@@ -593,8 +593,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const ids = idsOf(args.ids, 'partStudio.measure the faces, edges and points to measure');
     if (ids.length === 0) throw new RangeError('Give partStudio.measure at least one id.');
     const elementId = String(tabOf(0, 'a Part Studio').get('elementId'));
-    use('measure');
-    return measure(elementId, ids.map((id) => Object.assign(new (messageClass('bsedit.GBTMIndividualQuery'))(), { deterministicIds: [id] })), ids.join(', '));
+    return measure(use('measure'), elementId, ids.map((id) => Object.assign(new (messageClass('bsedit.GBTMIndividualQuery'))(), { deterministicIds: [id] })), ids.join(', '));
   }
   // The instances at the top of the Assembly, as the 3D view draws them: each one's path starts with
   // it. An Assembly that just opened is drawn a while after its tab shows.
@@ -613,10 +612,11 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (!Array.isArray(entities) || entities.length === 0 || entities.some((e) => typeof (e as Any)?.instance !== 'string' || typeof (e as Any)?.id !== 'string'))
       throw new RangeError('Give assembly.measure a list of at least one { instance, id }, each a face, edge or point of an instance.');
     const elementId = String(tabOf(1, 'an Assembly').get('elementId'));
-    use('measure');
+    // Taken before the wait, so the message goes to this tab even if another shows by then.
+    const connection = use('measure');
     await knownInstances(elementId, (entities as { instance: string }[]).map((e) => e.instance));
     const queries = (entities as { instance: string; id: string }[]).map((e) => Object.assign(new (messageClass('assembly.GBTMIndividualQueryWithOccurrence'))(), { path: [e.instance], deterministicIds: [e.id] }));
-    return measure(elementId, queries, (entities as { instance: string; id: string }[]).map((e) => `${e.id} of ${e.instance}`).join(', '));
+    return measure(connection, elementId, queries, (entities as { instance: string; id: string }[]).map((e) => `${e.id} of ${e.instance}`).join(', '));
   }
 
   // Onshape gives each quantity as its value then the least and most it may be, and the inertia as
@@ -625,9 +625,8 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   // again without densities, which gives the centre of volume.
   type MassAnswer = { error?: unknown; massProp: { volume: number[]; surfaceArea: number[]; centroid: number[]; inertia: number[]; mass: number[]; hasMass: boolean }; entitiesMissingMass?: string[] };
   const nothing = { mass: 0, volume: 0, area: 0, centroid: [0, 0, 0], inertia: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], withoutMaterial: [] };
-  async function massProperties(make: (useDensities: boolean) => Any): Promise<unknown> {
-    // Both questions go to the tab first asked, even if another shows by the second.
-    const connection = use('massProperties');
+  // Both questions go to the tab's own connection, even if another tab shows by then.
+  async function massProperties(connection: unknown, make: (useDensities: boolean) => Any): Promise<unknown> {
     const get = async (useDensities: boolean) => {
       const answer = (await ask(connection, make(useDensities), 'Ask for the mass properties again.')) as MassAnswer | undefined;
       if (!answer || answer.error !== 0 || !answer.massProp) throw fail('rejected', 'Onshape could not work out the mass properties.');
@@ -661,17 +660,18 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const missing = asked.find((id) => !parts.includes(id));
     if (missing) throw new RangeError(`The Part Studio has no part ${missing}. Read the parts with partStudio.parts().`);
     if (asked.length === 0) return nothing;
-    return massProperties((useDensities) => Object.assign(new (messageClass('ui.GBTUiMassPropCall'))(), { elementId, entityIds: asked, useDensities }));
+    return massProperties(use('massProperties'), (useDensities) => Object.assign(new (messageClass('ui.GBTUiMassPropCall'))(), { elementId, entityIds: asked, useDensities }));
   }
   async function assemblyMass(args: Any): Promise<unknown> {
     const elementId = String(tabOf(1, 'an Assembly').get('elementId'));
+    // Taken before the wait, so the message goes to this tab even if another shows by then.
+    const connection = use('massProperties');
     const asked = args.instances === undefined ? await topInstances(elementId) : idsOf(args.instances, 'assembly.massProperties the instances');
-    use('massProperties');
     await knownInstances(elementId, asked);
     if (asked.length === 0) return nothing;
     // Onshape leaves suppressed instances out by itself.
     const occurrences = () => asked.map((id) => Object.assign(new (messageClass('assembly.GBTOccurrence'))(), { path: [id] }));
-    return massProperties((useDensities) => Object.assign(new (messageClass('ui.assembly.GBTUiAssemblyMassPropCall'))(), { elementId, occurrences: occurrences(), useDensities }));
+    return massProperties(connection, (useDensities) => Object.assign(new (messageClass('ui.assembly.GBTUiAssemblyMassPropCall'))(), { elementId, occurrences: occurrences(), useDensities }));
   }
 
   const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {

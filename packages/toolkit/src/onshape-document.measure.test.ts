@@ -8,7 +8,7 @@ import { onshapeDocument } from './onshape-document.ts';
 type Sent = { name: string; fields: Record<string, unknown> };
 const vector = (x: number, y: number, z: number) => ({ x, y, z });
 
-function measurePage(options: { elementType?: number; parts?: { id: string; density: number | null }[]; instances?: string[]; measureError?: number; noMeasurements?: boolean; silent?: boolean; partsLoadIn?: number; assemblyLoadIn?: number; switchesAfterFirst?: boolean; noViewer?: boolean } = {}) {
+function measurePage(options: { elementType?: number; parts?: { id: string; density: number | null }[]; instances?: string[]; measureError?: number; noMeasurements?: boolean; silent?: boolean; partsLoadIn?: number; assemblyLoadIn?: number; switchesAfterFirst?: boolean; switchesIn?: number; noViewer?: boolean } = {}) {
   const sent: Sent[] = [];
   const message = (name: string) =>
     class {
@@ -53,6 +53,7 @@ function measurePage(options: { elementType?: number; parts?: { id: string; dens
   const sentElsewhere: Sent[] = [];
   const elsewhere = { getObservableForMessageType: () => ({ subscribe: () => {} }), callAndPromise: async (m: Record<string, unknown> & { getMessageName(): string }) => (sentElsewhere.push({ name: m.getMessageName(), fields: { ...m } }), {}) };
   let switched = false;
+  if (options.switchesIn !== undefined) setTimeout(() => (switched = true), options.switchesIn);
   const elementConnection = {
     getObservableForMessageType: () => ({ subscribe: () => {} }),
     callAndPromise: async (m: Record<string, unknown> & { getMessageName(): string }) => {
@@ -160,6 +161,15 @@ describe('assembly.massProperties', () => {
     const { kit, sent } = measurePage({ elementType: 1 });
     expect(await kit.call('assembly.massProperties', {})).toMatchObject({ value: { mass: 0.314, volume: 40000, withoutMaterial: [] } });
     expect(sent.map((s) => [s.name, s.fields.elementId, (s.fields.occurrences as { path: string[] }[]).map((o) => o.path), s.fields.useDensities])).toEqual([['ui.assembly.GBTUiAssemblyMassPropCall', 'a1', [['I1'], ['I2']], true]]);
+  });
+
+  it('sends on the Assembly\'s own connection even if another tab shows while it is drawn', async () => {
+    for (const [name, args] of [['assembly.massProperties', {}], ['assembly.measure', { entities: [{ instance: 'I1', id: 'JIO' }] }]] as const) {
+      const { kit, sent, sentElsewhere } = measurePage({ elementType: 1, assemblyLoadIn: 60, switchesIn: 20 });
+      expect(await kit.call(name, args)).toHaveProperty('value');
+      expect(sent).toHaveLength(1);
+      expect(sentElsewhere).toEqual([]);
+    }
   });
 
   it('a tab with no 3D view leaves the functions on, and says so when one is called', async () => {
