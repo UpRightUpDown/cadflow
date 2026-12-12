@@ -64,6 +64,11 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
   };
 }
 
+// Under fake timers: a send, while the clock moves on, since the page settles on a timer.
+const step = async (sending: Promise<void>, ms = 0) => {
+  await vi.advanceTimersByTimeAsync(ms);
+  await sending;
+};
 const pkg = (id: string, code: string, revision = 1, more: Partial<PagePackage> = {}): PagePackage => ({
   id,
   name: id,
@@ -144,14 +149,19 @@ describe('startPage', () => {
   });
 
   it('ends the timers a package started when its code fails or it stops', async () => {
-    const page = tab();
-    await page.send(packages([pkg('acme.a', 'setTimeout(() => { globalThis.late = true; }, 20);\nmissing();')]));
-    await page.send(packages([pkg('acme.b', 'globalThis.ticks = 0; setInterval(() => { globalThis.ticks++; }, 5);')]));
-    await page.send(packages([]));
-    const ticks = page.worlds[1]?.context.ticks;
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(page.worlds[0]?.context.late).toBeUndefined();
-    expect(page.worlds[1]?.context.ticks).toBe(ticks);
+    vi.useFakeTimers();
+    try {
+      const page = tab();
+      await step(page.send(packages([pkg('acme.a', 'setTimeout(() => { globalThis.late = true; }, 20);\nmissing();')])));
+      await step(page.send(packages([pkg('acme.b', 'globalThis.ticks = 0; setInterval(() => { globalThis.ticks++; }, 5);')])));
+      await step(page.send(packages([])));
+      const ticks = page.worlds[1]?.context.ticks;
+      await vi.advanceTimersByTimeAsync(60);
+      expect(page.worlds[0]?.context.late).toBeUndefined();
+      expect(page.worlds[1]?.context.ticks).toBe(ticks);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('removes the listeners a package added when it stops, even if it changed their options since', async () => {
@@ -186,11 +196,16 @@ describe('startPage', () => {
   });
 
   it('starts nothing new for a package once it has stopped, even from a promise already queued', async () => {
-    const page = tab();
-    await page.send(packages([pkg('acme.a', 'Promise.resolve().then(() => setTimeout(() => { globalThis.late = true; }, 10));\nmissing();')]));
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    expect(page.of('failed')).toHaveLength(1);
-    expect(page.worlds[0]?.context.late).toBeUndefined();
+    vi.useFakeTimers();
+    try {
+      const page = tab();
+      await step(page.send(packages([pkg('acme.a', 'Promise.resolve().then(() => setTimeout(() => { globalThis.late = true; }, 10));\nmissing();')])));
+      await vi.advanceTimersByTimeAsync(40);
+      expect(page.of('failed')).toHaveLength(1);
+      expect(page.worlds[0]?.context.late).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("runs page code as it was written, with its own \"use strict\"", async () => {
@@ -238,8 +253,7 @@ describe('startPage', () => {
     await page.send(packages([]));
     expect(page.of('checks')).toEqual([]);
     mounted = true;
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]);
+    await vi.waitFor(() => expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]), { timeout: 2000 });
     expect(committed).toBe(true);
   });
 
@@ -433,7 +447,7 @@ describe('startPage', () => {
         },
       });
       await page.send(packages([pkg('acme.a', "cadflow.events.on('place.changed', (e) => cadflow.log(e.previous, 'to', e.place)); cadflow.events.on('selection.changed', (e) => cadflow.log('selected', e.ids.join()));")]));
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await vi.waitFor(() => expect(watching).toContain('start selection'));
       select({ ids: ['JDC', 'JHD'] });
       await page.settle();
       place = 'assembly';
@@ -470,7 +484,7 @@ describe('startPage', () => {
         },
       });
       await page.send(packages([pkg('acme.a', "cadflow.events.on('model.changed', () => {});")]));
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await vi.waitFor(() => expect(watching).toEqual(['start model e1']));
       element = 'e2';
       await page.send({ type: 'navigated' });
       expect(watching).toEqual(['start model e1', 'stop model', 'start model e2']);
@@ -1054,10 +1068,12 @@ describe('startPage', () => {
   });
 
   describe('the package log and code from outside', () => {
-    // Entries go to the main process a few at a time, a tenth of a second after the first.
-    const traced = async (page: ReturnType<typeof tab>) => {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      return page.of('trace').flatMap((m) => m.entries);
+    // Entries go to the main process a few at a time, a tenth of a second after the first: wait
+    // for as many as the test made.
+    const traced = async (page: ReturnType<typeof tab>, made = 1) => {
+      const entries = () => page.of('trace').flatMap((m) => m.entries);
+      await vi.waitFor(() => expect(entries().length).toBeGreaterThanOrEqual(made), { timeout: 1000 });
+      return entries();
     };
 
     it('records a command that failed with its place in the page file and the arguments it was given', async () => {
@@ -1123,7 +1139,7 @@ describe('startPage', () => {
       await page.send({ type: 'run', call: 1, package: 'acme.b', command: 'acme.b.go', args: {} });
       await page.send({ type: 'run', call: 2, package: 'acme.b', command: 'acme.b.none', args: {} });
       await page.send({ type: 'settings', package: 'acme.a', values: { 'acme.a.view': 'front' } });
-      const entries = (await traced(page)).map(({ package: p, kind, name, error, values }) => ({ p, kind, name, ...(error ? { code: error.code } : {}), ...(values ? { values } : {}) }));
+      const entries = (await traced(page, 8)).map(({ package: p, kind, name, error, values }) => ({ p, kind, name, ...(error ? { code: error.code } : {}), ...(values ? { values } : {}) }));
       expect(entries).toEqual([
         { p: 'acme.a', kind: 'function', name: 'acme.a.count' },
         { p: 'acme.b', kind: 'call', name: 'acme.a.count' },
@@ -1180,10 +1196,6 @@ describe('startPage', () => {
       vi.useFakeTimers();
       try {
         const page = tab();
-        const step = async (sending: Promise<void>, ms = 0) => {
-          await vi.advanceTimersByTimeAsync(ms);
-          await sending;
-        };
         await step(page.send(packages([pkg('globex.b', "cadflow.events.on('command.running', () => new Promise((resolve) => setTimeout(resolve, 6000)));")])));
         await step(page.send({ type: 'chain', chain: 1, name: 'command.running', event: { command: 'acme.go', args: {}, source: 'outside' } }), 7000);
         expect(page.of('handlerFailed')).toMatchObject([{ package: 'globex.b', name: 'command.running', ms: 5000 }]);
@@ -1194,15 +1206,19 @@ describe('startPage', () => {
     });
 
     it("counts only a before-event handler's own time, not the rest of the chain", async () => {
-      const page = tab();
-      await page.send(packages([pkg('globex.b', "cadflow.events.on('command.running', async (event, next) => next());")]));
-      await page.send({ type: 'chain', chain: 1, name: 'command.running', event: { command: 'acme.go', args: {}, source: 'outside' } });
-      // The command takes 300 ms in the main process.
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      await page.send({ type: 'proceeded', chain: 1, value: 'done' });
-      const [entry] = await traced(page);
-      expect(entry).toMatchObject({ kind: 'event', name: 'command.running' });
-      expect(entry!.ms).toBeLessThan(100);
+      vi.useFakeTimers();
+      try {
+        const page = tab();
+        await step(page.send(packages([pkg('globex.b', "cadflow.events.on('command.running', async (event, next) => next());")])));
+        // The command takes 300 ms in the main process.
+        await step(page.send({ type: 'chain', chain: 1, name: 'command.running', event: { command: 'acme.go', args: {}, source: 'outside' } }), 300);
+        await step(page.send({ type: 'proceeded', chain: 1, value: 'done' }));
+        const [entry] = await traced(page);
+        expect(entry).toMatchObject({ kind: 'event', name: 'command.running' });
+        expect(entry!.ms).toBeLessThan(100);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("runs code in a package's world and answers what it returns, or where it failed", async () => {

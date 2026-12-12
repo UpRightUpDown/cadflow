@@ -99,6 +99,7 @@ describe('dev mode', () => {
     writeFileSync(join(folder, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;');
     writeFileSync(join(folder, 'node_modules', 'left-pad', 'index.js.map'), '{}');
     writeFileSync(join(folder, 'src', 'helper.ts'), `${helper}// changed\n`);
+    // oxlint-disable-next-line cadflow/no-wait-in-tests -- this proves nothing is read, so there is nothing to wait for.
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(reads).toBe(0);
     expect(code()!.revision).toBe(first);
@@ -124,6 +125,7 @@ describe('dev mode', () => {
     writeFileSync(join(other, 'manifest.json'), JSON.stringify({ ...manifest, id: 'globex', name: 'Globex', commands: [] }));
     packages.addFolder(other);
     expect(packages.list().map((p) => p.id)).toContain('globex');
+    // oxlint-disable-next-line cadflow/no-wait-in-tests -- this proves nothing is read, so there is nothing to wait for.
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(reads).toBe(0);
   });
@@ -151,7 +153,7 @@ describe('dev mode', () => {
     let writes = 0;
     const busy = setInterval(() => writeFileSync(join(folder, 'node_modules', 'left-pad', 'log.txt'), String(writes++)), 20);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await vi.waitFor(() => expect(writes).toBeGreaterThan(5), { timeout: 1000 });
       await rebuild(folder, working.replace('count(args.parts)', 'count(args.parts) + 4'));
       await vi.waitFor(() => expect(code()!.code).toContain('+ 4'), { timeout: 1000 });
     } finally {
@@ -190,7 +192,7 @@ describe('dev mode', () => {
     const { packages, logged } = await setUp();
     await packages.pages.run('acme', 'acme.count', { parts: 1 }).then((value) => expect(value).toBe(1));
     await expect(packages.pages.run('acme', 'acme.count', { parts: 3 })).rejects.toThrow('Acme: Cannot count 3 parts.');
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await vi.waitFor(async () => expect((await packages.log('acme', { limit: 10, wait: false })).entries).toHaveLength(3), { timeout: 1000 });
     const { entries } = await packages.log('acme', { limit: 10, wait: false });
     expect(entries.map((e) => e.kind)).toEqual(['started', 'command', 'command']);
     expect(entries[2]).toMatchObject({ package: 'acme', kind: 'command', name: 'acme.count', error: { code: 'failed', message: 'Cannot count 3 parts.', at: 'src/helper.ts:3:11' }, values: { parts: 3 } });

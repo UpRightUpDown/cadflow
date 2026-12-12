@@ -83,4 +83,10 @@ describe('oxlint-plugin-cadflow', () => {
   it('passes clean code', () => {
     expect(lines('clean.ts')).toEqual([]);
   });
+
+  it('reports a fixed sleep in a test or scenario, and not a fake that answers late', () => {
+    expect(flagged('waits.test.ts', 'no-wait-in-tests')).toEqual([1, 3, 5]);
+    expect(flagged('polls.ts', 'no-wait-in-tests')).toEqual([2]);
+    expect(flagged('runtime/src/waits.ts', 'no-wait-in-tests')).toEqual([]);
+  });
 });
