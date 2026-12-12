@@ -50,6 +50,8 @@ const defaults: Record<string, () => Fields> = {
   'partstudiofolders.GBTUiDeleteFolder': () => ({ folderNode: { nodeId: '' } }),
   'ui.configuration.GBTUiRenameConfigurationParameters': () => ({ configurationParameterIdToName: {} }),
   'ui.configuration.GBTUiChangeCurrentConfiguration': () => ({ parameterIdToValue: {} }),
+  'bsedit.GBTMParameterReferencePartStudio': () => ({ namespace: '', configuration: [] }),
+  'ui.configuration.GBTUiConfigurePassThroughParameters': () => ({ passThroughParametersToConfigure: [] }),
 };
 const names = [
   'ui.GBTUiAddFeatureCall',
@@ -90,6 +92,9 @@ const names = [
   'ui.GBTUiVariableTableSubscriptionCall',
   'ui.GBTUiVariableTableData',
   'partstudio.GBTUiVariableTableVariableStudioReference',
+  'bsedit.GBTMParameterConfigured',
+  'ui.configuration.GBTUiGetConfigurationInputReferences',
+  'ui.configuration.GBTUiConfigurePassThroughParameter',
   ...Object.keys(defaults),
 ];
 function classOf(name: string) {
@@ -135,6 +140,8 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
   // A feature pattern names the features it copies; a hole's size comes from a lookup table.
   linearPattern: { parameters: [{ parameterId: 'instanceFunction', kind: 'bsedit.GBTMParameterFeatureList', featureIds: [] }] },
+  // A Derived feature takes parts from another Part Studio, in a configuration of that Part Studio.
+  importDerived: { parameters: [{ parameterId: 'partStudio', kind: 'bsedit.GBTMParameterReferencePartStudio' }] },
   hole: { parameters: [{ parameterId: 'ansiHoleTableEx', kind: 'bsedit.GBTMParameterLookupTablePath', value: { holeType: 'Drilled', size: '1/4' } }] },
   // An array starts with no items; each item it gets starts from its own parameters' defaults.
   fillet: {
@@ -153,9 +160,26 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; derived?: boolean } = {}) {
   const sent: string[] = [];
-  const base: Feature[] = [];
+  // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are Small and Large.
+  const source = 'eP2::mM1';
+  const derived: Feature = {
+    featureId: 'FD',
+    nodeId: 'ND',
+    name: 'Derived 1',
+    featureType: 'importDerived',
+    suppressed: false,
+    parameters: [
+      make('bsedit.GBTMParameterReferencePartStudio', {
+        parameterId: 'partStudio',
+        nodeId: 'NR',
+        namespace: source,
+        configuration: [make('bsedit.GBTMParameterEnum', { parameterId: 'List_src', nodeId: 'NC', enumName: 'List_src_conf', value: 'Small', namespace: source })],
+      }),
+    ],
+  };
+  const base: Feature[] = options.derived ? [derived] : [];
   // Onshape's undo list: each entry with the feature list after it.
   const entries: { description: string; after: Feature[]; parts: Part[]; config: Config }[] = [];
   const baseParts: Part[] = [
@@ -222,6 +246,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   const failure = (list: Feature[], f: Feature) => {
     // A Variable feature fails on an expression Onshape cannot read, here one ending in +.
     if (f.featureType === 'assignVariable') return f.parameters.some((p) => String(p.expression ?? '').endsWith('+')) ? 'Error regenerating.' : '';
+    // A Derived feature fails on an option its Part Studio's input does not have.
+    if (f.featureType === 'importDerived') return f.parameters.some((p) => (p.configuration as Fields[]).some((c) => c.value !== undefined && !['Small', 'Large'].includes(String(c.value)))) ? 'Configuration is not valid.' : '';
     if (f.featureType !== 'extrude' || f.suppressed) return '';
     // An extrude fails on a variable no Variable feature before it sets.
     const before = list.slice(0, list.indexOf(f));
@@ -367,6 +393,40 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
         const config = copyConfig(nowConfig());
         config.inputs = config.inputs.filter((i) => !(message.configurationParameterIds as string[]).includes(i.id));
         return record('Delete configuration input', list, undefined, config);
+      }
+      // A configuration input passes through to a Derived feature's input of the same name whose
+      // options it all has, as Onshape matches them.
+      case 'ui.configuration.GBTUiGetConfigurationInputReferences':
+        return {
+          references: list
+            .filter((f) => f.featureType === 'importDerived')
+            .map((f) => ({
+              configurableNodeId: f.nodeId,
+              referenceParameterNodeId: f.parameters[0]!.nodeId,
+              parameterIdToConfiguration: Object.fromEntries(
+                nowConfig()
+                  .inputs.filter((i) => i.name === 'Size')
+                  .map((i) => {
+                    const missing = i.options.find((o) => !['Small', 'Large'].includes(o.option));
+                    return [i.id, missing ? { status: 0, toolTipMessages: [`Matching input in referenced tab is missing ${missing.optionName}.`] } : { status: 1, referenceConfigurationParameterId: 'List_src', toolTipMessages: [] }];
+                  }),
+              ),
+            })),
+        };
+      case 'ui.configuration.GBTUiConfigurePassThroughParameters': {
+        const configured: string[] = [];
+        for (const one of message.passThroughParametersToConfigure as Fields[]) {
+          const reference = list.flatMap((f) => f.parameters).find((p) => p.nodeId === one.referenceParameterNodeId);
+          if (!reference) continue;
+          reference.configuration = (reference.configuration as Fields[]).map((c) =>
+            c.parameterId === one.referenceConfigurationParameterId
+              ? make('bsedit.GBTMParameterConfigured', { nodeId: c.nodeId, parameterId: c.parameterId, configurationParameterId: one.configurationParameterId, values: [{ value: make('bsedit.GBTMParameterEnum', { enumName: c.enumName, value: 'Small', namespace: c.namespace }) }] })
+              : c,
+          );
+          configured.push(String(one.configurationParameterId));
+        }
+        if (configured.length > 0) record('Input propagation: configured multiple feature parameters', list);
+        return { parametersConfigured: configured, parametersSkipped: [] };
       }
       case 'ui.GBTUiVariableTableSubscriptionCall':
         pushTables();
@@ -813,6 +873,68 @@ describe('onshapeChanges', () => {
     expect(await changes.call('onshape.undo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ error: { code: 'rejected', message: 'There is nothing to undo in this Part Studio.' } });
     expect(await changes.call('onshape.redo', { elementId: 'e1', workspaceId: 'w1' })).toEqual({ error: { code: 'rejected', message: 'There is nothing to redo in this Part Studio.' } });
     expect(page.sent).toEqual([]);
+  });
+
+  it("sets the configuration a Derived feature takes its Part Studio's parts in, by its inputs' ids and options", async () => {
+    const page = studio({ derived: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    const entry = () => (page.now()[0]!.parameters[0]!.configuration as Fields[])[0]!;
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
+    expect(page.sent).toEqual(['ui.GBTUiQuickEditFeature']);
+    expect(entry()).toMatchObject({ parameterId: 'List_src', value: 'Large', enumName: 'List_src_conf', namespace: 'eP2::mM1' });
+    expect(page.lists.undoStrings).toEqual(['Edit : Derived 1 (Acme)']);
+    // What it holds already sends nothing.
+    page.sent.length = 0;
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
+    expect(page.sent).toEqual([]);
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_other: 'Large' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Its inputs are List_src') } });
+    expect(await run([{ edit: 'FD', parameters: { partStudio: 'Large' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining("by its inputs' ids") } });
+    // An option the input does not have leaves the feature failing, so it is refused and taken back.
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Huge' } } }])).toMatchObject({ error: { code: 'rejected' } });
+    expect(entry()).toMatchObject({ value: 'Large' });
+    // A new Derived feature's reference points at no Part Studio yet.
+    expect(await run([{ add: { type: 'importDerived', parameters: { partStudio: { List_src: 'Large' } } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('points at no Part Studio') } });
+  });
+
+  it("passes a configuration input through to a Derived feature's input of the same name, and an option set later takes it off", async () => {
+    const page = studio({ derived: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    const entry = () => (page.now()[0]!.parameters[0]!.configuration as Fields[])[0]!;
+    const answer = (await run([{ addInput: { name: 'Size', options: ['Small', 'Large'], ref: 'size' } }, { passThrough: 'size', to: 'FD' }])) as { value: { refs: Record<string, string> } };
+    const size = answer.value.refs.size!;
+    expect(entry().getMessageName()).toBe('bsedit.GBTMParameterConfigured');
+    expect(entry()).toMatchObject({ parameterId: 'List_src', configurationParameterId: size });
+    expect(page.lists.undoStrings[0]).toBe('Input propagation: configured multiple feature parameters');
+    // Passed through already, it sends nothing.
+    page.sent.length = 0;
+    expect(await run([{ passThrough: size, to: 'FD' }])).toHaveProperty('value');
+    expect(page.sent).toEqual([]);
+    // One step's undo takes it all back.
+    page.undo();
+    await settle();
+    expect(page.configuration().inputs).toEqual([]);
+    page.redo();
+    await settle();
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Small' } } }])).toHaveProperty('value');
+    expect(entry().getMessageName()).toBe('bsedit.GBTMParameterEnum');
+    expect(entry()).toMatchObject({ parameterId: 'List_src', value: 'Small', enumName: 'List_src_conf', namespace: 'eP2::mM1' });
+  });
+
+  it("refuses to pass an input through that Onshape cannot match, or to a feature with no Part Studio reference, and takes the step back", async () => {
+    const page = studio({ derived: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ addInput: { name: 'Size', options: ['Default', 'Large'], ref: 'size' } }, { passThrough: 'size', to: 'FD' }])).toMatchObject({
+      error: { code: 'rejected', message: expect.stringContaining('Matching input in referenced tab is missing Default.') },
+    });
+    expect(page.configuration().inputs).toEqual([]);
+    expect(await run([...block, { addInput: { name: 'Size', options: ['Small'], ref: 'size' } }, { passThrough: 'size', to: 'block' }])).toMatchObject({
+      error: { code: 'rejected', message: expect.stringContaining('has no Part Studio reference') },
+    });
+    expect(page.features()).toEqual(['Derived 1']);
+    expect(await run([{ passThrough: 'List_none', to: 'FD' }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('is not a configuration input') } });
   });
 
   it('refuses an undo when a dialog opens, or the list empties, while it waits for an edit in flight, and sends nothing', async () => {

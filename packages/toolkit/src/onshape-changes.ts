@@ -133,6 +133,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       'ui.configuration.GBTUiDeleteConfigurationParameters',
       'ui.configuration.GBTUiChangeCurrentConfiguration',
     ],
+    passThrough: ['ui.configuration.GBTUiGetConfigurationInputReferences', 'ui.configuration.GBTUiConfigurePassThroughParameters', 'ui.configuration.GBTUiConfigurePassThroughParameter'],
     featureFolders: ['partstudiofolders.GBTUiCreateFolder', 'partstudiofolders.GBTUiDeleteFolder'],
     assemblyFolders: ['ui.assembly.GBTUiCreateAssemblyFolder', 'ui.assembly.GBTUiAssemblyRestructure'],
     assemblyFeatures: [
@@ -226,6 +227,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return (materialBuilder = builder);
     },
     featureFolders: () => classesFor('featureFolders'),
+    // Passing an input through, as Onshape's Input propagation dialog does.
+    passThrough: () => classesFor('passThrough'),
     // The Variable Studios a Part Studio uses, as its variable table lists and adds them.
     variableStudios: () => {
       classesFor('variableStudios');
@@ -561,7 +564,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // A lookup table's choices are a plain object, kept in whatever order Onshape sends them.
     const value = typeof parameter.value === 'object' && parameter.value !== null ? Object.entries(parameter.value).toSorted() : parameter.value;
     const items = Array.isArray(parameter.items) ? (parameter.items as Msg[]).map((item) => (item.parameters as Msg[]).map((p) => [p.parameterId, holds(p)])) : undefined;
-    return JSON.stringify([value, parameter.expression, queries, parameter.featureIds, items]);
+    // A Part Studio reference's inputs: each an option, or passed through from an input of this Part Studio.
+    const configuration = Array.isArray(parameter.configuration) ? (parameter.configuration as Msg[]).map((c) => [c.parameterId, c.value, c.configurationParameterId]) : undefined;
+    return JSON.stringify([value, parameter.expression, queries, parameter.featureIds, items, configuration]);
   }
 
   /**
@@ -643,6 +648,24 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         }
         return item;
       });
+    } else if (kind.startsWith('bsedit.GBTMParameterReference') && Array.isArray(parameter.configuration)) {
+      // A Part Studio reference, such as a Derived feature's: the option of each input of the Part
+      // Studio it points at, as its dialog sets them. An input passed through from this Part Studio's
+      // own configuration takes the option and follows it no more, as the dialog does.
+      if (!('lookup' in value)) throw wrong("the option of each input of the Part Studio it points at, by its inputs' ids, such as { List_abc: 'Large' }");
+      if (!parameter.namespace) throw new RangeError(`${type}'s ${id} points at no Part Studio yet: cadflow sets the configuration of a Part Studio reference that Onshape's dialog made.`);
+      const entries = parameter.configuration as Msg[];
+      const known = entries.map((entry) => String(entry.parameterId));
+      const unknown = Object.keys(value.lookup).find((input) => !known.includes(input));
+      if (unknown !== undefined) throw new RangeError(`${type}'s ${id} has no input ${unknown}. Its inputs are ${known.join(', ') || 'none'}.`);
+      parameter.configuration = entries.map((entry) => {
+        const option = value.lookup[String(entry.parameterId)];
+        if (option === undefined) return entry;
+        // A list passed through keeps the list it would hold among its values.
+        const list = entry.getMessageName() === 'bsedit.GBTMParameterConfigured' ? ((entry.values as Msg[] | undefined)?.[0]?.value as Msg | undefined) : entry;
+        if (list?.getMessageName() !== 'bsedit.GBTMParameterEnum') throw new RangeError(`${String(entry.parameterId)} of ${type}'s ${id} is not a list input, and cadflow sets only lists.`);
+        return make('bsedit.GBTMParameterEnum', { nodeId: entry.nodeId, parameterId: entry.parameterId, enumName: list.enumName, value: option, namespace: list.namespace });
+      });
     } else {
       throw new RangeError(`cadflow cannot set ${type}'s ${id} yet: it is a ${kind.replace(/^.*GBTMParameter/, '').toLowerCase()} parameter.`);
     }
@@ -722,8 +745,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // Onshape's own quick edit of a feature's parameters.
     const editing = (featureId: string, type: string, parameters: Record<string, PlannedValue>): Prepared => {
       const spec = specFor(type);
-      // Checked now against a default feature of the type; sent against the feature as it is.
-      fillAll((call(flc, 'createBelScriptFeature', spec) as Msg).parameters as Msg[], type, spec, parameters);
+      // Checked now against the feature as it is, or a default feature of the type for one this step
+      // adds, and sent against the feature as it is: a Part Studio reference's inputs are its own.
+      const existing = nodeOf(featureId);
+      fillAll(
+        existing ? ((existing.get('featureMsg') as Msg).parameters as Msg[]).map((p) => p.clone()) : ((call(flc, 'createBelScriptFeature', spec) as Msg).parameters as Msg[]),
+        type,
+        spec,
+        parameters,
+      );
       const current = () => (node(featureId).get('featureMsg') as Msg).parameters as Msg[];
       let wanted: Msg[] = [];
       const matches = () => wanted.every((w) => holds(w) === holds(current().find((p) => p.parameterId === w.parameterId)!));
@@ -911,6 +941,51 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     };
     // A Variable Studio of this document whose variables the Part Studio uses, as its variable
     // table's Insert Variable Studio adds it: it shows as a table of its own, by the studio's name.
+    // An input of this Part Studio passed through to the input of the same name in the Part Studio a
+    // feature's reference points at, as Onshape's Input propagation dialog does. Onshape matches the
+    // two, and says why when it cannot.
+    const passing = (inputId: string, featureId: string): Prepared => {
+      const references = () => ((node(featureId).get('featureMsg') as Msg).parameters as Msg[]).filter((p) => Array.isArray(p.configuration));
+      const passed = () => references().some((p) => (p.configuration as Msg[]).some((c) => c.configurationParameterId === inputId));
+      type Match = { status?: unknown; referenceConfigurationParameterId?: unknown; toolTipMessages?: unknown };
+      type Reference = { configurableNodeId?: unknown; referenceParameterNodeId?: unknown; parameterIdToConfiguration?: Record<string, Match | undefined> };
+      return {
+        async start() {
+          const input = inputNow(inputId);
+          if (!input) throw fail('rejected', `${inputId} is no longer a configuration input of this Part Studio.`);
+          if (references().length === 0) throw fail('rejected', `${nameOf(featureId)} has no Part Studio reference to pass ${input.getDisplayName()} through to.`);
+          if (passed()) return null;
+          const answer = (await send(make('ui.configuration.GBTUiGetConfigurationInputReferences', { elementId }))) as { references?: Reference[] } | null;
+          const nodeId = node(featureId).get('nodeId');
+          const found = (answer?.references ?? []).filter((r) => r.configurableNodeId === nodeId).map((r) => ({ reference: r, match: r.parameterIdToConfiguration?.[inputId] }));
+          const matched = found.filter(({ match }) => match?.status === 1 && typeof match.referenceConfigurationParameterId === 'string');
+          if (matched.length === 0) {
+            const why = found.flatMap(({ match }) => (Array.isArray(match?.toolTipMessages) ? match.toolTipMessages.map(String) : []));
+            throw fail('rejected', `Onshape cannot pass ${input.getDisplayName()} through to ${nameOf(featureId)}: ${why.join(' ') || 'the Part Studio it points at has no input of that name.'}`);
+          }
+          const message = make('ui.configuration.GBTUiConfigurePassThroughParameters', {
+            elementId,
+            passThroughParametersToConfigure: matched.map(({ reference, match }) =>
+              make('ui.configuration.GBTUiConfigurePassThroughParameter', {
+                configurationParameterId: inputId,
+                referenceParameterNodeId: reference.referenceParameterNodeId,
+                referenceConfigurationParameterId: match!.referenceConfigurationParameterId,
+              }),
+            ),
+          });
+          message.editDescription = label('Configure multiple parameters');
+          return {
+            // Onshape names the undo entry in its own words.
+            description: 'Input propagation: configured multiple feature parameters',
+            async send() {
+              const done = (await send(message)) as { parametersConfigured?: unknown } | null;
+              if (!Array.isArray(done?.parametersConfigured) || done.parametersConfigured.length === 0) throw fail('rejected', `Onshape passed nothing through to ${nameOf(featureId)}: its reference may have changed.`);
+            },
+          };
+        },
+        landed: passed,
+      };
+    };
     const usingStudio = (given: string): Prepared => {
       use('variableStudios');
       const studiosNow = () => (call(documentModel(), 'getElements') as Node[]).filter((tab) => tab.get('elementType') === 8);
@@ -1325,6 +1400,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
       if ('addInput' in change || 'addOption' in change || 'renameInput' in change || 'deleteInput' in change || 'configuration' in change) return configuring(change);
       if ('useVariableStudio' in change) return [usingStudio(change.useVariableStudio)];
+      if ('passThrough' in change) return [passing(input(change.passThrough), target(change.to).featureId)];
       const featureId = 'deleteVariable' in change ? variableNamed(change.deleteVariable).featureId : target(change.delete).featureId;
       const deleted = deleting(featureId);
       return variables.delete(featureId) ? { ...deleted, variableOf: featureId } : deleted;
@@ -2138,7 +2214,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (made.length === 0) return;
     const lists = use('undoList') as { undoStrings: string[] };
     const what = `${made.length} change${made.length === 1 ? '' : 's'}`;
-    const where = `Each ends with (${by}) in Onshape's undo list, but for a new or unpacked folder of instances, a configuration option added or deleted, and a configuration input renamed or deleted, which Onshape names in its own words.`;
+    const where = `Each ends with (${by}) in Onshape's undo list, but for a new or unpacked folder of instances, a configuration option added or deleted, a configuration input renamed or deleted, and an input passed through, which Onshape names in its own words.`;
     // Another edit is the reason to name first: an Assembly step stops on it.
     if (foreign()) throw new Error(`Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the ${what} it made, to keep from undoing it. ${where}`);
     if (!sure) throw new Error(`Onshape did not show an earlier step in its undo list in time, so cadflow did not take back the ${what} this step made, to keep from undoing anything else. ${where}`);
@@ -2480,7 +2556,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'passThrough', 'variableStudios'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
@@ -2491,9 +2567,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
     const parts = changes.filter((c) => 'part' in c);
     const custom = parts.some((c) => typeof c.material === 'object' && c.material !== null && 'custom' in c.material);
-    const configured = changes.some((c) => ['addInput', 'addOption', 'renameInput', 'deleteInput', 'configuration'].some((k) => k in c));
+    const passes = changes.some((c) => 'passThrough' in c);
+    const configured = passes || changes.some((c) => ['addInput', 'addOption', 'renameInput', 'deleteInput', 'configuration'].some((k) => k in c));
     const studios = changes.some((c) => 'useVariableStudio' in c);
-    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(folders ? ['featureFolders'] : []), ...(configured ? ['configurations'] : []), ...(studios ? ['variableStudios'] : [])];
+    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(folders ? ['featureFolders'] : []), ...(configured ? ['configurations'] : []), ...(passes ? ['passThrough'] : []), ...(studios ? ['variableStudios'] : [])];
   };
   const functions: Record<string, Kind> = { 'partStudio.change': 'partStudio', 'assembly.change': 'assembly' };
   const answerOf = (name: string, run: Promise<unknown>): Promise<ToolkitAnswer> =>

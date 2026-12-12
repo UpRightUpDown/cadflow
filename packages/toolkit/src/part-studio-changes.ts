@@ -51,6 +51,7 @@ export type PlannedChange =
   | { renameInput: string; name: string }
   | { deleteInput: string }
   | { configuration: Record<string, string> }
+  | { passThrough: string; to: string }
   | { useVariableStudio: string };
 /** A material of the package's own, in kilograms per cubic metre, or one copied from another part. */
 type PlannedMaterial = { custom: { name: string; density: number } } | { from: string };
@@ -124,6 +125,7 @@ const kinds = {
   renameInput: z.strictObject({ renameInput: id, name }),
   deleteInput: z.strictObject({ deleteInput: id }),
   configuration: z.strictObject({ configuration: z.record(id, id).refine((values) => Object.keys(values).length > 0, 'name at least one input and its option') }),
+  passThrough: z.strictObject({ passThrough: id, to: id }),
   useVariableStudio: z.strictObject({ useVariableStudio: name }),
 };
 const mostChanges = 100;
