@@ -3,7 +3,7 @@ import { outsideEventNames, type OutsideEvent, type OutsideEventName, type Watch
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
-import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PagePackage, type PagePlace, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
+import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { fits, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
@@ -54,7 +54,11 @@ interface PageState {
   waiting: { name: EventName; event: object }[] | null;
   /** What each package shows in the shell's top row while this page is on screen. */
   topRow: Map<string, TopRowItem>;
+  /** How far the step of changes running in this page has got, as it last said. */
+  step: StepProgress | null;
 }
+
+type StepProgress = NonNullable<Extract<PageMessage, { type: 'step' }>['step']>;
 
 /** Why a package's code stopped in a tab: the place is in the developer's source when its source map says. */
 interface Failure {
@@ -173,7 +177,7 @@ export class PackagePages {
   }
 
   attach(link: PageLink): void {
-    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map() });
+    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map(), step: null });
   }
 
   detach(id: number): void {
@@ -391,6 +395,7 @@ export class PackagePages {
         page.listening = [];
         page.told.clear();
         page.topRow.clear();
+        page.step = null;
         page.ready = true;
         page.given.clear();
         page.started.clear();
@@ -519,6 +524,9 @@ export class PackagePages {
         if (message.item) page.topRow.set(message.package, message.item);
         else page.topRow.delete(message.package);
         break;
+      case 'step':
+        page.step = message.step;
+        break;
       case 'runCommand': {
         // Only a command of the package that asked, which runs as any click in cadflow's screens does.
         const declared = this.#commandsOf(message.package);
@@ -561,6 +569,23 @@ export class PackagePages {
       const item = page.topRow.get(p.id);
       return item && page.started.get(p.id) === p.revision ? [{ package: p.id, item }] : [];
     });
+  }
+
+  /** What the step of changes running in the tab on screen has done, from 0 to 1, said for the person. */
+  step(): { package: string; text: string; done: number } | null {
+    const step = this.#activePage()?.step;
+    if (!step) return null;
+    const who = step.package === 'outside' ? 'An outside program' : this.#names(step.package);
+    const where = step.place === 'partStudio' ? 'the Part Studio' : 'the Assembly';
+    return { package: step.package, text: `${who} is changing ${where}: ${step.done} of ${step.of}`, done: step.of === 0 ? 0 : step.done / step.of };
+  }
+
+  /** Asks the step running in the tab on screen to stop before its next change, and answers whether one runs. */
+  stopStep(): boolean {
+    const page = this.#activePage();
+    if (!page?.step) return false;
+    page.link.send({ type: 'stopStep' });
+    return true;
   }
 
   #commandsOf(pkg: string): string[] {

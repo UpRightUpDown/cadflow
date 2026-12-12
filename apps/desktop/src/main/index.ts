@@ -221,6 +221,7 @@ function state(window: ShellWindow): ShellState {
     tour: tour.step,
     tourAnchor,
     topRow: packages.pages.topRow(),
+    progress: packages.pages.step(),
   };
 }
 
@@ -403,6 +404,15 @@ const browser = {
   },
 };
 registerBrowserCommands(commands, browser);
+// A step of changes stops before its next change and takes back what it made, so it has no default key.
+commands.register({
+  id: 'toolkit.stop',
+  title: 'Stop the change in progress',
+  available: () => packages.pages.step() !== null,
+  run: () => {
+    if (!packages.pages.stopStep()) throw new OperationError('not-available', 'No change is in progress in the tab on screen.');
+  },
+});
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));

@@ -3,6 +3,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { tabsNavigate, type Tab } from '@cadflow/contracts/operations';
 import { shellShow, type ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
+import { Progress } from '@cadflow/ui/components/progress';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, run, useShellEvent } from '../bridge.ts';
 import { shownAddress } from './address.ts';
@@ -120,6 +121,13 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
             </span>
           </Button>
         </Tooltip>
+      )}
+      {state.progress && (
+        // A quiet readout: the palette, a key or outside control stops it, so it has no button.
+        <p role="status" title={state.progress.text} className="flex max-w-[40%] shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground tabular-nums">
+          <span className="truncate">{state.progress.text}</span>
+          <Progress value={state.progress.done} aria-label={state.progress.text} className="w-16 shrink-0" />
+        </p>
       )}
       <TopRow items={state.topRow} />
       <UpdateButton state={state} keysOf={keysOf} />
