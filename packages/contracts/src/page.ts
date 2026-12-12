@@ -111,7 +111,8 @@ const traceEntry = z.object({
 export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello') }),
   z.object({ type: z.literal('place'), place: pagePlace }),
-  z.object({ type: z.literal('checks'), checks: z.array(toolkitCheck).max(50) }),
+  // Every kit's pieces: a page that cannot tell the place reports them all at once.
+  z.object({ type: z.literal('checks'), checks: z.array(toolkitCheck).max(100) }),
   z.object({ type: z.literal('started'), package: packageId, revision: z.number().int(), ms: z.number().nonnegative().optional() }),
   z.object({
     type: z.literal('failed'),

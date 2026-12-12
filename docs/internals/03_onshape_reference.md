@@ -10,7 +10,7 @@ Everything here is Onshape's own page objects and messages. Messages are named b
 
 Onshape's client is one webpack build in TypeScript, over AngularJS 1, Backbone, RxJS and jQuery. Its scripts are named by bundle and hash, such as `serialize.<hash>.js` for the message classes, the binary reader and writer, `woolsthorpe.<hash>.js` for the app (document controller, connection, selection manager, AngularJS services) and `webgl.<hash>.js` for the viewer and renderer. The hashes change with each Onshape release, so their names are a cheap way to notice one.
 
-- **AngularJS** holds the services, such as `StateService`, `ConfigurationsService`, `ElementToolbarService`, `CustomKeyboardShortcutsService` and `ThemeService`. `angular.element(document.body).injector().get(name)` returns one, as does `btTs.injector.<name>`. A controller can be reached from its element: `angular.element(el).controller('osTable')`.
+- **AngularJS** holds the services, such as `StateService`, `ConfigurationsService`, `ElementToolbarService`, `CustomKeyboardShortcutsService` and `ThemeService`. `btTs.injector.<name>` returns the one Onshape's screens use. `angular.element(document.body).injector().get(name)` returns one of the same class, often another instance. A controller can be reached from its element: `angular.element(el).controller('osTable')`.
 - **Backbone** models hold elements and the document: `get('name')`, `on('change:microversionId', fn)`. The viewer is a Backbone view on `#canvas`.
 - **RxJS** observables carry socket pushes and selection changes, and socket calls answer with Q promises.
 - **Globals** on `window`: `btTs`, `BTMessageConnection`, `clientPackageVersion` (the build id), `angular`, and gl-matrix's `vec3`, `mat4` and the rest.
@@ -25,7 +25,7 @@ Onshape's client is one webpack build in TypeScript, over AngularJS 1, Backbone,
 | The document model | `btTs.ui.model.document.Model.getOpenDocumentModel()` | The active element (`getActiveElement()`), each element by id, the document's and each element's `microversionId`, `workspaceId`, `canEdit` |
 | The socket | `BTMessageConnection.currentConnections['bt.model.main']` | Every edit, push and reply |
 
-`btTs` is filled once a document loads and is empty before. Each of these is also found by a needle, as `02_onshape.md` describes. The ones that hold: `getOpenDocumentController(){`, `getOpenDocumentModel(){` together with `getOpenDocumentActiveElement(){`, `getCommandToolbarModel(){` for the undo list's `undoStrings` and `redoStrings`, and `"bt.selectionMgr.processSelection"` for the selection manager.
+`btTs` is filled once a document loads and is empty before. Each of these can also be found by a needle, as `02_onshape.md` describes, though the toolkit does not. The ones that hold: `getOpenDocumentController(){`, `getOpenDocumentModel(){` together with `getOpenDocumentActiveElement(){`, `getCommandToolbarModel(){` for the undo list's `undoStrings` and `redoStrings`, and `"bt.selectionMgr.processSelection"` for the selection manager.
 
 - **Feature specs**: read `FeatureSpecManager.instance` and never call `getSingleton()`, which makes a second, empty one.
 - **Message classes** are all in one module. Each has `getClassId()` and `getMessageName()`, and the class factory maps either to a constructor, replies included.

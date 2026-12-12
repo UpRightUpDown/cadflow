@@ -1,6 +1,6 @@
 import { createContext, runInContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
-import type { MainToPage, PageMessage, PagePackage } from '@cadflow/contracts/page';
+import { pageMessage, type MainToPage, type PageMessage, type PagePackage } from '@cadflow/contracts/page';
 import { onshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument } from '@cadflow/toolkit/onshape-document';
@@ -297,6 +297,48 @@ describe('startPage', () => {
       await vi.advanceTimersByTimeAsync(2000);
       await sent;
       expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: false, message: 'Not found.' }] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // As when Onshape renames the namespace the toolkit reads it through: Onshape works, cadflow never
+  // finds the document, and Onshape moves the address to the tab on screen right after it loads.
+  it('reports what is missing once the wait runs out on a page that never gets ready, though the address changed meanwhile', async () => {
+    vi.useFakeTimers();
+    try {
+      const page = tab({ ready: () => false, place: () => 'none', selfTest: () => [{ piece: 'documentModel', ok: false, message: 'Not found.' }] });
+      const sent = page.send(packages([]));
+      await vi.advanceTimersByTimeAsync(2000);
+      const navigated = page.send({ type: 'navigated' });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await Promise.all([sent, navigated]);
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'documentModel', ok: false, message: 'Not found.' }] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // The real toolkit on a page without Onshape's namespace: every kit looks for every piece, and the report must
+  // still pass the main process's check of page messages, which drops one that does not fit.
+  it("sends a report of the whole toolkit that the main process takes, when Onshape's namespace is gone", async () => {
+    vi.useFakeTimers();
+    try {
+      const sent: PageMessage[] = [];
+      let listener: (message: MainToPage) => void = () => {};
+      const root = { document: { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} } };
+      startPage({
+        send: (message) => sent.push(message),
+        onMessage: (fn) => (listener = fn),
+        toolkit: ((make: (options: { fail: string[] }, root: unknown) => unknown, fail: string[]) => make({ fail }, root)) as never,
+        world: async () => {},
+        run: async () => {},
+      });
+      listener(packages([]));
+      await vi.advanceTimersByTimeAsync(61_000);
+      const checks = sent.filter((m) => m.type === 'checks');
+      expect(checks).toHaveLength(1);
+      expect(pageMessage.safeParse(checks[0]).success).toBe(true);
     } finally {
       vi.useRealTimers();
     }

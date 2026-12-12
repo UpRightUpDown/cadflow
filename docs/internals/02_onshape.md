@@ -9,7 +9,7 @@ Onshape's client is one webpack build. Its chunks are pushed onto `window.webpac
 - **Needles.** `Function.prototype.toString.call(require.m[id])` gives a module's source. A needle is stable text in it, such as a method definition or a string literal. All of a lookup's needles together must match exactly one module, then the export is picked by its method names.
 - **Read before requiring.** Requiring a module runs its code, so match on its source first.
 - **Needles that broke** held minified parameter names, matched an empty mirror module as well (`getOpenDocumentModel(){` alone), or sat in several menus (`case"exit_isolate"`).
-- **`btTs` first, needles behind it.** `btTs` names survive minification, but it exists only once a document loads and Onshape may not keep it, so needles are the fallback.
+- **`btTs` names survive minification**, but `btTs` exists only once a document loads, and Onshape makes no promise to keep it. The toolkit reaches its pieces through `btTs` alone. Needles find the same objects, but the toolkit does not fall back to them (see below).
 
 ## Where the toolkit runs
 
@@ -24,7 +24,17 @@ Each thing the toolkit finds in the page is a piece, with the shape it must have
 - A page where Onshape never gets ready still reports what it found once the wait runs out.
 - `CADFLOW_TOOLKIT_FAIL=<piece,...>` makes the named pieces miss, as an Onshape release might. The `toolkit-off` scenario uses it.
 
-The pieces today come from `btTs`, Onshape's namespace of readable names, filled once a document loads, from the canvas's `data-view-shown` attribute, and, for changing the model, from Onshape's message classes. The events come from three of them: `btTs.selectionMgr`'s selection and preselection lists, each with an `eventObservable` that tells of every change, and the active element's `change:microversionId`, which fires on every edit and every undo, by anyone. None of them sends anything to Onshape. If `btTs` goes, the same objects are found by needle.
+The pieces today come from `btTs`, Onshape's namespace of readable names, filled once a document loads, from the canvas's `data-view-shown` attribute, and, for changing the model, from Onshape's message classes. The events come from three of them: `btTs.selectionMgr`'s selection and preselection lists, each with an `eventObservable` that tells of every change, and the active element's `change:microversionId`, which fires on every edit and every undo, by anyone. None of them sends anything to Onshape.
+
+## How far `btTs` can be trusted
+
+`btTs` is a plain object on `window`. One statement in Onshape's code fills it when a document's model loads, by merging a fixed list of namespace objects whose keys are written out in the source. That is why minification leaves its names alone. `btTs.injector` is a hand-written list of AngularJS services, copied in by name.
+
+Onshape's own code writes `btTs` and reads it, so a release cannot drop it without changing that code too: with `btTs` blocked, Onshape's page stays blank. A release can still rename it, or move a path inside it, as part of a change to its own code. That is rarer than the change of minified names, but nothing rules it out, and it would take most of the toolkit at once: the document, the selection, the 3D view, the feature specs, the AngularJS services and Onshape's commands. What comes through webpack's `require`, such as the message classes, stays on.
+
+- **Nothing steadier covers it all.** `angular.element(document.body).injector()` gives other instances of the same service classes, and only some of its services are the objects `btTs.injector` holds. The needles in [03_onshape_reference.md](03_onshape_reference.md) still find the document controller, the document model, the undo list and the selection manager.
+- **Without `btTs`, Onshape works as before and cadflow cannot tell the place**, which reads as `none`. The tab waits for the document for its whole wait, then the self-test looks for every piece, turns off each one it cannot find, and the shell says so once. Every toolkit function that needs a missing piece answers `not-available` and names the piece. A Part Studio is never told it is the wrong place.
+- **A tab that is no Part Studio or Assembly**, such as a Drawing, still turns nothing of changing or commands off. Those look for every piece only when what they read the place through is missing.
 
 ## Changing a Part Studio
 

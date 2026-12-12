@@ -2436,6 +2436,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return { added: [...new Set([...known.values()].filter((value) => value.type !== 'input').map((value) => value.featureId))], refs };
   }
 
+  function lookFor(piece: string): boolean {
+    try {
+      use(piece);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   // The answer for `name` when one of `pieces` is off, or null when all are there.
   function broken(name: string, pieces: string[]): ToolkitAnswer | null {
     const missing = pieces.find((piece) => off.has(piece) || options.fail.includes(piece));
@@ -2527,8 +2535,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   return {
     selfTest(commit = true) {
       const here = placeNow();
-      if (!here) return [];
-      return [...needs[here], ...extras[here]].map((piece) => {
+      // The place is read through the document controller. Without it this tab cannot be told from
+      // one that is no Part Studio or Assembly, so every piece is looked for, as onshapePage does.
+      const lost = !here && !lookFor('documentController');
+      return (here ? [...needs[here], ...extras[here]] : lost ? Object.keys(pieces) : []).map((piece) => {
         try {
           use(piece);
           return { piece, ok: true };
