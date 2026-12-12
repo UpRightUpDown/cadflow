@@ -803,6 +803,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.document.switchWorkspace': { args: { workspace: string }; result: { workspaceId: string } };
   /** The same as `cadflow.document.addVariableStudio()`. */
   'cadflow.document.addVariableStudio': { args: Record<string, never>; result: { elementId: string; name: string } };
+  /** The same as `cadflow.document.featureStudios()`. */
+  'cadflow.document.featureStudios': { args: Record<string, never>; result: FeatureStudio[] };
   /** The same as `cadflow.variableStudio.variables()`. */
   'cadflow.variableStudio.variables': { args: Record<string, never>; result: StudioVariable[] };
   /** The same as `cadflow.variableStudio.setVariable(name, expression)`. */
@@ -1092,6 +1094,29 @@ export interface DocumentTools {
    * cadflow.log(`Made ${studio.name}.`);
    */
   addVariableStudio(): Promise<{ elementId: string; name: string }>;
+  /**
+   * Answers the text of every Feature Studio in the workspace, open or not, from any tab of the
+   * document, through Onshape's search across Feature Studios. It reads what Onshape's server holds,
+   * so typing in a Feature Studio's editor shows once the editor has sent it. It changes nothing.
+   * @places onshape
+   * @throws failed Onshape did not answer in time, refused the search, or answered only part of a text. The message says why.
+   * @throws not-available Onshape has not opened the document yet, or its page has changed and cadflow cannot search Feature Studios.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const studios = await cadflow.document.featureStudios();
+   * cadflow.log(studios.map((s) => `${s.name}: ${s.text.split('\n').length} lines`).join(', ') || 'No Feature Studios.');
+   */
+  featureStudios(): Promise<FeatureStudio[]>;
+}
+
+/** A Feature Studio of the document and its FeatureScript. */
+export interface FeatureStudio {
+  /** Its tab's id, as in its address after `/e/`. */
+  elementId: string;
+  /** Its tab's name, such as `Feature Studio 1`. */
+  name: string;
+  /** Its whole text, or `''` when it has none. */
+  text: string;
 }
 
 /** A variable of a Variable Studio, as its table lists it. */

@@ -550,3 +550,85 @@ describe("a Variable Studio's variables", () => {
     expect(await kit({ elementType: 0 }).call('variableStudio.variables', {})).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Variable Studio') } });
   });
 });
+
+// A document with two Feature Studios, read from a Part Studio, as Onshape's search across Feature
+// Studios answers: each studio's whole text as one match, and no entry for a studio with no text.
+function studiosPage(options: { answer?: (message: Record<string, unknown>) => unknown; noSearch?: boolean } = {}) {
+  const sent: Record<string, unknown>[] = [];
+  const texts: Record<string, string> = { f1: 'FeatureScript 3132;\nimport(path : "onshape/std/common.fs", version : "3132.0");\n', f2: '' };
+  class Search {
+    searchString = '';
+    regularExpression = false;
+    caseSensitive = false;
+    featureStudioNameGlobFilter = '';
+    elementNameGlobFilter = '';
+    getMessageName() {
+      return 'ui.featurescript.GBTUiFSSearchRequest';
+    }
+  }
+  class AddFeature {
+    getMessageName() {
+      return 'ui.GBTUiAddFeatureCall';
+    }
+  }
+  const require = Object.assign((id: string) => ({ m1: options.noSearch ? { a: AddFeature } : { a: AddFeature, s: Search } })[id]!, { m: { m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') } });
+  const tab = (elementId: string, elementType: number, name: string) => ({ get: (key: string) => ({ elementId, elementType, name })[key] });
+  const tabs = [tab('p1', 0, 'Part Studio 1'), tab('f1', 3, 'Feature Studio 1'), tab('f2', 3, 'Shapes'), tab('a1', 1, 'Assembly 1')];
+  const model = { get: (key: string) => ({ workspaceId: 'w1', documentId: 'd1', canEdit: true })[key], getActiveElement: () => tabs[0], getElements: () => tabs };
+  const search = (message: Record<string, unknown>) => ({
+    complete: true,
+    matchedElementCount: 1,
+    elementIdToMatches: Object.fromEntries(
+      Object.entries(texts)
+        .filter(([, text]) => text)
+        .map(([id, text]) => [id, [{ startIndex: 0, endIndex: text.length, matchingLines: text }]]),
+    ),
+    asked: message,
+  });
+  const connection = {
+    send() {},
+    callAndPromise(message: Record<string, unknown> & { getMessageName(): string }) {
+      sent.push({ name: message.getMessageName(), ...message });
+      return Promise.resolve((options.answer ?? search)(message));
+    },
+  };
+  const root = {
+    webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
+    btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ connection }) } } } } },
+  };
+  return { root, sent, texts };
+}
+
+describe("the document's Feature Studios", () => {
+  it("answers every Feature Studio's whole text from another tab, through Onshape's search across Feature Studios", async () => {
+    const { root, sent, texts } = studiosPage();
+    expect(await onshapeDocument({ fail: [] }, root).call('document.featureStudios', {})).toEqual({
+      value: [
+        { elementId: 'f1', name: 'Feature Studio 1', text: texts.f1 },
+        { elementId: 'f2', name: 'Shapes', text: '' },
+      ],
+    });
+    expect(sent).toEqual([expect.objectContaining({ name: 'ui.featurescript.GBTUiFSSearchRequest', searchString: '[\\s\\S]+', regularExpression: true, caseSensitive: true })]);
+  });
+
+  it('fails rather than answer part of a text, or leave a studio out', async () => {
+    const part = studiosPage({ answer: () => ({ complete: true, elementIdToMatches: { f1: [{ startIndex: 0, endIndex: 900, matchingLines: 'FeatureScript 3132;' }] } }) });
+    expect(await onshapeDocument({ fail: [] }, part.root).call('document.featureStudios', {})).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Feature Studio 1') } });
+    const short = studiosPage({ answer: () => ({ complete: false, elementIdToMatches: {} }) });
+    expect(await onshapeDocument({ fail: [] }, short.root).call('document.featureStudios', {})).toMatchObject({ error: { code: 'failed' } });
+  });
+
+  it('fails in time when Onshape never answers, and is off when the search cannot be found', async () => {
+    vi.useFakeTimers();
+    try {
+      const answer = onshapeDocument({ fail: [] }, studiosPage({ answer: () => new Promise(() => {}) }).root).call('document.featureStudios', {});
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
+    } finally {
+      vi.useRealTimers();
+    }
+    const kit = onshapeDocument({ fail: [] }, studiosPage({ noSearch: true }).root);
+    expect(kit.selfTest().find((check) => check.piece === 'featureStudioSearch')).toMatchObject({ ok: false });
+    expect(await kit.call('document.featureStudios', {})).toMatchObject({ error: { code: 'not-available' } });
+  });
+});

@@ -713,9 +713,10 @@ describe('startPage', () => {
     });
 
     it("reads and sets the document's units and opens a workspace through the toolkit", async () => {
-      const read = await changing('', 'Promise.all([cadflow.document.units(), cadflow.document.setUnits({ length: "millimeter" }), cadflow.document.switchWorkspace("e92963ac762de8cd0e8c40cf")])');
+      const read = await changing('', 'Promise.all([cadflow.document.units(), cadflow.document.featureStudios(), cadflow.document.setUnits({ length: "millimeter" }), cadflow.document.switchWorkspace("e92963ac762de8cd0e8c40cf")])');
       expect(read.plans).toEqual([
         { name: 'document.units', args: {} },
+        { name: 'document.featureStudios', args: {} },
         { name: 'document.setUnits', args: { units: { length: 'millimeter' } } },
         { name: 'document.switchWorkspace', args: { workspace: 'e92963ac762de8cd0e8c40cf' } },
       ]);

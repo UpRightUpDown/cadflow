@@ -12,8 +12,8 @@ export interface OnshapeDocument {
   selfTest(commit?: boolean): ToolkitCheck[];
   /**
    * Runs `document.units`, `document.setUnits`, `document.switchWorkspace`,
-   * `document.addVariableStudio`, `variableStudio.variables`, `variableStudio.setVariable`,
-   * `assembly.billOfMaterials` or `assembly.setPartNumber`. Any other name answers `unknown-function`.
+   * `document.addVariableStudio`, `document.featureStudios`, `variableStudio.variables`,
+   * `variableStudio.setVariable`, `assembly.billOfMaterials` or `assembly.setPartNumber`. Any other name answers `unknown-function`.
    * Never throws.
    */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
@@ -138,6 +138,14 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
       const controller = documentController();
       if (!has(controller, 'insertNewVariableStudio')) throw shapeless();
       return controller;
+    },
+    // Onshape's search across Feature Studios, which a Feature Studio's Find in all tabs sends on the
+    // document's own connection. It reads every studio, open or not, and changes nothing.
+    featureStudioSearch: () => {
+      messageClass('ui.featurescript.GBTUiFSSearchRequest');
+      const connection = documentController().connection;
+      if (!has(connection, 'callAndPromise')) throw shapeless();
+      return connection;
     },
     // Onshape's own navigation, which its Versions and history panel uses to open a workspace.
     navigation: () => {
@@ -503,6 +511,29 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     return { elementId, name: String(made()!.get('name')) };
   }
 
+  // Every Feature Studio's text, from any tab: a search that matches the whole of each studio's text,
+  // so its one match is the text. A studio with no text has no match.
+  async function featureStudios(): Promise<unknown> {
+    const model = use('documentModel') as Model & { getElements(): { get(key: string): unknown }[] };
+    const search = Object.assign(new (messageClass('ui.featurescript.GBTUiFSSearchRequest'))(), { searchString: '[\\s\\S]+', regularExpression: true, caseSensitive: true });
+    const answer = ((await ask(use('featureStudioSearch'), search, 'Read the Feature Studios again.')) ?? {}) as { complete?: unknown; elementIdToMatches?: Record<string, { startIndex?: unknown; endIndex?: unknown; matchingLines?: unknown }[]> };
+    if (answer.complete !== true) throw fail('failed', "Onshape's search did not reach every Feature Studio.");
+    return model
+      .getElements()
+      .filter((tab) => tab.get('elementType') === 3)
+      .map((tab) => {
+        const elementId = String(tab.get('elementId'));
+        const name = String(tab.get('name'));
+        const matches = answer.elementIdToMatches?.[elementId] ?? [];
+        if (matches.length === 0) return { elementId, name, text: '' };
+        const [match] = matches;
+        const text = match?.matchingLines;
+        // One match from the start, as long as the text it holds: anything else is part of the text.
+        if (matches.length !== 1 || match?.startIndex !== 0 || typeof text !== 'string' || match.endIndex !== text.length) throw fail('failed', `Onshape's search answered only part of ${name}'s text.`);
+        return { elementId, name, text };
+      });
+  }
+
   const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
     'document.setUnits': { needs: ['documentModel', 'units', 'unitsMessage', 'connection'], run: setUnits },
@@ -512,6 +543,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     'variableStudio.variables': { needs: ['documentModel', 'variableTable'], run: async () => (await pushed(variableTable, studioId().elementId)).table.tableRows.map(variableOf) },
     'variableStudio.setVariable': { needs: ['documentModel', 'variableTable'], run: setVariable },
     'document.addVariableStudio': { needs: ['documentModel', 'newTab'], run: addVariableStudio },
+    'document.featureStudios': { needs: ['documentModel', 'featureStudioSearch'], run: featureStudios },
   };
 
   return {
@@ -558,7 +590,7 @@ export function withDocument(page: OnshapePage, document: OnshapeDocument): Onsh
     watch: (kind, fn) => page.watch(kind, fn),
     selfTest: (commit) => [...page.selfTest(commit), ...document.selfTest(commit)],
     call: (name, args) =>
-      ['document.units', 'document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'variableStudio.variables', 'variableStudio.setVariable', 'assembly.billOfMaterials', 'assembly.setPartNumber'].includes(name)
+      ['document.units', 'document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'document.featureStudios', 'variableStudio.variables', 'variableStudio.setVariable', 'assembly.billOfMaterials', 'assembly.setPartNumber'].includes(name)
         ? document.call(name, args)
         : page.call(name, args),
   };
