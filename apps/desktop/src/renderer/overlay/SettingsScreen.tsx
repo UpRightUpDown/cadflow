@@ -245,8 +245,8 @@ function ListSetting({ setting, onError }: { setting: SettingInfo; onError: OnEr
   return (
     <div className="flex max-w-80 flex-wrap items-center justify-end gap-1.5">
       {items.map((item, i) => (
-        <span key={`${i}-${item}`} className="inline-flex h-6 items-center gap-0.5 rounded-sm bg-muted pr-0.5 pl-2 text-xs text-foreground">
-          {item}
+        <span key={`${i}-${item}`} className="inline-flex h-6 max-w-48 items-center gap-0.5 rounded-sm bg-muted pr-0.5 pl-2 text-xs text-foreground">
+          <span className="truncate">{item}</span>
           {/* Pressing it would leave the box first and add what was typed to the list it is about to replace. */}
           <Button variant="ghost" size="icon-sm" aria-label={`Take ${item} out`} onMouseDown={(event) => event.preventDefault()} onClick={() => void save(items.filter((_, j) => j !== i))}>
             <X aria-hidden className="size-3" strokeWidth={1.75} />
