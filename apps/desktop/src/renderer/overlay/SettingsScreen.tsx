@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 import { settingsChooseFolder, settingsReset, settingsSet, type SettingInfo, type ShellState } from '@cadflow/contracts/shell';
 import { Kbd } from '@cadflow/ui/components/kbd';
 import { Button } from '@cadflow/ui/components/button';
@@ -122,10 +122,9 @@ function NumberSetting({ setting, onError }: { setting: SettingInfo; onError: On
           if (!Number.isFinite(from)) return;
           event.preventDefault();
           const step = (setting.step ?? 1) * (event.key === 'ArrowUp' ? 1 : -1);
-          // Rounded to the step's decimals, so 0.2 + 0.05 shows 0.25 and not 0.25000000000000006.
-          const places = (String(setting.step ?? 1).split('.')[1] ?? '').length;
-          const next = Math.min(setting.max ?? Infinity, Math.max(setting.min ?? -Infinity, from + step));
-          setDraft(String(Number(next.toFixed(places))));
+          // Twelve figures drop the float noise, so 0.2 + 0.05 shows 0.25, and keep the value's own decimals.
+          const sum = Number((from + step).toPrecision(12));
+          setDraft(String(Math.min(setting.max ?? Infinity, Math.max(setting.min ?? -Infinity, sum))));
         }
       }}
     />
@@ -209,14 +208,24 @@ function ColourSetting({ setting, onError }: { setting: SettingInfo; onError: On
 
 // A list the person builds up: each text a chip that can be taken out, and a box that adds one.
 function ListSetting({ setting, set, onError }: { setting: SettingInfo; set: (value: string[]) => void; onError: OnError }) {
+  // A text too long is refused before ListField adds it, so it stays in the box to be shortened.
+  // Said here in words: the runtime's refusal would print the whole list.
+  const tooLong = (event: KeyboardEvent<HTMLDivElement>) => {
+    const box = event.target;
+    if (event.key !== 'Enter' || !(box instanceof HTMLInputElement) || box.value.trim().length <= 500) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onError('An item can be at most 500 characters.');
+  };
   return (
-    <ListField
-      id={setting.id}
-      className="max-w-80 justify-end"
-      items={Array.isArray(setting.value) ? setting.value : []}
-      // Said here in words: the runtime's refusal would print the whole list.
-      onItemsChange={(items) => (items.some((item) => item.length > 500) ? onError('An item can be at most 500 characters.') : set([...items]))}
-    />
+    <div className="contents" onKeyDownCapture={tooLong}>
+      <ListField
+        id={setting.id}
+        className="max-w-80 justify-end"
+        items={Array.isArray(setting.value) ? setting.value : []}
+        onItemsChange={(items) => set([...items])}
+      />
+    </div>
   );
 }
 
