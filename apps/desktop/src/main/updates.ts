@@ -13,8 +13,8 @@ const releases = 'https://github.com/UpRightUpDown/cadflow/releases';
 // Written just before installing, so the next start can tell whether the install happened.
 const installRecord = z.object({ to: z.string() });
 
-/** What a check found: an update, none, or nothing because it failed. */
-export type CheckResult = 'found' | 'current' | 'failed';
+/** What a check found: an update, none, nothing because it failed, or nothing because this copy cannot update itself. */
+export type CheckResult = 'found' | 'current' | 'failed' | 'unavailable';
 
 // Whether version a comes before version b, by their numbers. Enough for cadflow's x.y.z versions.
 const older = (a: string, b: string) => {
@@ -80,11 +80,6 @@ export class Updates {
     this.#readInstallRecord(options.version);
   }
 
-  /** Whether this run can update itself: an installed cadflow, or one pointed at a test feed. */
-  get canUpdate(): boolean {
-    return this.#packaged || this.#testFeed !== null;
-  }
-
   /** Looks for an update. One already on offer stays, and a check that fails says so only when `asked`. */
   check({ asked = false }: { asked?: boolean } = {}): Promise<CheckResult> {
     const { state, failed } = this.state;
@@ -141,10 +136,14 @@ export class Updates {
 
   async #check(asked: boolean): Promise<CheckResult> {
     const updater = await this.#load();
-    if (!updater) return 'current';
+    if (!updater) return 'unavailable';
     this.#set({ state: 'checking' });
     try {
       const version = await this.#look(updater);
+      if (version === undefined) {
+        this.#set({ state: 'idle' });
+        return 'unavailable';
+      }
       if (!version) {
         this.#set({ state: 'idle' });
         return 'current';
@@ -159,10 +158,12 @@ export class Updates {
     }
   }
 
-  // Asks the feed for its newest version: the version, or null when the running one is the newest.
-  async #look(updater: AppUpdater): Promise<string | null> {
+  // Asks the feed for its newest version: the version, null when the running one is the newest, or
+  // undefined when electron-updater cannot update this copy, such as an unpacked Linux build.
+  async #look(updater: AppUpdater): Promise<string | null | undefined> {
     const result = await updater.checkForUpdates();
-    return result?.isUpdateAvailable ? result.updateInfo.version : null;
+    if (!result) return undefined;
+    return result.isUpdateAvailable ? result.updateInfo.version : null;
   }
 
   async #fetch(updater: AppUpdater, known: string): Promise<void> {

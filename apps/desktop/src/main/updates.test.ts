@@ -142,10 +142,14 @@ describe('Updates', () => {
     expect(updates.state).toEqual({ state: 'idle' });
   });
 
-  it('cannot be asked to check when it runs from source', () => {
-    const { updates } = setUp({ packaged: false });
-    expect(updates.canUpdate).toBe(false);
-    expect(setUp().updates.canUpdate).toBe(true);
+  it('answers unavailable, not current, when this copy cannot update itself', async () => {
+    expect(await setUp({ packaged: false }).updates.check({ asked: true })).toBe('unavailable');
+    // electron-updater answers null where it cannot update this copy, such as an unpacked Linux build.
+    const updater = fakeUpdater();
+    updater.checkForUpdates = async () => null as never;
+    const { updates } = setUp({ updater });
+    expect(await updates.check({ asked: true })).toBe('unavailable');
+    expect(updates.state).toEqual({ state: 'idle' });
   });
 
   it('says on the next start that an update did not install, and offers it again', async () => {
