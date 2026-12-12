@@ -1,5 +1,8 @@
 {
   "name": "oxlint-plugin-cadflow",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "oxc-parser": "^0.161.0"
+  }
 }
