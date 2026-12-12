@@ -313,6 +313,30 @@ const studio = await cadflow.document.addVariableStudio();
 cadflow.log(`Made ${studio.name}.`);
 ```
 
+### cadflow.document.featureStudios
+
+```ts
+featureStudios(): Promise<FeatureStudio[]>;
+```
+
+Answers the text of every Feature Studio in the workspace, open or not, from any tab of the document, through Onshape's search across Feature Studios. It reads what Onshape's server holds, so typing in a Feature Studio's editor shows once the editor has sent it. It changes nothing.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `rejected`: Onshape refused the search. The message says why.
+- `failed`: Onshape did not answer in time, did not search every Feature Studio, or answered only part of a text.
+- `not-available`: Onshape has not opened the document yet, or its page has changed and cadflow cannot search Feature Studios.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const studios = await cadflow.document.featureStudios();
+cadflow.log(studios.map((s) => `${s.name}: ${s.text.split('\n').length} lines`).join(', ') || 'No Feature Studios.');
+```
+
 ### cadflow.partStudio.features
 
 ```ts
@@ -1927,6 +1951,7 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.document.setUnits` | `{ args: { units: Partial<Units> }; result: Units }` | The same as `cadflow.document.setUnits(units)`. |
 | `cadflow.document.switchWorkspace` | `{ args: { workspace: string }; result: { workspaceId: string } }` | The same as `cadflow.document.switchWorkspace(workspace)`. |
 | `cadflow.document.addVariableStudio` | `{ args: Record<string, never>; result: { elementId: string; name: string } }` | The same as `cadflow.document.addVariableStudio()`. |
+| `cadflow.document.featureStudios` | `{ args: Record<string, never>; result: FeatureStudio[] }` | The same as `cadflow.document.featureStudios()`. |
 | `cadflow.variableStudio.variables` | `{ args: Record<string, never>; result: StudioVariable[] }` | The same as `cadflow.variableStudio.variables()`. |
 | `cadflow.variableStudio.setVariable` | `{ args: { name: string; expression: string }; result: StudioVariable }` | The same as `cadflow.variableStudio.setVariable(name, expression)`. |
 | `cadflow.partStudio.features` | `{ args: Record<string, never>; result: Feature[] }` | The same as `cadflow.partStudio.features()`. |
@@ -1965,6 +1990,16 @@ Who called one of your functions: a package's id, or `outside` for an outside pr
 | Field | Type | Meaning |
 |---|---|---|
 | `caller` | `string` | The calling package's id, such as `initech.report`, or `outside`. |
+
+### FeatureStudio
+
+A Feature Studio of the document and its FeatureScript.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `elementId` | `string` | Its tab's id, as in its address after `/e/`. |
+| `name` | `string` | Its tab's name, such as `Feature Studio 1`. |
+| `text` | `string` | Its whole text, or `''` when it has none. |
 
 ### StudioVariable
 

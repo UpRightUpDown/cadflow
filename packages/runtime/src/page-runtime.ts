@@ -222,6 +222,7 @@ const bootstrap = `(() => {
       setUnits: (units) => toolkit('document.setUnits', { units }),
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
       addVariableStudio: () => toolkit('document.addVariableStudio'),
+      featureStudios: () => toolkit('document.featureStudios'),
     }),
     variableStudio: Object.freeze({ variables: () => toolkit('variableStudio.variables'), setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }) }),
     partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), change: (changes) => toolkit('partStudio.change', { changes }) }),
