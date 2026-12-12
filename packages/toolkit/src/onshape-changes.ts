@@ -2102,7 +2102,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           if (!found) throw fail('busy', `Onshape has not yet checked whether ${instanceName(id)} has a newer version. Try again in a moment.`);
           return found;
         };
-        // Checked now too, so a step Onshape is not ready for sends nothing.
+        // Checked now too, so a step Onshape has not checked at all sends nothing.
         versionOf();
         let to = '';
         prepared.push({
