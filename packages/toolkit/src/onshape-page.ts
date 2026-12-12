@@ -345,7 +345,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       needs: ['activeElement', 'featureSpecs'],
       run: () => {
         type Spec = { getMessageName(): string; parameterId: string; parameterName?: string; options?: string[]; optionNames?: string[]; parameters?: Spec[] };
-        const kinds: Record<string, string> = { Boolean: 'boolean', Enum: 'choice', Quantity: 'quantity', String: 'text', Query: 'geometry', FeatureList: 'features', LookupTablePath: 'lookup', Array: 'list' };
+        const kinds: Record<string, string> = { Boolean: 'boolean', Enum: 'choice', Quantity: 'quantity', String: 'text', Query: 'geometry', FeatureList: 'features', LookupTablePath: 'lookup', Array: 'list', ReferencePartStudio: 'partStudio' };
         const parameter = (p: Spec): Record<string, unknown> => {
           const kind = kinds[p.getMessageName().replace('bsedit.GBTParameterSpec', '')] ?? 'other';
           return {

@@ -142,6 +142,11 @@ export type FeatureReference = { feature: string };
  * - `list`: the items of an array, each with its own parameters, such as a fillet's points on edges
  *   `[{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]`. Each item's parameters left out keep
  *   their defaults; an empty list has no items.
+ * - `partStudio`: the configuration a reference to another Part Studio, such as a Derived feature's,
+ *   takes its parts in: the option of each list input of that Part Studio, by their ids, such as
+ *   `{ List_abc: 'Large' }`. Inputs left out keep their options. An input passed through from this
+ *   Part Studio's configuration takes the option and follows it no more. cadflow sets only a
+ *   reference that points at a Part Studio already, as Onshape's dialog makes one.
  */
 export type ParameterValue = ItemValue | { [id: string]: ItemValue }[];
 
@@ -155,7 +160,7 @@ export interface FeatureTypeParameter {
   /** The name Onshape's dialog shows. */
   name: string;
   /** The kind of value it takes. cadflow cannot set an `other` one. */
-  kind: 'boolean' | 'choice' | 'quantity' | 'text' | 'geometry' | 'features' | 'lookup' | 'list' | 'other';
+  kind: 'boolean' | 'choice' | 'quantity' | 'text' | 'geometry' | 'features' | 'lookup' | 'list' | 'partStudio' | 'other';
   /** A choice's options, by the id that sets it and the name Onshape shows. */
   options?: { id: string; name: string }[];
   /** A list's parameters, which each of its items has. */
@@ -334,6 +339,12 @@ export interface NewFolder {
  * name. An input is named by its id, as `partStudio.configuration` gives it, or by the `ref` of the
  * `addInput` that made it. Onshape makes an option's id from its name, such as `Extra_large`.
  *
+ * `passThrough` makes a feature's reference to another Part Studio, such as a Derived feature's,
+ * follow an input of this Part Studio's configuration: the input of the same name in the Part
+ * Studio it points at takes this input's option, as Onshape's Input propagation dialog sets it.
+ * Onshape matches the two inputs only when every option of this one is an option of that one, and
+ * says why when it cannot. Setting the reference's option with `edit` makes it follow no more.
+ *
  * `useVariableStudio` makes the Part Studio use every variable of a Variable Studio of this document,
  * by the tab's name or id, as the variable table's Insert Variable Studio does. Two Variable Studios
  * with the same name are refused: the Part Studio tells them apart only by name.
@@ -364,6 +375,7 @@ export type Change =
   | { renameInput: string; name: string }
   | { deleteInput: string }
   | { configuration: { [input: string]: string } }
+  | { passThrough: string; to: string }
   | { useVariableStudio: string };
 
 /** A part in the Part Studio on screen. */

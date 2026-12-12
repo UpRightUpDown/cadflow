@@ -201,6 +201,7 @@ describe('onshapePage', () => {
         },
       },
       { gbtSpec: { featureType: 'linearPattern', featureTypeName: 'Linear pattern', namespace: '', parameters: [spec('FeatureList', { parameterId: 'instanceFunction', parameterName: 'Features to pattern' })] } },
+      { gbtSpec: { featureType: 'importDerived', featureTypeName: 'Derived', namespace: '', parameters: [spec('ReferencePartStudio', { parameterId: 'partStudio', parameterName: 'Part Studio' })] } },
       { gbtSpec: { featureType: 'gear', featureTypeName: 'Gear', namespace: 'd1::v2::e3::m4', parameters: [] } },
     ];
     const withSpecs = { ...root, btTs: { ...(root as { btTs: object }).btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } } } } } } } };
@@ -216,6 +217,7 @@ describe('onshapePage', () => {
           ],
         },
         { type: 'linearPattern', name: 'Linear pattern', parameters: [{ id: 'instanceFunction', name: 'Features to pattern', kind: 'features' }] },
+        { type: 'importDerived', name: 'Derived', parameters: [{ id: 'partStudio', name: 'Part Studio', kind: 'partStudio' }] },
       ],
     });
   });

@@ -904,7 +904,7 @@ describe('onshapeChanges', () => {
     const entry = () => (page.now()[0]!.parameters[0]!.configuration as Fields[])[0]!;
     const answer = (await run([{ addInput: { name: 'Size', options: ['Small', 'Large'], ref: 'size' } }, { passThrough: 'size', to: 'FD' }])) as { value: { refs: Record<string, string> } };
     const size = answer.value.refs.size!;
-    expect(entry().getMessageName()).toBe('bsedit.GBTMParameterConfigured');
+    expect((entry() as { getMessageName(): string }).getMessageName()).toBe('bsedit.GBTMParameterConfigured');
     expect(entry()).toMatchObject({ parameterId: 'List_src', configurationParameterId: size });
     expect(page.lists.undoStrings[0]).toBe('Input propagation: configured multiple feature parameters');
     // Passed through already, it sends nothing.
@@ -918,7 +918,7 @@ describe('onshapeChanges', () => {
     page.redo();
     await settle();
     expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Small' } } }])).toHaveProperty('value');
-    expect(entry().getMessageName()).toBe('bsedit.GBTMParameterEnum');
+    expect((entry() as { getMessageName(): string }).getMessageName()).toBe('bsedit.GBTMParameterEnum');
     expect(entry()).toMatchObject({ parameterId: 'List_src', value: 'Small', enumName: 'List_src_conf', namespace: 'eP2::mM1' });
   });
 
