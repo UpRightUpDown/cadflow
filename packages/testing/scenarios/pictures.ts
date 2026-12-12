@@ -57,6 +57,8 @@ try {
   // The host fetched the picture whole, and the page drew it at its own size.
   assert.deepEqual(await show(`http://localhost:${port}/bolt.png`), { shown: true, width: 32 });
   console.log(`  the catalogue's picture came through the host as ${picture.length} bytes and drew in the document`);
+  // Two frames of the page, so the panel is on screen for the picture.
+  await client.call(packagesEval, { id: 'acme.catalogue', code: 'await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;' });
   await app.windowShot('picture');
 
   // Page code still has no network: the same picture by its address does not load, even from the
