@@ -164,7 +164,7 @@ const manifestSetting = z.discriminatedUnion('type', [
       ...settingCommon,
       type: z.literal('choices').describe('Any number of a list'),
       options,
-      default: z.array(z.string()).describe('The values chosen until the person changes them. Each must be one of the options'),
+      default: z.array(z.string().describe("An option's value")).describe('The values chosen until the person changes them. Each must be one of the options'),
     })
     .strict()
     .refine((s) => s.default.every((value) => s.options.some((o) => o.value === value)) && new Set(s.default).size === s.default.length, {
@@ -216,7 +216,7 @@ const manifestSetting = z.discriminatedUnion('type', [
     .object({
       ...settingCommon,
       type: z.literal('list').describe('A list of texts the person builds up'),
-      default: z.array(z.string().min(1).max(500)).max(200).describe('The list until the person changes it'),
+      default: z.array(z.string().min(1).max(500).describe('One text')).max(200).describe('The list until the person changes it'),
     })
     .strict()
     .meta({

@@ -88,7 +88,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 
 ### The manifest
 
-`Commands`, `Settings`, `boolean`, `choice`, `text`, `folder`, `Functions`, `Events`, `Needs`, `Value types`, `A whole manifest`
+`Commands`, `Settings`, `boolean`, `choice`, `text`, `number`, `choices`, `key`, `colour`, `list`, `folder`, `Functions`, `Events`, `Needs`, `Value types`, `A whole manifest`
 
 ### Outside control operations
 

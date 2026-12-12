@@ -1,13 +1,11 @@
 import { CircleAlert, Plus } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { keysAdd, keysChange, keysRemove, type Binding, type CommandInfo, type ShellState } from '@cadflow/contracts/shell';
-import { chordFromInput, formatKeys, type Chord } from '@cadflow/runtime/keys';
 import { Button } from '@cadflow/ui/components/button';
 import { Kbd } from '@cadflow/ui/components/kbd';
 import { call, failureMessage } from '../bridge.ts';
+import { KeyRecorder } from './KeyRecorder.tsx';
 import { matches, Screen } from './Screen.tsx';
-
-const longest = 3;
 
 const placeNames = { app: 'Anywhere', onshape: 'Onshape documents', partStudio: 'Part Studios', assembly: 'Assemblies' } as const;
 
@@ -20,10 +18,7 @@ function placesOf(state: ShellState, command: string): string {
 // A binding by what it is, not by the object holding it: every new state brings new objects.
 const idOf = (binding: Binding) => `${binding.command} ${binding.keys} ${binding.source} ${binding.entry ?? ''}`;
 
-/**
- * Listens for the keys of a new binding: each press adds to the sequence, Enter keeps it, Esc
- * gives up and Backspace takes the last press back. While it listens, keys run nothing.
- */
+// Listens for the keys of a new binding; a key that is already some command's says so.
 function Recorder({
   state,
   command,
@@ -35,58 +30,26 @@ function Recorder({
   replacing: Binding | null;
   onDone: () => void;
 }) {
-  const [chords, setChords] = useState<Chord[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const text = formatKeys(chords, state.platform);
-
-  useEffect(() => {
-    window.cadflow.setRecording(true);
-    return () => window.cadflow.setRecording(false);
-  }, []);
-
-  useEffect(() => {
-    const save = async () => {
-      if (chords.length === 0) return onDone();
-      try {
+  const titleOf = (id: string) => state.commands.find((c) => c.id === id)?.title ?? id;
+  return (
+    <KeyRecorder
+      platform={state.platform}
+      onDone={onDone}
+      keep={async (text) => {
         if (replacing) await call(keysChange, { command: replacing.command, from: replacing.keys, to: text, source: replacing.source, row: rowOf(replacing) });
         else await call(keysAdd, { keys: text, command: command.id });
-        onDone();
-      } catch (failure) {
-        setError(failureMessage(failure));
-      }
-    };
-    const press = (event: KeyboardEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.key === 'Enter' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) return void save();
-      if (event.key === 'Escape' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) return onDone();
-      if (event.key === 'Backspace' && chords.length > 0 && !event.ctrlKey && !event.altKey && !event.metaKey) {
-        return setChords(chords.slice(0, -1));
-      }
-      const chord = chordFromInput({ code: event.code, key: event.key, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey });
-      if (chord && chords.length < longest) setChords([...chords, chord]);
-    };
-    window.addEventListener('keydown', press, true);
-    return () => window.removeEventListener('keydown', press, true);
-  }, [chords, command.id, onDone, replacing, text]);
-
-  const taken = chords.length > 0 ? state.bindings.filter((b) => b.keys === text && (!replacing || idOf(b) !== idOf(replacing)) && b.command !== command.id) : [];
-  const titleOf = (id: string) => state.commands.find((c) => c.id === id)?.title ?? id;
-
-  return (
-    <div className="flex flex-col gap-1 has-[p]:pb-1" role="status" aria-live="polite">
-      <div className="flex h-7 items-center gap-2 rounded-md border border-ring bg-surface px-2 ring-1 ring-ring">
-        {chords.length === 0 ? <span className="text-sm text-muted-foreground">Press the keys</span> : <Kbd keys={text} />}
-        <span className="ml-auto text-xs text-muted-foreground">Enter to keep, Esc to cancel</span>
-      </div>
-      {taken.length > 0 && (
-        <p className="flex items-center gap-1.5 text-xs text-warning">
-          <CircleAlert aria-hidden className="size-3.5" strokeWidth={1.75} />
-          {text} is also {taken.map((b) => titleOf(b.command)).join(', ')}. Once kept, the list shows which one runs.
-        </p>
-      )}
-      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-    </div>
+      }}
+      renderWarning={(text) => {
+        const taken = state.bindings.filter((b) => b.keys === text && (!replacing || idOf(b) !== idOf(replacing)) && b.command !== command.id);
+        if (taken.length === 0) return null;
+        return (
+          <p className="flex items-center gap-1.5 text-xs text-warning">
+            <CircleAlert aria-hidden className="size-3.5" strokeWidth={1.75} />
+            {text} is also {taken.map((b) => titleOf(b.command)).join(', ')}. Once kept, the list shows which one runs.
+          </p>
+        );
+      }}
+    />
   );
 }
 
