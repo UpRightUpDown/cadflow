@@ -39,6 +39,8 @@ export class Updates {
   readonly #loadUpdater: () => Promise<AppUpdater>;
   #updater: Promise<AppUpdater> | null = null;
   #checking: Promise<CheckResult> | null = null;
+  // One download or install at a time; once installing, nothing more.
+  #acting: Promise<void> | null = null;
   #installing = false;
 
   constructor(options: {
@@ -79,7 +81,22 @@ export class Updates {
   }
 
   /** Downloads the update on offer, or opens its release page where cadflow cannot install it. */
-  async download(): Promise<void> {
+  download(): Promise<void> {
+    return this.#act(() => this.#download());
+  }
+
+  /** Quits and installs the downloaded update, unless the feed has a newer one, which downloads instead. */
+  restart(): Promise<void> {
+    return this.#act(() => this.#restart());
+  }
+
+  #act(action: () => Promise<void>): Promise<void> {
+    if (this.#installing) return Promise.resolve();
+    this.#acting ??= action().finally(() => (this.#acting = null));
+    return this.#acting;
+  }
+
+  async #download(): Promise<void> {
     const { state, version, failed } = this.state;
     if (!version || !(state === 'available' || (state === 'failed' && failed !== 'check'))) return;
     if (!this.#installsItself) return this.#openPage(`${releases}/tag/v${version}`);
@@ -87,8 +104,7 @@ export class Updates {
     if (updater) await this.#fetch(updater, version);
   }
 
-  /** Quits and installs the downloaded update, unless the feed has a newer one, which downloads instead. */
-  async restart(): Promise<void> {
+  async #restart(): Promise<void> {
     const { state, version } = this.state;
     if (state !== 'ready' || !version) return;
     const updater = await this.#load();
@@ -196,7 +212,8 @@ export class Updates {
     this.#updater ??= this.#loadUpdater().then((autoUpdater) => {
       autoUpdater.logger = null;
       autoUpdater.autoDownload = false;
-      autoUpdater.autoInstallOnAppQuit = this.#installsItself && this.#testFeed === null;
+      // An update installs only from restart(), which looks at the feed first and keeps the record.
+      autoUpdater.autoInstallOnAppQuit = false;
       autoUpdater.allowDowngrade = false;
       if (this.#testFeed) {
         const config = join(this.#configDir, 'test-update.yml');

@@ -116,6 +116,22 @@ describe('Updates', () => {
     }
   });
 
+  it('runs one download or install at a time, however often it is asked', async () => {
+    const { updates, updater } = setUp();
+    await updates.check();
+    await Promise.all([updates.download(), updates.download()]);
+    expect(updater.downloadUpdate).toHaveBeenCalledOnce();
+    await Promise.all([updates.restart(), updates.restart()]);
+    await updates.restart();
+    expect(updater.quitAndInstall).toHaveBeenCalledOnce();
+  });
+
+  it('installs only when asked, never just because cadflow quits', async () => {
+    const { updates, updater } = setUp();
+    await updates.check();
+    expect(updater.autoInstallOnAppQuit).toBe(false);
+  });
+
   it('says on the next start that an update did not install, and offers it again', async () => {
     const configDir = mkdtempSync(join(tmpdir(), 'cadflow-updates-'));
     const first = setUp({ configDir });
