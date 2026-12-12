@@ -34,7 +34,7 @@ Onshape's own code writes `btTs` and reads it, so a release cannot drop it witho
 
 - **Nothing steadier covers it all.** `angular.element(document.body).injector()` gives other instances of the same service classes, and only some of its services are the objects `btTs.injector` holds. The needles in [03_onshape_reference.md](03_onshape_reference.md) still find the document controller, the document model, the undo list and the selection manager.
 - **Without `btTs`, Onshape works as before and cadflow cannot tell the place**, which reads as `none`. The tab waits for the document for its whole wait, then the self-test looks for every piece, turns off each one it cannot find, and the shell says so once. Every toolkit function that needs a missing piece answers `not-available` and names the piece. A Part Studio is never told it is the wrong place.
-- **A tab that is no Part Studio or Assembly**, such as a Drawing, still turns nothing of changing or commands off. Those look for every piece only when what they read the place through is missing.
+- **A tab that is no Part Studio or Assembly**, such as a Drawing, still turns nothing of changing, commands or the view off. Those look for every piece only when what they read the place through is missing.
 
 ## Changing a Part Studio
 

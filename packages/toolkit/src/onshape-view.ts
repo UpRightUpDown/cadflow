@@ -123,13 +123,14 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   // The renderer's own names, among them its section planes.
   const graphicsNames = () => (btTs()?.graphics as Any | undefined)?.camera as Any | undefined;
 
-  type Place = 'partStudio' | 'assembly' | 'other';
+  // `unknown` when what the place is read through, Onshape's document model, is missing.
+  type Place = 'partStudio' | 'assembly' | 'other' | 'unknown';
   function place(): Place {
     try {
       const type = documentModel().getActiveElement()?.get('elementType');
       return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : 'other';
-    } catch {
-      return 'other';
+    } catch (error) {
+      return error instanceof Missing ? 'unknown' : 'other';
     }
   }
 
@@ -586,7 +587,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     selfTest(commit = true) {
       const here = place();
       return Object.entries(pieces)
-        .filter(([, piece]) => piece.places.includes(here))
+        // A tab whose place cannot be told is not called the wrong place: every piece is looked for.
+        .filter(([, piece]) => here === 'unknown' || piece.places.includes(here))
         .map(([name]) => {
           try {
             use(name);
@@ -603,7 +605,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       if (name === 'view.release') return { value: release(given) };
       const fn = Object.hasOwn(functions, name) ? functions[name]! : null;
       if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
-      if (!viewPlaces.includes(place())) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly.` } };
+      const here = place();
+      if (here !== 'unknown' && !viewPlaces.includes(here)) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly.` } };
       const missing = fn.needs.find((piece) => off.has(piece) || options.fail.includes(piece));
       if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
       const failure = (error: unknown): ToolkitAnswer => {

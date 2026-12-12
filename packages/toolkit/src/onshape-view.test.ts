@@ -143,6 +143,22 @@ describe('onshapeView', () => {
     expect(view.call('view.setSection', { planes: [{ point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
+  // The place is read through btTs, which a release may drop. Without it the tab cannot be told apart
+  // from one that is no Part Studio, so the self-test looks for everything.
+  it('turns off what it finds through btTs when Onshape drops it, rather than call the tab the wrong place', async () => {
+    const { root } = page();
+    delete (root as { btTs?: unknown }).btTs;
+    const view = onshapeView({ fail: [] }, root);
+    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'partLooks']);
+    for (const name of ['view.camera', 'view.setRenderMode', 'view.section', 'view.namedViews', 'view.setPartLook']) {
+      expect(await view.call(name, { by: 'acme.look', mode: 'shaded', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'not-available' } });
+    }
+  });
+
+  it('turns nothing off on a tab that is no Part Studio or Assembly', () => {
+    expect(onshapeView({ fail: [] }, page(2).root).selfTest()).toEqual([]);
+  });
+
   it('turns off only the functions whose piece is missing', () => {
     const view = onshapeView({ fail: ['graphics'] }, page().root);
     expect(view.selfTest().find((check) => check.piece === 'graphics')).toMatchObject({ ok: false });
