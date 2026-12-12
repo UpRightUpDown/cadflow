@@ -26,7 +26,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
 
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
 // `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.
-function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>) {
+function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, awake?: (on: boolean) => void) {
   const sent: PageMessage[] = [];
   let listener: (message: MainToPage) => void = () => {};
   const worlds: { id: number; name: string; context: Record<string, unknown> }[] = [];
@@ -48,6 +48,7 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     run: async (id, { code, url }) => {
       runInContext(code, worlds.find((w) => w.id === id)!.context, { filename: url });
     },
+    ...(awake ? { awake } : {}),
   };
   startPage(host);
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -63,6 +64,11 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
   };
 }
 
+// Under fake timers: a send, while the clock moves on, since the page settles on a timer.
+const step = async (sending: Promise<void>, ms = 0) => {
+  await vi.advanceTimersByTimeAsync(ms);
+  await sending;
+};
 const pkg = (id: string, code: string, revision = 1, more: Partial<PagePackage> = {}): PagePackage => ({
   id,
   name: id,
@@ -143,14 +149,19 @@ describe('startPage', () => {
   });
 
   it('ends the timers a package started when its code fails or it stops', async () => {
-    const page = tab();
-    await page.send(packages([pkg('acme.a', 'setTimeout(() => { globalThis.late = true; }, 20);\nmissing();')]));
-    await page.send(packages([pkg('acme.b', 'globalThis.ticks = 0; setInterval(() => { globalThis.ticks++; }, 5);')]));
-    await page.send(packages([]));
-    const ticks = page.worlds[1]?.context.ticks;
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(page.worlds[0]?.context.late).toBeUndefined();
-    expect(page.worlds[1]?.context.ticks).toBe(ticks);
+    vi.useFakeTimers();
+    try {
+      const page = tab();
+      await step(page.send(packages([pkg('acme.a', 'setTimeout(() => { globalThis.late = true; }, 20);\nmissing();')])));
+      await step(page.send(packages([pkg('acme.b', 'globalThis.ticks = 0; setInterval(() => { globalThis.ticks++; }, 5);')])));
+      await step(page.send(packages([])));
+      const ticks = page.worlds[1]?.context.ticks;
+      await vi.advanceTimersByTimeAsync(60);
+      expect(page.worlds[0]?.context.late).toBeUndefined();
+      expect(page.worlds[1]?.context.ticks).toBe(ticks);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('removes the listeners a package added when it stops, even if it changed their options since', async () => {
@@ -185,11 +196,16 @@ describe('startPage', () => {
   });
 
   it('starts nothing new for a package once it has stopped, even from a promise already queued', async () => {
-    const page = tab();
-    await page.send(packages([pkg('acme.a', 'Promise.resolve().then(() => setTimeout(() => { globalThis.late = true; }, 10));\nmissing();')]));
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    expect(page.of('failed')).toHaveLength(1);
-    expect(page.worlds[0]?.context.late).toBeUndefined();
+    vi.useFakeTimers();
+    try {
+      const page = tab();
+      await step(page.send(packages([pkg('acme.a', 'Promise.resolve().then(() => setTimeout(() => { globalThis.late = true; }, 10));\nmissing();')])));
+      await vi.advanceTimersByTimeAsync(40);
+      expect(page.of('failed')).toHaveLength(1);
+      expect(page.worlds[0]?.context.late).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("runs page code as it was written, with its own \"use strict\"", async () => {
@@ -237,8 +253,7 @@ describe('startPage', () => {
     await page.send(packages([]));
     expect(page.of('checks')).toEqual([]);
     mounted = true;
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]);
+    await vi.waitFor(() => expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: true }] }]), { timeout: 2000 });
     expect(committed).toBe(true);
   });
 
@@ -432,7 +447,7 @@ describe('startPage', () => {
         },
       });
       await page.send(packages([pkg('acme.a', "cadflow.events.on('place.changed', (e) => cadflow.log(e.previous, 'to', e.place)); cadflow.events.on('selection.changed', (e) => cadflow.log('selected', e.ids.join()));")]));
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await vi.waitFor(() => expect(watching).toContain('start selection'));
       select({ ids: ['JDC', 'JHD'] });
       await page.settle();
       place = 'assembly';
@@ -469,7 +484,7 @@ describe('startPage', () => {
         },
       });
       await page.send(packages([pkg('acme.a', "cadflow.events.on('model.changed', () => {});")]));
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await vi.waitFor(() => expect(watching).toEqual(['start model e1']));
       element = 'e2';
       await page.send({ type: 'navigated' });
       expect(watching).toEqual(['start model e1', 'stop model', 'start model e2']);
@@ -689,6 +704,41 @@ describe('startPage', () => {
       expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' } } } }], elementId: 'e1', by: 'acme.a' } }]);
     });
 
+    it('sends a step to the tab given, and tells packages of no move while Onshape shows that tab for it', async () => {
+      let place: 'partStudio' | 'assembly' = 'assembly';
+      let element = 'a1';
+      const plans: unknown[] = [];
+      const watching: string[] = [];
+      const page = tab({
+        place: () => place,
+        element: () => element,
+        watch: (kind) => {
+          watching.push(`start ${kind}`);
+          return () => watching.push(`stop ${kind}`);
+        },
+        // Onshape shows the tab for the step, then the tab it came from.
+        call: (name: string, args: unknown) => {
+          plans.push({ name, args });
+          [place, element] = ['partStudio', 'e2'];
+          void page.send({ type: 'navigated' });
+          return new Promise((resolve) =>
+            setTimeout(() => {
+              [place, element] = ['assembly', 'a1'];
+              resolve({ value: { added: [], refs: {} } });
+            }, 30),
+          );
+        },
+      });
+      const code = "cadflow.events.on('place.changed', (e) => cadflow.log(e.previous, 'to', e.place)); cadflow.events.on('selection.changed', () => {}); globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }], { elementId: 'e2' });";
+      await page.send(packages([pkg('acme.a', code)]));
+      expect(await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>)).toEqual({ added: [], refs: {} });
+      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: {} } }], elementId: 'a1', by: 'acme.a', tab: 'e2' } }]);
+      await page.settle();
+      expect(page.of('log').map((m) => m.message)).toEqual(['none to assembly']);
+      // What packages watch is set up again once the step is back.
+      expect(watching).toEqual(['start selection', 'stop selection', 'start selection']);
+    });
+
     it("sends an outside program's step through the same chain, as the package outside", async () => {
       const plans: unknown[] = [];
       const page = tab({ element: () => 'e1', call: (name: string, args: unknown) => (plans.push({ name, args }), { value: { added: ['F1'], refs: {} } }) });
@@ -755,9 +805,10 @@ describe('startPage', () => {
     });
 
     it("reads and sets the document's units and opens a workspace through the toolkit", async () => {
-      const read = await changing('', 'Promise.all([cadflow.document.units(), cadflow.document.setUnits({ length: "millimeter" }), cadflow.document.switchWorkspace("e92963ac762de8cd0e8c40cf")])');
+      const read = await changing('', 'Promise.all([cadflow.document.units(), cadflow.document.featureStudios(), cadflow.document.setUnits({ length: "millimeter" }), cadflow.document.switchWorkspace("e92963ac762de8cd0e8c40cf")])');
       expect(read.plans).toEqual([
         { name: 'document.units', args: {} },
+        { name: 'document.featureStudios', args: {} },
         { name: 'document.setUnits', args: { units: { length: 'millimeter' } } },
         { name: 'document.switchWorkspace', args: { workspace: 'e92963ac762de8cd0e8c40cf' } },
       ]);
@@ -846,6 +897,27 @@ describe('startPage', () => {
       await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
       await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
       expect(calls).toEqual(['start partStudio.change', 'end partStudio.change', 'start onshape.run', 'end onshape.run', 'start onshape.closeDialog', 'end onshape.closeDialog']);
+    });
+
+    it('keeps the tab awake from the first call that waits on Onshape until the last one ends, so a tab out of sight is not held up', async () => {
+      const calls: string[] = [];
+      const page = tab(
+        {
+          element: () => 'e1',
+          call: (name: string) => {
+            if (name === 'onshape.pin') return { value: { tab: 'e1', dialog: null } };
+            calls.push(`start ${name}`);
+            return new Promise((resolve) => setTimeout(() => (calls.push(`end ${name}`), resolve({ value: {} })), 30));
+          },
+        },
+        undefined,
+        (on) => calls.push(on ? 'awake' : 'may sleep'),
+      );
+      const code = `const step = cadflow.partStudio.change([{ add: { type: 'extrude' } }]); const undone = cadflow.onshape.undo(); return [await step, await undone];`;
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
+      await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
+      await page.settle();
+      expect(calls).toEqual(['awake', 'start partStudio.change', 'end partStudio.change', 'start onshape.undo', 'end onshape.undo', 'may sleep']);
     });
 
     it('changes units and workspaces after a step before them, bound to the workspace open when each was asked for', async () => {
@@ -996,10 +1068,12 @@ describe('startPage', () => {
   });
 
   describe('the package log and code from outside', () => {
-    // Entries go to the main process a few at a time, a tenth of a second after the first.
-    const traced = async (page: ReturnType<typeof tab>) => {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      return page.of('trace').flatMap((m) => m.entries);
+    // Entries go to the main process a few at a time, a tenth of a second after the first: wait
+    // for as many as the test made.
+    const traced = async (page: ReturnType<typeof tab>, made = 1) => {
+      const entries = () => page.of('trace').flatMap((m) => m.entries);
+      await vi.waitFor(() => expect(entries().length).toBeGreaterThanOrEqual(made), { timeout: 1000 });
+      return entries();
     };
 
     it('records a command that failed with its place in the page file and the arguments it was given', async () => {
@@ -1065,7 +1139,7 @@ describe('startPage', () => {
       await page.send({ type: 'run', call: 1, package: 'acme.b', command: 'acme.b.go', args: {} });
       await page.send({ type: 'run', call: 2, package: 'acme.b', command: 'acme.b.none', args: {} });
       await page.send({ type: 'settings', package: 'acme.a', values: { 'acme.a.view': 'front' } });
-      const entries = (await traced(page)).map(({ package: p, kind, name, error, values }) => ({ p, kind, name, ...(error ? { code: error.code } : {}), ...(values ? { values } : {}) }));
+      const entries = (await traced(page, 8)).map(({ package: p, kind, name, error, values }) => ({ p, kind, name, ...(error ? { code: error.code } : {}), ...(values ? { values } : {}) }));
       expect(entries).toEqual([
         { p: 'acme.a', kind: 'function', name: 'acme.a.count' },
         { p: 'acme.b', kind: 'call', name: 'acme.a.count' },
@@ -1122,10 +1196,6 @@ describe('startPage', () => {
       vi.useFakeTimers();
       try {
         const page = tab();
-        const step = async (sending: Promise<void>, ms = 0) => {
-          await vi.advanceTimersByTimeAsync(ms);
-          await sending;
-        };
         await step(page.send(packages([pkg('globex.b', "cadflow.events.on('command.running', () => new Promise((resolve) => setTimeout(resolve, 6000)));")])));
         await step(page.send({ type: 'chain', chain: 1, name: 'command.running', event: { command: 'acme.go', args: {}, source: 'outside' } }), 7000);
         expect(page.of('handlerFailed')).toMatchObject([{ package: 'globex.b', name: 'command.running', ms: 5000 }]);
@@ -1136,15 +1206,19 @@ describe('startPage', () => {
     });
 
     it("counts only a before-event handler's own time, not the rest of the chain", async () => {
-      const page = tab();
-      await page.send(packages([pkg('globex.b', "cadflow.events.on('command.running', async (event, next) => next());")]));
-      await page.send({ type: 'chain', chain: 1, name: 'command.running', event: { command: 'acme.go', args: {}, source: 'outside' } });
-      // The command takes 300 ms in the main process.
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      await page.send({ type: 'proceeded', chain: 1, value: 'done' });
-      const [entry] = await traced(page);
-      expect(entry).toMatchObject({ kind: 'event', name: 'command.running' });
-      expect(entry!.ms).toBeLessThan(100);
+      vi.useFakeTimers();
+      try {
+        const page = tab();
+        await step(page.send(packages([pkg('globex.b', "cadflow.events.on('command.running', async (event, next) => next());")])));
+        // The command takes 300 ms in the main process.
+        await step(page.send({ type: 'chain', chain: 1, name: 'command.running', event: { command: 'acme.go', args: {}, source: 'outside' } }), 300);
+        await step(page.send({ type: 'proceeded', chain: 1, value: 'done' }));
+        const [entry] = await traced(page);
+        expect(entry).toMatchObject({ kind: 'event', name: 'command.running' });
+        expect(entry!.ms).toBeLessThan(100);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("runs code in a package's world and answers what it returns, or where it failed", async () => {

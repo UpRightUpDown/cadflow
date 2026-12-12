@@ -70,7 +70,9 @@ describe('Updates', () => {
       load: async () => updater as unknown as AppUpdater,
     });
     await updates.check();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await vi.waitFor(() => expect(written.filter((m) => m.includes('connection reset'))).not.toEqual([]));
+    // Node reports a rejection as unhandled once the turn that made it is over.
+    await new Promise((resolve) => setImmediate(resolve));
     process.off('unhandledRejection', count);
     expect(unhandled).toBe(0);
     expect(written.filter((m) => m.includes('connection reset'))).toHaveLength(1);

@@ -47,6 +47,7 @@ try {
   writeFileSync(join(working, 'node_modules', 'left-pad', 'index.js'), 'module.exports = 1;');
   writeFileSync(join(working, 'src', 'count.ts'), 'export function count(parts: number): number {\n  if (parts > 1) throw new Error(`Cannot count ${parts} parts.`);\n  return parts; // changed\n}\n');
   const quiet = await app.client.call(logsRead, { after: next, grep: 'Read again', wait: false });
+  // oxlint-disable-next-line cadflow/no-wait-in-tests -- this proves nothing is read, so there is nothing to wait for.
   await new Promise((resolve) => setTimeout(resolve, 600));
   assert.deepEqual([...quiet.lines, ...(await app.client.call(logsRead, { after: next, grep: 'Read again' })).lines], []);
   console.log('  a change to src and node_modules read nothing in 600 ms');

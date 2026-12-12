@@ -40,6 +40,12 @@
     "cadflow/layer-imports": "error",
     "cadflow/onshape-only-in-toolkit": "error",
     "cadflow/no-wedging-messages": "error",
+    "cadflow/tokens-only": "error",
+    "cadflow/tooltips-from-ui": "error",
+    "cadflow/icon-stroke": "error",
+    "cadflow/no-barrel-files": "error",
+    "cadflow/no-fake-input": "error",
+    "cadflow/no-wait-in-tests": "error",
     "cadflow/reasoned-suppression": "error",
     "unicorn/no-abusive-eslint-disable": "error",
     "react/react-in-jsx-scope": "off"
@@ -52,6 +58,12 @@
       "rules": {
         "cadflow/onshape-only-in-toolkit": "off",
         "cadflow/no-wedging-messages": "off"
+      }
+    },
+    {
+      "files": ["packages/ui/src/window.ts"],
+      "rules": {
+        "cadflow/tokens-only": "off"
       }
     }
   ]

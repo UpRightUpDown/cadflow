@@ -109,10 +109,10 @@ describe('Hosts', () => {
   });
 
   it('stops a host that stops answering, and fails its call', async () => {
-    const { h, made } = hosts({ checkEvery: 10, hungAfter: 40 });
+    const { h, made, until } = hosts({ checkEvery: 10, hungAfter: 40 });
     h.sync([spec("cadflow.functions.handle('acme.go', () => new Promise(() => {}));")]);
     const waiting = h.call('acme', 'acme.go', {}, 'globex');
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await until(() => h.state('acme')?.state === 'running');
     made[0]!.hung = true;
     expect(await waiting).toEqual({ error: { code: 'host-stopped', message: 'The host of Acme stopped before it answered: it stopped answering for 0 seconds.' } });
     expect(made[0]!.alive).toBe(false);

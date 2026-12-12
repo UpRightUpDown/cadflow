@@ -33,6 +33,11 @@ export interface PageHost {
    * code, Lucide's icons by name, and the page's DOM. A page without it gives packages no screen.
    */
   screen?: { library: string; icon(name: string): IconNode | null; dom: PageDom };
+  /**
+   * Keeps the tab awake while a step or one of Onshape's commands waits on Onshape, and lets it
+   * sleep again after. A tab out of sight is throttled, and its page reads Onshape's answers late.
+   */
+  awake?(on: boolean): void;
 }
 
 /** The object a package's world gets. The bootstrap below wraps it into `cadflow`. */
@@ -170,6 +175,8 @@ const bootstrap = `(() => {
     if (answer && answer.error) { const error = new Error(answer.error.message); error.code = answer.error.code; throw error; }
     return answer ? answer.value : undefined;
   };
+  // A step goes to the tab on screen, or to the tab given.
+  const step = (name, changes, options) => toolkit(name, options && options.elementId !== undefined ? { changes, elementId: options.elementId } : { changes });
   const toolkit = (name, args) => Promise.resolve().then(() => raw.toolkit(name, args || {})).then(unwrap);
   // Files, the network and programs exist only in host code.
   const hostOnly = (name) => () => Promise.reject(Object.assign(new Error("cadflow." + name + " works in host code, in your package's host, not in page code."), { code: 'not-available' }));
@@ -222,15 +229,16 @@ const bootstrap = `(() => {
       setUnits: (units) => toolkit('document.setUnits', { units }),
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
       addVariableStudio: () => toolkit('document.addVariableStudio'),
+      featureStudios: () => toolkit('document.featureStudios'),
     }),
     variableStudio: Object.freeze({ variables: () => toolkit('variableStudio.variables'), setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }) }),
-    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), change: (changes) => toolkit('partStudio.change', { changes }) }),
+    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), change: (changes, options) => step('partStudio.change', changes, options) }),
     assembly: Object.freeze({
       tree: () => toolkit('assembly.tree'),
       configuration: (instance) => toolkit('assembly.configuration', { instance }),
       billOfMaterials: () => toolkit('assembly.billOfMaterials'),
       setPartNumber: (row, partNumber) => toolkit('assembly.setPartNumber', { row, partNumber }),
-      change: (changes) => toolkit('assembly.change', { changes }),
+      change: (changes, options) => step('assembly.change', changes, options),
     }),
     view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
     onshape: Object.freeze({
@@ -473,8 +481,11 @@ export function startPage(host: PageHost): void {
   const tested = new Set<PagePlace>();
   const testUntil = new Map<PagePlace, number>();
   let retest: ReturnType<typeof setTimeout> | undefined;
+  // A step to another tab has Onshape show that tab for the step and then go back. That is no move
+  // of the person's: no place.changed, no self-test of that tab, and what packages watch is kept.
+  let visiting = 0;
   function check(): void {
-    if (!toolkit) return;
+    if (!toolkit || visiting > 0) return;
     const now = toolkit.place();
     const shown = toolkit.element();
     if (now !== place) {
@@ -572,9 +583,17 @@ export function startPage(host: PageHost): void {
   let turn: Promise<unknown> = Promise.resolve();
   // A package turned off or restarted while its call waited its turn sends nothing.
   const alive = (pkg: ToolkitCaller) => pkg === outside || (running.get(pkg.id)?.pkg === pkg && running.get(pkg.id)?.alive === true);
+  // Out of sight, a throttled page reads Onshape's answers seconds late and its waits stretch from
+  // milliseconds to seconds, so a step that went on as the person switched tabs failed. While any
+  // call is in turn the tab stays awake.
+  let inFlight = 0;
   const inTurn = <T>(fn: () => T | Promise<T>): Promise<T> => {
+    if (inFlight++ === 0) host.awake?.(true);
     const next = turn.then(fn);
     turn = next.catch(() => {});
+    void turn.then(() => {
+      if (--inFlight === 0) host.awake?.(false);
+    });
     return next;
   };
   // The workspace open in the tab now. A tab of another workspace of the document can have the same id.
@@ -623,10 +642,25 @@ export function startPage(host: PageHost): void {
     // The step goes to the tab on screen now, even if a handler takes its time.
     const elementId = toolkit.element();
     const workspaceId = workspaceNow();
+    // The tab the step goes to, when it is given.
+    const tab = (args as { elementId?: unknown } | null)?.elementId;
+    const visit = tab !== undefined && tab !== elementId;
     // What the toolkit did is the answer, whatever a handler returns after passing the step on.
     let done: ToolkitAnswer | undefined;
     const send = (event: { changes?: unknown }) =>
-      inTurn(() => (alive(pkg) ? toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, workspaceId, by: pkg.name }) : off(pkg.name))).then((answer) => {
+      inTurn(async () => {
+        if (!alive(pkg)) return off(pkg.name);
+        if (visit) visiting++;
+        try {
+          return await toolkit!.call(name, { plan: (plan(event.changes) as { plan: unknown }).plan, elementId, workspaceId, by: pkg.name, ...(tab === undefined ? {} : { tab }) });
+        } finally {
+          // Onshape may have set up what is watched anew as it went back.
+          if (visit && --visiting === 0) {
+            watch(true);
+            check();
+          }
+        }
+      }).then((answer) => {
         done = answer;
         if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
         return answer.value;
