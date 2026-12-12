@@ -14,7 +14,8 @@ export function parseColor(text: string): string | null {
 export type Hsv = { h: number; s: number; v: number };
 
 export function hexToHsv(hex: string): Hsv {
-  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+  const full = parseColor(hex) ?? '#000000';
+  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(full.slice(i, i + 2), 16) / 255) as [number, number, number];
   const max = Math.max(r, g, b);
   const range = max - Math.min(r, g, b);
   let h = 0;
@@ -68,21 +69,39 @@ export function ColorField({
   const [held, setHeld] = useState<Held | null>(null);
   // The picker works in hue, saturation and brightness, so a grey keeps the hue it was dragged from.
   const [hsv, setHsv] = useState<Hsv>(() => hexToHsv(value));
+  const [open, setOpen] = useState(false);
   const [byPointer, setByPointer] = useState(false);
   // The pointer dragging in the area. Closing the picker forgets it, so a release that lands while
   // the picker is still fading out counts nothing.
   const dragging = useRef<number | null>(null);
+  // Colours sent that the screen has not answered yet, and the `value` last accounted for.
+  const [sent, setSent] = useState<readonly string[]>([]);
+  const [synced, setSynced] = useState(value);
 
   // Once `value` moves on, the held colour is spent; kept, it would come back with a Reset to `from`.
   if (held && held.from !== value) setHeld(null);
   const shown = held?.from === value ? held.color : value;
-  // A colour from outside, such as a Reset, moves the picker too. One the picker made already
-  // matches, so a grey keeps its hue.
-  if (hsvToHex(hsv) !== shown) setHsv(hexToHsv(shown));
+  // A colour from outside, such as a Reset, moves the picker. An answer to one this field sent does
+  // not: the picker may already be steps past it, and a grey keeps its hue.
+  if (value !== synced) {
+    setSynced(value);
+    const at = sent.indexOf(parseColor(value) ?? '');
+    setSent(at === -1 ? [] : sent.slice(at + 1));
+    if (at === -1) setHsv(hexToHsv(value));
+  }
 
   const choose = (color: string) => {
     setHeld({ from: value, color, chosen: true });
-    if (color !== value) onValueChange(color);
+    if (color === value) return;
+    setSent((before) => [...before, color]);
+    onValueChange(color);
+  };
+  // A drag that never counted goes, and the picker goes back to the colour it came from.
+  const drop = () => {
+    dragging.current = null;
+    if (!held || held.chosen) return;
+    setHeld(null);
+    setHsv(hexToHsv(value));
   };
   const preview = (next: Hsv) => {
     setHsv(next);
@@ -118,11 +137,10 @@ export function ColorField({
   return (
     <div className={cn('inline-flex items-center gap-2', className)}>
       <PopoverPrimitive.Root
-        // A drag the picker closed on, by Esc, never counted, so it goes.
-        onOpenChange={(open) => {
-          if (open) return;
-          dragging.current = null;
-          if (held && !held.chosen) setHeld(null);
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) drop();
         }}
       >
         <PopoverPrimitive.Trigger asChild disabled={disabled}>
@@ -130,8 +148,12 @@ export function ColorField({
             type="button"
             aria-label="Pick a colour"
             // A popover opened by the mouse grows from the swatch; one opened by a key appears at once.
-            onPointerDown={() => setByPointer(true)}
-            onKeyDown={() => setByPointer(false)}
+            onPointerDown={() => {
+              if (!open) setByPointer(true);
+            }}
+            onKeyDown={() => {
+              if (!open) setByPointer(false);
+            }}
             className="inline-flex size-7 shrink-0 rounded-md border border-input p-0.5 outline-none hover-fade hover:border-muted-foreground/50 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
           >
             <span aria-hidden className="flex-1 rounded-sm" style={{ background: shown }} />
@@ -145,10 +167,6 @@ export function ColorField({
             collisionPadding={4}
             aria-label="Colour"
             data-pointer={byPointer}
-            // Esc closes the picker only; the screen behind it stays.
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') event.preventDefault();
-            }}
             className="z-50 flex w-56 origin-(--radix-popover-content-transform-origin) flex-col gap-3 rounded-lg border border-border bg-surface p-3 shadow-overlay outline-none data-[pointer=true]:animate-tooltip-in"
           >
             <div
@@ -160,6 +178,7 @@ export function ColorField({
               aria-valuenow={Math.round(hsv.s * 100)}
               aria-valuetext={`Saturation ${Math.round(hsv.s * 100)}%, brightness ${Math.round(hsv.v * 100)}%`}
               onPointerDown={(event) => {
+                if (event.button !== 0) return;
                 event.currentTarget.setPointerCapture(event.pointerId);
                 dragging.current = event.pointerId;
                 preview(fromPointer(event));
@@ -174,10 +193,7 @@ export function ColorField({
                 preview(next);
                 choose(hsvToHex(next));
               }}
-              onPointerCancel={() => {
-                dragging.current = null;
-                setHeld(null);
-              }}
+              onPointerCancel={drop}
               onKeyDown={areaKeys}
               className="relative h-32 w-full cursor-crosshair touch-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
               style={{ background: `linear-gradient(to top, black, transparent), linear-gradient(to right, white, transparent), hsl(${hsv.h} 100% 50%)` }}
@@ -193,14 +209,19 @@ export function ColorField({
               max={360}
               step={1}
               value={[hsv.h]}
-              onValueChange={([h]) => preview({ ...hsv, h: h ?? hsv.h })}
-              onValueCommit={([h]) => choose(hsvToHex({ ...hsv, h: h ?? hsv.h }))}
-              className="relative flex h-4 w-full touch-none items-center select-none"
+              // A hue drag let go of while the picker fades out counts nothing.
+              onValueChange={([h]) => {
+                if (open) preview({ ...hsv, h: h ?? hsv.h });
+              }}
+              onValueCommit={([h]) => {
+                if (open) choose(hsvToHex({ ...hsv, h: h ?? hsv.h }));
+              }}
+              className="relative flex h-5 w-full touch-none items-center select-none"
             >
               <SliderPrimitive.Track className="relative h-3 grow rounded-full" style={{ background: hues }} />
               <SliderPrimitive.Thumb
                 aria-label="Hue"
-                className="block size-4 rounded-full border-2 border-thumb outline outline-1 outline-black/40 focus-visible:ring-2 focus-visible:ring-ring"
+                className="block size-4 rounded-full border-2 border-thumb outline outline-1 outline-black/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </SliderPrimitive.Root>
           </PopoverPrimitive.Content>
