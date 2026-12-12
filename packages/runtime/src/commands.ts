@@ -29,13 +29,27 @@ interface CommandSpec {
  */
 type CommandChain = (event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>) => Promise<Outcome>;
 
+/** A command that ran, was stopped or failed: who asked, without what it was given or gave back. */
+export interface CommandFinished {
+  command: string;
+  source: CommandSource;
+  stoppedBy?: string;
+  error?: { code: string; message: string };
+}
+
 /** The one command system: the palette, keys, packages and outside control run through it. */
 export class Commands {
   readonly #specs = new Map<string, CommandSpec>();
   #chain: CommandChain = async (event, final) => ({ value: await final(event) });
+  readonly #finished = new Set<(event: CommandFinished) => void>();
 
   setChain(chain: CommandChain): void {
     this.#chain = chain;
+  }
+
+  onFinished(listener: (event: CommandFinished) => void): () => void {
+    this.#finished.add(listener);
+    return () => this.#finished.delete(listener);
   }
 
   register(spec: CommandSpec): () => void {
@@ -86,6 +100,20 @@ export class Commands {
       if (!now) throw new OperationError('command-not-found', `There is no command named ${id}.`);
       return await now.run(passed.args, captured);
     };
-    return await this.#chain(event, final);
+    const done = { command: id, source: options.source };
+    try {
+      const outcome = await this.#chain(event, final);
+      this.#tell(outcome.stoppedBy ? { ...done, stoppedBy: outcome.stoppedBy } : done);
+      return outcome;
+    } catch (error) {
+      // An error nobody documented may name files or internals, as outside control's own calls hide.
+      const known = error instanceof OperationError;
+      this.#tell({ ...done, error: known ? { code: error.code, message: error.message } : { code: 'failed', message: `${id} failed inside cadflow.` } });
+      throw error;
+    }
+  }
+
+  #tell(event: CommandFinished): void {
+    for (const listener of this.#finished) listener(event);
   }
 }
