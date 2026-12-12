@@ -116,6 +116,17 @@ function NumberSetting({ setting, onError }: { setting: SettingInfo; onError: On
           setDraft(null);
           onError(null);
         }
+        // The arrows move it by its step, held between its least and greatest; Enter or leaving keeps it.
+        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+          const from = Number(draft ?? setting.value);
+          if (!Number.isFinite(from)) return;
+          event.preventDefault();
+          const step = (setting.step ?? 1) * (event.key === 'ArrowUp' ? 1 : -1);
+          // Rounded to the step's decimals, so 0.2 + 0.05 shows 0.25 and not 0.25000000000000006.
+          const places = (String(setting.step ?? 1).split('.')[1] ?? '').length;
+          const next = Math.min(setting.max ?? Infinity, Math.max(setting.min ?? -Infinity, from + step));
+          setDraft(String(Number(next.toFixed(places))));
+        }
       }}
     />
   );
@@ -185,8 +196,15 @@ function KeySetting({ setting, platform, onError }: { setting: SettingInfo; plat
 }
 
 // cadflow's own colour picker, the same on every system. It reports a colour once it is chosen.
-function ColourSetting({ setting, set }: { setting: SettingInfo; set: (value: string) => void }) {
-  return <ColorField id={setting.id} aria-label={setting.title} value={String(setting.value)} onValueChange={set} />;
+function ColourSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
+  // A refused colour draws the field afresh from the setting, so it shows what is kept.
+  const [refused, setRefused] = useState(0);
+  const set = (value: string) =>
+    call(settingsSet, { id: setting.id, value }).then(
+      () => onError(null),
+      (error: unknown) => (onError(failureMessage(error)), setRefused((n) => n + 1)),
+    );
+  return <ColorField key={refused} id={setting.id} aria-label={setting.title} value={String(setting.value)} onValueChange={(value) => void set(value)} />;
 }
 
 // A list the person builds up: each text a chip that can be taken out, and a box that adds one.
@@ -251,7 +269,7 @@ function SettingRow({ setting, platform }: { setting: SettingInfo; platform: str
         {setting.type === 'number' && <NumberSetting setting={setting} onError={setError} />}
         {setting.type === 'choices' && <ChoicesSetting setting={setting} set={(value) => void set(value)} />}
         {setting.type === 'key' && <KeySetting setting={setting} platform={platform} onError={setError} />}
-        {setting.type === 'colour' && <ColourSetting setting={setting} set={(value) => void set(value)} />}
+        {setting.type === 'colour' && <ColourSetting setting={setting} onError={setError} />}
         {setting.type === 'list' && <ListSetting setting={setting} set={(value) => void set(value)} onError={setError} />}
       </div>
     </div>
