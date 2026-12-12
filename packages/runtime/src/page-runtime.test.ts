@@ -5,6 +5,7 @@ import { onshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument } from '@cadflow/toolkit/onshape-document';
 import type { OnshapePage } from '@cadflow/toolkit/onshape-page';
+import { onshapeView } from '@cadflow/toolkit/onshape-view';
 import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { startPage, type PageHost } from './page-runtime.ts';
 
@@ -35,9 +36,9 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     onMessage: (fn) => (listener = fn),
     toolkit: ((make: unknown) => {
       const page: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, ...toolkit };
-      // Changing the model, Onshape's own commands and the document's settings answer as the rest of this toolkit does.
+      // Changing the model, Onshape's own commands, the document's settings and the view answer as the rest of this toolkit does.
       if (make === onshapeScreen) return screenKit();
-      return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
+      return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument || make === onshapeView ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
     }) as never,
     world: async (id, name, api, scripts) => {
       if (worldsWait) await worldsWait();
@@ -961,7 +962,8 @@ describe('startPage', () => {
       await page.send(packages([a]));
       const out = await (page.worlds.find((w) => w.name === 'globex.b')?.context.out as Promise<unknown>);
       expect(out).toEqual({ code: 'off', message: expect.stringContaining('globex.b') });
-      expect(calls).toEqual(['partStudio.change']);
+      // Turning a package off takes back what it held in the view, and runs nothing else.
+      expect(calls).toEqual(['partStudio.change', 'view.release']);
     });
 
     it('names the function the package called in any error reading the pin gives', async () => {

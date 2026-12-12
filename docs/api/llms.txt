@@ -43,7 +43,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - `cadflow.document.switchWorkspace`: Opens another workspace of the open document in this tab, by its id, as Onshape's Versions and history panel does, and answers once Onshape shows one of its tabs.
 - `cadflow.document.addVariableStudio`: Adds a Variable Studio to the document, as the tab bar's Variable Studio button does, keeping the tab on screen, and answers its id and name.
 - `cadflow.partStudio.features`: Answers the features of the Part Studio on screen, in the order of its feature list.
-- `cadflow.partStudio.parts`: Answers the parts of the Part Studio on screen, with each one's name, material, colour and opacity, in the order of its parts list.
+- `cadflow.partStudio.parts`: Answers the parts of the Part Studio on screen, hidden ones too, with each one's name, material, colour, opacity and whether it is hidden, in the order of its parts list.
 - `cadflow.partStudio.folders`: Answers the folders of the feature list of the Part Studio on screen, in its order, with what each holds.
 - `cadflow.partStudio.variables`: Answers the variables the Variable features of the Part Studio on screen set with an expression, in the order of the feature list.
 - `cadflow.partStudio.configuration`: Answers the configuration inputs of the Part Studio on screen, and the option each list is set to in the configuration it shows.
@@ -58,6 +58,17 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - `cadflow.variableStudio.setVariable`: Sets a variable of the Variable Studio on screen to an expression, as typing in its table does, and answers it once Onshape shows it and its Variable feature is built with it.
 - `cadflow.view.turnTo`: Turns the view to a standard view, as Onshape's view cube does, and answers once Onshape shows it.
 - `cadflow.view.fit`: Zooms the view so the whole model fits, as Onshape's own zoom to fit does.
+- `cadflow.view.camera`: Answers where the view looks from.
+- `cadflow.view.setCamera`: Turns the view to look from a camera, as a named view does, and answers the camera once Onshape shows it.
+- `cadflow.view.namedViews`: Answers the names of the tab's named views, as Onshape's Named views dialog lists them.
+- `cadflow.view.showNamedView`: Turns the view to one of the tab's named views, with its section planes, as Onshape's Named views dialog does, and answers once Onshape shows it.
+- `cadflow.view.renderMode`: Answers how Onshape draws the model now.
+- `cadflow.view.setRenderMode`: Draws the model in a render mode, as Onshape's view menu does, without changing the mode the person set as their default.
+- `cadflow.view.section`: Answers the planes that cut the view, none when it is not cut.
+- `cadflow.view.setSection`: Cuts the view with planes, as Onshape's section view does, in place of any before.
+- `cadflow.view.graphics`: Answers the graphics values the view is drawn with.
+- `cadflow.view.setGraphics`: Draws the view with some of Onshape's Graphics preferences changed, in this tab alone, and answers the values it is drawn with.
+- `cadflow.view.setPartLook`: Changes how a part of the Part Studio on screen looks in the view alone: nothing is sent to Onshape, the model and the parts list stay as they are, and nobody else sees it.
 - `cadflow.onshape.commands`: Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features, an Assembly's tools, or a sketch's tools while one is open.
 - `cadflow.onshape.run`: Runs one of Onshape's commands by its id, as its toolbar button does, and answers once its dialog shows, or says that it opened none, as a mode does.
 - `cadflow.onshape.commit`: Makes the feature one of Onshape's own Part Studio feature commands makes, with `values`, as one step of `partStudio.change`, with no dialog: one Ctrl+Z takes it back, the step goes through `model.changing`, and a feature Onshape leaves failing is taken back.
@@ -84,7 +95,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 
 ### Types
 
-`Place`, `SettingValue`, `Json`, `CommandSource`, `FeatureState`, `StandardView`, `CadflowError`, `FileEntry`, `FetchAnswer`, `FetchOptions`, `ProgramAnswer`, `DocumentInfo`, `Units`, `Feature`, `Geometry`, `FeatureReference`, `ParameterValue`, `ItemValue`, `FeatureTypeParameter`, `FeatureType`, `Parameters`, `NewFeature`, `VariableType`, `NewVariable`, `Variable`, `ConfigurationInput`, `Configuration`, `SketchEntity`, `SketchConstraint`, `NewSketch`, `Material`, `PartChange`, `NewFolder`, `Change`, `Part`, `Folder`, `ChangeResult`, `Point`, `MateType`, `Connector`, `InstanceEntity`, `BillOfMaterialsRow`, `AssemblyChange`, `Instance`, `Mate`, `MateConnector`, `AssemblyTree`, `AssemblyPattern`, `ModelChangingEvent`, `CommandEvent`, `CommandFinishedEvent`, `EventMap`, `EventName`, `BeforeEventName`, `Emitted`, `JsonObject`, `Next`, `Filter`, `Handler`, `FunctionMap`, `ArgsOf`, `CallInfo`, `StudioVariable`, `OnshapeCommand`, `ScreenElement`, `ScreenNode`, `Component`, `ElementProps`, `ReactApi`, `ButtonProps`, `InputProps`, `SwitchProps`, `NativeSelectProps`, `Components`, `Corner`, `Where`, `Shown`, `ProgressNote`, `PickKind`, `Item`, `ItemOf`, `KeyPress`, `PointerInput`, `TopRowItem`, `OnshapeEntry`
+`Place`, `SettingValue`, `Json`, `CommandSource`, `FeatureState`, `StandardView`, `RenderMode`, `Camera`, `SectionPlane`, `Graphics`, `PartLook`, `CadflowError`, `FileEntry`, `FetchAnswer`, `FetchOptions`, `ProgramAnswer`, `DocumentInfo`, `Units`, `Feature`, `Geometry`, `FeatureReference`, `ParameterValue`, `ItemValue`, `FeatureTypeParameter`, `FeatureType`, `Parameters`, `NewFeature`, `VariableType`, `NewVariable`, `Variable`, `ConfigurationInput`, `Configuration`, `SketchEntity`, `SketchConstraint`, `NewSketch`, `Material`, `PartChange`, `NewFolder`, `Change`, `Part`, `Folder`, `ChangeResult`, `Point`, `MateType`, `Connector`, `InstanceEntity`, `BillOfMaterialsRow`, `AssemblyChange`, `Instance`, `Mate`, `MateConnector`, `AssemblyTree`, `AssemblyPattern`, `ModelChangingEvent`, `CommandEvent`, `CommandFinishedEvent`, `EventMap`, `EventName`, `BeforeEventName`, `Emitted`, `JsonObject`, `Next`, `Filter`, `Handler`, `FunctionMap`, `ArgsOf`, `CallInfo`, `StudioVariable`, `OnshapeCommand`, `ScreenElement`, `ScreenNode`, `Component`, `ElementProps`, `ReactApi`, `ButtonProps`, `InputProps`, `SwitchProps`, `NativeSelectProps`, `Components`, `Corner`, `Where`, `Shown`, `ProgressNote`, `PickKind`, `Item`, `ItemOf`, `KeyPress`, `PointerInput`, `TopRowItem`, `OnshapeEntry`
 
 ### The manifest
 

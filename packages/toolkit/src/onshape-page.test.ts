@@ -41,7 +41,6 @@ function page(elementType = 0) {
   const element = {
     ...backbone({ elementId: 'e1', name: 'Part Studio 1', elementType, microversionId: { theId: 'm1' } }),
     nodes,
-    getVisibleBodiesParts: () => [] as unknown[],
     on: (name: string, fn: () => void) => changes.set(name, (changes.get(name) ?? new Set()).add(fn)),
     off: (name: string, fn: () => void) => changes.get(name)?.delete(fn),
     edited: () => {
@@ -60,9 +59,10 @@ function page(elementType = 0) {
     },
     zoomFit: () => turned.push('fit'),
   };
+  const partList = { parts: [] as unknown[], getPartsArray: () => partList.parts };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } } },
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActivePartListController: () => ({ partListModel: partList }) }) } } } },
       graphics: { viewer: { getActiveViewer: () => viewer } },
       selectionMgr: { getSelectionList: () => selected, getPreselectionList: () => hovered },
       elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: {} } } } },
@@ -85,7 +85,7 @@ function page(elementType = 0) {
       getElementConfigurationPlainObject: (id: string) => (id === 'e1' ? configuration.values : null),
     },
   };
-  return { root, turned, element, selected, hovered, changes, configuration };
+  return { root, turned, element, selected, hovered, changes, configuration, partList };
 }
 
 describe('onshapePage', () => {
@@ -150,20 +150,20 @@ describe('onshapePage', () => {
     });
   });
 
-  it("reads each part's name, material, colour and opacity, leaving out what it has none of its own", () => {
-    const { root, element } = page();
-    Object.assign(element, {
-      getVisibleBodiesParts: () => [
-        { id: 'JID', name: 'Part 1', material: { id: '', name: '', libraryName: '', properties: {} }, appearance: { color: new Uint8Array(), opacity: 255 } },
+  it("reads each part's name, material, colour, opacity and whether it is hidden, leaving out what it has none of its own", () => {
+    const { root, partList } = page();
+    Object.assign(partList, {
+      parts: [
+        { id: 'JID', name: 'Part 1', isHidden: true, material: { id: '', name: '', libraryName: '', properties: {} }, appearance: { color: new Uint8Array(), opacity: 255 } },
         { id: 'JKD', name: 'Bracket', material: { id: 'Aluminum - 6061', name: 'Aluminum - 6061', libraryName: 'Onshape Material Library', properties: { DENS: { value: '2720', units: 'kg/m^3' } } }, appearance: { color: new Uint8Array([255, 0, 0]), opacity: 128 } },
         { id: 'JLD', name: 'Block', material: { id: 'CustomMaterial', name: 'Oak', libraryName: '', properties: { DENS: { value: '0.7', units: 'g/cm^3' } } }, appearance: { color: new Uint8Array([0, 128, 255]), opacity: 255 } },
       ],
     });
     expect(onshapePage({ fail: [] }, root).call('partStudio.parts', {})).toEqual({
       value: [
-        { id: 'JID', name: 'Part 1', material: null, color: null, opacity: 1 },
-        { id: 'JKD', name: 'Bracket', material: { name: 'Aluminum - 6061', library: 'Onshape Material Library', density: 2720 }, color: '#ff0000', opacity: 0.5 },
-        { id: 'JLD', name: 'Block', material: { name: 'Oak', library: null, density: null }, color: '#0080ff', opacity: 1 },
+        { id: 'JID', name: 'Part 1', material: null, color: null, opacity: 1, hidden: true },
+        { id: 'JKD', name: 'Bracket', material: { name: 'Aluminum - 6061', library: 'Onshape Material Library', density: 2720 }, color: '#ff0000', opacity: 0.5, hidden: false },
+        { id: 'JLD', name: 'Block', material: { name: 'Oak', library: null, density: null }, color: '#0080ff', opacity: 1, hidden: false },
       ],
     });
   });

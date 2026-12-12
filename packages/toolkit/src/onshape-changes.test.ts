@@ -22,6 +22,7 @@ interface Part {
   name: string;
   material: Fields;
   appearance: { color: Uint8Array; opacity: number };
+  hidden?: boolean;
 }
 
 let ids = 0;
@@ -173,6 +174,9 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     else shownParts = parts;
   };
   const nowParts = () => (at === 0 ? baseParts : entries[at - 1]!.parts);
+  // The part list, hidden parts and all, as Onshape's part list model holds it.
+  const listedParts = () =>
+    shownParts.map((part) => ({ ...part, isHidden: part.hidden === true, visibility: part.hidden ? 0 : 1, getFilledInAppearance: () => ({ color: new Uint8Array([153, 153, 153]), opacity: 255 }) }));
   // The configuration inputs, each with its options, and the option each list shows.
   // The Variable Studios the Part Studio uses, by name, are kept with its configuration.
   type Config = { inputs: { id: string; name: string; options: { option: string; optionName: string }[]; defaultValue: string }[]; current: Record<string, string>; studios?: string[] };
@@ -249,8 +253,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     },
     getRollbackBarNodeId: () => 'RB',
     locationBeforeNode: (where: ReturnType<typeof location>, id: string) => where.beforeNode(id),
-    getVisibleBodiesParts: () =>
-      shownParts.map((part) => ({ ...part, isHidden: false, visibility: 2, getFilledInAppearance: () => ({ color: new Uint8Array([153, 153, 153]), opacity: 255 }) })),
+    getVisibleBodiesParts: () => listedParts().filter((part) => part.visibility !== 0),
     getNodeModelFromFeatureId: (id: string) => {
       const list = shown();
       const found = list.find((f) => f.featureId === id && !f.folder);
@@ -305,6 +308,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
           // Onshape drops a change to a part that is not there, and answers cleanly.
           if (!part) return;
           if (property.name) part.name = String(property.name);
+          if (property.visibility === 0 || property.visibility === 1) part.hidden = property.isHidden === true;
           if ((property.material as Fields).id) part.material = property.material as Fields;
           const appearance = property.appearance as Part['appearance'];
           if (appearance.color.length === 3) part.appearance = { color: new Uint8Array(appearance.color), opacity: appearance.opacity };
@@ -464,6 +468,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     getActiveFeatureListController: () => featureList,
     // As Onshape's part list builds a rename of a part.
     getActivePartListController: () => ({
+      partListModel: { getPartsArray: listedParts },
       createRenameMessage: (fields: Fields) => make('ui.GBTUiPartProperty', { name: fields.newName, partQuery: { transientId: [fields.nodeId] }, editDescription: `Rename part : ${String(fields.newName)}` }),
     }),
     // As Onshape's own undo and redo: its document model hears of the message before it goes.
@@ -536,7 +541,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   };
   const slow = (ms: number) => (options.lag = ms);
   const partsShown = () => shownParts.map((p) => p.name);
-  const partsNow = () => nowParts().map((p) => ({ name: p.name, material: p.material.name ?? '', color: Array.from(p.appearance.color), opacity: p.appearance.opacity }));
+  const partsNow = () => nowParts().map((p) => ({ name: p.name, material: p.material.name ?? '', color: Array.from(p.appearance.color), opacity: p.appearance.opacity, ...(p.hidden ? { hidden: true } : {}) }));
   const switchTab = (to: string) => (tab = to);
   // A dialog Onshape opens from its toolbar: it shows once the call that opens it is answered.
   const dialogOpensIn = (ms: number) => {
@@ -1502,6 +1507,28 @@ describe('onshapeChanges', () => {
     page.redo();
     await settle();
     expect(page.partsNow()).toEqual([{ name: 'Bracket', material: 'Aluminium 6061', color: [255, 0, 0], opacity: 255 }]);
+  });
+
+  it("hides a part and shows it again with Onshape's own Hide, each an undo entry, and finds a hidden part to show", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', hidden: true }]) })).toMatchObject({ value: {} });
+    expect(page.partsNow()).toEqual([{ name: 'Part 1', material: '', color: [], opacity: 255, hidden: true }]);
+    expect(page.lists.undoStrings).toEqual(['Hide : Part 1 (Acme)']);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', hidden: false }]) })).toMatchObject({ value: {} });
+    expect(page.partsNow()).toEqual([{ name: 'Part 1', material: '', color: [], opacity: 255 }]);
+    expect(page.lists.undoStrings).toEqual(['Show : Part 1 (Acme)', 'Hide : Part 1 (Acme)']);
+    const sent = page.sent.length;
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', hidden: false }]) })).toMatchObject({ value: {} });
+    expect(page.sent).toHaveLength(sent);
+  });
+
+  it('keeps a hidden part hidden when its colour or material changes', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', hidden: true }]) });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', color: '#ff0000', material: { name: 'Oak', density: 700 } }]) })).toMatchObject({ value: {} });
+    expect(page.partsNow()).toEqual([{ name: 'Part 1', material: 'Oak', color: [255, 0, 0], opacity: 255, hidden: true }]);
   });
 
   it("keeps a part's colour when only its opacity changes, copies a material, and sends nothing for what a part already has", async () => {

@@ -31,6 +31,58 @@ export type FeatureState = 'ok' | 'info' | 'warning' | 'error' | 'suppressed';
 export type StandardView = 'isometric' | 'dimetric' | 'trimetric' | 'top' | 'front' | 'right';
 
 /**
+ * How Onshape draws the model, as its view menu's render modes do. `wireframe` draws every edge and
+ * no faces; Onshape's menu does not offer it, but its renderer has it.
+ */
+export type RenderMode = 'shaded' | 'shadedWithoutEdges' | 'shadedWithHiddenEdges' | 'hiddenEdgesRemoved' | 'hiddenEdgesVisible' | 'wireframe' | 'translucent';
+
+/** Where the 3D view looks from, in the model's coordinates, in millimetres. */
+export interface Camera {
+  /** The point it looks from. */
+  eye: Point;
+  /** The direction it looks in. */
+  direction: [number, number, number];
+  /** The direction that is up on screen. */
+  up: [number, number, number];
+  /** Whether the view is in perspective. */
+  perspective: boolean;
+  /** How much of the model it shows top to bottom, or null in perspective, which shows more the further away. */
+  height: number | null;
+}
+
+/** A plane that cuts the 3D view, as Onshape's section view does, keeping what is on the side its normal points away from. */
+export interface SectionPlane {
+  /** A point on the plane, in millimetres. */
+  point: Point;
+  /** The direction square to the plane. */
+  normal: [number, number, number];
+}
+
+/** The values of Onshape's Graphics preferences, as its dialog shows them. */
+export interface Graphics {
+  /** How strong the shading in corners is, from 0 to 100 percent. */
+  ambientOcclusion: number;
+  /** How shiny shaded faces are, from 1 to 100 percent. */
+  shininess: number;
+  /** The colour of the light's shine, as `#rrggbb`. */
+  specular: string;
+  /** How wide a perspective view sees, from 1 to 90 degrees. */
+  fieldOfView: number;
+  /** How wide edges are drawn, from 0.1 to 3 pixels. */
+  lineWidth: number;
+}
+
+/** How a part looks in the 3D view. What is left out stays as Onshape draws it. */
+export interface PartLook {
+  /** Its colour, as `#rrggbb`. */
+  color?: string;
+  /** How opaque it is, from 0, clear, to 1. */
+  opacity?: number;
+  /** Whether it is hidden. */
+  hidden?: boolean;
+}
+
+/**
  * The error every `cadflow` function throws. `code` says what went wrong, as listed with each
  * function, and `message` says it in words a person can read.
  */
@@ -303,6 +355,11 @@ export interface PartChange {
   color?: string;
   /** How opaque it is, from 0, clear, to 1. */
   opacity?: number;
+  /**
+   * Whether it is hidden, as the parts list's own Hide and Show set it: saved in the workspace and
+   * seen by everyone in it. To hide a part from this view alone, use `view.setPartLook`.
+   */
+  hidden?: boolean;
 }
 
 /**
@@ -325,7 +382,7 @@ export interface NewFolder {
  * - `move` puts a feature after another feature or a whole folder, or first with `after: null`,
  *   or last `into` a folder. After a feature in a folder is in that folder.
  * - `rename` renames a feature or a folder.
- * - `part` sets a part's name, material, colour and opacity.
+ * - `part` sets a part's name, material, colour, opacity and whether it is hidden.
  * - `folder` makes a folder, and `unpack` takes a folder away, leaving what it held where it was.
  *
  * A Part Studio's configuration: `addInput` adds a list input with its options, the first its
@@ -381,6 +438,8 @@ export interface Part {
   color: string | null;
   /** How opaque it is, from 0, clear, to 1. */
   opacity: number;
+  /** Whether it is hidden, as the parts list's Hide sets it. */
+  hidden: boolean;
 }
 
 /** A folder in the feature list, or in the Assembly's instance list. */
@@ -835,6 +894,28 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.view.turnTo': { args: { view: StandardView }; result: { view: StandardView } };
   /** The same as `cadflow.view.fit()`. */
   'cadflow.view.fit': { args: Record<string, never>; result: Record<string, never> };
+  /** The same as `cadflow.view.camera()`. */
+  'cadflow.view.camera': { args: Record<string, never>; result: Camera };
+  /** The same as `cadflow.view.setCamera(camera)`. */
+  'cadflow.view.setCamera': { args: { camera: { eye: Point; direction: [number, number, number]; up: [number, number, number]; perspective?: boolean; height?: number | null } }; result: Camera };
+  /** The same as `cadflow.view.namedViews()`. */
+  'cadflow.view.namedViews': { args: Record<string, never>; result: string[] };
+  /** The same as `cadflow.view.showNamedView(name)`. */
+  'cadflow.view.showNamedView': { args: { name: string }; result: { name: string } };
+  /** The same as `cadflow.view.renderMode()`. */
+  'cadflow.view.renderMode': { args: Record<string, never>; result: { mode: RenderMode | 'analysis' } };
+  /** The same as `cadflow.view.setRenderMode(mode)`. */
+  'cadflow.view.setRenderMode': { args: { mode: RenderMode }; result: { mode: RenderMode } };
+  /** The same as `cadflow.view.section()`. */
+  'cadflow.view.section': { args: Record<string, never>; result: { planes: SectionPlane[] } };
+  /** The same as `cadflow.view.setSection(planes)`. */
+  'cadflow.view.setSection': { args: { planes: SectionPlane[] }; result: { planes: SectionPlane[] } };
+  /** The same as `cadflow.view.graphics()`. */
+  'cadflow.view.graphics': { args: Record<string, never>; result: Graphics };
+  /** The same as `cadflow.view.setGraphics(graphics)`, held for the caller. */
+  'cadflow.view.setGraphics': { args: { graphics: Partial<Graphics> | null }; result: Graphics };
+  /** The same as `cadflow.view.setPartLook(part, look)`, held for the caller. */
+  'cadflow.view.setPartLook': { args: { part: string; look: PartLook | null }; result: Record<string, never> };
   /** The same as `cadflow.onshape.commands()`. */
   'cadflow.onshape.commands': { args: Record<string, never>; result: OnshapeCommand[] };
   /** The same as `cadflow.onshape.run(id, values)`. */
@@ -1157,8 +1238,8 @@ export interface PartStudioTools {
    */
   features(): Promise<Feature[]>;
   /**
-   * Answers the parts of the Part Studio on screen, with each one's name, material, colour and
-   * opacity, in the order of its parts list.
+   * Answers the parts of the Part Studio on screen, hidden ones too, with each one's name,
+   * material, colour, opacity and whether it is hidden, in the order of its parts list.
    * @places partStudio
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find the parts list.
@@ -1353,7 +1434,12 @@ export interface AssemblyTools {
   change(changes: AssemblyChange[]): Promise<ChangeResult>;
 }
 
-/** The 3D view. Part of the toolkit. Turning the view never changes the model. */
+/**
+ * The 3D view: where it looks from, how it draws the model, and how a part looks in it. Part of the
+ * toolkit. Nothing here changes the model, or the person's own settings: a change to the view lasts
+ * in this tab until something else changes it. Graphics values and part looks are yours, held in
+ * this tab until you take them back or your package turns off.
+ */
 export interface ViewTools {
   /**
    * Turns the view to a standard view, as Onshape's view cube does, and answers once Onshape
@@ -1380,6 +1466,157 @@ export interface ViewTools {
    * await cadflow.view.fit();
    */
   fit(): Promise<Record<string, never>>;
+  /**
+   * Answers where the view looks from.
+   * @places partStudio, assembly
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const camera = await cadflow.view.camera();
+   * cadflow.log(`Looking from ${camera.eye.join(', ')} mm.`);
+   */
+  camera(): Promise<Camera>;
+  /**
+   * Turns the view to look from a camera, as a named view does, and answers the camera once Onshape
+   * shows it. `up` need not be square to `direction`: the view keeps as much of it as it can. Left
+   * out, `perspective` and `height` stay as the view has them. A view that is not in perspective
+   * looks the same from anywhere along its direction, and Onshape may move its eye there: the answer
+   * says where it is.
+   * @places partStudio, assembly
+   * @throws invalid-args A direction is `[0, 0, 0]`, `up` is along `direction`, or a field is not a camera's.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view.
+   * @throws failed Onshape did not show the view in time, as while it still loads the model.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const before = await cadflow.view.camera();
+   * await cadflow.view.setCamera({ eye: [0, -300, 0], direction: [0, 1, 0], up: [0, 0, 1], height: 150 });
+   * await cadflow.view.setCamera(before);
+   */
+  setCamera(camera: { eye: Point; direction: [number, number, number]; up: [number, number, number]; perspective?: boolean; height?: number | null }): Promise<Camera>;
+  /**
+   * Answers the names of the tab's named views, as Onshape's Named views dialog lists them.
+   * @places partStudio, assembly
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its named views.
+   * @throws failed Onshape did not answer in time.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const names = await cadflow.view.namedViews();
+   * cadflow.log(`This tab has ${names.length} named views.`);
+   */
+  namedViews(): Promise<string[]>;
+  /**
+   * Turns the view to one of the tab's named views, with its section planes, as Onshape's Named
+   * views dialog does, and answers once Onshape shows it.
+   * @places partStudio, assembly
+   * @throws invalid-args `name` is not text.
+   * @throws not-found The tab has no named view by that name.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its named views.
+   * @throws failed Onshape did not answer, or show the view, in time.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const [first] = await cadflow.view.namedViews();
+   * if (first !== undefined) await cadflow.view.showNamedView(first);
+   */
+  showNamedView(name: string): Promise<{ name: string }>;
+  /**
+   * Answers how Onshape draws the model now. `analysis` means one of its analyses, such as zebra
+   * stripes, has the view.
+   * @places partStudio, assembly
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { mode } = await cadflow.view.renderMode();
+   * cadflow.log(`The view is ${mode}.`);
+   */
+  renderMode(): Promise<{ mode: RenderMode | 'analysis' }>;
+  /**
+   * Draws the model in a render mode, as Onshape's view menu does, without changing the mode the
+   * person set as their default.
+   * @places partStudio, assembly
+   * @throws invalid-args `mode` is not one of the render modes.
+   * @throws rejected Onshape kept its mode, as it does while an analysis such as interference detection is on.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its render modes.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * await cadflow.view.setRenderMode('wireframe');
+   * await cadflow.view.setRenderMode('shaded');
+   */
+  setRenderMode(mode: RenderMode): Promise<{ mode: RenderMode }>;
+  /**
+   * Answers the planes that cut the view, none when it is not cut.
+   * @places partStudio, assembly
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its section view.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const { planes } = await cadflow.view.section();
+   * cadflow.log(planes.length === 0 ? 'The view is not cut.' : `${planes.length} planes cut the view.`);
+   */
+  section(): Promise<{ planes: SectionPlane[] }>;
+  /**
+   * Cuts the view with planes, as Onshape's section view does, in place of any before. With none,
+   * the view is whole again. Onshape cuts with at most three.
+   * @places partStudio, assembly
+   * @throws invalid-args There are more planes than Onshape takes, or a normal is `[0, 0, 0]`.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its section view.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * await cadflow.view.setSection([{ point: [0, 0, 10], normal: [0, 0, -1] }]);
+   * await cadflow.view.setSection([]);
+   */
+  setSection(planes: SectionPlane[]): Promise<{ planes: SectionPlane[] }>;
+  /**
+   * Answers the graphics values the view is drawn with.
+   * @places partStudio, assembly
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its graphics values.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const graphics = await cadflow.view.graphics();
+   * cadflow.log(`Edges are ${graphics.lineWidth} px wide.`);
+   */
+  graphics(): Promise<Graphics>;
+  /**
+   * Draws the view with some of Onshape's Graphics preferences changed, in this tab alone, and
+   * answers the values it is drawn with. The person's own preferences stay as they are, and come
+   * back when you give `null` or your package turns off. What you set again replaces what you set
+   * before; where two packages set the same value, the latest wins.
+   * @places partStudio, assembly
+   * @throws invalid-args A value is outside its range, or not one of the graphics values.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its graphics values.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * await cadflow.view.setGraphics({ lineWidth: 2, shininess: 40 });
+   * await cadflow.view.setGraphics(null);
+   */
+  setGraphics(graphics: Partial<Graphics> | null): Promise<Graphics>;
+  /**
+   * Changes how a part of the Part Studio on screen looks in the view alone: nothing is sent to
+   * Onshape, the model and the parts list stay as they are, and nobody else sees it. The look stays
+   * through rebuilds until you give `null` or your package turns off. To hide a part for everyone,
+   * use the `hidden` of a `part` change in `partStudio.change`.
+   * @places partStudio
+   * @throws invalid-args The look has none of color, opacity and hidden, or one of them is not right.
+   * @throws not-found The Part Studio on screen has no such part.
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws not-available Onshape's page has changed and cadflow cannot find how it draws parts.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const [part] = await cadflow.partStudio.parts();
+   * if (part !== undefined) {
+   *   await cadflow.view.setPartLook(part.id, { color: '#e63c3c', opacity: 0.4 });
+   *   await cadflow.view.setPartLook(part.id, null);
+   * }
+   */
+  setPartLook(part: string, look: PartLook | null): Promise<Record<string, never>>;
 }
 
 /** One of Onshape's own commands, as Onshape's tool search offers it in the tab on screen. */
@@ -1906,7 +2143,7 @@ export interface Cadflow {
   readonly assembly: AssemblyTools;
   /** Read and set the variables of the Variable Studio on screen. */
   readonly variableStudio: VariableStudioTools;
-  /** Turn and fit the 3D view. */
+  /** The 3D view: its camera, named views, render mode, section, graphics values and part looks. */
   readonly view: ViewTools;
   /** Run Onshape's own commands and fill in their dialogs. */
   readonly onshape: OnshapeTools;
