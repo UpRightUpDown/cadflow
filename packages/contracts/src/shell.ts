@@ -66,9 +66,11 @@ export const tourAnchor = z.object({ step: tourStep, x: z.number(), width: z.num
 export type TourAnchor = z.infer<typeof tourAnchor>;
 
 const updateState = z.object({
-  state: z.enum(['idle', 'checking', 'downloading', 'ready']),
+  state: z.enum(['idle', 'checking', 'available', 'downloading', 'ready', 'failed']),
   version: z.string().optional(),
-  install: z.enum(['restart', 'download']).optional().describe('How a ready update is put in: by restarting, or from its release page'),
+  percent: z.number().int().min(0).max(100).optional().describe('How much of the update has downloaded'),
+  install: z.enum(['restart', 'download']).optional().describe('How the update is put in: by restarting cadflow, or from its release page'),
+  failed: z.enum(['check', 'download', 'install']).optional().describe('What failed: a check someone asked for, the download, or the install'),
 });
 export type UpdateState = z.infer<typeof updateState>;
 
