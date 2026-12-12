@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useState, type KeyboardEvent } from 'react';
 import { settingsChooseFolder, settingsReset, settingsSet, type SettingInfo, type ShellState } from '@cadflow/contracts/shell';
 import { Kbd } from '@cadflow/ui/components/kbd';
 import { Button } from '@cadflow/ui/components/button';
@@ -122,8 +122,8 @@ function NumberSetting({ setting, onError }: { setting: SettingInfo; onError: On
           if (!Number.isFinite(from)) return;
           event.preventDefault();
           const step = (setting.step ?? 1) * (event.key === 'ArrowUp' ? 1 : -1);
-          // Twelve figures drop the float noise, so 0.2 + 0.05 shows 0.25, and keep the value's own decimals.
-          const sum = Number((from + step).toPrecision(12));
+          // Fifteen figures drop the float noise, so 0.2 + 0.05 shows 0.25, and keep the value's own decimals.
+          const sum = Number((from + step).toPrecision(15));
           setDraft(String(Math.min(setting.max ?? Infinity, Math.max(setting.min ?? -Infinity, sum))));
         }
       }}
@@ -201,9 +201,12 @@ function ColourSetting({ setting, onError }: { setting: SettingInfo; onError: On
   const set = (value: string) =>
     call(settingsSet, { id: setting.id, value }).then(
       () => onError(null),
-      // The fresh field takes focus back, so Esc still reaches the screen.
-      (error: unknown) => (onError(failureMessage(error)), setRefused((n) => n + 1), requestAnimationFrame(() => document.getElementById(setting.id)?.focus())),
+      (error: unknown) => (onError(failureMessage(error)), setRefused((n) => n + 1)),
     );
+  // The fresh field takes back the focus the old one dropped, so Esc still reaches the screen.
+  useEffect(() => {
+    if (refused > 0 && document.activeElement === document.body) document.getElementById(setting.id)?.focus();
+  }, [refused, setting.id]);
   return <ColorField key={refused} id={setting.id} aria-label={setting.title} value={String(setting.value)} onValueChange={(value) => void set(value)} />;
 }
 
@@ -213,7 +216,10 @@ function ListSetting({ setting, set, onError }: { setting: SettingInfo; set: (va
   // Said here in words: the runtime's refusal would print the whole list.
   const tooLong = (event: KeyboardEvent<HTMLDivElement>) => {
     const box = event.target;
-    if (event.key !== 'Enter' || !(box instanceof HTMLInputElement) || box.value.trim().length <= 500) return;
+    if (!(box instanceof HTMLInputElement) || event.nativeEvent.isComposing) return;
+    // Esc empties the box, and any Enter that gets through is about new text, so the message goes.
+    if (event.key === 'Escape' || (event.key === 'Enter' && box.value.trim().length <= 500)) return onError(null);
+    if (event.key !== 'Enter') return;
     event.preventDefault();
     event.stopPropagation();
     onError('An item can be at most 500 characters.');
