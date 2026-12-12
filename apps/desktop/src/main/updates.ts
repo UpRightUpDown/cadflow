@@ -141,6 +141,7 @@ export class Updates {
     try {
       const version = await this.#look(updater);
       if (version === undefined) {
+        this.#log.write('info', 'updates', 'This copy of cadflow does not update itself.');
         this.#set({ state: 'idle' });
         return 'unavailable';
       }
