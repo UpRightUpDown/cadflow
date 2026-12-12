@@ -283,11 +283,12 @@ describe('onshapePage', () => {
       // The model changed, and the view shows it only a moment later.
       edit: (after: number) => {
         Object.assign(element.attributes, { microversionId: { theId: 'm2' } });
+        setTimeout(() => (shown.microversion = { theId: 'm2' }), after);
+      },
+      // The view is still loading bodies, for a moment.
+      loading: (after: number) => {
         pending = true;
-        setTimeout(() => {
-          shown.microversion = { theId: 'm2' };
-          pending = false;
-        }, after);
+        setTimeout(() => (pending = false), after);
       },
     };
   }
@@ -311,16 +312,26 @@ describe('onshapePage', () => {
     });
   });
 
-  it('reads geometry only once the 3D view shows the model as it is now, in the tab on screen', async () => {
+  it('reads geometry only once the 3D view shows the model as it is now', async () => {
     const { root, element } = page();
-    const { edit, idToMetaData, studio } = geometry(element, root);
-    // The view still shows another tab, whose ids are its own.
-    studio.id = 'e0';
-    setTimeout(() => (studio.id = 'e1'), 100);
+    const { edit, loading, idToMetaData } = geometry(element, root);
     edit(100);
     setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
     await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25] }] });
+    loading(100);
+    setTimeout(() => (idToMetaData.loaded = idToMetaData.corner), 50);
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['loaded'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'loaded', point: [40, 20, 25] }] });
     expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: 'later' })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it('reads geometry only once the 3D view shows the tab on screen, whose ids are its own', async () => {
+    const { root, element } = page();
+    const { idToMetaData, studio } = geometry(element, root);
+    // The view still shows another tab, at the same version, as a new branch's tabs can be.
+    studio.id = 'e0';
+    setTimeout(() => (studio.id = 'e1'), 100);
+    setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25] }] });
   });
 
   it("says the read is off when the view's geometry for the tab on screen is not in the shape cadflow expects", async () => {
