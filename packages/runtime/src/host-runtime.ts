@@ -144,6 +144,7 @@ const bootstrap = `'use strict';
       partStudio: freeze({ features: pageOnlyAsync('partStudio.features'), parts: pageOnlyAsync('partStudio.parts'), folders: pageOnlyAsync('partStudio.folders'), variables: pageOnlyAsync('partStudio.variables'), configuration: pageOnlyAsync('partStudio.configuration'), featureTypes: pageOnlyAsync('partStudio.featureTypes'), change: pageOnlyAsync('partStudio.change') }),
       assembly: freeze({ tree: pageOnlyAsync('assembly.tree'), configuration: pageOnlyAsync('assembly.configuration'), billOfMaterials: pageOnlyAsync('assembly.billOfMaterials'), setPartNumber: pageOnlyAsync('assembly.setPartNumber'), change: pageOnlyAsync('assembly.change') }),
       view: freeze({ turnTo: pageOnlyAsync('view.turnTo'), fit: pageOnlyAsync('view.fit') }),
+      selection: freeze({ items: pageOnlyAsync('selection.items'), pointer: pageOnlyAsync('selection.pointer') }),
       onshape: freeze({ commands: pageOnlyAsync('onshape.commands'), run: pageOnlyAsync('onshape.run'), commit: pageOnlyAsync('onshape.commit'), closeDialog: pageOnlyAsync('onshape.closeDialog'), undo: pageOnlyAsync('onshape.undo'), redo: pageOnlyAsync('onshape.redo') }),
       screen: freeze({ show: pageOnly('screen.show'), progress: pageOnly('screen.progress'), ask: pageOnlyAsync('screen.ask'), pick: pageOnlyAsync('screen.pick'), takeInput: pageOnly('screen.takeInput'), topRow: pageOnly('screen.topRow'), toolbar: pageOnly('screen.toolbar'), menu: pageOnly('screen.menu') }),
       notify: (text) => { send({ op: 'notice', text: S(text) }); },

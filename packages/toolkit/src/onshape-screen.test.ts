@@ -91,3 +91,123 @@ describe('onshapeScreen without btTs', () => {
     expect(screen.pointAt(1, 1)).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the pointDepth') } });
   });
 });
+
+// Entries of Onshape's selection lists, with the fields the reads use. `type` is Onshape's kind of
+// selection: 0 a face, edge or vertex, 1 a feature, 2 a part, 3 an instance, 7 a mate, 9 a point on an edge.
+const face = (id: string, extra: Record<string, unknown> = {}) => ({
+  selectionId: id,
+  type: 0,
+  entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, featureIds: ['Fextrude'], geometries: [{ surfaceType: 0, surfaceParameters: [0.02, 0.01, 0.025, 0, 0, 1], flipComputedNormals: false }] },
+  ...extra,
+});
+const vertex = { selectionId: 'JII', type: 0, entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, featureIds: ['Fextrude'], geometries: [{ point: new Float32Array(0) }], meshIncrement: { getPoint: () => new Float32Array([0.04, 0, 0]) } } };
+const plane = { selectionId: 'JDC', type: 0, entityMetaData: { bodyId: 'JDD', featureIds: ['Top'], geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1], flipComputedNormals: false }] } };
+
+function onshape(elementType: number, selected: unknown[], hovered: unknown[] = []) {
+  const listeners: ((event: { clientX: number; clientY: number }) => void)[] = [];
+  const canvas = { getBoundingClientRect: () => ({ left: 100, top: 50, width: 800, height: 600 }) };
+  // A camera looking straight down at the model from 1 m up: a pixel is a millimetre, and canvas pixel (400, 300) is over the origin.
+  const camera = { canvasToWorld: ([x, y, depth]: number[]) => [(x! - 400) / 1000, (300 - y!) / 1000, 1 - depth!] };
+  const depths: [number, number, boolean][] = [];
+  const viewer = {
+    getCamera: () => camera,
+    getEffectiveDevicePixelRatio: () => 1,
+    // What Onshape drew there: Onshape's planes in front of the model unless left out.
+    findDepthsInRect: (x: number, y: number, _w: number, _h: number, planes = true) => {
+      depths.push([x, y, planes]);
+      return [[x, y, planes ? 0.5 : 0.98]];
+    },
+    depthRetrievalPass: { setRetrieveFromPreview: () => {} },
+  };
+  const element = { get: (key: string) => ({ elementType, elementId: 'e1' })[key] };
+  const root = {
+    document: { querySelector: (selector: string) => (selector === 'canvas#canvas' ? canvas : null), querySelectorAll: () => [], body: null },
+    addEventListener: (type: string, fn: (event: { clientX: number; clientY: number }) => void) => type === 'pointermove' && listeners.push(fn),
+    btTs: {
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ getActiveElement: () => element }) } } } },
+      graphics: { viewer: { getActiveViewer: () => viewer } },
+      selectionMgr: { getSelectionList: () => ({ models: selected }), getPreselectionList: () => ({ models: hovered }) },
+    },
+  };
+  const screen = onshapeScreen({ fail: [] }, root);
+  return { screen, depths, move: (x: number, y: number) => listeners.forEach((fn) => fn({ clientX: x, clientY: y })) };
+}
+
+describe('onshapeScreen, the selection', () => {
+  it('reads each item selected in a Part Studio as its kind', () => {
+    const { screen } = onshape(0, [
+      face('JIK'),
+      vertex,
+      plane,
+      { selectionId: 'JIF', type: 9, entityMetaData: { bodyId: 'JID', featureIds: ['Fextrude'], geometries: [{ point: new Float32Array([0.04, 0, 0.0125]) }] } },
+      { selectionId: 'JID', type: 2, name: 'Part 1' },
+      { selectionId: 'Fextrude', type: 1, featureType: 'extrude' },
+      // A round face's radius is the tenth of its parameters, which may be the last.
+      { selectionId: 'JHole', type: 0, entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, featureIds: ['Fhole'], geometries: [{ surfaceType: 1, surfaceParameters: new Float32Array([0.01, 0.01, 0, 0, 0, 1, 1, 0, 0, 0.003]) }] } },
+    ]);
+    expect(screen.call('selection.items', {})).toEqual({
+      value: [
+        { kind: 'face', id: 'JIK', surface: 'plane', origin: [20, 10, 25], normal: [0, 0, 1], part: 'JID', feature: 'Fextrude' },
+        { kind: 'vertex', id: 'JII', point: [40, 0, 0], part: 'JID', feature: 'Fextrude' },
+        { kind: 'face', id: 'JDC', surface: 'plane', origin: [0, 0, 0], normal: [0, 0, 1], feature: 'Top' },
+        { kind: 'point', id: 'JIF', point: [40, 0, 12.5] },
+        { kind: 'part', id: 'JID', name: 'Part 1' },
+        { kind: 'feature', id: 'Fextrude', type: 'extrude' },
+        { kind: 'face', id: 'JHole', surface: 'cylinder', origin: [10, 10, 0], axis: [0, 0, 1], radius: 3, part: 'JID', feature: 'Fhole' },
+      ],
+    });
+  });
+
+  it('reads instances, patterns and mates in an Assembly, and what an item is on by its path', () => {
+    const { screen } = onshape(1, [
+      face('JHK', { occurrence: { path: ['Mpattern', 'Ione'] } }),
+      { selectionId: { path: ['Minstance'] }, type: 3, name: 'Part 1 <2>', occurrenceTypes: 1, occurrence: { path: ['Minstance'] } },
+      { selectionId: { path: ['Mpattern'] }, type: 3, name: 'Linear pattern 1', occurrenceTypes: 2052, occurrence: { path: ['Mpattern'] } },
+      { selectionId: 'Mmate', type: 7, featureType: 'mate' },
+    ]);
+    // Positions and directions are the part's own, not where the instance puts them, so they are left out.
+    expect(screen.call('selection.items', {})).toEqual({
+      value: [
+        { kind: 'face', id: 'JHK', surface: 'plane', part: 'JID', feature: 'Fextrude', path: ['Mpattern', 'Ione'] },
+        { kind: 'instance', id: 'Minstance', name: 'Part 1 <2>', path: ['Minstance'] },
+        { kind: 'pattern', id: 'Mpattern', name: 'Linear pattern 1' },
+        { kind: 'feature', id: 'Mmate', type: 'mate' },
+      ],
+    });
+  });
+
+  it('works only where there is a 3D view', () => {
+    expect(onshape(5, []).screen.call('selection.items', {})).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('Part Studio or an Assembly') } });
+  });
+});
+
+describe('onshapeScreen, the pointer', () => {
+  it("reads what is under the pointer and the point on it, leaving out Onshape's planes in front of it", () => {
+    const { screen, depths, move } = onshape(0, [], [vertex]);
+    const item = { kind: 'vertex', id: 'JII', point: [40, 0, 0], part: 'JID', feature: 'Fextrude' };
+    // Before the pointer has moved over the page, where it is is not known.
+    expect(screen.call('selection.pointer', {})).toEqual({ value: { item, at: null } });
+    move(510, 360);
+    expect(screen.call('selection.pointer', {})).toEqual({ value: { item, at: [10, -10, 20] } });
+    expect(depths).toEqual([[410, 310, false]]);
+  });
+
+  it('puts the point on a flat face exactly, along the line from the eye', () => {
+    const { screen, move } = onshape(0, [], [face('JIK')]);
+    move(520, 270);
+    expect(screen.call('selection.pointer', {})).toEqual({ value: { item: expect.objectContaining({ kind: 'face', id: 'JIK' }), at: [20, 80, 25] } });
+  });
+
+  it('answers no point while the pointer is off the view, as over the feature list, where Onshape still keeps what it is over', () => {
+    const { screen, depths, move } = onshape(0, [], [face('JIK')]);
+    move(20, 200);
+    expect(screen.call('selection.pointer', {})).toEqual({ value: { item: expect.objectContaining({ kind: 'face', id: 'JIK' }), at: null } });
+    expect(depths).toEqual([]);
+  });
+
+  it('answers nothing over empty space', () => {
+    const { screen, move } = onshape(0, [], []);
+    move(520, 270);
+    expect(screen.call('selection.pointer', {})).toEqual({ value: { item: null, at: null } });
+  });
+});

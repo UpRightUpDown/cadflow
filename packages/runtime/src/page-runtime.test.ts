@@ -18,6 +18,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
   project: (points) => points.map(() => null),
   geometry: () => ({ value: null }),
   pointAt: () => ({ value: null }),
+  call: () => ({ error: { code: 'unknown-function', message: 'None here.' } }),
   makeRoom: () => true,
   toolbar: () => ({ value: undefined }),
   menu: () => ({ value: undefined }),
