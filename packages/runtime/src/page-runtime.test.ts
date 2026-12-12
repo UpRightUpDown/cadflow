@@ -899,12 +899,14 @@ describe('startPage', () => {
           return new Promise((resolve) => setTimeout(() => resolve({ value: {} }), 30));
         },
       });
-      const code = `const studio = cadflow.document.addVariableStudio(); const set = cadflow.variableStudio.setVariable('width', '40 mm'); return [await studio, await set];`;
+      const code = `const studio = cadflow.document.addVariableStudio(); const set = cadflow.variableStudio.setVariable('width', '40 mm'); const add = cadflow.variableStudio.addVariable('tilt', '5 deg', 'angle'); const gone = cadflow.variableStudio.deleteVariable('depth'); return [await studio, await set, await add, await gone];`;
       await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
       await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
       expect(sent).toEqual([
         ['document.addVariableStudio', { workspaceId: 'w1' }],
         ['variableStudio.setVariable', { name: 'width', expression: '40 mm', workspaceId: 'w1', elementId: 'v1' }],
+        ['variableStudio.addVariable', { name: 'tilt', expression: '5 deg', type: 'angle', workspaceId: 'w1', elementId: 'v1' }],
+        ['variableStudio.deleteVariable', { name: 'depth', workspaceId: 'w1', elementId: 'v1' }],
       ]);
     });
 

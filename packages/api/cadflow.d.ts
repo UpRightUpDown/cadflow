@@ -807,6 +807,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.variableStudio.variables': { args: Record<string, never>; result: StudioVariable[] };
   /** The same as `cadflow.variableStudio.setVariable(name, expression)`. */
   'cadflow.variableStudio.setVariable': { args: { name: string; expression: string }; result: StudioVariable };
+  /** The same as `cadflow.variableStudio.addVariable(name, expression, type)`. */
+  'cadflow.variableStudio.addVariable': { args: { name: string; expression: string; type?: VariableType }; result: StudioVariable };
+  /** The same as `cadflow.variableStudio.deleteVariable(name)`. */
+  'cadflow.variableStudio.deleteVariable': { args: { name: string }; result: void };
   /** The same as `cadflow.partStudio.features()`. */
   'cadflow.partStudio.features': { args: Record<string, never>; result: Feature[] };
   /** The same as `cadflow.partStudio.parts()`. */
@@ -1106,7 +1110,7 @@ export interface StudioVariable {
   description: string;
 }
 
-/** Read and set the variables of the Variable Studio on screen. */
+/** Read, set, add and delete the variables of the Variable Studio on screen. */
 export interface VariableStudioTools {
   /**
    * Answers the variables of the Variable Studio on screen, as its table lists them.
@@ -1138,6 +1142,44 @@ export interface VariableStudioTools {
    * if (first) await cadflow.variableStudio.setVariable(first.name, first.expression);
    */
   setVariable(name: string, expression: string): Promise<StudioVariable>;
+  /**
+   * Adds a variable to the Variable Studio on screen, as typing a name in the last row of its table
+   * does, then gives it its type and expression, and answers it once its Variable feature is built
+   * with them. Each is an entry in Onshape's undo list: the new row, its type unless it is a length,
+   * and its expression. A variable whose type or expression Onshape refuses or cannot build is
+   * taken out again and refused.
+   * @places onshape
+   * @param name Its name without the `#`: letters, digits and `_`, not starting with a digit.
+   * @param type What it holds. Left out, a length, as the table makes one.
+   * @throws invalid-args The tab on screen is not a Variable Studio, it has a variable by that name already, the name is not one, the expression is empty or the type is not one of `length`, `angle`, `number` or `any`.
+   * @throws cannot-edit The person can only view this document.
+   * @throws rejected Onshape refused the variable, or refused or could not build its type or expression and it was taken out again. The message says which.
+   * @throws wrong-place No Variable Studio was open when you asked, or another tab or workspace opened before the variable was sent. Nothing was changed.
+   * @throws failed Onshape did not answer or show the variable in time, or another tab or workspace opened after it was sent. The message says why.
+   * @throws not-available Onshape's page has changed and cadflow cannot reach the variable table.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const depth = await cadflow.variableStudio.addVariable('depth', '12 mm');
+   * cadflow.log(`#${depth.name} = ${depth.expression}`);
+   */
+  addVariable(name: string, expression: string, type?: VariableType): Promise<StudioVariable>;
+  /**
+   * Deletes a variable of the Variable Studio on screen, as Delete on its row of the table does,
+   * and answers once the table no longer shows it. It is one entry in Onshape's undo list, named by
+   * Onshape, so the person's Ctrl+Z takes it back.
+   * @places onshape
+   * @throws invalid-args The tab on screen is not a Variable Studio, or it has no such variable.
+   * @throws cannot-edit The person can only view this document.
+   * @throws rejected Onshape refused to delete it.
+   * @throws wrong-place No Variable Studio was open when you asked, or another tab or workspace opened before the delete was sent. Nothing was changed.
+   * @throws failed Onshape did not answer or take the row away in time, or another tab or workspace opened after the delete was sent. The message says why.
+   * @throws not-available Onshape's page has changed and cadflow cannot reach the variable table.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const spare = await cadflow.variableStudio.addVariable('spare', '1 mm');
+   * await cadflow.variableStudio.deleteVariable(spare.name);
+   */
+  deleteVariable(name: string): Promise<void>;
 }
 
 /** The Part Studio on screen. Part of the toolkit. Reading never changes the model. */
@@ -1904,7 +1946,7 @@ export interface Cadflow {
   readonly partStudio: PartStudioTools;
   /** Read and change the Assembly on screen. */
   readonly assembly: AssemblyTools;
-  /** Read and set the variables of the Variable Studio on screen. */
+  /** Read, set, add and delete the variables of the Variable Studio on screen. */
   readonly variableStudio: VariableStudioTools;
   /** Turn and fit the 3D view. */
   readonly view: ViewTools;

@@ -56,6 +56,8 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - `cadflow.assembly.change`: Changes the Assembly on screen with one step: the changes, in order.
 - `cadflow.variableStudio.variables`: Answers the variables of the Variable Studio on screen, as its table lists them.
 - `cadflow.variableStudio.setVariable`: Sets a variable of the Variable Studio on screen to an expression, as typing in its table does, and answers it once Onshape shows it and its Variable feature is built with it.
+- `cadflow.variableStudio.addVariable`: Adds a variable to the Variable Studio on screen, as typing a name in the last row of its table does, then gives it its type and expression, and answers it once its Variable feature is built with them.
+- `cadflow.variableStudio.deleteVariable`: Deletes a variable of the Variable Studio on screen, as Delete on its row of the table does, and answers once the table no longer shows it.
 - `cadflow.view.turnTo`: Turns the view to a standard view, as Onshape's view cube does, and answers once Onshape shows it.
 - `cadflow.view.fit`: Zooms the view so the whole model fits, as Onshape's own zoom to fit does.
 - `cadflow.onshape.commands`: Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features, an Assembly's tools, or a sketch's tools while one is open.
