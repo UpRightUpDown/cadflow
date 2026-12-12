@@ -51,11 +51,11 @@ try {
   const before = await read();
   const parameters = before.parameters as Record<string, unknown>;
   assert.equal(typeof parameters.depth, 'string');
-  console.log(`  Extrude 1 reads depth ${String(parameters.depth)}, endBound ${String(parameters.endBound)}, entities ${JSON.stringify(parameters.entities)}`);
-  const edited = await evaluate(`return await cadflow.partStudio.change([{ edit: ${JSON.stringify(extrude.id)}, parameters: ${JSON.stringify({ depth: parameters.depth, endBound: parameters.endBound, entities: parameters.entities })} }]);`);
+  console.log(`  Extrude 1 reads ${JSON.stringify(parameters)}`);
+  const edited = await evaluate(`return await cadflow.partStudio.change([{ edit: ${JSON.stringify(extrude.id)}, parameters: ${JSON.stringify(parameters)} }]);`);
   assert.equal(edited.code, undefined, `Setting Extrude 1's parameters back as read failed: ${JSON.stringify(edited)}`);
   assert.deepEqual(await read(), before);
-  console.log('  setting them back as read leaves Extrude 1 as it was');
+  console.log('  setting every one back as read leaves Extrude 1 as it was');
 
   await evaluate(`return await cadflow.partStudio.change([{ suppress: ${JSON.stringify(refs.side)} }]);`);
   const suppressed = await evaluate(`return await cadflow.partStudio.sketch(${JSON.stringify(refs.side)});`);

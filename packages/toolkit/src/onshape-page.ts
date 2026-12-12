@@ -181,17 +181,15 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       },
     },
     // Where the 3D view draws each sketch's entities, once Onshape has solved them: the sketch's
-    // own message keeps them where they were drawn.
+    // own message keeps them where they were drawn. The Part Studio the view shows is looked up at
+    // each read, so one not drawn yet when the self-test runs does not turn the read off.
     sketchGeometry: {
       places: ['partStudio'],
       find: () => {
         const viewer = use('viewer');
         const managers = isFunction(viewer, 'getModelViewManagers') ? (viewer as { getModelViewManagers: () => unknown }).getModelViewManagers() : null;
-        const manager = isFunction(managers, 'getManager') ? (managers as { getManager: () => { displayedPartStudio?: { sketchComponent?: unknown } } | null }).getManager() : null;
-        const found = manager?.displayedPartStudio?.sketchComponent as { idToMetaData?: unknown } | undefined;
-        if (found == null) throw new Missing('Not found.');
-        if (!isFunction(found, 'retrieveSketchEntityDeterministicId') || typeof found.idToMetaData !== 'object' || found.idToMetaData === null) throw new Missing('Found, but not in the shape cadflow expects.');
-        return found;
+        if (!isFunction(managers, 'getManager')) throw new Missing('Not found.');
+        return managers;
       },
     },
     // The viewer's own ways to turn and fit the view, each found apart, so losing one leaves the other.
@@ -394,7 +392,9 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const [x, y] = [[m.m00!, m.m10!, m.m20!], [m.m01!, m.m11!, m.m21!]];
         // The view draws in single precision, so a ten-thousandth of a millimetre is as close as it goes.
         const round = (mm: number) => Math.round(mm * 1e4) / 1e4 + 0;
-        const view = use('sketchGeometry') as { retrieveSketchEntityDeterministicId(feature: string, entity: string): string | null; idToMetaData: Record<string, { meshIncrement?: { points?: ArrayLike<number> } } | undefined> };
+        const managers = use('sketchGeometry') as { getManager: () => { displayedPartStudio?: { sketchComponent?: unknown } } | null };
+        const view = managers.getManager()?.displayedPartStudio?.sketchComponent as { retrieveSketchEntityDeterministicId(feature: string, entity: string): string | null; idToMetaData: Record<string, { meshIncrement?: { points?: ArrayLike<number> } } | undefined> } | undefined;
+        if (!isFunction(view, 'retrieveSketchEntityDeterministicId') || typeof view?.idToMetaData !== 'object' || view.idToMetaData === null) throw new Missing('Found the 3D view, but not where it draws sketches.');
         const drawn = (entity: string): [number, number] => {
           const found = view.retrieveSketchEntityDeterministicId(id, entity);
           const points = found ? view.idToMetaData[found]?.meshIncrement?.points : undefined;

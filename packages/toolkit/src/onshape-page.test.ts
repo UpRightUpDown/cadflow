@@ -391,6 +391,16 @@ describe('onshapePage', () => {
     // A suppressed sketch has no plane: Onshape did not build it.
     element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, suppressed: true, computedDataMsg: {} });
     expect(toolkit.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('suppressed') } });
+    // A view that has not drawn the Part Studio yet passes the self-test, and the read answers when it has.
+    element.nodes[1] = backbone({ ...element.nodes[1]!.attributes, suppressed: false, computedDataMsg: { planeMatrix } });
+    sketchComponent.idToMetaData[ids['a.start']!] = { meshIncrement: { points: new Float32Array(drawn['a.start']!.flat()) } };
+    let shown: unknown = null;
+    viewer.getModelViewManagers = () => ({ getManager: () => shown });
+    const early = onshapePage({ fail: [] }, root);
+    expect(early.selfTest().find((check) => check.piece === 'sketchGeometry')).toEqual({ piece: 'sketchGeometry', ok: true });
+    expect(early.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ error: { code: 'not-available' } });
+    shown = { displayedPartStudio: { sketchComponent } };
+    expect(early.call('partStudio.sketch', { id: 'F1' })).toMatchObject({ value: { id: 'F1' } });
   });
 
   it('turns the view to a standard view by its plain name, answering once Onshape shows it, and refuses one it does not know', async () => {
