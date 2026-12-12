@@ -1601,6 +1601,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const read = <T>(observable: unknown) =>
         new Promise<T>((resolve, reject) => {
           let done = false;
+          let subscription: { unsubscribe(): void } | undefined;
           const timer = setTimeout(() => {
             done = true;
             subscription?.unsubscribe();
@@ -1612,17 +1613,22 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             clearTimeout(timer);
             fn();
           };
-          const subscription = call(observable, 'subscribe', {
-            next: (value: unknown) => settle(() => resolve((value ?? {}) as T)),
-            error: (error: { status?: unknown; error?: { message?: unknown } } | null) =>
-              settle(() =>
-                reject(
-                  error?.status === 429
-                    ? fail('busy', 'Onshape is limiting how often this account reads standard content. Try again in a while.')
-                    : fail('rejected', `Onshape refused it: ${typeof error?.error?.message === 'string' ? error.error.message : `status ${String(error?.status)}`}`),
+          // A subscribe that throws settles here, so the timer never fires on its own.
+          try {
+            subscription = call(observable, 'subscribe', {
+              next: (value: unknown) => settle(() => resolve((value ?? {}) as T)),
+              error: (error: { status?: unknown; error?: { message?: unknown } } | null) =>
+                settle(() =>
+                  reject(
+                    error?.status === 429
+                      ? fail('busy', 'Onshape is limiting how often this account reads standard content. Try again in a while.')
+                      : fail('rejected', `Onshape refused it: ${typeof error?.error?.message === 'string' ? error.error.message : `status ${String(error?.status)}`}`),
+                  ),
                 ),
-              ),
-          }) as { unsubscribe(): void } | undefined;
+            }) as { unsubscribe(): void } | undefined;
+          } catch (error) {
+            settle(() => reject(error));
+          }
         });
       type Level = { standard?: unknown; category?: unknown; types?: unknown; type?: unknown; componentDocumentId?: unknown };
       const level = (asking: Record<string, string>) => read<Level>(call(service, 'getHierarchy', { standard: null, category: null, types: null, type: null, ...asking }));
