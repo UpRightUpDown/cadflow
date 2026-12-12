@@ -1,10 +1,10 @@
 // npm run check:unused fails on unused files, exports and dependencies.
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  // Every workspace exports "./*". Without these, each file in packages/ would be an entry, so
-  // neither a file nor an export there could ever count as unused.
+  // Every workspace exports "./*", so each file in packages/ is an entry. Without this, no export
+  // there could ever count as unused. A dead file there shows as unused exports, so @pending covers
+  // a new file that only a sibling PR imports.
   "includeEntryExports": true,
-  "includeSubpathExports": true,
   // An export only a sibling PR uses yet: `/** @pending #123 the parts tab reads it */`. Lint
   // requires the reason; take the tag off once that PR lands.
   "tags": ["-pending"],
@@ -34,7 +34,7 @@
       "includeEntryExports": false
     },
     "packages/testing": {
-      "entry": ["src/scenario.ts", "src/live.ts", "src/onshape-session.ts", "scenarios/*.ts"],
+      "entry": ["scenarios/*.ts"],
       "ignore": ["packages/**"]
     },
     // oxlint loads the plugin's default export by path.
