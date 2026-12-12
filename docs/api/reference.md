@@ -478,7 +478,7 @@ With `elementId`, the step goes to that Part Studio, from any tab of the documen
 
 - `invalid-args`: A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
 - `cancelled`: A package's `model.changing` handler stopped the step. The message names it.
-- `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a dialog open in the tab on screen. Close it, or try again in a moment.
+- `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
 - `wrong-place`: Without `elementId`, the tab on screen is not a Part Studio. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
@@ -617,7 +617,7 @@ Changes the Assembly on screen with one step: the changes, in order. It works as
 
 - `invalid-args`: A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, a parameter does not exist or a value does not fit it, or `elementId` is no Assembly of the document. The message names it.
 - `cancelled`: A package's `model.changing` handler stopped the step. The message names it.
-- `busy`: A mate or other feature is open for editing in Onshape, or Onshape is still busy with an earlier change. With `elementId`, a dialog open in the tab on screen. Close it, or try again in a moment.
+- `busy`: A mate or other feature is open for editing in Onshape, or Onshape is still busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, such as a move that mates hold, or the step left a mate failing. Nothing of the step is left. The message is Onshape's own.
 - `wrong-place`: Without `elementId`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.

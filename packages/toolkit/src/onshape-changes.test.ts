@@ -417,7 +417,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     getElements: () => [...(options.tabs ?? [{ elementId: own, elementType: 0 }]).map((t) => ({ get: (key: string) => ({ name: 'Part Studio 1', ...t })[key as 'name'] })), ...studios.map((v) => ({ get: (key: string) => ({ elementId: v.elementId, elementType: 8, name: v.name, microversionId: { theId: v.microversion } })[key] }))],
     get: (key: string) => ({ canEdit: options.canEdit ?? true, workspaceId: 'w1' })[key],
     // Onshape has no tab of the document on screen for a moment as it changes tabs.
-    getActiveElement: () => (tab === 'none' ? null : element),
+    // A Variable Studio has no feature list.
+    getActiveElement: () => (tab === 'none' ? null : tab.startsWith('v') ? { get: (key: string) => ({ elementId: tab, elementType: 8 })[key] } : element),
     on: (name: string, fn: (message: unknown) => void) => listeners.set(name, [...(listeners.get(name) ?? []), fn]),
   };
   const featureList = {
@@ -581,10 +582,9 @@ function twoTabs(options: Parameters<typeof studio>[0] = {}) {
   const goToElement = (id: string) => {
     opened.push(id);
     const to = id === 'e2' ? two : one;
-    const from = shown;
-    from.switchTab('none');
+    shown.switchTab('none');
     setTimeout(() => {
-      from.switchTab(from === one ? 'e1' : 'e2');
+      to.switchTab(id);
       shown = to;
       for (const page of [one, two]) page.tell({ getMessageName: () => 'ui.document.GBTUiElementChangeRegistration', elementIds: [id] });
       to.register(20);
@@ -643,6 +643,35 @@ describe('onshapeChanges', () => {
     // The tab on screen as the tab given: no tab is opened.
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 'e1', plan: plan(block) })).toHaveProperty('value');
     expect(tabs.opened).toEqual(['e2', 'e1']);
+  });
+
+  it('changes another tab from a tab with no feature list, and goes back to it', async () => {
+    const tabs = twoTabs();
+    tabs.one.switchTab('v1');
+    const changes = onshapeChanges({ fail: [] }, tabs.root);
+    expect(await changes.call('partStudio.change', { elementId: 'v1', workspaceId: 'w1', by: 'Acme', tab: 'e2', plan: plan(block) })).toHaveProperty('value');
+    expect(tabs.two.features()).toEqual(['Sketch 1', 'Extrude 1']);
+    expect(tabs.opened).toEqual(['e2', 'v1']);
+    expect(tabs.shown()).toBe(tabs.one);
+  });
+
+  it('refuses the tab on screen as the tab given when it is the wrong kind', async () => {
+    const tabs = twoTabs({ elementType: 1 });
+    tabs.one.switchTab('a1');
+    expect(await onshapeChanges({ fail: [] }, tabs.root).call('partStudio.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', tab: 'a1', plan: plan(block) })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(tabs.one.sent).toEqual([]);
+  });
+
+  it('keeps widening Ctrl+Z in the tab on screen though Onshape was too slow to show a step in another tab', async () => {
+    const tabs = twoTabs();
+    const changes = onshapeChanges({ fail: [] }, tabs.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
+    tabs.two.slow(tooSlow);
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 'e2', plan: plan(block) });
+    await new Promise((resolve) => setTimeout(resolve, tooSlow));
+    tabs.one.undo();
+    await settle();
+    expect(tabs.one.features()).toEqual([]);
   });
 
   it('keeps Ctrl+Z widening in the tab on screen after a step in another tab', async () => {
