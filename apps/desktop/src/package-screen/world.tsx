@@ -394,26 +394,29 @@ function makeScreen(raw: ScreenRaw) {
       };
       // In an Assembly, moving onto the same face of another instance of the part sends no news, as
       // the id under the pointer is the same: while the pointer moves, the item is read again, one
-      // read at a time, and judged again only when it is another one.
+      // read at a time and a task later, once Onshape has had the move, and judged again only when it
+      // is another one. A move while the item is being read or judged reads once more after.
       const reread = () => {
-        const shown = hover?.item;
-        if (!shown?.path || pending) return;
-        if (rereading) return void (again = true);
-        rereading = true;
+        if (pending || rereading) return void (again = true);
         again = false;
+        const shown = hover?.item;
+        if (!shown?.path) return;
+        rereading = true;
         const mine = asked;
-        void (async () => {
-          const read = await raw.geometry(shown.id);
-          const fresh = 'value' in read ? (read.value as Item | null) : null;
-          const now = fresh && !same(fresh, shown) ? await judge(shown.id) : null;
-          rereading = false;
-          if (done || mine !== asked) return;
-          if (now?.item && !same(now.item, shown)) {
-            hover = now;
-            label?.render();
-          }
-          if (again) reread();
-        })().catch((error: unknown) => finish(() => reject(error)));
+        setTimeout(() => {
+          void (async () => {
+            const read = await raw.geometry(shown.id);
+            const fresh = 'value' in read ? (read.value as Item | null) : null;
+            const now = fresh && !same(fresh, shown) ? await judge(shown.id) : null;
+            rereading = false;
+            if (done) return;
+            if (mine === asked && now?.item && !same(now.item, shown)) {
+              hover = now;
+              label?.render();
+            }
+            if (again) reread();
+          })().catch((error: unknown) => finish(() => reject(error)));
+        }, 0);
       };
       const answer = () => finish(() => resolve(many ? picked.map((entry) => entry.item) : picked[0]!.item));
       try {
@@ -448,6 +451,7 @@ function makeScreen(raw: ScreenRaw) {
               pending = false;
               hover = judged;
               label?.render();
+              if (again) reread();
             }).catch((error: unknown) => finish(() => reject(error)));
             return;
           }
