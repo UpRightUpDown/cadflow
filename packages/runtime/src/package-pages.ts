@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { outsideEventNames, type OutsideEvent, type OutsideEventName, type WatchedOutside } from '@cadflow/contracts/events';
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
@@ -114,6 +115,8 @@ export class PackagePages {
   readonly #callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
   readonly #runCommand: (pkg: string, command: string) => void;
   #active: () => number | null = () => null;
+  #outside: (name: OutsideEventName, event: OutsideEvent['data'], page?: number) => void = () => {};
+  #outsideWatch: WatchedOutside[] = [];
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
   #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; name: string; keepCode: boolean }>();
   #nextCall = 1;
@@ -158,6 +161,17 @@ export class PackagePages {
     this.#active = active;
   }
 
+  /** Where outside control hears what happened, with the page it happened in. */
+  setOutside(hear: (name: OutsideEventName, event: OutsideEvent['data'], page?: number) => void): void {
+    this.#outside = hear;
+  }
+
+  /** Asks every page to watch for the events only it sees, while an outside program reads them. */
+  watchOutside(names: WatchedOutside[]): void {
+    this.#outsideWatch = names;
+    for (const page of this.#pages.values()) if (page.ready) page.link.send({ type: 'outside', events: names });
+  }
+
   attach(link: PageLink): void {
     this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map() });
   }
@@ -178,6 +192,7 @@ export class PackagePages {
 
   /** Tells every page whose packages listen for it about an after-event. */
   emit(name: EventName, event: object): void {
+    if ((outsideEventNames as readonly string[]).includes(name)) this.#outside(name as OutsideEventName, jsonCopy(event) as OutsideEvent['data']);
     for (const page of this.#pages.values()) this.#tell(page, name, event);
   }
 
@@ -311,6 +326,7 @@ export class PackagePages {
     const documentId = documentIdOf(page.link.url());
     if (page.document !== null || documentId === null || page.place === 'none') return;
     page.document = documentId;
+    this.#outside('document.opened', { documentId }, page.link.id);
     for (const other of this.#pages.values()) this.#tell(other, 'document.opened', { documentId, inThisTab: other === page });
   }
 
@@ -318,6 +334,7 @@ export class PackagePages {
     const documentId = page.document;
     if (documentId === null) return;
     page.document = null;
+    this.#outside('document.closed', { documentId }, page.link.id);
     for (const other of this.#pages.values()) if (other !== page) this.#tell(other, 'document.closed', { documentId, inThisTab: false });
   }
 
@@ -381,8 +398,10 @@ export class PackagePages {
         page.checks = null;
         page.place = 'none';
         this.#send(page);
+        if (this.#outsideWatch.length > 0) page.link.send({ type: 'outside', events: this.#outsideWatch });
         break;
       case 'place':
+        if (message.place !== page.place) this.#outside('place.changed', { place: message.place }, id);
         page.place = message.place;
         this.#openDocument(page);
         break;
@@ -431,6 +450,9 @@ export class PackagePages {
         if (current(message.package) === undefined) return;
         this.say(`${this.#names(message.package)}: ${message.text}`, 'info');
         return;
+      case 'watched':
+        if (this.#outsideWatch.includes(message.name)) this.#outside(message.name, message.event, id);
+        break;
       case 'listening':
         page.listening = message.listeners;
         break;
