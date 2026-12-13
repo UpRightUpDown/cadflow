@@ -1902,6 +1902,8 @@ describe('changes for outside programs', () => {
       'assembly.tree',
       'assembly.configuration',
       'assembly.mateValues',
+      'assembly.mate',
+      'assembly.connector',
       'assembly.billOfMaterials',
       'assembly.measure',
       'assembly.geometry',
