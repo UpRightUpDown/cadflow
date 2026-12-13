@@ -25,6 +25,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
   makeRoom: () => true,
   toolbar: () => ({ value: undefined }),
   menu: () => ({ value: undefined }),
+  css: () => {},
   ...more,
 });
 

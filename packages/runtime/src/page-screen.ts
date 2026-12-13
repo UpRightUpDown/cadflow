@@ -84,6 +84,7 @@ const fail = (code: string, message: string): ToolkitAnswer => ({ error: { code,
 const ok: ToolkitAnswer = { value: undefined };
 const isText = (value: unknown, max: number): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= max;
 const iconName = /^[a-z0-9-]{1,60}$/;
+const maxCss = 100_000;
 const notPanel = (pkg: PagePackage, id: unknown) => fail('invalid-args', `${String(id)} is not one of ${pkg.id}'s panels. Declare it in the manifest's panels.`);
 
 /**
@@ -99,6 +100,8 @@ export class PageScreen {
   // What each package asked for in Onshape's toolbar and menu, kept to apply once the toolkit is ready.
   readonly #ui = { toolbar: new Map<string, Entries>(), menu: new Map<string, Entries>() };
   readonly #topRows = new Set<string>();
+  // Each package's stylesheet, kept to put in once the toolkit is ready.
+  readonly #styles = new Map<string, string>();
   #holder: Holder | null = null;
   #view: Rect | null = null;
   #theme: Theme = 'light';
@@ -196,6 +199,15 @@ export class PageScreen {
       },
       toolbar: (items) => gone() ?? this.#onshapeUi(pkg, 'toolbar', items, own),
       menu: (items) => gone() ?? this.#onshapeUi(pkg, 'menu', items, own),
+      css: (text) => {
+        const stopped = gone();
+        if (stopped) return stopped;
+        if (typeof text !== 'string' || text.length > maxCss) return fail('invalid-args', `Give css the text of a stylesheet, at most ${maxCss} characters.`);
+        if (text === '') this.#styles.delete(pkg.id);
+        else this.#styles.set(pkg.id, text);
+        this.#kit()?.css(pkg.id, text);
+        return ok;
+      },
       failed: (message, stack) => {
         if (!alive() || this.#off.has(pkg.id)) return;
         this.#off.add(pkg.id);
@@ -254,6 +266,7 @@ export class PageScreen {
       if (this.#ui[where].delete(pkg)) this.#apply(where, pkg);
     }
     if (this.#topRows.delete(pkg)) this.#send({ type: 'topRow', package: pkg, item: null });
+    if (this.#styles.delete(pkg)) this.#kit()?.css(pkg, '');
   }
 
   /** Ends a package's hold on the keyboard and pointer as Esc does: its question answers nothing, its pick is cancelled. */
@@ -274,6 +287,7 @@ export class PageScreen {
     this.#makeRoom();
     this.#watch();
     for (const where of ['toolbar', 'menu'] as const) for (const pkg of this.#ui[where].keys()) this.#apply(where, pkg);
+    for (const [pkg, text] of this.#styles) this.#kit()?.css(pkg, text);
   }
 
   #apply(where: 'toolbar' | 'menu', pkg: string): void {
