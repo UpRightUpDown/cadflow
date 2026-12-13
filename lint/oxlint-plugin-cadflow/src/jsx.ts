@@ -1,5 +1,5 @@
 // The JSX shapes the screen rules read.
-export interface JsxAttribute {
+interface JsxAttribute {
   type: 'JSXAttribute' | 'JSXSpreadAttribute';
   name?: { type: string; name?: string };
   value?: { type: string; value?: unknown; expression?: { type: string; value?: unknown } } | null;

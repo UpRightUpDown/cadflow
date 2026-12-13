@@ -26,9 +26,8 @@ export function inWorkspace(url: string, workspace: string): string {
   return `https://cad.onshape.com/documents/${document}/w/${workspace}/e/${element}`;
 }
 
-// Test tooling names this one Onshape service itself: making a branch is no command a person has,
-// so the toolkit offers none. When Onshape renames it, makeBranch fails at a run's start and says so.
-// oxlint-disable-next-line cadflow/onshape-only-in-toolkit
+// When Onshape renames this service, makeBranch fails at a run's start and says so.
+// oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- making a branch is no command a person has, so the toolkit offers none
 const services = 'window.btTs?.injector?.DocumentPropertyService';
 
 // Runs `body` in the page with Onshape's document services as `p` and a `get` that waits on one of
