@@ -1014,3 +1014,63 @@ describe('Packages with hosts', () => {
     settings.set('acme.parts.folder', join(folder, 'parts'));
   });
 });
+
+describe('outside control', () => {
+  const docId = '0123456789abcdef01234567';
+
+  it('hears the place, documents opening and closing and the events cadflow sends, with no package listening', () => {
+    const { packages } = setUp();
+    const heard: [string, unknown, number | undefined][] = [];
+    packages.pages.setOutside((name, event, page) => heard.push([name, event, page]));
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    packages.pages.emit('person.idle', {});
+    tab.go('https://cad.onshape.com/documents/fedcba9876543210fedcba98/w/0123456789abcdef01234567/e/0123456789abcdef01234567');
+    packages.pages.detach(1);
+    expect(heard).toEqual([
+      ['place.changed', { place: 'partStudio' }, 1],
+      ['document.opened', { documentId: docId }, 1],
+      ['person.idle', {}, undefined],
+      ['document.closed', { documentId: docId }, 1],
+      ['document.opened', { documentId: 'fedcba9876543210fedcba98' }, 1],
+      ['document.closed', { documentId: 'fedcba9876543210fedcba98' }, 1],
+    ]);
+  });
+
+  it('hears the place go to none when a tab loads a page anew, and not when it was nowhere', () => {
+    const { packages } = setUp();
+    const heard: [string, unknown, number | undefined][] = [];
+    packages.pages.setOutside((name, event, page) => heard.push([name, event, page]));
+    page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.receive(1, { type: 'hello' });
+    expect(heard.filter(([name]) => name === 'place.changed')).toEqual([
+      ['place.changed', { place: 'partStudio' }, 1],
+      ['place.changed', { place: 'none' }, 1],
+    ]);
+  });
+
+  it('asks every tab to watch the model and selection while a program reads them, and hears what each sends back', () => {
+    const { packages } = setUp();
+    const heard: [string, unknown, number | undefined][] = [];
+    packages.pages.setOutside((name, event, page) => heard.push([name, event, page]));
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    packages.pages.watchOutside(['model.changed']);
+    expect(tab.last('outside')).toEqual({ type: 'outside', events: ['model.changed'] });
+    // A tab that loads again is asked again.
+    tab.load(doc);
+    expect(tab.sent.filter((m) => m.type === 'outside')).toHaveLength(2);
+    packages.pages.receive(1, { type: 'watched', name: 'model.changed', event: { elementId: 'e1' } });
+    // Only what was asked for, in the shape it has.
+    packages.pages.receive(1, { type: 'watched', name: 'selection.changed', event: { ids: ['a'] } });
+    packages.pages.receive(1, { type: 'watched', name: 'model.changed', event: { elementId: 3 } });
+    expect(heard.filter(([name]) => name === 'model.changed' || name === 'selection.changed')).toEqual([['model.changed', { elementId: 'e1' }, 1]]);
+    packages.pages.watchOutside([]);
+    expect(tab.last('outside')).toEqual({ type: 'outside', events: [] });
+  });
+});

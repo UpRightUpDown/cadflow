@@ -1,0 +1,69 @@
+// A package's settings of every type on the Settings screen, in light and dark: a number with its
+// unit, several choices, keys, a colour and a list, a section, and a setting that shows only while
+// another is on. Outside control sets each, and a value that does not fit is refused.
+import assert from 'node:assert/strict';
+import { tabsOpen } from '@cadflow/contracts/operations';
+import { packagesTurnOn } from '@cadflow/contracts/package';
+import { settingsList, settingsSet, shellShow } from '@cadflow/contracts/shell';
+import { launchApp } from '../src/launcher.ts';
+
+const standards = [
+  { value: 'iso', label: 'ISO' },
+  { value: 'din', label: 'DIN' },
+  { value: 'ansi', label: 'ANSI' },
+];
+const manifest = {
+  id: 'acme.settings',
+  name: 'Acme parts',
+  version: '1.0.0',
+  developer: 'Acme',
+  page: 'page.js',
+  settings: [
+    { id: 'acme.settings.clearance', title: 'Hole clearance', description: 'Added to every hole the package makes.', type: 'number', default: 0.2, min: 0, max: 5, step: 0.05, unit: 'mm' },
+    { id: 'acme.settings.standards', title: 'Standards to offer', description: 'The palette lists parts from these.', type: 'choices', options: standards, default: ['iso', 'din'] },
+    { id: 'acme.settings.highlight', title: 'Highlight colour', description: 'How a picked part is marked.', type: 'colour', default: '#e0792f' },
+    { id: 'acme.settings.insert', title: 'Quick-insert keys', description: 'The panel inserts the part under the pointer on these keys.', type: 'key', default: 'Alt+Shift+I' },
+    { id: 'acme.settings.prefixes', title: 'Part prefixes', description: 'Names starting with these count as bought parts.', type: 'list', default: ['BP-', 'VND_'] },
+    { id: 'acme.settings.export', title: 'Export on save', description: 'Writes a STEP file each time you save.', type: 'boolean', default: false, section: 'Export' },
+    {
+      id: 'acme.settings.template',
+      title: 'File name',
+      description: 'Shown while Export on save is on.',
+      type: 'text',
+      default: '{document} {version}',
+      section: 'Export',
+      when: { setting: 'acme.settings.export', is: true },
+    },
+  ],
+};
+
+for (const theme of ['light', 'dark'] as const) {
+  const app = await launchApp({ env: { CADFLOW_THEME: theme }, files: { 'packages/acme.settings/manifest.json': JSON.stringify(manifest, null, 2), 'packages/acme.settings/page.js': '' } });
+  try {
+    await app.client.call(tabsOpen, { url: 'https://example.com' });
+    await app.client.call(packagesTurnOn, { id: 'acme.settings' });
+    const setting = async (id: string) => (await app.client.call(settingsList, {})).settings.find((s) => s.id === `acme.settings.${id}`);
+
+    assert.deepEqual((await setting('standards'))?.value, ['iso', 'din']);
+    assert.equal((await setting('template'))?.when?.setting, 'acme.settings.export');
+    await app.client.call(shellShow, { screen: 'settings', search: 'Acme parts' });
+    await app.windowShot('package-settings-defaults');
+
+    // Each type takes a value that fits, from outside as from the screen.
+    await app.client.call(settingsSet, { id: 'acme.settings.clearance', value: 0.35 });
+    await app.client.call(settingsSet, { id: 'acme.settings.standards', value: ['ansi'] });
+    await app.client.call(settingsSet, { id: 'acme.settings.highlight', value: '#2f9e6a' });
+    await app.client.call(settingsSet, { id: 'acme.settings.insert', value: '' });
+    await app.client.call(settingsSet, { id: 'acme.settings.prefixes', value: ['BP-', 'VND_', 'ISO'] });
+    await app.client.call(settingsSet, { id: 'acme.settings.export', value: true });
+    assert.equal((await setting('clearance'))?.changed, true);
+    assert.deepEqual((await setting('prefixes'))?.value, ['BP-', 'VND_', 'ISO']);
+    await assert.rejects(app.client.call(settingsSet, { id: 'acme.settings.clearance', value: 9 }), /is not a value/);
+    await assert.rejects(app.client.call(settingsSet, { id: 'acme.settings.standards', value: ['jis'] }), /is not a value/);
+    await app.client.call(shellShow, { screen: 'settings', search: 'Acme parts' });
+    await app.windowShot('package-settings-changed');
+    console.log(`  ${theme}: every type set from outside; a number out of range and an unknown choice refused`);
+  } finally {
+    await app.quit();
+  }
+}

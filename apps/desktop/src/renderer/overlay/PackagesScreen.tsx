@@ -5,6 +5,7 @@ import { packagesAgree, packagesRemove } from '@cadflow/contracts/package-instal
 import type { ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Switch } from '@cadflow/ui/components/switch';
+import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, CallError, failureMessage } from '../bridge.ts';
 import { Adds, Alert, GetPackages, sourceText } from './GetPackages.tsx';
 import { matches, Screen } from './Screen.tsx';
@@ -101,27 +102,34 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
       <div className="flex h-7 shrink-0 items-center gap-1">
         {place && place.count > 1 && (
           <>
-            <Button variant="ghost" size="icon" aria-label={`Move ${item.name} up`} title="Run earlier" disabled={place.index === 0} onClick={() => move(place.index - 1)}>
-              <ChevronUp className="size-4" strokeWidth={1.75} />
-            </Button>
-            <Button variant="ghost" size="icon" aria-label={`Move ${item.name} down`} title="Run later" disabled={place.index === place.count - 1} onClick={() => move(place.index + 1)}>
-              <ChevronDown className="size-4" strokeWidth={1.75} />
-            </Button>
+            <Tooltip label="Run earlier">
+              <Button variant="ghost" size="icon" aria-label={`Move ${item.name} up`} disabled={place.index === 0} onClick={() => move(place.index - 1)}>
+                <ChevronUp className="size-4" strokeWidth={1.75} />
+              </Button>
+            </Tooltip>
+            <Tooltip label="Run later">
+              <Button variant="ghost" size="icon" aria-label={`Move ${item.name} down`} disabled={place.index === place.count - 1} onClick={() => move(place.index + 1)}>
+                <ChevronDown className="size-4" strokeWidth={1.75} />
+              </Button>
+            </Tooltip>
           </>
         )}
-        <Button variant="ghost" size="icon" aria-label={`Remove ${item.name}`} title="Remove" aria-expanded={removing} onClick={() => setRemoving(!removing)}>
-          <Trash2 className="size-4" strokeWidth={1.75} />
-        </Button>
-        <Switch
-          className="ml-2"
-          id={`package-${item.id}`}
-          aria-label={label}
-          title={label}
-          checked={item.on}
-          // One that cannot be used can still be turned off.
-          disabled={item.state === 'invalid' && !item.on}
-          onCheckedChange={(checked) => void toggle(checked)}
-        />
+        <Tooltip label="Remove">
+          <Button variant="ghost" size="icon" aria-label={`Remove ${item.name}`} aria-expanded={removing} onClick={() => setRemoving(!removing)}>
+            <Trash2 className="size-4" strokeWidth={1.75} />
+          </Button>
+        </Tooltip>
+        <Tooltip label={label}>
+          <Switch
+            className="ml-2"
+            id={`package-${item.id}`}
+            aria-label={label}
+            checked={item.on}
+            // One that cannot be used can still be turned off.
+            disabled={item.state === 'invalid' && !item.on}
+            onCheckedChange={(checked) => void toggle(checked)}
+          />
+        </Tooltip>
       </div>
     </div>
   );

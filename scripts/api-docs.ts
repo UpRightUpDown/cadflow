@@ -3,11 +3,13 @@
 // of the guides and that reference. scripts/docs.ts writes or checks them.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import * as eventsModule from '@cadflow/contracts/events';
 import type { OperationDefinition } from '@cadflow/contracts/operation';
 import * as operationsModule from '@cadflow/contracts/operations';
 import * as packageModule from '@cadflow/contracts/package';
 import * as packageDevModule from '@cadflow/contracts/package-dev';
 import * as packageInstallModule from '@cadflow/contracts/package-install';
+import * as programsModule from '@cadflow/contracts/programs';
 import * as shellModule from '@cadflow/contracts/shell';
 import { apiFunctions, apiProblems, placesOf, readDeclarations, tag, type ApiItem } from './api-declarations.ts';
 import { root } from './run.ts';
@@ -54,7 +56,7 @@ const isOperation = (value: unknown): value is OperationDefinition =>
 
 /** Every operation outside control serves. */
 function operationList(): OperationDefinition[] {
-  return [operationsModule, shellModule, packageModule, packageInstallModule, packageDevModule].flatMap((module) => Object.values(module).filter(isOperation));
+  return [operationsModule, eventsModule, shellModule, packageModule, packageInstallModule, packageDevModule, programsModule].flatMap((module) => Object.values(module).filter(isOperation));
 }
 
 /** A JSON Schema as a short TypeScript-like type, such as `{ id: string; on?: boolean }`. */

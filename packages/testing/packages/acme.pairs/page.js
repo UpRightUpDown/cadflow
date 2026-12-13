@@ -24,6 +24,22 @@ cadflow.commands.handle('acme.pairs.add', async () => {
   return refs;
 });
 
+// One part from a tab in a version of another document, by the ids an outside program gives:
+// { from: { documentId, versionId, elementId }, part, configuration }.
+cadflow.commands.handle('acme.pairs.insert', async (args) => {
+  try {
+    const { refs } = await cadflow.assembly.change([{ insert: { from: args.from, part: args.part, configuration: args.configuration, ref: 'part' } }]);
+    return { id: refs.part, values: (await cadflow.assembly.configuration(refs.part)).values };
+  } catch (error) {
+    return failure(error);
+  }
+});
+
+cadflow.commands.handle('acme.pairs.delete', async (args) => {
+  await cadflow.assembly.change([{ delete: args.id }]);
+  return { deleted: args.id };
+});
+
 // The other commands work on the last pair, or on the one an outside program names.
 const pair = (args) => {
   const ids = typeof args.base === 'string' ? args : last;

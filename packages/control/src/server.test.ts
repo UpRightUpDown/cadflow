@@ -9,7 +9,8 @@ import { z } from 'zod';
 import { controlFile } from '@cadflow/contracts/control';
 import { defineOperation } from '@cadflow/contracts/operation';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
-import { ControlClient, ControlError } from './client.ts';
+import { askToPair, ControlClient, ControlError } from './client.ts';
+import { Programs } from './programs.ts';
 import { startControlServer, type ControlServer } from './server.ts';
 
 const echo = defineOperation({
@@ -20,6 +21,8 @@ const echo = defineOperation({
   result: z.object({ text: z.string() }),
   errors: { 'too-long': 'The text is too long.' },
 });
+
+const shout = defineOperation({ ...echo, name: 'test.shout', description: 'Answer with the text, as an act.', access: 'act' });
 
 const slow = defineOperation({ ...echo, name: 'test.slow', description: 'Answer with the text once the test says so.' });
 
@@ -35,15 +38,18 @@ async function start() {
     if (text.length > 10) throw new OperationError('too-long', 'The text is too long.');
     return { text };
   });
+  operations.handle(shout, ({ text }) => ({ text }));
   const lines: string[] = [];
+  const programs = new Programs(userFolder);
   const server = await startControlServer({
     operations,
     userFolder,
+    programs,
     log: (_level, message) => lines.push(message),
   });
   running.push(server);
   const file = controlFile.parse(JSON.parse(readFileSync(join(userFolder, 'control.json'), 'utf8')));
-  return { server, userFolder, file, lines, operations };
+  return { server, userFolder, file, lines, operations, programs };
 }
 
 // Opens a raw WebSocket and answers with the HTTP status the upgrade got, or 101 if it opened.
@@ -57,6 +63,19 @@ function upgradeStatus(port: number, headers: Record<string, string>): Promise<n
     socket.on('unexpected-response', (_request, response) => resolve(response.statusCode ?? 0));
     socket.on('error', () => resolve(0));
   });
+}
+
+// Asks to pair over /pair and approves it as the person would, at the access given.
+async function paired(started: Awaited<ReturnType<typeof start>>, access: 'read' | 'act' | 'full', give = access) {
+  const asked = new Promise<void>((resolve) => {
+    const stop = started.programs.subscribe(() => started.programs.waiting && (stop(), resolve()));
+  });
+  const answer = askToPair(started.file.port, { name: 'Test program', access });
+  await asked;
+  const program = started.programs.approve(give);
+  const given = await answer;
+  if (!given.approved) throw new Error(given.reason);
+  return { program, token: given.token };
 }
 
 function mcpClient(port: number, token?: string) {
@@ -130,7 +149,7 @@ describe('the control server', () => {
     const { client, transport } = mcpClient(file.port, file.token);
     await client.connect(transport);
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['test.echo']);
+    expect(tools.map((t) => t.name)).toEqual(['test.echo', 'test.shout']);
     expect(tools[0]?.inputSchema).toMatchObject({ type: 'object', properties: { text: { type: 'string' } } });
     const answer = await client.callTool({ name: 'test.echo', arguments: { text: 'hi' } });
     expect(answer.structuredContent).toEqual({ text: 'hi' });
@@ -185,5 +204,102 @@ describe('the control server', () => {
     const { server, userFolder } = await start();
     await server.close();
     expect(existsSync(join(userFolder, 'control.json'))).toBe(false);
+  });
+
+  describe('pairing', () => {
+    it('gives a program the person approves its own token, at the access they chose', async () => {
+      const started = await start();
+      const { token, program } = await paired(started, 'act', 'read');
+      expect(program.access).toBe('read');
+      expect(token).not.toBe(started.file.token);
+      const client = await ControlClient.connectTo({ port: started.file.port, token });
+      running.push(client);
+      expect(await client.call(echo, { text: 'hi' })).toEqual({ text: 'hi' });
+      await expect(client.call(shout, { text: 'hi' })).rejects.toMatchObject({ code: 'not-allowed' });
+      expect(started.programs.list()[0]?.lastActed).not.toBeNull();
+      expect(started.lines.join('\n')).not.toContain(token);
+    });
+
+    it('holds a paired program to its access over MCP too', async () => {
+      const started = await start();
+      const { token } = await paired(started, 'read');
+      const { client, transport } = mcpClient(started.file.port, token);
+      await client.connect(transport);
+      // It is offered only the tools it may run.
+      expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['test.echo']);
+      expect((await client.callTool({ name: 'test.echo', arguments: { text: 'hi' } })).structuredContent).toEqual({ text: 'hi' });
+      expect((await client.callTool({ name: 'test.shout', arguments: { text: 'hi' } })).isError).toBe(true);
+      await client.close();
+    });
+
+    it('closes a revoked program out at once', async () => {
+      const started = await start();
+      const { token, program } = await paired(started, 'read');
+      const client = await ControlClient.connectTo({ port: started.file.port, token });
+      started.programs.revoke(program.id);
+      await client.closed;
+      expect(await upgradeStatus(started.file.port, { Authorization: `Bearer ${token}` })).toBe(401);
+    });
+
+    it('runs nothing a revoked program sends while its connection is still closing', async () => {
+      const started = await start();
+      const shouted: string[] = [];
+      started.operations.handle(slow, ({ text }) => (shouted.push(text), { text }));
+      const { token, program } = await paired(started, 'read');
+      const socket = new WebSocket(`ws://127.0.0.1:${started.file.port}/rpc`, { headers: { Authorization: `Bearer ${token}` } });
+      await new Promise((resolve) => socket.on('open', resolve));
+      started.programs.revoke(program.id);
+      // Sent before the program has heard of the close, as one that ignores it would.
+      socket.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'test.slow', params: { text: 'after' } }));
+      await new Promise((resolve) => socket.on('close', resolve));
+      expect(shouted).toEqual([]);
+    });
+
+    it('answers a program the person turns away', async () => {
+      const started = await start();
+      const asked = new Promise<void>((resolve) => started.programs.subscribe(() => started.programs.waiting && resolve()));
+      const answer = askToPair(started.file.port, { name: 'Unwanted', access: 'full' });
+      await asked;
+      started.programs.decline();
+      expect(await answer).toMatchObject({ approved: false });
+    });
+
+    it('drops the request when the program goes away before the person answers', async () => {
+      const started = await start();
+      const socket = new WebSocket(`ws://127.0.0.1:${started.file.port}/pair`);
+      await new Promise((resolve) => socket.on('open', resolve));
+      const asked = new Promise<void>((resolve) => started.programs.subscribe(() => started.programs.waiting && resolve()));
+      socket.send(JSON.stringify({ name: 'Leaving', access: 'read' }));
+      await asked;
+      const dropped = new Promise<void>((resolve) => started.programs.subscribe(() => !started.programs.waiting && resolve()));
+      socket.close();
+      await dropped;
+      expect(started.programs.waiting).toBeNull();
+    });
+
+    it('refuses to pair a web page, and answers a request it cannot read', async () => {
+      const started = await start();
+      const status = await new Promise<number>((resolve) => {
+        const socket = new WebSocket(`ws://127.0.0.1:${started.file.port}/pair`, { headers: { Origin: 'https://evil.example' } });
+        socket.on('unexpected-response', (_request, response) => resolve(response.statusCode ?? 0));
+        socket.on('open', () => resolve(101));
+      });
+      expect(status).toBe(403);
+      const socket = new WebSocket(`ws://127.0.0.1:${started.file.port}/pair`);
+      const reply = await new Promise<string>((resolve) => {
+        socket.on('open', () => socket.send('{"name":""}'));
+        socket.on('message', (data) => resolve(String(data)));
+      });
+      expect(JSON.parse(reply)).toMatchObject({ approved: false });
+      expect(started.programs.waiting).toBeNull();
+      // A name that would write lines of its own into the log is refused.
+      const twoLines = new WebSocket(`ws://127.0.0.1:${started.file.port}/pair`);
+      const refused = await new Promise<string>((resolve) => {
+        twoLines.on('open', () => twoLines.send(JSON.stringify({ name: 'Helper\nPaired Evil with full access.', access: 'read' })));
+        twoLines.on('message', (data) => resolve(String(data)));
+      });
+      expect(JSON.parse(refused)).toMatchObject({ approved: false });
+      expect(started.programs.waiting).toBeNull();
+    });
   });
 });

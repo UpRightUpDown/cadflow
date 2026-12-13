@@ -3,12 +3,15 @@
 // fastens one on the other as one step, stacks a third part onto a connector, moves, fixes, hides
 // and edits; Onshape refuses a mate that holds a part to itself and a move of a fixed part, and
 // each step is taken back whole; Globex limits lifts an insert and stops a step through
-// model.changing.
+// model.changing. Acme pairs also inserts Part 1 from the version the branch was made from, as
+// from another document, by Onshape's ids, and an ISO hex flange nut from Onshape's standard content.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
+import { packagesEval } from '@cadflow/contracts/package-dev';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
+import { parseAddress } from '../src/scratch-branch.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({
@@ -24,6 +27,7 @@ const run = async (id: string, args?: Record<string, unknown>) => (await client.
 const tree = async () => (await run('acme.pairs.tree')) as string[];
 // Every pair the run made, so the end takes away what is left even when a check fails.
 const made: Pair[] = [];
+const inserted: string[] = [];
 
 try {
   const mark = await logMark(client);
@@ -39,6 +43,15 @@ try {
   assert.deepEqual(await tree(), ['Part 1 <1> at 0,0,-25', 'Part 1 <2> at 0,0,0', 'Acme pair: fastened, ok']);
   console.log(`  inserted and fastened ${JSON.stringify(pair)}`);
   await app.screenshot('pair-added');
+
+  // The top part isolated with Onshape's own Isolate, the base faded behind it, and the isolate ended.
+  const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.pairs', code })).result;
+  const panelOpen = "return [...document.querySelectorAll('*')].some((e) => e.children.length === 0 && e.textContent.trim() === 'Isolate' && e.getBoundingClientRect().width > 0);";
+  await evaluate(`await cadflow.view.isolate([${JSON.stringify(pair.top)}], { opacity: 0.3 }); await new Promise((r) => setTimeout(r, 500)); return null;`);
+  assert.equal(await evaluate(panelOpen), true, "Onshape's Isolate panel did not open.");
+  await app.screenshot('pair-isolated');
+  await evaluate('await cadflow.view.isolate([]); await new Promise((r) => setTimeout(r, 500)); return null;');
+  assert.equal(await evaluate(panelOpen), false);
 
   // A connector 50 mm up the base, and a third part onto it.
   const stacked = (await run('acme.pairs.stack', pair)) as { third: string; connector: string; position: number[] };
@@ -70,6 +83,38 @@ try {
   console.log(`  fixed then moved, taken back: ${stuck.message}`);
   await app.screenshot('after-rejected');
 
+  // Part 1 from the version this branch was made from, by Onshape's ids, as from another document.
+  // Over the socket Onshape names no inputs of that Part Studio, so its input is given by id.
+  const { document: documentId, element: elementId } = parseAddress(app.document);
+  const from = { documentId, versionId: app.startVersion, elementId };
+  const large = (await run('acme.pairs.insert', { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' } })) as { id: string; values: Record<string, string> };
+  inserted.push(large.id);
+  assert.deepEqual(large.values, { List_cadflowSize: 'Large' });
+  const added = (await tree()).filter((line) => !before.includes(line));
+  assert.equal(added.length, 1, `One instance was inserted: ${added.join(', ')}`);
+  console.log(`  inserted from a version: ${added[0]}, ${JSON.stringify(large.values)}`);
+  await app.screenshot('inserted-from-version');
+  const unconfigured = (await run('acme.pairs.insert', { from, part: 'Part 1' })) as { code: string; message: string };
+  assert.equal(unconfigured.code, 'invalid-args');
+  console.log(`  refused with no configuration: ${unconfigured.message}`);
+  await run('acme.pairs.delete', { id: inserted.pop() });
+  assert.deepEqual(await tree(), before);
+
+  // A nut from Onshape's standard content, in the size asked for, as the Insert dialog makes it.
+  const nut = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
+  const m8 = (await run('acme.pairs.insert', { from: nut, configuration: { Size: 'M8' } })) as { id: string; values: Record<string, string> };
+  inserted.push(m8.id);
+  const nuts = (await tree()).filter((line) => !before.includes(line));
+  assert.equal(nuts.length, 1, `One nut was inserted: ${nuts.join(', ')}`);
+  assert.match(nuts[0]!, /^Hex flange nut M8x/, "Onshape names a nut by its size.");
+  console.log(`  inserted standard content: ${nuts[0]}, ${JSON.stringify(m8.values)}`);
+  await app.screenshot('inserted-standard-content');
+  const oversize = (await run('acme.pairs.insert', { from: nut, configuration: { Size: 'M99' } })) as { code: string; message: string };
+  assert.match(oversize.message, /^Size has no option M99\. Its options are .*M8/);
+  console.log(`  refused a size Onshape does not offer: ${oversize.message}`);
+  await run('acme.pairs.delete', { id: inserted.pop() });
+  assert.deepEqual(await tree(), before);
+
   // Globex limits lifts Acme's inserts before they are sent, then stops a step.
   await client.call(packagesTurnOn, { id: 'globex.limits' });
   await logLine(client, 'globex.limits: Started in a tab', mark);
@@ -91,6 +136,7 @@ try {
   await client.call(settingsSet, { id: 'globex.limits.stop', value: false });
 } finally {
   // Leaves the Assembly as it was.
+  for (const id of inserted) await run('acme.pairs.delete', { id }).catch((error: unknown) => console.log(`  could not delete ${id}: ${String(error)}`));
   for (const pair of made.toReversed()) await run('acme.pairs.remove', pair).catch((error: unknown) => console.log(`  could not delete ${JSON.stringify(pair)}: ${String(error)}`));
   console.log(`  left: ${JSON.stringify(await tree().catch(() => 'unknown'))}`);
   await app.quit();

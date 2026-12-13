@@ -143,9 +143,6 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 
 | Message | Reads | Watch for |
 |---|---|---|
-| `ui.assembly.GBTUiAssemblyMassPropCall` | An Assembly's mass properties | |
-| `ui.GBTUiMassPropCall` | A Part Studio's mass properties | Mass is zero unless the call carries densities; volume and area come back either way |
-| `ui.GBTUiMeasureCall`, by `call` | Distances between entities, in world metres; a Part Studio's path is `[]` | `measurementReference` and `customOriginCoordinateSystem` must be `null`, or every point reads 0,0,0. A whole body is refused |
 | `ui.GBTUiGetCurvatureCall` | Curvature and the b-spline net of faces | Costly for many faces |
 | `ui.GBTUiGetDihedralCall` | The angle between two faces along an edge | |
 | `ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest` | One feature's whole definition | The tab keeps no mate's parameters, so this is how they are read |
@@ -162,7 +159,16 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 ### The rules every edit follows
 
 - Every edit is in Onshape's `category.GBTUiClientEditElementMessage` and has an `editDescription`. Most edits the server applies become one undo entry with that text, on a stack the server keeps per element, but not all: some make no entry and some are named by Onshape, as `02_onshape.md` says for each. Text comes from the class's own `constructEditMessage(what, detail)` where it has one, else `<what> : <detail>`.
-- The server takes edits only for the element registered with `ui.document.GBTUiElementChangeRegistration`, which is the one on screen. An edit for another is answered and dropped. While another element is registered, the server ignores the one on screen.
+- The server takes edits only for the elements registered with `ui.document.GBTUiElementChangeRegistration`. An edit for another is answered and dropped. While another element is registered, the server ignores the one on screen.
+
+### Elements that are not on screen
+
+Onshape registers one element, the one on screen, through the document controller's `sendElementChangeRegistrationMessage`. The message holds a list, `elementIds`, and the server takes a list of several.
+
+- **An edit to an element off screen.** With the element on screen and another both registered, the server takes edits for either, sent on the raw connection with the other element's `elementId`. Each lands as it would on screen: an undo entry on that element's own list, a new microversion for it, and a rebuild of whatever uses it, such as an Assembly that holds its parts. A Part Studio renamed from its Assembly, and an Assembly instance hidden from its Part Studio, both land this way. The element on screen keeps taking its own edits.
+- **The page drops what comes back.** Onshape's handlers drop pushes for an element that is not on screen, so the page's own models of the other element go stale. Read back from the raw connection, or from the element once it is on screen again.
+- **Switching to it can break the tab.** A person who opens the other element while both are still registered gets an empty feature list and no toolbar, which `resyncClientData()` does not always mend and a reload does. Register the element on screen alone again as soon as the edits land. The element then opens normally.
+- Onshape itself never registers more than one element. So a server change can stop this without notice.
 - A dialog's edit session is `ui.GBTUiUpdateEditRollbackState`, `ui.GBTUiBeginEdit` on an existing feature, `ui.GBTUiSpecifyFeature` per change, then `ui.GBTUiCommit`, or `ui.GBTUiCancel`. A `ui.GBTUiSpecifyFeature` and commit with no `ui.GBTUiBeginEdit` answer cleanly and change nothing. A session whose commit never came stays open on the server until cancelled.
 - An edit made while the person has a dialog open joins that dialog's session. The assembly model's `idEditingFeature` and `isOperationInProgress`, and `hasActiveFeatureController()` on the document controller, say whether one is open.
 
@@ -183,7 +189,7 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 - **A mate is edited in place**, never by REST: a REST update breaks its hidden connectors for good.
 - **Other edits Onshape's interface sends**: `ui.assembly.GBTUiPasteOccurrences` (its promise resolves when the paste fails too: check `errorEnum`), `ui.assembly.GBTUiAssemblyReplace`, `ui.assembly.GBTUiMoveToNewSubAssembly` (which makes a new element), `ui.assembly.GBTUiBatchVisibilityChange`, and the drag messages `ui.assembly.drag.GBTUiAssemblyTranslationStart`, `...Change` and `ui.assembly.drag.GBTUiAssemblyDragEnd`, with `...RotationStart` and `...RotationChange` for turns. Never send a drag start with `measureDuringDragCall: null` (see Traps in `02_onshape.md`).
 - `ui.assembly.GBTUiCreateMultipleInferencedMates` inserts parts and makes none of the mates asked for.
-- **Replicate** is an `assembly.GBTAssemblyReplicate` edit with `replicateFeature`: `seedInstances`, `seedMate`, `seedEntityType` (`FACE` or `EDGE`), `targetInstances`, and target faces or edges. Picking a seed instance and a target instance is enough: the server fills `seedMate` with the seed's only mate, and makes one copy per matching face or edge of the target.
+- **Replicate** is an `assembly.GBTAssemblyReplicate` edit with `replicateFeature`: `seedInstances`, `seedMate`, `seedEntityType` (`FACE` or `EDGE`), `targetInstances`, and target faces or edges. Its dialog fills `seedMate` with the seeds' mate once a seed is picked; the server makes one copy per matching face or edge of the target. Matching edges takes faces or planes to find them in (`edgeTargetType`), not instances.
 - **Rigid body** (`assembly.GBTMRigidFeature`) is for simulation. Onshape's Group is what makes instances move as one.
 - **New names are numbered**, as in a Part Studio: a group named "Group 1" shows as "Group 1 1".
 - **In-context edits**: `ui.assembly.GBTUiAddOrUpdateAssemblyReferenceInPartstudio` starts editing a part in the Assembly's context, and **Create version and update in assembly** sends `ui.GBTUiChangeAssemblyContext` and then `ui.assembly.GBTUiCreateExternalReferenceVersion`, which makes a version of the linked document over the socket and answers the instance's new version.
@@ -207,9 +213,10 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 
 ## FeatureScript and Feature Studios
 
-The page reaches a Feature Studio only while it is on screen.
+The page edits a Feature Studio only while it is on screen, and reads one from anywhere in the document.
 
-- **Its text** comes from the active element controller's `getEditSession()`, once `isLoaded`, `aceDocument` and `changeCache.lastMicroversionId` are set: `aceDocument.getValue()`.
+- **Its text from any element** comes from Onshape's search across Feature Studios, `ui.featurescript.GBTUiFSSearchRequest`, a call that changes nothing. With `regularExpression: true` and `searchString` `[\s\S]+`, the answer's `elementIdToMatches[elementId][0].matchingLines` holds each studio's whole text as the server has it, which leaves out typing still open in an editor that has not synced. `elementNameGlobFilter` narrows the search by tab name, and `complete` says whether the search covered every studio.
+- **Its text on screen** comes from the active element controller's `getEditSession()`, once `isLoaded`, `aceDocument` and `changeCache.lastMicroversionId` are set: `aceDocument.getValue()`.
 - **A write** goes only when `changeCache.areAllEditsSyncronized()` (Onshape's spelling) is true, since otherwise someone is typing. It is `ui.featurescript.GBTUiFeatureScriptEdit` with `baseMicroversion` the session's last microversion and one change of a span's `start`, `end` and `newText`. The server pushes `ui.featurescript.GBTUiFeatureScriptData` echoing the `messageId` with the new microversion, and the editor applies it as it does a collaborator's edit.
 - **The compile result** is `ui.featurescript.GBTUiFeatureStudiosAnalysisStatus`, whose `elementIdToAnalysis[elementId]` holds `notices` (level 0 internal, 1 error, 2 warning, 3 info) and `featureSpecs`. Each notice's place is in its `stackTrace`, a list of `line`, `column`, `endLine` and `endColumn`. Match it by microversion.
 - **Commit** with `ui.GBTUiCommitFeatureStudios {featureStudioIds}` once nothing is at level 1 or below. Features placed from the studio move to the new code by themselves.
@@ -253,8 +260,8 @@ Onshape's renderer is its own WebGL2 engine, reached through the viewer, `getOpe
 
 - Selection lists drive highlights: `manager.handleSelectionListHighlights(name, list, type)` registers a list of the page's own and highlights it natively, with types such as `PRE`, `ENTITY`, `PART`, `SECONDARY` and `ERROR`. Resetting a list clears every highlight of its type, so take entries out one by one.
 - `viewer.getReferenceHighlights().updateHighlightColor(type, [r, g, b])` recolours a type on the page; with no colour it restores it. `btTs.selectionMgr.setCommentHighlightForDeterministicIds(ids, path)` highlights any entities, and `clearCommentHighlights()` clears them.
-- `setOccurrenceAlphaModifier(occurrence, alpha)` fades a part, which still takes clicks unless it is also hidden from picks. The fade is lost on a rebuild and when another element is shown.
-- `BTAppearanceConstants.getManager().editConstant(...)` writes to the person's local storage and lasts across reloads: do not use it.
+- `setOccurrenceAlphaModifier(occurrence, alpha)` keeps an alpha for an occurrence, which still takes clicks unless it is also hidden from picks. In a Part Studio it draws no differently: an opaque body stays opaque. The alpha is lost on a rebuild and when another element is shown.
+- `BTAppearanceConstants.getManager().editConstant(...)` writes to the person's local storage and lasts across reloads: do not use it. The toolkit's graphics values set `constants` directly (see [02_onshape.md](02_onshape.md)).
 
 ### Drawing in the scene
 

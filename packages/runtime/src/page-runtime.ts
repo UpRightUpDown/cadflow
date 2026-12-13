@@ -1,13 +1,17 @@
+import type { WatchedOutside } from '@cadflow/contracts/events';
 import { eventKinds } from '@cadflow/contracts/package';
 import { type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
+import { sameValue } from './setting-value.ts';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/toolkit/onshape-document';
 import { withDrawing } from '@cadflow/toolkit/onshape-drawing';
+import { onshapeExport, withExport, type OnshapeExport } from '@cadflow/toolkit/onshape-export';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type ToolkitCheck, type Watch } from '@cadflow/toolkit/onshape-page';
 import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
-import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
+import { onshapeScreen, withScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
+import { onshapeView, withView, type OnshapeView } from '@cadflow/toolkit/onshape-view';
 import { planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { jsonCopy, Listeners } from './chain.ts';
@@ -19,12 +23,16 @@ import type { IconNode, ScreenRaw } from './screen-types.ts';
 export interface PageHost {
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
-  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument` or `onshapeScreen`, in the page's own world and answers it. */
+  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument`, `onshapeView`, `onshapeExport` or `onshapeScreen`, in the page's own world and answers it. */
+  // The screen's first: it would also fit the shapes of the ones that only self-test and call.
+  toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
   toolkit(make: typeof onshapePage, fail: string[]): OnshapePage;
+  // Before the others: an OnshapeView would also fit their shapes.
+  toolkit(make: typeof onshapeView, fail: string[]): OnshapeView;
   toolkit(make: typeof onshapeChanges, fail: string[]): OnshapeChanges;
   toolkit(make: typeof onshapeCommands, fail: string[]): OnshapeCommands;
   toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
-  toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
+  toolkit(make: typeof onshapeExport, fail: string[]): OnshapeExport;
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
   world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[]): Promise<void>;
   /** Runs one more script in a world `world` made. */
@@ -231,21 +239,54 @@ const bootstrap = `(() => {
     events: Object.freeze({ on, emit }),
     document: Object.freeze({
       info: () => toolkit('document.info'),
+      name: () => toolkit('document.name'),
       units: () => toolkit('document.units'),
       setUnits: (units) => toolkit('document.setUnits', { units }),
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
       addVariableStudio: () => toolkit('document.addVariableStudio'),
+      featureStudios: () => toolkit('document.featureStudios'),
     }),
-    variableStudio: Object.freeze({ variables: () => toolkit('variableStudio.variables'), setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }) }),
-    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), parts: () => toolkit('partStudio.parts'), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), change: (changes, options) => step('partStudio.change', changes, options) }),
+    documents: Object.freeze({
+      find: (options) => toolkit('documents.find', options === undefined ? {} : options),
+      versions: (document) => toolkit('documents.versions', { document }),
+      contents: (document, version) => toolkit('documents.contents', { document, version }),
+    }),
+    variableStudio: Object.freeze({
+      variables: () => toolkit('variableStudio.variables'),
+      setVariable: (name, expression) => toolkit('variableStudio.setVariable', { name, expression }),
+      addVariable: (name, expression, type) => toolkit('variableStudio.addVariable', type === undefined ? { name, expression } : { name, expression, type }),
+      deleteVariable: (name) => toolkit('variableStudio.deleteVariable', { name }),
+    }),
+    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), feature: (id) => toolkit('partStudio.feature', { id }), sketch: (id) => toolkit('partStudio.sketch', { id }), parts: () => toolkit('partStudio.parts'), geometry: (ids) => toolkit('partStudio.geometry', { ids }), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), measure: (ids) => toolkit('partStudio.measure', { ids }), massProperties: (parts) => toolkit('partStudio.massProperties', parts === undefined ? {} : { parts }), change: (changes, options) => step('partStudio.change', changes, options), export: (options) => toolkit('partStudio.export', options) }),
     assembly: Object.freeze({
       tree: () => toolkit('assembly.tree'),
       configuration: (instance) => toolkit('assembly.configuration', { instance }),
+      mateValues: (mate) => toolkit('assembly.mateValues', { mate }),
       billOfMaterials: () => toolkit('assembly.billOfMaterials'),
       setPartNumber: (row, partNumber) => toolkit('assembly.setPartNumber', { row, partNumber }),
+      measure: (entities) => toolkit('assembly.measure', { entities }),
+      massProperties: (instances) => toolkit('assembly.massProperties', instances === undefined ? {} : { instances }),
       change: (changes, options) => step('assembly.change', changes, options),
+      export: (options) => toolkit('assembly.export', options),
     }),
-    view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
+    view: Object.freeze({
+      turnTo: (view) => toolkit('view.turnTo', { view }),
+      fit: () => toolkit('view.fit'),
+      camera: () => toolkit('view.camera'),
+      setCamera: (camera) => toolkit('view.setCamera', { camera }),
+      namedViews: () => toolkit('view.namedViews'),
+      showNamedView: (name) => toolkit('view.showNamedView', { name }),
+      renderMode: () => toolkit('view.renderMode'),
+      setRenderMode: (mode) => toolkit('view.setRenderMode', { mode }),
+      section: () => toolkit('view.section'),
+      setSection: (planes) => toolkit('view.setSection', { planes }),
+      graphics: () => toolkit('view.graphics'),
+      setGraphics: (graphics) => toolkit('view.setGraphics', { graphics }),
+      setPartLook: (part, look) => toolkit('view.setPartLook', { part, look }),
+      highlight: (items, options) => toolkit('view.highlight', { ...options, items }),
+      isolate: (items, options) => toolkit('view.isolate', { ...options, items }),
+    }),
+    selection: Object.freeze({ items: () => toolkit('selection.items'), pointer: () => toolkit('selection.pointer'), set: (ids, options) => toolkit('selection.set', options && options.add !== undefined ? { ids, add: options.add } : { ids }) }),
     drawing: Object.freeze({ selection: () => toolkit('drawing.selection'), entities: () => toolkit('drawing.entities'), commands: () => toolkit('drawing.commands'), run: (id) => toolkit('drawing.run', { id }), cancel: () => toolkit('drawing.cancel') }),
     onshape: Object.freeze({
       commands: () => toolkit('onshape.commands'),
@@ -444,13 +485,23 @@ export function startPage(host: PageHost): void {
 
   // Onshape's page is watched only for the events someone listens for, and only where they happen.
   const watches = new Map<Watch, () => void>();
+  // What an outside program reads that only this page sees; the main process says while it does.
+  let outsideReads: WatchedOutside[] = [];
   // What is under the pointer: the latest Onshape said, and the latest packages were told.
   let pointerOver: string | null = null;
   let pointerTold: string | null = null;
   let pointerFrame = false;
   function emitWatched(kind: Watch, data: unknown): void {
-    if (kind === 'selection') return listeners.emit('selection.changed', { ids: (data as { ids: string[] }).ids });
-    if (kind === 'model') return listeners.emit('model.changed', { elementId: (data as { elementId: string }).elementId });
+    if (kind === 'selection') {
+      const event = { ids: (data as { ids: string[] }).ids };
+      if (outsideReads.includes('selection.changed')) host.send({ type: 'watched', name: 'selection.changed', event });
+      return listeners.emit('selection.changed', event);
+    }
+    if (kind === 'model') {
+      const event = { elementId: (data as { elementId: string }).elementId };
+      if (outsideReads.includes('model.changed')) host.send({ type: 'watched', name: 'model.changed', event });
+      return listeners.emit('model.changed', event);
+    }
     // At most once a frame, and only when what is under the pointer changed.
     pointerOver = (data as { over: string | null }).over;
     if (pointerFrame) return;
@@ -466,7 +517,7 @@ export function startPage(host: PageHost): void {
   }
   function watch(restart = false): void {
     for (const [name, kind] of Object.entries(watched) as [EventName, Watch][]) {
-      const wanted = toolkit !== null && (place === 'partStudio' || place === 'assembly') && listeners.listens(name);
+      const wanted = toolkit !== null && (place === 'partStudio' || place === 'assembly') && (listeners.listens(name) || (outsideReads as EventName[]).includes(name));
       const stop = watches.get(kind);
       if (stop && (!wanted || restart)) {
         watches.delete(kind);
@@ -504,11 +555,15 @@ export function startPage(host: PageHost): void {
       listeners.emit('place.changed', { place, previous });
       watch(true);
       screen.placeChanged();
+      // An effect names items of the tab it was shown in. Coming from no place, an effect is one
+      // made in this tab already, before the place was looked at again.
+      if (previous !== 'none') endEffects();
     } else if (shown !== element) {
       // Another tab of the same kind, such as a second Part Studio: what is watched is its own.
       element = shown;
       watch(true);
       screen.placeChanged();
+      endEffects();
     }
     if (place === 'none' || tested.has(place)) return;
     const pending = testUntil.get(place);
@@ -575,10 +630,20 @@ export function startPage(host: PageHost): void {
     tick();
   }
 
+  // The callers whose view effects may show: each ends with its caller, and all of them with the tab.
+  const withEffects = new Set<string>();
+  function endEffects(): void {
+    if (withEffects.size === 0) return;
+    withEffects.clear();
+    toolkit?.call('view.endEffects', {});
+  }
+
   function stop(run: Running): void {
     if (!run.alive) return;
     run.alive = false;
     screen.stop(run.pkg.id);
+    withEffects.delete(run.pkg.id);
+    toolkit?.call('view.endEffects', { owner: run.pkg.id });
     run.handlers.clear();
     run.functions.clear();
     listeners.forget(run.pkg.id);
@@ -631,15 +696,21 @@ export function startPage(host: PageHost): void {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
     if (name === 'onshape.commit') return commitCommand(pkg, args);
     // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
-    if (name === 'onshape.pin') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    if (name === 'onshape.pin' || name === 'view.endEffects') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    // A view effect is its caller's, to end when the caller stops.
+    if (name === 'view.highlight' || name === 'view.isolate') {
+      withEffects.add(pkg.id);
+      return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), owner: pkg.id });
+    }
     // A change of units or workspace waits for any step before it, and the next waits for it.
     // Units, part numbers, variables and new tabs go to the workspace open when they were asked for, or nowhere.
-    if (['document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'assembly.setPartNumber', 'variableStudio.setVariable'].includes(name)) {
+    const studioWrites = ['variableStudio.setVariable', 'variableStudio.addVariable', 'variableStudio.deleteVariable'];
+    if (['document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'assembly.setPartNumber', ...studioWrites].includes(name)) {
       const given = {
         ...(isJsonObject(args) ? args : {}),
         ...(name === 'document.switchWorkspace' ? {} : { workspaceId: workspaceNow() }),
         // A part number or variable also goes only to the tab on screen when it was asked for.
-        ...(name === 'assembly.setPartNumber' || name === 'variableStudio.setVariable' ? { elementId: toolkit.element() } : {}),
+        ...(name === 'assembly.setPartNumber' || studioWrites.includes(name) ? { elementId: toolkit.element() } : {}),
       };
       return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
@@ -656,6 +727,8 @@ export function startPage(host: PageHost): void {
       const given = { elementId: toolkit.element(), workspaceId: workspaceNow() };
       return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
+    // What a caller holds in the view is theirs, and is taken back when they stop.
+    if (name === 'view.setGraphics' || name === 'view.setPartLook') return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), owner: pkg.id });
     const planner = Object.hasOwn(planners, name) ? planners[name]! : null;
     if (!planner) return toolkit.call(name, args);
     const { place: where, plan } = planner;
@@ -1049,9 +1122,15 @@ export function startPage(host: PageHost): void {
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
           const page = withDrawing(
-            withDocument(
-              withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
-              host.toolkit(onshapeDocument, message.toolkit.fail),
+            withExport(
+              withView(
+                withDocument(
+                  withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
+                  host.toolkit(onshapeDocument, message.toolkit.fail),
+                ),
+                host.toolkit(onshapeView, message.toolkit.fail),
+              ),
+              host.toolkit(onshapeExport, message.toolkit.fail),
             ),
             host.drawing ? (code) => host.drawing!(code) : undefined,
             message.toolkit.fail,
@@ -1059,7 +1138,7 @@ export function startPage(host: PageHost): void {
           drawingTest = page.drawingTest;
           const kit = host.toolkit(onshapeScreen, message.toolkit.fail);
           screenKit = kit;
-          toolkit = { ...page, selfTest: (commit) => [...page.selfTest(commit), ...kit.selfTest(commit)] };
+          toolkit = withScreen(page, kit);
           screen.toolkitReady();
           waitForDocument(readyEvery, Date.now() + readyFor, () => {
             check();
@@ -1079,7 +1158,7 @@ export function startPage(host: PageHost): void {
         const was = run.settings;
         run.settings = { ...message.values };
         for (const [id, value] of Object.entries(run.settings)) {
-          if (was[id] !== value) listeners.emit('setting.changed', { id, value }, run.pkg.id);
+          if (!sameValue(was[id], value)) listeners.emit('setting.changed', { id, value }, run.pkg.id);
         }
         break;
       }
@@ -1126,6 +1205,10 @@ export function startPage(host: PageHost): void {
         break;
       case 'navigated':
         if (toolkit) watchPlace();
+        break;
+      case 'outside':
+        outsideReads = message.events;
+        watch();
         break;
     }
   });

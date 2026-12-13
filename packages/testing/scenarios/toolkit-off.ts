@@ -30,7 +30,7 @@ try {
   // ones added since included, still works.
   assert.deepEqual(
     checks.filter((c) => !c.ok).map((c) => c.piece),
-    ['viewer', 'standardViews', 'zoomFit', 'messageClasses'],
+    ['viewer', 'partGeometry', 'standardViews', 'zoomFit', 'messageClasses'],
   );
   console.log(`  toolkit.checks: ${JSON.stringify(checks)}`);
   await app.windowShot('toolkit-off-notice');

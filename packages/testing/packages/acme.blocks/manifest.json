@@ -16,7 +16,9 @@
     { "id": "acme.blocks.badReference", "title": "Add an extrude of geometry that is not there", "places": ["partStudio"] },
     { "id": "acme.blocks.halfBlock", "title": "Add a sketch and an extrude of nothing", "places": ["partStudio"] },
     { "id": "acme.blocks.misorder", "title": "Rename the last block and move it above its sketch", "places": ["partStudio"] },
-    { "id": "acme.blocks.list", "title": "List the features", "places": ["partStudio"] }
+    { "id": "acme.blocks.list", "title": "List the features", "places": ["partStudio"] },
+    { "id": "acme.blocks.insert", "title": "Insert a part from a version of a document", "places": ["partStudio"] },
+    { "id": "acme.blocks.delete", "title": "Delete a feature", "places": ["partStudio"] }
   ],
   "settings": [
     {
