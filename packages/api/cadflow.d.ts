@@ -4237,8 +4237,12 @@ export interface ScreenTools {
    * without notice: a rule that no longer matches does nothing, and one that matches something else
    * restyles that instead. Keep each rule narrow, and never hide what the person needs to work,
    * such as a dialog's buttons.
+   *
+   * An address the CSS loads, such as a picture in `url()`, must be on a site your manifest's
+   * `asks` names, as for your page code's own pictures.
    * @places onshape
    * @throws invalid-args The CSS is not text, is longer than 100,000 characters, or uses a name that is not one of cadflow's.
+   * @throws not-allowed The CSS loads an address from a site your manifest does not ask for. The message names it.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example

@@ -60,7 +60,7 @@
         },
         "network": {
           "default": [],
-          "description": "The sites your code may reach. Host code sends requests to each by http or https; page code fetches, opens WebSockets and shows pictures from each by https. Each is exactly that host; * is any site, Onshape included",
+          "description": "The sites your code may reach. Host code sends requests to each by http or https; page code fetches, opens WebSockets, shows pictures and loads what its styles name from each by https. Each is exactly that host; * is any site, Onshape included",
           "maxItems": 20,
           "type": "array",
           "items": {
