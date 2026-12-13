@@ -65,7 +65,7 @@ function page(elementType = 0) {
   const partList = { parts: [] as unknown[], getPartsArray: () => partList.parts };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActivePartListController: () => ({ partListModel: partList }) }) } } } },
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActivePartListController: () => ({ partListModel: partList }), getActiveFeatureController: () => null }) } } } },
       graphics: { viewer: { getActiveViewer: () => viewer } },
       selectionMgr: { getSelectionList: () => selected, getPreselectionList: () => hovered },
       elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: {} } } } },
@@ -547,6 +547,7 @@ describe('onshapePage', () => {
       { piece: 'sketchGeometry', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'standardViews', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'zoomFit', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
+      { piece: 'featureDialogs', ok: true },
     ]);
     expect(toolkit.call('view.fit', {})).toEqual({
       error: { code: 'not-available', message: "view.fit is off: Onshape's page has changed and cadflow could not find the viewer. Onshape itself is fine." },
@@ -601,7 +602,7 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'standardViews', 'zoomFit']);
+    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'standardViews', 'zoomFit', 'featureDialogs']);
   });
 
   describe('watch', () => {
@@ -655,6 +656,57 @@ describe('onshapePage', () => {
       stop?.();
       expect(seen).toEqual([{ elementId: 'e1' }, { elementId: 'e1' }]);
       expect(changes.get('change:microversionId')?.size).toBe(0);
+    });
+
+    it('tells of each feature dialog that opens, once, even when the same feature opens again', async () => {
+      const { root } = page();
+      // The dialog Onshape shows, and the feature its active feature controller edits.
+      let dialog: object | null = null;
+      let feature: { getFeatureType(): string; getFeatureId(): string; getIsNewFeature(): boolean } | null = null;
+      const pageChanged = new Set<() => void>();
+      const dom = root as unknown as Record<string, unknown>;
+      dom.document = { ...root.document, documentElement: {}, querySelector: (selector: string) => (selector === '#feature-dialog' ? dialog : null) };
+      dom.MutationObserver = class {
+        constructor(readonly fn: () => void) {}
+        observe() {
+          pageChanged.add(this.fn);
+        }
+        disconnect() {
+          pageChanged.delete(this.fn);
+        }
+      };
+      (root.btTs.ui.controller.documentcontroller.Controller as Record<string, unknown>).getOpenDocumentController = () => ({ getActiveFeatureController: () => (feature ? { featureModel: feature } : null) });
+      const open = (type: string, id: string, isNew: boolean) => {
+        dialog = {};
+        feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => isNew };
+        for (const fn of pageChanged) fn();
+      };
+      const close = () => {
+        dialog = null;
+        feature = null;
+        for (const fn of pageChanged) fn();
+      };
+      const seen: unknown[] = [];
+      const stop = onshapePage({ fail: [] }, root).watch('dialog', (data) => seen.push(data));
+      open('extrude', 'F9', true);
+      // Onshape redraws the open dialog's rows as the person works: the same dialog, not a new one.
+      for (const fn of pageChanged) fn();
+      close();
+      open('linearPattern', 'F3', false);
+      close();
+      open('linearPattern', 'F3', false);
+      await later();
+      stop?.();
+      close();
+      open('extrude', 'F10', true);
+      await later();
+      expect(seen).toEqual([
+        { feature: 'extrude', featureId: 'F9', isNew: true },
+        { feature: 'linearPattern', featureId: 'F3', isNew: false },
+        { feature: 'linearPattern', featureId: 'F3', isNew: false },
+      ]);
+      expect(pageChanged.size).toBe(0);
+      expect(onshapePage({ fail: ['featureDialogs'] }, root).watch('dialog', () => {})).toBeNull();
     });
 
     it('watches nothing when its piece is off, and never lets a watcher that fails reach Onshape', async () => {

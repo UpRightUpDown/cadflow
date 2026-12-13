@@ -53,6 +53,8 @@ export interface ScreenRaw {
   topRow(item: unknown): ToolkitAnswer;
   toolbar(items: unknown): ToolkitAnswer;
   menu(items: unknown): ToolkitAnswer;
+  /** Puts the package's stylesheet in Onshape's page, in place of its last; empty text takes it away. */
+  css(text: unknown): ToolkitAnswer;
   /** A component threw: the package's interface turns off in this tab. */
   failed(message: string, stack: string): void;
 }

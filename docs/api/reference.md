@@ -1986,6 +1986,29 @@ cadflow.screen.menu([{ command: 'acme.count' }]);
 cadflow.screen.menu([]);
 ```
 
+### cadflow.screen.css
+
+```ts
+css(text: string): void;
+```
+
+Puts your stylesheet in Onshape's page, in place of the one you put there before, to restyle Onshape's own dialogs and controls. Give empty text to take it away; it also goes when your package is turned off. The CSS names Onshape's page as it is today, which cadflow does not check and Onshape changes without notice: a rule that no longer matches does nothing, and one that matches something else restyles that instead. Keep each rule narrow, and never hide what the person needs to work, such as a dialog's buttons. At most 100,000 characters.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The CSS is not text, or longer than 100,000 characters.
+- `screen-off`: Your interface was turned off in this tab after one of its components threw.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+cadflow.screen.css('#feature-dialog[feature-type="extrude"] .ns-dialog-title { font-style: italic; }');
+cadflow.screen.css('');
+```
+
 ### cadflow.files.dataFolder
 
 ```ts
@@ -2944,6 +2967,7 @@ The events, by name, with what each carries: cadflow's, and those of the package
 | `pointer.moved` | `{ over: string \| null }` | After: what is under the pointer in the 3D view changed, at most once a frame. `over` is Onshape's id of it, or null. |
 | `model.changing` | `ModelChangingEvent` | Before: a package, or an outside program as the package `outside`, is about to change the Part Studio or Assembly on screen, with `partStudio.change` or `assembly.change`; `place` says which. Pass on changed `changes`, or stop the step, which then fails with `cancelled`. |
 | `model.changed` | `{ elementId: string }` | After: the model changed, by an edit or an undo, by anyone. |
+| `dialog.opened` | `{ feature: string; featureId: string; isNew: boolean }` | After: one of Onshape's feature dialogs opened in the Part Studio or Assembly on screen, for a new feature or an edit: Extrude, a sketch, a mate and the like. `feature` is its kind, such as `extrude`, `featureId` the feature's id as `partStudio.features` gives it, and `isNew` whether it is a new feature. Your code may add to the dialog in Onshape's page, as any script on it can; Onshape takes the dialog and what you added out of the page as it closes. If Onshape's page changes so cadflow cannot tell a dialog opened, this event stops coming, and the person is told once that part of cadflow is off. |
 
 ### EventName
 

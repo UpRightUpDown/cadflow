@@ -224,7 +224,7 @@ const bootstrap = `(() => {
   const noScreen = (name) => () => { throw Object.assign(new Error('cadflow.screen.' + name + ' needs a tab where cadflow can show an interface.'), { code: 'not-available' }); };
   const screen = typeof makeScreen === 'function'
     ? makeScreen(raw.screen)
-    : Object.freeze(Object.fromEntries(['show', 'progress', 'ask', 'pick', 'takeInput', 'topRow', 'toolbar', 'menu'].map((name) => [name, noScreen(name)])));
+    : Object.freeze(Object.fromEntries(['show', 'progress', 'ask', 'pick', 'takeInput', 'topRow', 'toolbar', 'menu', 'css'].map((name) => [name, noScreen(name)])));
   globalThis.cadflow = Object.freeze({
     screen,
     commands: Object.freeze({ handle: (id, fn) => { unwrap(raw.handle(String(id), answering(fn))); } }),
@@ -322,7 +322,7 @@ const traceBatch = 200;
 const since = (start: number) => Math.round((performance.now() - start) * 10) / 10;
 
 // The events that come from watching Onshape's page, and what each watches.
-const watched: Partial<Record<EventName, Watch>> = { 'selection.changed': 'selection', 'pointer.moved': 'pointer', 'model.changed': 'model' };
+const watched: Partial<Record<EventName, Watch>> = { 'selection.changed': 'selection', 'pointer.moved': 'pointer', 'model.changed': 'model', 'dialog.opened': 'dialog' };
 
 // A plain object, from any world: its prototype is an Object.prototype, or it has none.
 const isJsonObject = (value: unknown): value is JsonObject => {
@@ -492,6 +492,10 @@ export function startPage(host: PageHost): void {
       const event = { elementId: (data as { elementId: string }).elementId };
       if (outsideReads.includes('model.changed')) host.send({ type: 'watched', name: 'model.changed', event });
       return listeners.emit('model.changed', event);
+    }
+    if (kind === 'dialog') {
+      const { feature, featureId, isNew } = data as { feature: string; featureId: string; isNew: boolean };
+      return listeners.emit('dialog.opened', { feature, featureId, isNew });
     }
     // At most once a frame, and only when what is under the pointer changed.
     pointerOver = (data as { over: string | null }).over;

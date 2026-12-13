@@ -12,8 +12,8 @@ export interface ToolkitCheck {
   message?: string;
 }
 export type ToolkitAnswer = { value: unknown } | { error: { code: string; message: string } };
-/** What can be watched in Onshape's page: the selection, what is under the pointer, and the model's version. */
-export type Watch = 'selection' | 'pointer' | 'model';
+/** What can be watched in Onshape's page: the selection, what is under the pointer, the model's version, and a feature's dialog opening. */
+export type Watch = 'selection' | 'pointer' | 'model' | 'dialog';
 
 export interface OnshapePage {
   /** Whether a document is open with its tab on screen, so the self-test can run. */
@@ -223,6 +223,18 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const viewer = use('viewer');
         if (!isFunction(viewer, 'zoomFit')) throw new Missing('Not found on the viewer.');
         return viewer;
+      },
+    },
+    // What says which feature the open dialog edits. The dialog itself is in the page only while
+    // open, so the self-test cannot look for it.
+    featureDialogs: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        const found = ((((any.btTs as Any | undefined)?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller as Any | undefined;
+        const controller = typeof found?.getOpenDocumentController === 'function' ? (found.getOpenDocumentController as () => unknown)() : undefined;
+        if (controller == null) throw new Missing('Not found.');
+        if (!isFunction(controller, 'getActiveFeatureController')) throw new Missing('Found, but not in the shape cadflow expects.');
+        return controller;
       },
     },
   };
@@ -899,6 +911,32 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           };
           element.on('change:microversionId', changed);
           return () => element.off('change:microversionId', changed);
+        }
+        if (kind === 'dialog') {
+          type Feature = { getFeatureType: () => unknown; getFeatureId: () => unknown; getIsNewFeature: () => unknown };
+          const controller = use('featureDialogs') as { getActiveFeatureController: () => { featureModel?: Feature } | null };
+          const doc = any.document as unknown as { querySelector: (selector: string) => unknown; documentElement: unknown };
+          // Onshape makes the dialog anew each time one opens and takes it out as it closes; it
+          // redraws the rows inside as the person works, which is the same dialog.
+          let shown = doc.querySelector('#feature-dialog');
+          const observer = new (any.MutationObserver as unknown as new (fn: () => void) => { observe: (target: unknown, options: object) => void; disconnect: () => void })(() => {
+            const now = doc.querySelector('#feature-dialog');
+            if (now === shown) return;
+            shown = now;
+            if (!now) return;
+            try {
+              const feature = controller.getActiveFeatureController()?.featureModel;
+              const type = feature?.getFeatureType();
+              const featureId = feature?.getFeatureId();
+              if (typeof type !== 'string' || typeof featureId !== 'string') return;
+              last = undefined;
+              tell({ feature: type, featureId, isNew: feature!.getIsNewFeature() === true });
+            } catch {
+              // A dialog of another kind, or one Onshape changed: it is not told.
+            }
+          });
+          observer.observe(doc.documentElement, { childList: true, subtree: true });
+          return () => observer.disconnect();
         }
         const piece = kind === 'selection' ? 'selection' : 'pointer';
         const read = () => {
