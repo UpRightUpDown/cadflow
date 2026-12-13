@@ -1082,13 +1082,16 @@ describe('Packages with tabs of their own', () => {
   });
 
   it("runs its package's own commands for a tab, and no other", async () => {
-    const { packages } = withTab();
+    const { commands, packages } = withTab();
     const opened: string[] = [];
     packages.openTab = async (url) => (opened.push(url), 'opened');
+    let ranOther = false;
+    commands.register({ id: 'tabs.new', title: 'New tab', run: () => void (ranOther = true) });
     packages.turnOn('acme.tabs');
     expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'acme.tabs.parts', args: {} })).toEqual({ value: 'opened' });
     expect(opened).toEqual(['cadflow-package://acme.tabs/tabs/parts.html']);
     expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'tabs.new', args: {} })).toMatchObject({ error: { code: 'command-not-found' } });
+    expect(ranOther).toBe(false);
   });
 });
 
