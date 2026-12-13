@@ -21,7 +21,7 @@ To add a command, do the following:
    });
    ```
 
-The command shows in the palette with its title and key while the package is on. cadflow offers it, and runs its key, only in the places it names: `onshape` is any Onshape document, `partStudio` a Part Studio on screen, `assembly` an Assembly on screen and `drawing` a Drawing on screen. Without `places`, it works in any Onshape document.
+The command shows in the palette with its title and key while the package is on. cadflow offers it, and runs its key, only in the places it names: `onshape` is any Onshape document, `partStudio` a Part Studio on screen, `assembly` an Assembly on screen, `variableStudio` a Variable Studio on screen and `drawing` a Drawing on screen. Without `places`, it works in any Onshape document.
 
 ## Keys
 

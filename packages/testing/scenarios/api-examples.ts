@@ -9,7 +9,7 @@
 // person, as a pick does, is skipped: only the person can answer it. npm run check:docs type-checks every example, these too, without Onshape.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { tabsOpen } from '@cadflow/contracts/operations';
+import { tabsClose, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { acmeManifest } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
@@ -23,8 +23,7 @@ const inVariableStudio = (code: string) => code.includes('cadflow.variableStudio
 const inDrawing = (code: string) => code.includes('cadflow.drawing.');
 const placeOf = (example: (typeof examples)[number]) =>
   example.host ? 'app' : inAssembly(example.code) ? 'assembly' : inVariableStudio(example.code) ? 'variableStudio' : inDrawing(example.code) ? 'drawing' : 'partStudio';
-// A Variable Studio is no place a command names: its commands run anywhere in Onshape.
-const placesOf = (example: (typeof examples)[number]) => [placeOf(example) === 'variableStudio' ? 'onshape' : placeOf(example)];
+const placesOf = (example: (typeof examples)[number]) => [placeOf(example)];
 const stage = { app: 0, partStudio: 0, variableStudio: 1, assembly: 2, drawing: 3 };
 const handledBy = (code: string) => [...code.matchAll(/cadflow\.commands\.handle\('([^']+)'/g)].map((m) => m[1]!);
 // The commands examples hand over that acme's manifest does not declare, such as the guides' own.
@@ -39,7 +38,8 @@ const manifest = {
     { id: 'acme.features', title: 'List the features', places: ['partStudio'] },
     { id: 'acme.tidy', title: 'Delete the features the run added', places: ['partStudio'] },
     { id: 'acme.addStudio', title: 'Add a Variable Studio', places: ['partStudio'] },
-    { id: 'acme.studioVariables', title: 'List the variables of the Variable Studio', places: ['onshape'] },
+    { id: 'acme.studioVariables', title: 'List the variables of the Variable Studio', places: ['variableStudio'] },
+    { id: 'acme.place', title: 'Say the place on screen', places: ['onshape'] },
     { id: 'acme.assemblyItems', title: 'List what is in the Assembly', places: ['assembly'] },
     { id: 'acme.assemblyTidy', title: 'Delete what the run added to the Assembly', places: ['assembly'] },
     ...examples.map((example, index) => ({ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: placesOf(example) })),
@@ -57,6 +57,7 @@ cadflow.commands.handle('acme.tidy', async (args) => {
   return ids;
 });
 cadflow.commands.handle('acme.addStudio', async () => cadflow.document.addVariableStudio());
+cadflow.commands.handle('acme.place', async () => (await cadflow.document.info()).place);
 cadflow.commands.handle('acme.studioVariables', async () => (await cadflow.variableStudio.variables()).map((v) => '#' + v.name + ' = ' + v.expression));
 cadflow.commands.handle('acme.assemblyItems', async () => {
   const tree = await cadflow.assembly.tree();
@@ -117,7 +118,8 @@ try {
       await logLine(client, 'acme: Started in a tab', opened);
       await logLine(client, 'toolkit: The self-test found everything', opened);
       inStudioTab = true;
-      console.log(`  opened ${studio.name}, added to the run's branch`);
+      assert.equal((await client.call(commandsRun, { id: 'acme.place' })).result, 'variableStudio');
+      console.log(`  opened ${studio.name}, added to the run's branch; the place on screen is a Variable Studio`);
     }
     if (placeOf(example) === 'assembly' && !inAssemblyTab) {
       const opened = await logMark(client);
@@ -126,6 +128,8 @@ try {
       await logLine(client, 'toolkit: The self-test found everything', opened);
       inAssemblyTab = true;
       keepInAssembly = (await client.call(commandsRun, { id: 'acme.assemblyItems' })).result as string[];
+      // A command for Variable Studios is not offered in an Assembly.
+      await assert.rejects(client.call(commandsRun, { id: 'acme.studioVariables' }), { code: 'not-available', message: /cannot run now/ });
     }
     if (placeOf(example) === 'drawing' && !inDrawingTab) {
       // The Assembly is left as it was while its tab is still on screen.
@@ -154,11 +158,18 @@ try {
         assert.fail(`${example.where}: ${id} failed: ${(error as Error).message}`);
       }
     };
+    const before = (await client.call(tabsList, {})).tabs;
     await run(`acme.example${index}`);
     const handled = handledBy(example.code);
     const answers = [];
     for (const id of handled) answers.push(`${id} answered ${JSON.stringify(await run(id))}`);
     console.log(`  ran ${example.where}${answers.length > 0 ? `; ${answers.join('; ')}` : ''}`);
+    // An example that opens a tab brings it in front: close it, and go back to the document.
+    const opened = (await client.call(tabsList, {})).tabs.filter((tab) => !before.some((was) => was.id === tab.id));
+    if (opened.length > 0) {
+      for (const tab of opened) await client.call(tabsClose, { id: tab.id });
+      await client.call(tabsSwitch, { id: before.find((tab) => tab.active)!.id });
+    }
     // What the Variable Studio's examples left in it, as its table shows it.
     if (index === lastInStudio) console.log(`  the Variable Studio holds ${JSON.stringify((await client.call(commandsRun, { id: 'acme.studioVariables' })).result)}`);
   }

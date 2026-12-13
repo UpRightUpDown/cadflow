@@ -38,15 +38,15 @@ export const packageId = z
   .refine((id) => !reservedIds.includes(id.split('.')[0]!), 'That first word belongs to cadflow');
 
 /**
- * Where a command works. `onshape` is any Onshape document; `partStudio`, `assembly` and `drawing`
- * are the tab of the document on screen. `app` is anywhere, even with no document open: such a
+ * Where a command works. `onshape` is any Onshape document; `partStudio`, `assembly`, `variableStudio`
+ * and `drawing` are the tab of the document on screen. `app` is anywhere, even with no document open: such a
  * command runs in the package's host.
  */
-const place = z.enum(['app', 'onshape', 'partStudio', 'assembly', 'drawing']);
+const place = z.enum(['app', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
 export type Place = z.infer<typeof place>;
 
 /** Where the tab on screen is: `none` for a page that is not an Onshape document. */
-export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly', 'drawing']);
+export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
 
 const ownId = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+$/, 'Use dotted words, such as acme.views.turn');
 
@@ -57,7 +57,7 @@ const manifestCommand = z
     id: ownId.describe("The command's id: your package's id, a dot, then a name of its own, such as acme.count"),
     title: z.string().min(1).max(80).describe('What the palette and the Keys screen show, such as Count the features'),
     places: z
-      .array(place.describe('onshape is any Onshape document; partStudio, assembly and drawing are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code'))
+      .array(place.describe('onshape is any Onshape document; partStudio, assembly, variableStudio and drawing are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code'))
       .min(1)
       .default(['onshape'])
       .describe('Where it works. cadflow offers it and runs its keys only there. app stands alone'),

@@ -508,23 +508,6 @@ describe('startPage', () => {
     }
   });
 
-  it('refuses commit in a Drawing, whose commands make no Part Studio feature', async () => {
-    vi.useFakeTimers();
-    try {
-      const frame = async (code: string) => (code.includes('{"name":"drawing.selfTest"') ? { value: [{ piece: 'drawingEditor', ok: true }] } : { value: [{ id: 'OSCREATEHATCH', label: 'OSCREATEHATCH' }] });
-      const page = tab({ place: () => 'drawing' }, undefined, undefined, undefined, frame);
-      const sent = page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => cadflow.onshape.commit('OSCREATEHATCH'));")]));
-      await vi.advanceTimersByTimeAsync(600);
-      await sent;
-      const ran = page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
-      await vi.advanceTimersByTimeAsync(10);
-      await ran;
-      expect(page.of('error')).toMatchObject([{ call: 1, code: 'wrong-place' }]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   // As when Onshape renames the namespace the toolkit reads it through: Onshape works, cadflow never
   // finds the document, and Onshape moves the address to the tab on screen right after it loads.
   it('reports what is missing once the wait runs out on a page that never gets ready, though the address changed meanwhile', async () => {
@@ -1384,33 +1367,11 @@ describe('startPage', () => {
       expect((await running("cadflow.functions.call('cadflow.onshape.undo')")).calls).toEqual([{ name: 'onshape.undo', args: { elementId: 'e1', workspaceId: 'w1' } }]);
     });
 
-    it('commits a feature as a step of partStudio.change, so it goes through the model.changing chain', async () => {
-      const handler = "cadflow.events.on('model.changing', (event, next) => next({ ...event, changes: event.changes.map((c) => ({ add: { ...c.add, parameters: { ...c.add.parameters, depth: '10 mm' } } })) }));";
-      const { calls, out } = await running("cadflow.onshape.commit('extrude', { depth: '25 mm', entities: [{ sketchRegions: 'F0' }] })", handler);
-      expect(out).toEqual({ added: ['F1'], refs: {} });
-      expect(calls).toEqual([
-        { name: 'onshape.commands', args: {} },
-        { name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' }, entities: { geometry: [{ sketchRegions: 'F0' }] } } } }], elementId: 'e1', workspaceId: 'w1', by: 'acme.a', progress: expect.any(Function) } },
-      ]);
-      const stopped = await running("cadflow.functions.call('cadflow.onshape.commit', { id: 'extrude' })", "cadflow.events.on('model.changing', () => ({ stopped: true }));");
-      expect(stopped.out).toMatchObject({ code: 'cancelled' });
-      expect(stopped.calls).toEqual([{ name: 'onshape.commands', args: {} }]);
-    });
-
     it('refuses a step option it does not take, such as elementId, and sends nothing', async () => {
       const old = await running("cadflow.partStudio.change([{ suppress: 'F1' }], { elementId: 'e2' })");
       expect(old.out).toEqual({ code: 'invalid-args', message: expect.stringContaining('elementId') });
       expect(old.calls).toEqual([]);
       expect((await running("cadflow.functions.call('cadflow.assembly.change', { changes: [], elementId: 'e2' })")).out).toMatchObject({ code: 'invalid-args' });
-    });
-
-    it("refuses to commit a command that is not one of Onshape's own features, or one Onshape does not offer here", async () => {
-      const custom = await running("cadflow.onshape.commit('htdBelt:d1::v2::e3::m4')");
-      expect(custom.out).toEqual({ code: 'invalid-args', message: expect.stringContaining("Belt is not one of Onshape's own Part Studio features") });
-      expect(custom.calls).toEqual([{ name: 'onshape.commands', args: {} }]);
-      expect((await running("cadflow.onshape.commit('nope')")).out).toEqual({ code: 'not-found', message: expect.stringContaining('nope') });
-      expect((await running('cadflow.onshape.commit(7)')).out).toEqual({ code: 'invalid-args', message: expect.stringContaining('id') });
-      expect((await running("cadflow.onshape.commit('extrude', { depth: 25 })")).out).toEqual({ code: 'invalid-args', message: expect.stringContaining('depth') });
     });
 
     it("runs Onshape's commands and steps of changes in a tab one after another, never in the middle of each other", async () => {
@@ -1576,22 +1537,6 @@ describe('startPage', () => {
       expect(out).toEqual({ code: 'failed', message: 'Onshape refused onshape.closeDialog: dialog lookup failed' });
     });
 
-    it('commits nothing when the tab on screen changes while it looks the command up', async () => {
-      const calls: unknown[] = [];
-      let shown = 'e1';
-      const page = tab({
-        element: () => shown,
-        call: (name: string, args: unknown) => {
-          calls.push({ name, args });
-          if (name !== 'onshape.commands') return { value: { added: ['F1'], refs: {} } };
-          return new Promise((resolve) => setTimeout(() => ((shown = 'e2'), resolve({ value: listed })), 10));
-        },
-      });
-      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${codeOf("cadflow.onshape.commit('extrude', { depth: '5 mm' })")} })();`)]));
-      const out = await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>);
-      expect(out).toEqual({ code: 'wrong-place', message: expect.stringContaining('changed') });
-      expect(calls).toEqual([{ name: 'onshape.commands', args: {} }]);
-    });
   });
 
   it('does nothing with the toolkit on a page that is not an Onshape document', async () => {
@@ -1605,7 +1550,7 @@ describe('startPage', () => {
     const library = `globalThis.shown = [];
       globalThis.__cadflowScreen = () => ({
         ask: async (question, choices) => (shown.push(['ask', question]), choices[0]),
-        pick: async (options) => (shown.push(['pick', options.prompt]), { kind: 'face', id: 'JHD', at: null }),
+        pick: async (options) => (shown.push(['pick', options.prompt]), options.prompt === 'Esc' ? null : { kind: 'face', id: 'JHD', at: null }),
         progress: (text) => (shown.push(['progress', text]), { update: (t, done) => shown.push(['note', t, done]), end: () => shown.push(['end']) }),
         show: (where, text) => (shown.push([where.place, text]), { move: (at) => shown.push(['move', at]), render: (t) => shown.push(['render', t]), close: () => shown.push(['close']) }),
       });`;
@@ -1625,6 +1570,7 @@ describe('startPage', () => {
       await page.send({ type: 'screen', call: 7, action: 'update', args: { id: 2, text: 'Gone' } });
       await page.send({ type: 'screen', call: 8, action: 'ask', args: { question: 'Replace?', choices: ['Replace', 'Keep'] } });
       await page.send({ type: 'screen', call: 9, action: 'pick', args: { kind: 'face', prompt: 'Pick a face' } });
+      await page.send({ type: 'screen', call: 10, action: 'pick', args: { kind: 'face', prompt: 'Esc' } });
       expect(answers(page)).toEqual([
         [1, {}],
         [2, {}],
@@ -1635,6 +1581,7 @@ describe('startPage', () => {
         [7, 'not-found'],
         [8, { choice: 'Replace' }],
         [9, { picked: [{ kind: 'face', id: 'JHD', at: null }] }],
+        [10, { picked: null }],
       ]);
       // Never 999: that is Electron's preload world, where cadflow's own page runtime runs.
       expect(page.worlds.map((w) => [w.id, w.name])).toEqual([[1000, 'outside control']]);
@@ -1647,6 +1594,7 @@ describe('startPage', () => {
         ['end'],
         ['ask', 'Replace?'],
         ['pick', 'Pick a face'],
+        ['pick', 'Esc'],
       ]);
     });
 
@@ -2018,7 +1966,6 @@ describe('changes for outside programs', () => {
     const given: Record<string, JsonObject> = {
       'partStudio.change': { changes: extrude },
       'assembly.change': { changes: [{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'a' } }] },
-      'onshape.commit': { id: 'extrude' },
       'document.import': { file: { name: 'bracket.step', data: 'AA==' } },
     };
     const unasked = new Set<string>();
