@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { Access } from '@cadflow/contracts/operation';
 import { allows } from '@cadflow/contracts/operation';
-import type { PairAnswer, PairAsk, PairingInfo, ProgramInfo } from '@cadflow/contracts/programs';
+import type { Changes, PairAnswer, PairAsk, PairingInfo, ProgramInfo } from '@cadflow/contracts/programs';
 import { writeWhole } from '@cadflow/runtime/jsonc-file';
 import { OperationError } from '@cadflow/runtime/operations';
 
@@ -20,6 +20,9 @@ const saved = z.object({
       digest: z.string().regex(/^[0-9a-f]{64}$/),
       paired: z.string(),
       lastActed: z.string().nullable(),
+      // A program paired before it could be asked about asks, as a new one does.
+      changes: z.enum(['read', 'ask', 'allow']).default('ask'),
+      documents: z.array(z.object({ id: z.string(), name: z.string(), changes: z.enum(['read', 'ask', 'allow']) })).default([]),
     }),
   ),
 });
@@ -57,14 +60,45 @@ export class Programs {
   }
 
   list(): ProgramInfo[] {
-    return this.#programs.map(({ digest: _, ...info }) => info);
+    return this.#programs.map(info);
+  }
+
+  /**
+   * What a program may do to a model in a document: what the person chose there, or for it. A
+   * program at read access only reads, and one at full access changes freely, as it could install
+   * code that does. Null is a program that is not paired.
+   */
+  changesFor(id: string, document: string | null): Changes | null {
+    const program = this.#programs.find((p) => p.id === id);
+    if (!program) return null;
+    if (program.access !== 'act') return program.access === 'read' ? 'read' : 'allow';
+    return program.documents.find((d) => d.id === document)?.changes ?? program.changes;
+  }
+
+  /** Chooses what a program at act access may do to models, or in one document; null there forgets the choice. */
+  setChanges(id: string, changes: Changes | null, document?: { id: string; name: string }): ProgramInfo {
+    const program = this.#programs.find((p) => p.id === id);
+    if (!program) throw new OperationError('program-not-found', 'No paired program has that id.');
+    if (program.access !== 'act') throw new OperationError('not-act', `${program.name} has ${program.access} access, so it ${program.access === 'read' ? 'only reads' : 'changes freely'}.`);
+    if (changes === null && !document) throw new OperationError('invalid-args', 'A program always has a choice of its own: give a document to forget the choice there.');
+    const others = program.documents.filter((d) => d.id !== document?.id);
+    const next: Saved = document
+      ? { ...program, documents: changes === null ? others : [...others, { id: document.id, name: document.name, changes }] }
+      : { ...program, changes: changes! };
+    try {
+      this.#save(this.#programs.map((p) => (p === program ? next : p)));
+    } catch (error) {
+      throw new OperationError('not-saved', `programs.json could not be written: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    this.#changed();
+    return info(next);
   }
 
   /** The paired program that holds this token, or null. */
-  find(token: string): { id: string; access: Access } | null {
+  find(token: string): { id: string; name: string; access: Access } | null {
     const given = digest(token);
     const found = this.#programs.find((p) => timingSafeEqual(Buffer.from(p.digest, 'hex'), given));
-    return found ? { id: found.id, access: found.access } : null;
+    return found ? { id: found.id, name: found.name, access: found.access } : null;
   }
 
   subscribe(listener: () => void): () => void {
@@ -108,6 +142,8 @@ export class Programs {
       digest: digest(token).toString('hex'),
       paired: this.#now().toISOString(),
       lastActed: null,
+      changes: 'ask',
+      documents: [],
     };
     try {
       this.#save([...this.#programs, program]);
@@ -118,8 +154,7 @@ export class Programs {
     }
     waiting.answer({ approved: true, token, access: given });
     this.#changed();
-    const { digest: _, ...info } = program;
-    return info;
+    return info(program);
   }
 
   decline(): void {
@@ -174,6 +209,13 @@ export class Programs {
   #changed(): void {
     for (const listener of this.#listeners) listener();
   }
+}
+
+// What the person and programs see of a program: never its token's digest, and what it may do to
+// models as its access makes it.
+function info({ digest: _, ...program }: Saved): ProgramInfo {
+  if (program.access === 'act') return program;
+  return { ...program, changes: program.access === 'read' ? 'read' : 'allow', documents: [] };
 }
 
 // A missing or broken file pairs nothing: every paired token is refused until the person pairs again.

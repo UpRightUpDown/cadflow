@@ -1,0 +1,93 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { Approvals } from './approvals.ts';
+import { Programs } from './programs.ts';
+
+const doc = '0123456789abcdef01234567';
+
+async function setUp(...levels: ('read' | 'act' | 'full')[]) {
+  const programs = new Programs(mkdtempSync(join(tmpdir(), 'cadflow-approvals-')));
+  const ids: string[] = [];
+  for (const [index, access] of levels.entries()) {
+    const answer = programs.ask({ name: `Program ${index + 1}`, access });
+    ids.push(programs.approve().id);
+    await answer;
+  }
+  let changes = 0;
+  const approvals = new Approvals({ programs, documentName: () => 'Robot Arm', onChange: () => changes++ });
+  const ask = (programIds = ids, document: string | null = doc, ended?: AbortSignal) => approvals.ask({ page: 1, document, programs: programIds, what: ['Undo'] }, ended);
+  return { programs, approvals, ids, ask, changes: () => changes };
+}
+
+describe('Approvals', () => {
+  it('holds a change for the person, shows it, and makes it once they allow it', async () => {
+    const { approvals, ask, changes } = await setUp('act');
+    const answer = ask();
+    expect(approvals.waiting).toEqual({ programs: ['Program 1'], document: { id: doc, name: 'Robot Arm' }, what: ['Undo'], more: 0 });
+    expect(changes()).toBe(1);
+    approvals.answer(true);
+    expect(await answer).toEqual({ allowed: true });
+    expect(approvals.waiting).toBeNull();
+  });
+
+  it('answers in the order asked, and refuses with a reason the program can pass on', async () => {
+    const { approvals, ask } = await setUp('act');
+    const first = ask();
+    const second = ask();
+    expect(approvals.waiting?.more).toBe(1);
+    approvals.answer(false);
+    approvals.answer(true);
+    expect(await first).toEqual({ allowed: false, reason: 'You refused this change.' });
+    expect(await second).toEqual({ allowed: true });
+  });
+
+  it('refuses at once for a program that only reads, and allows at once where every program may change', async () => {
+    const { programs, approvals, ids, ask } = await setUp('act', 'read', 'full');
+    expect(await ask([ids[1]!])).toMatchObject({ allowed: false, reason: expect.stringContaining('Program 2 may only read this document') });
+    expect(await ask([ids[2]!])).toEqual({ allowed: true });
+    programs.setChanges(ids[0]!, 'allow', { id: doc, name: 'Robot Arm' });
+    expect(await ask([ids[0]!, ids[2]!])).toEqual({ allowed: true });
+    // Another document keeps the program's own choice.
+    void ask([ids[0]!], 'fedcba9876543210fedcba98');
+    expect(approvals.waiting).not.toBeNull();
+  });
+
+  it('refuses what waits when the person sets the program to read, unpairs it, or the tab goes', async () => {
+    const { programs, approvals, ids, ask } = await setUp('act');
+    const first = ask();
+    programs.setChanges(ids[0]!, 'read', { id: doc, name: 'Robot Arm' });
+    expect(await first).toMatchObject({ allowed: false });
+    programs.setChanges(ids[0]!, null, { id: doc, name: 'Robot Arm' });
+    const ended = new AbortController();
+    const second = ask(ids, doc, ended.signal);
+    ended.abort();
+    expect(await second).toMatchObject({ allowed: false, reason: expect.stringContaining('tab closed') });
+    const third = ask();
+    programs.revoke(ids[0]!);
+    expect(await third).toMatchObject({ allowed: false, reason: expect.stringContaining('no longer paired') });
+    expect(approvals.waiting).toBeNull();
+  });
+
+  it('lets the program change the document from now on when the person always allows it there', async () => {
+    const { programs, approvals, ids, ask } = await setUp('act');
+    const answer = ask();
+    approvals.allowHere();
+    expect(await answer).toEqual({ allowed: true });
+    expect(programs.changesFor(ids[0]!, doc)).toBe('allow');
+    expect(programs.changesFor(ids[0]!, 'fedcba9876543210fedcba98')).toBe('ask');
+  });
+
+  it('refuses for the person when they do not answer in time', async () => {
+    vi.useFakeTimers();
+    try {
+      const { ask } = await setUp('act');
+      const answer = ask();
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(await answer).toMatchObject({ allowed: false, reason: expect.stringContaining('did not answer within 5 minutes') });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -130,3 +130,39 @@ describe('Programs', () => {
     expect(changes).toBe(3);
   });
 });
+
+describe('what programs may do to models', () => {
+  const doc = '0123456789abcdef01234567';
+
+  it('lets a program at act access ask until the person chooses, for it and for one document, and keeps the choice', async () => {
+    const dir = folder();
+    const programs = new Programs(dir);
+    const { program } = await pair(programs, 'Claude', 'act');
+    expect(program).toMatchObject({ changes: 'ask', documents: [] });
+    expect(programs.changesFor(program.id, doc)).toBe('ask');
+    programs.setChanges(program.id, 'read');
+    programs.setChanges(program.id, 'allow', { id: doc, name: 'Robot Arm' });
+    expect(programs.changesFor(program.id, doc)).toBe('allow');
+    expect(programs.changesFor(program.id, 'fedcba9876543210fedcba98')).toBe('read');
+    expect(new Programs(dir).list()).toEqual([expect.objectContaining({ changes: 'read', documents: [{ id: doc, name: 'Robot Arm', changes: 'allow' }] })]);
+    programs.setChanges(program.id, null, { id: doc, name: 'Robot Arm' });
+    expect(programs.changesFor(program.id, doc)).toBe('read');
+    expect(() => programs.setChanges(program.id, null)).toThrow(expect.objectContaining({ code: 'invalid-args' }));
+  });
+
+  it('keeps a program at read access to reading and lets one at full access change, whatever the file says', async () => {
+    const programs = new Programs(folder());
+    const reader = (await pair(programs, 'Viewer', 'read')).program;
+    const owner = (await pair(programs, 'Admin', 'full')).program;
+    expect([programs.changesFor(reader.id, doc), programs.changesFor(owner.id, doc), programs.changesFor('nobody', doc)]).toEqual(['read', 'allow', null]);
+    expect(() => programs.setChanges(reader.id, 'allow')).toThrow(expect.objectContaining({ code: 'not-act' }));
+    expect(programs.list().map((p) => p.changes)).toEqual(['read', 'allow']);
+  });
+
+  it('asks for a program paired before there was a choice', () => {
+    const dir = folder();
+    const digest = 'a'.repeat(64);
+    writeFileSync(join(dir, 'programs.json'), JSON.stringify({ programs: [{ id: 'p1', name: 'Old', access: 'act', digest, paired: '2026-12-01T00:00:00Z', lastActed: null }] }));
+    expect(new Programs(dir).changesFor('p1', doc)).toBe('ask');
+  });
+});
