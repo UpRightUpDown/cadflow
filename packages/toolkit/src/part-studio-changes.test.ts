@@ -162,6 +162,9 @@ describe('planChanges', () => {
     expect(failure([{ arc: 'a', center: [0, 0], from: [7.3, 4.6], to: [27.74, 17.48], clockwise: true }])).toContain('arc a starts and ends at the same angle');
     expect(failure([{ ellipse: 'e', center: [0, 0], radius: 2, minorRadius: 3 }])).toContain('ellipse e has a minor radius larger than its radius');
     expect(failure([{ point: 'p', at: [0, 0] }, { slot: 'p', width: 2 }])).toContain('A slot goes around p, which is no line or arc of the sketch');
+    // A name a constraint could mean two ways.
+    expect(failure([{ line: 'a', from: [0, 0], to: [1, 0] }, { point: 'a.start', at: [2, 2] }])).toContain('a.start names both an entity and a point of a');
+    expect(failure([{ point: 'a.start', at: [2, 2] }, { line: 'a', from: [0, 0], to: [1, 0] }])).toContain('a.start names both an entity and a point of a');
     expect(failure([{ spline: [[0, 0]] }])).toContain('A spline goes through at least 2 points');
     expect(failure([{ spline: [[0, 0], [1, 1]], closed: true }])).toContain('A closed spline goes through at least 3 points');
     expect(failure([{ spline: [[0, 0], [1, 1], [1, 1]] }])).toContain('the same point twice in a row');

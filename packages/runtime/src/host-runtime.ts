@@ -172,7 +172,9 @@ const bootstrap = `'use strict';
         name: pageOnlyAsync('document.name'),
         setUnits: pageOnlyAsync('document.setUnits'),
         switchWorkspace: pageOnlyAsync('document.switchWorkspace'),
+        tabs: pageOnlyAsync('document.tabs'),
         units: pageOnlyAsync('document.units'),
+        workspaces: pageOnlyAsync('document.workspaces'),
       }),
       documents: freeze({
         contents: pageOnlyAsync('documents.contents'),
@@ -211,8 +213,8 @@ const bootstrap = `'use strict';
       log: log('info'),
       net: freeze({
         fetch: (url, init) => {
-          const { method, headers, body } = init || {};
-          return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }) });
+          const { method, headers, body, as } = init || {};
+          return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }), ...(as === undefined ? {} : { as: S(as) }) });
         },
       }),
       notify: (text, options) => { send({ op: 'notice', text: S(text), ...noticeOf(options) }); },
@@ -369,7 +371,7 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('files.pick'), id, save: z.boolean(), title: z.string(), filters: z.unknown() }),
   z.object({ op: z.literal('files.readPicked'), id, picked: z.number(), as: z.string().optional() }),
   z.object({ op: z.literal('files.writePicked'), id, picked: z.number(), text: z.string(), as: z.string().optional() }),
-  z.object({ op: z.literal('fetch'), id, url: z.string(), method: z.string(), headers: z.unknown(), body: z.string().optional() }),
+  z.object({ op: z.literal('fetch'), id, url: z.string(), method: z.string(), headers: z.unknown(), body: z.string().optional(), as: z.string().optional() }),
   z.object({ op: z.literal('run'), id, name: z.string(), args: z.unknown(), input: z.string().optional() }),
 ]);
 type FromContext = z.infer<typeof fromContext>;
@@ -665,9 +667,13 @@ function bytesOf(text: string, encoding: 'utf8' | 'base64'): Buffer {
 }
 
 /** Sends a request to a host the manifest named, and follows redirects only to hosts it named. */
-async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }>): Promise<{ status: number; ok: boolean; headers: Record<string, string>; text: string }> {
+async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }>): Promise<{ status: number; ok: boolean; headers: Record<string, string> } & ({ text: string } | { data: string })> {
   const headers = headersOf.safeParse(m.headers);
   if (!headers.success) throw new OperationError('invalid-args', 'Give headers as an object of texts.');
+  // One option says both the body and the answer are base64. A text body stays a string, so fetch
+  // still marks it text/plain when no header says otherwise.
+  const as = encodingOf(m.as, 'as');
+  const sent = m.body === undefined || as === 'utf8' ? m.body : bytesOf(m.body, as);
   let url: URL;
   try {
     url = new URL(m.url);
@@ -675,9 +681,9 @@ async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }
     throw new OperationError('invalid-args', `${m.url} is not an address.`);
   }
   let method = m.method.toUpperCase();
-  let body = m.body;
+  let body = sent;
   for (let hop = 0; hop <= mostRedirects; hop++) {
-    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !pkg.grants.network.includes(url.hostname)) {
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !(pkg.grants.network.includes('*') || pkg.grants.network.includes(url.hostname))) {
       throw refuse(`${pkg.name} did not name ${url.protocol === 'https:' || url.protocol === 'http:' ? url.hostname : url.protocol} in its manifest, so it cannot reach it.`);
     }
     const response = await fetch(url, { method, headers: headers.data, ...(body === undefined ? {} : { body }), redirect: 'manual', signal: AbortSignal.timeout(requestLimit) });
@@ -691,15 +697,15 @@ async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }
       }
       continue;
     }
-    const text = await capped(response);
-    return { status: response.status, ok: response.ok, headers: Object.fromEntries(response.headers), text };
+    const bytes = await capped(response);
+    return { status: response.status, ok: response.ok, headers: Object.fromEntries(response.headers), ...(as === 'utf8' ? { text: bytes.toString('utf8') } : { data: bytes.toString('base64') }) };
   }
   throw new OperationError('failed', `${m.url} redirected more than ${mostRedirects} times.`);
 }
 
-async function capped(response: Response): Promise<string> {
+async function capped(response: Response): Promise<Buffer> {
   const reader = response.body?.getReader();
-  if (!reader) return '';
+  if (!reader) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
@@ -712,7 +718,7 @@ async function capped(response: Response): Promise<string> {
     }
     chunks.push(value);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
 }
 
 /**

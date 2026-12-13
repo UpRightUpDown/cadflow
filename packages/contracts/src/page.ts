@@ -37,6 +37,8 @@ export interface PagePackage {
   commands: { id: string; title: string }[];
   /** The panels its page code draws. */
   panels: Manifest['panels'];
+  /** Its world's content security policy, made from what its manifest asks for. */
+  policy: string;
 }
 
 /** A place in a package's page file that an error's stack names, counted from 1. */

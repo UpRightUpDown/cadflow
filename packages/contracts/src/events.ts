@@ -37,7 +37,7 @@ export type WatchedOutside = (typeof watchedOutside)[number];
 export const heardOnDemand = [...watchedOutside, 'person.idle', 'person.active'] as const satisfies readonly OutsideEventName[];
 export type HeardOnDemand = (typeof heardOnDemand)[number];
 
-export const outsideEvent = z.object({
+const outsideEvent = z.object({
   seq: z.number().int(),
   time: z.string(),
   name: readableName.describe("cadflow's event, or a package's by its id"),
