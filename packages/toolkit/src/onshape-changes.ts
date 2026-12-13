@@ -796,7 +796,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   };
 
-  function prepare(plan: PlannedChange[], elementId: string, by: string, known: Map<string, { featureId: string; type: string }>, inserts: Map<PlannedChange, Insertable>): Prepared[] {
+  function prepare(plan: PlannedChange[], elementId: string, by: string, known: Map<string, { featureId: string; type: string; ref?: true }>, inserts: Map<PlannedChange, Insertable>): Prepared[] {
     // Each change's entry in Onshape's undo list names the package, so the person sees who made it
     // and an edit of their own never reads as the step's.
     const label = (text: string) => `${text} (${by})`;
@@ -993,7 +993,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         let id = stem;
         for (let n = 2; taken.has(id) || known.has(id); n++) id = `${stem}_${n}`;
         known.set(id, { featureId: id, type: 'input' });
-        if (ref) known.set(ref, { featureId: id, type: 'input' });
+        if (ref) known.set(ref, { featureId: id, type: 'input', ref: true });
         notLists.add(id);
         const quantityTypes = { integer: 1, real: 2, length: 3, angle: 4 } as const;
         return [
@@ -1024,7 +1024,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // A list input's id, as Onshape's own panel makes one.
         const id = `List_${randomId(14)}`;
         known.set(id, { featureId: id, type: 'input' });
-        if (ref) known.set(ref, { featureId: id, type: 'input' });
+        if (ref) known.set(ref, { featureId: id, type: 'input', ref: true });
         // Onshape's panel makes a new input with one option, Default. Unless that is the first asked
         // for, the first is added, Default deleted, which makes the first the default, and the rest
         // added after it, so the options stand in the order asked.
@@ -2995,7 +2995,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         throw fail('busy', 'Onshape is still loading the Part Studio. Try again in a moment.');
       }
     }
-    const known = new Map<string, { featureId: string; type: string }>();
+    const known = new Map<string, { featureId: string; type: string; ref?: true }>();
     const knownInAssembly = new Map<string, Known>();
     const added: string[] = [];
     // Every change is checked and built before the first is sent.
@@ -3208,8 +3208,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (kind === 'assembly') {
       return { added, refs: Object.fromEntries([...knownInAssembly].filter(([, value]) => value.id !== undefined).map(([key, value]) => [key, value.id!])) };
     }
-    // Only added features are known by more than their id: by their ref, if they have one.
-    const refs = Object.fromEntries([...known].filter(([key, value]) => key !== value.featureId).map(([key, value]) => [key, value.featureId]));
+    // Only added features are known by more than their id: by their ref, if they have one. An input's
+    // ref may be its id, which Onshape makes from its name.
+    const refs = Object.fromEntries([...known].filter(([key, value]) => key !== value.featureId || value.ref).map(([key, value]) => [key, value.featureId]));
     return { added: [...new Set([...known.values()].filter((value) => value.type !== 'input').map((value) => value.featureId))], refs };
   }
 

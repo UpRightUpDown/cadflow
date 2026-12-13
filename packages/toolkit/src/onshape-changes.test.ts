@@ -1252,6 +1252,13 @@ describe('onshapeChanges', () => {
     expect(entry()).toMatchObject({ parameterId: 'List_src', value: 'Small', enumName: 'List_src_conf', namespace: 'eP2::mM1' });
   });
 
+  it('gives back the ref of an input named as its ref', async () => {
+    const page = studio({ derived: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = (await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addInput: { name: 'Width', type: 'text', ref: 'Width' } }]) })) as { value: { refs: Record<string, string> } };
+    expect(answer.value.refs).toEqual({ Width: 'Width' });
+  });
+
   it('passes a length, a checkbox and text through, as Onshape holds each, and a value set later takes each off', async () => {
     const page = studio({ derived: true });
     const changes = onshapeChanges({ fail: [] }, page.root);
