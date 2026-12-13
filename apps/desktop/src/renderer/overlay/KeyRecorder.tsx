@@ -1,0 +1,70 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { chordFromInput, formatKeys, type Chord } from '@cadflow/runtime/keys';
+import { Kbd } from '@cadflow/ui/components/kbd';
+import { failureMessage } from '../bridge.ts';
+
+// A binding, or a key setting, is at most this many presses long.
+const longest = 3;
+
+/**
+ * Listens for keys: each press adds to the sequence, Enter keeps it, Esc gives up and Backspace
+ * takes the last press back. While it listens, keys run nothing.
+ */
+export function KeyRecorder({
+  platform,
+  keep,
+  onDone,
+  renderWarning,
+}: {
+  platform: string;
+  /** Saves the keys; a failure shows under the recorder and keeps it listening. */
+  keep: (text: string) => Promise<void>;
+  onDone: () => void;
+  /** A line about the keys pressed so far, such as which command already has them. */
+  renderWarning?: (text: string) => ReactNode;
+}) {
+  const [chords, setChords] = useState<Chord[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const text = formatKeys(chords, platform);
+
+  useEffect(() => {
+    window.cadflow.setRecording(true);
+    return () => window.cadflow.setRecording(false);
+  }, []);
+
+  useEffect(() => {
+    const save = async () => {
+      if (chords.length === 0) return onDone();
+      try {
+        await keep(text);
+        onDone();
+      } catch (failure) {
+        setError(failureMessage(failure));
+      }
+    };
+    const press = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Enter' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) return void save();
+      if (event.key === 'Escape' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) return onDone();
+      if (event.key === 'Backspace' && chords.length > 0 && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        return setChords(chords.slice(0, -1));
+      }
+      const chord = chordFromInput({ code: event.code, key: event.key, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey });
+      if (chord && chords.length < longest) setChords([...chords, chord]);
+    };
+    window.addEventListener('keydown', press, true);
+    return () => window.removeEventListener('keydown', press, true);
+  }, [chords, keep, onDone, text]);
+
+  return (
+    <div className="flex flex-col gap-1 has-[p]:pb-1" role="status" aria-live="polite">
+      <div className="flex h-7 items-center gap-2 rounded-md border border-ring bg-surface px-2 ring-1 ring-ring">
+        {chords.length === 0 ? <span className="text-sm text-muted-foreground">Press the keys</span> : <Kbd keys={text} />}
+        <span className="ml-auto text-xs text-muted-foreground">Enter to keep, Esc to cancel</span>
+      </div>
+      {chords.length > 0 && renderWarning?.(text)}
+      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+    </div>
+  );
+}

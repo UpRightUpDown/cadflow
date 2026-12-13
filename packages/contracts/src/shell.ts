@@ -36,7 +36,7 @@ const row = z.object({
   inText: z.boolean().describe('Whether it runs in text boxes'),
 });
 
-const settingValue = z.union([z.boolean(), z.string()]);
+const settingValue = z.union([z.boolean(), z.string(), z.number(), z.array(z.string())]);
 export type SettingValue = z.infer<typeof settingValue>;
 
 const settingInfo = z.object({
@@ -44,8 +44,19 @@ const settingInfo = z.object({
   title: z.string(),
   description: z.string(),
   group: z.string(),
-  type: z.enum(['boolean', 'choice', 'text', 'folder']).describe('folder: a full path the person chooses, or empty while none is chosen'),
+  type: z
+    .enum(['boolean', 'choice', 'choices', 'text', 'number', 'key', 'colour', 'list', 'folder'])
+    .describe('choices: any number of the options. key: keys as the Keys screen writes them. colour: #rrggbb. list: texts. folder: a full path the person chooses, or empty while none is chosen'),
   options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+  min: z.number().optional(),
+  max: z.number().optional(),
+  step: z.number().optional(),
+  unit: z.string().optional(),
+  section: z.string().optional().describe('A heading inside its group'),
+  when: z
+    .object({ setting: z.string(), is: z.union([z.boolean(), z.string(), z.number()]) })
+    .optional()
+    .describe('Shown on the Settings screen only while that setting has this value, or holds it among several'),
   default: settingValue,
   value: settingValue,
   changed: z.boolean().describe('Whether the value differs from the default'),
