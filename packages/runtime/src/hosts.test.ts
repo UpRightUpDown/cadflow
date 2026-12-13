@@ -117,7 +117,8 @@ describe('Hosts', () => {
   it('logs a command that failed, and the functions its code called', async () => {
     const { h, entries, said } = hosts({}, { callOut: async () => ({ error: { code: 'package-off', message: 'Globex is off.' } }) as never });
     h.sync([spec("cadflow.commands.handle('acme.run', async () => { await cadflow.functions.call('globex.count', {}); });")]);
-    await expect(h.run('acme', 'acme.run', {})).rejects.toMatchObject({ code: 'failed' });
+    // The shell shows the command's failure too: the same text, so it is one notice that names the package.
+    await expect(h.run('acme', 'acme.run', {})).rejects.toMatchObject({ code: 'failed', message: 'Acme: Globex is off.' });
     expect(await entries()).toEqual([
       expect.objectContaining({ kind: 'started' }),
       expect.objectContaining({ kind: 'call', name: 'globex.count', error: { code: 'package-off', message: 'Globex is off.' } }),

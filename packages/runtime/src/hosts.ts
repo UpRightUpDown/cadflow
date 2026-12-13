@@ -243,7 +243,9 @@ export class Hosts {
   async run(id: string, command: string, args: JsonObject): Promise<unknown> {
     const { answer, ms } = await this.#ask(id, (call) => ({ type: 'run', call, command, args }));
     this.#logAnswer(id, 'command', command, ms, answer, answer, args);
-    if ('error' in answer) throw new OperationError(answer.error.code === 'refused' ? 'refused' : 'failed', answer.error.message);
+    // Named for its package, as a tab's command failure is: the same text as the log's notice, so the
+    // shell shows one notice, not a second that drops the name.
+    if ('error' in answer) throw new OperationError(answer.error.code === 'refused' ? 'refused' : 'failed', `${this.#specs.get(id)?.name ?? id}: ${answer.error.message}`);
     return answer.value;
   }
 
