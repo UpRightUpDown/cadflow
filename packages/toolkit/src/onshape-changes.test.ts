@@ -1276,12 +1276,14 @@ describe('onshapeChanges', () => {
     expect(page.sent).toContain('ui.configuration.GBTUiChangeCurrentConfiguration');
   });
 
-  it("closes a reference's edit when Onshape refuses to open it", async () => {
-    const page = studio({ derived: true, beforeSend: (name) => { if (name === 'ui.GBTUiBeginEdit') throw new Error('Onshape refused it.'); } });
-    const changes = onshapeChanges({ fail: [] }, page.root);
-    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }]) });
-    expect(answer).toHaveProperty('error');
-    expect(page.sent).toContain('ui.GBTUiCancel');
+  it("closes a reference's edit that Onshape may have opened without answering, and not one it refused to open", async () => {
+    const step = { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }]) };
+    const unanswered = studio({ derived: true, silent: 'ui.GBTUiBeginEdit' });
+    expect(await onshapeChanges({ fail: [] }, unanswered.root).call('partStudio.change', step)).toHaveProperty('error');
+    expect(unanswered.sent).toContain('ui.GBTUiCancel');
+    const refused = studio({ derived: true, beforeSend: (name) => { if (name === 'ui.GBTUiBeginEdit') throw new Error('Onshape refused it.'); } });
+    expect(await onshapeChanges({ fail: [] }, refused.root).call('partStudio.change', step)).toMatchObject({ error: { code: 'rejected' } });
+    expect(refused.sent).not.toContain('ui.GBTUiCancel');
   });
 
   it('sets a reference to a Part Studio it cannot read by its inputs\' ids, and refuses names there', async () => {
@@ -1290,6 +1292,11 @@ describe('onshapeChanges', () => {
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
     expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
     expect(await run([{ edit: 'FD', parameters: { partStudio: { Size: 'Small' } } }])).toMatchObject({ error: { message: expect.stringContaining('so give them by id') } });
+    // A reference whose source cadflow cannot make out is the same.
+    const odd = studio({ derived: true, derivedFrom: 'something else' });
+    const oddRun = (step: unknown[]) => onshapeChanges({ fail: [] }, odd.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    expect(await oddRun([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }])).toHaveProperty('value');
+    expect(await oddRun([{ edit: 'FD', parameters: { partStudio: { Size: 'Small' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('so give them by id') } });
   });
 
   it('sets a length, a checkbox and text a Derived feature takes, each as its kind takes it, and refuses a value of the wrong kind', async () => {
@@ -1854,6 +1861,15 @@ describe('onshapeChanges', () => {
       page.undo();
       await settle();
       expect(page.features()).toEqual([]);
+    });
+
+    it("sets a reference's inputs by name in a later part, as in the first", async () => {
+      const page = studio({ derived: true });
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const { more } = parts(plan([{ edit: 'FD', parameters: { partStudio: { Size: 'Small', Width: '30 mm' } } }]));
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: 'FD', parameters: { partStudio: { Size: 'Large' } } }]), more });
+      expect(answer).toHaveProperty('value');
+      expect((page.now()[0]!.parameters[0]!.configuration as Fields[]).slice(0, 2).map((c) => [c.parameterId, c.expression ?? c.value])).toEqual([['List_src', 'Small'], ['Width', '30 mm']]);
     });
 
     it('gives a part a library material in a later part, reading the library once for the whole step', async () => {

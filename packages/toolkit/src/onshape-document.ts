@@ -742,11 +742,12 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
         const parameterId = input.parameterId;
         if (kind === 'Enum') return make('bsedit.GBTMParameterEnum', { parameterId, enumName: input.enumName, value: input.defaultValue, namespace: '' });
         if (kind === 'Quantity') {
+          if (!Number.isFinite(range.defaultValue)) throw shapeless();
           const units = range.units ?? '';
           return make('bsedit.GBTMParameterQuantity', { parameterId, units, isInteger: input.quantityType === 1, expression: `${String(range.defaultValue)} ${unitWords[units] ?? units}`.trim() });
         }
         if (kind === 'Boolean' || kind === 'String') return make(`bsedit.GBTMParameter${kind}`, { parameterId, value: input.defaultValue });
-        // A kind of input cadflow does not know could be encoded wrong.
+        // A kind of input cadflow does not know, or a number without its default, could be encoded wrong.
         throw shapeless();
       });
       const encoded = () => Promise.resolve(call(encoding, 'encodeElementBTMConfiguration', args.document, elementId, values, true)).catch((error: unknown) => Promise.reject(refusal(error, what)));

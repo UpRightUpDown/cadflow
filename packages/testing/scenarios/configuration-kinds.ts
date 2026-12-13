@@ -33,11 +33,11 @@ try {
   const read = async () => done<Configuration>(await evaluate(studio, 'return await cadflow.partStudio.configuration();'));
   const change = async (changes: unknown[]) => evaluate(studio, `return await cadflow.partStudio.change(${JSON.stringify(changes)});`);
 
-  // An input of each kind, as one step.
+  // An input of each kind, as one step. Count starts at 0, which Onshape may leave out of what it sends.
   done(
     await change([
       { addInput: { name: 'Shaft length', type: 'length', default: 4, min: 0.5, max: 48, units: 'inch' } },
-      { addInput: { name: 'Count', type: 'integer', default: 2, min: 1, max: 10 } },
+      { addInput: { name: 'Count', type: 'integer', default: 0, min: 0, max: 10 } },
       { addInput: { name: 'Chamfered', type: 'checkbox' } },
       { addInput: { name: 'Label', type: 'text', default: 'A' } },
     ]),
@@ -45,7 +45,7 @@ try {
   const added = (await read()).inputs.filter((i) => i.type !== 'list');
   assert.deepEqual(added, [
     { id: 'Shaft_length', name: 'Shaft length', type: 'length', units: 'inch', min: 0.5, max: 48, default: '4 in' },
-    { id: 'Count', name: 'Count', type: 'integer', units: '', min: 1, max: 10, default: '2' },
+    { id: 'Count', name: 'Count', type: 'integer', units: '', min: 0, max: 10, default: '0' },
     { id: 'Chamfered', name: 'Chamfered', type: 'checkbox', default: false },
     { id: 'Label', name: 'Label', type: 'text', default: 'A' },
   ]);

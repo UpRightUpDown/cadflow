@@ -711,7 +711,7 @@ describe("a Variable Studio's variables", () => {
 // A stand-in for the services Onshape's Insert dialog finds other documents with: the document list,
 // a document's versions, what a version offers to insert, and its encoding of a configuration. Their
 // answers have the shapes Onshape's own services give, as the documents scenario checks.
-function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefuses?: number | Error; colour?: boolean } = {}) {
+function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefuses?: number | Error; colour?: boolean; noDefault?: boolean } = {}) {
   const asked: { name: string; args: unknown[] }[] = [];
   const answer = (name: string, args: unknown[], value: unknown) => {
     asked.push({ name, args });
@@ -764,7 +764,7 @@ function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefus
     message('ui.document.GBTUiInsertablePartStudio', {
       element: element('p3', 'Spring'),
       configurationParameters: [
-        { parameterId: 'Length', parameterName: 'Length', rangeAndDefault: { units: 'millimeter', defaultValue: 50 }, getMessageName: () => 'bsedit.GBTMConfigurationParameterQuantity' },
+        { parameterId: 'Length', parameterName: 'Length', rangeAndDefault: { units: 'millimeter', ...(options.noDefault ? {} : { defaultValue: 50 }) }, getMessageName: () => 'bsedit.GBTMConfigurationParameterQuantity' },
         { parameterId: 'Closed', parameterName: 'Closed', defaultValue: true, getMessageName: () => 'bsedit.GBTMConfigurationParameterBoolean' },
         ...(options.colour ? [{ parameterId: 'Tint', parameterName: 'Tint', getMessageName: () => 'bsedit.GBTMConfigurationParameterColor' }] : []),
       ],
@@ -886,10 +886,12 @@ describe('documents.contents', () => {
     expect(asked[4]!.args.slice(0, 6)).toEqual([d, 'v', v, expect.anything(), 'p3', 'Length=50 mm;Closed=true']);
   });
 
-  it('reads nothing rather than encode a kind of input it does not know', async () => {
+  it('reads nothing rather than encode a kind of input it does not know, or a number without its default', async () => {
     const { root, asked } = otherDocuments({ colour: true });
     expect(await otherCall(root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-available' } });
     expect(asked.filter((a) => a.name === 'encode').map((a) => a.args[1])).not.toContain('p3');
+    const noDefault = otherDocuments({ noDefault: true });
+    expect(await otherCall(noDefault.root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-available' } });
   });
 
   it('refuses ids that are not ids before asking Onshape', async () => {

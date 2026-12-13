@@ -1085,6 +1085,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       // A Part Studio reference's edit counts once the feature list shows it, as the next change reads
       // the reference's inputs there.
       const references = existing !== undefined && current().some((p) => Object.hasOwn(parameters, String(p.parameterId)) && Array.isArray(p.configuration));
+      if (references) use('references');
       return {
         ...(references ? { showsFirst: true as const } : {}),
         start() {
@@ -1112,21 +1113,22 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               }
               // The feature list's copy of a Part Studio reference has lost which parts it takes, so,
               // as its dialog does, only the inputs that change are sent, in the feature's open edit.
-              use('references');
               const edits = wanted.flatMap((w) => {
                 if (!reference(w)) return [change(w)];
                 const before = (current().find((p) => p.parameterId === w.parameterId)!.configuration as Msg[]).map((c) => [c.nodeId, holds(c)]);
                 return (w.configuration as Msg[]).filter((c) => !before.some(([nodeId, held]) => nodeId === c.nodeId && held === holds(c))).map(change);
               });
               const featureNodeId = node(featureId).get('nodeId');
+              let opening = true;
               try {
                 await send(make('ui.GBTUiBeginEdit', { elementId, nodeId: featureNodeId, rollbackState: 1 }));
+                opening = false;
                 await send(make('ui.GBTUiSpecifyFeature', { elementId, featureNodeId, featureChange: make('diff.GBTTreeEditList', { edits }), editDescription: 'Change configuration : Part Studio' }));
                 await send(make('ui.GBTUiCommit', { elementId, featureNodeId, editDescription: this.description }));
               } catch (error) {
                 // Without its commit the feature's edit stays open on the server, even one whose
-                // opening Onshape did not answer in time: close it.
-                await send(make('ui.GBTUiCancel', { elementId, featureNodeId })).catch(() => {});
+                // opening Onshape did not answer in time: close it. An opening it refused opened none.
+                if (!(opening && (error as { code?: unknown }).code === 'rejected')) await send(make('ui.GBTUiCancel', { elementId, featureNodeId })).catch(() => {});
                 throw error;
               }
             },
@@ -2124,14 +2126,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           if (typeof given !== 'string') throw wrong('text');
           return given;
         }
-        throw new RangeError(`${name} is a kind of input cadflow does not know (${kind}).`);
+        throw unknown();
       };
-      const choose = (value: Given) =>
-        type === 'list'
-          ? make('bsedit.GBTMParameterEnum', { parameterId: id, enumName: spec.enumName, value, namespace: '' })
-          : type === 'quantity'
-            ? make('bsedit.GBTMParameterQuantity', { parameterId: id, units, expression: String(value), isInteger: spec.quantityType === 1 })
-            : make(type === 'checkbox' ? 'bsedit.GBTMParameterBoolean' : 'bsedit.GBTMParameterString', { parameterId: id, value });
+      const unknown = () => new RangeError(`${name} is a kind of input cadflow does not know (${kind}).`);
+      const choose = (value: Given) => {
+        if (type === 'list') return make('bsedit.GBTMParameterEnum', { parameterId: id, enumName: spec.enumName, value, namespace: '' });
+        if (type === 'quantity') return make('bsedit.GBTMParameterQuantity', { parameterId: id, units, expression: String(value), isInteger: spec.quantityType === 1 });
+        if (type === 'checkbox' || type === 'text') return make(type === 'checkbox' ? 'bsedit.GBTMParameterBoolean' : 'bsedit.GBTMParameterString', { parameterId: id, value });
+        throw unknown();
+      };
       const about =
         type === 'list'
           ? { options, default: fallback }
@@ -2386,7 +2389,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // document, `e<tab>::m<microversion>`, read in this workspace.
     const referencedInputs = async (namespace: string): Promise<unknown> => {
       const found = /^(?:d([0-9a-f]{24})::v([0-9a-f]{24})::)?e([0-9a-f]{24})::m/.exec(namespace);
-      if (!found) throw shapeless();
+      if (!found) return undefined;
       const [, documentId, versionId, tab] = found;
       const offered = documentId && versionId ? await contents(documentId, 'v', versionId) : await contents(String(documentModel().get('documentId')), 'w', String(documentModel().get('workspaceId')));
       return offered.find((o) => o.element?.elementId === tab)?.configurationParameters;
@@ -3281,18 +3284,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // call waits, below, from the feature list as every edit sent so far left it.
     const inAssembly = kind === 'assembly' ? insertables(elementId, 'assembly') : undefined;
     let prepared = kind === 'assembly' ? await prepareAssembly(plan as PlannedAssemblyChange[], elementId, by, knownInAssembly, added, inAssembly) : [];
-    // What a Part Studio inserts is looked up here too; the rest of its step does not depend on it.
-    const inserts = new Map<PlannedChange, Insertable>();
-    if (kind === 'partStudio') {
-      const insertable = insertables(elementId, 'partStudio');
-      for (const change of plan as PlannedChange[]) if ('insert' in change) inserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
-      // A reference's configuration names the other Part Studio's inputs and options by id or name,
-      // as an insert does: they are read here and given to the edit by id. A feature an earlier
-      // change in the step adds is not there yet, so its reference takes ids.
-      plan = await Promise.all(
-        (plan as PlannedChange[]).map(async (change) => {
+    // A reference's configuration names the other Part Studio's inputs and options by id or name,
+    // as an insert does: they are read before each part of the step and given to the edit by id. A
+    // feature an earlier change in the same part adds is not there yet, so its reference takes ids.
+    const named = (changes: PlannedChange[], insertable: ReturnType<typeof insertables>) =>
+      Promise.all(
+        changes.map(async (change) => {
           if (!('edit' in change)) return change;
-          const found = nodeOf(change.edit);
+          const found = nodeOf(known.get(change.edit)?.featureId ?? change.edit);
           if (!found) return change;
           const held = (found.get('featureMsg') as Msg).parameters as Msg[];
           const parameters = { ...change.parameters };
@@ -3304,7 +3303,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             // takes its inputs by id, as the reference holds them.
             const byIds = Object.keys(value.lookup).every((key) => (reference.configuration as Msg[]).some((entry) => entry.parameterId === key));
             const specs = await insertable.referencedInputs(String(reference.namespace)).catch((error: unknown) => {
-              if (byIds || (error as { code?: unknown }).code === 'rejected') return undefined;
+              if (byIds || error instanceof Missing || (error as { code?: unknown }).code === 'rejected') return undefined;
               throw error;
             });
             if (!Array.isArray(specs)) {
@@ -3316,6 +3315,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           return { ...change, parameters };
         }),
       );
+    // What a Part Studio inserts is looked up here too; the rest of its step does not depend on it.
+    const inserts = new Map<PlannedChange, Insertable>();
+    if (kind === 'partStudio') {
+      const insertable = insertables(elementId, 'partStudio');
+      for (const change of plan as PlannedChange[]) if ('insert' in change) inserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
+      plan = await named(plan as PlannedChange[], insertable);
     }
     // Read once for the whole step, whatever number of parts it comes in.
     const libraries = reads('material libraries');
@@ -3521,7 +3526,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const whole = result();
       const part = { added: whole.added.filter((id) => !answered.added.includes(id)), refs: Object.fromEntries(Object.entries(whole.refs).filter(([key]) => !Object.hasOwn(answered.refs, key))) };
       answered = whole;
-      const next = await nextPart(part, offset);
+      let next = await nextPart(part, offset);
       if (next === null) break;
       // A ref names one thing for the whole step, as it does within one part.
       for (const [at, change] of (next as object[]).entries()) {
@@ -3537,6 +3542,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (kind === 'partStudio') {
         const insertable = insertables(elementId, 'partStudio');
         for (const change of next as PlannedChange[]) if ('insert' in change) nextInserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
+        next = await named(next as PlannedChange[], insertable);
       }
       const nextMaterials = kind === 'partStudio' ? await libraryMaterials(next as PlannedChange[], libraries) : new Map<PlannedChange, LibraryMaterial>();
       await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
