@@ -129,6 +129,12 @@ export function readDeclarations(source: string): ApiItem[] {
         const member = /^(?:readonly\s+)?(?:'([^']+)'|([A-Za-z_$][\w$]*))\??\s*(?:<[^(]*>)?\s*([(:])/.exec(inner);
         if (!member) refuse(`this is not a member cadflow's docs can read: ${inner}`);
         const method = member![3] === '(';
+        // An overload has no doc comment of its own: it joins the method above it, as one more line.
+        const above = item.members.at(-1);
+        if (method && doc === null && above?.method && above.name === (member![1] ?? member![2])) {
+          above.signature += `\n${inner}`;
+          continue;
+        }
         item.members.push({
           name: member![1] ?? member![2]!,
           signature: inner,

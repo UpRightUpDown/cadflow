@@ -19,6 +19,7 @@ import { jsonCopy, Listeners } from './chain.ts';
 import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
 import { PageScreen, type PageDom } from './page-screen.ts';
 import type { IconNode, ScreenRaw } from './screen-types.ts';
+import { worldPolicy } from './world-policy.ts';
 
 /** What the page runtime needs from Electron in a tab's preload; a test gives its own. */
 export interface PageHost {
@@ -35,8 +36,8 @@ export interface PageHost {
   toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
   toolkit(make: typeof onshapeExport, fail: string[]): OnshapeExport;
   toolkit(make: typeof onshapeImport, fail: string[]): OnshapeImport;
-  /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
-  world(id: number, name: string, api: RawApi | OutsideRaw, scripts: { code: string; url: string }[]): Promise<void>;
+  /** Makes a new isolated world under `policy`, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
+  world(id: number, name: string, api: RawApi | OutsideRaw, scripts: { code: string; url: string }[], policy: string): Promise<void>;
   /** Runs one more script in a world `world` made. */
   run(id: number, script: { code: string; url: string }): Promise<void>;
   /**
@@ -1424,7 +1425,7 @@ export function startPage(host: PageHost): void {
       const begun = performance.now();
       // The screen library goes first: the bootstrap puts what it makes on cadflow.screen.
       const library = host.screen ? [{ code: host.screen.library, url: 'cadflow-package:///screen.js' }] : [];
-      return host.world(run.world, pkg.id, api, [...library, { code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }]).then(
+      return host.world(run.world, pkg.id, api, [...library, { code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }], pkg.policy).then(
         () => {
           const ok = !failed && run.alive;
           if (ok) host.send({ type: 'started', package: pkg.id, revision: pkg.revision, ms: since(begun) });
@@ -1509,7 +1510,7 @@ export function startPage(host: PageHost): void {
   const evaluating = new Map<number, { pkg: string; done: (answer: { json?: string } | { error: { message: string; stack: string } }) => void }>();
   // What outside programs show in this tab runs in a world of cadflow's own, made when one first
   // shows something, as a package named outside, an id no package may take.
-  const outsideScreen: PagePackage = { id: 'outside', name: 'Outside control', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [], panels: [] };
+  const outsideScreen: PagePackage = { id: 'outside', name: 'Outside control', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [], panels: [], policy: worldPolicy({ network: [], onshape: false }) };
   let outsideWorld: Promise<((action: string, args: JsonObject) => Promise<FunctionAnswer>) | null> | null = null;
   // A question or a pick nobody answers ends after five minutes, as Esc ends it.
   const outsideWait = 5 * 60_000;
@@ -1522,7 +1523,7 @@ export function startPage(host: PageHost): void {
         { code: library, url: 'cadflow-package:///screen.js' },
         { code: outsideBootstrap, url: 'cadflow-outside:///bootstrap.js' },
       ];
-      host.world(nextWorld++, 'outside control', api, scripts).then(() => resolve(null), () => resolve(null));
+      host.world(nextWorld++, 'outside control', api, scripts, outsideScreen.policy).then(() => resolve(null), () => resolve(null));
     });
     const serve = await outsideWorld;
     if (!serve) return host.send({ type: 'error', call, code: 'not-available', message: 'cadflow could not make the world outside programs show things in, in this tab.' });

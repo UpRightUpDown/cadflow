@@ -84,6 +84,24 @@ export interface EventMap {
     ]);
   });
 
+  it('reads an overload with no doc comment as one more line of the method above it', () => {
+    const items = readDeclarations(`/** Network. */
+export interface Network {
+  /**
+   * Fetches.
+   * @places app
+   * @example
+   * await cadflow.net.fetch('https://example.com/');
+   */
+  fetch(url: string, options: { as: 'base64' }): Promise<Bytes>;
+  fetch(url: string, options?: { as?: 'text' }): Promise<Text>;
+}
+`);
+    expect(items[0]?.members).toHaveLength(1);
+    expect(items[0]?.members[0]).toMatchObject({ name: 'fetch', signature: "fetch(url: string, options: { as: 'base64' }): Promise<Bytes>;\nfetch(url: string, options?: { as?: 'text' }): Promise<Text>;" });
+    expect(items[0]?.members[0]?.doc?.text).toBe('Fetches.');
+  });
+
   it('names the line of anything it does not understand', () => {
     expect(() => readDeclarations('/** Doc. */\nexport class Nope {}\n')).toThrow(/line 2/);
     expect(() => readDeclarations('export interface A {\n  /** Doc. */\n  x: string\n}\n')).toThrow(/line 3: .*;/);
