@@ -138,6 +138,8 @@ function showKeys() {
     },
   });
   keys.show();
+  // It may have been open already, with the text for no hold: draw it again.
+  keys.render();
   return { holding: true };
 }
 
