@@ -1224,15 +1224,13 @@ describe("packages asking cadflow for its services", () => {
   });
 
   // A page still running code a reload replaced asks as the package that replaced it would not.
-  it('ignores what code since replaced asks', async () => {
-    const { packages, settings, tab, ask } = running();
+  it('refuses what code since replaced asks, as code that was stopped', () => {
+    const { packages, settings, tab } = running();
     const old = tab.last('packages')!.packages.find((p) => p.id === 'acme.switches')!.revision;
     packages.reload('acme.switches');
     packages.pages.receive(1, { type: 'service', call: 1, package: 'acme.switches', revision: old, request: { name: 'settings.set', id: 'acme.switches.on', value: true } });
     expect(settings.get('acme.switches.on')).toBe(false);
-    // Answers keep their order, so once the current code's answer is here, the old one's never comes.
-    await ask(2, 'acme.switches', { name: 'tabs.open', url: 'https://example.com/' });
-    expect(tab.sent.filter((m) => m.type === 'answer').map((m) => m.call)).toEqual([2]);
+    expect(tab.sent.filter((m) => m.type === 'answer')).toEqual([{ type: 'answer', call: 1, error: { code: 'off', message: expect.any(String) } }]);
   });
 
   it("refuses another package's setting, a folder setting, and a value the setting does not take", async () => {

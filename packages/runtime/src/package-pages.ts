@@ -513,8 +513,10 @@ export class PackagePages {
         return;
       }
       case 'service': {
-        // Only a package this page runs may ask, as itself, and only in the code it runs now.
-        if (!page.given.has(message.package) || current(message.package) !== message.revision) return;
+        // Only a package this page runs may ask, as itself, and only in the code it runs now:
+        // code since replaced hears that it was stopped, as it would from the page.
+        if (!page.given.has(message.package) || current(message.package) === undefined) return;
+        if (current(message.package) !== message.revision) return page.link.send({ type: 'answer', call: message.call, error: { code: 'off', message: `${message.package} was stopped while its code still ran.` } });
         const generation = page.generation;
         void this.#serve(message.package, message.request).then((answer) => {
           if (this.#pages.get(id) !== page || page.generation !== generation) return;
