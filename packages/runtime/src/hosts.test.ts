@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { JsonObject } from '@cadflow/contracts/page';
 import { FakeHostProcess as Fake } from './host-fake.ts';
 import { Hosts, type HostLimits, type HostSpec } from './hosts.ts';
@@ -296,13 +296,18 @@ describe('Hosts', () => {
     });
 
     it('keeps the host running while a note shows, and drops its notes when it stops', async () => {
-      const { h, made, until } = counter({ idle: 20 });
-      await h.call('acme', 'acme.note', {}, 'globex');
-      await until(() => h.tasks().length === 1);
-      await new Promise((resolve) => setTimeout(resolve, 60));
-      expect(made[0]!.alive).toBe(true);
-      made[0]!.kill();
-      await until(() => h.tasks().length === 0);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const { h, made, until } = counter({ idle: 20 });
+        await h.call('acme', 'acme.note', {}, 'globex');
+        await until(() => h.tasks().length === 1);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(made[0]!.alive).toBe(true);
+        made[0]!.kill();
+        await until(() => h.tasks().length === 0);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });
