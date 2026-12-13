@@ -252,15 +252,18 @@ export class Tabs {
   }
 
   // `remember`: whether reopen can bring it back. A page that closed itself is not remembered.
+  // A tab in a window of its own comes back at the end of the strip, or in its window again.
+  #remember(entry: Entry, index: number): void {
+    const live = this.#live(entry);
+    this.#closed.push({ url: live?.getURL() || entry.url, title: live?.getTitle() || entry.title, index: index >= 0 ? index : this.#order.length });
+    if (this.#closed.length > closedKept) this.#closed.shift();
+  }
+
   #remove(id: number, remember: boolean): void {
     const entry = this.#entry(id);
     const index = this.#order.indexOf(id);
     const live = this.#live(entry);
-    if (remember) {
-      // A tab in a window of its own comes back at the end of the strip, or in its window again.
-      this.#closed.push({ url: live?.getURL() || entry.url, title: live?.getTitle() || entry.title, index: index >= 0 ? index : this.#order.length });
-      if (this.#closed.length > closedKept) this.#closed.shift();
-    }
+    if (remember) this.#remember(entry, index);
     if (entry.window) {
       this.#entries.delete(id);
       live?.close();
@@ -407,6 +410,7 @@ export class Tabs {
     window.on('close', () => this.#places.set(pageOf(this.#address(entry)), window.getContentBounds()));
     window.on('closed', () => {
       if (entry.window !== window) return;
+      this.#remember(entry, -1);
       entry.window = undefined;
       this.#entries.delete(entry.id);
       this.#live(entry)?.close();

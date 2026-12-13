@@ -196,6 +196,10 @@ describe("a package's tab in a window of its own", () => {
     windows.at(-1)!.emit('close');
     windows.at(-1)!.destroy();
     expect(strip.list()).toEqual([]);
+    expect(strip.canReopen).toBe(true);
+    await strip.reopen();
+    expect(strip.list().map((each) => [each.url, each.window])).toEqual([[parts, true]]);
+    await strip.close(strip.list()[0]!.id);
     await strip.show(parts);
     expect(windows.at(-1)!.bounds).toEqual({ x: 5, y: 5, width: 400, height: 300 });
     expect(strip.count).toBe(0);
