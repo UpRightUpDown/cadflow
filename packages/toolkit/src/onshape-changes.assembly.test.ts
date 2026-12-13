@@ -548,7 +548,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         const type = typeNames[Number(message.mateType)]!;
         // A fastened mate brings the first side's instance to the second side.
         if (!failing && type === 'FASTENED') s.instances[((message.queries as Fields[])[0]!.path as string[])[0]!]!.at = second as [number, number, number];
-        s.features[id] = { featureType: 'mate', name: `${type[0]}${type.slice(1).toLowerCase()} ${Object.keys(s.features).length + 1}`, failing, parameters: mateParameters(type) };
+        s.features[id] = { featureType: 'mate', name: `${type[0]}${type.slice(1).toLowerCase()} ${Object.keys(s.features).length + 1}`, failing, parameters: mateParameters(type), hidden: true };
         record(String(message.editDescription));
         return { error: '', newMate: { featureId: id } };
       }
@@ -594,11 +594,11 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
           // A fastened mate brings the first side's instance to the second side.
           if (!failing && type === 'FASTENED' && owners[0]) s.instances[owners[0]]!.at = second as [number, number, number];
           const sides = queries.map((q) => ({ ...q, kind: (q as Message).getMessageName() }));
-          s.features[String(node.featureId)] = { featureType: 'mate', name: `${typeTitle(type)} ${Object.keys(s.features).length + 1}`, failing, parameters, sides };
+          s.features[String(node.featureId)] = { featureType: 'mate', name: `${typeTitle(type)} ${Object.keys(s.features).length + 1}`, failing, parameters, sides, hidden: true };
         } else if (node.getMessageName() === 'assembly.GBTMGeometryMate' || node.getMessageName() === 'assembly.GBTMWidthMate') {
           const tangent = node.getMessageName() === 'assembly.GBTMGeometryMate';
           const filled = tangent ? paths('firstEntityQuery').length === 1 && paths('secondEntityQuery').length === 1 : paths('tabMateConnectorsQuery').length === 2 && paths('widthMateConnectorsQuery').length === 2;
-          s.features[String(node.featureId)] = { featureType: tangent ? 'geometryMate' : 'widthMate', name: `${tangent ? 'Tangent' : 'Width'} ${Object.keys(s.features).length + 1}`, failing: filled ? '' : 'Select entities.', parameters };
+          s.features[String(node.featureId)] = { featureType: tangent ? 'geometryMate' : 'widthMate', name: `${tangent ? 'Tangent' : 'Width'} ${Object.keys(s.features).length + 1}`, failing: filled ? '' : 'Select entities.', parameters, hidden: true };
         } else {
           const origin = (named('originQuery')?.queries as Fields[] | undefined)?.[0];
           const owner = origin && Array.isArray(origin.path) ? (origin.path as string[])[0] : undefined;
@@ -1115,7 +1115,7 @@ describe('onshapeChanges in an Assembly', () => {
     if (!('value' in answer)) throw new Error(answer.error.message);
     const { refs } = answer.value;
     expect(answer.value.added).toEqual(expect.arrayContaining([refs.g, refs.s]));
-    expect(page.tree().slice(2)).toEqual(['Revolute 1', 'Cylindrical 2', 'Drive', 'Relation 4']);
+    expect(page.tree().slice(2)).toEqual(['Revolute 1 (hidden)', 'Cylindrical 2 (hidden)', 'Drive', 'Relation 4']);
     // Each relation's node holds what was asked, as its dialog fills it.
     const held = (ref: string) => Object.fromEntries(page.state().features[refs[ref]!]!.parameters.map((p) => [p.parameterId, p.queries ? (p.queries as Fields[]).map((q) => q.featureId) : (p.expression ?? p.value)]));
     expect(held('g')).toEqual({ relationType: 'GEAR', matesQuery: [refs.turn, refs.spin], relationRatio: '2', relationLength: '1 in', reverseDirection: true });
@@ -1230,10 +1230,10 @@ describe('onshapeChanges in an Assembly', () => {
     const changing = onshapeChanges({ fail: [] }, page.root);
     expect(await step(page, [...pair, { connector: { on: { origin: 'a' }, name: 'Grip' } }], changing)).toHaveProperty('value');
     expect(await step(page, [{ move: 'Part 1 <2>', to: [10, 0, 0] }, { fix: 'Part 1 <1>' }, { hide: 'Part 1 <2>' }, { suppress: 'Pair' }, { rename: 'Grip', name: 'Handle' }], changing)).toHaveProperty('value');
-    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 fixed', 'Part 1 <2> at 10,0,0 hidden', 'Pair (suppressed)', 'Handle']);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 fixed', 'Part 1 <2> at 10,0,0 hidden', 'Pair (suppressed) (hidden)', 'Handle']);
     expect(await step(page, [{ unsuppress: 'Pair' }, { edit: 'Pair', settings: { type: 'revolute' } }, { folder: { name: 'Both', holds: ['Part 1 <1>', 'Part 1 <2>'] } }], changing)).toHaveProperty('value');
     expect(await step(page, [{ rename: 'Both', name: 'Pieces' }], changing)).toHaveProperty('value');
-    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 fixed in Pieces', 'Part 1 <2> at 10,0,0 hidden in Pieces', 'Pair', 'Handle']);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0 fixed in Pieces', 'Part 1 <2> at 10,0,0 hidden in Pieces', 'Pair (hidden)', 'Handle']);
     expect(await changing.call('assembly.mate', { mate: 'Pair' })).toMatchObject({ value: { name: 'Pair', type: 'revolute' } });
     expect(await changing.call('assembly.connector', { connector: 'Handle' })).toMatchObject({ value: { name: 'Handle' } });
     expect(await changing.call('assembly.configuration', { instance: 'Part 1 <1>' })).toMatchObject({ value: { inputs: [] } });
@@ -1465,7 +1465,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await changing.call('onshape.undo', { elementId: 'a1', workspaceId: 'w1' })).toEqual({ value: { entries } });
     expect(page.tree()).toEqual([]);
     expect(await changing.call('onshape.redo', { elementId: 'a1', workspaceId: 'w1' })).toEqual({ value: { entries } });
-    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair']);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair (hidden)']);
   });
 
   it('answers an undo only once Onshape answered it and the 3D view shows the model it left', async () => {
@@ -1484,7 +1484,7 @@ describe('onshapeChanges in an Assembly', () => {
     if (!('value' in answer)) throw new Error(answer.error.message);
     expect(answer.value.added).toHaveLength(3);
     expect(answer.value.refs).toEqual({ a: answer.value.added[0], b: answer.value.added[1], pair: answer.value.added[2] });
-    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair']);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair (hidden)']);
     // As Onshape's mate dialog makes one: the new mate is answered, added and committed.
     expect(page.writes()).toEqual(['ui.assembly.GBTUiAssemblyInsertOccurrence', 'ui.assembly.GBTUiAssemblyInsertOccurrence', 'ui.assembly.GBTUiCreateInferencedMate', 'ui.assembly.GBTUiAssemblyAddNode', 'ui.GBTUiCommit', 'ui.GBTUiRenameFeature']);
     expect(page.lists.undoStrings).toEqual(['Rename : Pair (Acme)', 'Insert feature : Fastened (Acme)', 'Insert : Part 1 (Acme)', 'Insert : Part 1 (Acme)']);
@@ -1493,7 +1493,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree()).toEqual([]);
     page.redo();
     await settle();
-    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair']);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair (hidden)']);
   });
 
   it('inserts two parts, reads the tree, then fastens them by the ids the first part answered, all as one step that one undo takes back', async () => {
@@ -1508,7 +1508,7 @@ describe('onshapeChanges in an Assembly', () => {
     const answer = (await changing.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan(pair.slice(0, 2)), more })) as Answer;
     if (!('value' in answer)) throw new Error(answer.error.message);
     expect(read).toEqual([['Part 1 <1> at 0,0,0', 'Part 1 <2> at 60,0,0']]);
-    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair']);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair (hidden)']);
     expect(answer.value.refs).toEqual({ a: answer.value.added[0], b: answer.value.added[1], pair: answer.value.added[2] });
     page.undo();
     await settle();
@@ -1545,7 +1545,7 @@ describe('onshapeChanges in an Assembly', () => {
       { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'lid', onto: { connector: 'top' } } },
     ]);
     if (!('value' in answer)) throw new Error(answer.error.message);
-    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,25', 'Top', 'Fastened 2']);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,25', 'Top', 'Fastened 2 (hidden)']);
     expect(Object.keys(answer.value.refs)).toEqual(['base', 'top', 'lid']);
     expect(page.writes()).toContain('ui.assembly.GBTUiAssemblyAddNode');
   });
@@ -1569,22 +1569,23 @@ describe('onshapeChanges in an Assembly', () => {
   it("hides and shows the origin, a mate and a mate connector as their rows' eyes do, each one entry", async () => {
     const page = assembly();
     const changing = onshapeChanges({ fail: [] }, page.root);
-    const made = await step(page, [...pair, { connector: { on: 'a', ref: 'c' } }, { hide: 'origin' }, { hide: 'pair' }, { hide: 'c' }], changing);
+    // Onshape makes a mate hidden and a mate connector shown.
+    const made = await step(page, [...pair, { connector: { on: 'a', ref: 'c' } }, { hide: 'origin' }, { show: 'pair' }, { hide: 'c' }], changing);
     if (!('value' in made)) throw new Error(made.error.message);
     const { pair: mate, c } = made.value.refs;
-    expect(page.tree()).toEqual(['Origin (hidden)', 'Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair (hidden)', 'Mate connector 2 (hidden)']);
-    expect(page.lists.undoStrings.slice(0, 3)).toEqual(['Hide : Mate connector 2 (Acme)', 'Hide : Pair (Acme)', 'Hide : Origin (Acme)']);
+    expect(page.tree()).toEqual(['Origin (hidden)', 'Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair', 'Mate connector 2 (hidden)']);
+    expect(page.lists.undoStrings.slice(0, 3)).toEqual(['Hide : Mate connector 2 (Acme)', 'Show : Pair (Acme)', 'Hide : Origin (Acme)']);
     // What already is sends nothing.
     const before = page.writes().length;
-    await step(page, [{ hide: 'origin' }, { hide: mate! }, { hide: c! }], changing);
+    await step(page, [{ hide: 'origin' }, { show: mate! }, { hide: c! }], changing);
     expect(page.writes()).toHaveLength(before);
     // By the names the tree shows, as by the ids.
-    expect(await step(page, [{ show: 'origin' }, { show: 'Pair' }, { show: 'Mate connector 2' }], changing)).toMatchObject({ value: {} });
-    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair', 'Mate connector 2']);
+    expect(await step(page, [{ show: 'origin' }, { hide: 'Pair' }, { show: 'Mate connector 2' }], changing)).toMatchObject({ value: {} });
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair (hidden)', 'Mate connector 2']);
     // One Ctrl+Z takes the whole step back.
     page.undo();
     await settle();
-    expect(page.tree()).toEqual(['Origin (hidden)', 'Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair (hidden)', 'Mate connector 2 (hidden)']);
+    expect(page.tree()).toEqual(['Origin (hidden)', 'Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair', 'Mate connector 2 (hidden)']);
   });
 
   it('hides and shows a mate inside a folder of mates, and refuses the folder', async () => {
@@ -1974,7 +1975,7 @@ describe('onshapeChanges in an Assembly', () => {
     await step(page, [{ edit: refs.pair!, settings: { type: 'revolute', offset: [0, 0, 10] } }, { rename: refs.pair!, name: 'Hinge' }], changing);
     const held = (id: string) => page.state().features[refs.pair!]!.parameters.find((p) => p.parameterId === id)!;
     expect([held('mateType').value, held('mateOffsetEnabled').value, held('mateOffsetDistanceZ').value, held('mateOffsetDistanceZ').units]).toEqual(['REVOLUTE', true, 10, 'millimeter']);
-    expect(page.tree()).toContain('Hinge');
+    expect(page.tree()).toContain('Hinge (hidden)');
     await step(page, [{ delete: refs.s! }, { delete: refs.spin! }, { delete: refs.pair! }, { delete: refs.b! }, { delete: refs.a! }], changing);
     expect(page.tree()).toEqual([]);
     expect(await step(page, [{ rename: 'nothing', name: 'x' }], changing)).toEqual({ error: { code: 'not-found', message: expect.stringContaining('no instance, mate, mate connector or folder named nothing') } });
@@ -2233,7 +2234,7 @@ describe('onshapeChanges in an Assembly', () => {
     ]);
     if (!('value' in answer)) throw new Error(answer.error.message);
     const { refs } = answer.value;
-    expect(page.tree().slice(2)).toEqual(['Mate connector 1', 'Fastened 2', 'Revolute 3', 'Slider 4', 'Pin slot 5', 'Ball 6']);
+    expect(page.tree().slice(2)).toEqual(['Mate connector 1', 'Fastened 2 (hidden)', 'Revolute 3 (hidden)', 'Slider 4 (hidden)', 'Pin slot 5 (hidden)', 'Ball 6 (hidden)']);
     // Each side is Onshape's own query for the place.
     const sides = (ref: string) => page.state().features[refs[ref]!]!.sides!.map((q) => [q.kind, q.path, q.deterministicIds ?? q.featureId, q.inferenceType ?? q.queryData, q.secondDeterministicId].filter((v) => v !== undefined));
     expect(sides('rim')).toEqual([
@@ -2309,7 +2310,7 @@ describe('onshapeChanges in an Assembly', () => {
     ]);
     if (!('value' in answer)) throw new Error(answer.error.message);
     const { refs } = answer.value;
-    expect(page.tree().slice(2)).toEqual(['Mate connector 1', 'Cam', 'Width 3']);
+    expect(page.tree().slice(2)).toEqual(['Mate connector 1', 'Cam (hidden)', 'Width 3 (hidden)']);
     const held = (ref: string, id: string) => page.state().features[refs[ref]!]!.parameters.find((p) => p.parameterId === id)!;
     expect([held('t', 'autoExtend').value, held('t', 'flipAlignment').value, (held('t', 'firstEntityQuery').queries as Fields[])[0]!.deterministicIds]).toEqual([true, false, ['JHC']]);
     // The connector goes in as it is; the origin and the two points get hidden connectors on the open mate.
@@ -2334,7 +2335,9 @@ describe('onshapeChanges in an Assembly', () => {
     ]);
     if (!('value' in answer)) throw new Error(answer.error.message);
     const { refs } = answer.value;
+    // Onshape makes a mate hidden, so hiding a new one sends nothing.
     expect(page.tree().slice(2)).toEqual(['Mate connector 1', 'Cam (hidden)', 'Width 3 (hidden)']);
+    expect(page.writes()).not.toContain('ui.assembly.GBTUiSetFeatureOccurrenceVisibility');
     expect(await step(page, [{ show: refs.t! }, { show: refs.w! }])).toMatchObject({ value: {} });
     expect(page.tree().slice(2)).toEqual(['Mate connector 1', 'Cam', 'Width 3']);
     expect(await step(page, [{ hide: refs.t! }, { hide: refs.w! }])).toMatchObject({ value: {} });
