@@ -46,6 +46,7 @@ The full set is in `packages/ui/src/tokens.css`. Its names follow shadcn/ui, so 
 - Sizes and spacing come from the tokens.
 - Icons are Lucide.
 - A screen picks a component's variant and size. It never restyles the component with its own classes.
+- A layer raised over the page takes the `raised` class, a warning or error beside its subject is a `Notice`, and a list or page with nothing in it shows an `Empty`.
 - Controls are 28 px tall by default and never under 20 px. Spacing sits on a 4 px grid.
 - Keyboard-started actions are not animated. A tab opened with the mouse grows in and one closed with the mouse shrinks out; the same tab opened or closed by a key appears or goes at once. Other motion runs 150 to 250 ms with `--ease-out`, on `transform` and `opacity` only: press feedback 100 to 150 ms, overlays up to 300 ms, exits faster than entrances, and no bounce or ease-in.
 - Nothing repaints while idle. A loading page shows a stop button in place of reload, not a spinner.
@@ -82,7 +83,6 @@ Check a screen against these, in light and dark, before calling it done. They ho
 
 **Colour and elevation**
 
-- [ ] Each raised layer has a 1 px `--border` edge as well as `--shadow-overlay`, because a shadow cannot be seen on a dark page.
 - [ ] Hover, pressed and hairline colours are the foreground at a low alpha, so they suit any surface below them.
 - [ ] In dark, a switch's thumb, a check and a selected row still meet 3:1 against what is around them.
 
@@ -125,5 +125,7 @@ A package's interface sits inside Onshape's page, so it takes Onshape's light or
 | By the pointer | Below and right of the pointer |
 | Prompt and messages | The top and bottom centre of the view |
 | The top row | Beside the address bar, drawn by the shell |
+
+A panel is declared in its package's manifest, so cadflow gives it a command to show it and one to close it, which the palette, a key and outside control all run. Its close button and its close command close it the same way. Labels, messages and the prompt come and go with what the package is doing, so they have no commands.
 
 cadflow draws a panel's title and close button, and the frame of every label and message, so two packages' screens look the same. A package lays out its own content with the classes its guide lists; Tailwind builds only those and the components' own, so any other class does nothing.

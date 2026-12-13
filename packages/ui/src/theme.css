@@ -26,7 +26,6 @@
   --color-hover: var(--hover);
   --color-pressed: var(--pressed);
   --color-scrim: var(--scrim);
-  --shadow-overlay: var(--shadow-overlay);
   --shadow-tab: var(--shadow-tab);
   --radius-md: var(--radius);
   --radius-lg: var(--radius-lg);
@@ -101,6 +100,16 @@
   &:hover {
     transition-duration: 0s, 0s, 0s, 150ms, var(--duration-press);
   }
+}
+
+/* A layer raised over the page: a popover, a panel, a card that floats. Its edge is drawn as well as
+   its shadow, because a shadow cannot be seen on a dark page. The overlay shadow has no class of its
+   own, so this is the only way to raise a layer. */
+@utility raised {
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--surface-foreground);
+  box-shadow: var(--shadow-overlay);
 }
 
 /* Radix wraps each tooltip in a positioning box that takes the pointer even when the tooltip doesn't.

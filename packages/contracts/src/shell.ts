@@ -68,6 +68,10 @@ export type SettingInfo = z.infer<typeof settingInfo>;
 const screen = z.enum(['palette', 'keys', 'settings', 'packages', 'programs']);
 export type Screen = z.infer<typeof screen>;
 
+/** A mistake in a file the person edits, with the screen that lists it. */
+const shellProblem = problem.extend({ screen: screen.extract(['keys', 'settings', 'packages']).describe('The screen that lists it, which clicking it opens') });
+export type ShellProblem = z.infer<typeof shellProblem>;
+
 /** The first-run tour's steps, in order: a welcome, four the person does, and a last one that says so. */
 export const tourSteps = ['welcome', 'tabs', 'palette', 'keys', 'packages', 'done'] as const;
 const tourStep = z.enum(tourSteps);
@@ -94,7 +98,7 @@ export const shellState = z.object({
   screen: screen.nullable(),
   search: z.string().describe('What the screen on show opened with in its search box'),
   update: updateState,
-  problems: z.array(problem),
+  problems: z.array(shellProblem),
   commands: z.array(commandInfo),
   settings: z.array(settingInfo),
   bindings: z.array(binding),
@@ -106,11 +110,12 @@ export const shellState = z.object({
   tour: tourStep.nullable().describe('The step of the first-run tour on show, or null when it is not running'),
   tourAnchor: tourAnchor.nullable().describe("Where the control the tour's step points at sits, or null when the step points at none"),
   topRow: z.array(z.object({ package: z.string(), item: topRowItem })).describe("What packages show in the toolbar row for the tab on screen, in the person's order of packages"),
+  progress: z.object({ text: z.string(), done: z.number().min(0).max(1) }).nullable().describe('What is running for the tab on screen and how much of it is done, from 0 to 1, or null when nothing runs'),
 });
 export type ShellState = z.infer<typeof shellState>;
 
-/** One-off requests from the main process to the shell. */
-export const shellEvent = z.object({ type: z.enum(['focus-address']) });
+/** One-off requests from the main process to the shell: a package's sound comes as a data address, read by the main process from its folder. */
+export const shellEvent = z.discriminatedUnion('type', [z.object({ type: z.literal('focus-address') }), z.object({ type: z.literal('sound'), data: z.string().regex(/^data:audio\/(wav|mpeg|ogg);base64,/) })]);
 export type ShellEvent = z.infer<typeof shellEvent>;
 
 
@@ -259,6 +264,16 @@ export const shellShow = defineOperation({
     screen: screen.nullable(),
     search: z.string().max(200).optional().describe("Text to put in the screen's search box, such as a package's name"),
   }),
+  result: z.object({}),
+  errors: {},
+});
+
+export const shellNotify = defineOperation({
+  name: 'shell.notify',
+  description:
+    "Tell the person something, as a package's notify does: a short notice in the shell, and with system, the computer's own notification too while cadflow is not in front. A click on that brings cadflow forward. Such as when a program waits on the person.",
+  access: 'act',
+  args: z.object({ text: z.string().min(1).max(300), system: z.boolean().optional().describe("Also the computer's own notification, while cadflow is not in front") }),
   result: z.object({}),
   errors: {},
 });

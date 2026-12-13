@@ -12,23 +12,21 @@ import { NativeSelect } from '@cadflow/ui/components/native-select';
 import { Progress } from '@cadflow/ui/components/progress';
 import { Switch } from '@cadflow/ui/components/switch';
 import tokens from '@cadflow/ui/tokens.css?raw';
-import type { Corner, PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cadflow/runtime/screen-types';
+import type { FunctionAnswer } from '@cadflow/runtime/functions';
+import type { PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cadflow/runtime/screen-types';
 import css from './screen.css?inline';
 import { propertyDefaults, shadowTokens } from './styles.ts';
+import { typesText } from './types-text.ts';
 import { describe, pickRules, same, type Item, type Kind } from './items.ts';
 
-type Answer = { value: unknown } | { error: { code: string; message: string } };
 type Node = React.ReactNode;
 
 const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
-const unwrap = <T,>(answer: Answer): T => {
+const unwrap = <T,>(answer: FunctionAnswer): T => {
   if ('error' in answer) throw coded(answer.error.code, answer.error.message);
   return answer.value as T;
 };
 const invalid = (message: string) => coded('invalid-args', message);
-const notText = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
-const typesText = (target: EventTarget | null) =>
-  target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && !notText.has(target.type)) || (target instanceof HTMLElement && target.isContentEditable);
 
 function makeScreen(raw: ScreenRaw) {
   const sheet = new CSSStyleSheet();
@@ -60,9 +58,10 @@ function makeScreen(raw: ScreenRaw) {
 
   // Places a host element, gives it a closed shadow root that only this world holds, and draws into it.
   // `through` lets the pointer pass to the view, for a label that stands where the person clicks.
-  function mount(spec: PlaceSpec, draw: () => Node, through = false) {
+  // `close` is what a panel's close button does, which its close command does too.
+  function mount(spec: PlaceSpec, draw: () => Node, through = false, close?: () => void) {
     if (off) throw off;
-    const id = unwrap<string>(raw.place(spec));
+    const id = unwrap<string>(raw.place(spec, close));
     const host = document.querySelector<HTMLElement>(`[data-cadflow-screen="${id}"]`);
     if (!host) throw coded('failed', 'cadflow could not find the place it made for this interface.');
     if (through) host.style.pointerEvents = 'none';
@@ -105,7 +104,7 @@ function makeScreen(raw: ScreenRaw) {
 
   function Frame({ title, onClose, children }: { title: string; onClose: () => void; children: Node }) {
     return (
-      <section className="screen-enter flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface text-surface-foreground shadow-overlay">
+      <section className="screen-enter flex h-full min-h-0 flex-col overflow-hidden rounded-lg raised">
         <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3">
           <h2 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
           {/* oxlint-disable-next-line cadflow/tooltips-from-ui -- this draws in a closed shadow root in Onshape's page, which the shared tooltip's portal cannot reach. */}
@@ -119,7 +118,7 @@ function makeScreen(raw: ScreenRaw) {
   }
 
   function Label({ children }: { children: Node }) {
-    return <div className="screen-enter max-w-64 rounded-md border border-border bg-surface px-2 py-1 text-xs text-surface-foreground shadow-overlay">{children}</div>;
+    return <div className="screen-enter max-w-64 rounded-md raised px-2 py-1 text-xs">{children}</div>;
   }
 
   // A point label stands above its point, with a dot on the point itself.
@@ -132,33 +131,25 @@ function makeScreen(raw: ScreenRaw) {
     );
   }
 
-  const corners: Corner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
   const isPoint = (at: unknown): at is Point => Array.isArray(at) && at.length === 3 && at.every((n) => typeof n === 'number' && Number.isFinite(n));
 
-  type Where = { place: 'side' | 'float'; title: string; corner?: Corner; onClose?: () => void } | { place: 'point'; at: Point } | { place: 'pointer' };
+  type Where = { place: 'point'; at: Point } | { place: 'pointer' };
   function show(where: Where, node: Node) {
-    if (typeof where !== 'object' || where === null) throw invalid('Give show a place, such as { place: "side", title: "Measure" }.');
+    if (typeof where !== 'object' || where === null) throw invalid('Give show a place, such as { place: "point", at: [0, 0, 0] }.');
     let spec: PlaceSpec;
-    if (where.place === 'side' || where.place === 'float') {
-      if (typeof where.title !== 'string' || where.title.trim() === '') throw invalid(`A ${where.place} panel needs a title.`);
-      if (where.corner !== undefined && !corners.includes(where.corner)) throw invalid(`corner must be one of ${corners.join(', ')}.`);
-      spec = where.place === 'side' ? { place: 'side' } : { place: 'float', corner: where.corner ?? 'bottom-right' };
+    const place = (where as { place: unknown }).place;
+    if (place === 'side' || place === 'float') {
+      throw invalid(`A ${place} panel is declared in your manifest's panels and drawn with cadflow.screen.panel, so its commands can show and close it.`);
     } else if (where.place === 'point') {
       if (!isPoint(where.at)) throw invalid('A point label needs at: [x, y, z], in millimetres.');
       spec = { place: 'point', at: where.at };
     } else if (where.place === 'pointer') {
       spec = { place: 'pointer' };
     } else {
-      throw invalid('place must be side, float, point or pointer.');
+      throw invalid('place must be point or pointer.');
     }
     let current = node;
-    let shown: ReturnType<typeof mount>;
-    const byPerson = () => {
-      shown.close();
-      if ('onClose' in where && typeof where.onClose === 'function') where.onClose();
-    };
-    const draw = () => ('title' in where ? <Frame title={where.title} onClose={byPerson}>{current}</Frame> : where.place === 'point' ? <Pinned>{current}</Pinned> : <Label>{current}</Label>);
-    shown = mount(spec, draw);
+    const shown = mount(spec, () => (where.place === 'point' ? <Pinned>{current}</Pinned> : <Label>{current}</Label>));
     return Object.freeze({
       render(next: Node) {
         current = next;
@@ -173,9 +164,41 @@ function makeScreen(raw: ScreenRaw) {
     });
   }
 
+  // A panel the manifest declares. Its show command runs `open`; its close command and its close
+  // button both reach `byPerson` through cadflow, so the package hears of either through onClose and
+  // cadflow logs what onClose throws.
+  function panel(id: string, draw: () => Node, options: { onClose?: () => void } = {}) {
+    if (typeof draw !== 'function') throw invalid('Give panel a function that answers what to draw.');
+    if (options.onClose !== undefined && typeof options.onClose !== 'function') throw invalid('onClose must be a function.');
+    let shown: ReturnType<typeof mount> | null = null;
+    const take = () => {
+      const was = shown;
+      shown = null;
+      was?.close();
+      return was !== null;
+    };
+    const byPerson = () => {
+      if (take()) options.onClose?.();
+    };
+    // draw runs as a component, so what it throws turns off this package's interface as any component's would.
+    const Body = () => draw();
+    const open = () => {
+      if (!shown) shown = mount({ place: 'panel', id }, () => <Frame title={declared.title} onClose={() => shown && raw.close(shown.id)}><Body /></Frame>, false, byPerson);
+    };
+    const declared = unwrap<{ title: string }>(raw.panel(String(id), open));
+    return Object.freeze({
+      show: open,
+      close: () => void take(),
+      render: () => shown?.render(),
+      get shown() {
+        return shown !== null;
+      },
+    });
+  }
+
   function ProgressNote({ text, done, onCancel }: { text: string; done: number | undefined; onCancel?: () => void }) {
     return (
-      <div role="status" className="screen-enter flex w-80 flex-col gap-2 rounded-lg border border-border bg-surface p-3 text-surface-foreground shadow-overlay">
+      <div role="status" className="screen-enter flex w-80 flex-col gap-2 rounded-lg raised p-3">
         <div className="flex items-center gap-3">
           <p className="m-0 min-w-0 flex-1 truncate text-sm">{text}</p>
           {onCancel && (
@@ -222,7 +245,7 @@ function makeScreen(raw: ScreenRaw) {
       <div
         role="alertdialog"
         aria-label={question}
-        className="screen-enter flex w-80 flex-col gap-3 rounded-lg border border-border bg-surface p-3 text-surface-foreground shadow-overlay"
+        className="screen-enter flex w-80 flex-col gap-3 rounded-lg raised p-3"
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return;
           event.stopPropagation();
@@ -323,7 +346,7 @@ function makeScreen(raw: ScreenRaw) {
 
   function PromptBar({ text, status, finish }: { text: string; status?: string | undefined; finish?: boolean | undefined }) {
     return (
-      <div role="status" className="screen-enter flex items-center gap-3 rounded-lg border border-border bg-surface py-1.5 pr-2 pl-3 text-sm text-surface-foreground shadow-overlay">
+      <div role="status" className="screen-enter flex items-center gap-3 rounded-lg raised py-1.5 pr-2 pl-3 text-sm">
         <span>{text}</span>
         {status === undefined ? null : <span className="text-muted-foreground tabular-nums">{status}</span>}
         {finish ? (
@@ -500,6 +523,7 @@ function makeScreen(raw: ScreenRaw) {
     ui,
     Icon,
     show,
+    panel,
     progress,
     ask,
     pick,
@@ -512,6 +536,9 @@ function makeScreen(raw: ScreenRaw) {
     },
     menu: (items: unknown) => {
       unwrap(raw.menu(items));
+    },
+    css: (text: unknown) => {
+      unwrap(raw.css(text));
     },
   });
 }

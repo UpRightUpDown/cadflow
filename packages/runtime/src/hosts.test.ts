@@ -33,6 +33,8 @@ function hosts(limits: Partial<HostLimits> = {}, options: { memory?: number; cal
     say: (text) => said.push(text),
     onChange: () => watchers.splice(0).forEach((w) => w()),
     callOut: options.callOut ?? (async () => ({ value: null }) as never),
+    notify: (from, text) => said.push(`${from}: ${text}`),
+    serve: async () => ({ value: null }),
     limits: { idle: 60_000, checkEvery: 60_000, hungAfter: 60_000, ...limits },
   });
   // Resolves once the host's state fits, checked each time the hosts change.
@@ -157,7 +159,7 @@ describe('Hosts', () => {
   });
 
   it('answers a call with an error when the host cannot start', async () => {
-    const h = new Hosts({ spawn: () => { throw new Error('no process'); }, log: () => {}, say: () => {}, onChange: () => {}, callOut: async () => ({ value: null }) });
+    const h = new Hosts({ spawn: () => { throw new Error('no process'); }, log: () => {}, say: () => {}, onChange: () => {}, callOut: async () => ({ value: null }), notify: () => {}, serve: async () => ({ value: null }) });
     h.sync([spec(answers)]);
     expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ error: { code: 'failed', message: expect.stringContaining('no process') } });
   });

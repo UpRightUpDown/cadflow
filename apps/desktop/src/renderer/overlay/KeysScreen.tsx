@@ -1,12 +1,13 @@
-import { CircleAlert, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { keysAdd, keysChange, keysRemove, type Binding, type CommandInfo, type ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Kbd } from '@cadflow/ui/components/kbd';
+import { Notice } from '@cadflow/ui/components/notice';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, failureMessage } from '../bridge.ts';
 import { KeyRecorder } from './KeyRecorder.tsx';
-import { matches, Screen } from './Screen.tsx';
+import { matches, NoMatch, Screen } from './Screen.tsx';
 
 const placeNames = { app: 'Anywhere', onshape: 'Onshape documents', partStudio: 'Part Studios', assembly: 'Assemblies', drawing: 'Drawings' } as const;
 
@@ -49,10 +50,9 @@ function Recorder({
         const taken = state.bindings.filter((b) => b.keys === text && (!replacing || idOf(b) !== idOf(replacing)) && b.command !== command.id);
         if (taken.length === 0) return null;
         return (
-          <p className="flex items-center gap-1.5 text-xs text-warning">
-            <CircleAlert aria-hidden className="size-3.5" strokeWidth={1.75} />
+          <Notice tone="warning">
             {text} is also {taken.map((b) => titleOf(b.command)).join(', ')}. Once kept, the list shows which one runs.
-          </p>
+          </Notice>
         );
       }}
     />
@@ -71,12 +71,7 @@ function Clash({ binding, state }: { binding: Binding; state: ShellState }) {
         : binding.runsInText
           ? `Clashes with ${titles}. In text boxes this one runs; elsewhere another does.`
           : `Clashes with ${titles}. This binding does not run.`;
-  return (
-    <p className="flex items-center gap-1.5 text-xs text-warning">
-      <CircleAlert aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />
-      {message}
-    </p>
-  );
+  return <Notice tone="warning">{message}</Notice>;
 }
 
 // The binding being changed is kept as it was when Change was clicked, so a refresh of keys.json in
@@ -106,11 +101,9 @@ export function KeysScreen({ state }: { state: ShellState }) {
   );
 
   return (
-    <Screen title="Keys" search={search} onSearch={setSearch} problems={state.problems.filter((p) => p.file === 'keys.json')}>
+    <Screen title="Keys" search={search} onSearch={setSearch} problems={state.problems.filter((p) => p.screen === 'keys')}>
       {refused && !commands.some((c) => c.id === refused.command) && (
-        <p role="alert" className="text-xs text-destructive">
-          {refused.message}
-        </p>
+        <Notice tone="error">{refused.message}</Notice>
       )}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_88px_72px] gap-x-4 text-xs text-muted-foreground">
         <span>Command</span>
@@ -119,7 +112,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
         <span>From</span>
       </div>
       <div className="-mt-2 divide-y divide-border">
-        {commands.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No command or key matches "{search}".</p>}
+        {commands.length === 0 && <NoMatch what="command or key" search={search} looksAt="each command's name and id, and its keys" onClear={() => setSearch('')} />}
         {commands.map((command) => {
           const bindings = state.bindings.filter((b) => b.command === command.id);
           const adding = editing?.command === command.id && editing.replacing === null;
@@ -155,9 +148,7 @@ export function KeysScreen({ state }: { state: ShellState }) {
                         </div>
                         <Clash binding={binding} state={state} />
                         {refused?.id === idOf(binding) && (
-                          <p role="alert" className="text-xs text-destructive">
-                            {refused.message}
-                          </p>
+                          <Notice tone="error">{refused.message}</Notice>
                         )}
                       </div>
                     )}
@@ -166,9 +157,9 @@ export function KeysScreen({ state }: { state: ShellState }) {
                   </div>
                 ))}
                 {refused?.command === command.id && !bindings.some((b) => idOf(b) === refused.id) && (
-                  <p role="alert" className="pb-1 text-xs text-destructive">
+                  <Notice tone="error" className="pb-1">
                     {refused.message}
-                  </p>
+                  </Notice>
                 )}
                 {adding && (
                   <div className="grid grid-cols-[minmax(0,1.4fr)_88px_72px] gap-x-4">

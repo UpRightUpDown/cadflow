@@ -1,8 +1,10 @@
+import { Search } from 'lucide-react';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Checkbox } from './checkbox.tsx';
 import { ColorField, hexToHsv, hsvToHex, parseColor } from './color-field.tsx';
+import { Input } from './input.tsx';
 import { addItem, ListField } from './list-field.tsx';
 import { NumberField } from './number-field.tsx';
 import { TooltipProvider } from './tooltip.tsx';
@@ -80,5 +82,21 @@ describe('ListField', () => {
     expect(html).toContain('aria-label="Remove BP-"');
     expect(html).toContain('aria-label="Remove ISO"');
     expect(html).toContain('placeholder="Add…"');
+  });
+});
+
+describe('Input', () => {
+  it('draws a leading icon inside the field, with room for it', () => {
+    const html = renderToStaticMarkup(h(Input, { icon: Search, 'aria-label': 'Search' }));
+    expect(html).toMatch(/<svg[^>]*aria-hidden/);
+    expect(html).toMatch(/<input[^>]*class="[^"]*\bpl-7\b/);
+  });
+
+  it('is a bare input without an icon', () => {
+    expect(renderToStaticMarkup(h(Input, {}))).toMatch(/^<input/);
+  });
+
+  it("takes the address bar's filled look as a variant", () => {
+    expect(renderToStaticMarkup(h(Input, { variant: 'address' }))).toMatch(/class="[^"]*\bbg-field\b/);
   });
 });
