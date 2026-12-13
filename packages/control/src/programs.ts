@@ -81,17 +81,26 @@ export class Programs {
     if (!program) throw new OperationError('program-not-found', 'No paired program has that id.');
     if (program.access !== 'act') throw new OperationError('not-act', `${program.name} has ${program.access} access, so it ${program.access === 'read' ? 'only reads' : 'changes freely'}.`);
     if (changes === null && !document) throw new OperationError('invalid-args', 'A program always has a choice of its own: give a document to forget the choice there.');
-    const others = program.documents.filter((d) => d.id !== document?.id);
-    const next: Saved = document
-      ? { ...program, documents: changes === null ? others : [...others, { id: document.id, name: document.name, changes }] }
-      : { ...program, changes: changes! };
+    const next = choosing(program, changes, document);
+    this.#saveChoices(this.#programs.map((p) => (p === program ? next : p)));
+    return info(next);
+  }
+
+  /**
+   * Chooses what every program at act access, or those named, may do in one document, as one
+   * choice: saved for all of them or, when programs.json cannot be written, for none.
+   */
+  setChangesIn(document: { id: string; name: string }, changes: Changes, only?: readonly string[]): void {
+    this.#saveChoices(this.#programs.map((p) => (p.access === 'act' && (!only || only.includes(p.id)) ? choosing(p, changes, document) : p)));
+  }
+
+  #saveChoices(programs: Saved[]): void {
     try {
-      this.#save(this.#programs.map((p) => (p === program ? next : p)));
+      this.#save(programs);
     } catch (error) {
       throw new OperationError('not-saved', `programs.json could not be written: ${error instanceof Error ? error.message : String(error)}`);
     }
     this.#changed();
-    return info(next);
   }
 
   /** The paired program that holds this token, or null. */
@@ -209,6 +218,12 @@ export class Programs {
   #changed(): void {
     for (const listener of this.#listeners) listener();
   }
+}
+
+// A program with a choice made, for every document or one; null in one forgets the choice there.
+function choosing(program: Saved, changes: Changes | null, document?: { id: string; name: string }): Saved {
+  const others = program.documents.filter((d) => d.id !== document?.id);
+  return document ? { ...program, documents: changes === null ? others : [...others, { id: document.id, name: document.name, changes }] } : { ...program, changes: changes! };
 }
 
 // What the person and programs see of a program: never its token's digest, and what it may do to

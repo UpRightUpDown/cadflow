@@ -4235,6 +4235,7 @@ Errors:
 - `command-not-found`: There is no command with that id.
 - `not-available`: The command cannot run now, or not in the place on screen.
 - `not-allowed`: Only the person can run this command, from a key or the palette.
+- `refused`: The person refused a change the command made, or it may only read; what it did before that stays done.
 - `failed`: The command ran and failed. The message says why.
 
 ### keys.add

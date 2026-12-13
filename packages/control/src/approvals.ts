@@ -108,19 +108,12 @@ export class Approvals {
     const name = entry.name ?? (await this.#documentName(page));
     // The change may have ended, or the person chosen otherwise, while its document's name was read.
     if (!this.#waiting.includes(entry)) return;
-    this.#setIn({ id: document, name }, 'allow', programs);
+    this.#programs.setChangesIn({ id: document, name }, 'allow', programs);
   }
 
   /** Chooses what programs at act access may do in the document in a tab, every one. */
   async setHere(document: string, page: number, changes: Changes): Promise<void> {
-    this.#setIn({ id: document, name: await this.#documentName(page) }, changes);
-  }
-
-  #setIn(document: { id: string; name: string }, changes: Changes, only?: readonly string[]): void {
-    for (const program of this.#programs.list()) {
-      if (program.access !== 'act' || (only && !only.includes(program.id))) continue;
-      this.#programs.setChanges(program.id, changes, document);
-    }
+    this.#programs.setChangesIn({ id: document, name: await this.#documentName(page) }, changes);
   }
 
   #find(id: number | undefined): Waiting | undefined {

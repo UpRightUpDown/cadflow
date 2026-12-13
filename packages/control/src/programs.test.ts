@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -148,6 +148,27 @@ describe('what programs may do to models', () => {
     programs.setChanges(program.id, null, { id: doc, name: 'Robot Arm' });
     expect(programs.changesFor(program.id, doc)).toBe('read');
     expect(() => programs.setChanges(program.id, null)).toThrow(expect.objectContaining({ code: 'invalid-args' }));
+  });
+
+  it('chooses for every program at act access in one document as one choice, saved for all or none', async () => {
+    const dir = folder();
+    const programs = new Programs(dir);
+    const claude = (await pair(programs, 'Claude', 'act')).program;
+    const reader = (await pair(programs, 'Reader', 'read')).program;
+    const script = (await pair(programs, 'Script', 'act')).program;
+    let told = 0;
+    programs.subscribe(() => told++);
+    programs.setChangesIn({ id: doc, name: 'Robot Arm' }, 'read');
+    expect([claude, reader, script].map((p) => programs.changesFor(p.id, doc))).toEqual(['read', 'read', 'read']);
+    expect(told).toBe(1);
+    programs.setChangesIn({ id: doc, name: 'Robot Arm' }, 'allow', [script.id]);
+    expect([claude, script].map((p) => programs.changesFor(p.id, doc))).toEqual(['read', 'allow']);
+    // programs.json cannot be written: nothing changes, for any of them.
+    rmSync(join(dir, 'programs.json'));
+    mkdirSync(join(dir, 'programs.json'));
+    expect(() => programs.setChangesIn({ id: doc, name: 'Robot Arm' }, 'allow')).toThrow(expect.objectContaining({ code: 'not-saved' }));
+    expect([claude, script].map((p) => programs.changesFor(p.id, doc))).toEqual(['read', 'allow']);
+    expect(told).toBe(2);
   });
 
   it('keeps a program at read access to reading and lets one at full access change, whatever the file says', async () => {

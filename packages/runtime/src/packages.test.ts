@@ -333,6 +333,10 @@ describe('Packages', () => {
     const failing = commands.run('acme.views.turn', { source: 'key' });
     packages.pages.receive(1, { type: 'error', call: tab.last('run')!.call, code: 'not-available', message: 'The view cannot be controlled.' });
     await expect(failing).rejects.toMatchObject({ code: 'failed', message: 'Acme views: The view cannot be controlled.' });
+    // A change the person refused keeps saying so, though what the command did before it stays done.
+    const refused = commands.run('acme.views.turn', { source: 'outside' });
+    packages.pages.receive(1, { type: 'error', call: tab.last('run')!.call, code: 'refused', message: 'You refused this change.' });
+    await expect(refused).rejects.toMatchObject({ code: 'refused', message: 'Acme views: You refused this change.' });
     await expect(commands.run('acme.views.count', { source: 'key' })).rejects.toMatchObject({ code: 'not-available' });
   });
 
@@ -1249,6 +1253,31 @@ describe('changes outside programs ask for', () => {
       void program.then(() => (settled = true));
       await vi.advanceTimersByTimeAsync(0);
       expect(settled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets another program's call in the tab run out its time, and gives a held call only the time it had left", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer: (value: { allowed: boolean }) => void = () => {};
+      const { packages } = setUp({ ask: () => new Promise((resolve) => (answer = resolve)) });
+      ready(packages);
+      const failure = (call: Promise<unknown>) => call.then(() => null, (error: unknown) => error);
+      const program = failure(onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.setUnits', { units: {} })));
+      const other = failure(onBehalfOf(['p2'], () => packages.pages.callFunction('cadflow.document.info', {})));
+      await vi.advanceTimersByTimeAsync(40_000);
+      packages.pages.receive(1, { type: 'ask', ask: 1, programs: ['p1'], what: ['Set units'] });
+      await vi.advanceTimersByTimeAsync(21_000);
+      expect(await other).toMatchObject({ code: 'failed' });
+      answer({ allowed: true });
+      let settled = false;
+      void program.then(() => (settled = true));
+      await vi.advanceTimersByTimeAsync(19_000);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await program).toMatchObject({ code: 'failed' });
     } finally {
       vi.useRealTimers();
     }

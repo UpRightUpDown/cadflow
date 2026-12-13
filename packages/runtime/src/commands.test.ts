@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CommandEvent } from '@cadflow/contracts/page';
 import { Commands } from './commands.ts';
 import { onBehalfOf, programsNow } from './on-behalf.ts';
@@ -107,9 +107,16 @@ describe('Commands for outside programs', () => {
   it('runs a command for the programs that asked, even when a tab ends its chain', async () => {
     const commands = new Commands();
     // A tab's answer ends the chain, from code that knows nothing of who asked.
-    commands.setChain((event, final) => new Promise((resolve) => setTimeout(() => void final(event).then((value) => resolve({ value })), 0)));
+    let end: (() => void) | undefined;
+    commands.setChain((event, final) => new Promise((resolve) => (end = () => void final(event).then((value) => resolve({ value })))));
     commands.register({ id: 'acme.build', title: 'Build', run: () => programsNow() });
-    expect((await onBehalfOf(['p1'], () => commands.run('acme.build', { source: 'outside' }))).value).toEqual(['p1']);
-    expect((await commands.run('acme.build', { source: 'key' })).value).toEqual([]);
+    const ending = async (ran: Promise<{ value?: unknown }>, callers: string[]) => {
+      const ended = await vi.waitUntil(() => end);
+      end = undefined;
+      onBehalfOf(callers, () => ended());
+      return (await ran).value;
+    };
+    expect(await ending(onBehalfOf(['p1'], () => commands.run('acme.build', { source: 'outside' })), [])).toEqual(['p1']);
+    expect(await ending(commands.run('acme.build', { source: 'key' }), ['p1'])).toEqual([]);
   });
 });
