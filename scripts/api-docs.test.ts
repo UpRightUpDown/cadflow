@@ -45,14 +45,14 @@ describe('renderReference', () => {
 
   it('gives each function its signature, places, errors and example', () => {
     const turnTo = reference.slice(reference.indexOf('### cadflow.view.turnTo'), reference.indexOf('### cadflow.view.fit'));
-    expect(turnTo).toContain('turnTo(view: StandardView): Promise<{ view: StandardView }>;');
+    expect(turnTo).toContain('turnTo(view: StandardView): Promise<void>;');
     expect(turnTo).toContain('**Works in:** a Part Studio, an Assembly.');
     expect(turnTo).toContain('- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.');
-    expect(turnTo).toContain("const shown = await cadflow.view.turnTo('top');");
+    expect(turnTo).toContain("await cadflow.view.turnTo('top');");
   });
 
   it('has every manifest field and every operation', () => {
-    expect(reference).toContain('| `commands[].places` | `("app" \\| "onshape" \\| "partStudio" \\| "assembly")[]` | no |');
+    expect(reference).toContain('| `commands[].places` | `("app" \\| "onshape" \\| "partStudio" \\| "assembly" \\| "variableStudio")[]` | no |');
     expect(reference).toContain('#### choice');
     expect(reference).toContain('### packages.reload');
     expect(reference).toContain('### docs.read');

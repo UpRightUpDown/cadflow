@@ -246,7 +246,7 @@ In a Variable Studio, `cadflow.variableStudio.variables()` reads its variables a
 
 ## Parts: names, materials and colours
 
-`cadflow.partStudio.parts()` reads the parts of the Part Studio on screen, each with its id, name, material, colour and opacity. A `part` change sets any of those four on one part, each as Onshape's own Rename, Assign material or Change part appearance sends it, and the step's one Ctrl+Z takes them all back. This command adds a block, then names it, gives it a material and paints it red:
+`cadflow.partStudio.parts()` reads the parts of the Part Studio on screen, each with its id, name, material, colour and opacity. A `part` change sets them on one part, and hides or shows it, each as Onshape's own Rename, Assign material, Change part appearance, Hide or Show sends it, and the step's one Ctrl+Z takes them all back. This command adds a block, then names it, gives it a material and paints it red:
 
 ```ts
 cadflow.commands.handle('acme.bracket', async () => {

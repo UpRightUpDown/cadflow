@@ -53,20 +53,16 @@ A `pointer` label follows the pointer over the view instead.
 
 ## Ask the person to pick
 
-`screen.pick` asks for a face, an edge or a vertex. The prompt shows at the top of the view, a label by the pointer says what a click would pick, and the answer is the item, typed, with `at`, the point clicked. A `filter` allows only the items it answers true for. Esc cancels, and the pick throws `cancelled`:
+`screen.pick` asks for a face, an edge or a vertex. The prompt shows at the top of the view, a label by the pointer says what a click would pick, and the answer is the item, typed, with `at`, the point clicked. A `filter` allows only the items it answers true for. Esc, or moving to another place, ends the pick, and it answers null, as `ask` does:
 
 ```ts
 cadflow.commands.handle('acme.hole', async () => {
-  try {
-    // A face cadflow could not read fully has no `hole` or radius, so the filter leaves it out.
-    const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the inside of a hole', filter: (item) => item.hole === true && item.radius !== undefined });
-    const across = (face.radius ?? Number.NaN) * 2;
-    if (face.at) cadflow.screen.show({ place: 'point', at: face.at }, `${across.toFixed(1)} mm across`);
-    return { across };
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'cancelled') return { cancelled: true };
-    throw error;
-  }
+  // A face cadflow could not read fully has no `hole` or radius, so the filter leaves it out.
+  const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the inside of a hole', filter: (item) => item.hole === true && item.radius !== undefined });
+  if (face === null) return { cancelled: true };
+  const across = (face.radius ?? Number.NaN) * 2;
+  if (face.at) cadflow.screen.show({ place: 'point', at: face.at }, `${across.toFixed(1)} mm across`);
+  return { across };
 });
 ```
 

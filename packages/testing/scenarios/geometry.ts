@@ -113,8 +113,9 @@ try {
   // A click while pick still reads the face picks nothing, so it clicks until the pick answers.
   let chosen: unknown[] | undefined;
   let refused: { error: unknown } | undefined;
+  // A pick that ends without a face answers null: the scenario fails there, as on an error.
   void picking.then(
-    (answer) => (chosen = answer.picked),
+    (answer) => (answer.picked ? (chosen = answer.picked) : (refused = { error: new Error('The pick ended without a face.') })),
     (error: unknown) => (refused = { error }),
   );
   const picked = await poll('the pick to take the top', async () => {
