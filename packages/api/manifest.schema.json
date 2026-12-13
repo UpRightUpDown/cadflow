@@ -128,9 +128,10 @@
                 "app",
                 "onshape",
                 "partStudio",
-                "assembly"
+                "assembly",
+                "variableStudio"
               ],
-              "description": "onshape is any Onshape document; partStudio and assembly are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code"
+              "description": "onshape is any Onshape document; partStudio, assembly and variableStudio are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code"
             }
           },
           "keys": {

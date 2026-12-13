@@ -156,8 +156,8 @@ describe('onshapeView', () => {
   it('sets the render mode by its plain name, and says so when Onshape keeps its own', () => {
     const p = page();
     const view = onshapeView({ fail: [] }, p.root);
-    expect(view.call('view.setRenderMode', { mode: 'translucent' })).toEqual({ value: { mode: 'translucent' } });
-    expect(view.call('view.renderMode', {})).toEqual({ value: { mode: 'translucent' } });
+    expect(view.call('view.setRenderMode', { mode: 'translucent' })).toEqual({ value: 'translucent' });
+    expect(view.call('view.renderMode', {})).toEqual({ value: 'translucent' });
     expect(view.call('view.setRenderMode', { mode: 'sketchy' })).toMatchObject({ error: { code: 'invalid-args' } });
     p.lock();
     expect(view.call('view.setRenderMode', { mode: 'wireframe' })).toMatchObject({ error: { code: 'rejected' } });
@@ -181,7 +181,7 @@ describe('onshapeView', () => {
   it("draws a part's look, puts it back after Onshape draws the part again, and takes it back when the caller lets go", () => {
     const p = page();
     const view = onshapeView({ fail: [] }, p.root);
-    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { color: '#e63c3c', opacity: 0.4, hidden: true } })).toEqual({ value: {} });
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { color: '#e63c3c', opacity: 0.4, hidden: true } })).toEqual({ value: undefined });
     expect(p.look()).toEqual({ color: [230, 60, 60], opacity: 102, hidden: true });
     p.rebuild();
     p.visibility.JID = 1;
@@ -191,19 +191,19 @@ describe('onshapeView', () => {
     expect(p.look()).toEqual({ color: [157, 207, 237], opacity: 255, hidden: false });
     expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'NOPE', look: { hidden: true } })).toEqual({ error: { code: 'not-found', message: 'The Part Studio on screen draws no part NOPE now. Its parts are Part 1, Part 2, Part 3.' } });
     // A part by the name its part list shows.
-    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'Part 2', look: { hidden: true } })).toEqual({ value: {} });
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'Part 2', look: { hidden: true } })).toEqual({ value: undefined });
     expect(p.look()).toMatchObject({ hidden: true });
     view.call('view.setPartLook', { owner: 'acme.look', part: 'Part 2', look: null });
     expect(p.look()).toMatchObject({ hidden: false });
     // Without the part list, an id still works.
-    expect(onshapeView({ fail: ['names'] }, p.root).call('view.setPartLook', { owner: 'acme.other', part: 'JID', look: { hidden: true } })).toEqual({ value: {} });
+    expect(onshapeView({ fail: ['names'] }, p.root).call('view.setPartLook', { owner: 'acme.other', part: 'JID', look: { hidden: true } })).toEqual({ value: undefined });
     expect(onshapeView({ fail: [] }, page(2).root).call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'wrong-place' } });
   });
 
   it("hides an Assembly's origin, a mate connector, a mate and an instance in the view alone, through Onshape's redraws, and gives each back", () => {
     const p = page(1);
     const view = onshapeView({ fail: [] }, p.root);
-    for (const item of ['origin', 'C1', 'F1', 'Ma']) expect(view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } })).toEqual({ value: {} });
+    for (const item of ['origin', 'C1', 'F1', 'Ma']) expect(view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } })).toEqual({ value: undefined });
     expect(p.assemblyShows()).toEqual(['Mb']);
     p.redrawAssembly();
     p.frame();
@@ -220,7 +220,7 @@ describe('onshapeView', () => {
   it('hides an Assembly item by the name Onshape shows, and gives it back by that name', () => {
     const p = page(1);
     const view = onshapeView({ fail: [] }, p.root);
-    for (const item of ['Top', 'Hinge', 'Bolt <1>']) expect(view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } })).toEqual({ value: {} });
+    for (const item of ['Top', 'Hinge', 'Bolt <1>']) expect(view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } })).toEqual({ value: undefined });
     expect(p.assemblyShows()).toEqual(['origin', 'Mb']);
     view.call('view.setPartLook', { owner: 'acme.look', part: 'Top', look: null });
     expect(p.assemblyShows()).toEqual(['origin', 'C1', 'Mb']);
@@ -276,7 +276,7 @@ describe('onshapeView', () => {
     p.redrawAssembly();
     p.frame();
     expect(p.assemblyShows()).toEqual(['origin', 'C1', 'F1', 'Ma', 'Mb']);
-    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: null })).toEqual({ value: {} });
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: null })).toEqual({ value: undefined });
     expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'Ma', look: { hidden: true } })).toMatchObject({ error: { code: 'not-available' } });
   });
 
@@ -348,7 +348,7 @@ describe('onshapeView', () => {
     p.redrawAssembly();
     p.frame();
     expect(p.assemblyShows()).toContain('origin');
-    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: null })).toEqual({ value: {} });
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: null })).toEqual({ value: undefined });
     p.showWorkspace('w1');
     p.frame();
     expect(p.assemblyShows()).not.toContain('origin');
@@ -421,8 +421,8 @@ describe('onshapeView', () => {
   it('shows a named view and answers once Onshape shows it', async () => {
     const view = onshapeView({ fail: [] }, page().root);
     await expect(view.call('view.namedViews', {})).resolves.toEqual({ value: ['Below', 'Wide'] });
-    await expect(view.call('view.showNamedView', { name: 'Wide' })).resolves.toEqual({ value: { name: 'Wide' } });
-    await expect(view.call('view.showNamedView', { name: 'Below' })).resolves.toEqual({ value: { name: 'Below' } });
+    await expect(view.call('view.showNamedView', { name: 'Wide' })).resolves.toEqual({ value: undefined });
+    await expect(view.call('view.showNamedView', { name: 'Below' })).resolves.toEqual({ value: undefined });
     await expect(view.call('view.camera', {})).toMatchObject({ value: { eye: [0, 0, -150], direction: [0, 0, 1], height: 100 } });
   });
 
@@ -442,11 +442,12 @@ describe('onshapeView', () => {
   it('cuts the view with planes given in millimetres, and with none takes the cut away', () => {
     const p = page();
     const view = onshapeView({ fail: [] }, p.root);
-    view.call('view.setSection', { planes: [{ point: [0, 0, 10], normal: [0, 0, -2] }] });
+    expect(view.call('view.setSection', { planes: [{ point: [0, 0, 10], normal: [0, 0, -2] }] })).toEqual({ value: [{ point: [0, 0, 10], normal: [0, 0, -1] }] });
+    expect(view.call('view.section', {})).toEqual({ value: [{ point: [0, 0, 10], normal: [0, 0, -1] }] });
     expect(p.sections).toHaveLength(1);
     expect(Array.from((p.sections[0] as { center: Float64Array }).center)).toEqual([0, 0, 0.01]);
     expect(Array.from((p.sections[0] as { normal: Float64Array }).normal)).toEqual([0, 0, -1, 0]);
-    view.call('view.setSection', { planes: [] });
+    expect(view.call('view.setSection', { planes: [] })).toEqual({ value: [] });
     expect(p.sections).toEqual([]);
     expect(view.call('view.setSection', { planes: [{ point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }, { point: [0, 0, 0], normal: [0, 0, 1] }] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
@@ -499,7 +500,7 @@ describe('onshapeView', () => {
     const view = onshapeView({ fail: ['graphics'] }, page().root);
     expect(view.selfTest().find((check) => check.piece === 'graphics')).toMatchObject({ ok: false });
     expect(view.call('view.setGraphics', { owner: 'acme.look', graphics: { lineWidth: 2 } })).toMatchObject({ error: { code: 'not-available' } });
-    expect(view.call('view.setRenderMode', { mode: 'shaded' })).toEqual({ value: { mode: 'shaded' } });
+    expect(view.call('view.setRenderMode', { mode: 'shaded' })).toEqual({ value: 'shaded' });
     const modes = onshapeView({ fail: ['renderModes'] }, page().root);
     modes.selfTest();
     expect(modes.call('view.renderMode', {})).toMatchObject({ error: { code: 'not-available' } });
@@ -666,7 +667,7 @@ function effectsPage(elementType = 0, fail: string[] = [], change: (looks: Recor
 describe('view.highlight', () => {
   it("shows a package's items in Onshape's comment highlight, and each call replaces the last", () => {
     const { view, shown } = effectsPage();
-    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ value: { items: ['JHD'] } });
+    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHD']);
     view.call('view.highlight', { owner: 'acme', items: ['JJD'], outline: true });
     expect(shown()).toEqual(['COMMENT JJD outline']);
@@ -706,8 +707,8 @@ describe('view.highlight', () => {
     expect(shown()).toEqual([]);
     known.add('JKL');
     await vi.advanceTimersByTimeAsync(250);
-    expect(await first).toEqual({ value: { items: ['JKL'] } });
-    expect(await second).toEqual({ value: { items: ['JHD'] } });
+    expect(await first).toEqual({ value: undefined });
+    expect(await second).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHD outline']);
   });
 
@@ -715,7 +716,7 @@ describe('view.highlight', () => {
     const { view, shown, known } = effectsPage();
     view.call('view.highlight', { owner: 'acme', items: ['JHC', 'JHD'] });
     known.delete('JHC');
-    expect(view.call('view.highlight', { owner: 'initech', items: ['JJD'] })).toEqual({ value: { items: ['JJD'] } });
+    expect(view.call('view.highlight', { owner: 'initech', items: ['JJD'] })).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHD', 'COMMENT JJD']);
     view.call('view.endEffects', { owner: 'acme' });
     expect(shown()).toEqual(['COMMENT JJD']);
@@ -736,17 +737,17 @@ describe('view.highlight', () => {
     const { view, shown } = effectsPage(1);
     view.call('view.highlight', { owner: 'acme', items: ['Minst1', { instance: 'Minst2', id: 'JHC' }] });
     expect(shown()).toEqual(['COMMENT JHC.Minst2', 'COMMENT Minst1.Minst1']);
-    // By the names the instance list shows, answered by id.
-    expect(view.call('view.highlight', { owner: 'acme', items: ['Pin <1>', { instance: 'Pin <2>', id: 'JHC' }] })).toEqual({ value: { items: ['Minst1', { instance: 'Minst2', id: 'JHC' }] } });
+    // By the names the instance list shows, drawn by id.
+    view.call('view.highlight', { owner: 'acme', items: [] });
+    expect(view.call('view.highlight', { owner: 'acme', items: ['Pin <1>', { instance: 'Pin <2>', id: 'JHC' }] })).toEqual({ value: undefined });
+    expect(shown()).toEqual(['COMMENT JHC.Minst2', 'COMMENT Minst1.Minst1']);
     expect(view.call('view.highlight', { owner: 'acme', items: [{ id: 'JHC' }] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
   it('names a face of an instance inside a sub-assembly by its path, as a picked item has it', () => {
     const { view, shown } = effectsPage(1);
     const picked = { kind: 'face', id: 'JHC', surface: 'plane', path: ['Msub', 'Minst3'] };
-    expect(view.call('view.highlight', { owner: 'acme', items: [{ path: ['Msub', 'Minst3'], id: 'JHD' }, picked] })).toEqual({
-      value: { items: [{ path: ['Msub', 'Minst3'], id: 'JHD' }, { path: ['Msub', 'Minst3'], id: 'JHC' }] },
-    });
+    expect(view.call('view.highlight', { owner: 'acme', items: [{ path: ['Msub', 'Minst3'], id: 'JHD' }, picked] })).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHC.Msub.Minst3', 'COMMENT JHD.Msub.Minst3']);
     expect(view.call('view.highlight', { owner: 'acme', items: [{ instance: 'Msub', path: ['Msub', 'Minst3'], id: 'JHD' }] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
@@ -765,7 +766,7 @@ describe('view.highlight in a colour', () => {
 
   it("draws a package's items in the colour it names, and gives Onshape back its colours once no package uses them", () => {
     const { view, shown, lent } = effectsPage();
-    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'], color: amber })).toEqual({ value: { items: ['JHD'] } });
+    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'], color: amber })).toEqual({ value: undefined });
     view.call('view.highlight', { owner: 'initech', items: ['JJD'], color: lilac, outline: true });
     view.call('view.highlight', { owner: 'globex', items: ['JHC'] });
     expect(shown()).toEqual([`${lilac} JJD outline`, `${amber} JHD`, 'COMMENT JHC']);
@@ -780,7 +781,7 @@ describe('view.highlight in a colour', () => {
   it('draws groups in several colours in one call, which replaces the whole of the last, and an empty list clears every colour', () => {
     const { view, shown, lent } = effectsPage();
     const groups = [{ items: ['JHD'], color: amber }, { items: ['JJD'], color: lilac, outline: true }, { items: ['JHC'] }];
-    expect(view.call('view.highlight', { owner: 'acme', items: groups })).toEqual({ value: { items: ['JHD', 'JJD', 'JHC'] } });
+    expect(view.call('view.highlight', { owner: 'acme', items: groups })).toEqual({ value: undefined });
     expect(shown()).toEqual([`${lilac} JJD outline`, `${amber} JHD`, 'COMMENT JHC']);
     view.call('view.highlight', { owner: 'acme', items: ['JHC'], color: amber });
     expect(shown()).toEqual([`${amber} JHC`]);
@@ -803,7 +804,7 @@ describe('view.highlight in a colour', () => {
 
   it("shows a highlight with no colour even when Onshape's colours cannot be found", () => {
     const { view, shown } = effectsPage(0, ['highlightColors']);
-    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ value: { items: ['JHD'] } });
+    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHD']);
     expect(view.call('view.highlight', { owner: 'acme', items: ['JJD'], color: amber })).toMatchObject({ error: { code: 'not-available' } });
   });
@@ -838,12 +839,12 @@ describe('view.highlight in a colour', () => {
   it('refuses a colour past the ones a tab can show at once, and a colour that is not #rrggbb, and changes nothing', () => {
     const { view, shown } = effectsPage();
     const colors = ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff'];
-    colors.forEach((color, i) => expect(view.call('view.highlight', { owner: `p${i}`, items: ['JHD'], color })).toEqual({ value: { items: ['JHD'] } }));
+    colors.forEach((color, i) => expect(view.call('view.highlight', { owner: `p${i}`, items: ['JHD'], color })).toEqual({ value: undefined }));
     const before = shown();
     expect(view.call('view.highlight', { owner: 'p5', items: ['JJD'], color: '#ff00ff' })).toMatchObject({ error: { code: 'busy' } });
     // Once a colour is cleared, another may take its place.
     view.call('view.highlight', { owner: 'p0', items: [] });
-    expect(view.call('view.highlight', { owner: 'p5', items: ['JHD'], color: '#ff00ff' })).toEqual({ value: { items: ['JHD'] } });
+    expect(view.call('view.highlight', { owner: 'p5', items: ['JHD'], color: '#ff00ff' })).toEqual({ value: undefined });
     expect(view.call('view.highlight', { owner: 'p5', items: ['JJD'], color: 'amber' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(shown()).toHaveLength(before.length);
   });
@@ -897,7 +898,7 @@ describe('view.highlight in a colour', () => {
   it("leaves colours off when a kind's look is not in the shape cadflow knows, and the comment blue on", () => {
     const { view, shown, lent } = effectsPage(0, [], (looks) => delete looks.FILTERED_ENTITIES!.colorBorder);
     expect(view.call('view.highlight', { owner: 'acme', items: ['JJD'], color: lilac })).toMatchObject({ error: { code: 'not-available' } });
-    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ value: { items: ['JHD'] } });
+    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHD']);
     expect(lent()).toEqual([]);
   });
@@ -925,7 +926,7 @@ describe('view.endEffects', () => {
 describe('view.isolate', () => {
   it("isolates the package's items with Onshape's own isolate, and gives the person's settings back after", () => {
     const { view, isolate, preferences } = effectsPage();
-    expect(view.call('view.isolate', { owner: 'acme', items: ['JJD'], opacity: 0.5, internal: false, selectable: true })).toEqual({ value: { items: ['JJD'] } });
+    expect(view.call('view.isolate', { owner: 'acme', items: ['JJD'], opacity: 0.5, internal: false, selectable: true })).toEqual({ value: undefined });
     expect(isolate.isolated).toEqual(['JJD']);
     expect(preferences.isolateGhostSliderValue).toBe(2);
     expect(isolate.currentIsolateManager.isInPickingMode).toBe(true);
@@ -960,7 +961,7 @@ describe('view.isolate', () => {
     preferences.isolateGhostSliderValue = 3;
     isolate.clearAllIsolateNoAnimation();
     expect(preferences).toMatchObject({ isolateGhostSliderValue: 3, isolateEnableSelectionDesire: false });
-    expect(view.call('view.isolate', { owner: 'initech', items: ['JHD'] })).toEqual({ value: { items: ['JHD'] } });
+    expect(view.call('view.isolate', { owner: 'initech', items: ['JHD'] })).toEqual({ value: undefined });
   });
 
   it("never ends the person's own isolate, made after they closed the package's", () => {
@@ -1011,7 +1012,7 @@ describe('view.isolate', () => {
   it("does nothing on an empty list from a package that isolates nothing, even while another does", () => {
     const { view, isolate } = effectsPage();
     view.call('view.isolate', { owner: 'acme', items: ['JJD'] });
-    expect(view.call('view.isolate', { owner: 'initech', items: [] })).toEqual({ value: { items: [] } });
+    expect(view.call('view.isolate', { owner: 'initech', items: [] })).toEqual({ value: undefined });
     expect(isolate.isolated).toEqual(['JJD']);
   });
 
