@@ -122,8 +122,9 @@ export function registerBrowserOperations(
   operations.handle(commandsList, () => ({ commands: commands.list(keymap.bindings) }));
   operations.handle(commandsRun, async ({ id, args }, caller) => {
     const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller) }).catch((error: unknown) => {
-      // A command's own error, such as a folder that holds no package, is its failure, not a bug in cadflow.
-      if (!(error instanceof OperationError) || error.code === 'command-not-found' || error.code === 'not-available') throw error;
+      // A command's own error, such as a folder that holds no package, is its failure, not a bug in
+      // cadflow. A refusal, and the errors any call can end with, stay as they are.
+      if (!(error instanceof OperationError) || ['command-not-found', 'not-available', 'not-allowed', 'invalid-args'].includes(error.code)) throw error;
       throw new OperationError('failed', error.message, { cause: error });
     });
     return { ...(value === undefined ? {} : { result: value as never }), ...(stoppedBy ? { stoppedBy } : {}) };

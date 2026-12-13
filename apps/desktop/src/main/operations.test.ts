@@ -33,4 +33,10 @@ describe('registerBrowserOperations', () => {
     commands.setChain(async () => ({ value: { held: true }, stoppedBy: 'acme.guard' }));
     expect(await operations.call(packagesChooseFolder.name, {}, outside)).toEqual({ stoppedBy: 'acme.guard' });
   });
+
+  it('keeps a refusal as a refusal, such as a command only the person may run', async () => {
+    const { commands, operations } = setUp();
+    commands.register({ id: 'outside.allow', title: 'Allow the change a program asked for', person: true, run: () => {} });
+    await expect(operations.call(commandsRun.name, { id: 'outside.allow' }, outside)).rejects.toMatchObject({ code: 'not-allowed' });
+  });
 });
