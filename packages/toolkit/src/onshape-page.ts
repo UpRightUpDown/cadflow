@@ -507,7 +507,9 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   // The view draws another tab, or a change, a moment after the feature list shows it, and ids are
   // only unique within a tab, so the read is of the tab on screen as it was asked. `now` reads what
   // the view draws at once, as the selection and the pointer are on it: with a feature's dialog open,
-  // the view shows its preview, which never is the model as it is.
+  // the view shows its preview, which never is the model as it is. It never waits: while the view
+  // still shows another tab, whose ids may be the same, it refuses.
+  const notShown = () => new Refused('The 3D view does not show the tab on screen yet.');
   const drawnStudio = (now = false): Promise<{ studio: Studio; meta: Record<string, Meta | undefined>; bodies: Record<string, Body | undefined> }> => {
     const elementId = get(use('activeElement'), 'elementId');
     const found = () => use('partGeometry') as { viewer: { hasPendingBodiesToLoad: () => boolean }; manager: { displayedPartStudio?: Studio | null } };
@@ -524,10 +526,12 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       }
       return now || (studio.microversionIdAndConfiguration.microversion.theId === version && !viewer.hasPendingBodiesToLoad());
     };
-    return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(() => {
+    const read = () => {
       const studio = found().manager.displayedPartStudio!;
       return { studio, meta: studio.bodyComponent!.idToMetaData!, bodies: studio.bodyComponent!.bodyMetaData ?? {} };
-    });
+    };
+    if (now) return current() ? Promise.resolve(read()) : Promise.reject(notShown());
+    return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(read);
   };
   // The Assembly on screen as the 3D view placed it, once it shows the model as it is now.
   type Drawn = { manager: { getPartStudioDataFromOccurrence: (occurrence: unknown) => Studio | null }; occurrences: Record<string, Occurrence | undefined> };
@@ -542,7 +546,9 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       const shown = manager.assemblies[elementId];
       return (now && shown != null) || (shown?.microversionIdAndConfiguration?.microversion?.theId === version && !viewer.hasPendingBodiesToLoad());
     };
-    return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(() => ({ manager: found().manager, occurrences: use('occurrences') as Drawn['occurrences'] }));
+    const read = () => ({ manager: found().manager, occurrences: use('occurrences') as Drawn['occurrences'] });
+    if (now) return current() ? Promise.resolve(read()) : Promise.reject(notShown());
+    return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(read);
   };
   // An instance at the top by its id, or any instance by its path from the top, as a picked Item has it.
   const pathOf = (given: unknown): string[] => {
