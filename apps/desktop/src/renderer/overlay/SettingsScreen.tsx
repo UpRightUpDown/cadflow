@@ -91,8 +91,10 @@ function SecretSetting({ setting, onError }: { setting: SettingInfo; onError: On
   const [draft, setDraft] = useState('');
   const save = () => {
     if (draft === '') return;
-    call(settingsSet, { id: setting.id, value: draft }).then(
-      () => (setDraft(''), onError(null)),
+    const sent = draft;
+    call(settingsSet, { id: setting.id, value: sent }).then(
+      // What was typed while it saved stays, to save in its turn.
+      () => (setDraft((now) => (now === sent ? '' : now)), onError(null)),
       (error: unknown) => onError(failureMessage(error)),
     );
   };
