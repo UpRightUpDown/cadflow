@@ -54,6 +54,8 @@ interface PageState {
   waiting: { name: EventName; event: object }[] | null;
   /** What each package shows in the shell's top row while this page is on screen. */
   topRow: Map<string, TopRowItem>;
+  /** The panels each package has open in this page, by id. */
+  panels: Map<string, Set<string>>;
 }
 
 /** Why a package's code stopped in a tab: the place is in the developer's source when its source map says. */
@@ -179,7 +181,7 @@ export class PackagePages {
   }
 
   attach(link: PageLink): void {
-    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map() });
+    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map(), panels: new Map() });
   }
 
   detach(id: number): void {
@@ -397,6 +399,7 @@ export class PackagePages {
         page.listening = [];
         page.told.clear();
         page.topRow.clear();
+        page.panels.clear();
         page.ready = true;
         page.given.clear();
         page.started.clear();
@@ -531,6 +534,14 @@ export class PackagePages {
         if (message.item) page.topRow.set(message.package, message.item);
         else page.topRow.delete(message.package);
         break;
+      case 'panels': {
+        // Kept by package, so a package whose manifest broke still clears what it had open.
+        const declared = this.#source().find((p) => p.id === message.package)?.panels.map((p) => p.id) ?? [];
+        const open = message.open.filter((panel) => declared.includes(panel));
+        if (open.length > 0) page.panels.set(message.package, new Set(open));
+        else page.panels.delete(message.package);
+        break;
+      }
       case 'runCommand': {
         // Only a command of the package that asked, which runs as any click in cadflow's screens does.
         const declared = this.#commandsOf(message.package);
@@ -563,6 +574,11 @@ export class PackagePages {
     const revision = this.#source().find((p) => p.id === pkg)?.revision;
     if (revision === undefined || page.started.get(pkg) !== revision) return false;
     return places.includes('onshape') ? page.place !== 'none' : places.includes(page.place as Place);
+  }
+
+  /** Whether a package's panel is open in the tab on screen. */
+  panelOpen(pkg: string, id: string): boolean {
+    return this.#activePage()?.panels.get(pkg)?.has(id) ?? false;
   }
 
   /** What the packages started in the tab on screen show in the shell's top row, in the person's order. */
