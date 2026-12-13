@@ -2201,8 +2201,8 @@ export interface PartStudioTools {
    * @throws failed The 3D view did not catch up with the model in time, or Onshape has not drawn the part yet. The message says so.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * // A sketch on the top of the part named Bracket: its highest face that faces straight up.
-   * const { faces } = await cadflow.partStudio.partGeometry('Bracket');
+   * // A sketch on the top of the part named Part 1: its highest face that faces straight up.
+   * const { faces } = await cadflow.partStudio.partGeometry('Part 1');
    * const [top] = faces.filter((face) => face.surface === 'plane' && face.normal?.[2] === 1).sort((a, b) => (b.origin?.[2] ?? 0) - (a.origin?.[2] ?? 0));
    * if (top) await cadflow.partStudio.change([{ sketch: { on: { id: top.id }, entities: [{ circle: 'pin', center: [0, 0], radius: 2 }] } }]);
    */

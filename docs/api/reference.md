@@ -683,8 +683,8 @@ Answers every face, edge and vertex of a part of the Part Studio on screen, by i
 **Example:**
 
 ```ts
-// A sketch on the top of the part named Bracket: its highest face that faces straight up.
-const { faces } = await cadflow.partStudio.partGeometry('Bracket');
+// A sketch on the top of the part named Part 1: its highest face that faces straight up.
+const { faces } = await cadflow.partStudio.partGeometry('Part 1');
 const [top] = faces.filter((face) => face.surface === 'plane' && face.normal?.[2] === 1).sort((a, b) => (b.origin?.[2] ?? 0) - (a.origin?.[2] ?? 0));
 if (top) await cadflow.partStudio.change([{ sketch: { on: { id: top.id }, entities: [{ circle: 'pin', center: [0, 0], radius: 2 }] } }]);
 ```
