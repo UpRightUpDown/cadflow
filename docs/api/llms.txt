@@ -38,6 +38,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - `cadflow.functions.handle`: Gives cadflow the code for one of the functions your manifest declares.
 - `cadflow.functions.call`: Calls a function by id, and answers what it answered.
 - `cadflow.document.info`: Answers which document, workspace and tab are open, and whether the person can change the document.
+- `cadflow.document.name`: Answers the open document's name, as Onshape's top bar shows it.
 - `cadflow.document.units`: Answers the units of the open workspace: the ones its parts and features show, and an expression without a unit takes.
 - `cadflow.document.setUnits`: Sets the units of the open workspace, as Onshape's Workspace units dialog does, and answers them once Onshape shows them.
 - `cadflow.document.switchWorkspace`: Opens another workspace of the open document in this tab, by its id, as Onshape's Versions and history panel does, and answers once Onshape shows one of its tabs.
