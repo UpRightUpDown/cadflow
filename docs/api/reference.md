@@ -4525,7 +4525,7 @@ Errors:
 
 ### packages.search
 
-Search GitHub for repositories marked with the cadflow-package topic: public ones, and the private ones the person's GitHub account can read when the GitHub CLI is signed in. Install one with packages.install. Access: read.
+Search GitHub for repositories marked with the cadflow-package topic: public ones, and, for a caller with full access, the private ones the person's GitHub account can read when the GitHub CLI is signed in. Install one with packages.install. Access: read.
 
 Arguments:
 

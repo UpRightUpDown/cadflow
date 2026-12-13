@@ -146,10 +146,13 @@ export class GitHub {
     return data;
   }
 
-  /** Repositories with the cadflow-package topic that match the words: public ones, and the private ones the person's token reaches. */
-  async search(words: string): Promise<Found[]> {
+  /**
+   * Repositories with the cadflow-package topic that match the words: public ones, and unless
+   * `private` is false, the private ones the person's token reaches.
+   */
+  async search(words: string, options: { private?: boolean } = {}): Promise<Found[]> {
     const query = `${words.trim()} topic:${topic}`.trim();
-    const response = await this.#get(`${this.#api}/search/repositories?${new URLSearchParams({ q: query, per_page: '30' })}`, { api: true });
+    const response = await this.#get(`${this.#api}/search/repositories?${new URLSearchParams({ q: query, per_page: '30' })}`, { api: true, anonymous: options.private === false });
     await this.#ok(response);
     const parsed = searchAnswer.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new OperationError('github-failed', "GitHub's search answer could not be read.");
@@ -167,9 +170,9 @@ export class GitHub {
   }
 
   // Follows redirects by hand, so every hop is checked before anything is sent to it.
-  async #get(address: string, options: { api?: boolean; file?: boolean; etag?: string | undefined; long?: boolean }): Promise<Response> {
+  async #get(address: string, options: { api?: boolean; file?: boolean; etag?: string | undefined; long?: boolean; anonymous?: boolean }): Promise<Response> {
     let url = URL.parse(address);
-    let token = await this.#token();
+    let token = options.anonymous ? null : await this.#token();
     for (let hop = 0; hop < 6; hop++) {
       if (!url || !this.#allowed(url)) throw new OperationError('github-failed', `cadflow downloads packages only from GitHub over HTTPS, and was sent to ${url?.origin ?? address}.`);
       const headers: Record<string, string> = { 'user-agent': 'cadflow' };

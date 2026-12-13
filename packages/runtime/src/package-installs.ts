@@ -262,9 +262,9 @@ export class PackageInstalls {
   }
 
   /** Public repositories marked as cadflow packages, each saying whether its package is installed. */
-  async search(words: string): Promise<{ repo: string; description: string; stars: number; installed: boolean }[]> {
+  async search(words: string, options: { private?: boolean } = {}): Promise<{ repo: string; description: string; stars: number; installed: boolean }[]> {
     const installed = new Set(this.#packages.entries().flatMap(({ entry }) => (entry.release ? [entry.release.repo.toLowerCase()] : [])));
-    return (await this.#github.search(words)).map((found) => ({ ...found, installed: installed.has(found.repo.toLowerCase()) }));
+    return (await this.#github.search(words, options)).map((found) => ({ ...found, installed: installed.has(found.repo.toLowerCase()) }));
   }
 
   /**

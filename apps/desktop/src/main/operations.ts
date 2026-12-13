@@ -45,6 +45,7 @@ import {
   packagesRemove,
   packagesSearch,
 } from '@cadflow/contracts/package-install';
+import { allows } from '@cadflow/contracts/operation';
 import { packagesEval, packagesLog } from '@cadflow/contracts/package-dev';
 import { programsApprove, programsDecline, programsList, programsRevoke } from '@cadflow/contracts/programs';
 import type { Programs } from '@cadflow/control/programs';
@@ -143,7 +144,9 @@ export function registerBrowserOperations(
     await installs.remove(id, andSettings);
     return {};
   });
-  operations.handle(packagesSearch, async ({ words }) => ({ results: await installs.search(words) }));
+  // Private repositories show only to callers with full access, who can install them anyway; a
+  // program the person allowed to read sees public ones, as it did before cadflow could see private ones.
+  operations.handle(packagesSearch, async ({ words }, caller) => ({ results: await installs.search(words, { private: allows(caller.access, 'full') }) }));
   operations.handle(packagesCheckUpdates, () => installs.checkUpdates());
   operations.handle(packagesTurnOn, ({ id }) => ({ package: packages.turnOn(id) }));
   operations.handle(packagesTurnOff, ({ id }) => ({ package: packages.turnOff(id) }));

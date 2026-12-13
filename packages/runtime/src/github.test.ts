@@ -184,6 +184,21 @@ describe('GitHub releases', () => {
     expect(refused).toEqual(['gho_revoked']);
   });
 
+  it('searches public repositories alone, without the token, when asked for no private ones', async () => {
+    let sent: unknown = 'none asked';
+    const github = new GitHub({
+      testServer: await serve((_url, headers) => {
+        sent = headers.authorization;
+        return { body: JSON.stringify({ items: [] }) };
+      }),
+      token: async () => 'gho_secret',
+    });
+    await github.search('notes', { private: false });
+    expect(sent).toBeUndefined();
+    await github.search('notes');
+    expect(sent).toBe('Bearer gho_secret');
+  });
+
   it('sends no token when the person is not signed in to GitHub', async () => {
     let sent: unknown = 'none asked';
     const github = new GitHub({
