@@ -29,6 +29,7 @@ export class GitHubCli {
   #refused: string | null = null;
   // Counts refreshes, so one that finishes after a newer one leaves the newer answer standing.
   #generation = 0;
+  #refreshing: Promise<void> = Promise.resolve();
   // The token the shown sign-in was read with. gh giving another, as after switching accounts, is read again.
   #seen: string | null = null;
   readonly #now: () => number;
@@ -51,7 +52,12 @@ export class GitHubCli {
    * asked of GitHub, and left out when it cannot answer. A token GitHub refuses, revoked or expired,
    * is signed out, so the person can sign in again.
    */
-  async refresh(): Promise<void> {
+  refresh(): Promise<void> {
+    this.#refreshing = this.#refresh();
+    return this.#refreshing;
+  }
+
+  async #refresh(): Promise<void> {
     const generation = ++this.#generation;
     const stale = () => generation !== this.#generation;
     this.#token = null;
@@ -125,7 +131,10 @@ export class GitHubCli {
       throw new OperationError('failed', 'The GitHub CLI is not installed. Install it from cli.github.com, then sign in.');
     }
     this.#set({ cli: 'signed-out', code: null });
-    await this.refresh();
+    // A newer refresh, started by a request meanwhile, has the last word on who signed in.
+    let latest = this.refresh();
+    await latest;
+    while (this.#refreshing !== latest) await (latest = this.#refreshing);
     if (this.#state.cli === 'signed-in') return;
     // gh's last word, past the code and the page it prints, says why, such as the code running out.
     const why = said

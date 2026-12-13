@@ -150,6 +150,9 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({
     id: 'packages.signInToGitHub',
     title: 'Sign in to GitHub for private packages',
+    // The code it shows signs gh in for the whole computer: a program that read it off the screen
+    // could sign the person in as an account of its own.
+    person: true,
     available: () => browser.gh.state.cli === 'signed-out',
     run: () => {
       shell().setScreen('packages');

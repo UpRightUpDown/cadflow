@@ -146,6 +146,39 @@ describe('the GitHub CLI', () => {
     expect(await gh.token()).toBe('gho_new');
   });
 
+  it('finishes a sign-in when a request asks gh for the token while the sign-in reads it', async () => {
+    let signedIn = false;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let asked = 0;
+    const run: Run = async (args) => {
+      const command = args.slice(0, 2).join(' ');
+      if (command === 'auth login') {
+        signedIn = true;
+        return { code: 0, out: '' };
+      }
+      if (command === 'auth token') {
+        if (!signedIn) return { code: 1, out: '' };
+        // The sign-in's own look at the token is slow; a request's look in the meantime is not.
+        if (++asked === 1) await held;
+        return { code: 0, out: 'gho_new' };
+      }
+      await named;
+      return { code: 0, out: 'acme' };
+    };
+    let name = () => {};
+    const named = new Promise<void>((resolve) => (name = resolve));
+    const gh = cli(run);
+    const signing = gh.signIn();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(await gh.token()).toBe('gho_new');
+    release();
+    await new Promise((resolve) => setImmediate(resolve));
+    name();
+    await expect(signing).resolves.toBeUndefined();
+    expect(gh.state).toEqual({ cli: 'signed-in', login: 'acme' });
+  });
+
   it('uses a new token gh gives after the person signs in outside cadflow', async () => {
     let now = 0;
     let token = 'gho_old';

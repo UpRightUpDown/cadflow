@@ -40,6 +40,9 @@ describe('registerBrowserCommands', () => {
     const gh = { state: { cli: 'signed-out', code: null } as { cli: string }, signIn: async () => void (gh.state = { cli: 'signed-in' }) };
     registerBrowserCommands(commands, { gh, shell: () => ({ setScreen: (s: string) => (screen = s) }) } as unknown as Browser);
     expect(commands.available('packages.signInToGitHub')).toBe(true);
+    // The code it shows signs gh in for the whole computer, so a program that saw it could sign the person in as someone else.
+    await expect(commands.run('packages.signInToGitHub', { source: 'outside' })).rejects.toMatchObject({ code: 'not-allowed' });
+    expect(screen).toBeNull();
     await commands.run('packages.signInToGitHub', { source: 'shell' });
     expect(screen).toBe('packages');
     expect(commands.available('packages.signInToGitHub')).toBe(false);
