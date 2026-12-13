@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { onshapeDrawings } from './onshape-drawings.ts';
+import { onshapeShapes } from './onshape-shapes.ts';
 
-// Plain objects with the shapes the drawings look for in Onshape's renderer. They test cadflow's own
+// Plain objects with the shapes `onshapeShapes` looks for in Onshape's renderer. They test cadflow's own
 // rules: what is drawn where, who owns it, and that it all goes. Whether Onshape's page has these
-// shapes is checked against the real page by the drawings scenario.
+// shapes is checked against the real page by the shapes scenario.
 function page(elementType = 0) {
   type Mesh = { primitiveType: number; points: Float32Array; indices: Int32Array; normals?: Float32Array; colors?: Uint8Array; primitiveSizes?: Float32Array; vertexCount(): number };
   const P = { POINTS: 0, LINES: 1, TRIANGLES: 3, TRIANGLE_STRIP: 4, SILHOUETTES: 5 };
@@ -139,7 +139,7 @@ function page(elementType = 0) {
       },
     },
   };
-  // The Node class the drawings make their own nodes with.
+  // The Node class copies make their own nodes with.
   root.btTs.graphics.camera.Node = function (this: unknown, id: string) {
     return node(id);
   } as unknown as typeof root.btTs.graphics.camera.Node;
@@ -149,11 +149,11 @@ function page(elementType = 0) {
 
 const first = <T>(set: Set<T>) => [...set][0]!;
 
-describe('onshapeDrawings', () => {
+describe('onshapeShapes', () => {
   it('draws triangles, lines and points in model millimetres, in its colour, where clicks pass through', () => {
     const p = page();
-    const drawings = onshapeDrawings({ fail: [] }, p.root);
-    const answer = drawings.call('view.draw', {
+    const kit = onshapeShapes({ fail: [] }, p.root);
+    const answer = kit.call('view.addShapes', {
       owner: 'acme.bolt',
       shapes: [{ triangles: [[0, 0, 0], [10, 0, 0], [0, 10, 0]], lines: [[0, 0, 0], [0, 0, 20]], points: [[5, 5, 5]], color: '#ff0000', opacity: 0.5, width: 4 }],
     });
@@ -173,53 +173,53 @@ describe('onshapeDrawings', () => {
     expect(Array.from(lines.mesh.primitiveSizes!)).toEqual([4, 4, 4, 4]);
   });
 
-  it('places a drawing by its frame, moves it without drawing its shapes again, and updates it in place', () => {
+  it('places shapes by their frame, moves them without drawing them again, and updates them in place', () => {
     const p = page();
-    const drawings = onshapeDrawings({ fail: [] }, p.root);
-    const { id } = (drawings.call('view.draw', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [0, 0, 10] } }, frame: { origin: [10, 20, 30], z: [1, 0, 0] } }) as { value: { id: string } }).value;
+    const kit = onshapeShapes({ fail: [] }, p.root);
+    const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [0, 0, 10] } }, frame: { origin: [10, 20, 30], z: [1, 0, 0] } }) as { value: { id: string } }).value;
     const element = first(p.elements);
     // Columns x, y, z and the origin, in metres: z along the model's x.
     expect(Array.from(element.transform!).slice(8, 11)).toEqual([1, 0, 0]);
     expect(Array.from(element.transform!).slice(12)).toEqual([0.01, 0.02, 0.03, 1]);
     const meshes = element.meshes.get('shape0-lines')!.mesh;
-    expect(drawings.call('view.moveDrawing', { owner: 'acme.bolt', id, frame: { origin: [0, 0, 5] } })).toEqual({ value: {} });
+    expect(kit.call('view.moveShapes', { owner: 'acme.bolt', id, frame: { origin: [0, 0, 5] } })).toEqual({ value: {} });
     expect(Array.from(element.transform!).slice(12)).toEqual([0, 0, 0.005, 1]);
     expect(element.meshes.get('shape0-lines')!.mesh).toBe(meshes);
-    expect(drawings.call('view.moveDrawing', { owner: 'acme.bolt', id })).toMatchObject({ error: { code: 'invalid-args' } });
-    expect(drawings.call('view.updateDrawing', { owner: 'acme.bolt', id, shapes: [{ sphere: { center: [0, 0, 0], radius: 2 }, color: '#00ff00' }] })).toEqual({ value: { id } });
+    expect(kit.call('view.moveShapes', { owner: 'acme.bolt', id })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ sphere: { center: [0, 0, 0], radius: 2 }, color: '#00ff00' }] })).toEqual({ value: { id } });
     expect(p.elements.size).toBe(1);
     expect([...element.meshes.keys()]).toEqual(['shape0-triangles']);
     expect(Array.from(element.meshes.get('shape0-triangles')!.mesh.colors!.slice(0, 4))).toEqual([0, 255, 0, 255]);
-    // An update with no frame leaves the drawing where it is, and one with a frame moves it.
+    // An update with no frame leaves the shapes where they are, and one with a frame moves it.
     expect(Array.from(element.transform!).slice(12)).toEqual([0, 0, 0.005, 1]);
-    drawings.call('view.updateDrawing', { owner: 'acme.bolt', id, shapes: [{ sphere: { center: [0, 0, 0], radius: 2 } }], frame: { origin: [1, 0, 0] } });
+    kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ sphere: { center: [0, 0, 0], radius: 2 } }], frame: { origin: [1, 0, 0] } });
     expect(Array.from(element.transform!).slice(12)).toEqual([0.001, 0, 0, 1]);
   });
 
-  it("keeps each caller's drawings its own, and takes them away when the caller ends or another tab shows", () => {
+  it("keeps each caller's shapes its own, and takes them away when the caller ends or another tab shows", () => {
     const p = page();
-    const drawings = onshapeDrawings({ fail: [] }, p.root);
+    const kit = onshapeShapes({ fail: [] }, p.root);
     const shape = { box: { from: [0, 0, 0], to: [1, 1, 1] } };
-    const one = (drawings.call('view.draw', { owner: 'acme.one', shapes: shape }) as { value: { id: string } }).value.id;
-    drawings.call('view.draw', { owner: 'acme.two', shapes: shape });
-    expect(drawings.call('view.moveDrawing', { owner: 'acme.two', id: one, frame: { origin: [0, 0, 0] } })).toMatchObject({ error: { code: 'not-found' } });
+    const one = (kit.call('view.addShapes', { owner: 'acme.one', shapes: shape }) as { value: { id: string } }).value.id;
+    kit.call('view.addShapes', { owner: 'acme.two', shapes: shape });
+    expect(kit.call('view.moveShapes', { owner: 'acme.two', id: one, frame: { origin: [0, 0, 0] } })).toMatchObject({ error: { code: 'not-found' } });
     // Another caller's remove leaves it, and the owner's own takes it away; again is no error.
-    expect(drawings.call('view.removeDrawing', { owner: 'acme.two', id: one })).toEqual({ value: {} });
+    expect(kit.call('view.removeShapes', { owner: 'acme.two', id: one })).toEqual({ value: {} });
     expect(p.elements.size).toBe(2);
-    drawings.call('view.endEffects', { owner: 'acme.one' });
+    kit.call('view.endEffects', { owner: 'acme.one' });
     expect(p.elements.size).toBe(1);
-    drawings.call('view.draw', { owner: 'acme.one', shapes: shape });
+    kit.call('view.addShapes', { owner: 'acme.one', shapes: shape });
     p.showTab('e2');
-    drawings.call('view.draw', { owner: 'acme.one', shapes: shape });
+    kit.call('view.addShapes', { owner: 'acme.one', shapes: shape });
     expect(p.elements.size).toBe(1);
-    drawings.call('view.endEffects', {});
+    kit.call('view.endEffects', {});
     expect(p.elements.size).toBe(0);
   });
 
   it('draws a copy of a part from its own ranges at an occurrence of its own, see-through in a colour, and fills it again after a rebuild', () => {
     const p = page();
-    const drawings = onshapeDrawings({ fail: [] }, p.root);
-    const { id } = (drawings.call('view.draw', { owner: 'acme.bolt', shapes: [{ copy: 'JID', opacity: 0.4 }], frame: { origin: [50, 0, 0] } }) as { value: { id: string } }).value;
+    const kit = onshapeShapes({ fail: [] }, p.root);
+    const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: [{ copy: 'JID', opacity: 0.4 }], frame: { origin: [50, 0, 0] } }) as { value: { id: string } }).value;
     // Copies draw no interface element of their own.
     expect(p.elements.size).toBe(0);
     const [occurrence] = [...p.occurrences.values()];
@@ -237,28 +237,28 @@ describe('onshapeDrawings', () => {
     p.bodies.children.splice(0, 2, p.leaf(p.P.TRIANGLE_STRIP, true));
     p.fire('BODIES_LOADED');
     expect(copied().map(([, , , ranges]) => ranges)).toEqual(['ranges4']);
-    drawings.call('view.removeDrawing', { owner: 'acme.bolt', id });
+    kit.call('view.removeShapes', { owner: 'acme.bolt', id });
     expect(p.shared.children).toEqual([]);
     expect(p.occurrences.size).toBe(0);
     expect(p.listeners.size).toBe(0);
   });
 
-  it('draws a copy again at the occurrences it used before, so drawing it at every move makes none new', () => {
+  it('draws a copy again at the occurrences it used before, so adding it again at every move makes none new', () => {
     const p = page();
-    const drawings = onshapeDrawings({ fail: [] }, p.root);
-    const { id } = (drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'JID' } }) as { value: { id: string } }).value;
+    const kit = onshapeShapes({ fail: [] }, p.root);
+    const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } }) as { value: { id: string } }).value;
     const used = new Set(p.names.keys());
-    for (let i = 0; i < 5; i++) drawings.call('view.updateDrawing', { owner: 'acme.bolt', id, shapes: [{ copy: 'JID', opacity: 0.5 }, { line: { from: [0, 0, 0], to: [i + 1, 0, 0] } }] });
-    drawings.call('view.removeDrawing', { owner: 'acme.bolt', id });
-    drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'JID' } });
+    for (let i = 0; i < 5; i++) kit.call('view.updateShapes', { owner: 'acme.bolt', id, shapes: [{ copy: 'JID', opacity: 0.5 }, { line: { from: [0, 0, 0], to: [i + 1, 0, 0] } }] });
+    kit.call('view.removeShapes', { owner: 'acme.bolt', id });
+    kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } });
     expect(new Set(p.names.keys())).toEqual(used);
     expect(p.shared.children).toHaveLength(1);
   });
 
   it("leaves Onshape's own occurrence alone when another tab gave a spare one's number to it", () => {
     const p = page();
-    const drawings = onshapeDrawings({ fail: [] }, p.root);
-    drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'JID' } });
+    const kit = onshapeShapes({ fail: [] }, p.root);
+    kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } });
     const [name, before] = [...p.names][0]!;
     // Another tab shows: Onshape numbers its occurrences again, and the copy's old number is a part's.
     p.showTab('e2');
@@ -266,8 +266,8 @@ describe('onshapeDrawings', () => {
     p.names.set('body.part', before);
     const part = { transform: null, isolated: false, isHiddenFromPick: false };
     p.occurrences.set(before, part);
-    drawings.call('view.endEffects', {});
-    drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'JID' } });
+    kit.call('view.endEffects', {});
+    kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } });
     expect(p.occurrences.get(before)).toBe(part);
     expect(part).toEqual({ transform: null, isolated: false, isHiddenFromPick: false });
     expect(p.occurrences.get(200)).toMatchObject({ isolated: true, isHiddenFromPick: true });
@@ -275,44 +275,44 @@ describe('onshapeDrawings', () => {
 
   it('copies a sub-assembly with all that is inside it, and an instance inside one by its path', () => {
     const p = page(1);
-    const drawings = onshapeDrawings({ fail: [] }, p.root);
+    const kit = onshapeShapes({ fail: [] }, p.root);
     const transforms = () => [...p.occurrences].filter(([key]) => key >= 100).map(([, data]) => Array.from(data.transform!).slice(12, 15));
-    drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'sub1' }, frame: { origin: [0, 0, 10] } });
+    kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'sub1' }, frame: { origin: [0, 0, 10] } });
     expect(transforms()).toEqual([[0, 0.05, 0.01]]);
-    drawings.call('view.endEffects', {});
-    drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: ['sub1', 'a1'] } });
+    kit.call('view.endEffects', {});
+    kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: ['sub1', 'a1'] } });
     expect(transforms()).toEqual([[0, 0.05, 0]]);
-    expect(drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: ['sub1', 'a2'] } })).toMatchObject({ error: { code: 'not-found' } });
-    expect(drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: ['sub1.a1'] } })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: ['sub1', 'a2'] } })).toMatchObject({ error: { code: 'not-found' } });
+    expect(kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: ['sub1.a1'] } })).toMatchObject({ error: { code: 'invalid-args' } });
     // What the model hides, the copy hides too.
     p.occurrences.get(17)!.visibility = 0;
-    expect(drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'sub1' } })).toMatchObject({ error: { code: 'not-found' } });
+    expect(kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'sub1' } })).toMatchObject({ error: { code: 'not-found' } });
   });
 
   it("draws a copy of an Assembly's instance where the instance is, moved by the frame", () => {
     const p = page(1);
-    const drawings = onshapeDrawings({ fail: [] }, p.root);
-    const { id } = (drawings.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'inst1' }, frame: { origin: [0, 0, 10] } }) as { value: { id: string } }).value;
+    const kit = onshapeShapes({ fail: [] }, p.root);
+    const { id } = (kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'inst1' }, frame: { origin: [0, 0, 10] } }) as { value: { id: string } }).value;
     const copy = () => [...p.occurrences].find(([key]) => key >= 100)![1];
     expect(Array.from(copy().transform!).slice(12)).toEqual([0.1, 0, 0.01, 1]);
     // Moving it moves the copy alone, without filling it again.
     const filled = p.shared.children[0]!.children[0];
-    drawings.call('view.moveDrawing', { owner: 'acme.bolt', id, frame: { origin: [0, 5, 0] } });
+    kit.call('view.moveShapes', { owner: 'acme.bolt', id, frame: { origin: [0, 5, 0] } });
     expect(Array.from(copy().transform!).slice(12)).toEqual([0.1, 0.005, 0, 1]);
     expect(p.shared.children[0]!.children[0]).toBe(filled);
   });
 
   it('refuses a copy of something the tab on screen does not show', () => {
-    expect(onshapeDrawings({ fail: [] }, page().root).call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'NOPE' } })).toMatchObject({ error: { code: 'not-found' } });
-    expect(onshapeDrawings({ fail: [] }, page(1).root).call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'JID' } })).toMatchObject({ error: { code: 'not-found' } });
-    expect(onshapeDrawings({ fail: [] }, page(1).root).call('view.draw', { owner: 'acme.bolt', shapes: { box: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ value: { id: expect.any(String) } });
-    expect(onshapeDrawings({ fail: [] }, page(3).root).call('view.draw', { owner: 'acme.bolt', shapes: { box: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(onshapeShapes({ fail: [] }, page().root).call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'NOPE' } })).toMatchObject({ error: { code: 'not-found' } });
+    expect(onshapeShapes({ fail: [] }, page(1).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } })).toMatchObject({ error: { code: 'not-found' } });
+    expect(onshapeShapes({ fail: [] }, page(1).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { box: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ value: { id: expect.any(String) } });
+    expect(onshapeShapes({ fail: [] }, page(3).root).call('view.addShapes', { owner: 'acme.bolt', shapes: { box: { from: [0, 0, 0], to: [1, 1, 1] } } })).toMatchObject({ error: { code: 'wrong-place' } });
   });
 
   it("builds the kit's solids around their axis, flat-sided when they have few sides", () => {
     const p = page();
-    const drawings = onshapeDrawings({ fail: [] }, p.root);
-    drawings.call('view.draw', { owner: 'acme.bolt', shapes: [{ cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }, { cylinder: { from: [0, 0, 20], to: [0, 0, 24], radius: 5, sides: 6 } }, { cone: { from: [0, 0, 0], to: [0, 0, 5], radius: 2 } }, { arrow: { from: [0, 0, 0], to: [10, 0, 0] } }] });
+    const kit = onshapeShapes({ fail: [] }, p.root);
+    kit.call('view.addShapes', { owner: 'acme.bolt', shapes: [{ cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }, { cylinder: { from: [0, 0, 20], to: [0, 0, 24], radius: 5, sides: 6 } }, { cone: { from: [0, 0, 0], to: [0, 0, 5], radius: 2 } }, { arrow: { from: [0, 0, 0], to: [10, 0, 0] } }] });
     const meshes = first(p.elements).meshes;
     const corners = (name: string) => {
       const points = Array.from(meshes.get(name)!.mesh.points);
@@ -332,8 +332,8 @@ describe('onshapeDrawings', () => {
 
   it('says what is wrong with a shape and draws nothing of the call', () => {
     const p = page();
-    const drawings = onshapeDrawings({ fail: [] }, p.root);
-    const refused = (shapes: unknown, frame?: unknown) => drawings.call('view.draw', { owner: 'acme.bolt', shapes, frame });
+    const kit = onshapeShapes({ fail: [] }, p.root);
+    const refused = (shapes: unknown, frame?: unknown) => kit.call('view.addShapes', { owner: 'acme.bolt', shapes, frame });
     expect(refused([])).toMatchObject({ error: { code: 'invalid-args' } });
     expect(refused({ cylinder: { from: [0, 0, 0], to: [0, 0, 0], radius: 1 } })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('same point') } });
     expect(refused({ cylinder: { from: [0, 0, 0], to: [0, 0, 1], radius: -1 } })).toMatchObject({ error: { code: 'invalid-args' } });
@@ -345,17 +345,17 @@ describe('onshapeDrawings', () => {
     // Shapes count by the points they are drawn with: 200 spheres are over a million.
     expect(refused(Array.from({ length: 200 }, () => ({ sphere: { center: [0, 0, 0], radius: 1 } })))).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('at most') } });
     expect(p.elements.size).toBe(0);
-    expect(drawings.call('view.draw', { shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(kit.call('view.addShapes', { shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
-  it("turns drawings off alone when Onshape's renderer is not as cadflow expects", () => {
+  it("turns shapes off alone when Onshape's renderer is not as cadflow expects", () => {
     const p = page();
-    const drawings = onshapeDrawings({ fail: ['scene'] }, p.root);
-    expect(drawings.selfTest()).toEqual([expect.objectContaining({ piece: 'scene', ok: false }), expect.objectContaining({ piece: 'copies', ok: false })]);
-    expect(drawings.call('view.draw', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ error: { code: 'not-available' } });
-    expect(drawings.call('view.removeDrawing', { owner: 'acme.bolt', id: 'drawing1' })).toEqual({ value: {} });
-    const copiesOff = onshapeDrawings({ fail: ['copies'] }, page().root);
-    expect(copiesOff.call('view.draw', { owner: 'acme.bolt', shapes: { copy: 'JID' } })).toMatchObject({ error: { code: 'not-available' } });
-    expect(copiesOff.call('view.draw', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ value: { id: expect.any(String) } });
+    const kit = onshapeShapes({ fail: ['scene'] }, p.root);
+    expect(kit.selfTest()).toEqual([expect.objectContaining({ piece: 'scene', ok: false }), expect.objectContaining({ piece: 'copies', ok: false })]);
+    expect(kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ error: { code: 'not-available' } });
+    expect(kit.call('view.removeShapes', { owner: 'acme.bolt', id: 'shapes1' })).toEqual({ value: {} });
+    const copiesOff = onshapeShapes({ fail: ['copies'] }, page().root);
+    expect(copiesOff.call('view.addShapes', { owner: 'acme.bolt', shapes: { copy: 'JID' } })).toMatchObject({ error: { code: 'not-available' } });
+    expect(copiesOff.call('view.addShapes', { owner: 'acme.bolt', shapes: { line: { from: [0, 0, 0], to: [1, 0, 0] } } })).toMatchObject({ value: { id: expect.any(String) } });
   });
 });

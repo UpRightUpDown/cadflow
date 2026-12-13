@@ -2,28 +2,28 @@
 // Onshape's own renderer in the model's camera and depth. The toolkit's code for it, so it names
 // Onshape's internals. docs/internals/02_onshape.md says what it relies on.
 //
-// Like `onshapePage`, `onshapeDrawings` runs in the page's own world, copied there as text: it must
+// Like `onshapePage`, `onshapeShapes` runs in the page's own world, copied there as text: it must
 // use nothing from outside its own body. It is a function of its own so that a piece only it needs
-// turns off only drawings. Nothing here sends anything to Onshape or touches the model: a drawing
-// lives in this page's renderer alone, and clicks pass through it.
+// turns off only shapes. Nothing here sends anything to Onshape or touches the model: shapes
+// live in this page's renderer alone, and clicks pass through them.
 
 import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
 
-export interface OnshapeDrawings {
-  /** Looks for every piece drawings need in the place on screen, as `OnshapePage.selfTest` does. */
+export interface OnshapeShapes {
+  /** Looks for every piece shapes need in the place on screen, as `OnshapePage.selfTest` does. */
   selfTest(commit?: boolean): ToolkitCheck[];
   /**
-   * Runs `view.draw`, `view.updateDrawing`, `view.moveDrawing` or `view.removeDrawing` for the caller `owner`, or
-   * `view.endEffects`, which takes away what `owner` drew, or with no owner every drawing, as when
+   * Runs `view.addShapes`, `view.updateShapes`, `view.moveShapes` or `view.removeShapes` for the caller `owner`, or
+   * `view.endEffects`, which takes away what `owner` drew, or with no owner every caller's, as when
    * another tab shows. Any other name answers `unknown-function`. Never throws.
    */
   call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
 }
 
-/** The functions `onshapeDrawings` runs. Each takes `owner`, the caller, from the page runtime. */
-export const drawingFunctions = ['view.draw', 'view.updateDrawing', 'view.moveDrawing', 'view.removeDrawing'];
+/** The functions `onshapeShapes` runs. Each takes `owner`, the caller, from the page runtime. */
+export const shapeFunctions = ['view.addShapes', 'view.updateShapes', 'view.moveShapes', 'view.removeShapes'];
 
-export function onshapeDrawings(options: { fail: string[] }, root: unknown = globalThis): OnshapeDrawings {
+export function onshapeShapes(options: { fail: string[] }, root: unknown = globalThis): OnshapeShapes {
   type Any = Record<string, unknown>;
   type Vector = [number, number, number];
   type Mesh = { normals: Float32Array | null; colors: Uint8Array | null; primitiveSizes: Float32Array | null; vertexCount(): number };
@@ -107,7 +107,7 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
         return { viewer, names } as Scene;
       },
     },
-    // How the view draws the model: a leaf per way of drawing, holding each part's ranges of Onshape's
+    // How the view draws the model: a leaf per way it draws, holding each part's ranges of Onshape's
     // GPU buffers. A copy draws the same ranges again at an occurrence of cadflow's own.
     copies: {
       places: ['partStudio', 'assembly'],
@@ -326,7 +326,7 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
     return built;
   }
 
-  // Where a drawing sits: its own origin and axes in the model's, as a column-major matrix in metres.
+  // Where a group sits: its own origin and axes in the model's, as a column-major matrix in metres.
   function frameOf(given: unknown): Float64Array | null {
     if (given === undefined || given === null) return null;
     const { origin, z = [0, 0, 1], x } = only(given, 'frame', ['origin', 'z', 'x']);
@@ -343,15 +343,15 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
     return new Float64Array([...xu, 0, ...yu, 0, ...zu, 0, ...scale(o, 1 / 1000), 1]);
   }
 
-  // What cadflow drew, by id, with whose it is: an interface element for its meshes, and for each
-  // occurrence a copy draws an occurrence of its own, on the tab it was drawn in.
+  // The shapes of each call that added them, a group, by id, with whose it is: an interface element
+  // for its meshes, and for each occurrence a copy draws an occurrence of its own, on its tab.
   type Copy = { name: string; id: number; node: Node; of: number; look: Built['look']; viewer: Viewer };
-  type Drawing = { owner: string; shapes: Built[]; frame: Float64Array | null; element: UIElement | null; copies: Copy[] };
-  const drawings = new Map<string, Drawing>();
+  type Group = { owner: string; shapes: Built[]; frame: Float64Array | null; element: UIElement | null; copies: Copy[] };
+  const groups = new Map<string, Group>();
   let made = 0;
   let shownIn: unknown = null;
   let watching: { viewer: Viewer; fn: () => void } | null = null;
-  // Occurrences cadflow made that no drawing uses now, kept for the next copy: a preview drawn
+  // Occurrences cadflow made that no group uses now, kept for the next copy: a preview drawn
   // again at each move of the mouse would otherwise make a new one each time.
   let spare: Copy[] = [];
   // Onshape draws the model again after a rebuild, from new ranges: copies are made again from them.
@@ -364,7 +364,7 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
     return m;
   };
 
-  // Every occurrence an item is drawn at, with the leaves of the model's drawing that hold its
+  // Every occurrence an item is drawn at, with the leaves the view draws the model with that hold its
   // ranges: a Part Studio's part by the body it is, an Assembly's instance by its id with all that
   // is inside it, whose occurrence names add their own ids after a dot.
   type Held = Map<number, { leaf: Node; ranges: { style: Style | null; meshRanges: unknown }[] }[]>;
@@ -407,15 +407,15 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
     // A viewer Onshape made anew took its occurrences with it.
     spare = spare.filter((copy) => copy.viewer === viewer);
     const fresh = (name: string): Copy => ({ name, id: -1, node: new (names.Node as new (id: string) => Node)(name), of: -1, look: { color: [-1, -1, -1], opacity: 1, width: 2 }, viewer });
-    const copy = spare.pop() ?? fresh(`cadflow-drawing-${++made}`);
+    const copy = spare.pop() ?? fresh(`cadflow-shapes-${++made}`);
     // Numbers change when another tab shows, and the name stays: the number is looked up each time.
     copy.id = viewer.getOccurrenceIdManager().getOrCreateIdForName(copy.name);
     manager.getSharedBodyNode().addChild(copy.node);
     return copy;
   }
-  // Takes a drawing's copies after the first `keep` off the view, and keeps their occurrences spare.
-  function dropCopies(drawing: Drawing, keep = 0): void {
-    const dropped = drawing.copies.splice(keep);
+  // Takes a group's copies after the first `keep` off the view, and keeps their occurrences spare.
+  function dropCopies(group: Group, keep = 0): void {
+    const dropped = group.copies.splice(keep);
     // Off the view first, so a failure after leaves none drawn.
     for (const copy of dropped) {
       copy.node.remove();
@@ -429,7 +429,7 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
     }
   }
 
-  // Puts a copy where the occurrence it copies is, moved by the drawing's frame.
+  // Puts a copy where the occurrence it copies is, moved by the group's frame.
   function placeCopy(copy: Copy, frame: Float64Array | null, scene: Scene): Occurrence {
     const data = scene.viewer.getOccurrenceDataManager();
     const target = data.setOccurrenceTransform(copy.id, times(frame ?? identity, data.getOccurrenceData(copy.of)?.transform ?? identity));
@@ -437,19 +437,19 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
     target.isHiddenFromPick = true;
     return target;
   }
-  // Draws a drawing's copies from the ranges the view has now, where their items are now. An item
+  // Draws a group's copies from the ranges the view has now, where their items are now. An item
   // gone since, such as a part a rebuild deleted, has no copy until it is back.
-  function fillCopies(drawing: Drawing, scene: Scene): void {
-    if (drawing.copies.length === 0 && drawing.shapes.every((shape) => shape.copy === null)) return;
+  function fillCopies(group: Group, scene: Scene): void {
+    if (group.copies.length === 0 && group.shapes.every((shape) => shape.copy === null)) return;
     const manager = use('copies') as Manager;
-    const wanted = drawing.shapes.flatMap((shape) => (shape.copy === null ? [] : [...heldBy(manager, scene.viewer, shape.copy)].map(([of, held]) => ({ of, held, look: shape.look }))));
-    dropCopies(drawing, wanted.length);
+    const wanted = group.shapes.flatMap((shape) => (shape.copy === null ? [] : [...heldBy(manager, scene.viewer, shape.copy)].map(([of, held]) => ({ of, held, look: shape.look }))));
+    dropCopies(group, wanted.length);
     wanted.forEach(({ of, held, look }, index) => {
       // Kept before it is filled, so a failure part way still takes it away.
-      const copy = (drawing.copies[index] ??= take(scene, manager));
+      const copy = (group.copies[index] ??= take(scene, manager));
       Object.assign(copy, { of, look });
       empty(copy.node);
-      const target = placeCopy(copy, drawing.frame, scene);
+      const target = placeCopy(copy, group.frame, scene);
       const node = new (scene.names.Node as new (id: string) => Node)(`${copy.name}-shapes`);
       copy.node.addChild(node);
       const { color, opacity } = look;
@@ -473,17 +473,17 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
       }
     });
   }
-  // Draws a drawing's shapes as they are now, in place of what it showed before.
-  function show(drawing: Drawing, scene: Scene): void {
+  // Draws a group's shapes as they are now, in place of what it showed before.
+  function show(group: Group, scene: Scene): void {
     const { names, viewer } = scene;
     const types = names.PrimitiveType;
-    const meshes = drawing.shapes.filter((shape) => shape.copy === null);
-    if (meshes.length > 0 && !drawing.element) drawing.element = new names.UIElement(viewer);
-    if (meshes.length === 0 && drawing.element) {
-      drawing.element.remove();
-      drawing.element = null;
+    const meshes = group.shapes.filter((shape) => shape.copy === null);
+    if (meshes.length > 0 && !group.element) group.element = new names.UIElement(viewer);
+    if (meshes.length === 0 && group.element) {
+      group.element.remove();
+      group.element = null;
     }
-    const element = drawing.element;
+    const element = group.element;
     element?.removeMeshIncrements();
     meshes.forEach((shape, index) => {
       const { color, opacity, width } = shape.look;
@@ -507,50 +507,50 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
         element!.updateMeshIncrement(`shape${index}-${kind}`, '', mesh, properties);
       }
     });
-    element?.setTransform(drawing.frame);
-    fillCopies(drawing, scene);
+    element?.setTransform(group.frame);
+    fillCopies(group, scene);
     watch(viewer);
     viewer.requestDraw();
   }
   function erase(id: string): void {
-    const drawing = drawings.get(id);
-    if (!drawing) return;
-    drawings.delete(id);
+    const group = groups.get(id);
+    if (!group) return;
+    groups.delete(id);
     // Each part goes by itself: what one leaves behind must not keep the rest.
     try {
-      drawing.element?.remove();
+      group.element?.remove();
     } catch {
       // Onshape made its viewer anew, and the element with it.
     }
     try {
-      dropCopies(drawing);
+      dropCopies(group);
     } catch {
-      drawing.copies = [];
+      group.copies = [];
     }
-    if (drawings.size === 0) watch(null);
+    if (groups.size === 0) watch(null);
   }
 
-  const copying = (drawing: Drawing) => drawing.shapes.some((shape) => shape.copy !== null);
+  const copying = (group: Group) => group.shapes.some((shape) => shape.copy !== null);
   // Copies follow the model: after each rebuild they are filled again from its new ranges, where
   // its items are now.
   function watch(viewer: Viewer | null): void {
-    const wanted = viewer && [...drawings.values()].some(copying) ? viewer : null;
+    const wanted = viewer && [...groups.values()].some(copying) ? viewer : null;
     if (watching && watching.viewer !== wanted) {
       for (const name of rebuilt) watching.viewer.getEventDispatcher().off(name, watching.fn);
       watching = null;
     }
     if (wanted && !watching) {
-      // A callback inside Onshape's drawing: one that throws turns copies off for this tab.
+      // A callback inside Onshape's draw: one that throws turns copies off for this tab.
       const fn = () => {
         try {
           // Another tab's rebuild: its parts may share ids with the one drawn in.
           sameTab();
           const scene = use('scene') as Scene;
-          for (const drawing of drawings.values()) fillCopies(drawing, scene);
+          for (const group of groups.values()) fillCopies(group, scene);
           scene.viewer.requestDraw();
         } catch {
-          off.set('copies', 'Drawing a copy again after a rebuild failed.');
-          for (const [id, drawing] of drawings) if (copying(drawing)) erase(id);
+          off.set('copies', 'Filling a copy again after a rebuild failed.');
+          for (const [id, group] of groups) if (copying(group)) erase(id);
         }
       };
       for (const name of rebuilt) wanted.getEventDispatcher().on(name, fn);
@@ -558,21 +558,21 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
     }
   }
 
-  // Drawings belong to the tab they were drawn in, and end when another shows.
+  // Groups belong to the tab they were drawn in, and end when another shows.
   function sameTab(): void {
     const element = elementNow();
     if (element === shownIn) return;
     shownIn = element;
-    for (const id of drawings.keys()) erase(id);
+    for (const id of groups.keys()) erase(id);
   }
-  const owned = (args: Any, owner: string): Drawing & { id: string } => {
+  const owned = (args: Any, owner: string): Group & { id: string } => {
     const id = args.id;
-    const drawing = typeof id === 'string' ? drawings.get(id) : undefined;
-    if (!drawing || drawing.owner !== owner) throw fail('not-found', 'That drawing is gone: it was removed, or another tab showed since it was drawn.');
-    return Object.assign(drawing, { id: id as string });
+    const group = typeof id === 'string' ? groups.get(id) : undefined;
+    if (!group || group.owner !== owner) throw fail('not-found', 'Those shapes are gone: they were removed, or another tab showed since they were added.');
+    return Object.assign(group, { id: id as string });
   };
 
-  // Every point a drawing may hold: more would hold up the page while it is drawn.
+  // Every point a group may hold: more would hold up the page while it is drawn.
   const mostPoints = 1_000_000;
   // A call's shapes and frame, checked before anything is drawn.
   function planned(args: Any): { shapes: Built[]; frame: Float64Array | null } {
@@ -581,7 +581,7 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
     if (list.length === 0) throw new RangeError('Give at least one shape.');
     const shapes = list.map(build);
     const count = shapes.reduce((sum, shape) => sum + (shape.triangles.length + shape.lines.length + shape.points.length) / 3, 0);
-    if (count > mostPoints) throw new RangeError(`A drawing holds at most ${mostPoints} points, and this one has ${count}.`);
+    if (count > mostPoints) throw new RangeError(`One call's shapes hold at most ${mostPoints} points, and these have ${count}.`);
     const frame = frameOf(args.frame);
     use('scene');
     if (shapes.some((shape) => shape.copy !== null)) {
@@ -593,15 +593,15 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
   }
   type Fn = { needs: string[]; run: (args: Any, owner: string) => unknown };
   const functions: Record<string, Fn> = {
-    'view.draw': {
+    'view.addShapes': {
       needs: ['scene'],
       run: (args, owner) => {
         const { shapes, frame } = planned(args);
-        const id = `drawing${++made}`;
-        const drawing: Drawing = { owner, shapes, frame, element: null, copies: [] };
-        drawings.set(id, drawing);
+        const id = `shapes${++made}`;
+        const group: Group = { owner, shapes, frame, element: null, copies: [] };
+        groups.set(id, group);
         try {
-          show(drawing, use('scene') as Scene);
+          show(group, use('scene') as Scene);
         } catch (error) {
           erase(id);
           throw error;
@@ -609,55 +609,55 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
         return { id };
       },
     },
-    'view.updateDrawing': {
+    'view.updateShapes': {
       needs: ['scene'],
       run: (args, owner) => {
-        const drawing = owned(args, owner);
-        const before = { shapes: drawing.shapes, frame: drawing.frame };
+        const group = owned(args, owner);
+        const before = { shapes: group.shapes, frame: group.frame };
         const next = planned(args);
         // Without a frame it stays where it is.
-        Object.assign(drawing, { shapes: next.shapes, frame: args.frame === undefined ? drawing.frame : next.frame });
+        Object.assign(group, { shapes: next.shapes, frame: args.frame === undefined ? group.frame : next.frame });
         try {
-          show(drawing, use('scene') as Scene);
+          show(group, use('scene') as Scene);
         } catch (error) {
           // Shows what it showed before, or ends: never half of each.
-          Object.assign(drawing, before);
+          Object.assign(group, before);
           try {
-            show(drawing, use('scene') as Scene);
+            show(group, use('scene') as Scene);
           } catch {
-            erase(drawing.id);
+            erase(group.id);
           }
           throw error;
         }
-        return { id: drawing.id };
+        return { id: group.id };
       },
     },
-    'view.moveDrawing': {
+    'view.moveShapes': {
       needs: ['scene'],
       run: (args, owner) => {
-        const drawing = owned(args, owner);
-        if (args.frame === undefined) throw new RangeError('Give the frame to move the drawing to.');
+        const group = owned(args, owner);
+        if (args.frame === undefined) throw new RangeError('Give the frame to move the shapes to.');
         const frame = frameOf(args.frame);
-        drawing.frame = frame;
+        group.frame = frame;
         const scene = use('scene') as Scene;
-        drawing.element?.setTransform(frame);
-        for (const copy of drawing.copies) placeCopy(copy, frame, scene);
+        group.element?.setTransform(frame);
+        for (const copy of group.copies) placeCopy(copy, frame, scene);
         scene.viewer.requestDraw();
         return {};
       },
     },
-    'view.removeDrawing': {
+    'view.removeShapes': {
       needs: [],
       run: (args, owner) => {
         // Gone already is as good as removed.
-        if (typeof args.id === 'string' && drawings.get(args.id)?.owner === owner) erase(args.id);
+        if (typeof args.id === 'string' && groups.get(args.id)?.owner === owner) erase(args.id);
         return {};
       },
     },
   };
 
   function endEffects(owner: string): ToolkitAnswer {
-    for (const [id, drawing] of drawings) if (owner === '' || drawing.owner === owner) erase(id);
+    for (const [id, group] of groups) if (owner === '' || group.owner === owner) erase(id);
     try {
       (use('scene') as Scene).viewer.requestDraw();
     } catch {
@@ -692,7 +692,7 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
       if (owner === '') return { error: { code: 'invalid-args', message: 'The caller was not given.' } };
       const here = place();
       // Before the self-test finds btTs gone, a tab whose place cannot be told is still loading.
-      if (name !== 'view.removeDrawing' && (here === 'other' || (here === 'unknown' && off.size === 0))) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly.` } };
+      if (name !== 'view.removeShapes' && (here === 'other' || (here === 'unknown' && off.size === 0))) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly.` } };
       const missing = fn.needs.find((piece) => off.has(piece) || options.fail.includes(piece));
       if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
       try {
@@ -708,19 +708,19 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
   };
 }
 
-/** The toolkit as the page runtime uses it, with drawings in the 3D view. */
-export function withDrawings(page: OnshapePage, drawings: OnshapeDrawings): OnshapePage {
+/** The toolkit as the page runtime uses it, with shapes in the 3D view. */
+export function withShapes(page: OnshapePage, shapes: OnshapeShapes): OnshapePage {
   return {
     ready: () => page.ready(),
     place: () => page.place(),
     element: () => page.element(),
     workspace: () => page.workspace(),
     watch: (kind, fn) => page.watch(kind, fn),
-    selfTest: (commit) => [...page.selfTest(commit), ...drawings.selfTest(commit)],
+    selfTest: (commit) => [...page.selfTest(commit), ...shapes.selfTest(commit)],
     call: (name, args) => {
-      if (drawingFunctions.includes(name)) return drawings.call(name, args);
-      // Ending effects ends drawings too: both are what a caller shows in the view.
-      if (name === 'view.endEffects') drawings.call(name, args);
+      if (shapeFunctions.includes(name)) return shapes.call(name, args);
+      // Ending effects ends shapes too: both are what a caller shows in the view.
+      if (name === 'view.endEffects') shapes.call(name, args);
       return page.call(name, args);
     },
   };

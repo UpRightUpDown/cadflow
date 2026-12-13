@@ -29,6 +29,7 @@ cadflow uses one word for one thing, in its screens, its api and its docs. Use t
 | Tab | One page open in the window. In an Onshape document, also one Part Studio, Assembly, Drawing or Variable Studio, as Onshape's tab bar shows it; the toolkit names its id `elementId` |
 | User folder | The one folder that holds everything the person chose |
 | Profile | Chromium's own data for the app, such as cookies and caches. It is not part of the user folder |
+| Shapes | Temporary geometry a package adds to the 3D view with `view.addShapes`: never part of the model, and gone when the package stops or another tab shows |
 | Self-test | The check, on each document open, that Onshape's page is as the toolkit expects |
 | Release | A package as people get it: a zip of its built folder and the `cadflow-package.json` naming the archive's SHA-512, attached to a GitHub release |
 | Review | What the person sees before a package is installed: its name, developer, what it adds and what it asks for |

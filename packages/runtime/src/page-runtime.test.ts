@@ -10,7 +10,7 @@ import { onshapeImport } from '@cadflow/toolkit/onshape-import';
 import type { OnshapePage, ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
 import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { onshapeView } from '@cadflow/toolkit/onshape-view';
-import { onshapeDrawings } from '@cadflow/toolkit/onshape-drawings';
+import { onshapeShapes } from '@cadflow/toolkit/onshape-shapes';
 import { startPage, type PageHost } from './page-runtime.ts';
 
 // The toolkit's screen part, with nothing on screen unless a test says otherwise.
@@ -44,8 +44,8 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
       const page: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, ...toolkit };
       // Changing the model, Onshape's own commands, the document's settings, export, import and the selection answer as the rest of this toolkit does.
       if (make === onshapeScreen) return screenKit({ call: (name, args) => page.call(name, args) as ToolkitAnswer });
-      // Drawings hear the end of effects beside the view, which the page's own call records once.
-      if (make === onshapeDrawings) return { selfTest: () => [], call: (name: string, args: unknown) => (name === 'view.endEffects' ? { value: {} } : page.call(name, args)) };
+      // Shapes hear the end of effects beside the view, which the page's own call records once.
+      if (make === onshapeShapes) return { selfTest: () => [], call: (name: string, args: unknown) => (name === 'view.endEffects' ? { value: {} } : page.call(name, args)) };
       return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument || make === onshapeView || make === onshapeExport || make === onshapeImport ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
     }) as never,
     world: async (id, name, api, scripts) => {
@@ -388,15 +388,15 @@ describe('startPage', () => {
     expect(calls).toEqual([{ name: 'view.endEffects', args: { owner: 'acme.a' } }]);
   });
 
-  it("hands a package its drawing to update, move and remove, under its own name, and ends its drawings when it stops", async () => {
+  it("hands a package its shapes to update, move and remove, under its own name, and ends them when it stops", async () => {
     const calls: { name: string; args: unknown }[] = [];
-    const page = tab({ call: (name, args) => (calls.push({ name, args }), name === 'view.draw' ? { value: { id: 'drawing1' } } : { value: {} }) });
+    const page = tab({ call: (name, args) => (calls.push({ name, args }), name === 'view.addShapes' ? { value: { id: 'shapes1' } } : { value: {} }) });
     await page.send(
       packages([
         pkg(
           'acme.a',
           `cadflow.commands.handle('acme.a.go', async () => {
-             const bolt = await cadflow.view.draw([{ cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }], { frame: { origin: [0, 0, 0] }, owner: 'initech' });
+             const bolt = await cadflow.view.addShapes([{ cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }], { frame: { origin: [0, 0, 0] }, owner: 'initech' });
              await bolt.move({ origin: [10, 0, 0] });
              await bolt.update({ sphere: { center: [0, 0, 0], radius: 2 } });
              const removed = await bolt.remove();
@@ -406,12 +406,12 @@ describe('startPage', () => {
       ]),
     );
     await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
-    expect(page.of('result')[0]?.value).toEqual(['drawing1', true]);
+    expect(page.of('result')[0]?.value).toEqual(['shapes1', true]);
     expect(calls.filter((c) => c.name.startsWith('view.'))).toEqual([
-      { name: 'view.draw', args: { frame: { origin: [0, 0, 0] }, shapes: [{ cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }], owner: 'acme.a' } },
-      { name: 'view.moveDrawing', args: { id: 'drawing1', frame: { origin: [10, 0, 0] }, owner: 'acme.a' } },
-      { name: 'view.updateDrawing', args: { id: 'drawing1', shapes: { sphere: { center: [0, 0, 0], radius: 2 } }, owner: 'acme.a' } },
-      { name: 'view.removeDrawing', args: { id: 'drawing1', owner: 'acme.a' } },
+      { name: 'view.addShapes', args: { frame: { origin: [0, 0, 0] }, shapes: [{ cylinder: { from: [0, 0, 0], to: [0, 0, 20], radius: 3 } }], owner: 'acme.a' } },
+      { name: 'view.moveShapes', args: { id: 'shapes1', frame: { origin: [10, 0, 0] }, owner: 'acme.a' } },
+      { name: 'view.updateShapes', args: { id: 'shapes1', shapes: { sphere: { center: [0, 0, 0], radius: 2 } }, owner: 'acme.a' } },
+      { name: 'view.removeShapes', args: { id: 'shapes1', owner: 'acme.a' } },
     ]);
     calls.length = 0;
     await page.send(packages([]));
@@ -2088,11 +2088,11 @@ describe('changes for outside programs', () => {
       'view.highlight',
       'view.isolate',
       'view.picture',
-      // Drawings are in this tab's view alone, as highlights are: the model is left alone.
-      'view.draw',
-      'view.updateDrawing',
-      'view.moveDrawing',
-      'view.removeDrawing',
+      // Shapes are in this tab's view alone, as highlights are: the model is left alone.
+      'view.addShapes',
+      'view.updateShapes',
+      'view.moveShapes',
+      'view.removeShapes',
       'onshape.commands',
       // Read by the runtime itself as a run or close is asked for: which tab and dialog it meant.
       'onshape.pin',

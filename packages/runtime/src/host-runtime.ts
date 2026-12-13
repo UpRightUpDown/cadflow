@@ -250,8 +250,8 @@ const bootstrap = `'use strict';
         variables: pageOnlyAsync('variableStudio.variables'),
       }),
       view: freeze({
+        addShapes: pageOnlyAsync('view.addShapes'),
         camera: pageOnlyAsync('view.camera'),
-        draw: pageOnlyAsync('view.draw'),
         fit: pageOnlyAsync('view.fit'),
         graphics: pageOnlyAsync('view.graphics'),
         highlight: pageOnlyAsync('view.highlight'),

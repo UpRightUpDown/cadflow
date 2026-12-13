@@ -1,7 +1,7 @@
 // A package draws in the 3D view of the scratch document's branch: a see-through bolt through the
 // part, moved and recoloured, and a see-through copy of the part beside it that a click passes
-// through. Outside control draws an arrow the same way. Turning the package off takes its drawings
-// away, nothing joins the parts or the features, a drawing ends when its tab moves to the Assembly,
+// through. Outside control draws an arrow the same way. Turning the package off takes its shapes
+// away, nothing joins the parts or the features, shapes end when their tab moves to the Assembly,
 // and in the Assembly a copy of an instance draws beside it.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -34,7 +34,7 @@ try {
   const scene = (kept = false) =>
     page.read<{ elements: number; ours: number; copies: string[] }>(
       // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- no api lists what a package drew, so the check reads the view
-      `((viewer) => ({ elements: Object.keys(viewer.uiElements ?? {}).length, ours: Object.values(viewer.uiElements ?? {}).filter((e) => Object.keys(e.nameToMeshIncrement ?? {}).some((n) => /^shape\\d+-/.test(n))).length, copies: (viewer.getModelViewManagers().getManager().getSharedBodyNode().children ?? []).map((n) => String(n.id)).filter((id) => id.startsWith('cadflow-drawing-')) }))(${kept ? 'globalThis.scenarioViewer' : '(globalThis.scenarioViewer = btTs.graphics.viewer.getActiveViewer())'})`,
+      `((viewer) => ({ elements: Object.keys(viewer.uiElements ?? {}).length, ours: Object.values(viewer.uiElements ?? {}).filter((e) => Object.keys(e.nameToMeshIncrement ?? {}).some((n) => /^shape\\d+-/.test(n))).length, copies: (viewer.getModelViewManagers().getManager().getSharedBodyNode().children ?? []).map((n) => String(n.id)).filter((id) => id.startsWith('cadflow-shapes-')) }))(${kept ? 'globalThis.scenarioViewer' : '(globalThis.scenarioViewer = btTs.graphics.viewer.getActiveViewer())'})`,
     );
   const click = async (at: { x: number; y: number }) => {
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
@@ -71,7 +71,7 @@ try {
     { cylinder: { from: [0, 0, ${-size}], to: [0, 0, ${size * 1.2}], radius: ${size / 10} }, opacity: 0.7 },
     { cylinder: { from: [0, 0, ${size * 1.2}], to: [0, 0, ${size * 1.45}], radius: ${size / 5}, sides: 6 }, opacity: 0.7 },
   ]`;
-  await evaluate('acme.measure', `globalThis.bolt = await cadflow.view.draw(${bolt}, { frame: { origin: [${cx}, ${cy}, ${cz}] } }); return globalThis.bolt.id;`);
+  await evaluate('acme.measure', `globalThis.bolt = await cadflow.view.addShapes(${bolt}, { frame: { origin: [${cx}, ${cy}, ${cz}] } }); return globalThis.bolt.id;`);
   await evaluate('acme.measure', 'await cadflow.view.fit(); return null;');
   await drawn('acme.measure');
   await app.screenshot('bolt');
@@ -87,7 +87,7 @@ try {
 
   // 3. A see-through copy of the part beside it. A click on the copy picks nothing; one on the part does.
   const beside = [cx + size * 2, cy, cz];
-  await evaluate('acme.measure', `globalThis.copy = await cadflow.view.draw({ copy: ${JSON.stringify(part.id)}, opacity: 0.4 }, { frame: { origin: [${size * 2}, 0, 0] } }); return null;`);
+  await evaluate('acme.measure', `globalThis.copy = await cadflow.view.addShapes({ copy: ${JSON.stringify(part.id)}, opacity: 0.4 }, { frame: { origin: [${size * 2}, 0, 0] } }); return null;`);
   await evaluate('acme.measure', 'await cadflow.view.fit(); return null;');
   await drawn('acme.measure');
   await app.screenshot('copy');
@@ -111,35 +111,35 @@ try {
   console.log(`  a click on the copy picked ${JSON.stringify(throughCopy.map((item) => item.feature))}; one on the part picked ${JSON.stringify(onPart.map((item) => item.feature))}`);
 
   // 4. Outside control draws the same way, under its own name.
-  const outside = (await client.call(functionsCall, { id: 'cadflow.view.draw', args: { shapes: [{ arrow: { from: [cx, cy, cz + size], to: [cx, cy, cz + size * 2] }, color: '#ef4444', width: 4 }] } }))
+  const outside = (await client.call(functionsCall, { id: 'cadflow.view.addShapes', args: { shapes: [{ arrow: { from: [cx, cy, cz + size], to: [cx, cy, cz + size * 2] }, color: '#ef4444', width: 4 }] } }))
     .result as { id: string };
-  await client.call(functionsCall, { id: 'cadflow.view.moveDrawing', args: { id: outside.id, frame: { origin: [size / 2, 0, 0] } } });
+  await client.call(functionsCall, { id: 'cadflow.view.moveShapes', args: { id: outside.id, frame: { origin: [size / 2, 0, 0] } } });
   await drawn('acme.measure');
   await app.screenshot('outside');
-  await client.call(functionsCall, { id: 'cadflow.view.removeDrawing', args: { id: outside.id } });
+  await client.call(functionsCall, { id: 'cadflow.view.removeShapes', args: { id: outside.id } });
 
   // 5. Nothing joined the model.
   assert.equal(((await evaluate('acme.measure', 'return await cadflow.partStudio.parts();')) as unknown[]).length, parts.length);
   assert.equal(await evaluate('acme.measure', 'return (await cadflow.partStudio.features()).length;'), features);
 
-  // 6. A package that stops takes its drawings with it. A reload stops it and starts it again in
+  // 6. A package that stops takes its shapes with it. A reload stops it and starts it again in
   // place, with the document open; turning it off would load the whole tab again.
   const off = await logMark(client);
   await client.call(packagesReload, { id: 'acme.measure' });
   await logLine(client, 'acme.measure: Started in a tab', off);
-  const left = await poll('the drawings gone', async () => {
+  const left = await poll('the shapes gone', async () => {
     const now = await scene().catch(() => undefined);
     return now && now.copies.length === 0 && now.ours === 0 ? now : undefined;
   }, 30_000);
   console.log(`  after the package stopped: ${JSON.stringify(left)}`);
   await app.screenshot('package-stopped');
 
-  // 7. A drawing ends when its tab moves to the Assembly: moving it then finds nothing.
-  const drawing = `for (const until = Date.now() + 30_000; ; await new Promise((r) => setTimeout(r, 250))) {
-    try { globalThis.mark = await cadflow.view.draw({ sphere: { center: [${cx}, ${cy}, ${cz + size}], radius: ${size / 4} } }); return 'drawn'; }
+  // 7. Shapes end when their tab moves to the Assembly: moving it then finds nothing.
+  const draw = `for (const until = Date.now() + 30_000; ; await new Promise((r) => setTimeout(r, 250))) {
+    try { globalThis.mark = await cadflow.view.addShapes({ sphere: { center: [${cx}, ${cy}, ${cz + size}], radius: ${size / 4} } }); return 'drawn'; }
     catch (error) { if (error.code !== 'wrong-place' || Date.now() > until) return error.code + ': ' + error.message; }
   }`;
-  assert.equal(await evaluate('globex.panel', drawing), 'drawn');
+  assert.equal(await evaluate('globex.panel', draw), 'drawn');
   const withMark = await scene();
   // The person clicks the Assembly's tab at the foot of the page, once the point is on it: the
   // strip of tabs may still be laying itself out.
@@ -163,12 +163,12 @@ try {
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tabAtFoot.x, y: 300 });
   await poll('the Assembly on screen', async () => (await page.read<string>('location.href')).includes(elementOf(assembly)), 30_000);
   // The page runtime takes it away by itself, before anything asks for it again.
-  await poll('the drawing gone from the view it was drawn in', async () => ((await scene(true)).ours < withMark.ours ? true : undefined), 30_000);
-  const ended = await poll('the drawing ended', async () => {
+  await poll('the shapes gone from the view it was drawn in', async () => ((await scene(true)).ours < withMark.ours ? true : undefined), 30_000);
+  const ended = await poll('the shapes ended', async () => {
     const answer = (await evaluate('globex.panel', 'try { await globalThis.mark.move({ origin: [0, 0, 0] }); return \'moved\'; } catch (e) { return e.code; }')) as string;
     return answer === 'not-found' ? answer : undefined;
   }, 30_000);
-  console.log(`  after the tab moved to the Assembly, moving the drawing: ${ended}`);
+  console.log(`  after the tab moved to the Assembly, moving the shapes: ${ended}`);
 
   // 8. In the Assembly, a copy of an instance draws beside it. Its edits say not-available until
   // the Assembly has loaded.
@@ -179,14 +179,14 @@ try {
       catch (error) { if (!['wrong-place', 'not-available'].includes(error.code) || Date.now() > until) throw error; }
     }`,
   )) as string;
-  await evaluate('globex.panel', `await new Promise((r) => setTimeout(r, 3000)); globalThis.copy = await cadflow.view.draw({ copy: ${JSON.stringify(inserted)}, opacity: 0.5, color: '#f5a524' }, { frame: { origin: [${size * 2}, 0, 0] } }); await cadflow.view.fit(); return null;`);
+  await evaluate('globex.panel', `await new Promise((r) => setTimeout(r, 3000)); globalThis.copy = await cadflow.view.addShapes({ copy: ${JSON.stringify(inserted)}, opacity: 0.5, color: '#f5a524' }, { frame: { origin: [${size * 2}, 0, 0] } }); await cadflow.view.fit(); return null;`);
   await drawn('globex.panel');
   await app.screenshot('assembly-copy');
   assert.equal((await scene()).copies.length, 1, 'The instance copy is one node in the scene.');
   await evaluate('globex.panel', 'await globalThis.copy.remove(); return null;');
   assert.equal((await scene()).copies.length, 0);
   page.close();
-  console.log('drawings: passed');
+  console.log('shapes: passed');
 } finally {
   await app.quit();
 }

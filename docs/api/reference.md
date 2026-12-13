@@ -1937,19 +1937,19 @@ const above = await cadflow.view.picture({ camera: { direction: [0, 0, -1], up: 
 cadflow.log(`A ${above.width} by ${above.height} picture from above.`);
 ```
 
-### cadflow.view.draw
+### cadflow.view.addShapes
 
 ```ts
-draw(shapes: Shape | Shape[], options?: { frame?: Frame }): Promise<Drawing>;
+addShapes(shapes: Shape | Shape[], options?: { frame?: Frame }): Promise<ShapeGroup>;
 ```
 
-Draws shapes in the 3D view and answers the drawing, to change, move or take away. Onshape draws them with the model, in its camera and depth, so the model hides what is behind it. A drawing is in this tab's view alone: it is never part of the model, nothing is sent to Onshape, and clicks pass through it to the model. Use it to show what a change will make before it is made, such as a bolt following the pointer before it is placed. Each package's drawings show beside the others'.
+Draws shapes in the 3D view and answers them as a group, to change, move or take away. Onshape draws them with the model, in its camera and depth, so the model hides what is behind them. They are in this tab's view alone: never part of the model, nothing is sent to Onshape, and clicks pass through them to the model. Use them to show what a change will make before it is made, such as a bolt following the pointer before it is placed. Each package's shapes show beside the others'.
 
 **Works in:** a Part Studio, an Assembly.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: A shape is not in a shape this function takes, a point is not three numbers, the drawing holds more than a million points, or a frame's `z` is `[0, 0, 0]` or along its `x`. Nothing of the call shows.
+- `invalid-args`: A shape is not in a shape this function takes, a point is not three numbers, the shapes hold more than a million points, or a frame's `z` is `[0, 0, 0]` or along its `x`. Nothing of the call shows.
 - `not-found`: A copy names a part or instance the tab on screen does not show.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot draw in the view, or cannot draw copies of parts.
@@ -1963,10 +1963,10 @@ const bolt = [
   { cylinder: { from: [0, 0, 0], to: [0, 0, -20], radius: 3 }, opacity: 0.6 },
   { cylinder: { from: [0, 0, 0], to: [0, 0, 4], radius: 5.5, sides: 6 }, opacity: 0.6 },
 ];
-const drawing = await cadflow.view.draw(bolt, { frame: { origin: [0, 0, 20] } });
-await drawing.move({ origin: [10, 0, 20], z: [0, 0, 1] });
-await drawing.update(bolt.map((shape) => ({ ...shape, color: '#3cb371' })), { frame: { origin: [10, 0, 20] } });
-await drawing.remove();
+const shown = await cadflow.view.addShapes(bolt, { frame: { origin: [0, 0, 20] } });
+await shown.move({ origin: [10, 0, 20], z: [0, 0, 1] });
+await shown.update(bolt.map((shape) => ({ ...shape, color: '#3cb371' })), { frame: { origin: [10, 0, 20] } });
+await shown.remove();
 ```
 
 ### cadflow.selection.items
@@ -3848,10 +3848,10 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.view.highlight` | `{ args: { items: ViewItem[] \| HighlightGroup[]; outline?: boolean; color?: string }; result: void }` | The same as `cadflow.view.highlight(items, options)`. |
 | `cadflow.view.isolate` | `{ args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: void }` | The same as `cadflow.view.isolate(items, options)`. |
 | `cadflow.view.picture` | `{ args: PictureOptions; result: Picture }` | The same as `cadflow.view.picture(options)`. |
-| `cadflow.view.draw` | `{ args: { shapes: Shape \| Shape[]; frame?: Frame }; result: { id: string } }` | The same as `cadflow.view.draw(shapes, { frame })`, answering the drawing's id. The drawing is the caller's. |
-| `cadflow.view.updateDrawing` | `{ args: { id: string; shapes: Shape \| Shape[]; frame?: Frame }; result: { id: string } }` | The same as a drawing's `update(shapes, { frame })`, for the caller's drawing `id`. |
-| `cadflow.view.moveDrawing` | `{ args: { id: string; frame: Frame }; result: Record<string, never> }` | The same as a drawing's `move(frame)`, for the caller's drawing `id`. |
-| `cadflow.view.removeDrawing` | `{ args: { id: string }; result: Record<string, never> }` | The same as a drawing's `remove()`, for the caller's drawing `id`. |
+| `cadflow.view.addShapes` | `{ args: { shapes: Shape \| Shape[]; frame?: Frame }; result: { id: string } }` | The same as `cadflow.view.addShapes(shapes, { frame })`, answering the group's id. The group is the caller's. |
+| `cadflow.view.updateShapes` | `{ args: { id: string; shapes: Shape \| Shape[]; frame?: Frame }; result: { id: string } }` | The same as a group's `update(shapes, { frame })`, for the caller's group `id`. |
+| `cadflow.view.moveShapes` | `{ args: { id: string; frame: Frame }; result: Record<string, never> }` | The same as a group's `move(frame)`, for the caller's group `id`. |
+| `cadflow.view.removeShapes` | `{ args: { id: string }; result: Record<string, never> }` | The same as a group's `remove()`, for the caller's group `id`. |
 | `cadflow.drawing.selection` | `{ args: Record<string, never>; result: string[] }` | The same as `cadflow.drawing.selection()`. |
 | `cadflow.drawing.entities` | `{ args: Record<string, never>; result: DrawingEntity[] }` | The same as `cadflow.drawing.entities()`. |
 | `cadflow.onshape.commands` | `{ args: Record<string, never>; result: OnshapeCommand[] }` | The same as `cadflow.onshape.commands()`. |
@@ -3974,7 +3974,7 @@ How `view.isolate` shows the rest of the model, as the controls of Onshape's Iso
 
 ### ShapeLook
 
-How a shape `view.draw` draws looks. Without a colour, a solid or mesh is amber, `#f5a524`, and a copy keeps its part's colours. A colour is for a copy's faces, and its edges keep their own; a see-through copy's edges are drawn faint, as Onshape draws a see-through part's.
+How a shape `view.addShapes` draws looks. Without a colour, a solid or mesh is amber, `#f5a524`, and a copy keeps its part's colours. A colour is for a copy's faces, and its edges keep their own; a see-through copy's edges are drawn faint, as Onshape draws a see-through part's.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -3984,7 +3984,7 @@ How a shape `view.draw` draws looks. Without a colour, a solid or mesh is amber,
 
 ### Shape
 
-One shape `view.draw` draws, in millimetres in the drawing's own frame: one of the kit's solids, a line or arrow, a copy of a part, or a mesh of triangles, lines and points.
+One shape `view.addShapes` draws, in millimetres in its group's own frame: one of the kit's solids, a line or arrow, a copy of a part, or a mesh of triangles, lines and points.
 
 - `box` is the box between two opposite corners. - `cylinder` runs along its axis from `from` to `to`. With few `sides` it is a prism, such as a hex with 6. It is round by default. - `cone` narrows from `radius` at `from` to `toRadius`, 0 by default, at `to`. - `arrow` is a line with a head at `to`. - `copy` draws a copy of something in the model by its id, where it is, moved by the frame: a part in a Part Studio, as `partStudio.parts` lists it, or an instance in an Assembly, as `assembly.tree` lists it. A sub-assembly's instance is copied with all that is inside it. An instance inside a sub-assembly is copied by its path, as a selected instance's `path` gives it, such as `[subAssemblyId, instanceId]`. It draws it as the model has it, so it follows each rebuild; one deleted since has no copy until it is back. - A mesh has `triangles`, three points to each, `lines`, two points to each, and `points`.
 
@@ -3994,7 +3994,7 @@ export type Shape = | (ShapeLook & { box: { from: Point; to: Point } }) | (Shape
 
 ### Frame
 
-Where a drawing sits in the model, as a mate connector does: its own origin, and its own z and x directions. Its shapes are given in this frame, so a bolt drawn once along z is moved onto a hole by its frame alone. Without one, the drawing sits at the model's origin, in the model's axes. Without `x`, the model's x is taken, or its y when `z` is along x; an `x` not square to `z` is made square.
+Where a group of shapes sits in the model, as a mate connector does: its own origin, and its own z and x directions. Its shapes are given in this frame, so a bolt drawn once along z is moved onto a hole by its frame alone. Without one, the group sits at the model's origin, in the model's axes. Without `x`, the model's x is taken, or its y when `z` is along x; an `x` not square to `z` is made square.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -4002,13 +4002,13 @@ Where a drawing sits in the model, as a mate connector does: its own origin, and
 | `z` | `Point` | Its z direction, `[0, 0, 1]` by default. |
 | `x` | `Point` | Its x direction. |
 
-### Drawing
+### ShapeGroup
 
-What `view.draw` drew: change it, move it or take it away.
+The shapes one `view.addShapes` call drew: change them, move them or take them away.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id` | `string` | The drawing's id, for your own bookkeeping. |
+| `id` | `string` | The group's id, for your own bookkeeping. |
 | `update` | `(shapes: Shape \| Shape[], options?: { frame?: Frame }) => Promise<void>` | Draws other shapes in its place. With `frame` it moves there too; without one it stays where it is. |
 | `move` | `(frame: Frame) => Promise<void>` | Puts it in another frame, without drawing its shapes again. |
 | `remove` | `() => Promise<void>` | Takes it out of the view. Taking it away twice does nothing. |
