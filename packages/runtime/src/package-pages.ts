@@ -3,7 +3,7 @@ import { outsideEventNames, type OutsideEvent, type OutsideEventName, type Watch
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
-import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type NoticeOptions, type OutsideAction, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
+import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type NoticeOptions, type OutsideAction, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { fits, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
@@ -99,6 +99,8 @@ function isOnshapeDocument(url: string): boolean {
 // A command that has not answered by then has failed; the page may have hung.
 const longestRun = 60_000;
 const noticeShown = 8000;
+// Host progress notes reach the pages at most this often, in milliseconds.
+const hostTasksEvery = 100;
 // How long a page may stay silent while a chain runs in it. A running chain says it is alive
 // every few seconds, so a page that says nothing for this long is frozen or gone.
 const chainWait = 15_000;
@@ -131,6 +133,9 @@ export class PackagePages {
   readonly #notify: (pkg: string, text: string, options: NoticeOptions) => void;
   readonly #serve: (pkg: string, request: PackageRequest) => Promise<FunctionAnswer>;
   readonly #runCommand: (pkg: string, command: string) => void;
+  readonly #cancelHostTask: (id: string) => void;
+  #hostTasks: HostTaskNote[] = [];
+  #hostTasksTimer: NodeJS.Timeout | undefined;
   #active: () => number | null = () => null;
   #outside: (name: OutsideEventName | (string & {}), event: OutsideEvent['data'], page?: number) => void = () => {};
   #clipboard: (text: string) => void = () => {};
@@ -176,11 +181,14 @@ export class PackagePages {
     serve: (pkg: string, request: PackageRequest) => Promise<FunctionAnswer>;
     /** Runs a package's own command, as the person asked for it from its entry in Onshape's toolbar or menu. */
     runCommand: (pkg: string, command: string) => void;
+    /** Cancels a progress note of a package's host, as the person pressed its Cancel. */
+    cancelHostTask?: (id: string) => void;
     /** Asks the person about a change outside programs asked for in a page. Left out, every such change is refused. */
     ask?: Asker;
   }) {
     this.#askPerson = options.ask ?? (() => Promise.resolve({ allowed: false, reason: 'cadflow cannot ask you about changes here, so it refused this one.' }));
     this.#runCommand = options.runCommand;
+    this.#cancelHostTask = options.cancelHostTask ?? (() => {});
     this.#locate = options.locate;
     this.packageLog = options.packageLog;
     this.#hosts = options.hosts;
@@ -534,6 +542,7 @@ export class PackagePages {
         page.link.send({ type: 'panelPlaces', panels: this.#panelPlaces.list() });
         this.#send(page);
         if (this.#outsideWatch.length > 0 || this.#outsidePackages.length > 0) page.link.send({ type: 'outside', events: this.#outsideWatch, packages: this.#outsidePackages });
+        if (this.#hostTasks.length > 0) page.link.send({ type: 'hostTasks', tasks: this.#hostTasks });
         break;
       case 'place':
         if (message.place !== page.place) this.#outside('place.changed', { place: message.place }, id);
@@ -717,6 +726,8 @@ export class PackagePages {
         onBehalfOf(this.#programsAt(id), () => this.#runCommand(message.package, message.command));
         return;
       }
+      case 'cancelHostTask':
+        return this.#cancelHostTask(message.id);
       case 'trace':
         for (const each of message.entries) {
           if (each.revision !== current(each.package)) continue;
@@ -815,8 +826,8 @@ export class PackagePages {
   }
 
   /**
-   * Shows or changes what an outside program shows in a page, in cadflow's world for outside
-   * programs there, waiting up to `wait` for the person.
+   * Shows or changes what an outside program shows in a page, in cadflow's own world there,
+   * waiting up to `wait` for the person.
    */
   screen(pageId: number, action: OutsideAction, args: JsonObject, wait = longestRun): Promise<unknown> {
     const page = this.#pages.get(pageId);
@@ -931,6 +942,27 @@ export class PackagePages {
     this.#announced.add(key);
     this.#log('warn', 'toolkit', `Onshape's page has changed; these are off: ${failed.map((c) => `${c.piece} (${c.message ?? 'not found'})`).join('; ')}`);
     this.say(`Part of the toolkit is off because Onshape's page has changed (${key}). Packages that use it will say so. Onshape itself is fine.`, 'warning');
+  }
+
+  /**
+   * The progress notes packages' hosts show, for every page to show. A note that begins or goes
+   * shows at once; a host's code may update one many times a second, so the pages hear updates at
+   * most a few times a second.
+   */
+  hostTasks(tasks: HostTaskNote[]): void {
+    const ids = (list: HostTaskNote[]) => list.map((task) => task.id).join('\0');
+    const changed = JSON.stringify(tasks) !== JSON.stringify(this.#hostTasks);
+    const beganOrWent = ids(tasks) !== ids(this.#hostTasks);
+    this.#hostTasks = tasks;
+    const send = () => {
+      clearTimeout(this.#hostTasksTimer);
+      this.#hostTasksTimer = undefined;
+      for (const page of this.#pages.values()) if (page.ready) page.link.send({ type: 'hostTasks', tasks: this.#hostTasks });
+    };
+    if (beganOrWent) return send();
+    if (!changed || this.#hostTasksTimer) return;
+    this.#hostTasksTimer = setTimeout(send, hostTasksEvery);
+    this.#hostTasksTimer.unref?.();
   }
 
   /** Shows one quiet message in the shell for a few seconds. */

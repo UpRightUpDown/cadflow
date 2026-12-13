@@ -12,6 +12,7 @@ export const tab = z.object({
   canGoBack: z.boolean(),
   canGoForward: z.boolean(),
   favicon: z.string().optional().describe("The address of the page's icon"),
+  window: z.literal(true).optional().describe("Set when a package's own tab is in a window of its own, out of the strip"),
 });
 export type Tab = z.infer<typeof tab>;
 
@@ -76,7 +77,7 @@ export const tabsMove = defineOperation({
   access: 'act',
   args: z.object({ id: tabId, index: z.number().int().min(0).describe('Past the end means last') }),
   result: z.object({ tabs: z.array(tab) }),
-  errors: tabNotFound,
+  errors: { ...tabNotFound, 'not-available': 'That tab is in a window of its own: move it back to the strip first.' },
 });
 
 export const tabsReopen = defineOperation({

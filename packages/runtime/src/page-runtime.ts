@@ -1,6 +1,6 @@
 import type { WatchedOutside } from '@cadflow/contracts/events';
 import { eventKinds, panelCommands } from '@cadflow/contracts/package';
-import { noticeOptions, packageRequest, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
+import { noticeOptions, packageRequest, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import { sameValue, type SettingValue } from '@cadflow/contracts/shell';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
@@ -38,7 +38,7 @@ export interface PageHost {
   toolkit(make: typeof onshapeExport, fail: string[]): OnshapeExport;
   toolkit(make: typeof onshapeImport, fail: string[]): OnshapeImport;
   /** Makes a new isolated world under `policy`, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
-  world(id: number, name: string, api: RawApi | OutsideRaw, scripts: { code: string; url: string }[], policy: string): Promise<void>;
+  world(id: number, name: string, api: RawApi | CadflowRaw, scripts: { code: string; url: string }[], policy: string): Promise<void>;
   /** Runs one more script in a world `world` made. */
   run(id: number, script: { code: string; url: string }): Promise<void>;
   /**
@@ -80,13 +80,17 @@ export function tabToolkit(host: Pick<PageHost, 'toolkit' | 'drawing'>, fail: st
   return { ...withScreen(page, host.toolkit(onshapeScreen, fail)), drawingTest: page.drawingTest };
 }
 
-/** The object a package's world gets. The bootstrap below wraps it into `cadflow`. */
-/** What the world cadflow makes for outside programs gets: the screen, and a way to hand over what it does. */
-interface OutsideRaw {
+/**
+ * What cadflow's own world in a tab gets: the screen, a way to hand over what it does, and a way to
+ * say the person cancelled a host's progress note.
+ */
+interface CadflowRaw {
   screen: ScreenRaw;
   serve(fn: (action: string, args: JsonObject) => Promise<FunctionAnswer>): void;
+  cancel(id: string): void;
 }
 
+/** The object a package's world gets. The bootstrap below wraps it into `cadflow`. */
 interface RawApi {
   /** Takes the code for one of the package's commands, wrapped so it answers instead of throwing. */
   handle(command: string, fn: (args: unknown) => Promise<FunctionAnswer>): ToolkitAnswer;
@@ -157,15 +161,38 @@ export function framesOf(stack: string, url: string, code?: string): Frame[] {
 // so that stopping the package, after a failed start or a rebuild, ends them too. Each world has
 // its own copies of these functions, so this changes nothing for the page or another package. Code
 // that means harm can get round it; turning a package off reloads the tab instead.
-// The world for outside programs runs the screen library and this, and nothing of a package's. It
-// keeps what each program showed by the id the main process gave it.
-const outsideBootstrap = `(() => {
+// cadflow's own world in a tab runs the screen library and this, and nothing of a package's. It
+// keeps what each outside program showed by the id the main process gave it, shows the progress
+// notes of packages' hosts, and says when the person cancels one.
+const cadflowBootstrap = `(() => {
   const raw = globalThis.__cadflowRaw;
   const screen = globalThis.__cadflowScreen(raw.screen);
   delete globalThis.__cadflowScreen;
   const shown = new Map();
+  const hostNotes = new Map();
+  const cancelled = new Set();
   const coded = (code, message) => Object.assign(new Error(message), { code });
   const actions = {
+    // All of the hosts' progress notes, each time they change: a note no longer in the list ended.
+    tasks: ({ tasks }) => {
+      const now = new Set(tasks.map((task) => task.id));
+      for (const [id, note] of hostNotes) if (!now.has(id)) { hostNotes.delete(id); note.end(); }
+      for (const id of cancelled) if (!now.has(id)) cancelled.delete(id);
+      for (const task of tasks) {
+        if (cancelled.has(task.id)) continue;
+        // A note that cannot show leaves the others alone.
+        try {
+          let note = hostNotes.get(task.id);
+          if (!note) {
+            const onCancel = () => { hostNotes.delete(task.id); cancelled.add(task.id); raw.cancel(task.id); };
+            note = screen.progress(task.text, task.cancellable ? { onCancel } : {});
+            hostNotes.set(task.id, note);
+          }
+          note.update(task.text, task.done);
+        } catch {}
+      }
+      return {};
+    },
     ask: async ({ question, choices }) => ({ choice: await screen.ask(question, choices) }),
     pick: async ({ kind, prompt, count }) => {
       const picked = await screen.pick(count === undefined ? { kind, prompt } : { kind, prompt, count });
@@ -291,6 +318,7 @@ const bootstrap = `(() => {
   const toolkit = (name, args) => Promise.resolve().then(() => raw.toolkit(name, args || {})).then(unwrap);
   const service = (request) => Promise.resolve().then(() => raw.service(request)).then(unwrap);
   // Files, the network and programs exist only in host code.
+  const tabOnly = (name) => () => Promise.reject(Object.assign(new Error("cadflow." + name + " works in your package's own tab, not in page code."), { code: 'not-available' }));
   const hostOnly = (name) => () => Promise.reject(Object.assign(new Error("cadflow." + name + " works in host code, in your package's host, not in page code."), { code: 'not-available' }));
   // A function a package hands cadflow answers instead of throwing, so its error keeps its code.
   const answering = (fn) => (...args) => Promise.resolve().then(() => fn(...args)).then(
@@ -365,6 +393,7 @@ const bootstrap = `(() => {
     }),
     commands: Object.freeze({
       handle: (id, fn) => { unwrap(raw.handle(String(id), answering(fn))); },
+      run: tabOnly('commands.run'),
     }),
     document: Object.freeze({
       addVariableStudio: () => toolkit('document.addVariableStudio'),
@@ -394,6 +423,7 @@ const bootstrap = `(() => {
     files: Object.freeze({
       dataFolder: () => { throw Object.assign(new Error("cadflow.files.dataFolder works in host code, in your package's host, not in page code."), { code: 'not-available' }); },
       list: hostOnly('files.list'),
+      pick: hostOnly('files.pick'),
       read: hostOnly('files.read'),
       remove: hostOnly('files.remove'),
       write: hostOnly('files.write'),
@@ -1535,30 +1565,54 @@ export function startPage(host: PageHost): void {
   // and says what it gave through the world's own link to cadflow, so nothing waits on how the
   // browser hands back a script's value.
   const evaluating = new Map<number, { pkg: string; done: (answer: { json?: string } | { error: { message: string; stack: string } }) => void }>();
-  // What outside programs show in this tab runs in a world of cadflow's own, made when one first
-  // shows something, as a package named outside, an id no package may take.
-  const outsideScreen: PagePackage = { id: 'outside', name: 'Outside control', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [], panels: [], policy: worldPolicy({ network: [], onshape: false }) };
-  let outsideWorld: Promise<((action: string, args: JsonObject) => Promise<FunctionAnswer>) | null> | null = null;
+  // What outside programs and packages' hosts show in this tab runs in a world of cadflow's own,
+  // made when one first shows something, as a package named cadflow, an id no package may take.
+  // A world that could not be made is tried again the next time.
+  const cadflowScreen: PagePackage = { id: 'cadflow', name: 'cadflow', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [], panels: [], policy: worldPolicy({ network: [], onshape: false }) };
+  type Serve = (action: string, args: JsonObject) => Promise<FunctionAnswer>;
+  let cadflowWorld: Promise<Serve | null> | null = null;
+  // The latest of the hosts' notes, which a world made after a failed try shows at once.
+  let hostTasks: HostTaskNote[] = [];
+  // The notes a world could not be made for: it is tried again for other notes, not for each update.
+  let failedFor: string | null = null;
+  function cadflowServe(library: string): Promise<Serve | null> {
+    cadflowWorld ??= new Promise<Serve | null>((resolve) => {
+      const api: CadflowRaw = { screen: screen.raw(cadflowScreen, () => true), serve: (fn) => resolve(fn), cancel: (id) => host.send({ type: 'cancelHostTask', id: String(id) }) };
+      const scripts = [
+        { code: library, url: 'cadflow-package:///screen.js' },
+        { code: cadflowBootstrap, url: 'cadflow-world:///bootstrap.js' },
+      ];
+      host.world(nextWorld++, 'cadflow', api, scripts, cadflowScreen.policy).then(() => resolve(null), () => resolve(null));
+    }).then((serve) => {
+      if (!serve) cadflowWorld = null;
+      else if (hostTasks.length > 0) void serve('tasks', { tasks: hostTasks as unknown as JsonObject[] });
+      return serve;
+    });
+    return cadflowWorld;
+  }
   // A question or a pick nobody answers ends after five minutes, as Esc ends it.
   const outsideWait = 5 * 60_000;
   async function showOutside(call: number, action: string, args: JsonObject): Promise<void> {
     const library = host.screen?.library;
     if (library === undefined) return host.send({ type: 'error', call, code: 'not-available', message: 'This page has no screen.' });
-    outsideWorld ??= new Promise((resolve) => {
-      const api: OutsideRaw = { screen: screen.raw(outsideScreen, () => true), serve: (fn) => resolve(fn) };
-      const scripts = [
-        { code: library, url: 'cadflow-package:///screen.js' },
-        { code: outsideBootstrap, url: 'cadflow-outside:///bootstrap.js' },
-      ];
-      host.world(nextWorld++, 'outside control', api, scripts, outsideScreen.policy).then(() => resolve(null), () => resolve(null));
-    });
-    const serve = await outsideWorld;
+    const serve = await cadflowServe(library);
     if (!serve) return host.send({ type: 'error', call, code: 'not-available', message: 'cadflow could not make the world outside programs show things in, in this tab.' });
     const asking = action === 'ask' || action === 'pick';
-    const timer = asking ? setTimeout(() => screen.endInput(outsideScreen.id), outsideWait) : undefined;
+    const timer = asking ? setTimeout(() => screen.endInput(cadflowScreen.id), outsideWait) : undefined;
     const answer = await serve(action, args).finally(() => clearTimeout(timer));
     if ('error' in answer) return host.send({ type: 'error', call, code: answer.error.code, message: answer.error.message });
     host.send({ type: 'result', call, value: jsonCopy(answer.value) as never });
+  }
+  // Each list of hosts' notes is the whole of them; a page that never showed one makes no world for none.
+  function showHostTasks(tasks: HostTaskNote[]): void {
+    const library = host.screen?.library;
+    hostTasks = tasks;
+    const ids = tasks.map((task) => task.id).join('\n');
+    if (library === undefined || (!cadflowWorld && (tasks.length === 0 || ids === failedFor))) return;
+    void cadflowServe(library).then((serve) => {
+      failedFor = serve ? null : ids;
+      return serve?.('tasks', { tasks: hostTasks as unknown as JsonObject[] });
+    });
   }
 
   async function evaluate(call: number, pkg: string, code: string): Promise<void> {
@@ -1682,6 +1736,9 @@ export function startPage(host: PageHost): void {
         break;
       case 'eval':
         void forOutside(message.call, message.outside, () => evaluate(message.call, message.package, message.code));
+        break;
+      case 'hostTasks':
+        showHostTasks(message.tasks);
         break;
       case 'gaveUp':
         outsideWork.delete('call' in message ? message.call : `chain ${message.chain}`);

@@ -1,8 +1,10 @@
 import { join } from 'node:path';
+import { z } from 'zod';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, screen, session, shell as desktop, webContents, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
+import { readPackageTabUrl } from '@cadflow/contracts/package-tab';
 import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
 import { shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { Approvals } from '@cadflow/control/approvals';
@@ -35,6 +37,7 @@ import { registerBrowserOperations } from './operations.ts';
 import { bookmarklet, linkIn, readLink, registerLinkScheme } from './links.ts';
 import { limitPermissions } from './permissions.ts';
 import { profileDir } from './profile.ts';
+import { registerPackageTabScheme, startPackageTabs } from './package-tabs.ts';
 import { offScreenBounds, readSessionFile } from './session-state.ts';
 import { ShellWindow } from './shell-window.ts';
 import { tabOf } from './tabs.ts';
@@ -79,6 +82,8 @@ if (process.env.CADFLOW_DRAW_WHEN_COVERED === '1' || unseen) {
 
 // A test run can picture the shell in light or dark whatever the system's theme is.
 if (process.env.CADFLOW_THEME === 'light' || process.env.CADFLOW_THEME === 'dark') nativeTheme.themeSource = process.env.CADFLOW_THEME;
+
+registerPackageTabScheme();
 
 const folder = userFolder(process.env, app.getPath('home'));
 // Asked before the log is written there: a user folder with nothing in it has not seen the tour.
@@ -128,6 +133,14 @@ const signBackIn = new SignBackIn(loginStore(app.getPath('userData'), (message) 
 });
 const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
 const operations = new Operations();
+// A test run answers hosts' file dialogs with these paths, in turn; a value that is not a list of paths is ignored.
+const testPicks = (() => {
+  try {
+    return z.array(z.string()).parse(JSON.parse(process.env.CADFLOW_PICK ?? ''));
+  } catch {
+    return null;
+  }
+})();
 const packages = new Packages({
   userFolder: folder,
   commands,
@@ -146,6 +159,19 @@ const packages = new Packages({
     // runs the host runtime in host.js under Node's permission model.
     spawn: (spec) => forkHost(spec.grants, { entry: join(import.meta.dirname, 'host.js'), execPath: process.execPath }),
     profileFolder: app.getPath('userData'),
+    // The dialog names the package that asks, since the person decides what it may reach.
+    pick: async ({ package: name, save, title, filters }) => {
+      // A test run answers each dialog with the next of these paths, since nothing outside can click in one.
+      if (testPicks) return testPicks.shift() ?? null;
+      const window = (shell ?? openWindow()).window;
+      const shown = `${name}: ${title || (save ? 'Save a file' : 'Open a file')}`;
+      if (save) {
+        const picked = await dialog.showSaveDialog(window, { title: shown, filters });
+        return picked.canceled ? null : (picked.filePath ?? null);
+      }
+      const picked = await dialog.showOpenDialog(window, { title: shown, filters, properties: ['openFile'] });
+      return picked.canceled ? null : (picked.filePaths[0] ?? null);
+    },
     // A test run can make hosts stop sooner when idle, in seconds.
     ...(Number(process.env.CADFLOW_HOST_IDLE) > 0 ? { limits: { idle: Number(process.env.CADFLOW_HOST_IDLE) * 1000 } } : {}),
   },
@@ -253,7 +279,8 @@ const problems = (): ShellProblem[] => [
 function state(window: ShellWindow): ShellState {
   return {
     platform: process.platform,
-    tabs: window.tabs.list(),
+    // The strip; a package's tab in a window of its own is out of it.
+    tabs: window.tabs.list().filter((tab) => !tab.window),
     hidden: window.hidden,
     screen: window.screen,
     search: window.search,
@@ -283,6 +310,11 @@ function push(): void {
   setImmediate(() => {
     pushQueued = false;
     if (!shell || shell.window.isDestroyed()) return;
+    // A package that stopped takes its own tabs with it, restored ones included.
+    shell.tabs.closeWhere((url) => {
+      const tab = readPackageTabUrl(url);
+      return tab !== null && !packages.runs(tab.id);
+    });
     // Every change the shell shows comes through here, so the tour sees each step done.
     tour.see({ tabs: shell.tabs.list().map((tab) => tab.id), screen: shell.screen });
     const now = state(shell);
@@ -310,10 +342,22 @@ function updateMenu(list: ShellState['commands'], installed: ShellState['package
 let lastSaved = '';
 // An unseen run keeps the place it was given, so a person's next start comes back where it was.
 let placeAtStart: { bounds: Rectangle; maximized: boolean } | undefined;
+// Its package windows stand off screen too, so each page keeps where its window stood at start.
+let placesAtStart = new Map<string, Rectangle | undefined>();
+// Quitting closes every window, a package's own first on macOS: the tabs are saved as they were
+// before, not as each window closing leaves them.
+let quitting = false;
+app.on('before-quit', () => {
+  if (shell) saveSession(shell);
+  quitting = true;
+});
+
 function saveSession(window: ShellWindow): void {
-  const { tabs, active } = window.tabs.saved();
+  if (quitting) return;
+  const { tabs, active, places } = window.tabs.saved();
   const place = unseen ? placeAtStart : { bounds: window.normalBounds, maximized: window.window.isMaximized() };
-  const text = JSON.stringify({ ...(place ? { window: place } : {}), tabs, active });
+  const kept = unseen ? places.map(({ page }) => ({ page, ...(placesAtStart.get(page) ? { bounds: placesAtStart.get(page) } : {}) })) : places;
+  const text = JSON.stringify({ ...(place ? { window: place } : {}), tabs, active, places: kept });
   if (text === lastSaved) return;
   lastSaved = text;
   try {
@@ -347,6 +391,7 @@ function openWindow(): ShellWindow {
   const screens = screen.getAllDisplays().map((display) => display.bounds);
   const saved = readSessionFile(sessionFile, screen.getAllDisplays().map((display) => display.workArea));
   placeAtStart = saved?.window;
+  placesAtStart = new Map((saved?.places ?? []).map((place) => [place.page, place.bounds]));
   const opened = new ShellWindow({
     bounds: unseen ? undefined : saved?.window?.bounds,
     maximized: unseen ? undefined : saved?.window?.maximized,
@@ -415,8 +460,17 @@ function openWindow(): ShellWindow {
     closing: (contents, id) => packages.pages.before(contents.id, 'tab.closing', { tab: id }, async () => undefined),
   });
   shell = opened;
-  if (settings.get('tabs.restore') === true && saved && saved.tabs.length > 0) opened.tabs.restore(saved.tabs, saved.active);
-  else void opened.tabs.open(String(settings.get('tabs.home')));
+  // A package's tab is left out if its package no longer runs, so nothing opens only to close, and
+  // `active` counts the strip tabs kept before the one that was on screen. Where windows stood is
+  // kept even when tabs are not, or the next save would forget it.
+  const kept = (tab: { url: string }) => {
+    const own = readPackageTabUrl(tab.url);
+    return own === null || packages.runs(own.id);
+  };
+  const tabs = settings.get('tabs.restore') === true && saved ? saved.tabs.filter(kept) : [];
+  const active = saved ? saved.tabs.filter((tab) => !tab.window).slice(0, saved.active).filter(kept).length : 0;
+  opened.tabs.restore(tabs, active, saved?.places);
+  if (!tabs.some((tab) => !tab.window)) void opened.tabs.open(String(settings.get('tabs.home')));
   opened.window.on('close', () => saveSession(opened));
   opened.window.on('closed', () => {
     if (shell !== opened) return;
@@ -463,18 +517,14 @@ const browser = {
   },
 };
 registerBrowserCommands(commands, browser);
-// Stops what is running in a tab: a step of changes stops before its next change and takes back
-// what it made, so it has no default key.
-commands.register({
-  id: 'app.stop',
-  title: 'Stop what is running',
-  available: () => packages.pages.step() !== null,
-  // The tab it was asked in, though its chain may run while the person switches tabs.
-  capture: () => packages.pages.activeId(),
-  run: (_args, tab) => {
-    if (!packages.pages.stopStep(tab as number | null)) throw new OperationError('not-available', 'Nothing is running in that tab.');
+packages.ownTabs = {
+  show: (url) => browser.shell().tabs.show(url),
+  close: async (url) => {
+    const id = shell?.tabs.find(url);
+    if (id !== undefined) await shell!.tabs.close(id);
   },
-});
+  isOpen: (url) => shell?.tabs.find(url) !== undefined,
+};
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));
@@ -558,6 +608,7 @@ let control: ControlServer | null = null;
 
 void app.whenReady().then(async () => {
   limitPermissions(session.defaultSession);
+  startPackageTabs(packages);
   // Onshape opens even if this fails.
   if (encrypting) {
     await encryptStoredCookies(session.defaultSession, app.getPath('userData'), encrypting, (message) => log.write('warn', 'cadflow', message)).catch((error: unknown) =>
@@ -607,6 +658,7 @@ function bringForward(): void {
   if (!window) return void openWindow();
   if (window.isMinimized()) window.restore();
   if (wasUnseen) {
+    shell!.takeOver(placesAtStart);
     window.setSkipTaskbar(false);
     window.center();
   }
