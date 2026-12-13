@@ -207,7 +207,7 @@ export const pageMessage = z.discriminatedUnion('type', [
   // A package's page code calls a host function. The main process checks the call and answers `answer`.
   z.object({ type: z.literal('hostCall'), call: z.number().int(), package: packageId, function: z.string().max(200), args: z.record(z.string(), z.json()) }),
   // A package's page code asks cadflow for something. The main process checks it and answers `answer`.
-  z.object({ type: z.literal('service'), call: z.number().int(), package: packageId, request: packageRequest }),
+  z.object({ type: z.literal('service'), call: z.number().int(), package: packageId, revision: z.number().int(), request: packageRequest }),
   // A package's component threw: its interface is off in this tab, and the rest of it runs on.
   z.object({ type: z.literal('screenFailed'), package: packageId, revision: z.number().int(), message: text(2000), frames: frames.optional() }),
   // What a package shows in the shell's top row for this tab, or null to take it away.

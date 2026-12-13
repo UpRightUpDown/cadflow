@@ -587,7 +587,7 @@ export function startPage(host: PageHost): void {
     new Promise<FunctionAnswer>((resolve) => {
       const call = nextHostCall++;
       hostCalls.set(call, resolve);
-      host.send({ type: 'service', call, package: pkg.id, request });
+      host.send({ type: 'service', call, package: pkg.id, revision: pkg.revision, request });
     });
   const callHost = (pkg: PagePackage) => (id: string, args: JsonObject) =>
     new Promise<FunctionAnswer>((resolve) => {

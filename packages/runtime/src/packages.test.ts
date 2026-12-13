@@ -1197,7 +1197,8 @@ describe("packages asking cadflow for its services", () => {
     const tab = page(set.packages, 1);
     set.packages.pages.receive(1, { type: 'hello' });
     const ask = (call: number, from: string, request: PackageRequest) => {
-      set.packages.pages.receive(1, { type: 'service', call, package: from, request });
+      const revision = tab.last('packages')!.packages.find((p) => p.id === from)!.revision;
+      set.packages.pages.receive(1, { type: 'service', call, package: from, revision, request });
       return vi.waitUntil(() => tab.sent.find((m) => m.type === 'answer' && m.call === call));
     };
     return { ...set, tab, ask };
@@ -1210,6 +1211,17 @@ describe("packages asking cadflow for its services", () => {
     const pushed = tab.sent.findIndex((m) => m.type === 'settings' && m.package === 'acme.switches' && m.values['acme.switches.on'] === true);
     expect(pushed).toBeGreaterThan(-1);
     expect(pushed).toBeLessThan(tab.sent.findIndex((m) => m.type === 'answer'));
+  });
+
+  // A page still running code a reload replaced asks as the package that replaced it would not.
+  it('ignores what code since replaced asks', async () => {
+    const { packages, settings, tab } = running();
+    const old = tab.last('packages')!.packages.find((p) => p.id === 'acme.switches')!.revision;
+    packages.reload('acme.switches');
+    packages.pages.receive(1, { type: 'service', call: 1, package: 'acme.switches', revision: old, request: { name: 'settings.set', id: 'acme.switches.on', value: true } });
+    await new Promise((settle) => setTimeout(settle, 50));
+    expect(settings.get('acme.switches.on')).toBe(false);
+    expect(tab.sent.some((m) => m.type === 'answer')).toBe(false);
   });
 
   it("refuses another package's setting, a folder setting, and a value the setting does not take", async () => {

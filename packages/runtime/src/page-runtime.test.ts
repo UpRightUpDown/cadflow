@@ -1460,7 +1460,7 @@ describe('startPage', () => {
     it('changes its own setting through the main process, and answers what was saved', async () => {
       const { page, out } = await asking("return await cadflow.settings.set('acme.a.on', true);");
       const asked = page.of('service')[0]!;
-      expect(asked).toEqual({ type: 'service', call: expect.any(Number), package: 'acme.a', request: { name: 'settings.set', id: 'acme.a.on', value: true } });
+      expect(asked).toEqual({ type: 'service', call: expect.any(Number), package: 'acme.a', revision: 1, request: { name: 'settings.set', id: 'acme.a.on', value: true } });
       await page.send({ type: 'answer', call: asked.call, value: true });
       expect(await out()).toBe(true);
     });
