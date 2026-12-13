@@ -125,7 +125,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
       run: (args: JsonObject) => {
         const parsed = definition.args.safeParse(args);
         if (!parsed.success) throw new OperationError('invalid-args', `${title} needs ${takes}.`);
-        return run(parsed.data);
+        return run(parsed.data as z.output<D['args']>);
       },
     });
   const id = "the package's id as id";
