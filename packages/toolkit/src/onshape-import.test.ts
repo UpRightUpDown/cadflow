@@ -12,7 +12,10 @@ const base64 = (text: string) => btoa(text);
 type Listener = (event: unknown) => void;
 type Tab = { elementId: string; name: string; elementType: number };
 
-function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'never'; upload?: 'error'; noUpload?: boolean; makes?: Tab[]; takes?: number[]; tabLost?: boolean } = {}) {
+// A tab's id, 24 hex digits as Onshape's are.
+const tab = (n: number) => n.toString(16).padStart(24, '0');
+
+function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'never'; upload?: 'error'; noUpload?: boolean; makes?: Tab[]; takes?: number[]; tabLost?: boolean; tabsLate?: boolean } = {}) {
   const uploads: { files: File[]; options: Record<string, unknown> }[] = [];
   const broadcasts: string[] = [];
   const listeners = new Map<string, Set<Listener>>();
@@ -33,9 +36,9 @@ function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'n
     uploadFilesWithImportOptions(files: File[], given: Record<string, unknown>) {
       uploads.push({ files, options: given });
       const file = files[0]!;
-      // Each upload's own ids: the first's are u1, blob1, key1, and the Part Studio ps2.
+      // Each upload's own ids: the first's are u1, blob1, key1, and the Part Studio tab(2).
       const n = uploads.length;
-      const [id, blob, key, made] = [`u${n}`, `blob${n}`, `key${n}`, `ps${n + 1}`];
+      const [id, blob, key, made] = [`u${n}`, `blob${n}`, `key${n}`, tab(n + 1)];
       // Another tab's upload first, then this one, as Onshape's bus hands each round to every listener.
       setTimeout(() => emit('FILE_UPLOAD_START', { uploadId: 'u0', fileName: 'other.step' }), 1);
       setTimeout(() => {
@@ -50,11 +53,15 @@ function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'n
         if (!translates || options.translation === 'never') return;
         setTimeout(() => {
           const failed = options.translation === 'failed';
-          if (!failed && !options.tabLost) tabs.push(...(options.makes ?? [{ elementId: made, name: file.name.replace(/\.[^.]+$/, ''), elementType: 0 }]));
+          // The notification links to the first tab the import made.
+          const linked = options.tabLost ? tab(0xfff) : (options.makes?.[0]?.elementId ?? made);
+          // The new tabs reach the page with the notification, or a second after it.
+          const add = () => tabs.push(...(options.makes ?? [{ elementId: made, name: file.name.replace(/\.[^.]+$/, ''), elementType: 0 }]));
+          if (!failed && !options.tabLost) (options.tabsLate ? setTimeout(add, 1000) : add());
           const others = { btNotification: { eventKey: 'someone-else', upload: { state: 'documentImportSuccess' } } };
           const mine = failed
             ? { btNotification: { eventKey: key, upload: { state: 'documentImportFailed' }, stageResultMap: { TRANSLATION: 'FAILURE' }, message: `${file.name} failed to translate.` } }
-            : { btNotification: { eventKey: key, upload: { state: 'documentImportSuccess' }, stageResultMap: { TRANSLATION: 'SUCCESS' }, message: `<a href='/documents/d1/w/w1/e/${made}'>${file.name}</a> was translated successfully.`, importedDocumentLink: `/documents/d1/w/w1/e/${options.tabLost ? 'a'.repeat(24) : made}` } };
+            : { btNotification: { eventKey: key, upload: { state: 'documentImportSuccess' }, stageResultMap: { TRANSLATION: 'SUCCESS' }, message: `<a href='/documents/d1/w/w1/e/${linked}'>${file.name}</a> was translated successfully.`, importedDocumentLink: `/documents/d1/w/w1/e/${linked}` } };
           emit('USER_NOTIFICATIONS_UPDATED', { notifications: [others, mine] });
         }, options.takes?.[n - 1] ?? 10);
       }, 5);
@@ -92,7 +99,7 @@ describe('onshapeImport', () => {
   it('imports a file into the open workspace as Onshape’s Import dialog does, and answers the tabs it made', async () => {
     const p = page();
     const answer = await run(p, { file: { name: 'bracket.step', data: base64('ISO-10303-21;') } });
-    expect(answer).toEqual({ value: { file: { elementId: 'blob1', name: 'bracket.step' }, tabs: [{ elementId: 'ps2', name: 'bracket', type: 'partStudio' }] } });
+    expect(answer).toEqual({ value: { file: { elementId: 'blob1', name: 'bracket.step' }, tabs: [{ elementId: tab(2), name: 'bracket', type: 'partStudio' }] } });
     expect(p.uploads).toHaveLength(1);
     const [{ files, options }] = p.uploads as [{ files: File[]; options: Record<string, unknown> }];
     expect(files[0]!.name).toBe('bracket.step');
@@ -122,14 +129,14 @@ describe('onshapeImport', () => {
     const p = page();
     const kit = onshapeImport({ fail: [] }, p.root);
     const [first, second] = await Promise.all([kit.call('document.import', { workspaceId: ws, file: { name: 'a.step', data: base64('x') } }), kit.call('document.import', { workspaceId: ws, file: { name: 'b.step', data: base64('x') } })]);
-    expect(first).toEqual({ value: { file: { elementId: 'blob1', name: 'a.step' }, tabs: [{ elementId: 'ps2', name: 'a', type: 'partStudio' }] } });
-    expect(second).toEqual({ value: { file: { elementId: 'blob2', name: 'b.step' }, tabs: [{ elementId: 'ps3', name: 'b', type: 'partStudio' }] } });
+    expect(first).toEqual({ value: { file: { elementId: 'blob1', name: 'a.step' }, tabs: [{ elementId: tab(2), name: 'a', type: 'partStudio' }] } });
+    expect(second).toEqual({ value: { file: { elementId: 'blob2', name: 'b.step' }, tabs: [{ elementId: tab(3), name: 'b', type: 'partStudio' }] } });
   });
 
   it('answers every Part Studio and Assembly an assembly’s file made', async () => {
-    const p = page({ makes: [{ elementId: 'ps2', name: 'Gearbox parts', elementType: 0 }, { elementId: 'as2', name: 'Gearbox', elementType: 1 }] });
+    const p = page({ makes: [{ elementId: tab(2), name: 'Gearbox parts', elementType: 0 }, { elementId: tab(0xa2), name: 'Gearbox', elementType: 1 }] });
     expect(await run(p, { file: { name: 'Gearbox.step', data: base64('x') } })).toMatchObject({
-      value: { tabs: [{ elementId: 'ps2', name: 'Gearbox parts', type: 'partStudio' }, { elementId: 'as2', name: 'Gearbox', type: 'assembly' }] },
+      value: { tabs: [{ elementId: tab(2), name: 'Gearbox parts', type: 'partStudio' }, { elementId: tab(0xa2), name: 'Gearbox', type: 'assembly' }] },
     });
   });
 
@@ -181,14 +188,14 @@ describe('onshapeImport', () => {
 
   it('holds the next import until one that timed out ends, so the next does not answer its tabs', async () => {
     vi.useFakeTimers();
-    // The first finishes a minute after cadflow stops waiting; the second takes two minutes.
-    const p = page({ takes: [11 * 60_000, 2 * 60_000] });
+    // The first finishes a minute after cadflow stops waiting, its tab a second later; the second takes two minutes.
+    const p = page({ takes: [11 * 60_000, 2 * 60_000], tabsLate: true });
     const kit = onshapeImport({ fail: [] }, p.root);
     const first = kit.call('document.import', { workspaceId: ws, file: { name: 'a.step', data: base64('x') } });
     const second = kit.call('document.import', { workspaceId: ws, file: { name: 'b.step', data: base64('x') } });
     await vi.runAllTimersAsync();
     expect(await first).toMatchObject({ error: { code: 'failed' } });
-    expect(await second).toEqual({ value: { file: { elementId: 'blob2', name: 'b.step' }, tabs: [{ elementId: 'ps3', name: 'b', type: 'partStudio' }] } });
+    expect(await second).toEqual({ value: { file: { elementId: 'blob2', name: 'b.step' }, tabs: [{ elementId: tab(3), name: 'b', type: 'partStudio' }] } });
     expect(p.listening()).toBe(0);
   });
 
