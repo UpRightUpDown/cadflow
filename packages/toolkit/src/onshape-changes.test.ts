@@ -1009,6 +1009,13 @@ describe('onshapeChanges', () => {
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ slot: 'l', width: 1 }, { line: 'l', from: [0, 0], to: [5, 0] }] } }]) })).toHaveProperty('value');
   });
 
+  it('commits no new sketch once its tab has left the screen, and draws nothing more into it', async () => {
+    const page: ReturnType<typeof studio> = studio({ beforeSend: (name) => name === 'ui.sketch.GBTUiSketchAddSplineCall' && page.switchTab('e9') });
+    const step = { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ spline: [[0, 0], [1, 1]] }, { line: 'l', from: [0, 0], to: [5, 0] }, { slot: 'l', width: 1 }] } }]) };
+    expect(await onshapeChanges({ fail: [] }, page.root).call('partStudio.change', step)).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(page.sent.slice(-3)).toEqual(['ui.GBTUiAddFeatureCall', 'ui.sketch.GBTUiSketchAddSplineCall', 'ui.GBTUiCancel']);
+  });
+
   it("draws a sketch with no text when Onshape has no font list, and turns off only text", async () => {
     const page = studio({ without: ['ui.sketch.GBTUiGetSketchFontsCall'] });
     const changes = onshapeChanges({ fail: [] }, page.root);
