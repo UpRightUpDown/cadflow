@@ -20,4 +20,16 @@ describe('window.screenshot', () => {
     gh.state = { cli: 'signed-out', code: null };
     await expect(operations.call('window.screenshot', {}, { access: 'full', via: 'outside' })).rejects.toMatchObject({ code: 'internal' });
   });
+
+  it('keeps a picture from an outside program when the code showed while it was taken', async () => {
+    const operations = new Operations();
+    const gh = { state: { cli: 'signed-out', code: null as string | null } };
+    const window = { isMinimized: () => false };
+    const capture = async () => {
+      gh.state = { cli: 'signed-out', code: '4A98-51BF' };
+      throw new Error('drawn with the code on it');
+    };
+    registerBrowserOperations(operations, new Proxy({ shell: () => ({ window, capture }), gh }, { get: (known, key) => (key in known ? known[key as keyof typeof known] : anything) }) as unknown as Parameters<typeof registerBrowserOperations>[1]);
+    await expect(operations.call('window.screenshot', {}, { access: 'full', via: 'outside' })).rejects.toMatchObject({ code: 'code-on-screen' });
+  });
 });

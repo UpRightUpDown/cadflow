@@ -115,11 +115,15 @@ export function registerBrowserOperations(
   }));
   operations.handle(tabsScreenshot, ({ id }) => tabs().capture(id));
   operations.handle(windowScreenshot, (_args, caller) => {
-    const github = browser.gh.state;
-    if (caller.via === 'outside' && github.cli === 'signed-out' && github.code) {
-      throw new OperationError('code-on-screen', 'A GitHub sign-in code is on screen, so the window stays private until the sign-in ends.');
-    }
-    return windowPicture(shell());
+    const keepCodePrivate = () => {
+      const github = browser.gh.state;
+      if (caller.via === 'outside' && github.cli === 'signed-out' && github.code) {
+        throw new OperationError('code-on-screen', 'A GitHub sign-in code is on screen, so the window stays private until the sign-in ends.');
+      }
+    };
+    keepCodePrivate();
+    // The picture is taken a moment later, and the code may have shown up meanwhile.
+    return windowPicture(shell()).finally(keepCodePrivate);
   });
   operations.handle(logsRead, (args) => log.read(args));
   operations.handle(appQuit, async (_args, caller) => {
