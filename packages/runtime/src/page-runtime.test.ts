@@ -291,6 +291,17 @@ describe('startPage', () => {
     expect(later()).toBe('off');
   });
 
+  it('puts text a package copies on the clipboard, as that package, and refuses what is not text or too long', async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', "globalThis.copy = (text) => cadflow.clipboard.writeText(text).then(() => 'copied', (e) => e.code);")]));
+    const copy = page.worlds[0]!.context.copy as (text: unknown) => Promise<string>;
+    await expect(copy('Onshape build 1.199')).resolves.toBe('copied');
+    expect(page.of('copy')).toEqual([{ type: 'copy', package: 'acme.a', text: 'Onshape build 1.199' }]);
+    await expect(copy(42)).resolves.toBe('invalid-args');
+    await expect(copy('x'.repeat(1_000_001))).resolves.toBe('invalid-args');
+    expect(page.of('copy')).toHaveLength(1);
+  });
+
   it('restarts a package in a new world when its revision changes', async () => {
     const page = tab();
     await page.send(packages([pkg('acme.a', '', 1)]));
@@ -1468,7 +1479,7 @@ describe('startPage', () => {
         progress: (text) => (shown.push(['progress', text]), { update: (t, done) => shown.push(['note', t, done]), end: () => shown.push(['end']) }),
         show: (where, text) => (shown.push([where.place, text]), { move: (at) => shown.push(['move', at]), render: (t) => shown.push(['render', t]), close: () => shown.push(['close']) }),
       });`;
-    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {}, float: () => {} };
     const screened = () => tab({}, undefined, undefined, { library, icon: () => null, dom });
     const answers = (page: ReturnType<typeof tab>) => page.sent.flatMap((m) => (m.type === 'result' ? [[m.call, m.value]] : m.type === 'error' ? [[m.call, m.code]] : []));
 

@@ -17,6 +17,7 @@ import { OperationError, Operations } from '@cadflow/runtime/operations';
 import { OutsideEvents } from '@cadflow/runtime/outside-events';
 import { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { Packages } from '@cadflow/runtime/packages';
+import { PanelPlaces } from '@cadflow/runtime/panel-places';
 import { Settings } from '@cadflow/runtime/settings';
 import { SignBackIn } from '@cadflow/runtime/sign-back-in';
 import { isNew, userFolder } from '@cadflow/runtime/user-folder';
@@ -160,6 +161,10 @@ const packages = new Packages({
   },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
+packages.pages.setClipboard((text) => clipboard.writeText(text));
+const panelPlaces = new PanelPlaces(join(app.getPath('userData'), 'panels.json'));
+// The View menu's Put panels back is offered only while a place is kept, so the menu hears each change.
+packages.pages.setPanelPlaces({ list: () => panelPlaces.list(), set: (panel) => (panelPlaces.set(panel), push()) });
 // A page is known by its contents; outside control knows tabs by their ids. The tab a page was in
 // is kept until the page is gone, since a closing tab leaves the list before its page detaches.
 const tabOfPage = new Map<number, number>();
@@ -431,6 +436,14 @@ const browser = {
   copyBookmarklet: () => {
     clipboard.writeText(bookmarklet);
     packages.pages.say('Bookmarklet copied. Paste it as a bookmark’s address.', 'info');
+  },
+  panels: {
+    moved: () => panelPlaces.list().length > 0,
+    reset: () => {
+      panelPlaces.clear();
+      packages.pages.panelsChanged();
+      push();
+    },
   },
   chooseFolder: async (title = 'Choose a package folder') => {
     const window = (shell ?? openWindow()).window;
