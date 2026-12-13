@@ -18,7 +18,7 @@ const { document, client } = app;
 const evaluate = (code: string) => app.evaluate('acme.views', `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }`);
 // Two frames of the page, so what the view just drew is in the picture.
 const shot = async (name: string) => {
-  await evaluate('await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
+  await app.drawn('acme.views');
   await app.screenshot(name);
 };
 const saved = "return localStorage.getItem('bt.graphics.apperanceconstants');";

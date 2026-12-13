@@ -8,7 +8,6 @@
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { parseAddress } from '../src/scratch-branch.ts';
@@ -44,7 +43,7 @@ try {
   await app.screenshot('pair-added');
 
   // The top part isolated with Onshape's own Isolate, the base faded behind it, and the isolate ended.
-  const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.pairs', code })).result;
+  const evaluate = (code: string) => app.evaluate('acme.pairs', code);
   const panelOpen = "return [...document.querySelectorAll('*')].some((e) => e.children.length === 0 && e.textContent.trim() === 'Isolate' && e.getBoundingClientRect().width > 0);";
   await evaluate(`await cadflow.view.isolate([${JSON.stringify(pair.top)}], { opacity: 0.3 }); await new Promise((r) => setTimeout(r, 500)); return null;`);
   assert.equal(await evaluate(panelOpen), true, "Onshape's Isolate panel did not open.");
