@@ -9,10 +9,10 @@ import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/to
 import { onshapeExport, withExport, type OnshapeExport } from '@cadflow/toolkit/onshape-export';
 import { onshapeImport, withImport, type OnshapeImport } from '@cadflow/toolkit/onshape-import';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
-import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
+import { assemblyKinds, planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
 import { onshapeScreen, withScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { onshapeView, withView, type OnshapeView } from '@cadflow/toolkit/onshape-view';
-import { planChanges } from '@cadflow/toolkit/part-studio-changes';
+import { partStudioKinds, planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { jsonCopy, Listeners } from './chain.ts';
 import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
@@ -537,9 +537,11 @@ const leaves = (name: string) => leavesModel.has(name) || name.startsWith('view.
 const mostLines = 20;
 const cut = (text: string, max = 120) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const upper = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
-function changeLine(change: unknown): string {
+// A change's kind is the key the planner reads it by, wherever it comes among the others.
+function changeLine(change: unknown, kinds: readonly string[]): string {
   if (!isJsonObject(change)) return cut(JSON.stringify(change) ?? String(change));
-  const [key, value] = Object.entries(change)[0] ?? ['change', ''];
+  const key = Object.keys(change).find((each) => kinds.includes(each)) ?? Object.keys(change)[0] ?? 'change';
+  const value = change[key] ?? '';
   if (key === 'rename') return `Rename ${String(value)} to ${String(change.name)}`;
   if (key === 'setVariable') return `Set ${String(value)} to ${String(change.expression)}`;
   if (typeof value === 'string') return `${upper(key)} ${cut(value)}`;
@@ -549,7 +551,7 @@ function changeLine(change: unknown): string {
 function described(name: string, args: unknown): string[] {
   const given = isJsonObject(args) ? args : {};
   const lines = (() => {
-    if (name === 'partStudio.change' || name === 'assembly.change') return Array.isArray(given.changes) ? given.changes.map(changeLine) : [];
+    if (name === 'partStudio.change' || name === 'assembly.change') return Array.isArray(given.changes) ? given.changes.map((change) => changeLine(change, name === 'assembly.change' ? assemblyKinds : partStudioKinds)) : [];
     if (name === 'document.setUnits') return [`Set units: ${Object.entries(isJsonObject(given.units) ? given.units : {}).map(([kind, unit]) => `${kind} ${String(unit)}`).join(', ')}`];
     if (name === 'assembly.setPartNumber') return [`Set the part number of ${String(given.row)} to ${String(given.partNumber)}`];
     if (name === 'variableStudio.setVariable') return [`Set ${String(given.name)} to ${String(given.expression)}`];
@@ -1604,6 +1606,9 @@ export function startPage(host: PageHost): void {
       case 'eval':
         void forOutside(message.call, message.outside, () => evaluate(message.call, message.package, message.code));
         break;
+      case 'gaveUp':
+        outsideWork.delete('call' in message ? message.call : `chain ${message.chain}`);
+        break;
       case 'answered': {
         const answer = asks.get(message.ask);
         asks.delete(message.ask);
@@ -1615,7 +1620,7 @@ export function startPage(host: PageHost): void {
         break;
       case 'chain':
         // Its handlers do the work of the programs whose call set it off.
-        void forOutside({}, message.outside, () => runChain(message.chain, message.name, message.event));
+        void forOutside(`chain ${message.chain}`, message.outside, () => runChain(message.chain, message.name, message.event));
         break;
       case 'proceeded': {
         const waiting = proceeding.get(message.chain);

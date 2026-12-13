@@ -103,7 +103,10 @@ export type MainToPage =
    */
   | { type: 'screen'; call: number; action: OutsideAction; args: JsonObject }
   /** The person's answer to the page's `ask`, or cadflow's for them. */
-  | { type: 'answered'; ask: number; allowed: boolean; reason?: string };
+  | { type: 'answered'; ask: number; allowed: boolean; reason?: string }
+  /** The main process stopped waiting on a call or chain: what its code goes on doing is no longer the programs'. */
+  | { type: 'gaveUp'; call: number }
+  | { type: 'gaveUp'; chain: number };
 
 export type OutsideAction = 'ask' | 'pick' | 'progress' | 'label' | 'update' | 'remove';
 

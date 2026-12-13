@@ -100,9 +100,14 @@ function Waiting({ approval }: { approval: ApprovalInfo }) {
 }
 
 /** What a program at act access may do to models: its own choice, and each document where the person chose differently. */
-function ChangesChoice({ program, onError }: { program: ProgramInfo; onError: (text: string) => void }) {
+function ChangesChoice({ program }: { program: ProgramInfo }) {
+  // Its own, so a choice saved after one that failed clears only what this failure said.
+  const [error, setError] = useState<string | null>(null);
   const set = (changes: Changes | null, document?: { id: string; name: string }) =>
-    void call(programsSetChanges, { id: program.id, changes, ...(document ? { document } : {}) }).catch((failure: unknown) => onError(failureMessage(failure)));
+    void call(programsSetChanges, { id: program.id, changes, ...(document ? { document } : {}) }).then(
+      () => setError(null),
+      (failure: unknown) => setError(failureMessage(failure)),
+    );
   const select = (id: string, value: Changes, onChange: (value: Changes) => void, label: string) => (
     <NativeSelect id={id} aria-label={label} value={value} onChange={(event) => onChange(event.target.value as Changes)}>
       {choices.map((choice) => (
@@ -130,6 +135,7 @@ function ChangesChoice({ program, onError }: { program: ProgramInfo; onError: (t
           </Button>
         </div>
       ))}
+      {error && <Notice tone="error">{error}</Notice>}
     </div>
   );
 }
@@ -149,7 +155,7 @@ function ProgramRow({ program }: { program: ProgramInfo }) {
         <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
           Paired {when(program.paired)} · {program.lastActed ? `last acted ${when(program.lastActed)}` : 'has not acted yet'}
         </p>
-        {program.access === 'act' && <ChangesChoice program={program} onError={setError} />}
+        {program.access === 'act' && <ChangesChoice program={program} />}
         {revoking && (
           <div role="group" aria-label={`Unpair ${program.name}?`} className="mt-2 flex flex-wrap items-center gap-2">
             <p className="w-full text-xs text-foreground">Unpair {program.name}? Its token stops working now. To let it in again, pair it again.</p>

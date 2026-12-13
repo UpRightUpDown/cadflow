@@ -111,7 +111,7 @@ While a change an outside program asked for waits, the window's own page draws a
 | A round update button beside the menu when an update is found: download, its progress, restart, or try again | Hiding the tabs and address bar |
 | The first mistake in settings.json or keys.json, with its file and line | Every mistake, on the keys or settings screen |
 | A quiet mark while an outside program acts | Logs, ids and timings, which go to outside control only |
-| A bar under the address bar while a change a program asked for waits: who, where and what, with Refuse, Allow and Always allow here. It shows with the rows hidden too | The whole change, and what each program may do, on the Programs screen |
+| A bar under the address bar while a change a program asked for waits: who, where and what, with Refuse, Allow and Always allow here. It shows with the rows hidden too | Every line of the change, up to twenty with a count of the rest, and what each program may do, on the Programs screen |
 | The tour, on a new user folder's first start: a welcome, then a card under each control it shows, over a dimmed page | The tour, again from the palette |
 
 ## Packages' interfaces

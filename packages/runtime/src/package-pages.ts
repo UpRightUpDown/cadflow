@@ -302,6 +302,7 @@ export class PackagePages {
     if (!state) return;
     this.#chains.delete(chain);
     clearTimeout(state.timer);
+    if (state.outside.length > 0) this.#pages.get(state.page)?.link.send({ type: 'gaveUp', chain });
     if (state.ran === null) {
       this.#log('warn', 'cadflow', `${why}, so ${state.name} went ahead without its packages.`);
       if (why === slow) this.say(`${slow}, so cadflow carried on without it.`, 'warning');
@@ -809,6 +810,7 @@ export class PackagePages {
         since = Date.now();
         entry.timer = setTimeout(() => {
           this.#calls.delete(call);
+          if (outside.length > 0) page.link.send({ type: 'gaveUp', call });
           reject(new OperationError('failed', `${name}: ${what} did not finish within ${wait / 1000} seconds.`));
         }, left);
       };

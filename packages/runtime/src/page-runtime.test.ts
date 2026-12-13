@@ -1823,6 +1823,36 @@ describe('changes for outside programs', () => {
     expect(page.of('ask')).toHaveLength(1);
   });
 
+  it('stops counting a call or chain for its programs once the main process gave up on it, though its code still runs', async () => {
+    const { page, names } = recording();
+    const code = `cadflow.functions.handle('acme.a.build', () => new Promise(() => {}));
+      cadflow.events.on('command.running', () => new Promise(() => {}));
+      globalThis.change = () => cadflow.onshape.undo().catch(() => {});`;
+    await page.send(packages([pkg('acme.a', code, 1, { functions: [{ id: 'acme.a.build', description: 'Builds' }] as never })]));
+    await page.send({ type: 'call', call: 1, function: 'acme.a.build', args: {}, outside: ['p1'] });
+    await page.send({ type: 'chain', chain: 1, name: 'command.running', event: { command: 'acme.go', args: {}, source: 'outside' }, outside: ['p2'] });
+    const world = page.worlds.find((w) => w.name === 'acme.a')!.context;
+    void (world.change as () => Promise<unknown>)();
+    await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ programs: ['p1', 'p2'] })]));
+    await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: false });
+    await page.send({ type: 'gaveUp', call: 1 });
+    void (world.change as () => Promise<unknown>)();
+    await vi.waitFor(() => expect(page.of('ask')[1]).toMatchObject({ programs: ['p2'] }));
+    await page.send({ type: 'answered', ask: page.of('ask')[1]!.ask, allowed: false });
+    await page.send({ type: 'gaveUp', chain: 1 });
+    void (world.change as () => Promise<unknown>)();
+    await vi.waitFor(() => expect(names()).toEqual(['onshape.undo']));
+    expect(page.of('ask')).toHaveLength(2);
+  });
+
+  it('describes each change by the kind the planner reads it as, whatever order its keys come in', async () => {
+    const { page } = recording();
+    await page.send(packages([]));
+    const changes: JsonObject[] = [{ name: 'Boss', rename: 'F1' }, { expression: '5 mm', setVariable: 'width' }, { color: '#ff0000', part: 'JID' }];
+    await page.send({ type: 'call', call: 1, function: 'cadflow.partStudio.change', args: { changes }, outside: ['p1'] });
+    await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ what: ['Rename F1 to Boss', 'Set width to 5 mm', 'Part JID'] })]));
+  });
+
   it("asks about a change a package's handler makes on the chain of a program's command", async () => {
     const { page, names } = recording();
     await page.send(packages([pkg('acme.a', "cadflow.events.on('command.running', async (event, next) => { await cadflow.onshape.undo(); return next(); });")]));

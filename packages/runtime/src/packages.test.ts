@@ -563,6 +563,29 @@ describe('Packages', () => {
       }
     });
 
+    it("tells the tab when it gives up on a program's call or chain, so the code left running is no longer the program's", async () => {
+      vi.useFakeTimers();
+      try {
+        const { commands, packages, tab } = listening(['command.running']);
+        commands.register({ id: 'test.go', title: 'Go', run: () => 'went' });
+        void onBehalfOf(['p1'], () => commands.run('test.go', { source: 'outside' }));
+        const chain = tab.last('chain')!.chain;
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(tab.last('gaveUp')).toEqual({ type: 'gaveUp', chain });
+        void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.info', {})).catch(() => {});
+        const call = tab.last('call')!.call;
+        await vi.advanceTimersByTimeAsync(61_000);
+        expect(tab.last('gaveUp')).toEqual({ type: 'gaveUp', call });
+        // The person's own work was never the program's, so there is nothing to tell.
+        void commands.run('test.go', { source: 'key' });
+        void packages.pages.callFunction('cadflow.document.info', {}).catch(() => {});
+        await vi.advanceTimersByTimeAsync(61_000);
+        expect(tab.sent.filter((m) => m.type === 'gaveUp')).toHaveLength(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('names, in one notice, a package whose handler was skipped, and logs which event', () => {
       const { packages, logged } = listening(['command.running']);
       packages.pages.receive(1, { type: 'handlerFailed', package: 'acme.views', name: 'command.running', message: 'it failed: globex broke' });

@@ -36,14 +36,14 @@ const answerWithin = 5 * 60_000;
  */
 export class Approvals {
   readonly #programs: Programs;
-  readonly #documentName: (page: number) => Promise<string>;
+  readonly #documentName: (page: number, document: string) => Promise<string>;
   readonly #onChange: () => void;
   #waiting: Waiting[] = [];
   #nextId = 1;
   // Counts the person's choices, so one made while a name is read is not overwritten.
   #choices = 0;
 
-  constructor(options: { programs: Programs; documentName: (page: number) => Promise<string>; onChange: () => void }) {
+  constructor(options: { programs: Programs; documentName: (page: number, document: string) => Promise<string>; onChange: () => void }) {
     this.#programs = options.programs;
     this.#documentName = options.documentName;
     this.#onChange = options.onChange;
@@ -82,7 +82,7 @@ export class Approvals {
       };
       this.#waiting.push(entry);
       if (request.document !== null && !request.name) {
-        void this.#documentName(request.page).then((name) => {
+        void this.#documentName(request.page, request.document).then((name) => {
           entry.name = name;
           if (this.#waiting.includes(entry)) this.#onChange();
         });
@@ -111,7 +111,7 @@ export class Approvals {
     const { document, programs, page } = entry.request;
     if (document === null) return this.#end(entry, { allowed: true });
     const choices = this.#choices;
-    const name = entry.name ?? (await this.#documentName(page));
+    const name = entry.name ?? (await this.#documentName(page, document));
     // The change may have ended, or the person chosen otherwise, while its document's name was
     // read: then their later choice stands, and the change, if it still waits, waits for them.
     if (!this.#waiting.includes(entry) || this.#choices !== choices) return;
@@ -120,7 +120,7 @@ export class Approvals {
 
   /** Chooses what programs at act access may do in the document in a tab, every one. */
   async setHere(document: string, page: number, changes: Changes): Promise<void> {
-    this.#programs.setChangesIn({ id: document, name: await this.#documentName(page) }, changes);
+    this.#programs.setChangesIn({ id: document, name: await this.#documentName(page, document) }, changes);
   }
 
   #find(id: number | undefined): Waiting | undefined {

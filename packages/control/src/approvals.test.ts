@@ -79,6 +79,19 @@ describe('Approvals', () => {
     expect(approvals.waiting).not.toBeNull();
   });
 
+  // The main process names the document only while its tab still shows it, so a name never goes with another's id.
+  it('asks for the name of the very document it saves a choice for', async () => {
+    const programs = new Programs(mkdtempSync(join(tmpdir(), 'cadflow-approvals-')));
+    const asked = programs.ask({ name: 'Program 1', access: 'act' });
+    const id = programs.approve().id;
+    await asked;
+    const named: unknown[] = [];
+    const approvals = new Approvals({ programs, documentName: async (page, document) => (named.push([page, document]), 'Robot Arm'), onChange: () => {} });
+    await approvals.setHere(doc, 3, 'ask');
+    void approvals.ask({ page: 4, document: doc, programs: [id], what: ['Undo'] });
+    expect(named).toEqual([[3, doc], [4, doc]]);
+  });
+
   it('lets go of a closing tab once its change is answered', async () => {
     const { approvals, ask } = await setUp('act');
     const ended = new AbortController();

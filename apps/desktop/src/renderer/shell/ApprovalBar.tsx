@@ -7,7 +7,8 @@ import { run } from '../bridge.ts';
 /**
  * The bar under the address bar while a change an outside program asked for waits for the person:
  * who asked, where, and what it does, with the answers. Every button runs one of the person's own
- * commands, as the palette and a key do. The whole change is on the Programs screen.
+ * commands, as the palette and a key do. The Programs screen lists the change line by line, up to
+ * twenty lines and a count of the rest.
  */
 export function ApprovalBar({ approval, besideWindowButtons }: { approval: ApprovalInfo; besideWindowButtons: boolean }) {
   const who = approval.programs.join(' and ');
