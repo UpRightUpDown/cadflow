@@ -4,6 +4,7 @@ There is one version of the api, the current one: cadflow keeps no old behaviour
 
 ## Unreleased
 
+- New: host code has `TextEncoder` and `TextDecoder`, for UTF-8, as page code does. With `Uint8Array.fromBase64` and `toBase64`, host code reads text, such as a JSON answer, from bytes it got as base64.
 - New: `cadflow.settings.set` changes one of the package's own settings, except a folder setting. `setting.changed` also follows a change a package makes.
 - New: settings of type `secret`, kept encrypted with the system's key store. Host code reads, sets or clears one with `cadflow.secrets.get` and `cadflow.secrets.set`; page code can only clear one.
 - New: `cadflow.tabs.open` opens an http or https address in a new tab and answers its id.
