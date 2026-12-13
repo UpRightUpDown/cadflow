@@ -2189,24 +2189,22 @@ export interface PartStudioTools {
    */
   geometry(ids: string[]): Promise<(Item | null)[]>;
   /**
-   * Answers every face, edge and vertex of a part of the Part Studio on screen, by the id
-   * `parts` gives, as `geometry` answers each, with how they meet: the faces each edge bounds, and
+   * Answers every face, edge and vertex of a part of the Part Studio on screen, by its name or the
+   * id `parts` gives, as `geometry` answers each, with how they meet: the faces each edge bounds, and
    * each face's loops of edges in order. A flat face's outline comes first. cadflow works out how
    * they meet from the points the 3D view drew them with, and waits for the view to show the model
    * as it is now.
    * @places partStudio
-   * @throws invalid-args `part` is not the id of a part of the Part Studio on screen.
+   * @throws invalid-args `part` is not the name or id of a part of the Part Studio on screen, or more than one part has that name. The message lists the parts.
    * @throws wrong-place The tab on screen is not a Part Studio.
    * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view's geometry.
    * @throws failed The 3D view did not catch up with the model in time, or Onshape has not drawn the part yet. The message says so.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * for (const part of await cadflow.partStudio.parts()) {
-   *   const { faces } = await cadflow.partStudio.partGeometry(part.id);
-   *   // A #10 screw passes through a hole about 5 mm across.
-   *   const holes = faces.filter((face) => face.surface === 'cylinder' && face.hole && Math.abs((face.radius ?? 0) * 2 - 5) < 0.2);
-   *   cadflow.log(`${part.name} has ${holes.length} holes for #10 screws.`);
-   * }
+   * // A sketch on the top of the part named Bracket: its highest face that faces straight up.
+   * const { faces } = await cadflow.partStudio.partGeometry('Bracket');
+   * const [top] = faces.filter((face) => face.surface === 'plane' && face.normal?.[2] === 1).sort((a, b) => (b.origin?.[2] ?? 0) - (a.origin?.[2] ?? 0));
+   * if (top) await cadflow.partStudio.change([{ sketch: { on: { id: top.id }, entities: [{ circle: 'pin', center: [0, 0], radius: 2 }] } }]);
    */
   partGeometry(part: string): Promise<PartGeometry>;
   /**
@@ -2525,10 +2523,16 @@ export interface AssemblyTools {
    * @throws failed Onshape did not answer in time, or refused the call. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * // JIO is a face of the scratch document's Part 1, by the id selection.changed gives in its Part Studio.
-   * const [a, b] = (await cadflow.assembly.tree()).instances;
-   * if (a && b && a.source.partId === b.source.partId) {
-   *   const measured = await cadflow.assembly.measure([{ instance: a.id, id: 'JIO' }, { instance: b.id, id: 'JIO' }]);
+   * // How far apart the tops of the first two instances of parts are: each one's highest face that faces up.
+   * const instances = (await cadflow.assembly.tree()).instances.filter((instance) => instance.source.partId !== '' && !instance.suppressed).slice(0, 2);
+   * const [a, b] = await Promise.all(
+   *   instances.map(async (instance) => {
+   *     const { faces } = await cadflow.assembly.partGeometry({ path: instance.path });
+   *     return faces.filter((face) => face.surface === 'plane' && face.normal?.[2] === 1).sort((x, y) => (y.origin?.[2] ?? 0) - (x.origin?.[2] ?? 0))[0];
+   *   }),
+   * );
+   * if (a && b) {
+   *   const measured = await cadflow.assembly.measure([a, b]);
    *   cadflow.log(measured.map((m) => `${m.type}: ${m.value}`).join(', '));
    * }
    */
@@ -3282,7 +3286,9 @@ export type PickKind = 'face' | 'edge' | 'vertex';
 
 /**
  * A face, edge or vertex, as `screen.pick`, `cadflow.selection` and `partStudio.geometry` answer it,
- * with Onshape's id for it, such as `selection.changed` gives. Positions are points in the model,
+ * with Onshape's id for it, such as `selection.changed` gives. cadflow reads a face, edge or vertex of
+ * a part the same way however it was found, so the same face picked and read by `partGeometry` is
+ * equal. Positions are points in the model,
  * directions are unit vectors, and a radius or length is in millimetres. A field cadflow does not
  * know for the item is left out. `part` is the part it is on, by the id `partStudio.parts` gives; a
  * plane or a sketch is on no part. `feature` is the feature that made it.

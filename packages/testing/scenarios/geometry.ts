@@ -1,11 +1,14 @@
 // Reading geometry in the run's branch of the scratch document. A 10 mm hole goes through its block
 // and a 16 mm boss stands beside it; outside control reads their faces and edges by id, as a
 // package would, tells the hole from the boss, and reads the block's own flat faces and edges.
+// Then it lists the block's faces by the part's name, selects its top and picks it with the pointer,
+// and the three answers are the same.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
+import { screenPick } from '@cadflow/contracts/outside-screen';
 import { functionsCall } from '@cadflow/contracts/package';
-import { openedPage } from '../src/devtools.ts';
+import { openedPage, tabAt } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 
@@ -17,7 +20,7 @@ const call = async (id: string, args: Record<string, unknown> = {}) => {
   return answer.result;
 };
 type Point = [number, number, number];
-type Item = { kind: string; id: string; surface?: string; curve?: string; hole?: boolean; radius?: number; axis?: Point; normal?: Point; origin?: Point; center?: Point; ends?: [Point, Point]; from?: Point; to?: Point; length?: number; point?: Point };
+type Item = { kind: string; id: string; part?: string; feature?: string; surface?: string; curve?: string; hole?: boolean; radius?: number; axis?: Point; normal?: Point; origin?: Point; center?: Point; ends?: [Point, Point]; from?: Point; to?: Point; length?: number; point?: Point };
 const geometry = async (ids: string[]) => (await call('cadflow.partStudio.geometry', { ids })) as (Item | null)[];
 
 try {
@@ -66,13 +69,54 @@ try {
   assert.ok(boss, `The boss has a round face: ${JSON.stringify(bossItems)}`);
   assert.deepEqual([boss.hole, boss.radius, boss.ends!.map((end) => end[2]).toSorted((a, b) => a - b)], [false, 8, [0, 30]]);
   console.log(`  the boss: ${JSON.stringify(boss)}`);
-  const top = bossItems.find((item) => item.surface === 'plane' && item.origin?.[2] === 30);
-  assert.deepEqual(top?.normal, [0, 0, 1], 'The top of the boss faces up.');
+  const bossTop = bossItems.find((item) => item.surface === 'plane' && item.origin?.[2] === 30);
+  assert.deepEqual(bossTop?.normal, [0, 0, 1], 'The top of the boss faces up.');
 
   // An id that is not a part's face, edge or vertex answers null, and a list is needed.
   assert.deepEqual(await geometry(['JZZZZ']), [null]);
   await assert.rejects(client.call(functionsCall, { id: 'cadflow.partStudio.geometry', args: { ids: 'JZZZZ' } as never }), { code: 'invalid-args' });
   await app.screenshot('hole-and-boss');
+
+  // The block's faces by its part's name, and its top: the one flat face facing up at 25 mm.
+  const parts = (await call('cadflow.partStudio.parts')) as { id: string; name: string }[];
+  const block = parts.find((part) => part.id === hole.part)!;
+  const { faces } = (await call('cadflow.partStudio.partGeometry', { part: block.name })) as { faces: (Item & { loops: unknown[] })[] };
+  const { loops, ...top } = faces.find((face) => face.surface === 'plane' && face.normal?.[2] === 1 && face.origin?.[2] === 25)!;
+  assert.equal(loops.length, 2, 'The top has its outline and the hole.');
+  console.log(`  ${block.name}'s top, by its name: ${JSON.stringify(top)}`);
+  // Selected by its id, it reads the same.
+  await call('cadflow.selection.set', { ids: [top.id] });
+  assert.deepEqual(await call('cadflow.selection.items'), [top]);
+  await call('cadflow.selection.set', { ids: [] });
+  console.log('  selected, the same');
+
+  // Picked with the pointer, from above, at a point of the top beside the hole.
+  await call('cadflow.view.turnTo', { view: 'top' });
+  await call('cadflow.view.fit');
+  const tab = await tabAt(join(app.run, 'profile'), app.document.split('/e/')[0]!);
+  // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control has no way to say where a point of the model is on screen
+  const [x, y] = await tab.read<[number, number]>(`(() => { const viewer = btTs.graphics.viewer.getActiveViewer(); const at = viewer.getCamera().projectWorldPointToCanvas([0.008, 0.01, 0.025]); const box = document.querySelector('canvas#canvas').getBoundingClientRect(); const ratio = viewer.getEffectiveDevicePixelRatio(); return [box.left + at[0] / ratio, box.top + at[1] / ratio]; })()`);
+  const picking = client.call(screenPick, { kind: 'face', prompt: 'Pick the top of the block' });
+  picking.catch(() => {});
+  const mouse = (type: string, extra: Record<string, unknown> = {}) => tab.send('Input.dispatchMouseEvent', { type, x, y, ...extra });
+  await mouse('mouseMoved', { x: x + 1 });
+  await mouse('mouseMoved');
+  // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control does not say what Onshape shows under the pointer
+  await poll('Onshape to show the top under the pointer', () => tab.read<boolean>(`btTs.selectionMgr.getPreselectionList().models[0]?.selectionId === ${JSON.stringify(top.id)}`), 10_000);
+  // A click while pick still reads the face picks nothing, so it clicks until the pick answers.
+  let chosen: unknown[] | undefined;
+  void picking.then((answer) => (chosen = answer.picked));
+  const picked = await poll('the pick to take the top', async () => {
+    if (chosen) return chosen;
+    await mouse('mousePressed', { button: 'left', clickCount: 1 });
+    await mouse('mouseReleased', { button: 'left', clickCount: 1 });
+    return chosen;
+  }, 20_000);
+  tab.close();
+  const [{ at, ...item }] = picked as [Item & { at: Point | null }];
+  assert.deepEqual(item, top, 'Picked, the top reads as it did by name.');
+  assert.ok(at && Math.abs(at[2] - 25) < 1e-6, `The pick is on the top: ${JSON.stringify(at)}`);
+  console.log(`  picked at ${JSON.stringify(at)}, the same`);
 
   // In an Assembly, the read says it works only in a Part Studio.
   await client.call(tabsOpen, { url: app.assembly });
