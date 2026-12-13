@@ -1,8 +1,10 @@
 import { Plus } from 'lucide-react';
-import { useEffect, useLayoutEffect } from 'react';
+import { useCallback, useEffect, useLayoutEffect } from 'react';
 import type { ShellState, TourAnchor, TourStep } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
-import { run, useShellState } from '../bridge.ts';
+import { Empty } from '@cadflow/ui/components/empty';
+import { Kbd } from '@cadflow/ui/components/kbd';
+import { run, useShellEvent, useShellState } from '../bridge.ts';
 import { ApprovalBar } from './ApprovalBar.tsx';
 import { TabStrip } from './TabStrip.tsx';
 import { keysOf, Toolbar } from './Toolbar.tsx';
@@ -12,6 +14,7 @@ export function Shell() {
   const state = useShellState();
   useTourAnchor(state);
   useTourEscape(state);
+  useSounds();
   if (!state) return <div className="h-9 bg-chrome" />;
   const tab = state.tabs.find((each) => each.active);
   const newTabKeys = keysOf(state, 'tabs.new');
@@ -30,14 +33,18 @@ export function Shell() {
       )}
       {state.approval && <ApprovalBar approval={state.approval} besideWindowButtons={state.hidden && state.platform === 'darwin'} />}
       {state.tabs.length === 0 && (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-          <p className="text-md font-semibold text-foreground">No tabs are open</p>
-          <p className="max-w-[44ch] text-sm text-muted-foreground">A tab holds one page: an Onshape document, or anything else on the web.</p>
-          <Button onClick={() => run('tabs.new')} className="mt-1">
-            <Plus className="size-4" strokeWidth={1.75} />
-            New tab
-            {newTabKeys && <span className="ml-1 text-xs opacity-75">{newTabKeys}</span>}
-          </Button>
+        <div className="flex flex-1 items-center justify-center">
+          <Empty
+            heading="No tabs are open"
+            line="A tab holds one page: an Onshape document, or anything else on the web."
+            action={
+              <Button onClick={() => run('tabs.new')}>
+                <Plus className="size-4" strokeWidth={1.75} />
+                New tab
+                {newTabKeys && <Kbd keys={newTabKeys} className="ml-1" />}
+              </Button>
+            }
+          />
         </div>
       )}
     </div>
@@ -79,4 +86,13 @@ function useTourEscape(state: ShellState | null): void {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [touring]);
+}
+
+/** Plays the sounds packages send with their notices. One that cannot play is let go: the notice still showed. */
+function useSounds(): void {
+  useShellEvent(
+    useCallback((event) => {
+      if (event.type === 'sound') void new Audio(event.data).play().catch(() => {});
+    }, []),
+  );
 }
