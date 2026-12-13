@@ -1891,8 +1891,9 @@ export interface Functions {
    * Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's,
    * such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in
    * `needs`. cadflow checks the arguments against that package's manifest before its code runs.
-   * The function runs in this tab, in that package's code. From your own tab's page, a function in
-   * page code runs in the Onshape document on screen in cadflow's main window.
+   * The function runs in this tab, in that package's code. From your own tab's page, a package's
+   * function in page code runs in the Onshape document on screen in cadflow's main window, and a
+   * function of `cadflow` is not available.
    * @places onshape, app, tab
    * @throws package-off The package is off, missing or broken, or has not started in this tab.
    * @throws not-needed Your manifest does not list the package in `needs`.
