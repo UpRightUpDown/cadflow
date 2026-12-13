@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -240,6 +240,15 @@ describe('files', () => {
     });
     expect(await h.call()).toEqual({ value: ['bolt,2', [{ name: 'parts.csv', folder: false }], data] });
     expect(readFileSync(join(data, 'lists', 'parts.csv'), 'utf8')).toBe('bolt,2');
+  });
+
+  it('refuses to write more than 50 MB of bytes from base64', async () => {
+    const data = folder();
+    const h = host(go("try { await cadflow.files.write('big.bin', 'AAAA'.repeat(17_476_268), { as: 'base64' }); return 'written'; } catch (e) { return e.code; }"), {
+      grants: { data, folders: [], network: [], programs: [] },
+    });
+    expect(await h.call()).toEqual({ value: 'too-large' });
+    expect(existsSync(join(data, 'big.bin'))).toBe(false);
   });
 
   it('writes and reads bytes as base64 when asked, and refuses text that is not base64', async () => {
