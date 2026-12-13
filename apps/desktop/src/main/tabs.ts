@@ -198,7 +198,8 @@ export class Tabs {
       if (window && isPackageTab(url)) windowed.push(entry);
       else this.#order.push(entry.id);
     }
-    const shown = this.#order[active] ?? this.#order[0];
+    // Past the end, as when the tab on screen was left out: the one to its left, as closing would.
+    const shown = this.#order[active] ?? this.#order.at(-1);
     if (shown !== undefined) this.#show(shown);
     for (const entry of windowed) this.#toWindow(entry, this.#places.get(this.#placeOf(entry)));
   }
