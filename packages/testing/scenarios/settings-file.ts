@@ -31,7 +31,7 @@ try {
   // A mistake: a missing comma on line 3 and a value that does not fit on line 4.
   mark = await logMark(app.client);
   writeFileSync(file, '{\n  "search.engine": "duckduckgo"\n  "tabs.restore": false,\n  "updates.mode": "sometimes"\n}\n');
-  const warning = await logLine(app.client, 'settings.json line', mark);
+  const warning = await logLine(app.client, 'settings.json, line', mark);
   console.log(`  logged: ${warning.replaceAll('\n', ' | ')}`);
   const { problems } = await app.client.call(settingsList, {});
   assert.deepEqual(

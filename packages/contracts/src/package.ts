@@ -29,6 +29,7 @@ export const eventKinds = {
   'pointer.moved': 'after',
   'model.changing': 'before',
   'model.changed': 'after',
+  'dialog.opened': 'after',
 } as const;
 export const packageId = z
   .string()
@@ -37,15 +38,15 @@ export const packageId = z
   .refine((id) => !reservedIds.includes(id.split('.')[0]!), 'That first word belongs to cadflow');
 
 /**
- * Where a command works. `onshape` is any Onshape document; `partStudio` and `assembly`
- * are the tab of the document on screen. `app` is anywhere, even with no document open: such a
+ * Where a command works. `onshape` is any Onshape document; `partStudio`, `assembly`, `variableStudio`
+ * and `drawing` are the tab of the document on screen. `app` is anywhere, even with no document open: such a
  * command runs in the package's host.
  */
-const place = z.enum(['app', 'onshape', 'partStudio', 'assembly']);
+const place = z.enum(['app', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
 export type Place = z.infer<typeof place>;
 
 /** Where the tab on screen is: `none` for a page that is not an Onshape document. */
-export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly']);
+export const pagePlace = z.enum(['none', 'onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing']);
 
 const ownId = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+$/, 'Use dotted words, such as acme.views.turn');
 
@@ -56,7 +57,7 @@ const manifestCommand = z
     id: ownId.describe("The command's id: your package's id, a dot, then a name of its own, such as acme.count"),
     title: z.string().min(1).max(80).describe('What the palette and the Keys screen show, such as Count the features'),
     places: z
-      .array(place.describe('onshape is any Onshape document; partStudio and assembly are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code'))
+      .array(place.describe('onshape is any Onshape document; partStudio, assembly, variableStudio and drawing are the kind of tab on screen; app is anywhere, even with no document open, and the command runs in your host code'))
       .min(1)
       .default(['onshape'])
       .describe('Where it works. cadflow offers it and runs its keys only there. app stands alone'),
@@ -69,6 +70,28 @@ const manifestCommand = z
   .strict()
   .refine((c) => !c.places.includes('app') || c.places.length === 1, { message: 'app runs in the host, so it cannot share a command with a place in a tab', path: ['places'] })
   .describe('A command your code handles with cadflow.commands.handle: your page code, or your host code for a command in the app place');
+
+const corner = z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']);
+
+const manifestPanel = z
+  .object({
+    id: ownId.describe("The panel's id: your package's id, a dot, then a name of its own, such as acme.panel. Its commands are this id with .show and .close"),
+    title: z.string().min(1).max(60).describe('The title cadflow draws on the panel, and names its commands with: Show Acme and Close Acme'),
+    place: z.enum(['side', 'float']).describe('side is a column beside the document, where panels stack; float is over a corner of the 3D view'),
+    corner: corner.optional().describe('For a float panel: the corner of the 3D view it sits in. bottom-right unless you name one'),
+    keys: z
+      .array(z.string().min(1).max(60).describe('Such as Alt+Shift+M, written as the Keys screen shows keys'))
+      .max(4)
+      .optional()
+      .describe('Suggested keys for the command that shows it. The person can change them'),
+  })
+  .strict()
+  .refine((p) => p.place === 'float' || p.corner === undefined, { message: 'Only a float panel has a corner', path: ['corner'] })
+  .meta({
+    description:
+      'A panel your page code draws with cadflow.screen.panel. cadflow adds a command to show it and one to close it, which the palette, keys and outside programs run',
+    examples: [{ id: 'acme.panel', title: 'Acme', place: 'side' }],
+  });
 
 const settingCommon = {
   id: ownId.describe("The setting's id: your package's id, a dot, then a name of its own, such as acme.view"),
@@ -237,6 +260,14 @@ const manifestSetting = z.discriminatedUnion('type', [
         'A folder the person chooses on the Settings screen. Your code reads its full path, or an empty text while none is chosen. Your host code may read the files in it, and change them with write',
       examples: [{ id: 'acme.parts', title: 'Parts folder', type: 'folder' }],
     }),
+  z
+    .object({ ...settingCommon, type: z.literal('secret').describe('A secret, such as an API key') })
+    .strict()
+    .meta({
+      description:
+        "A secret, such as an API key or a token, which the person types on the Settings screen or your host code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder",
+      examples: [{ id: 'acme.key', title: 'Acme API key', type: 'secret' }],
+    }),
 ]).describe('A setting the person can change on the Settings screen. Its type decides the rest of its fields');
 
 // Whether a setting can ever have a value, or hold it among several, as a when condition asks.
@@ -249,6 +280,9 @@ function canHave(setting: z.infer<typeof manifestSetting>, is: boolean | string 
     case 'choice':
     case 'choices':
       return setting.options.some((o) => o.value === is);
+    // Whether a secret is kept is not something another setting can wait on.
+    case 'secret':
+      return false;
     default:
       return typeof is === 'string';
   }
@@ -365,6 +399,7 @@ export const acmeManifest = {
     { id: 'acme.turn', title: 'Turn to the chosen view', places: ['partStudio', 'assembly'], keys: ['Alt+Shift+V'] },
     { id: 'acme.tally', title: 'Tally the parts list', places: ['app'] },
   ],
+  panels: [{ id: 'acme.panel', title: 'Acme', place: 'side' }],
   settings: [
     {
       id: 'acme.view',
@@ -406,6 +441,9 @@ export const acmeManifest = {
   ],
 };
 
+/** The ids of the commands that show and close a panel. */
+export const panelCommands = (panel: string) => [`${panel}.show`, `${panel}.close`] as const;
+
 // A name or version goes into comments in the generated types, where a line break would end the comment.
 const oneLine = /^[^\n\r\u2028\u2029]*$/;
 
@@ -433,6 +471,7 @@ export const manifest = z
       .describe("The host code: a JavaScript file in the package folder that runs in your package's host, a process of its own, from when something first needs it until it has been idle a while"),
     asks: manifestAsks.optional().describe('What your code may reach: its own data folder, sites on the network, Onshape as the person, and programs'),
     commands: z.array(manifestCommand).max(200).default([]).describe('The commands it adds'),
+    panels: z.array(manifestPanel).max(20).default([]).describe('The panels its page code draws beside the document or over the 3D view'),
     settings: z.array(manifestSetting).max(200).default([]).describe('The settings it adds, in the order the Settings screen shows them'),
     functions: z.array(manifestFunction).max(200).default([]).describe('The functions it offers other packages'),
     events: z.array(manifestEvent).max(200).default([]).describe('The events it sends, which other packages can hear'),
@@ -440,7 +479,7 @@ export const manifest = z
   })
   .strict()
   .superRefine((m, context) => {
-    const check = (list: { id: string }[], field: 'commands' | 'settings' | 'functions' | 'events') => {
+    const check = (list: { id: string }[], field: 'commands' | 'panels' | 'settings' | 'functions' | 'events') => {
       const seen = new Set<string>();
       for (const [index, { id }] of list.entries()) {
         if (!id.startsWith(`${m.id}.`)) context.addIssue({ code: 'custom', path: [field, index, 'id'], message: `Start it with the package's id: ${m.id}.` });
@@ -449,6 +488,14 @@ export const manifest = z
       }
     };
     check(m.commands, 'commands');
+    check(m.panels, 'panels');
+    const commandIds = new Set(m.commands.map((c) => c.id));
+    for (const [index, { id }] of m.panels.entries()) {
+      for (const made of panelCommands(id)) {
+        if (commandIds.has(made)) context.addIssue({ code: 'custom', path: ['panels', index, 'id'], message: `${made} is already one of your commands, and the panel makes a command with that id` });
+      }
+    }
+    if (m.panels.length > 0 && !m.page) context.addIssue({ code: 'custom', path: ['panels'], message: 'Page code draws a panel. Add page' });
     check(m.settings, 'settings');
     check(m.functions, 'functions');
     check(m.events, 'events');
@@ -511,7 +558,7 @@ export const packageInfo = z.object({
   ),
   problem: z.string().optional().describe('Why it failed or cannot be used, with the file and line'),
   commands: z.array(z.object({ id: z.string(), title: z.string(), places: z.array(place), keys: z.array(z.string()) })),
-  settings: z.array(z.object({ id: z.string(), title: z.string() })),
+  settings: z.array(z.object({ id: z.string(), title: z.string(), secret: z.boolean().describe("A secret, which removing the package clears even when its other settings stay") })),
   functions: z.array(z.object({ id: z.string(), description: z.string() })).describe('The functions it offers other packages'),
   events: z.array(z.object({ id: z.string(), kind: z.enum(['before', 'after']) })).describe('The events it sends'),
   needs: z.array(z.object({ id: z.string(), optional: z.boolean() })).describe('The packages it calls or hears'),
@@ -659,9 +706,9 @@ export const functionsCall = defineOperation({
 });
 
 export const toolkitCheck = z.object({
-  piece: z.string().describe('What the toolkit looked for in Onshape\'s page, such as viewer'),
+  piece: z.string().max(100).describe('What the toolkit looked for in Onshape\'s page, such as viewer'),
   ok: z.boolean(),
-  message: z.string().optional(),
+  message: z.string().max(1000).optional(),
 });
 
 export const toolkitChecks = defineOperation({

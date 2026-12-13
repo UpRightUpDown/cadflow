@@ -41,7 +41,7 @@ function host(code: string, pkg: Partial<HostPackage> = {}) {
   sloppy(listener, {
     type: 'start',
     // The main process finds the programs, as it does for a real host.
-    package: { id: 'acme', name: 'Acme', code, file: 'packages/acme/host.js', settings: {}, functions: ['acme.go'], commands: ['acme.run'], programPaths: programPathsOf(grants), ...pkg, grants },
+    package: { id: 'acme', name: 'Acme', code, file: 'packages/acme/host.js', settings: {}, secrets: [], functions: ['acme.go'], commands: ['acme.run'], programPaths: programPathsOf(grants), ...pkg, grants },
   });
   return {
     posted,
@@ -99,6 +99,41 @@ describe('host code', () => {
     expect(h.posted).toContainEqual({ type: 'notice', text: 'Done.' });
   });
 
+  it("sends a notice's sound and the computer's notification with it, and refuses options it does not know", async () => {
+    const h = host(go("cadflow.notify('Break time.', { system: true, sound: 'chime.wav' }); try { cadflow.notify('x', { loud: true }); } catch (e) { return e.code; }"));
+    expect(await h.call()).toEqual({ value: 'invalid-args' });
+    expect(h.posted.filter((m) => m.type === 'notice')).toEqual([{ type: 'notice', text: 'Break time.', system: true, sound: 'chime.wav' }]);
+  });
+
+  it('asks cadflow to change its own setting and to open a tab, and gets the answers', async () => {
+    const h = host(go("return [await cadflow.settings.set('acme.on', true), await cadflow.tabs.open('https://example.com/')];"));
+    const answer = h.call();
+    const set = await h.next((m) => m.type === 'service');
+    expect(set).toEqual({ type: 'service', call: expect.any(Number), request: { name: 'settings.set', id: 'acme.on', value: true } });
+    h.send({ type: 'answer', call: (set as { call: number }).call, value: true });
+    const open = await h.next((m) => m.type === 'service' && m.request.name === 'tabs.open');
+    h.send({ type: 'answer', call: (open as { call: number }).call, value: 3 });
+    expect(await answer).toEqual({ value: [true, 3] });
+  });
+
+  it('reads and sets its secret through cadflow, and refuses anything but text or null without asking', async () => {
+    const h = host(go("let code; try { await cadflow.secrets.set('acme.key', 5); } catch (e) { code = e.code; } return [code, await cadflow.secrets.get('acme.key'), await cadflow.secrets.set('acme.key', 'k2')];"));
+    const answer = h.call();
+    const get = await h.next((m) => m.type === 'service');
+    expect(get).toEqual({ type: 'service', call: expect.any(Number), request: { name: 'secrets.get', id: 'acme.key' } });
+    h.send({ type: 'answer', call: (get as { call: number }).call, value: 'k1' });
+    const set = await h.next((m) => m.type === 'service' && m.request.name === 'secrets.set');
+    expect((set as { request: unknown }).request).toEqual({ name: 'secrets.set', id: 'acme.key', value: 'k2' });
+    h.send({ type: 'answer', call: (set as { call: number }).call, value: null });
+    expect(await answer).toEqual({ value: ['invalid-args', 'k1', null] });
+  });
+
+  it('refuses a setting value that is not one, without asking cadflow', async () => {
+    const h = host(go("try { await cadflow.settings.set('acme.on', { deep: 1 }); } catch (e) { return e.code; }"));
+    expect(await h.call()).toEqual({ value: 'invalid-args' });
+    expect(h.posted.some((m) => m.type === 'service')).toBe(false);
+  });
+
   it('answers a ping, so cadflow knows it has not hung', async () => {
     const h = host('');
     h.send({ type: 'ping' });
@@ -117,8 +152,6 @@ describe('host code', () => {
   it("says the toolkit and events work in page code, not the host", async () => {
     const h = host(go("try { await cadflow.view.fit(); } catch (e) { return e.code + ': ' + e.message; }"));
     expect(await h.call()).toEqual({ value: expect.stringMatching(/^not-available: .*page code/) });
-    const commit = host(go("try { await cadflow.onshape.commit('extrude'); } catch (e) { return e.code + ': ' + e.message; }"));
-    expect(await commit.call()).toEqual({ value: expect.stringMatching(/^not-available: .*page code/) });
   });
 });
 

@@ -11,24 +11,23 @@ import { Kbd } from '@cadflow/ui/components/kbd';
 import { NativeSelect } from '@cadflow/ui/components/native-select';
 import { Progress } from '@cadflow/ui/components/progress';
 import { Switch } from '@cadflow/ui/components/switch';
+import { Textarea } from '@cadflow/ui/components/textarea';
 import tokens from '@cadflow/ui/tokens.css?raw';
-import type { Corner, PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cadflow/runtime/screen-types';
+import type { FunctionAnswer } from '@cadflow/runtime/functions';
+import type { PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cadflow/runtime/screen-types';
 import css from './screen.css?inline';
 import { propertyDefaults, shadowTokens } from './styles.ts';
+import { typesText } from './types-text.ts';
 import { describe, pickRules, same, type Item, type Kind } from './items.ts';
 
-type Answer = { value: unknown } | { error: { code: string; message: string } };
 type Node = React.ReactNode;
 
 const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
-const unwrap = <T,>(answer: Answer): T => {
+const unwrap = <T,>(answer: FunctionAnswer): T => {
   if ('error' in answer) throw coded(answer.error.code, answer.error.message);
   return answer.value as T;
 };
 const invalid = (message: string) => coded('invalid-args', message);
-const notText = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
-const typesText = (target: EventTarget | null) =>
-  target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && !notText.has(target.type)) || (target instanceof HTMLElement && target.isContentEditable);
 
 function makeScreen(raw: ScreenRaw) {
   const sheet = new CSSStyleSheet();
@@ -60,9 +59,10 @@ function makeScreen(raw: ScreenRaw) {
 
   // Places a host element, gives it a closed shadow root that only this world holds, and draws into it.
   // `through` lets the pointer pass to the view, for a label that stands where the person clicks.
-  function mount(spec: PlaceSpec, draw: () => Node, through = false) {
+  // `close` is what a panel's close button does, which its close command does too.
+  function mount(spec: PlaceSpec, draw: (host: HTMLElement, id: string) => Node, through = false, close?: () => void) {
     if (off) throw off;
-    const id = unwrap<string>(raw.place(spec));
+    const id = unwrap<string>(raw.place(spec, close));
     const host = document.querySelector<HTMLElement>(`[data-cadflow-screen="${id}"]`);
     if (!host) throw coded('failed', 'cadflow could not find the place it made for this interface.');
     if (through) host.style.pointerEvents = 'none';
@@ -82,7 +82,7 @@ function makeScreen(raw: ScreenRaw) {
     }
     const entry = { root: createRoot(container), id };
     roots.add(entry);
-    const render = () => entry.root.render(<Guard>{draw()}</Guard>);
+    const render = () => entry.root.render(<Guard>{draw(host, id)}</Guard>);
     render();
     let open = true;
     return {
@@ -103,10 +103,110 @@ function makeScreen(raw: ScreenRaw) {
     return <LucideIcon iconNode={node as never} size={size} strokeWidth={1.75} aria-hidden {...(props as object)} />;
   }
 
-  function Frame({ title, onClose, children }: { title: string; onClose: () => void; children: Node }) {
+  type Box = { left: number; top: number; width: number; height: number };
+  // A floating panel's own smallest size, so its title and close button always fit.
+  const smallest = { width: 160, height: 96 };
+  // A press that moves less than this is a click, not a drag.
+  const dragSlop = 3;
+
+  type Move = { host: HTMLElement; moved: (box: Box, how: { done: boolean; sized: boolean }) => void };
+  // The pointer handlers that move a floating panel's host, or size it, by a drag, and tell cadflow
+  // where it went. cadflow keeps it inside the view and keeps where the drag ended. The drag lives
+  // in a ref, so the package drawing its panel again mid-drag, as a timer does, does not end it.
+  function useDrag({ host, moved }: Move, sized: boolean) {
+    const ref = React.useRef<{ x: number; y: number; start: Box; box: Box | null } | null>(null);
+    const end = (event: React.PointerEvent) => {
+      const drag = ref.current;
+      if (!drag) return;
+      ref.current = null;
+      if (drag.box) moved(drag.box, { done: true, sized });
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
+    };
+    return {
+      onPointerDown(event: React.PointerEvent) {
+        // The title's own buttons, such as close, stay buttons.
+        if (event.button !== 0 || (event.target as Element).closest('button')) return;
+        event.preventDefault();
+        // Pressed, the title takes the focus, so the arrow keys move the panel next.
+        (event.currentTarget as HTMLElement).focus();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        const { left, top, width, height } = host.getBoundingClientRect();
+        ref.current = { x: event.clientX, y: event.clientY, start: { left, top, width, height }, box: null };
+      },
+      onPointerMove(event: React.PointerEvent) {
+        const drag = ref.current;
+        if (!drag) return;
+        const dx = event.clientX - drag.x;
+        const dy = event.clientY - drag.y;
+        if (!drag.box && Math.hypot(dx, dy) < dragSlop) return;
+        const { start } = drag;
+        drag.box = sized
+          ? { left: start.left, top: start.top, width: Math.max(smallest.width, start.width + dx), height: Math.max(smallest.height, start.height + dy) }
+          : { ...start, left: start.left + dx, top: start.top + dy };
+        moved(drag.box, { done: false, sized });
+      },
+      onPointerUp: end,
+      onPointerCancel: end,
+    };
+  }
+
+  // Arrow keys on a focused title move the panel a step, and with Shift size it, for anyone not
+  // using a mouse. Onshape gets none of these keys.
+  const keyStep = 16;
+  const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  // A held arrow key moves the panel at each repeat, and the place is kept once the key is let go.
+  function useKeys({ host, moved }: Move) {
+    const pending = React.useRef<{ box: Box; sized: boolean } | null>(null);
+    const keep = () => {
+      const last = pending.current;
+      pending.current = null;
+      if (last) moved(last.box, { done: true, sized: last.sized });
+    };
+    return {
+      onKeyDown(event: React.KeyboardEvent) {
+        const way = arrows[event.key];
+        if (!way || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const { left, top, width, height } = host.getBoundingClientRect();
+        const [dx, dy] = [way[0] * keyStep, way[1] * keyStep];
+        const sized = event.shiftKey;
+        const box = sized ? { left, top, width: Math.max(smallest.width, width + dx), height: Math.max(smallest.height, height + dy) } : { left: left + dx, top: top + dy, width, height };
+        if (pending.current && pending.current.sized !== sized) keep();
+        pending.current = { box, sized };
+        moved(box, { done: false, sized });
+      },
+      onKeyUp(event: React.KeyboardEvent) {
+        if (arrows[event.key] || event.key === 'Shift') keep();
+      },
+      onBlur: keep,
+    };
+  }
+
+  function Frame({ title, onClose, move, children }: { title: string; onClose: () => void; move?: Move | undefined; children: Node }) {
+    return move ? (
+      <Movable title={title} onClose={onClose} move={move}>
+        {children}
+      </Movable>
+    ) : (
+      <Panel title={title} onClose={onClose}>
+        {children}
+      </Panel>
+    );
+  }
+
+  function Movable({ move, ...rest }: { title: string; onClose: () => void; move: Move; children: Node }) {
+    const drag = useDrag(move, false);
+    const grip = useDrag(move, true);
+    const keys = useKeys(move);
+    const header = { ...drag, ...keys, tabIndex: 0, role: 'group', 'aria-label': `${rest.title}: arrow keys move the panel, Shift and arrow keys size it` };
+    return <Panel {...rest} header={header} grip={grip} />;
+  }
+
+  function Panel({ title, onClose, header, grip, children }: { title: string; onClose: () => void; header?: React.HTMLAttributes<HTMLElement>; grip?: ReturnType<typeof useDrag>; children: Node }) {
     return (
-      <section className="screen-enter flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface text-surface-foreground shadow-overlay">
-        <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3">
+      <section className="screen-enter relative flex h-full min-h-0 flex-col overflow-hidden rounded-lg raised">
+        <header className={`flex h-9 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3 ${header ? 'cursor-grab touch-none outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:cursor-grabbing' : ''}`} {...header}>
           <h2 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
           {/* oxlint-disable-next-line cadflow/tooltips-from-ui -- this draws in a closed shadow root in Onshape's page, which the shared tooltip's portal cannot reach. */}
           <Button variant="ghost" size="icon-sm" aria-label={`Close ${title}`} title="Close" onClick={onClose}>
@@ -114,12 +214,24 @@ function makeScreen(raw: ScreenRaw) {
           </Button>
         </header>
         <div className="min-h-0 flex-1 overflow-auto p-3">{children}</div>
+        {grip ? <Grip {...grip} /> : null}
       </section>
     );
   }
 
+  // The corner a floating panel is sized from: two short diagonal strokes, in the muted colour.
+  function Grip(handlers: ReturnType<typeof useDrag>) {
+    return (
+      <span aria-hidden className="absolute right-0 bottom-0 flex size-4 cursor-nwse-resize touch-none items-end justify-end p-0.5 text-muted-foreground" {...handlers}>
+        <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
+          <path d="M7 1 1 7M7 4.5 4.5 7" />
+        </svg>
+      </span>
+    );
+  }
+
   function Label({ children }: { children: Node }) {
-    return <div className="screen-enter max-w-64 rounded-md border border-border bg-surface px-2 py-1 text-xs text-surface-foreground shadow-overlay">{children}</div>;
+    return <div className="screen-enter max-w-64 rounded-md raised px-2 py-1 text-xs">{children}</div>;
   }
 
   // A point label stands above its point, with a dot on the point itself.
@@ -132,33 +244,25 @@ function makeScreen(raw: ScreenRaw) {
     );
   }
 
-  const corners: Corner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
   const isPoint = (at: unknown): at is Point => Array.isArray(at) && at.length === 3 && at.every((n) => typeof n === 'number' && Number.isFinite(n));
 
-  type Where = { place: 'side' | 'float'; title: string; corner?: Corner; onClose?: () => void } | { place: 'point'; at: Point } | { place: 'pointer' };
+  type Where = { place: 'point'; at: Point } | { place: 'pointer' };
   function show(where: Where, node: Node) {
-    if (typeof where !== 'object' || where === null) throw invalid('Give show a place, such as { place: "side", title: "Measure" }.');
+    if (typeof where !== 'object' || where === null) throw invalid('Give show a place, such as { place: "point", at: [0, 0, 0] }.');
     let spec: PlaceSpec;
-    if (where.place === 'side' || where.place === 'float') {
-      if (typeof where.title !== 'string' || where.title.trim() === '') throw invalid(`A ${where.place} panel needs a title.`);
-      if (where.corner !== undefined && !corners.includes(where.corner)) throw invalid(`corner must be one of ${corners.join(', ')}.`);
-      spec = where.place === 'side' ? { place: 'side' } : { place: 'float', corner: where.corner ?? 'bottom-right' };
+    const place = (where as { place: unknown }).place;
+    if (place === 'side' || place === 'float') {
+      throw invalid(`A ${place} panel is declared in your manifest's panels and drawn with cadflow.screen.panel, so its commands can show and close it.`);
     } else if (where.place === 'point') {
       if (!isPoint(where.at)) throw invalid('A point label needs at: [x, y, z], in millimetres.');
       spec = { place: 'point', at: where.at };
     } else if (where.place === 'pointer') {
       spec = { place: 'pointer' };
     } else {
-      throw invalid('place must be side, float, point or pointer.');
+      throw invalid('place must be point or pointer.');
     }
     let current = node;
-    let shown: ReturnType<typeof mount>;
-    const byPerson = () => {
-      shown.close();
-      if ('onClose' in where && typeof where.onClose === 'function') where.onClose();
-    };
-    const draw = () => ('title' in where ? <Frame title={where.title} onClose={byPerson}>{current}</Frame> : where.place === 'point' ? <Pinned>{current}</Pinned> : <Label>{current}</Label>);
-    shown = mount(spec, draw);
+    const shown = mount(spec, () => (where.place === 'point' ? <Pinned>{current}</Pinned> : <Label>{current}</Label>));
     return Object.freeze({
       render(next: Node) {
         current = next;
@@ -173,9 +277,53 @@ function makeScreen(raw: ScreenRaw) {
     });
   }
 
+  // A panel the manifest declares. Its show command runs `open`; its close command and its close
+  // button both reach `byPerson` through cadflow, so the package hears of either through onClose and
+  // cadflow logs what onClose throws.
+  function panel(id: string, draw: () => Node, options: { onClose?: () => void } = {}) {
+    if (typeof draw !== 'function') throw invalid('Give panel a function that answers what to draw.');
+    if (options.onClose !== undefined && typeof options.onClose !== 'function') throw invalid('onClose must be a function.');
+    let shown: ReturnType<typeof mount> | null = null;
+    const take = () => {
+      const was = shown;
+      shown = null;
+      was?.close();
+      return was !== null;
+    };
+    const byPerson = () => {
+      if (take()) options.onClose?.();
+    };
+    // draw runs as a component, so what it throws turns off this package's interface as any component's would.
+    const Body = () => draw();
+    const open = () => {
+      if (shown) return;
+      // The person can move and size a float panel, and cadflow keeps where they left it.
+      const move = (host: HTMLElement, at: string): Move | undefined => (declared.place === 'float' ? { host, moved: (box, how) => raw.moveFloat(at, box, how) } : undefined);
+      shown = mount(
+        { place: 'panel', id },
+        (host, at) => (
+          <Frame title={declared.title} onClose={() => shown && raw.close(shown.id)} move={move(host, at)}>
+            <Body />
+          </Frame>
+        ),
+        false,
+        byPerson,
+      );
+    };
+    const declared = unwrap<{ title: string; place: 'side' | 'float' }>(raw.panel(String(id), open));
+    return Object.freeze({
+      show: open,
+      close: () => void take(),
+      render: () => shown?.render(),
+      get shown() {
+        return shown !== null;
+      },
+    });
+  }
+
   function ProgressNote({ text, done, onCancel }: { text: string; done: number | undefined; onCancel?: () => void }) {
     return (
-      <div role="status" className="screen-enter flex w-80 flex-col gap-2 rounded-lg border border-border bg-surface p-3 text-surface-foreground shadow-overlay">
+      <div role="status" className="screen-enter flex w-80 flex-col gap-2 rounded-lg raised p-3">
         <div className="flex items-center gap-3">
           <p className="m-0 min-w-0 flex-1 truncate text-sm">{text}</p>
           {onCancel && (
@@ -222,7 +370,7 @@ function makeScreen(raw: ScreenRaw) {
       <div
         role="alertdialog"
         aria-label={question}
-        className="screen-enter flex w-80 flex-col gap-3 rounded-lg border border-border bg-surface p-3 text-surface-foreground shadow-overlay"
+        className="screen-enter flex w-80 flex-col gap-3 rounded-lg raised p-3"
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return;
           event.stopPropagation();
@@ -323,7 +471,7 @@ function makeScreen(raw: ScreenRaw) {
 
   function PromptBar({ text, status, finish }: { text: string; status?: string | undefined; finish?: boolean | undefined }) {
     return (
-      <div role="status" className="screen-enter flex items-center gap-3 rounded-lg border border-border bg-surface py-1.5 pr-2 pl-3 text-sm text-surface-foreground shadow-overlay">
+      <div role="status" className="screen-enter flex items-center gap-3 rounded-lg raised py-1.5 pr-2 pl-3 text-sm">
         <span>{text}</span>
         {status === undefined ? null : <span className="text-muted-foreground tabular-nums">{status}</span>}
         {finish ? (
@@ -339,7 +487,7 @@ function makeScreen(raw: ScreenRaw) {
   }
 
   type Picked = Item & { at: Point | null };
-  function pick(options: { kind: Kind | Kind[]; prompt: string; filter?: (item: Item) => unknown; count?: unknown }): Promise<Picked | Picked[]> {
+  function pick(options: { kind: Kind | Kind[]; prompt: string; filter?: (item: Item) => unknown; count?: unknown }): Promise<Picked | Picked[] | null> {
     let rules: ReturnType<typeof pickRules>;
     try {
       rules = pickRules(options);
@@ -432,7 +580,7 @@ function makeScreen(raw: ScreenRaw) {
           return shown === null ? null : <Label>{shown}</Label>;
         });
         release = take((event) => {
-          if (event.type === 'end') return finish(() => reject(off ?? coded('cancelled', 'The person pressed Esc.')));
+          if (event.type === 'end') return finish(() => (off ? reject(off) : resolve(null)));
           if (event.type === 'key') {
             // An Enter while a click is still being added counts once that click has settled.
             if (many && event.key === 'Enter') {
@@ -494,12 +642,13 @@ function makeScreen(raw: ScreenRaw) {
     });
   }
 
-  const ui = Object.freeze({ Button, Input, Kbd, NativeSelect, Progress, Switch });
+  const ui = Object.freeze({ Button, Input, Kbd, NativeSelect, Progress, Switch, Textarea });
   return Object.freeze({
     React,
     ui,
     Icon,
     show,
+    panel,
     progress,
     ask,
     pick,
@@ -512,6 +661,9 @@ function makeScreen(raw: ScreenRaw) {
     },
     menu: (items: unknown) => {
       unwrap(raw.menu(items));
+    },
+    css: (text: unknown) => {
+      unwrap(raw.css(text));
     },
   });
 }
