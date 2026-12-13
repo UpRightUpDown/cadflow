@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pageMessage, type PageMessage, type PagePackage, type PanelPlace } from '@cadflow/contracts/page';
+import type { DialogEvent } from '@cadflow/toolkit/onshape-dialogs';
 import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { PageScreen, type DomInput, type PageDom } from './page-screen.ts';
 import type { ScreenInput } from './screen-types.ts';
@@ -30,7 +31,9 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
   const toolbars: Record<string, unknown[]> = {};
   const styles: Record<string, string> = {};
   const runs: ((command: string) => void)[] = [];
+  const dialogs: { watcher: ((event: DialogEvent) => void) | null; open: Extract<DialogEvent, { type: 'opened' }> | null; placed: { dialog: string; id: string; after: string | null }[] } = { watcher: null, open: null, placed: [] };
   const sent: PageMessage[] = [];
+  const watched: string[] = [];
   // Where each floating panel was put last, from a corner of the view, or null for its corner's stack.
   const floats = new Map<string, PanelPlace | null>();
   let next = 1;
@@ -57,7 +60,7 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
     hovered: () => 'JHK',
     rects: () => ({ view, document: { left: 0, top: 40, width: 800, height: 560 } }),
     theme: () => 'light',
-    watch: () => null,
+    watch: (kind) => (watched.push(kind), null),
     project: (points) => points.map(() => ({ x: 10, y: 10 })),
     makeRoom: () => true,
     toolbar: (owner, entries, run) => {
@@ -68,12 +71,25 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
     menu: () => ({ value: undefined }),
     css: (owner, text) => {
       styles[owner] = text;
+      return { value: undefined };
     },
+    // Onshape's feature dialogs: who watches them, the one open, and where rows were put.
+    dialogs: (fn) => {
+      dialogs.watcher = fn;
+      return () => (dialogs.watcher = null);
+    },
+    dialog: () => dialogs.open,
+    dialogPlace: (dialog, id, after) => {
+      if (dialog !== dialogs.open?.dialog) return false;
+      dialogs.placed.push({ dialog, id, after });
+      return true;
+    },
+    dialogForget: (id) => void (dialogs.placed = dialogs.placed.filter((placed) => placed.id !== id)),
   };
   const screen = new PageScreen({ dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message) });
   const event = (kind: DomInput['kind'], more: Partial<DomInput> = {}) =>
     input?.({ kind, key: '', code: '', shift: false, ctrl: false, alt: false, meta: false, repeat: false, x: 100, y: 100, button: 0, buttons: 0, onHost: false, ...more }) ?? false;
-  return { screen, hosts, toolbars, styles, runs, sent, event, floats };
+  return { screen, hosts, toolbars, styles, runs, sent, event, floats, dialogs, watched };
 }
 
 describe('PageScreen', () => {
@@ -297,6 +313,59 @@ describe("PageScreen, a package's stylesheet", () => {
     expect(a.css('.a { color: red }')).toEqual({ value: undefined });
     expect(a.css('')).toEqual({ value: undefined });
     expect(styles['acme.a']).toBe('');
+    expect(a.css(':--dialog(extrude) :--knob { color: red }')).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(a.css(':--dialog(extrude) :--label { color: red }')).toEqual({ value: undefined });
+  });
+
+  it("puts a package's row in each dialog it asked for as the dialog opens, and takes it away as the dialog goes or the package stops", async () => {
+    const { screen, hosts, dialogs, watched } = page();
+    const a = screen.raw(pkg('acme.a'), () => true);
+    expect(a.dialogRow({ feature: 'extrude', after: 'depth"]' }, () => {})).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(a.dialogRow({ feature: [] }, () => {})).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(a.dialogRow({ feature: 'extrude' }, 'draw' as never)).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(dialogs.watcher).toBeNull();
+    // What the package's world does with each dialog it is told of: it places its row there.
+    const told: unknown[] = [];
+    const closed: string[] = [];
+    const row = a.dialogRow({ feature: ['extrude', 'revolve'], after: 'depth' }, (dialog) => {
+      told.push(dialog);
+      const placed = a.place({ place: 'dialog', row: key, dialog: dialog.dialog }, () => closed.push(dialog.dialog));
+      if ('value' in placed) a.place({ place: 'dialog', row: key, dialog: 'gone' });
+    }) as { value: string };
+    const key = row.value;
+    expect(dialogs.watcher).not.toBeNull();
+    const extrude: Extract<DialogEvent, { type: 'opened' }> = { type: 'opened', dialog: 'dialog-1', open: { feature: 'extrude', featureId: 'F9', isNew: true, parameters: ['depth'] } };
+    dialogs.open = extrude;
+    dialogs.watcher!({ type: 'opened', dialog: 'dialog-0', open: { feature: 'fillet', featureId: 'F2', isNew: true, parameters: ['radius'] } });
+    dialogs.watcher!(extrude);
+    expect(told).toEqual([{ dialog: 'dialog-1', feature: 'extrude', featureId: 'F9', isNew: true, parameters: ['depth'] }]);
+    expect(dialogs.placed).toEqual([{ dialog: 'dialog-1', id: 'h1', after: 'depth' }]);
+    expect(hosts.get('h1')).toBe('dialog');
+    // A row alone follows Onshape's theme.
+    expect(watched).toContain('theme');
+    // A dialog that went before its row could be placed leaves no host behind.
+    expect([...hosts.keys()]).toEqual(['h1']);
+    dialogs.watcher!({ type: 'closed', dialog: 'dialog-1' });
+    expect(closed).toEqual(['dialog-1']);
+    expect(hosts.size).toBe(0);
+    // The toolkit no longer puts back a host that went.
+    expect(dialogs.placed).toEqual([]);
+    // A row asked for while its dialog is open goes in it too.
+    const b = screen.raw(pkg('acme.b'), () => true);
+    const late: string[] = [];
+    const lateRow = b.dialogRow({}, (dialog) => {
+      late.push(dialog.feature);
+      b.place({ place: 'dialog', row: lateRow.value, dialog: dialog.dialog });
+    }) as { value: string };
+    b.dialogRow({ feature: 'fillet' }, (dialog) => late.push(dialog.feature));
+    await Promise.resolve();
+    expect(late).toEqual(['extrude']);
+    expect(hosts.size).toBe(1);
+    // A package that stops takes its row out of the dialog still open.
+    screen.stop('acme.b');
+    expect(hosts.size).toBe(0);
+    screen.stop('acme.a');
+    expect(dialogs.watcher).toBeNull();
   });
 });
 

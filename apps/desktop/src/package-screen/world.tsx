@@ -14,7 +14,7 @@ import { Switch } from '@cadflow/ui/components/switch';
 import { Textarea } from '@cadflow/ui/components/textarea';
 import tokens from '@cadflow/ui/tokens.css?raw';
 import type { FunctionAnswer } from '@cadflow/runtime/functions';
-import type { PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cadflow/runtime/screen-types';
+import type { DialogShown, PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cadflow/runtime/screen-types';
 import css from './screen.css?inline';
 import { propertyDefaults, shadowTokens } from './styles.ts';
 import { typesText } from './types-text.ts';
@@ -642,6 +642,45 @@ function makeScreen(raw: ScreenRaw) {
     });
   }
 
+  // A row in each matching feature dialog that opens: drawn as the dialog's rows show, and gone with
+  // the dialog. Its world is the package's, so the package keeps what the person chose there.
+  function dialogRow(options: { feature?: unknown; after?: unknown }, draw: (dialog: Omit<DialogShown, 'dialog'>) => Node) {
+    if (off) throw off;
+    if (typeof draw !== 'function') throw invalid('Give dialogRow a function that answers what to draw.');
+    const given = typeof options === 'object' && options !== null ? { feature: options.feature, after: options.after } : options;
+    const shown = new Map<string, ReturnType<typeof mount>>();
+    const key: string = unwrap(
+      raw.dialogRow(given, ({ dialog, ...open }) => {
+        if (shown.has(dialog) || off) return;
+        // draw runs as a component, so what it throws turns off this package's interface as any component's would.
+        const Body = () => draw(open);
+        try {
+          const entry = mount({ place: 'dialog', row: key, dialog }, () => <Body />, false, () => {
+            shown.delete(dialog);
+            entry.close();
+          });
+          shown.set(dialog, entry);
+        } catch (error) {
+          // The dialog closed as its row was made: there is nothing to show it in.
+          if ((error as { code?: string }).code !== 'gone') throw error;
+        }
+      }),
+    );
+    let removed = false;
+    return Object.freeze({
+      render: () => {
+        for (const entry of shown.values()) entry.render();
+      },
+      remove: () => {
+        if (removed) return;
+        removed = true;
+        for (const entry of shown.values()) entry.close();
+        shown.clear();
+        raw.dialogRowRemove(key);
+      },
+    });
+  }
+
   const ui = Object.freeze({ Button, Input, Kbd, NativeSelect, Progress, Switch, Textarea });
   return Object.freeze({
     React,
@@ -665,6 +704,7 @@ function makeScreen(raw: ScreenRaw) {
     css: (text: unknown) => {
       unwrap(raw.css(text));
     },
+    dialogRow,
   });
 }
 

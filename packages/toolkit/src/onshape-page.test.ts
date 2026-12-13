@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { drawnNow, pageWorld } from './onshape-base.ts';
+import { dialogsKit } from './onshape-dialogs.ts';
 import { pageKit } from './onshape-page.ts';
 
 const onshapePage = (options: { fail: string[] }, root: unknown) => {
   const world = pageWorld(options, root);
-  return { ...world, ...pageKit(world) };
+  return { ...world, ...pageKit(world, dialogsKit(world)) };
 };
 
 // Plain objects with the shapes the toolkit looks for. These test the toolkit's own rules: what it
@@ -914,6 +915,8 @@ describe('onshapePage', () => {
       { piece: 'activeElement', ok: true },
       { piece: 'featureSpecs', ok: true },
       { piece: 'configurations', ok: true },
+      { piece: 'featureDialogs', ok: true },
+      { piece: 'dialogShape', ok: true },
       { piece: 'featureSpecSets', ok: true },
       { piece: 'featureList', ok: true },
       { piece: 'parts', ok: true },
@@ -926,7 +929,6 @@ describe('onshapePage', () => {
       { piece: 'sketchGeometry', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'standardViews', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'zoomFit', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
-      { piece: 'featureDialogs', ok: true },
     ]);
     expect(toolkit.call('view.fit', {})).toEqual({
       error: { code: 'not-available', message: "view.fit is off: Onshape's page has changed and cadflow could not find the viewer. Onshape itself is fine." },
@@ -981,7 +983,7 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'featureDialogs']);
+    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'featureDialogs', 'dialogShape', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit']);
   });
 
   describe('watch', () => {
@@ -1041,7 +1043,7 @@ describe('onshapePage', () => {
       const { root } = page();
       // The dialog Onshape shows, and the feature its active feature controller edits.
       // Onshape shows a dialog empty, then draws its rows a moment later.
-      let dialog: { rows: string[]; querySelectorAll: () => { getAttribute: () => string }[] } | null = null;
+      let dialog: { rows: string[]; querySelectorAll: () => { getAttribute: () => string }[]; querySelector: () => object | null; getAttribute: () => string; isConnected: boolean } | null = null;
       let feature: { getFeatureType(): string; getFeatureId(): string; getIsNewFeature(): boolean } | null = null;
       const pageChanged = new Set<() => void>();
       const dom = root as unknown as Record<string, unknown>;
@@ -1057,7 +1059,16 @@ describe('onshapePage', () => {
       };
       (root.btTs.ui.controller.documentcontroller.Controller as Record<string, unknown>).getOpenDocumentController = () => ({ getActiveFeatureController: () => (feature ? { featureModel: feature } : null) });
       const open = (type: string, id: string, isNew: boolean, rows: string[]) => {
-        const shown = { rows: [] as string[], querySelectorAll: () => shown.rows.map((row) => ({ getAttribute: () => row })) };
+        // Its title and labels show with its rows.
+        const shown = {
+          rows: [] as string[],
+          querySelectorAll: () => shown.rows.map((row) => ({ getAttribute: () => row })),
+          querySelector: () => (shown.rows.length > 0 ? {} : null),
+          getAttribute: () => type,
+          get isConnected(): boolean {
+            return dialog === shown;
+          },
+        };
         dialog = shown;
         feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => isNew };
         for (const fn of pageChanged) fn();

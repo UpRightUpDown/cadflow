@@ -307,6 +307,7 @@ const bootstrap = `(() => {
     : Object.freeze(Object.fromEntries([
       'ask',
       'css',
+      'dialogRow',
       'menu',
       'panel',
       'pick',
@@ -1619,6 +1620,8 @@ export function startPage(host: PageHost): void {
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
           ({ toolkit, screen: screenKit, drawingTest } = tabToolkit(host, message.toolkit.fail));
+          // A piece that fails as Onshape changes under it is said once, as the self-test says one.
+          toolkit.lost((check) => host.send({ type: 'checks', checks: [check] }));
           screen.toolkitReady();
           waitForDocument(readyEvery, Date.now() + readyFor, () => {
             check();
