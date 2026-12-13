@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import type { MainToHost } from '@cadflow/contracts/host';
 import type { JsonObject } from '@cadflow/contracts/page';
 import { FakeHostProcess as Fake } from './host-fake.ts';
 import { Hosts, type HostLimits, type HostSpec } from './hosts.ts';
@@ -209,6 +210,22 @@ describe('Hosts', () => {
       const { h } = hosts({}, { pick: async () => null });
       h.sync([spec(tryIt('return await cadflow.files.pick();'))]);
       expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ value: null });
+    });
+
+    it('holds a write to a picked file to 50 MB and to real base64 in the main process too, whatever the host sends', async () => {
+      const { other } = files();
+      const { h, made } = hosts({}, { pick: async () => other });
+      h.sync([spec(tryIt('return (await cadflow.files.pick({ save: true })).picked;'))]);
+      const { value: picked } = (await h.call('acme', 'acme.go', {}, 'globex')) as { value: number };
+      const answers: MainToHost[] = [];
+      const post = made[0]!.post.bind(made[0]);
+      made[0]!.post = (message) => (answers.push(message), post(message));
+      // Three bytes each: past 50 MB, though under the most characters a message may carry.
+      made[0]!.fromHost({ type: 'writePicked', call: 901, picked, text: '€'.repeat(17_500_000), as: 'utf8' });
+      made[0]!.fromHost({ type: 'writePicked', call: 902, picked, text: 'not base64!', as: 'base64' });
+      await vi.waitUntil(() => answers.filter((m) => m.type === 'answer').length === 2, { timeout: 10_000 });
+      expect(answers.filter((m) => m.type === 'answer').map((m) => [m.call, 'error' in m ? m.error?.code : 'written'])).toEqual([[901, 'too-large'], [902, 'invalid-args']]);
+      expect(existsSync(other)).toBe(false);
     });
 
     it('refuses to change a file picked to open', async () => {

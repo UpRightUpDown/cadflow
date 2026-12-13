@@ -2128,6 +2128,22 @@ describe("the progress notes of packages' hosts", () => {
     expect((page.worlds[0]!.context.notes as Note[]).map((n) => n.text).toSorted()).toEqual(['Acme: Counting', 'Exporting']);
   });
 
+  it('tries a world that could not be made again for other notes, not for each update of the same ones', async () => {
+    let tries = 0;
+    const page = tab({}, async () => {
+      tries++;
+      throw new Error('The world could not be made.');
+    }, undefined, { library, icon: () => null, dom: undefined as never });
+    for (const done of [0.1, 0.2, 0.3]) {
+      await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting', { done })] });
+      await page.settle();
+    }
+    expect(tries).toBe(1);
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting'), task('globex/1', 'Globex: Reading')] });
+    await page.settle();
+    expect(tries).toBe(2);
+  });
+
   it('shows the notes in the same world of cadflow\'s own that outside programs show things in', async () => {
     const page = tab({}, undefined, undefined, { library, icon: () => null, dom: undefined as never });
     await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting')] });

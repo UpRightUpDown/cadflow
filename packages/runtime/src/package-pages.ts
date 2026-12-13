@@ -826,8 +826,8 @@ export class PackagePages {
   }
 
   /**
-   * Shows or changes what an outside program shows in a page, in cadflow's world for outside
-   * programs there, waiting up to `wait` for the person.
+   * Shows or changes what an outside program shows in a page, in cadflow's own world there,
+   * waiting up to `wait` for the person.
    */
   screen(pageId: number | null, action: OutsideAction, args: JsonObject, wait = longestRun): Promise<unknown> {
     const page = pageId === null ? undefined : this.#pages.get(pageId);

@@ -661,7 +661,7 @@ function encodingOf(as: string | undefined, name: string): 'utf8' | 'base64' {
 }
 
 // Node skips what is not base64 and keeps going, which would send or write other bytes than meant.
-function bytesOf(text: string, encoding: 'utf8' | 'base64'): Buffer {
+export function bytesOf(text: string, encoding: 'utf8' | 'base64'): Buffer {
   if (encoding === 'base64' && (text.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(text))) throw new OperationError('invalid-args', 'That is not base64.');
   return Buffer.from(text, encoding);
 }

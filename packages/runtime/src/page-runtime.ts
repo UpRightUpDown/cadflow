@@ -156,8 +156,9 @@ export function framesOf(stack: string, url: string, code?: string): Frame[] {
 // so that stopping the package, after a failed start or a rebuild, ends them too. Each world has
 // its own copies of these functions, so this changes nothing for the page or another package. Code
 // that means harm can get round it; turning a package off reloads the tab instead.
-// The world for outside programs runs the screen library and this, and nothing of a package's. It
-// keeps what each program showed by the id the main process gave it.
+// cadflow's own world in a tab runs the screen library and this, and nothing of a package's. It
+// keeps what each outside program showed by the id the main process gave it, shows the progress
+// notes of packages' hosts, and says when the person cancels one.
 const cadflowBootstrap = `(() => {
   const raw = globalThis.__cadflowRaw;
   const screen = globalThis.__cadflowScreen(raw.screen);
@@ -1561,6 +1562,8 @@ export function startPage(host: PageHost): void {
   let cadflowWorld: Promise<Serve | null> | null = null;
   // The latest of the hosts' notes, which a world made after a failed try shows at once.
   let hostTasks: HostTaskNote[] = [];
+  // The notes a world could not be made for: it is tried again for other notes, not for each update.
+  let failedFor: string | null = null;
   function cadflowServe(library: string): Promise<Serve | null> {
     cadflowWorld ??= new Promise<Serve | null>((resolve) => {
       const api: CadflowRaw = { screen: screen.raw(cadflowScreen, () => true), serve: (fn) => resolve(fn), cancel: (id) => host.send({ type: 'cancelHostTask', id: String(id) }) };
@@ -1593,8 +1596,12 @@ export function startPage(host: PageHost): void {
   function showHostTasks(tasks: HostTaskNote[]): void {
     const library = host.screen?.library;
     hostTasks = tasks;
-    if (library === undefined || (tasks.length === 0 && !cadflowWorld)) return;
-    void cadflowServe(library).then((serve) => serve?.('tasks', { tasks: hostTasks as unknown as JsonObject[] }));
+    const ids = tasks.map((task) => task.id).join('\n');
+    if (library === undefined || (!cadflowWorld && (tasks.length === 0 || ids === failedFor))) return;
+    void cadflowServe(library).then((serve) => {
+      failedFor = serve ? null : ids;
+      return serve?.('tasks', { tasks: hostTasks as unknown as JsonObject[] });
+    });
   }
 
   async function evaluate(call: number, pkg: string, code: string): Promise<void> {

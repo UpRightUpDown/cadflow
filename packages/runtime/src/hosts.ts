@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import { hostMessage, largestHostFile, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
 import type { JsonObject, NoticeOptions, PackageRequest } from '@cadflow/contracts/page';
 import type { FunctionAnswer } from './functions.ts';
-import { programPathsOf } from './host-runtime.ts';
+import { bytesOf, programPathsOf } from './host-runtime.ts';
 import { OperationError } from './operations.ts';
 
 type Level = 'info' | 'warn' | 'error';
@@ -380,8 +380,11 @@ export class Hosts {
         return this.#answer(running, message.call, async () => {
           const file = this.#pickedFile(running, message.picked);
           if (!file.save) throw new OperationError('not-allowed', 'The person picked that file to open, so it can only be read. Pick it with { save: true } to change it.');
+          // Checked again here: the host process is not trusted to have held to the limit.
+          const bytes = bytesOf(message.text, message.as);
+          if (bytes.length > largestHostFile) throw new OperationError('too-large', 'The file would be larger than 50 MB.');
           return await named(file.path, 'write', async () => {
-            await writeFile(file.path, Buffer.from(message.text, message.as));
+            await writeFile(file.path, bytes);
             return { value: null };
           });
         });
