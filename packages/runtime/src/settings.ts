@@ -229,7 +229,7 @@ export class Settings {
    * with the same words.
    */
   forget(ids: readonly string[]): void {
-    for (const id of ids) if (this.#definitions.get(id)?.type === 'secret' && this.#secrets?.has(id)) this.#seal(id, null);
+    this.forgetSecrets(ids);
     try {
       const text = this.#file.update((current) =>
         (this.#file.parse(current).root?.children ?? []).flatMap((property) => {
@@ -265,6 +265,14 @@ export class Settings {
     if (definition.type === 'secret') this.#seal(id, null);
     else this.#save([id], undefined);
     return this.#info(definition);
+  }
+
+  /**
+   * Clears whichever of these ids the key store holds, declared still or not: a removed package's
+   * definitions are gone by then.
+   */
+  forgetSecrets(ids: readonly string[]): void {
+    for (const id of ids) if (this.#secrets?.has(id)) this.#seal(id, null);
   }
 
   /** A secret setting's value, or null while none is kept. Only the main process reads it, for the package it belongs to. */

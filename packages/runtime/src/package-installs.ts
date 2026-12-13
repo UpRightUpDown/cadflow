@@ -248,6 +248,15 @@ export class PackageInstalls {
       }
       if (this.#waiting.get(id)?.kind === 'update') this.#drop(id);
       this.#refused.delete(id);
+      // Its secrets go even when its settings stay: they were given to this package, and one
+      // installed later from anywhere can take its id.
+      if (!settings) {
+        try {
+          this.#settings.forgetSecrets(owned);
+        } catch (error) {
+          throw new OperationError('not-saved', `${entry?.manifest?.name ?? id} is removed, but its secrets could not be cleared: ${(error as Error).message} Removing it with its settings later clears them.`);
+        }
+      }
       if (settings) {
         try {
           this.#settings.forget(owned);

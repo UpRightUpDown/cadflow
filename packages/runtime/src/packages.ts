@@ -1126,7 +1126,7 @@ ${code}
       // Waiting is about other packages, not a file of this one.
       ...(waiting && !p.problem ? { problem: waiting } : problem ? { problem: `${problem.file}${problem.line ? `, line ${problem.line}` : ''}: ${problem.message}` } : {}),
       commands: (m?.commands ?? []).map((c) => ({ id: c.id, title: c.title, places: c.places, keys: on ? keysOf(c.id) : (c.keys ?? []) })),
-      settings: (m?.settings ?? []).map((s) => ({ id: s.id, title: s.title })),
+      settings: (m?.settings ?? []).map((s) => ({ id: s.id, title: s.title, secret: s.type === 'secret' })),
       functions: (m?.functions ?? []).map((f) => ({ id: f.id, description: f.description })),
       events: (m?.events ?? []).map((e) => ({ id: e.id, kind: e.kind })),
       needs: (m?.needs ?? []).map((n) => ({ id: n.id, optional: n.optional })),

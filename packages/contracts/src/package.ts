@@ -512,7 +512,7 @@ export const packageInfo = z.object({
   ),
   problem: z.string().optional().describe('Why it failed or cannot be used, with the file and line'),
   commands: z.array(z.object({ id: z.string(), title: z.string(), places: z.array(place), keys: z.array(z.string()) })),
-  settings: z.array(z.object({ id: z.string(), title: z.string() })),
+  settings: z.array(z.object({ id: z.string(), title: z.string(), secret: z.boolean().describe("A secret, which removing the package clears even when its other settings stay") })),
   functions: z.array(z.object({ id: z.string(), description: z.string() })).describe('The functions it offers other packages'),
   events: z.array(z.object({ id: z.string(), kind: z.enum(['before', 'after']) })).describe('The events it sends'),
   needs: z.array(z.object({ id: z.string(), optional: z.boolean() })).describe('The packages it calls or hears'),

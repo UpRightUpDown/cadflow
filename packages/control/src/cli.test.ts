@@ -62,7 +62,7 @@ async function running() {
       on: false,
       state: 'off' as const,
       commands: [{ id: 'acme.notes.add', title: 'Add a note', places: ['onshape' as const], keys: ['Alt+N'] }],
-      settings: [{ id: 'acme.notes.side', title: 'Side' }],
+      settings: [{ id: 'acme.notes.side', title: 'Side', secret: false }],
       functions: [],
       events: [],
       needs: [],

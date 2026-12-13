@@ -122,10 +122,16 @@ const v2: Served = {
   },
 };
 
+// A key store that keeps secrets in memory.
+function memoryStore() {
+  const kept = new Map<string, string>();
+  return { read: (id: string) => kept.get(id) ?? null, has: (id: string) => kept.has(id), write: (id: string, value: string | null) => void (value === null ? kept.delete(id) : kept.set(id, value)) };
+}
+
 async function setUp(repos = new Map<string, Served>([['acme/notes', v1]])) {
   const folder = mkdtempSync(join(tmpdir(), 'cadflow-installs-'));
   const commands = new Commands();
-  const settings = new Settings([], join(folder, 'settings.json'));
+  const settings = new Settings([], join(folder, 'settings.json'), memoryStore());
   settings.load();
   const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
   keymap.load();
@@ -184,7 +190,7 @@ describe('installing a package from GitHub', () => {
       on: false,
       source: { type: 'github', repo: 'acme/notes', tag: 'v2.0.0' },
       commands: [{ id: 'acme.notes.add', title: 'Add a note', keys: ['Alt+N'] }],
-      settings: [{ id: 'acme.notes.side', title: 'Side' }],
+      settings: [{ id: 'acme.notes.side', title: 'Side', secret: false }],
       reaches: [expect.stringContaining('Onshape document tabs')],
     });
     expect(installs.waiting.map((p) => p.id)).toEqual(['acme.notes']);
@@ -382,6 +388,21 @@ describe('removing packages', () => {
     expect(settings.get('acme.notes.side')).toBe('right');
     await installs.remove('acme.notes', true);
     expect(readFileSync(join(folder, 'settings.json'), 'utf8')).not.toContain('acme.notes');
+  });
+
+  it("clears its secrets on either removal, since a package installed later can take its id", async () => {
+    const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: [{ id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) } };
+    const { settings, installs } = await setUp(new Map([['acme/notes', vault]]));
+    for (const withSettings of [false, true]) {
+      await installs.install('acme/notes');
+      await installs.agree('acme.notes');
+      settings.set('acme.notes.token', 'tk-1');
+      await installs.remove('acme.notes', withSettings);
+      await installs.install('acme/notes');
+      await installs.agree('acme.notes');
+      expect(settings.secret('acme.notes.token')).toBeNull();
+      await installs.remove('acme.notes', true);
+    }
   });
 
   it('forgets a folder loaded in place without deleting it', async () => {
