@@ -1209,12 +1209,12 @@ export function pageKit(world: PageWorld): { watch: WatchPage } {
           return !lists.has(steps[0]!) && steps.slice(0, -1).every((_, i) => kind(tree.get(steps.slice(0, i + 1).join('.'))) === 'Folder');
         };
         const parent = (path: string) => path.split('.').at(-2) ?? null;
-        // An instance's or pattern's suppression is the first of the tree node's common flags; its
-        // status.suppressed stays false.
+        // A row's suppression, an instance's, pattern's or mate's alike, is the first of the tree
+        // node's common flags; its status.suppressed stays false.
         const flagged = (node: TreeNode) => node.status?.suppressed === true || ((node.commonFlags ?? 0) & 1) === 1;
         // A row hidden with its eye has the second.
         const hidden = (node: TreeNode | undefined) => ((node?.commonFlags ?? 0) & 2) === 2;
-        const state = (node: TreeNode, suppressed = node.status?.suppressed === true) => {
+        const state = (node: TreeNode, suppressed = flagged(node)) => {
           const message = node.status?.statusMsg;
           return { state: suppressed ? 'suppressed' : (states[node.status?.statusType ?? 0] ?? 'error'), ...(message ? { message } : {}) };
         };
@@ -1337,7 +1337,7 @@ export function pageKit(world: PageWorld): { watch: WatchPage } {
         // Patterns, mirrors and replicates sit at the top by their own ids, with what they make under them.
         const patterns = top
           .filter(([path, node]) => !path.includes('.') && kind(node) === 'ParametricInstance')
-          .map(([path, node]) => ({ id: path, name: String(node.displayName ?? ''), ...state(node, flagged(node)) }));
+          .map(([path, node]) => ({ id: path, name: String(node.displayName ?? ''), ...state(node) }));
         return { origin: { hidden: hidden(tree.get('Origin')) }, instances, mates, connectors, relations, folders, mateFolders, patterns };
       },
     },
