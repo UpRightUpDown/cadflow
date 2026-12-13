@@ -10,7 +10,7 @@ import { programsList, programsRevoke } from '@cadflow/contracts/programs';
 import { commandsRun, shellShow } from '@cadflow/contracts/shell';
 import { askToPair, ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { onOnshape, overlayPage, pressButton, waitFor, type Page } from '../src/devtools.ts';
+import { findPage, onOnshape, pressButton, waitFor, type Page } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -45,7 +45,7 @@ async function key(page: Page, name: 'Enter' | 'Escape') {
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code });
 }
 
-const overlay = await overlayPage(join(app.run, 'profile'));
+const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
 try {
   const mark = await logMark(client);
   await onOnshape(

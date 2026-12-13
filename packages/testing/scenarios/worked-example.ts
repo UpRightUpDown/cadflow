@@ -6,10 +6,9 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { commandsRun } from '@cadflow/contracts/shell';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
-import { tabAt } from '../src/devtools.ts';
+import { findPage } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { whileRunning } from '../src/running.ts';
@@ -29,7 +28,7 @@ const app = await launchOnshape({
   },
 });
 const { client, document } = app;
-const evaluate = async (code: string) => (await client.call(packagesEval, { id, code })).result;
+const evaluate = (code: string) => app.evaluate(id, code);
 const features = async () => (await evaluate('return await cadflow.partStudio.features();')) as { id: string; name: string; state: string }[];
 // The slots go in the order page-dom.ts appends them: the view is the second child of cadflow's
 // layer, and in it the point labels are the first, the pointer label the second, the prompt the seventh.
@@ -41,7 +40,7 @@ const shows = (selector: string) =>
   evaluate(
     `await new Promise((done) => { const sized = new ResizeObserver(() => look()); const look = () => { const e = document.querySelector(${JSON.stringify(selector)}); if (e) sized.observe(e); if (e && getComputedStyle(e).visibility === 'visible' && e.getBoundingClientRect().width > 0) { sized.disconnect(); watcher.disconnect(); done(); } }; const watcher = new MutationObserver(look); watcher.observe(document.documentElement, { childList: true, subtree: true, attributes: true }); look(); }); return null;`,
   );
-const drawn = () => evaluate('await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
+const drawn = () => app.drawn(id);
 
 try {
   const mark = await logMark(client);
@@ -65,7 +64,7 @@ try {
   const at = (await evaluate(`const r = document.querySelector(${JSON.stringify(slot(1))}).getBoundingClientRect(); globalThis.spot.close(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.bottom - 4) };`)) as { x: number; y: number };
 
   const before = await features();
-  const tab = await tabAt(join(app.run, 'profile'), document);
+  const tab = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document));
   try {
     // Step 1: the pick. Its prompt shows, the label by the pointer says what a click would pick,
     // and the click answers it.
