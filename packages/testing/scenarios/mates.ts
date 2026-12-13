@@ -26,7 +26,7 @@ type Point = [number, number, number];
 type Item = { kind: string; id: string; surface?: string; curve?: string; radius?: number; axis?: Point; normal?: Point; origin?: Point; center?: Point; from?: Point; to?: Point };
 type Tree = {
   instances: { id: string; name: string; position: Point }[];
-  mates: { id: string; name: string; type: string; state: string; message?: string; folder: string | null }[];
+  mates: { id: string; name: string; type: string; state: string; message?: string; folder: string | null; hidden: boolean }[];
   connectors: { id: string; name: string; instance: string | null; state: string }[];
   mateFolders: { id: string; name: string; holds: string[] }[];
 };
@@ -219,6 +219,17 @@ try {
   const states = await Promise.all(['slot', 'joint', 'rail', 'touch', 'centred'].map(async (ref) => [ref, (await mate(kinds.refs[ref]!)).type, (await mate(kinds.refs[ref]!)).state]));
   console.log(`  other kinds: ${JSON.stringify(states)}`);
   assert.deepEqual(states, [['slot', 'pinSlot', 'ok'], ['joint', 'ball', 'ok'], ['rail', 'slider', 'ok'], ['touch', 'tangent', 'ok'], ['centred', 'width', 'ok']]);
+  // Onshape makes a mate hidden. The eye on a tangent and a width mate's rows shows and hides each.
+  const tangentAndWidth = [kinds.refs.touch!, kinds.refs.centred!];
+  const hiddenNow = async () => Promise.all(tangentAndWidth.map(async (id) => (await mate(id)).hidden));
+  assert.deepEqual(await hiddenNow(), [true, true]);
+  await change(tangentAndWidth.map((id) => ({ hide: id })));
+  assert.deepEqual(await hiddenNow(), [true, true]);
+  await change(tangentAndWidth.map((id) => ({ show: id })));
+  assert.deepEqual(await hiddenNow(), [false, false]);
+  await change(tangentAndWidth.map((id) => ({ hide: id })));
+  assert.deepEqual(await hiddenNow(), [true, true]);
+  console.log('  tangent and width mates: made hidden, shown, hidden again');
   assert.deepEqual(await call('cadflow.assembly.mate', { mate: kinds.refs.rail }), {
     id: kinds.refs.rail,
     name: (await mate(kinds.refs.rail!)).name,
