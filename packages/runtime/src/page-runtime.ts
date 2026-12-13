@@ -279,6 +279,7 @@ const bootstrap = `(() => {
       setPartLook: (part, look) => toolkit('view.setPartLook', { part, look }),
       highlight: (items, options) => toolkit('view.highlight', { ...options, items }),
       isolate: (items, options) => toolkit('view.isolate', { ...options, items }),
+      picture: (options) => toolkit('view.picture', options ?? {}),
     }),
     selection: Object.freeze({ items: () => toolkit('selection.items'), pointer: () => toolkit('selection.pointer'), set: (ids, options) => toolkit('selection.set', options && options.add !== undefined ? { ids, add: options.add } : { ids }) }),
     onshape: Object.freeze({
