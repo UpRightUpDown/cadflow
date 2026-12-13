@@ -120,7 +120,11 @@ export class Approvals {
 
   /** Chooses what programs at act access may do in the document in a tab, every one. */
   async setHere(document: string, page: number, changes: Changes): Promise<void> {
-    this.#programs.setChangesIn({ id: document, name: await this.#documentName(page, document) }, changes);
+    const choices = this.#choices;
+    const name = await this.#documentName(page, document);
+    // A choice the person made while the name was read is their later word, and stands.
+    if (this.#choices !== choices) return;
+    this.#programs.setChangesIn({ id: document, name }, changes);
   }
 
   #find(id: number | undefined): Waiting | undefined {
