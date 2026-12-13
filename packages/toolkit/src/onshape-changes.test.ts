@@ -31,6 +31,24 @@ interface Part {
 const elsewhere = { documentId: 'dddddddddddddddddddddddd', versionId: 'bbbbbbbbbbbbbbbbbbbbbbbb', studio: 'eeeeeeeeeeeeeeeeeeeeeeee', assembly: 'cccccccccccccccccccccccc' };
 
 let ids = 0;
+// The Insert dialog's read of what a version of another document offers, with each Part Studio's
+// inputs, answered as Onshape's service answers: an observable, then its socket's shape.
+function otherInsertables(inputs: () => unknown[] = () => [make('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_bolt', parameterName: 'Size', enumName: 'List_bolt_conf', options: [{ option: 'M3', optionName: 'M3' }, { option: 'M4', optionName: 'M4' }], defaultValue: 'M3' })]) {
+  return {
+    read: [] as unknown[][],
+    getInsertables(...args: unknown[]) {
+      this.read.push(args);
+      return {
+        subscribe(o: { next(v: unknown): void; error(e: unknown): void }) {
+          if (args[0] !== elsewhere.documentId || args[2] !== elsewhere.versionId) o.error({ status: 404 });
+          else o.next({ items: [{ elementId: elsewhere.studio, name: 'Bolts', inputs: inputs() }, { elementId: elsewhere.assembly, name: 'Frame', inputs: [] }] });
+          return { unsubscribe() {} };
+        },
+      };
+    },
+    restResponseToWebsocketResponse: (answer: { items: { elementId: string; name: string; inputs: unknown[] }[] }) => ({ contents: answer.items.map((i) => ({ element: { elementId: i.elementId, name: i.name }, configurationParameters: i.inputs })) }),
+  };
+}
 const location = () => ({
   nodeId: '',
   before: false,
@@ -92,6 +110,10 @@ const names = [
   'bsedit.GBTMParameterArray',
   'bsedit.GBTMArrayParameterItem',
   'bsedit.GBTMConfigurationParameterEnum',
+  'bsedit.GBTMConfigurationParameterBoolean',
+  'bsedit.GBTMConfigurationParameterString',
+  'bsedit.GBTMConfigurationParameterQuantity',
+  'bsedit.GBTQuantityRange',
   'ui.configuration.GBTUiAddConfigurationParameter',
   'ui.configuration.GBTUiAddConfigurationEnumOption',
   'ui.configuration.GBTUiDeleteConfigurationEnumOptions',
@@ -175,7 +197,8 @@ const specs: Record<string, { parameters: Fields[] }> = {
 
 function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean } = {}) {
   const sent: string[] = [];
-  // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are Small and Large.
+  // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are
+  // Small and Large, at a Width of 20 mm, not Hollow, with Mark A.
   const source = 'eP2::mM1';
   const derived: Feature = {
     featureId: 'FD',
@@ -188,7 +211,12 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
         parameterId: 'partStudio',
         nodeId: 'NR',
         namespace: source,
-        configuration: [make('bsedit.GBTMParameterEnum', { parameterId: 'List_src', nodeId: 'NC', enumName: 'List_src_conf', value: 'Small', namespace: source })],
+        configuration: [
+          make('bsedit.GBTMParameterEnum', { parameterId: 'List_src', nodeId: 'NC', enumName: 'List_src_conf', value: 'Small', namespace: source }),
+          make('bsedit.GBTMParameterQuantity', { parameterId: 'Width', nodeId: 'NW', units: 'millimeter', value: 0, expression: '20 mm', isInteger: false }),
+          make('bsedit.GBTMParameterBoolean', { parameterId: 'Hollow', nodeId: 'NH', value: false }),
+          make('bsedit.GBTMParameterString', { parameterId: 'Mark', nodeId: 'NM', value: 'A' }),
+        ],
         partQuery: make('bsedit.GBTMParameterQueryList', { queries: [make('bsedit.GBTMIndividualQuery', { queryString: 'query=qTransient("JSRC");' })] }),
       }),
     ],
@@ -217,7 +245,9 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     shownParts.map((part) => ({ ...part, isHidden: part.hidden === true, visibility: part.hidden ? 0 : 1, getFilledInAppearance: () => ({ color: new Uint8Array([153, 153, 153]), opacity: 255 }) }));
   // The configuration inputs, each with its options, and the option each list shows.
   // The Variable Studios the Part Studio uses, by name, are kept with its configuration.
-  type Config = { inputs: { id: string; name: string; options: { option: string; optionName: string }[]; defaultValue: string }[]; current: Record<string, string>; studios?: string[] };
+  // An input that is not a list keeps its kind, and a quantity its range, as Onshape's specs do.
+  type Input = { id: string; name: string; options: { option: string; optionName: string }[]; defaultValue: string; kind?: 'Boolean' | 'String' | 'Quantity'; range?: Fields; quantityType?: number };
+  type Config = { inputs: Input[]; current: Record<string, string>; studios?: string[] };
   const baseConfig: Config = { inputs: [], current: {} };
   const nowConfig = () => (at === 0 ? baseConfig : entries[at - 1]!.config);
   // What the configuration panel's service shows, which can trail the undo list by `configLag`.
@@ -270,9 +300,10 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       const from = f.parameters.find((p) => p.parameterId === 'partStudio') as { namespace: string; configuration: Fields[]; partQuery: { queries: unknown[] } };
       // An input passed through holds its option inside.
       const options = from.configuration.map((c) => (Array.isArray(c.values) ? ((c.values as Fields[])[0]!.value as Fields) : c));
-      if (!(from.namespace && from.partQuery.queries.length === 1 && options.every((c) => c.enumName && c.namespace === from.namespace))) return 'Error regenerating.';
-      // Derived 1's Part Studio's input has only Small and Large.
-      return from.namespace === source && options.some((c) => !['Small', 'Large'].includes(String(c.value))) ? 'Configuration is not valid.' : '';
+      const lists = options.filter((c) => (c as { getMessageName(): string }).getMessageName() === 'bsedit.GBTMParameterEnum');
+      if (!(from.namespace && from.partQuery.queries.length === 1 && lists.every((c) => c.enumName && c.namespace === from.namespace))) return 'Error regenerating.';
+      // Derived 1's Part Studio's list input has only Small and Large.
+      return from.namespace === source && lists.some((c) => !['Small', 'Large'].includes(String(c.value))) ? 'Configuration is not valid.' : '';
     }
     // A Variable feature fails on an expression Onshape cannot read, here one ending in +.
     if (f.featureType === 'assignVariable') return f.parameters.some((p) => String(p.expression ?? '').endsWith('+')) ? 'Error regenerating.' : '';
@@ -415,7 +446,11 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       case 'ui.configuration.GBTUiAddConfigurationParameter': {
         const config = copyConfig(nowConfig());
         const parameter = message.parameter as Fields;
-        config.inputs.push({ id: String(parameter.parameterId), name: String(parameter.parameterName), options: (parameter.options as { option: string; optionName: string }[]).map((o) => ({ ...o })), defaultValue: String(parameter.defaultValue) });
+        const kind = (message.parameter as { getMessageName(): string }).getMessageName().replace('bsedit.GBTMConfigurationParameter', '');
+        const id = String(parameter.parameterId);
+        const name = String(parameter.parameterName);
+        if (kind === 'Enum') config.inputs.push({ id, name, options: (parameter.options as { option: string; optionName: string }[]).map((o) => ({ ...o })), defaultValue: String(parameter.defaultValue) });
+        else config.inputs.push({ id, name, options: undefined as unknown as [], defaultValue: String(parameter.defaultValue), kind: kind as Input['kind'], range: parameter.rangeAndDefault as Fields, quantityType: parameter.quantityType as number });
         return record(String(message.editDescription), list, undefined, config);
       }
       case 'ui.configuration.GBTUiAddConfigurationEnumOption': {
@@ -452,8 +487,9 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
               referenceParameterNodeId: f.parameters[0]!.nodeId,
               parameterIdToConfiguration: new Map(
                 nowConfig()
-                  .inputs.filter((i) => i.name === 'Size')
+                  .inputs.filter((i) => ['Size', 'Width', 'Hollow', 'Mark'].includes(i.name))
                   .map((i) => {
+                    if (i.name !== 'Size') return [i.id, { status: 1, referenceConfigurationParameterId: i.name, toolTipMessages: [] }];
                     const missing = i.options.find((o) => !['Small', 'Large'].includes(o.option));
                     return [i.id, missing ? { status: 0, toolTipMessages: [`Matching input in referenced tab is missing ${missing.optionName}.`] } : { status: 1, referenceConfigurationParameterId: 'List_src', toolTipMessages: [] }];
                   }),
@@ -465,11 +501,15 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
         for (const one of message.passThroughParametersToConfigure as Fields[]) {
           const reference = list.flatMap((f) => f.parameters).find((p) => p.nodeId === one.referenceParameterNodeId);
           if (!reference) continue;
-          reference.configuration = (reference.configuration as Fields[]).map((c) =>
-            c.parameterId === one.referenceConfigurationParameterId
-              ? make('bsedit.GBTMParameterConfigured', { nodeId: c.nodeId, parameterId: c.parameterId, configurationParameterId: one.configurationParameterId, values: [{ value: make('bsedit.GBTMParameterEnum', { enumName: c.enumName, value: 'Small', namespace: c.namespace }) }] })
-              : c,
-          );
+          // A list or a checkbox passed through names the input; a quantity or text becomes an
+          // expression of it, with no units for text.
+          reference.configuration = (reference.configuration as (Fields & { getMessageName(): string })[]).map((c) => {
+            if (c.parameterId !== one.referenceConfigurationParameterId) return c;
+            const kind = c.getMessageName();
+            if (kind === 'bsedit.GBTMParameterQuantity' || kind === 'bsedit.GBTMParameterString') return make('bsedit.GBTMParameterQuantity', { nodeId: c.nodeId, parameterId: c.parameterId, units: c.units ?? '', value: 0, expression: `#${String(one.configurationParameterId)}` });
+            const held = kind === 'bsedit.GBTMParameterBoolean' ? make(kind, { value: false }) : make('bsedit.GBTMParameterEnum', { enumName: c.enumName, value: 'Small', namespace: c.namespace });
+            return make('bsedit.GBTMParameterConfigured', { nodeId: c.nodeId, parameterId: c.parameterId, configurationParameterId: one.configurationParameterId, values: [{ value: held }] });
+          });
           configured.push(String(one.configurationParameterId));
         }
         if (configured.length > 0) record('Input propagation: configured multiple feature parameters', list);
@@ -509,7 +549,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       }
       case 'ui.configuration.GBTUiChangeCurrentConfiguration': {
         const config = copyConfig(nowConfig());
-        for (const [id, value] of Object.entries(message.parameterIdToValue as Record<string, { value: string }>)) config.current[id] = value.value;
+        // The plain configuration gives each value as text.
+        for (const [id, value] of Object.entries(message.parameterIdToValue as Record<string, { value: unknown; expression?: string }>)) config.current[id] = value.expression ?? String(value.value);
         return record(String(message.editDescription), list, undefined, config);
       }
       case 'ui.GBTUiUndo':
@@ -647,16 +688,38 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       injector: {
         // Onshape's own way to another tab; this document has no other Part Studio.
         StateService: { goToElement: () => Promise.resolve() },
+        DocumentInsertableService: otherInsertables(),
         ConfigurationsService: {
           getElementConfiguration: () => ({
             getConfigurationParameters: () =>
-              shownConfig().inputs.map((i) => ({ getParameterId: () => i.id, getDisplayName: () => i.name, gbtConfigurationParameter: { options: i.options, defaultValue: i.defaultValue } })),
+              shownConfig().inputs.map((i) => ({
+                getParameterId: () => i.id,
+                getDisplayName: () => i.name,
+                gbtConfigurationParameter: make(`bsedit.GBTMConfigurationParameter${i.kind ?? 'Enum'}`, {
+                  parameterId: i.id,
+                  parameterName: i.name,
+                  ...(i.kind ? {} : { options: i.options }),
+                  defaultValue: i.kind === 'Boolean' ? i.defaultValue === 'true' : i.defaultValue,
+                  ...(i.range ? { rangeAndDefault: i.range, quantityType: i.quantityType } : {}),
+                }),
+              })),
           }),
           getElementConfigurationPlainObject: () => shownConfig().current,
           createEnumGbtConfigurationParameter: (parameterName: string, parameterId: string) =>
             make('bsedit.GBTMConfigurationParameterEnum', { parameterId, parameterName, options: [{ option: 'Default', optionName: 'Default' }], defaultValue: 'Default' }),
           getCurrentConfigurationParameter: (parameterId: string) =>
-            shownConfig().inputs.some((i) => i.id === parameterId) ? { buildGbtParameterWithValue: (value: string) => make('bsedit.GBTMParameterEnum', { parameterId, value }) } : null,
+            // As Onshape's do: each kind from its text, a quantity keeping it as its expression.
+            ((input) =>
+              input
+                ? {
+                    buildGbtParameterWithValue: (value: string) =>
+                      input.kind === 'Quantity'
+                        ? make('bsedit.GBTMParameterQuantity', { parameterId, value: 0, expression: value })
+                        : input.kind === 'Boolean'
+                          ? make('bsedit.GBTMParameterBoolean', { parameterId, value: value === 'true' })
+                          : make(input.kind === 'String' ? 'bsedit.GBTMParameterString' : 'bsedit.GBTMParameterEnum', { parameterId, value }),
+                  }
+                : null)(shownConfig().inputs.find((i) => i.id === parameterId)),
         },
       },
     },
@@ -694,8 +757,11 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     }, ms);
   };
   // A checkbox input, which has no options, as the person might have made it.
-  const addCheckbox = (name: string) => nowConfig().inputs.push({ id: 'Box_hollow', name, options: undefined as unknown as [], defaultValue: 'false' });
-  const configuration = () => ({ inputs: nowConfig().inputs.map((i) => `${i.name}: ${i.options.map((o) => (o.option === i.defaultValue ? `${o.optionName}*` : o.optionName)).join(', ')}`), current: nowConfig().current });
+  const addCheckbox = (name: string) => nowConfig().inputs.push({ id: 'Box_hollow', name, options: undefined as unknown as [], defaultValue: 'false', kind: 'Boolean' });
+  const configuration = () => ({
+    inputs: nowConfig().inputs.map((i) => (i.kind ? `${i.name}: ${i.kind.toLowerCase()}${i.range ? ` ${String(i.range.defaultValue)} ${String(i.range.units)} [${String(i.range.minValue)}, ${String(i.range.maxValue)}]` : ` ${i.defaultValue}`}` : `${i.name}: ${i.options.map((o) => (o.option === i.defaultValue ? `${o.optionName}*` : o.optionName)).join(', ')}`)),
+    current: nowConfig().current,
+  });
   return { root, sent, features, lists, undo, redo, now, configuration, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios, switchWorkspace, controller, tell, register };
 }
 
@@ -875,7 +941,7 @@ describe('onshapeChanges', () => {
     expect(await refused({ from: 'Part Studio 1', part: 'Part 1' })).toEqual({ error: { code: 'invalid-args', message: 'A Part Studio cannot be inserted into itself.' } });
     expect(await refused({ from: 'Variable Studio 1', part: 'Part 1' })).toEqual({ error: { code: 'invalid-args', message: 'This document has no other Part Studio named Variable Studio 1.' } });
     expect(await refused({ from, part: 'Bolt' })).toEqual({
-      error: { code: 'invalid-args', message: 'Onshape offers no parts of that tab without a configuration. Give its inputs and the options to insert by their ids, as `configuration`.' },
+      error: { code: 'invalid-args', message: 'Onshape offers no parts of that tab without a configuration. Give the configuration to insert it in, as `configuration`.' },
     });
     expect(await refused({ from: { ...from, versionId: 'aaaaaaaaaaaaaaaaaaaaaaaa' }, part: 'Bolt', configuration: { List_bolt: 'M3' } })).toEqual({
       error: { code: 'invalid-args', message: 'Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.' },
@@ -1140,6 +1206,27 @@ describe('onshapeChanges', () => {
     expect(await run([{ add: { type: 'importDerived', parameters: { partStudio: { List_src: 'Large' } } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('points at no Part Studio') } });
   });
 
+  it('sets a length, a checkbox and text a Derived feature takes, each as its kind takes it, and refuses a value of the wrong kind', async () => {
+    const page = studio({ derived: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    const entries = () => (page.now()[0]!.parameters[0]!.configuration as Fields[]).map((c) => [c.parameterId, c.expression ?? c.value]);
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { Width: '1.5 in', Hollow: true, Mark: 'B' } } }])).toHaveProperty('value');
+    expect(entries()).toEqual([['List_src', 'Small'], ['Width', '1.5 in'], ['Hollow', true], ['Mark', 'B']]);
+    // A number is in the input's own units, and a change of a quantity alone is sent.
+    page.sent.length = 0;
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { Width: 30 } } }])).toHaveProperty('value');
+    expect(page.sent).toEqual(['ui.GBTUiBeginEdit', 'ui.GBTUiSpecifyFeature', 'ui.GBTUiCommit']);
+    expect(entries()[1]).toEqual(['Width', '30 mm']);
+    page.sent.length = 0;
+    const refused = async (value: unknown) => ((await run([{ edit: 'FD', parameters: { partStudio: value } }])) as { error: { message: string } }).error.message;
+    expect(await refused({ Hollow: 'yes' })).toBe("Hollow of importDerived's partStudio is a checkbox input: give it true or false.");
+    expect(await refused({ Mark: 3 })).toBe("Mark of importDerived's partStudio is a text input: give it text.");
+    expect(await refused({ Width: false })).toBe("Width of importDerived's partStudio is a number input: give it an expression with its units, or a number in millimeter.");
+    expect(await refused({ List_src: true })).toBe("List_src of importDerived's partStudio is a list input: give it an option's id.");
+    expect(page.sent).toEqual([]);
+  });
+
   it("passes a configuration input through to a Derived feature's input of the same name, and an option set later takes it off", async () => {
     const page = studio({ derived: true });
     const changes = onshapeChanges({ fail: [] }, page.root);
@@ -1163,6 +1250,27 @@ describe('onshapeChanges', () => {
     expect(await run([{ edit: 'FD', parameters: { partStudio: { List_src: 'Small' } } }])).toHaveProperty('value');
     expect((entry() as { getMessageName(): string }).getMessageName()).toBe('bsedit.GBTMParameterEnum');
     expect(entry()).toMatchObject({ parameterId: 'List_src', value: 'Small', enumName: 'List_src_conf', namespace: 'eP2::mM1' });
+  });
+
+  it('passes a length, a checkbox and text through, as Onshape holds each, and a value set later takes each off', async () => {
+    const page = studio({ derived: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    const entries = () => (page.now()[0]!.parameters[0]!.configuration as (Fields & { getMessageName(): string })[]).map((c) => [c.getMessageName().replace('bsedit.GBTMParameter', ''), c.parameterId, c.expression ?? c.configurationParameterId ?? c.value]);
+    const added = [
+      { addInput: { name: 'Width', type: 'length', default: 20, min: 5, max: 100, ref: 'w' } },
+      { addInput: { name: 'Hollow', type: 'checkbox', ref: 'h' } },
+      { addInput: { name: 'Mark', type: 'text', ref: 'm' } },
+    ];
+    expect(await run([...added, ...['w', 'h', 'm'].map((ref) => ({ passThrough: ref, to: 'FD' }))])).toHaveProperty('value');
+    expect(entries()).toEqual([['Enum', 'List_src', 'Small'], ['Quantity', 'Width', '#Width'], ['Configured', 'Hollow', 'Hollow'], ['Quantity', 'Mark', '#Mark']]);
+    // Passed through already, it sends nothing.
+    page.sent.length = 0;
+    expect(await run([{ passThrough: 'Width', to: 'FD' }, { passThrough: 'Mark', to: 'FD' }])).toHaveProperty('value');
+    expect(page.sent).toEqual([]);
+    // Text held as an expression is set as text again.
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { Width: 25, Hollow: true, Mark: 'B' } } }])).toHaveProperty('value');
+    expect(entries()).toEqual([['Enum', 'List_src', 'Small'], ['Quantity', 'Width', '25 mm'], ['Boolean', 'Hollow', true], ['String', 'Mark', 'B']]);
   });
 
   it('waits for the feature list to show a reference change, so the next step reads it as it is', async () => {

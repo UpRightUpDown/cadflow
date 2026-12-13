@@ -208,6 +208,10 @@ const names = [
   'ui.assembly.GBTUiAssemblyUpdateInstanceConfiguration',
   'bsedit.GBTMConfigurationParameterEnum',
   'bsedit.GBTMConfigurationParameterQuantity',
+  'bsedit.GBTMConfigurationParameterBoolean',
+  'bsedit.GBTMConfigurationParameterString',
+  'bsedit.GBTQuantityRange',
+  'fsvalue.GBTFSValueWithUnits',
   'ui.assembly.GBTUiAssemblyInsertOccurrence',
   'ui.assembly.GBTUiCreateInferencedMate',
   'ui.assembly.GBTUiCreateMateConnectorAtInstanceOrigin',
@@ -255,11 +259,31 @@ const mateParameters = (type: string) => [
   make('bsedit.GBTMParameterBoolean', { parameterId: 'mateOffsetEnabled', value: false }),
   make('bsedit.GBTMParameterQuantity', { parameterId: 'mateOffsetDistanceZ', expression: '0 mm' }),
 ];
-// The configuration inputs of each Part Studio that has any: Sizes has a list, Gauges a list and a quantity.
+// The configuration inputs of each Part Studio that has any: Sizes has a list, Gauges one of each kind.
 const size = () => make('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_size', parameterName: 'Size', enumName: 'List_size_conf', defaultValue: 'Small', options: [{ option: 'Small', optionName: 'Small' }, { option: 'Large', optionName: 'Large' }] });
 const inputs: Record<string, () => Message[]> = {
   p3: () => [size()],
-  p4: () => [size(), make('bsedit.GBTMConfigurationParameterQuantity', { parameterId: 'length', parameterName: 'Length' })],
+  p4: () => [
+    size(),
+    make('bsedit.GBTMConfigurationParameterQuantity', { parameterId: 'Length', parameterName: 'Length', quantityType: 3, rangeAndDefault: make('bsedit.GBTQuantityRange', { units: 'millimeter', minValue: 10, maxValue: 500, defaultValue: 100 }) }),
+    make('bsedit.GBTMConfigurationParameterQuantity', { parameterId: 'Count', parameterName: 'Count', quantityType: 1, rangeAndDefault: make('bsedit.GBTQuantityRange', { units: '', minValue: 1, maxValue: 10, defaultValue: 2 }) }),
+    make('bsedit.GBTMConfigurationParameterBoolean', { parameterId: 'Threaded', parameterName: 'Threaded', defaultValue: false }),
+    make('bsedit.GBTMConfigurationParameterString', { parameterId: 'Note', parameterName: 'Note', defaultValue: '' }),
+  ],
+};
+// What an instance's configuration keeps of each value, as text: a quantity's expression.
+const kept = (parameters: Fields[]) =>
+  Object.fromEntries(parameters.filter((p) => p.value !== 'Small').map((p) => [String(p.parameterId), String((p as { getMessageName?: () => string }).getMessageName?.() === 'bsedit.GBTMParameterQuantity' ? p.expression : p.value)]));
+// An instance's definition holds each value as FeatureScript does: a length in metres.
+const held = (input: Message | undefined, value: string) => {
+  const kind = input?.getMessageName();
+  if (kind === 'bsedit.GBTMConfigurationParameterQuantity' && (input!.rangeAndDefault as Fields).units) {
+    const [n, unit] = value.split(' ');
+    return make('fsvalue.GBTFSValueWithUnits', { value: Number(n) * ({ mm: 0.001, in: 0.0254 } as Record<string, number>)[unit!]! });
+  }
+  if (kind === 'bsedit.GBTMConfigurationParameterQuantity') return { value: Number(value) };
+  if (kind === 'bsedit.GBTMConfigurationParameterBoolean') return { value: value === 'true' };
+  return { typeTag: `${String(input?.parameterId)}_conf`, value };
 };
 // The degrees of freedom Onshape lets each kind of mate move by: x, y, z and the turn about z.
 const freedomsOf: Record<string, number[]> = { SLIDER: [2], REVOLUTE: [3], CYLINDRICAL: [2, 3], PIN_SLOT: [0, 3], PLANAR: [0, 1, 3], PARALLEL: [0, 1, 2, 3], FASTENED: [], BALL: [] };
@@ -410,7 +434,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         const whole = (message.insertables as Message[])[0]!.getMessageName() === 'ui.document.GBTUiInsertableAssembly';
         const offer = (message.insertables as Message[])[0]! as Message & { standard?: boolean; getInsertableName(): string };
         const name = `${whole ? 'Assembly 2' : offer.standard ? offer.getInsertableName() : 'Part 1'} <${Object.keys(s.instances).length + 1}>`;
-        const configuration = Object.fromEntries((message.configuration as Fields[]).filter((p) => p.value !== 'Small').map((p) => [String(p.parameterId), String(p.value)]));
+        const configuration = kept(message.configuration as Fields[]);
         s.instances[id] = { name, at: [t.m03!, t.m13!, t.m23!], fixed: false, hidden: false, order: ++ids, ...(whole ? { assembly: true } : {}), source: String((message.insertables as Fields[])[0]!.source ?? 'p1'), configuration, ...(message.standardContentParametersId ? { standard: String(message.standardContentParametersId) } : {}) };
         record(String(message.editDescription));
         return { error: '', insertedOccurrences: [{ path: [id] }] };
@@ -505,7 +529,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         // An instance's definition carries its source's inputs and the options its configuration sets.
         const instance = s.instances[String(message.nodeId)];
         if (instance) {
-          const values = Object.fromEntries(Object.entries(instance.configuration ?? {}).map(([id, value]) => [id, { typeTag: `${id}_conf`, value }]));
+          const values = Object.fromEntries(Object.entries(instance.configuration ?? {}).map(([id, value]) => [id, held(inputs[instance.source ?? '']?.().find((i) => i.parameterId === id), value)]));
           return { node: {}, computedData: { configurationParameters: inputs[instance.source ?? '']?.() ?? [], elementReference: { fullElementId: { microversionIdAndConfiguration: { configurationParameterIdToValue: values } } } } };
         }
         const f = s.features[String(message.nodeId)]!;
@@ -525,7 +549,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
       case 'ui.assembly.GBTUiAssemblyUpdateInstanceConfiguration':
         if (options.refuseConfiguration) return { error: 'Onshape could not build this configuration.' };
         for (const id of message.instanceNodeIds as string[]) {
-          s.instances[id]!.configuration = Object.fromEntries((message.configuration as Fields[]).filter((p) => p.value !== 'Small').map((p) => [String(p.parameterId), String(p.value)]));
+          s.instances[id]!.configuration = kept(message.configuration as Fields[]);
         }
         record(String(message.editDescription));
         return { error: '' };
@@ -775,6 +799,25 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
     },
     btTs: {
       ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
+      // The Insert dialog's read of what a version of another document offers, with each Part
+      // Studio's inputs: an observable, then its socket's shape.
+      injector: {
+        DocumentInsertableService: {
+          getInsertables: (documentId: string, _kind: string, versionId: string) => ({
+            subscribe(o: { next(v: unknown): void; error(e: unknown): void }) {
+              if (documentId !== other.documentId || versionId !== other.versionId) o.error({ status: 404 });
+              else o.next({ items: [{ elementId: other.studio, name: 'Bolts' }, { elementId: other.assembly, name: 'Gearbox' }] });
+              return { unsubscribe() {} };
+            },
+          }),
+          restResponseToWebsocketResponse: (answer: { items: { elementId: string; name: string }[] }) => ({
+            contents: answer.items.map((i) => ({
+              element: { elementId: i.elementId, name: i.name },
+              configurationParameters: i.elementId === other.studio ? [make('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_bolt', parameterName: 'Size', enumName: 'List_bolt_conf', defaultValue: 'M3', options: ['M3', 'M4', 'M5'].map((o) => ({ option: o, optionName: o })) })] : [],
+            })),
+          }),
+        },
+      },
       elements: {
         featureSpecs: {
           FeatureSpecManager: {
@@ -1064,9 +1107,11 @@ describe('onshapeChanges in an Assembly', () => {
     };
     expect(await refused({ part: 'Bolt' })).toEqual({
       code: 'invalid-args',
-      message: "Onshape offers no parts of that tab without a configuration. Give its inputs and the options to insert by their ids, as `configuration`.",
+      message: "Onshape offers no parts of that tab without a configuration. Give the configuration to insert it in, as `configuration`.",
     });
-    expect(await refused({ part: 'Bolt', configuration: { List_bolt: 'M99' } })).toEqual({ code: 'invalid-args', message: 'Onshape offers no parts of that tab in that configuration. Check the ids of its inputs and options.' });
+    expect(await refused({ part: 'Bolt', configuration: { List_bolt: 'M99' } })).toEqual({ code: 'invalid-args', message: 'Size has no option M99. Its options are M3, M4, M5.' });
+    // Onshape offers no part for M5.
+    expect(await refused({ part: 'Bolt', configuration: { Size: 'M5' } })).toEqual({ code: 'invalid-args', message: 'Onshape offers no parts of that tab in that configuration.' });
     expect(await refused({ part: 'Nut', configuration: { List_bolt: 'M3' } })).toEqual({ code: 'invalid-args', message: 'That tab has no part named Nut. Its parts are Bolt.' });
     expect(await refused({ configuration: { List_bolt: 'M3' } })).toEqual({ code: 'invalid-args', message: 'That tab is a Part Studio: name the part to insert, such as part: "Bolt".' });
     expect(await step(page, [{ insert: { from: { ...from, elementId: other.assembly }, part: 'Bolt' } }])).toEqual({ error: { code: 'invalid-args', message: 'That tab is an Assembly: it is inserted whole, with no part.' } });
@@ -1506,7 +1551,7 @@ describe('onshapeChanges in an Assembly', () => {
     const { p, plain } = made.value.refs as { p: string; plain: string };
     const before = page.writes().length;
     expect(await step(page, [{ configure: p, values: { List_size: 'Huge' } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'Size has no option Huge. Its options are Small, Large.' } });
-    expect(await step(page, [{ configure: p, values: { List_colour: 'Red' } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'Part 1 <1> has no configuration input List_colour. Its inputs are List_size.' } });
+    expect(await step(page, [{ configure: p, values: { List_colour: 'Red' } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'Part 1 <1> has no configuration input List_colour. Its inputs are Size.' } });
     expect(await step(page, [{ configure: plain, values: { List_size: 'Large' } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'Part 1 <2> has no configuration input List_size. Its inputs are none.' } });
     expect(page.writes().length).toBe(before);
     const refusing = assembly({ refuseConfiguration: true });
@@ -1516,12 +1561,36 @@ describe('onshapeChanges in an Assembly', () => {
     expect(refusing.tree()).toEqual([]);
   });
 
-  it('inserts from and configures only a Part Studio whose inputs are all lists, as cadflow sets only lists', async () => {
+  it('inserts from and configures a Part Studio with inputs of every kind, each value checked against its input before anything is sent', async () => {
     const page = assembly();
-    expect(await step(page, [{ insert: { from: 'Gauges', part: 'Part 1' } }])).toEqual({
-      error: { code: 'invalid-args', message: 'Gauges has a configuration input that is not a list (Length), and cadflow inserts only from Part Studios whose inputs are all lists.' },
-    });
-    expect(page.writes()).toEqual([]);
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [{ insert: { from: 'Gauges', part: 'Part 1', ref: 'g', configuration: { Length: '2 in', Count: 3, Threaded: true, Note: 'cut' } } }], changing);
+    if (!('value' in made)) throw new Error(made.error.message);
+    const g = made.value.refs.g!;
+    expect(page.state().instances[g]!.configuration).toEqual({ Length: '2 in', Count: '3', Threaded: 'true', Note: 'cut' });
+    // The definition keeps the length in metres; the read gives it in the input's units.
+    const read = async () => ((await changing.call('assembly.configuration', { instance: g })) as { value: { inputs: unknown[]; values: unknown } }).value;
+    expect((await read()).values).toEqual({ List_size: 'Small', Length: '50.8 mm', Count: '3', Threaded: true, Note: 'cut' });
+    expect((await read()).inputs).toEqual([
+      { id: 'List_size', name: 'Size', type: 'list', options: [{ id: 'Small', name: 'Small' }, { id: 'Large', name: 'Large' }], default: 'Small' },
+      { id: 'Length', name: 'Length', type: 'quantity', units: 'millimeter', min: 10, max: 500, default: '100 mm' },
+      { id: 'Count', name: 'Count', type: 'quantity', units: '', min: 1, max: 10, default: '2' },
+      { id: 'Threaded', name: 'Threaded', type: 'checkbox', default: false },
+      { id: 'Note', name: 'Note', type: 'text', default: '' },
+    ]);
+    // A number is in the input's own units; inputs left out keep their values; a value already so sends nothing.
+    expect(await step(page, [{ configure: g, values: { Length: 120, Threaded: false } }], changing)).toHaveProperty('value');
+    expect((await read()).values).toEqual({ List_size: 'Small', Length: '120 mm', Count: '3', Threaded: false, Note: 'cut' });
+    const before = page.writes().length;
+    expect(await step(page, [{ configure: g, values: { Length: '12 cm' } }], changing)).toHaveProperty('value');
+    expect(page.writes().length).toBe(before);
+    const refused = async (values: Record<string, unknown>) => ((await step(page, [{ configure: g, values }], changing)) as { error: { message: string } }).error.message;
+    expect(await refused({ Length: '30 in' })).toBe('Length takes 10 mm to 500 mm, and 30 in is not between them.');
+    expect(await refused({ Count: 2.5 })).toBe('Count takes a whole number, and 2.5 is not one.');
+    expect(await refused({ Threaded: 'yes' })).toBe('Threaded is a checkbox input: give it true or false.');
+    expect(await refused({ Note: 5 })).toBe('Note is a text input: give it text.');
+    expect(await refused({ Length: true })).toBe("Length is a number input: give it an expression with its units, such as '100 mm', or a number in millimeter.");
+    expect(page.writes().length).toBe(before);
   });
 
   it('updates an instance from an older version of another document to its newest version, as one step that one undo takes back', async () => {

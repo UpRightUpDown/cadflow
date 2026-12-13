@@ -64,8 +64,8 @@ describe('planAssemblyChanges', () => {
 
   it("plans setting an instance's configuration by the options it names", () => {
     expect(planAssemblyChanges([{ configure: 'a', values: { List_size: 'Large' } }])).toEqual({ plan: [{ configure: 'a', values: { List_size: 'Large' } }] });
-    expect(failure([{ configure: 'a', values: {} }]).message).toBe('Change 1, values: give at least one input and the option to set it to.');
-    expect(failure([{ configure: 'a', values: { List_size: true } }]).message).toMatch(/^Change 1, values\.List_size:/);
+    expect(failure([{ configure: 'a', values: {} }]).message).toBe('Change 1, values: give at least one input and the value to set it to.');
+    expect(failure([{ configure: 'a', values: { List_size: [] } }]).message).toMatch(/^Change 1, values\.List_size:/);
   });
 
   it('plans updating an instance to the newest version of its document', () => {

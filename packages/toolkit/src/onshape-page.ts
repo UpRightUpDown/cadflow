@@ -474,8 +474,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           .filter(({ mode }) => mode === 'ASSIGNED')
           .map(({ mode: _mode, ...variable }) => variable),
     },
-    // Each input as Onshape's configuration panel lists it. Only a list's options and value are
-    // given: those are what an instance's configuration is set with.
+    // Each input as Onshape's configuration panel lists it, and the value the Part Studio shows it
+    // in: a list's option id, a checkbox's true or false, a quantity's expression and a text's text.
     'partStudio.configuration': {
       places: ['partStudio'],
       needs: ['activeElement', 'configurations'],
@@ -484,21 +484,35 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const elementId = String(get(use('activeElement'), 'elementId'));
         const found = service.getElementConfiguration(elementId)?.configurationParameters ?? [];
         if (!Array.isArray(found)) throw new Missing('Found the configuration, but not in the shape cadflow expects.');
-        type Input = { getMessageName(): string; parameterId: string; parameterName: string; defaultValue?: unknown; options?: { option: string; optionName: string }[] };
+        type Input = { getMessageName(): string; parameterId: string; parameterName: string; defaultValue?: unknown; options?: { option: string; optionName: string }[]; rangeAndDefault?: { units?: string; minValue?: number; maxValue?: number; defaultValue?: number } };
         const types: Record<string, string> = { Enum: 'list', Boolean: 'checkbox', Quantity: 'quantity', String: 'text' };
+        // Onshape's units, as an expression writes them.
+        const unitWords: Record<string, string> = { millimeter: 'mm', centimeter: 'cm', meter: 'm', inch: 'in', foot: 'ft', yard: 'yd', degree: 'deg', radian: 'rad' };
         const inputs = found.map((wrapper) => {
           const input = (wrapper as { gbtConfigurationParameter: Input }).gbtConfigurationParameter;
           const kind = input.getMessageName().replace('bsedit.GBTMConfigurationParameter', '');
           const type = types[kind] ?? kind.toLowerCase();
-          return {
-            id: input.parameterId,
-            name: input.parameterName,
-            type,
-            ...(type === 'list' ? { options: (input.options ?? []).map((o) => ({ id: o.option, name: o.optionName })), default: String(input.defaultValue) } : {}),
-          };
+          const range = input.rangeAndDefault ?? {};
+          const units = String(range.units ?? '');
+          const about =
+            type === 'list'
+              ? { options: (input.options ?? []).map((o) => ({ id: o.option, name: o.optionName })), default: String(input.defaultValue) }
+              : type === 'quantity'
+                ? { units, min: Number(range.minValue), max: Number(range.maxValue), default: units ? `${Number(range.defaultValue)} ${unitWords[units] ?? units}` : String(Number(range.defaultValue)) }
+                : type === 'checkbox'
+                  ? { default: input.defaultValue === true }
+                  : { default: String(input.defaultValue ?? '') };
+          return { id: input.parameterId, name: input.parameterName, type, ...about };
         });
+        // The plain configuration gives each value as text, and leaves out an input at its default.
         const set = service.getElementConfigurationPlainObject(elementId) ?? {};
-        const values = Object.fromEntries(inputs.filter((i) => i.type === 'list').map((i) => [i.id, typeof set[i.id] === 'string' ? set[i.id] : i.default]));
+        const values = Object.fromEntries(
+          inputs.map((i) => {
+            const shown = set[i.id];
+            if (typeof shown !== 'string') return [i.id, i.default];
+            return [i.id, i.type === 'checkbox' ? shown === 'true' : shown];
+          }),
+        );
         return { inputs, values };
       },
     },
