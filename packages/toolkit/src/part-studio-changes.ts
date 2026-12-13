@@ -167,7 +167,7 @@ const kinds = {
   addOption: z.strictObject({ addOption: id, name }),
   renameInput: z.strictObject({ renameInput: id, name }),
   deleteInput: z.strictObject({ deleteInput: id }),
-  configuration: z.strictObject({ configuration: z.record(id, configurationValue).refine((values) => Object.keys(values).length > 0, 'name at least one input and its option') }),
+  configuration: z.strictObject({ configuration: z.record(id, configurationValue).refine((values) => Object.keys(values).length > 0, 'name at least one input and its value') }),
   passThrough: z.strictObject({ passThrough: id, to: id }),
   useVariableStudio: z.strictObject({ useVariableStudio: name }),
   insert: z.strictObject({ insert: z.strictObject({ from: insertFrom, part: name, configuration: configuration.optional(), name: name.optional(), ref: id.optional() }) }),

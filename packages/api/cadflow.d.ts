@@ -212,8 +212,9 @@ export type FeatureReference = { feature: string };
  *   takes its parts in: the value of each input of that Part Studio, by their ids, as a
  *   `ConfigurationValue`, such as `{ List_abc: 'Large', Length: '12.5 in' }`. A list takes an
  *   option's id here. Inputs left out keep their values. An input passed through from this Part
- *   Studio's configuration takes the value and follows it no more. cadflow sets only a reference
- *   that points at a Part Studio already, as Onshape's dialog makes one.
+ *   Studio's configuration takes the value and follows it no more. A number is not checked against
+ *   that input's range here, so keep it in range. cadflow sets only a reference that points at a
+ *   Part Studio already, as Onshape's dialog makes one.
  */
 export type ParameterValue = ItemValue | { [id: string]: ItemValue }[];
 

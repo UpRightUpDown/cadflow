@@ -50,7 +50,7 @@ describe('planChanges', () => {
     });
     expect(failure([{ addInput: { name: 'Size', options: [] } }]).message).toMatch(/^Change 1, addInput\.options:/);
     expect(failure([{ addInput: { name: 'Size', options: ['A', 'A'] } }]).message).toBe('Change 1: the input Size has two options named A.');
-    expect(failure([{ configuration: {} }]).message).toBe('Change 1, configuration: name at least one input and its option');
+    expect(failure([{ configuration: {} }]).message).toBe('Change 1, configuration: name at least one input and its value');
     expect(failure([{ addInput: { name: 'Size', options: ['A'], ref: 'x' } }, { add: { type: 'extrude', ref: 'x' } }]).message).toBe('Change 2 gives the ref x, which change 1 gave already.');
   });
 

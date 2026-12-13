@@ -1268,9 +1268,9 @@ describe('onshapeChanges', () => {
     page.sent.length = 0;
     expect(await run([{ passThrough: 'Width', to: 'FD' }, { passThrough: 'Mark', to: 'FD' }])).toHaveProperty('value');
     expect(page.sent).toEqual([]);
-    // Text held as an expression is set as text again.
-    expect(await run([{ edit: 'FD', parameters: { partStudio: { Width: 25, Hollow: true, Mark: 'B' } } }])).toHaveProperty('value');
-    expect(entries()).toEqual([['Enum', 'List_src', 'Small'], ['Quantity', 'Width', '25 mm'], ['Boolean', 'Hollow', true], ['String', 'Mark', 'B']]);
+    // Text held as an expression is set as text again, even text that reads as a number.
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { Width: 25, Hollow: true, Mark: '1234' } } }])).toHaveProperty('value');
+    expect(entries()).toEqual([['Enum', 'List_src', 'Small'], ['Quantity', 'Width', '25 mm'], ['Boolean', 'Hollow', true], ['String', 'Mark', '1234']]);
   });
 
   it('waits for the feature list to show a reference change, so the next step reads it as it is', async () => {

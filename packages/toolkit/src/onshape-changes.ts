@@ -700,8 +700,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // Sets a parameter to a value, by the kind of parameter Onshape's spec gives it. Geometry is a
   // Part Studio's: an Assembly's references are made by its own changes, never set by value.
   // `specs` are the specs of the parameters beside it, a feature's or an array item's. A feature
-  // list names features, which `features` finds by id or ref.
-  const fill = (parameter: Msg, type: string, specs: ParameterSpec[], value: PlannedValue, geometry?: (given: unknown[]) => Msg[], features?: (given: unknown[]) => string[]) => {
+  // list names features, which `features` finds by id or ref. `own` gives the kind of one of this Part
+  // Studio's configuration inputs, for a reference's input passed through from it.
+  const fill = (parameter: Msg, type: string, specs: ParameterSpec[], value: PlannedValue, geometry?: (given: unknown[]) => Msg[], features?: (given: unknown[]) => string[], own?: (inputId: string) => string | undefined) => {
     const id = String(parameter.parameterId);
     const kind = parameter.getMessageName();
     const wrong = (what: string) => new RangeError(`${type}'s ${id} takes ${what}.`);
@@ -743,7 +744,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           const found = (item.parameters as Msg[]).find((p) => p.parameterId === inner);
           if (!found) throw new RangeError(`An item of ${type}'s ${id} has no parameter ${inner}. Its parameters are ${itemSpecs.map((p) => p.parameterId).join(', ')}.`);
           try {
-            fill(found, type, itemSpecs, innerValue, geometry, features);
+            fill(found, type, itemSpecs, innerValue, geometry, features, own);
           } catch (error) {
             throw error instanceof RangeError ? new RangeError(`Item ${i + 1} of ${id}: ${error.message}`) : error;
           }
@@ -765,10 +766,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (given === undefined) return entry;
         // An input passed through keeps the value it would hold among its values.
         const held = entry.getMessageName() === 'bsedit.GBTMParameterConfigured' ? ((entry.values as Msg[] | undefined)?.[0]?.value as Msg | undefined) : entry;
-        // Text passed through is held as a quantity's expression with no units, as a count is: a
-        // value that is not a number is text.
-        const passedText = held?.getMessageName() === 'bsedit.GBTMParameterQuantity' && String(held.expression).startsWith('#') && !held.units && typeof given === 'string' && valueIn(given, '') === null;
-        const kind = passedText ? 'bsedit.GBTMParameterString' : held?.getMessageName();
+        // Text passed through is held as a quantity's expression naming this Part Studio's input, as
+        // a count is: that input's own kind tells them apart.
+        const passed = held?.getMessageName() === 'bsedit.GBTMParameterQuantity' && /^#\w+$/.test(String(held.expression)) ? own?.(String(held.expression).slice(1)) : undefined;
+        const kind = passed?.endsWith('String') ? 'bsedit.GBTMParameterString' : held?.getMessageName();
         const input = `${String(entry.parameterId)} of ${type}'s ${id}`;
         const base = { nodeId: entry.nodeId, parameterId: entry.parameterId };
         if (kind === 'bsedit.GBTMParameterEnum') {
@@ -843,12 +844,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       (given as ({ ids: string[] } | { sketchRegions: string })[]).map((g) =>
         'ids' in g ? make('bsedit.GBTMIndividualQuery', { deterministicIds: g.ids }) : make('bsedit.GBTMIndividualSketchRegionQuery', { featureId: target(g.sketchRegions).featureId }),
       );
+    const ownKind = (inputId: string) =>
+      ((call(use('configurations'), 'getElementConfiguration', elementId) as { getConfigurationParameters?: () => { gbtConfigurationParameter: Msg }[] } | undefined)?.getConfigurationParameters?.() ?? [])
+        .map((w) => w.gbtConfigurationParameter)
+        .find((p) => p.parameterId === inputId)
+        ?.getMessageName();
     const featuresNamed = (given: unknown[]): string[] => (given as { feature: string }[]).map((g) => target(g.feature).featureId);
     const fillAll = (parameters: Msg[], type: string, spec: Any, values: Record<string, PlannedValue>) => {
       for (const [id, value] of Object.entries(values)) {
         const parameter = parameters.find((p) => p.parameterId === id);
         if (!parameter) throw new RangeError(`${type} has no parameter ${id}. Its parameters are ${parameters.map((p) => p.parameterId).join(', ')}.`);
-        fill(parameter, type, specsOf(spec), value, geometry, featuresNamed);
+        fill(parameter, type, specsOf(spec), value, geometry, featuresNamed, ownKind);
       }
     };
 
@@ -892,7 +898,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             .map((p) => {
               const copy = p.clone();
               copy.nodeId = p.nodeId;
-              fill(copy, type, specsOf(spec), parameters[String(p.parameterId)]!, geometry, featuresNamed);
+              fill(copy, type, specsOf(spec), parameters[String(p.parameterId)]!, geometry, featuresNamed, ownKind);
               return copy;
             });
           if (matches()) return null;
