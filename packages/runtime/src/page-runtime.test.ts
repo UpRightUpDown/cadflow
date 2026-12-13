@@ -1582,7 +1582,7 @@ describe('startPage', () => {
         [10, { picked: null }],
       ]);
       // Never 999: that is Electron's preload world, where cadflow's own page runtime runs.
-      expect(page.worlds.map((w) => [w.id, w.name])).toEqual([[1000, 'outside control']]);
+      expect(page.worlds.map((w) => [w.id, w.name])).toEqual([[1000, 'cadflow']]);
       expect(page.worlds[0]?.context.shown).toEqual([
         ['point', 'Hole'],
         ['move', [1, 2, 3]],
@@ -2065,5 +2065,86 @@ describe('changes for outside programs', () => {
     await page.send(packages([]));
     await page.send({ type: 'call', call: 1, function: 'cadflow.assembly.someNewWrite', args: { a: 1 }, outside: ['p1'] });
     await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ what: ['assembly.someNewWrite {"a":1}'] })]));
+  });
+});
+
+describe("the progress notes of packages' hosts", () => {
+  // Records each note the library shows: its text and done as they change, and whether it ended.
+  const library = `globalThis.__cadflowScreen = () => ({ progress: (text, options) => {
+    const note = { text, done: undefined, ended: false, cancel: options && options.onCancel };
+    (globalThis.notes ??= []).push(note);
+    return { update: (t, d) => { note.text = t; note.done = d; }, end: () => { note.ended = true; } };
+  } });`;
+  type Note = { text: string; done?: number; ended: boolean; cancel?: () => void };
+  const task = (id: string, text: string, more: { done?: number; cancellable?: boolean } = {}) => ({ id, text, cancellable: false, ...more });
+
+  it('shows each note in a world of its own, keeps it up to date, ends it when it goes, and sends its Cancel', async () => {
+    const page = tab({}, undefined, undefined, { library, icon: () => null, dom: undefined as never });
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting', { cancellable: true }), task('globex/1', 'Globex: Reading')] });
+    await page.settle();
+    const notes = () => page.worlds[0]!.context.notes as Note[];
+    expect(page.worlds.map((w) => w.name)).toEqual(['cadflow']);
+    expect(notes().map((n) => [n.text, n.ended, typeof n.cancel])).toEqual([['Acme: Counting', false, 'function'], ['Globex: Reading', false, 'undefined']]);
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting 2 of 3', { done: 2 / 3, cancellable: true })] });
+    await page.settle();
+    expect(notes().map((n) => [n.text, n.done, n.ended])).toEqual([['Acme: Counting 2 of 3', 2 / 3, false], ['Globex: Reading', undefined, true]]);
+    notes()[0]!.cancel!();
+    expect(page.of('cancelHostTask')).toEqual([{ type: 'cancelHostTask', id: 'acme/1' }]);
+    // A note cancelled here that the main process still lists is not shown again.
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting 2 of 3', { done: 2 / 3, cancellable: true })] });
+    await page.settle();
+    expect(notes()).toHaveLength(2);
+  });
+
+  it('makes no world until a host shows a note, and none in a page without a screen', async () => {
+    const page = tab({}, undefined, undefined, { library, icon: () => null, dom: undefined as never });
+    await page.send({ type: 'hostTasks', tasks: [] });
+    await page.settle();
+    expect(page.worlds).toEqual([]);
+    const plain = tab();
+    await plain.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting')] });
+    await plain.settle();
+    expect(plain.worlds).toEqual([]);
+  });
+
+  it('shows the notes it has when a world that failed to start is made again for an outside program', async () => {
+    let fail = true;
+    const page = tab({}, async () => {
+      if (fail) {
+        fail = false;
+        throw new Error('The world could not be made.');
+      }
+    }, undefined, { library, icon: () => null, dom: undefined as never });
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting')] });
+    await page.settle();
+    expect(page.worlds).toEqual([]);
+    await page.send({ type: 'screen', call: 1, action: 'progress', args: { id: 'p1', text: 'Exporting' } });
+    await page.settle();
+    expect((page.worlds[0]!.context.notes as Note[]).map((n) => n.text).toSorted()).toEqual(['Acme: Counting', 'Exporting']);
+  });
+
+  it('tries a world that could not be made again for other notes, not for each update of the same ones', async () => {
+    let tries = 0;
+    const page = tab({}, async () => {
+      tries++;
+      throw new Error('The world could not be made.');
+    }, undefined, { library, icon: () => null, dom: undefined as never });
+    for (const done of [0.1, 0.2, 0.3]) {
+      await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting', { done })] });
+      await page.settle();
+    }
+    expect(tries).toBe(1);
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting'), task('globex/1', 'Globex: Reading')] });
+    await page.settle();
+    expect(tries).toBe(2);
+  });
+
+  it('shows the notes in the same world of cadflow\'s own that outside programs show things in', async () => {
+    const page = tab({}, undefined, undefined, { library, icon: () => null, dom: undefined as never });
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting')] });
+    await page.send({ type: 'screen', call: 1, action: 'progress', args: { id: 'p1', text: 'Exporting' } });
+    await page.settle();
+    expect(page.worlds.map((w) => w.name)).toEqual(['cadflow']);
+    expect((page.worlds[0]!.context.notes as Note[]).map((n) => n.text)).toEqual(['Acme: Counting', 'Exporting']);
   });
 });

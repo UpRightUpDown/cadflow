@@ -14,9 +14,9 @@ import type { Keymap } from './keymap.ts';
 import { OperationError } from './operations.ts';
 import { checkedAnswer, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
 import { within } from './host-runtime.ts';
-import { Hosts, type HostLimits, type HostProcess, type HostSpec } from './hosts.ts';
+import { Hosts, type HostLimits, type HostProcess, type HostSpec, type PickRequest } from './hosts.ts';
 import { worldPolicy } from './world-policy.ts';
-import { chosenFolderProblem, grantsOf, type Guarded } from './package-hosts.ts';
+import { chosenFolderProblem, grantsOf, pickedFileProblem, type Guarded } from './package-hosts.ts';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { packageReference, packageTypes } from './package-docs.ts';
 import { reachesOf, readPackage, readPackages, type PackageEntry } from './package-folder.ts';
@@ -205,7 +205,7 @@ export class Packages {
     onChange: () => void;
     toolkitFail: string[];
     /** How a package's host process is started; without it, no host runs. */
-    hosts?: { spawn: (spec: HostSpec) => HostProcess; limits?: Partial<HostLimits>; profileFolder?: string };
+    hosts?: { spawn: (spec: HostSpec) => HostProcess; limits?: Partial<HostLimits>; profileFolder?: string; pick?: (request: PickRequest) => Promise<string | null> };
     /** Asks the person about a change outside programs asked for in a tab. Left out, every such change is refused. */
     ask?: Asker;
     desktop?: Desktop;
@@ -234,10 +234,12 @@ export class Packages {
       notify: (pkg, text, given) => this.#notify(pkg, text, given),
       serve: (pkg, request) => this.#serve(pkg, request, 'page'),
       // Run for the programs whose call runs in its tab, it is theirs, as its package's code clicked it.
+      // No caller waits for the answer, so a failure also goes in the package's log, even one run as outside.
       runCommand: (pkg, command) =>
         void this.#commands.run(command, { source: programsNow().length > 0 ? 'outside' : 'shell' }).catch((error: unknown) => {
           this.#log('warn', pkg, `${command}: ${error instanceof Error ? error.message : String(error)}`);
         }),
+      cancelHostTask: (id) => this.hosts.cancel(id),
     });
     this.hosts = new Hosts({
       spawn:
@@ -249,9 +251,26 @@ export class Packages {
       log: options.log,
       say: (text, tone) => this.pages.say(text, tone),
       onChange: options.onChange,
+      // A note names its package, since it is not tied to the tab it shows in.
+      onTasks: () => this.pages.hostTasks(this.hosts.tasks().map(({ id, package: pkg, text, done, cancellable }) => ({ id, text: `${this.#find(pkg)?.entry.manifest?.name ?? pkg}: ${text}`, ...(done === undefined ? {} : { done }), cancellable }))),
       callOut: (from, id, args) => this.#callOut(from, id, args),
+      ...(options.hosts?.pick ? { pick: this.#guardPick(options.hosts.pick) } : {}),
       notify: (pkg, text, given) => this.#notify(pkg, text, given),
       serve: (pkg, request) => this.#serve(pkg, request, 'host'),
+    });
+    // Stops the step of changes in the tab on screen, which takes back what it made, or else the
+    // newest task of a package's host that can be cancelled, so it has no default key.
+    options.commands.register({
+      id: 'app.stop',
+      title: 'Stop what is running',
+      available: () => this.pages.step() !== null || this.hosts.tasks().some((task) => task.cancellable),
+      // What to stop is settled when asked, in the tab asked in: a step that ends while the chain
+      // runs leaves nothing to stop, rather than a host task the person did not mean.
+      capture: () => ({ tab: this.pages.activeId(), task: this.pages.step() === null ? this.hosts.tasks().findLast((t) => t.cancellable)?.id : undefined }),
+      run: (_args, captured) => {
+        const { tab, task } = captured as { tab: number | null; task: string | undefined };
+        if (!(task === undefined ? this.pages.stopStep(tab) : this.hosts.cancel(task))) throw new OperationError('not-available', 'Nothing is running that can be stopped.');
+      },
     });
     // Every command runs through its chain in the tab on screen.
     options.commands.setChain((event, final) => this.pages.command(event, final));
@@ -260,6 +279,16 @@ export class Packages {
       // A host hears its new settings; one whose chosen folder changed starts afresh.
       this.hosts.sync(this.#hostSpecs());
     });
+  }
+
+  // A file the person picked is checked as a chosen folder is: cadflow's own folders stay out of reach.
+  #guardPick(pick: (request: PickRequest) => Promise<string | null>) {
+    return async (request: PickRequest) => {
+      const path = await pick(request);
+      const problem = path === null ? null : pickedFileProblem(path, this.#guarded);
+      if (problem) throw new OperationError('not-allowed', `cadflow cannot give that file to ${request.package}. ${problem}`);
+      return path;
+    };
   }
 
   get folder(): string {

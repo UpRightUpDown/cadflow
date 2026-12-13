@@ -43,17 +43,20 @@ export interface CommandFinished {
   error?: { code: string; message: string };
 }
 
+/** Hears each command that finished, and what a failed one threw, for cadflow's own log only. */
+type FinishedListener = (event: CommandFinished, error?: unknown) => void;
+
 /** The one command system: the palette, keys, packages and outside control run through it. */
 export class Commands {
   readonly #specs = new Map<string, CommandSpec>();
   #chain: CommandChain = async (event, final) => ({ value: await final(event) });
-  readonly #finished = new Set<(event: CommandFinished) => void>();
+  readonly #finished = new Set<FinishedListener>();
 
   setChain(chain: CommandChain): void {
     this.#chain = chain;
   }
 
-  onFinished(listener: (event: CommandFinished) => void): () => void {
+  onFinished(listener: FinishedListener): () => void {
     this.#finished.add(listener);
     return () => this.#finished.delete(listener);
   }
@@ -109,7 +112,13 @@ export class Commands {
     const spec = this.#specs.get(id);
     if (!spec) throw new OperationError('command-not-found', `There is no command named ${id}.`);
     if (spec.person && options.source === 'outside') throw new OperationError('not-allowed', `Only you can ${spec.title.charAt(0).toLowerCase()}${spec.title.slice(1)}, from a key or the palette.`);
-    if (!(spec.available?.() ?? true)) throw new OperationError('not-available', `${spec.title} cannot run now.`);
+    const done = { command: id, source: options.source };
+    if (!(spec.available?.() ?? true)) {
+      // Not offered to the chain, but a button that asked for it hears why.
+      const error = new OperationError('not-available', `${spec.title} cannot run now.`);
+      this.#tell({ ...done, error: { code: error.code, message: error.message } }, error);
+      throw error;
+    }
     const event: CommandEvent = { command: id, args: options.args ?? {}, source: options.source };
     const captured = spec.capture?.();
     // The command may have gone while the chain ran, as when a handler turned its package off. A
@@ -119,7 +128,6 @@ export class Commands {
       if (!now) throw new OperationError('command-not-found', `There is no command named ${id}.`);
       return await now.run(passed.args, captured);
     });
-    const done = { command: id, source: options.source };
     try {
       // A command only the person runs answers them, as Allow does: no package's handler stands
       // between them and it, nor holds it while a change waits for that very answer.
@@ -129,12 +137,12 @@ export class Commands {
     } catch (error) {
       // An error nobody documented may name files or internals, as outside control's own calls hide.
       const known = error instanceof OperationError;
-      this.#tell({ ...done, error: known ? { code: error.code, message: error.message } : { code: 'failed', message: `${id} failed inside cadflow.` } });
+      this.#tell({ ...done, error: known ? { code: error.code, message: error.message } : { code: 'failed', message: `${id} failed inside cadflow.` } }, error);
       throw error;
     }
   }
 
-  #tell(event: CommandFinished): void {
-    for (const listener of this.#finished) listener(event);
+  #tell(event: CommandFinished, error?: unknown): void {
+    for (const listener of this.#finished) listener(event, error);
   }
 }

@@ -2333,9 +2333,9 @@ panel.render();
 progress(text: string, options?: { onCancel?: () => void }): ProgressNote;
 ```
 
-Shows a progress note at the bottom of the 3D view, with a Cancel button when you give `onCancel`, and answers the note. Cancel takes the note away and calls `onCancel`, where your code stops its task.
+Shows a progress note at the bottom of the 3D view, with a Cancel button when you give `onCancel`, and answers the note. Cancel takes the note away and calls `onCancel`, where your code stops its task. In host code, the note shows at the bottom of every tab, after your package's name, and your host keeps running until you end it; the person can also cancel the newest such note with the command Stop what is running, when no change of the model is running in the tab on screen.
 
-**Works in:** any Onshape document.
+**Works in:** any Onshape document, host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -2557,20 +2557,44 @@ Answers the full path of your data folder, `data/<your id>` in the user folder, 
 cadflow.log(`Acme keeps its files in ${cadflow.files.dataFolder()}.`);
 ```
 
+### cadflow.files.pick
+
+```ts
+pick(options?: FilePickOptions): Promise<PickedFile | null>;
+```
+
+Asks the person to pick a file in a dialog, titled with your package's name, and answers it, or null when they cancel. A file picked to open you may only read; one picked to save you may write and read. Files in cadflow's own user folder and browser profile are refused.
+
+**Works in:** host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-allowed`: The person picked a file in cadflow's own folders. The message says which.
+- `busy`: A dialog of your package already shows.
+- `invalid-args`: A filter is not `{ name, extensions }`.
+- `not-available`: Page code called it: files exist only in host code.
+
+**Example:**
+
+```ts
+const file = await cadflow.files.pick({ title: 'Choose a parts list', filters: [{ name: 'Lists', extensions: ['csv'] }] });
+if (file) cadflow.log(`${file.name} has ${(await cadflow.files.read(file)).split('\n').length} lines.`);
+```
+
 ### cadflow.files.read
 
 ```ts
-read(path: string, options?: { as?: 'text' | 'base64' }): Promise<string>;
+read(path: string | PickedFile, options?: { as?: 'text' | 'base64' }): Promise<string>;
 ```
 
-Reads a file and answers its text, or its bytes as base64 when you give `{ as: 'base64' }`.
+Reads a file, by path or as the person picked it, and answers its text, or its bytes as base64 when you give `{ as: 'base64' }`.
 
 **Works in:** host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-allowed`: The file is outside your data folder and the folders the person chose.
-- `file-not-found`: There is no such file.
+- `file-not-found`: There is no such file, or it was picked before your host last stopped.
 - `too-large`: The file is larger than 50 MB.
 - `invalid-args`: The path is not text, or `as` is not `text` or `base64`.
 - `not-available`: Page code called it: files exist only in host code.
@@ -2588,16 +2612,18 @@ if (folder) {
 ### cadflow.files.write
 
 ```ts
-write(path: string, text: string, options?: { as?: 'text' | 'base64' }): Promise<void>;
+write(path: string | PickedFile, text: string, options?: { as?: 'text' | 'base64' }): Promise<void>;
 ```
 
-Writes a file, replacing one that is there and making the folders it needs. Give `{ as: 'base64' }` to write bytes, such as a .glb or .stl, from base64.
+Writes a file, by path or as the person picked it to save, replacing one that is there and making the folders a path needs. Give `{ as: 'base64' }` to write bytes, such as a .glb or .stl, from base64.
 
 **Works in:** host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `not-allowed`: The file is outside your data folder and the folders the person chose, or in a folder you may only read.
+- `not-allowed`: The file is outside your data folder and the folders the person chose, or in a folder you may only read, or the person picked it to open.
+- `file-not-found`: It was picked before your host last stopped.
+- `too-large`: The file would be larger than 50 MB.
 - `invalid-args`: The path is not text, `as` is not `text` or `base64`, or the text is not base64 when you said it is.
 - `not-available`: Page code called it: files exist only in host code.
 
@@ -2903,6 +2929,25 @@ The error every `cadflow` function throws. `code` says what went wrong, as liste
 | Field | Type | Meaning |
 |---|---|---|
 | `code` | `string` | Such as `wrong-place` or `not-available`. |
+
+### PickedFile
+
+A file the person picked in a dialog, as `files.pick` answers it. Give it to `files.read` or `files.write` in place of a path. It reaches only that file, and only until your host stops.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `picked` | `number` | cadflow's number for it, in your host. |
+| `name` | `string` | The file's name, without its folder, such as `parts.csv`. |
+
+### FilePickOptions
+
+What `files.pick` asks for.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `save` | `boolean` | Ask where to save a file, which you may then write and read, in place of which file to open, which you may only read. |
+| `title` | `string` | The dialog's title, after your package's name. |
+| `filters` | `{ name: string; extensions: string[] }[]` | The kinds of file it offers, such as `{ name: 'Lists', extensions: ['csv'] }`; `*` is any. |
 
 ### FileEntry
 
@@ -5196,11 +5241,11 @@ Answers: `{ updated: string[]; waiting: string[]; failed: { id: string; message:
 
 ### packages.chooseFolder
 
-Ask the person to pick a package folder in a dialog, then get it ready to install as packages.install does. Answers no package when the person cancels. Access: full.
+Ask the person to pick a package folder in a dialog, then get it ready to install as packages.install does, on the Packages screen. It runs the packages.addFolder command, so a package listening for command.running hears it. Answers no package when the person cancels. Access: full.
 
 Arguments: none.
 
-Answers: `{ package?: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package?: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string }; stoppedBy?: string }`
 
 Errors:
 
