@@ -64,6 +64,55 @@ const view = cadflow.settings.get('acme.view');
 cadflow.log(`The view to turn to is ${view}.`);
 ```
 
+### cadflow.settings.set
+
+```ts
+set(id: string, value: SettingValue): Promise<SettingValue>;
+```
+
+Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved. It is saved to `settings.json`, the **Settings** screen shows it, and `setting.changed` is sent to every tab and your host before this answers. A folder setting gives your host that folder, so only the person chooses one.
+
+**Works in:** any Onshape document, host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `setting-not-found`: Your manifest declares no setting with that id.
+- `invalid-value`: The value is not one the setting takes.
+- `not-allowed`: The setting is a folder setting.
+- `not-saved`: `settings.json` could not be written. The message says why.
+- `invalid-args`: The value is not true or false, a number, a text or a list of texts.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const on = await cadflow.settings.set('acme.announce', !cadflow.settings.get('acme.announce'));
+cadflow.notify(on ? 'Acme announces again.' : 'Acme stays quiet.');
+```
+
+### cadflow.tabs.open
+
+```ts
+open(url: string): Promise<number>;
+```
+
+Opens an http or https address in a new tab, shows it, and answers the tab's id, as `tab.closing` names it. An Onshape document's address opens the document, with your package's code in it.
+
+**Works in:** any Onshape document, host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The address cannot be read, or is not http or https.
+- `not-allowed`: Ten tabs your package opened are still open. Code that opens a document as your package starts runs again in that document's tab, so it would open another, and another.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const tab = await cadflow.tabs.open('https://example.com/quote');
+cadflow.log(`The quote opened in tab ${tab}.`);
+```
+
 ### cadflow.events.on
 
 ```ts
@@ -837,9 +886,9 @@ Given a function in place of the changes, the step comes in parts, so your code 
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
+- `invalid-args`: A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature or material, or `elementId` is no Part Studio of the document. The message names it.
 - `cancelled`: A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
-- `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
+- `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
 - `wrong-place`: Without `elementId`, the tab on screen is not a Part Studio. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
@@ -2236,6 +2285,29 @@ cadflow.screen.menu([{ command: 'acme.count' }]);
 cadflow.screen.menu([]);
 ```
 
+### cadflow.screen.css
+
+```ts
+css(text: string): void;
+```
+
+Puts your stylesheet in Onshape's page, in place of the one you put there before, to restyle Onshape's own dialogs and controls. Give empty text to take it away; it also goes when your package is turned off. The CSS names Onshape's page as it is today, which cadflow does not check and Onshape changes without notice: a rule that no longer matches does nothing, and one that matches something else restyles that instead. Keep each rule narrow, and never hide what the person needs to work, such as a dialog's buttons. At most 100,000 characters.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The CSS is not text, or longer than 100,000 characters.
+- `screen-off`: Your interface was turned off in this tab after one of its components threw.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+cadflow.screen.css('#feature-dialog[feature-type="extrude"] .ns-dialog-title { font-style: italic; }');
+cadflow.screen.css('');
+```
+
 ### cadflow.files.dataFolder
 
 ```ts
@@ -2407,21 +2479,23 @@ cadflow.log(git.code === 0 ? git.stdout.trim() : `git failed: ${git.stderr}`);
 ### cadflow.notify
 
 ```ts
-notify(text: string): void;
+notify(text: string, options?: NoticeOptions): void;
 ```
 
-Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut.
+Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut. With `system`, it also reaches the person while cadflow is not in front, as the computer's own notification; with `sound`, a sound from your folder plays with it.
 
 **Works in:** any Onshape document, host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
+- `invalid-args`: The options are not `system` and `sound` as `NoticeOptions` says.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
 
 ```ts
 cadflow.notify('Acme is ready.');
+cadflow.notify('Time for a break.', { system: true, sound: 'sounds/chime.wav' });
 ```
 
 ### cadflow.log
@@ -2843,10 +2917,14 @@ A sketch to add at the end of the feature list. It goes `on` a default plane or 
 
 ### Material
 
-A part's material: one of your own, by its name and density in kilograms per cubic metre, as Onshape's Custom tab makes one, or a copy of another part's material, such as one from a library, by that part's id.
+A part's material, as Onshape's material dialog sets one:
+
+- `{ name }` picks a material from Onshape's Material Library by the name the dialog shows, such as `'Aluminum - 6061'`. - `{ name, library }` picks one from another material library your account has, by the library's name. - `{ name, density }` makes one of your own, in kilograms per cubic metre, as the dialog's Custom tab does. - `{ from }` copies another part's material, by that part's id.
+
+A library material comes from the library's latest version, with every property it defines.
 
 ```ts
-export type Material = { name: string; density: number } | { from: string };
+export type Material = { name: string } | { name: string; library: string } | { name: string; density: number } | { from: string };
 ```
 
 ### PartChange
@@ -3227,6 +3305,15 @@ A step about to be sent to Onshape, as `model.changing` carries it: the changes,
 export type ModelChangingEvent = { place: 'partStudio'; changes: Change[]; package: string } | { place: 'assembly'; changes: AssemblyChange[]; package: string };
 ```
 
+### NoticeOptions
+
+How a notice reaches the person besides cadflow's shell.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `system` | `boolean` | Also show it as the computer's own notification while cadflow's window is not in front. A click on it brings cadflow forward. |
+| `sound` | `string` | Play a sound with it: the path of a `.wav`, `.mp3` or `.ogg` file of up to 1 MB in your package's folder, such as `sounds/chime.wav`. A file cadflow cannot read or does not take is named in cadflow's log under your package's id, and the notice still shows. |
+
 ### CommandEvent
 
 A command about to run, as `command.running` carries it.
@@ -3262,7 +3349,7 @@ The events, by name, with what each carries: cadflow's, and those of the package
 | `place.changed` | `{ place: Place \| 'none'; previous: Place \| 'none' }` | After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. |
 | `document.opened` | `{ documentId: string; inThisTab: boolean }` | After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. |
 | `document.closed` | `{ documentId: string; inThisTab: boolean }` | After: another tab left a document, by going elsewhere or closing. |
-| `setting.changed` | `{ id: string; value: SettingValue }` | After: the person changed one of your package's settings, on the **Settings** screen or in `settings.json`. |
+| `setting.changed` | `{ id: string; value: SettingValue }` | After: one of your package's settings changed, on the **Settings** screen, in `settings.json`, or by your own code with `settings.set`. |
 | `package.changed` | `{ package: string; on: boolean }` | After: a package was turned on or off. A tab where a turned-off package's code ran loads again first, and its packages hear this once they have started. |
 | `person.idle` | `Record<string, never>` | After: no input anywhere on the computer for five minutes. |
 | `person.active` | `Record<string, never>` | After: input came again after the person was idle. |
@@ -3270,6 +3357,7 @@ The events, by name, with what each carries: cadflow's, and those of the package
 | `pointer.moved` | `{ over: string \| null }` | After: what is under the pointer in the 3D view changed, at most once a frame. `over` is Onshape's id of it, or null. |
 | `model.changing` | `ModelChangingEvent` | Before: a package, or an outside program as the package `outside`, is about to change the Part Studio or Assembly on screen, with `partStudio.change` or `assembly.change`; `place` says which. Pass on changed `changes`, or stop the step, which then fails with `cancelled`. |
 | `model.changed` | `{ elementId: string }` | After: the model changed, by an edit or an undo, by anyone. |
+| `dialog.opened` | `{ feature: string; featureId: string; isNew: boolean; parameters: string[] }` | After: one of Onshape's feature dialogs opened in the Part Studio or Assembly on screen, for a new feature or an edit, such as Extrude, a sketch or a mate, and its rows show. `feature` is its kind, such as `extrude`, `featureId` the feature's id as `partStudio.features` or `assembly.tree` gives it, `isNew` whether it is a new feature, and `parameters` the ids of the rows it shows as it opens, such as `depth`, which change as the person works. A dialog with no rows is not told. Your code may add to the dialog in Onshape's page, as any script on it can: the dialog is `#feature-dialog`, and each row is marked with its parameter's id in `data-parameter-id`. Onshape leaves what you add in place as it redraws the rows, and takes the dialog and what you added out of the page as it closes. These names are Onshape's, which it may change: if cadflow cannot find Onshape's controller for the dialogs, the event stops coming and the person is told once that part of cadflow is off, but if Onshape renames the dialog, its rows or what the controller says of the feature, the event stops coming and nothing says so. |
 
 ### EventName
 
@@ -4739,6 +4827,17 @@ Errors:
 - `not-saved`: settings.json could not be written.
 - `invalid-value`: The value does not fit the setting.
 - `not-allowed`: A folder setting gives a package's host its files, so an outside program needs full access to set one.
+
+### shell.notify
+
+Tell the person something, as a package's notify does: a short notice in the shell, and with system, the computer's own notification too while cadflow is not in front. A click on that brings cadflow forward. Such as when a program waits on the person. Access: act.
+
+Arguments:
+
+- `text`: `string`.
+- `system` (optional): `boolean`. Also the computer's own notification, while cadflow is not in front.
+
+Answers: `{}`
 
 ### shell.show
 
