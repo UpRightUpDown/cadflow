@@ -134,6 +134,16 @@ describe('onshapeDrawing', () => {
     expect(ran).toEqual(['^C^C']);
   });
 
+  it('sends a run or a cancel in the first part of the call, before any other task can run', () => {
+    const { root, ran, start } = editor();
+    const request = { fail: [], off: {}, element: 'e1', workspace: 'w1', sendBy: Date.now() + 15_000 };
+    void onshapeDrawing({ ...request, name: 'onshape.run', args: { id: 'OSNOTE', listed: true } }, root);
+    expect(ran).toEqual(['^C^C_OSNOTE']);
+    start();
+    void onshapeDrawing({ ...request, name: 'onshape.closeDialog', args: { asked: { open: true, counter: 21 } } }, root);
+    expect(ran).toEqual(['^C^C_OSNOTE', '^C^C']);
+  });
+
   it('turns off only what needs a missing piece', async () => {
     const { root } = editor();
     expect(await ask(root, 'onshape.commands', {}, ['drawingCommands'])).toMatchObject({ error: { code: 'not-available' } });
@@ -376,13 +386,45 @@ describe('withDrawing', () => {
     a.start();
     let shown = 'e1';
     const frame = inFrame(a.root);
-    // What is open is read a while after the close is asked for.
-    const kit = drawingKit(pageKit('drawing', () => shown), (code) => (code.includes('"drawing.command"') ? new Promise((resolve) => setTimeout(() => resolve(frame(code)), 100)) : frame(code)), []);
+    // The frame reads what is open as the close is asked for, and its answer comes a while after.
+    const kit = drawingKit(pageKit('drawing', () => shown), (code) => {
+      const found = frame(code);
+      return code.includes('"drawing.command"') ? new Promise((resolve) => setTimeout(() => resolve(found), 100)) : found;
+    }, []);
     const close = kit.raw.call('onshape.closeDialog', { pin: pinned(kit) });
     await vi.advanceTimersByTimeAsync(10);
     shown = 'e2';
     expect(await settled(close)).toMatchObject({ error: { code: 'wrong-place' } });
     expect(a.ran).toEqual([]);
+  });
+
+  // A frame that runs the code a while after it is asked to, if `now` still allows it then.
+  const late = (frame: (code: string) => Promise<unknown>, slow: (code: string) => boolean) => (code: string, now: () => boolean = () => true) =>
+    slow(code) ? new Promise((resolve) => setTimeout(() => resolve(now() ? frame(code) : null), 100)) : frame(code);
+
+  it('sends no run from a frame that would run it late, once another Drawing may show', async () => {
+    const a = editor();
+    const b = editor();
+    b.root.location.search = '?documentId=d1&workspaceId=w1&elementId=e2';
+    let shown = 'e1';
+    const both = async (code: string) => (await inFrame(a.root)(code)) ?? inFrame(b.root)(code);
+    // The person shows Drawing e2 just as the run leaves for the frame of e1, which still matches its own address.
+    const frame = late(both, (code) => code.includes('"onshape.run"') && ((shown = 'e2'), true));
+    const kit = drawingKit(pageKit('drawing', () => shown), frame, []);
+    expect(await kit.call('onshape.run', { id: 'OSNOTE', pin: pinned(kit) })).toMatchObject({ error: {} });
+    expect(a.ran).toEqual([]);
+    expect(b.ran).toEqual([]);
+  });
+
+  it('leaves alone a command the person opens before a frame that reads late would have read what was open', async () => {
+    const open = editor();
+    const kit = drawingKit(pageKit('drawing'), late(inFrame(open.root), (code) => code.includes('"drawing.command"')), []);
+    // Asked with nothing open; the person opens a command before the read would land.
+    const close = kit.raw.call('onshape.closeDialog', { pin: pinned(kit) });
+    await vi.advanceTimersByTimeAsync(10);
+    open.start();
+    expect(await settled(close)).toMatchObject({ error: {} });
+    expect(open.ran).toEqual([]);
   });
 
   it('learns nothing from a self-test the editor is too slow to answer, and tests again once it answers', async () => {
