@@ -845,7 +845,7 @@ export class PackagePages {
       // Its time is counted while nothing it waits on waits for the person.
       entry.expire = () => {
         clearTimeout(entry.timer);
-        since = Date.now();
+        since = performance.now();
         entry.timer = setTimeout(() => {
           this.#calls.delete(call);
           if (outside.length > 0) page.link.send({ type: 'gaveUp', call });
@@ -854,7 +854,7 @@ export class PackagePages {
       };
       entry.stop = () => {
         clearTimeout(entry.timer);
-        left = Math.max(0, left - (Date.now() - since));
+        left = Math.max(0, left - (performance.now() - since));
       };
       if (this.#waitsOnPerson(entry)) entry.held = true;
       else entry.expire();

@@ -3621,12 +3621,19 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (stopAsked) throw stopped(done, done);
       let timer: ReturnType<typeof setTimeout> | undefined;
       let settled = false;
+      // A part the person refused gives the package back only the rest of its minute.
+      let left = 60_000;
+      let since = 0;
       const answer = await new Promise<unknown>((resolve, reject) => {
-        const wait = () => (timer = setTimeout(() => resolve(late), 60_000));
+        const wait = () => {
+          since = performance.now();
+          timer = setTimeout(() => resolve(late), left);
+        };
         wait();
         wake = () => resolve(halted);
         const hold = () => {
           clearTimeout(timer);
+          left = Math.max(0, left - (performance.now() - since));
           return () => void (settled || wait());
         };
         Promise.resolve()

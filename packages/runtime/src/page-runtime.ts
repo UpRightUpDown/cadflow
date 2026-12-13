@@ -569,7 +569,7 @@ function described(name: string, args: unknown): string[] {
     if (name === 'variableStudio.deleteVariable') return [`Delete variable ${String(given.name)}`];
     if (name === 'document.addVariableStudio') return ['Add a Variable Studio'];
     if (name === 'document.import') return [`Import ${String(isJsonObject(given.file) ? given.file.name : 'a file')}`];
-    if (name === 'onshape.run') return [`Open Onshape's ${String(given.id)} dialog`];
+    if (name === 'onshape.run') return [`Run Onshape's ${String(given.id)} command`];
     if (name === 'onshape.closeDialog') return ['Close the open dialog'];
     if (name === 'onshape.undo') return ['Undo'];
     if (name === 'onshape.redo') return ['Redo'];

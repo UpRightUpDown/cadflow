@@ -1724,6 +1724,24 @@ describe('onshapeChanges', () => {
       expect(late).toEqual({ error: { code: 'failed', message: 'The package sent no more changes, nor ended the step, within a minute.' } });
     });
 
+    it('gives the package only the rest of its minute once the person refuses a part it sent', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      let start = 0;
+      const late = await changes.call('partStudio.change', {
+        elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]),
+        more: async (_result: unknown, hold: () => () => void) => {
+          start = Date.now();
+          // The part comes 55 seconds in; the person refuses it at once.
+          await new Promise((done) => setTimeout(done, 55_000));
+          hold()();
+          return new Promise(() => {});
+        },
+      });
+      expect(late).toEqual({ error: { code: 'failed', message: 'The package sent no more changes, nor ended the step, within a minute.' } });
+      expect(Date.now() - start).toBeLessThan(61_000);
+    });
+
     it('gives a part a library material in a later part, reading the library once for the whole step', async () => {
       const page = studio({ secondPart: true });
       const changes = onshapeChanges({ fail: [] }, page.root);

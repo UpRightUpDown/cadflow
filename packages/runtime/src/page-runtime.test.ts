@@ -993,7 +993,7 @@ describe('startPage', () => {
         (world.finish as () => void)();
         await world.step;
         (globex.release as () => void)();
-        await vi.waitFor(() => expect(page.of('trace').flatMap((m) => m.entries).some((e) => e.name === 'acme.a.nudge' && e.error)).toBe(true));
+        await vi.waitFor(() => expect(page.of('error').some((m) => m.call === 1)).toBe(true));
         expect(page.of('ask')).toEqual([]);
         expect(plans).toHaveLength(1);
       });
@@ -1008,7 +1008,7 @@ describe('startPage', () => {
         await vi.waitFor(() => expect(page.of('unask')).toEqual([{ type: 'unask', ask }]));
         await page.send({ type: 'answered', ask, allowed: false, reason: 'The change ended before you answered, so nothing was sent.' });
         // The part's function hears that nothing was sent, and the step ended as its function did.
-        await vi.waitFor(() => expect(page.of('trace').flatMap((m) => m.entries).find((e) => e.name === 'acme.a.nudge')?.error?.message).toBe('The change ended before you answered, so nothing was sent.'));
+        await vi.waitFor(() => expect(page.of('error')).toEqual([expect.objectContaining({ call: 1, code: 'refused', message: 'The change ended before you answered, so nothing was sent.' })]));
         expect(await (world.step as Promise<unknown>)).toEqual({ added: ['F1'], refs: {} });
         expect(plans).toHaveLength(1);
         expect(clock.resumed).toBe(1);
@@ -1911,9 +1911,10 @@ describe('changes for outside programs', () => {
       const before = sent.length;
       await page.send({ type: 'call', call, function: `cadflow.${name}`, args: given[name] ?? {}, outside: ['p1'] });
       await vi.waitFor(() => expect(page.of('ask').length > asks || [...page.of('result'), ...page.of('error')].some((m) => m.call === call)).toBe(true));
-      // Whatever the toolkit was handed for this call without an ask, under any name, counts.
+      // Whatever the toolkit was handed for this call before any ask, under any name, counts: a
+      // function that asks may read first, but never write.
       if (page.of('ask').length > asks) asked.push(name);
-      else for (const reached of sent.slice(before)) unasked.add(reached.name);
+      for (const reached of sent.slice(before)) unasked.add(reached.name);
     }
     expect(asked).toEqual(expect.arrayContaining(Object.keys(given)));
     // A function added to the api lands here or asks: deciding which is part of adding it.
@@ -1972,6 +1973,8 @@ describe('changes for outside programs', () => {
       'view.isolate',
       'view.picture',
       'onshape.commands',
+      // Read by the runtime itself as a run or close is asked for: which tab and dialog it meant.
+      'onshape.pin',
     ].toSorted());
   });
 
