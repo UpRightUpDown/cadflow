@@ -1475,7 +1475,7 @@ describe('onshapeChanges', () => {
     expect(page.sent).toContain('ui.GBTUiCancel');
     const noMax = studio({ derived: true, widthNoMax: true });
     const run = (step: unknown[]) => onshapeChanges({ fail: [] }, noMax.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
-    expect(await run([{ edit: 'FD', parameters: { partStudio: { Size: 'Large' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Onshape gave Width without its range') } });
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { Size: 'Large' } } }])).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('Onshape gave Width without its range') } });
     expect(noMax.sent).toEqual([]);
   });
 

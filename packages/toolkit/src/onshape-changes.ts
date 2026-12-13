@@ -2517,7 +2517,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const range = spec.rangeAndDefault ?? {};
       const units = String(range.units ?? '');
       // A number without its range or default would be checked or filled in wrong.
-      if (type === 'quantity' && ![range.minValue, range.maxValue, range.defaultValue].every(Number.isFinite)) throw new RangeError(`Onshape gave ${name} without its range and default, so cadflow cannot check a value for it or read it.`);
+      if (type === 'quantity' && ![range.minValue, range.maxValue, range.defaultValue].every(Number.isFinite)) throw fail('not-available', `Onshape gave ${name} without its range and default, so cadflow cannot check a value for it or read it.`);
       const fallback: Given = type === 'list' ? String(spec.defaultValue) : type === 'checkbox' ? spec.defaultValue === true : type === 'quantity' ? expressionOf(Number(range.defaultValue ?? 0), units) : String(spec.defaultValue ?? '');
       const wrong = (what: string) => new RangeError(`${name} is a ${type === 'quantity' ? 'number' : type} input: give it ${what}.`);
       const set = (given: Given): Given => {
