@@ -1,8 +1,7 @@
 import type { WatchedOutside } from '@cadflow/contracts/events';
 import { eventKinds, panelCommands } from '@cadflow/contracts/package';
 import { noticeOptions, packageRequest, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
-import type { SettingValue } from '@cadflow/contracts/shell';
-import { sameValue } from './setting-value.ts';
+import { sameValue, type SettingValue } from '@cadflow/contracts/shell';
 import type { ToolkitAnswer, ToolkitCheck } from '@cadflow/toolkit/onshape-base';
 import { withDrawing } from '@cadflow/toolkit/onshape-drawing';
 import type { Watch } from '@cadflow/toolkit/onshape-page';
@@ -15,6 +14,7 @@ import { jsonCopy, Listeners } from './chain.ts';
 import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
 import { PageScreen, type PageDom } from './page-screen.ts';
 import type { IconNode, ScreenRaw } from './screen-types.ts';
+import { worldPolicy } from './world-policy.ts';
 
 /** What the page runtime needs from Electron in a tab's preload; a test gives its own. */
 export interface PageHost {
@@ -22,8 +22,8 @@ export interface PageHost {
   onMessage(listener: (message: MainToPage) => void): void;
   /** Starts the toolkit, `onshapeToolkit`, in the page's own world, treating the pieces `fail` names as missing. */
   toolkit(fail: string[]): { toolkit: OnshapePage; screen: OnshapeScreen };
-  /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
-  world(id: number, name: string, api: RawApi | OutsideRaw, scripts: { code: string; url: string }[]): Promise<void>;
+  /** Makes a new isolated world under `policy`, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
+  world(id: number, name: string, api: RawApi | OutsideRaw, scripts: { code: string; url: string }[], policy: string): Promise<void>;
   /** Runs one more script in a world `world` made. */
   run(id: number, script: { code: string; url: string }): Promise<void>;
   /**
@@ -41,6 +41,13 @@ export interface PageHost {
    * sleep again after. A tab out of sight is throttled, and its page reads Onshape's answers late.
    */
   awake?(on: boolean): void;
+}
+
+/** The toolkit a tab runs, made in the page's own world, with the Drawing's functions and self-test. */
+export function tabToolkit(host: Pick<PageHost, 'toolkit' | 'drawing'>, fail: string[]) {
+  const made = host.toolkit(fail);
+  const toolkit = withDrawing(made.toolkit, host.drawing ? (code) => host.drawing!(code) : undefined, fail);
+  return { toolkit, screen: made.screen, drawingTest: toolkit.drawingTest };
 }
 
 /** The object a package's world gets. The bootstrap below wraps it into `cadflow`. */
@@ -337,7 +344,9 @@ const bootstrap = `(() => {
       name: () => toolkit('document.name'),
       setUnits: (units) => toolkit('document.setUnits', { units }),
       switchWorkspace: (workspace) => toolkit('document.switchWorkspace', { workspace }),
+      tabs: () => toolkit('document.tabs'),
       units: () => toolkit('document.units'),
+      workspaces: () => toolkit('document.workspaces'),
     }),
     documents: Object.freeze({
       contents: (document, version) => toolkit('documents.contents', { document, version }),
@@ -508,6 +517,8 @@ const leavesModel = new Set([
   'document.name',
   'document.units',
   'document.featureStudios',
+  'document.tabs',
+  'document.workspaces',
   'document.switchWorkspace',
   'documents.find',
   'documents.versions',
@@ -1014,7 +1025,8 @@ export function startPage(host: PageHost): void {
     if (['document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'assembly.setPartNumber', ...studioWrites].includes(name)) {
       const given = {
         ...(isJsonObject(args) ? args : {}),
-        ...(name === 'document.switchWorkspace' ? {} : { workspaceId: workspaceNow() }),
+        // A switch is bound only by the workspace it was asked from, as it moves the tab itself.
+        ...(name === 'document.switchWorkspace' ? { from: workspaceNow() } : { workspaceId: workspaceNow() }),
         // A part number or variable also goes only to the tab on screen when it was asked for.
         ...(name === 'assembly.setPartNumber' || studioWrites.includes(name) ? { elementId: toolkit.element() } : {}),
       };
@@ -1406,7 +1418,7 @@ export function startPage(host: PageHost): void {
       const begun = performance.now();
       // The screen library goes first: the bootstrap puts what it makes on cadflow.screen.
       const library = host.screen ? [{ code: host.screen.library, url: 'cadflow-package:///screen.js' }] : [];
-      return host.world(run.world, pkg.id, api, [...library, { code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }]).then(
+      return host.world(run.world, pkg.id, api, [...library, { code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }], pkg.policy).then(
         () => {
           const ok = !failed && run.alive;
           if (ok) host.send({ type: 'started', package: pkg.id, revision: pkg.revision, ms: since(begun) });
@@ -1491,7 +1503,7 @@ export function startPage(host: PageHost): void {
   const evaluating = new Map<number, { pkg: string; done: (answer: { json?: string } | { error: { message: string; stack: string } }) => void }>();
   // What outside programs show in this tab runs in a world of cadflow's own, made when one first
   // shows something, as a package named outside, an id no package may take.
-  const outsideScreen: PagePackage = { id: 'outside', name: 'Outside control', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [], panels: [] };
+  const outsideScreen: PagePackage = { id: 'outside', name: 'Outside control', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [], panels: [], policy: worldPolicy({ network: [], onshape: false }) };
   let outsideWorld: Promise<((action: string, args: JsonObject) => Promise<FunctionAnswer>) | null> | null = null;
   // A question or a pick nobody answers ends after five minutes, as Esc ends it.
   const outsideWait = 5 * 60_000;
@@ -1504,7 +1516,7 @@ export function startPage(host: PageHost): void {
         { code: library, url: 'cadflow-package:///screen.js' },
         { code: outsideBootstrap, url: 'cadflow-outside:///bootstrap.js' },
       ];
-      host.world(nextWorld++, 'outside control', api, scripts).then(() => resolve(null), () => resolve(null));
+      host.world(nextWorld++, 'outside control', api, scripts, outsideScreen.policy).then(() => resolve(null), () => resolve(null));
     });
     const serve = await outsideWorld;
     if (!serve) return host.send({ type: 'error', call, code: 'not-available', message: 'cadflow could not make the world outside programs show things in, in this tab.' });
@@ -1581,11 +1593,7 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          const made = host.toolkit(message.toolkit.fail);
-          const page = withDrawing(made.toolkit, host.drawing ? (code) => host.drawing!(code) : undefined, message.toolkit.fail);
-          drawingTest = page.drawingTest;
-          toolkit = page;
-          screenKit = made.screen;
+          ({ toolkit, screen: screenKit, drawingTest } = tabToolkit(host, message.toolkit.fail));
           screen.toolkitReady();
           waitForDocument(readyEvery, Date.now() + readyFor, () => {
             check();

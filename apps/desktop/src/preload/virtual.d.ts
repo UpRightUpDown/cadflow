@@ -1,4 +1,10 @@
-// What screen-build.ts builds into a tab's preload.
+// What screen-build.ts and toolkit-build.ts build into a tab's preload.
+declare module 'virtual:cadflow-toolkit' {
+  import type { onshapeToolkit } from '@cadflow/toolkit/onshape-toolkit';
+  /** `onshapeToolkit` and all it imports in one function, for the page's own world. */
+  export default function toolkitWorld(options: { fail: string[] }): ReturnType<typeof onshapeToolkit>;
+}
+
 declare module 'virtual:cadflow-screen-world' {
   /** cadflow's screen library, as one script for a package's world. */
   const code: string;

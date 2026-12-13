@@ -190,6 +190,21 @@ export function pageKit(world: PageWorld): { watch: WatchPage } {
     return typeof last === 'string' ? last : null;
   };
 
+  // The document's tabs in the order of the tab bar. Every app's tab, a Drawing's too, is of one
+  // type, so a Drawing is told by its data.
+  const tabKinds: Record<number, string> = { 0: 'partStudio', 1: 'assembly', 3: 'featureStudio', 8: 'variableStudio' };
+  const tabsOf = (document: unknown) => {
+    if (!has(document, 'getElements')) throw new Missing('Found the document, but not its tabs.');
+    const tabs = (document as { getElements(): unknown[] }).getElements();
+    if (!tabs.every((tab) => typeof get(tab, 'elementId') === 'string' && typeof get(tab, 'name') === 'string')) throw new Missing("Found the document's tabs, but not in the shape cadflow expects.");
+    return tabs
+      .toSorted((a, b) => Number(get(a, 'index') ?? 0) - Number(get(b, 'index') ?? 0))
+      .map((tab) => ({
+        elementId: get(tab, 'elementId') as string,
+        name: get(tab, 'name') as string,
+        type: get(tab, 'dataType') === 'onshape-app/drawing' ? 'drawing' : (tabKinds[Number(get(tab, 'elementType'))] ?? 'other'),
+      }));
+  };
   // Onshape's own names for the standard views, by the names a person uses.
   const views: Record<string, string> = { isometric: 'Isometric', dimetric: 'Dimetric', trimetric: 'Trimetric', top: 'XY', front: 'XZ', right: 'YZ' };
   const states = ['ok', 'info', 'warning', 'error'];
@@ -742,6 +757,11 @@ export function pageKit(world: PageWorld): { watch: WatchPage } {
         };
       },
     },
+    'document.tabs': {
+      places: inDocument,
+      needs: ['documentModel'],
+      run: () => tabsOf(use('documentModel')),
+    },
     'partStudio.features': {
       places: ['partStudio'],
       needs: ['activeElement', 'featureList'],
@@ -1150,6 +1170,11 @@ export function pageKit(world: PageWorld): { watch: WatchPage } {
         const tree = use('assemblyTree') as Map<string, TreeNode>;
         const occurrences = use('occurrences') as Record<string, { occurrenceData?: { transform: Record<string, number>; isFixed: boolean; isHidden: boolean } }>;
         const documentId = String(get(use('documentModel'), 'documentId'));
+        // Tab names are extra: a tab list cadflow cannot read leaves a source its ids.
+        const tabNames = new Map<string, string>();
+        try {
+          for (const tab of tabsOf(use('documentModel'))) tabNames.set(tab.elementId, tab.name);
+        } catch {}
         // Onshape's own word on each version an instance comes from, by the version's id and the
         // tab's, as its instance list marks it. Onshape fills it a moment after the Assembly opens,
         // and never marks standard content or an instance from a revision this way.
@@ -1158,6 +1183,14 @@ export function pageKit(world: PageWorld): { watch: WatchPage } {
           const from = node.referenceData;
           return node.standardContent !== true && node.revisionData?.isValidRevisionReference?.() !== true && !!from?.versionId && versions[`${from.versionId}${from.elementId ?? ''}`]?.isOutOfDate === true;
         };
+        // Onshape's tree keeps only ids; a tab of this workspace is named by the tab bar.
+        const sourceOf = (from: string, versionId: string, elementId: string, partId: string) => ({
+          documentId: from,
+          versionId,
+          elementId,
+          tab: from === documentId && !versionId ? (tabNames.get(elementId) ?? null) : null,
+          partId,
+        });
         const kind = (node: TreeNode | undefined) => node?.getMessageName().replace('assembly.tree.GBTAssemblyTree', '');
         // An instance or folder at the top sits by its own id; one in a folder by the folder's path,
         // a dot and its id. Onshape's own lists sit at the top too.
@@ -1192,12 +1225,7 @@ export function pageKit(world: PageWorld): { watch: WatchPage } {
             id: ids.at(-1)!,
             path: ids,
             name: String(node.displayName ?? ''),
-            source: {
-              documentId: node.referenceData?.documentId || documentId,
-              elementId: String(node.referenceData?.elementId ?? ''),
-              partId: String(node.partOrFeatureId ?? ''),
-              versionId: String(node.referenceData?.versionId ?? ''),
-            },
+            source: sourceOf(node.referenceData?.documentId || documentId, String(node.referenceData?.versionId ?? ''), String(node.referenceData?.elementId ?? ''), String(node.partOrFeatureId ?? '')),
             outOfDate: outOfDate(node),
             position: [mm(t.m03), mm(t.m13), mm(t.m23)],
             axes: { x: [unit(t.m00), unit(t.m10), unit(t.m20)], y: [unit(t.m01), unit(t.m11), unit(t.m21)], z: [unit(t.m02), unit(t.m12), unit(t.m22)] },

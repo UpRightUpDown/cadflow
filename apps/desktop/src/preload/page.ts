@@ -6,6 +6,7 @@ import { startPage, type PageHost } from '@cadflow/runtime/page-runtime';
 import { watchSignIn } from '@cadflow/runtime/sign-back-in';
 import { iconShape } from 'virtual:cadflow-icons';
 import library from 'virtual:cadflow-screen-world';
+import toolkitWorld from 'virtual:cadflow-toolkit';
 import { reportTextFocus } from './editable.ts';
 import { pageDom } from './page-dom.ts';
 
@@ -21,11 +22,11 @@ startPage({
   onMessage: (listener) => ipcRenderer.on(channels.page, (_event, message: MainToPage) => listener(message)),
   // The toolkit runs in the page's own world, where Onshape's objects are. What it hands back is
   // reached through Electron's bridge, which copies data and passes functions as calls.
-  toolkit: ((make: (options: { fail: string[] }) => unknown, fail: string[]) => contextBridge.executeInMainWorld({ func: make, args: [{ fail }] })) as PageHost['toolkit'],
-  // Each package gets a world of its own. Its policy allows no requests of its own: a
-  // package's page code has no network.
-  world: async (id, name, api, scripts) => {
-    webFrame.setIsolatedWorldInfo(id, { securityOrigin: location.origin, csp: "default-src 'none'", name: `cadflow package ${name}` });
+  toolkit: (fail) => contextBridge.executeInMainWorld({ func: toolkitWorld, args: [{ fail }] }) as ReturnType<PageHost['toolkit']>,
+  // Each package gets a world of its own, whose policy lets its page code reach only what its
+  // manifest asks for (see world-policy.ts).
+  world: async (id, name, api, scripts, policy) => {
+    webFrame.setIsolatedWorldInfo(id, { securityOrigin: location.origin, csp: policy, name: `cadflow package ${name}` });
     contextBridge.exposeInIsolatedWorld(id, '__cadflowRaw', api);
     await webFrame.executeJavaScriptInIsolatedWorld(id, scripts);
   },

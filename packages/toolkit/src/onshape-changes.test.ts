@@ -257,7 +257,7 @@ const specSet = [
   { gbtSpec: { featureType: 'originCube', namespace: shafts, linkedLocationName: studioNames[shafts] } },
 ];
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent' } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean | 'silent'; without?: string[] } = {}) {
   const sent: string[] = [];
   // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are
   // Small and Large, at a Width of 20 mm, not Hollow, with Mark A.
@@ -757,7 +757,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     registering = new Promise((resolve) => setTimeout(resolve, ms));
     setTimeout(() => (registering = null), ms);
   };
-  const exported = Object.fromEntries([...classes.values()].map((c, i) => [`x${i}`, c]));
+  // Onshape's message classes, less any a release of Onshape may not have.
+  const exported = Object.fromEntries([...classes].filter(([name]) => !options.without?.includes(name)).map(([, c], i) => [`x${i}`, c]));
   // Onshape's own material library and one the account added, as its material service reads them.
   const answers = (value: unknown) => ({ subscribe: (to: { next(v: unknown): void }) => void setTimeout(() => to.next(value), 1) });
   const onshapeLibrary = { libraryName: 'Onshape Material Library', documentId: '2718281828459eacfeeda11f', elementId: '6bbab304a1f64e7d640a2d7d' };
@@ -1013,6 +1014,23 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges({ fail: ['splineFit'] }, page.root);
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ spline: [[0, 0], [1, 1]] }] } }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('splineFit') } });
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ slot: 'l', width: 1 }, { line: 'l', from: [0, 0], to: [5, 0] }] } }]) })).toHaveProperty('value');
+  });
+
+  it('commits no new sketch once its tab has left the screen, and draws nothing more into it', async () => {
+    const page: ReturnType<typeof studio> = studio({ beforeSend: (name) => name === 'ui.sketch.GBTUiSketchAddSplineCall' && page.switchTab('e9') });
+    const step = { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ spline: [[0, 0], [1, 1]] }, { line: 'l', from: [0, 0], to: [5, 0] }, { slot: 'l', width: 1 }] } }]) };
+    expect(await onshapeChanges({ fail: [] }, page.root).call('partStudio.change', step)).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(page.sent.slice(-3)).toEqual(['ui.GBTUiAddFeatureCall', 'ui.sketch.GBTUiSketchAddSplineCall', 'ui.GBTUiCancel']);
+  });
+
+  it("draws a sketch with no text when Onshape has no font list, and turns off only text", async () => {
+    const page = studio({ without: ['ui.sketch.GBTUiGetSketchFontsCall'] });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    // As the app does on load: the self-test finds the class missing and turns off only text.
+    expect(changes.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['sketchText']);
+    const draw = (entities: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities } }]) });
+    expect(await draw([{ line: 'l', from: [0, 0], to: [5, 0] }, { slot: 'l', width: 1 }])).toHaveProperty('value');
+    expect(await draw([{ text: 'cadflow', at: [0, 0], height: 5 }])).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('sketchText') } });
   });
 
   it('changes a Part Studio that is not on screen, then goes back to the tab on screen', async () => {

@@ -25,6 +25,8 @@ Onshape's client is one webpack build in TypeScript, over AngularJS 1, Backbone,
 | The document model | `btTs.ui.model.document.Model.getOpenDocumentModel()` | The active element (`getActiveElement()`), each element by id, the document's and each element's `microversionId`, `workspaceId`, `canEdit` |
 | The socket | `BTMessageConnection.currentConnections['bt.model.main']` | Every edit, push and reply |
 
+Each element's `get('index')` is its place in the tab bar, and `get('elementType')` its kind: 0 a Part Studio, 1 an Assembly, 3 a Feature Studio, 8 a Variable Studio, and 5 every app's tab, a Drawing being the one whose `dataType` is `onshape-app/drawing`.
+
 `btTs` is filled once a document loads and is empty before. Each of these can also be found by a needle, as `02_onshape.md` describes, though the toolkit does not. The ones that hold: `getOpenDocumentController(){`, `getOpenDocumentModel(){` together with `getOpenDocumentActiveElement(){`, `getCommandToolbarModel(){` for the undo list's `undoStrings` and `redoStrings`, and `"bt.selectionMgr.processSelection"` for the selection manager.
 
 - **Feature specs**: read `FeatureSpecManager.instance` and never call `getSingleton()`, which makes a second, empty one.

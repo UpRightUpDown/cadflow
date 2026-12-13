@@ -14,9 +14,10 @@ const onshapeDocument = (options: { fail: string[] }, root: unknown) => {
 
 const workspaces = ['4775484f57937ba8942e9b6f', 'e92963ac762de8cd0e8c40cf'];
 
-function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: string; noUnits?: boolean; document?: { id: string; name: string } | null } = {}) {
+function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: string; noUnits?: boolean; document?: { id: string; name: string } | null; listed?: unknown } = {}) {
   const sent: Record<string, unknown>[] = [];
   const visits: string[] = [];
+  const lists: string[] = [];
   // Onshape's units, by its number for each kind of quantity.
   let units: Record<number, string> = { 3: 'inch', 4: 'degree', 5: 'pound', 6: 'second', 17: 'squareInch', 18: 'cubicInch' };
   const settings = {
@@ -76,8 +77,17 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
         },
       },
       injector: {
-        // Onshape's own record of the open document, which it keeps from the document's load.
-        DocumentPropertyService: { getCurrentDocument: () => (options.document === undefined ? { id: 'd1', name: 'Gearbox' } : options.document) },
+        // Onshape's own record of the open document, which it keeps from the document's load, and
+        // the service its Versions and history panel lists the workspaces with, all at once.
+        DocumentPropertyService: {
+          getCurrentDocument: () => (options.document === undefined ? { id: 'd1', name: 'Gearbox' } : options.document),
+          DocumentWorkspaceResource: {
+            query: (params: { documentId: string; offset: number }) => (lists.push(params.documentId), {
+              subscribe: ({ next }: { next(value: unknown): void }) =>
+                next(params.documentId === 'd1' ? (options.listed ?? [{ id: workspaces[0], name: 'Main' }, { id: workspaces[1], name: 'Design' }]) : []),
+            }),
+          },
+        },
         StateService: {
           goToDocumentWorkspace(documentId: string, workspaceId: string) {
             visits.push(`${documentId}/${workspaceId}`);
@@ -94,7 +104,7 @@ function page(options: { canEdit?: boolean; unitsShowIn?: number; landsIn?: stri
   };
   // Another workspace opening in the tab, as by the person or another package.
   const openWorkspace = (workspaceId: string | null) => (open = workspaceId === null ? (null as unknown as typeof open) : model(workspaceId, true));
-  return { root, sent, visits, units: () => units, open: openWorkspace };
+  return { root, sent, visits, lists, units: () => units, open: openWorkspace };
 }
 
 // Units are asked for in the workspace open then, as the page runtime asks for them.
@@ -215,29 +225,74 @@ describe('document.setUnits', () => {
   });
 });
 
+describe('document.workspaces', () => {
+  it('lists the workspaces by id and name, as the Versions and history panel does', async () => {
+    const { root } = page();
+    expect(await call(root, 'document.workspaces')).toEqual({ value: [{ id: workspaces[0], name: 'Main' }, { id: workspaces[1], name: 'Design' }] });
+  });
+});
+
 describe('document.switchWorkspace', () => {
-  it("opens the workspace with Onshape's own navigation and answers once it shows a tab", async () => {
+  it("opens the workspace by its id or its name with Onshape's own navigation, and answers once it shows a tab", async () => {
     const { root, visits } = page();
     expect(await call(root, 'document.switchWorkspace', { workspace: workspaces[1] })).toEqual({ value: { workspaceId: workspaces[1] } });
-    expect(visits).toEqual([`d1/${workspaces[1]}`]);
+    expect(await call(root, 'document.switchWorkspace', { workspace: 'Main' })).toEqual({ value: { workspaceId: workspaces[0] } });
+    expect(visits).toEqual([`d1/${workspaces[1]}`, `d1/${workspaces[0]}`]);
   });
 
-  it('does nothing for the workspace already open', async () => {
-    const { root, visits } = page();
+  it('does nothing, and lists nothing, for the workspace already open', async () => {
+    const { root, visits, lists } = page();
     expect(await call(root, 'document.switchWorkspace', { workspace: workspaces[0] })).toEqual({ value: { workspaceId: workspaces[0] } });
+    expect(visits).toEqual([]);
+    expect(lists).toEqual([]);
+  });
+
+  // A name of the first document, and one it does not have, are both refused for the move.
+  it.each(['Design', 'Nowhere'])('opens nothing when another document opened while the workspaces were read (%s)', async (name) => {
+    const { root, visits } = page();
+    const models = root.btTs.ui.model.document.Model as { getOpenDocumentModel(): unknown };
+    const injector = root.btTs.injector as { DocumentPropertyService: { DocumentWorkspaceResource: { query(params: unknown): unknown } } };
+    const query = injector.DocumentPropertyService.DocumentWorkspaceResource.query;
+    // Onshape makes a new document model for the other document while the list is on its way.
+    injector.DocumentPropertyService.DocumentWorkspaceResource.query = (params) => {
+      models.getOpenDocumentModel = () => ({ get: (key: string) => ({ workspaceId: 'w9', documentId: 'd2', canEdit: true })[key], getActiveElement: () => null });
+      return query(params);
+    };
+    expect(await call(root, 'document.switchWorkspace', { workspace: name })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(visits).toEqual([]);
   });
 
-  it('refuses what is not a workspace id before going anywhere', async () => {
+  it('refuses a switch asked for in another document, though this one has a workspace by that name', async () => {
     const { root, visits } = page();
-    expect(await call(root, 'document.switchWorkspace', { workspace: 'Main' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await call(root, 'document.switchWorkspace', { workspace: 'Design', from: 'w-of-another-document' })).toMatchObject({ error: { code: 'wrong-place' } });
+    // Even when the document now open is at the workspace asked for.
+    expect(await call(root, 'document.switchWorkspace', { workspace: workspaces[0], from: 'w-of-another-document' })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(await call(root, 'document.switchWorkspace', { workspace: 'Design', from: workspaces[0] })).toEqual({ value: { workspaceId: workspaces[1] } });
+    expect(visits).toEqual([`d1/${workspaces[1]}`]);
+  });
+
+  it.each([{ items: [] }, [{ name: 'Design' }]])("is not available when Onshape's list of workspaces is not in its shape (%j)", async (listed) => {
+    const { root, visits } = page({ listed });
+    const off = (name: string) => ({ error: { code: 'not-available', message: `${name} is off: Onshape's list of workspaces is not in the shape cadflow expects. Onshape itself is fine.` } });
+    expect(await call(root, 'document.workspaces')).toEqual(off('document.workspaces'));
+    expect(await call(root, 'document.switchWorkspace', { workspace: 'Design' })).toEqual(off('document.switchWorkspace'));
+    expect(visits).toEqual([]);
+  });
+
+  it('refuses a workspace the document does not have, or a name two share, before going anywhere', async () => {
+    const { root, visits } = page({ listed: [{ id: workspaces[0]!, name: 'Main' }, { id: workspaces[1]!, name: 'Main' }] });
+    expect(await call(root, 'document.switchWorkspace', { workspace: 7 })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await call(root, 'document.switchWorkspace', { workspace: 'aaaaaaaaaaaaaaaaaaaaaaaa' })).toEqual({
+      error: { code: 'not-found', message: 'This document has no workspace named aaaaaaaaaaaaaaaaaaaaaaaa. Its workspaces are Main, Main.' },
+    });
+    expect(await call(root, 'document.switchWorkspace', { workspace: 'Main' })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining(`give its id, one of ${workspaces[0]}, ${workspaces[1]}`) } });
     expect(visits).toEqual([]);
   });
 
   it('fails, naming where it went, when Onshape opens another workspace instead', async () => {
     const { root } = page({ landsIn: workspaces[0] });
-    expect(await call(root, 'document.switchWorkspace', { workspace: 'aaaaaaaaaaaaaaaaaaaaaaaa' })).toMatchObject({
-      error: { code: 'failed', message: expect.stringContaining(workspaces[0]!) },
+    expect(await call(root, 'document.switchWorkspace', { workspace: 'Design' })).toEqual({
+      error: { code: 'failed', message: `Onshape opened the workspace Main (${workspaces[0]}), not Design.` },
     });
   });
 });
@@ -258,14 +313,28 @@ function bomPage(options: { setTo?: (value: string) => string; status?: number; 
       }
     };
   const [Subscribe, Data, Edit, Change, AddFeature] = ['ui.billofmaterials.GBTUiBillOfMaterialsTableSubscriptionCall', 'ui.billofmaterials.GBTUiBillOfMaterialsTableData', 'ui.billofmaterials.GBTUiBillOfMaterialsTableEdit', 'ui.GBTUiTableChangeCell', 'ui.GBTUiAddFeatureCall'].map(message);
-  const numbers: Record<string, string> = { r1: 'CF-001', r2: '' };
+  const numbers: Record<string, string> = { r1: 'CF-001', r2: '', r3: '', r4: '', r5: '', r6: '', r7: '' };
   const cell = (row: string) => ({ parameter: { value: numbers[row] }, clone: () => ({ parameter: { value: numbers[row] } }) });
+  // A part of this workspace, the same part in a version, and standard content, whose address has a
+  // segment of its own before the part.
   const href = (configuration: string) => `https://cad.onshape.com/api/metadata/d/d1/w/w1/e/p1/p/JHD?configuration=${configuration}&linkDocumentId=d1`;
+  const versionHref = 'https://cad.onshape.com/api/metadata/d/d1/v/v1/e/p1/p/JHD?configuration=List_size%3DLarge&linkDocumentId=d1';
+  const standardHref = 'https://cad.onshape.com/api/metadata/standardcontent/d/d9/v/v9/e/e9/c/c9/p/JHD?configuration=ZW5jb2RlZA&linkDocumentId=d1';
+  // At a point in the workspace's history, and an address of a shape not seen yet.
+  const historyHref = 'https://cad.onshape.com/api/metadata/d/d1/w/w1/m/m7/e/p1/p/JKD?configuration=default';
+  const strangeHref = 'https://cad.onshape.com/api/metadata/elsewhere/e/p1/p/JLD';
+  const microversionHref = 'https://cad.onshape.com/api/metadata/d/d1/m/m7/e/p1/p/JMD';
+  const otherWorkspaceHref = 'https://cad.onshape.com/api/metadata/d/d1/w/w2/e/p1/p/JND';
   const table = () => ({
     nodeId: 'bomTable',
     tableRows: [
       { Id: 'r1', name: 'Part 1', metadataUpdateHref: href('default'), columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r1') } },
-      { Id: 'r2', name: 'Part 1', metadataUpdateHref: href('List_size%3DLarge'), columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r2') } },
+      { Id: 'r2', name: 'Part 1', metadataUpdateHref: versionHref, columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r2') } },
+      { Id: 'r3', name: 'Hex socket head cap screw M5x0.80 x 12', metadataUpdateHref: standardHref, columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r3') } },
+      { Id: 'r4', name: 'Part 2', metadataUpdateHref: historyHref, columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r4') } },
+      { Id: 'r5', name: 'Part 3', metadataUpdateHref: strangeHref, columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r5') } },
+      { Id: 'r6', name: 'Part 4', metadataUpdateHref: microversionHref, columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r6') } },
+      { Id: 'r7', name: 'Part 5', metadataUpdateHref: otherWorkspaceHref, columnIdToCell: { '57f3fb8efa3416c06701d60f': cell('r7') } },
     ],
   });
   // Each workspace the tab opens has its own connection, with its own listeners.
@@ -297,7 +366,12 @@ function bomPage(options: { setTo?: (value: string) => string; status?: number; 
   let elementConnection = connect();
   const exports = { a: AddFeature, b: Subscribe, c: Data, d: Edit, e: Change };
   const require = Object.assign(() => exports, { m: { m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') } });
-  const model = { get: (key: string) => ({ workspaceId: workspace, documentId: 'd1', canEdit: true })[key], getActiveElement: () => ({ get: (key: string) => ({ elementId: 'a1', elementType: options.elementType ?? 1 })[key] }) };
+  const tab = (elementId: string, name: string, elementType: number) => ({ get: (key: string) => ({ elementId, name, elementType })[key] });
+  const model = {
+    get: (key: string) => ({ workspaceId: workspace, documentId: 'd1', canEdit: true })[key],
+    getActiveElement: () => tab('a1', 'Assembly 1', options.elementType ?? 1),
+    getElements: () => [tab('p1', 'Part Studio 1', 0), tab('a1', 'Assembly 1', options.elementType ?? 1)],
+  };
   const root = {
     webpackChunkNewton: { push: ([, , run]: [unknown, unknown, (r: typeof require) => void]) => run(require) },
     btTs: { ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ connection: { send() {} }, elementConnection }) } } } } },
@@ -315,12 +389,18 @@ function bomPage(options: { setTo?: (value: string) => string; status?: number; 
 }
 
 describe("an Assembly's Bill of Materials", () => {
-  it('reads each part in each configuration with its part number, asking for the table each time as the pane does when it opens', async () => {
+  it('reads each part in each configuration with its part number and where it comes from, asking for the table each time as the pane does when it opens', async () => {
     const { root, sent } = bomPage();
     const kit = onshapeDocument({ fail: [] }, root);
     const rows = [
-      { id: 'r1', name: 'Part 1', partNumber: 'CF-001', source: { elementId: 'p1', partId: 'JHD', configuration: '' } },
-      { id: 'r2', name: 'Part 1', partNumber: '', source: { elementId: 'p1', partId: 'JHD', configuration: 'List_size=Large' } },
+      { id: 'r1', name: 'Part 1', partNumber: 'CF-001', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: 'Part Studio 1', partId: 'JHD', configuration: '' } },
+      // The same part in a version: its tab is named by documents.contents, not the tab bar.
+      { id: 'r2', name: 'Part 1', partNumber: '', source: { documentId: 'd1', versionId: 'v1', elementId: 'p1', tab: null, partId: 'JHD', configuration: 'List_size=Large' } },
+      { id: 'r3', name: 'Hex socket head cap screw M5x0.80 x 12', partNumber: '', source: { documentId: 'd9', versionId: 'v9', elementId: 'e9', tab: null, partId: 'JHD', configuration: 'ZW5jb2RlZA' } },
+      { id: 'r4', name: 'Part 2', partNumber: '', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: null, partId: 'JKD', configuration: '' } },
+      { id: 'r5', name: 'Part 3', partNumber: '', source: { documentId: '', versionId: '', elementId: 'p1', tab: null, partId: 'JLD', configuration: '' } },
+      { id: 'r6', name: 'Part 4', partNumber: '', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: null, partId: 'JMD', configuration: '' } },
+      { id: 'r7', name: 'Part 5', partNumber: '', source: { documentId: 'd1', versionId: '', elementId: 'p1', tab: null, partId: 'JND', configuration: '' } },
     ];
     expect(await kit.call('assembly.billOfMaterials', {})).toEqual({ value: rows });
     expect(await kit.call('assembly.billOfMaterials', {})).toEqual({ value: rows });
@@ -330,12 +410,24 @@ describe("an Assembly's Bill of Materials", () => {
     ]);
   });
 
+  it.each([
+    ['is not there', undefined],
+    ['throws', () => { throw new Error('gone'); }],
+    ['holds a tab without get', () => [{}]],
+  ])("still reads the sources' ids when Onshape's tab list %s", async (_, getElements) => {
+    const { root } = bomPage();
+    const model = root.btTs.ui.model.document.Model.getOpenDocumentModel() as { getElements?: unknown };
+    if (getElements) model.getElements = getElements;
+    else delete model.getElements;
+    expect(await onshapeDocument({ fail: [] }, root).call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ source: { elementId: 'p1', tab: null, partId: 'JHD' } }, {}, {}, {}, {}, {}, {}] });
+  });
+
   it('reads a number the person set since, though no table was pushed for it', async () => {
     const { root, personSets } = bomPage();
     const kit = onshapeDocument({ fail: [] }, root);
     await kit.call('assembly.billOfMaterials', {});
     personSets('r1', 'CF-009');
-    expect(await kit.call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ id: 'r1', partNumber: 'CF-009' }, { id: 'r2' }] });
+    expect(await kit.call('assembly.billOfMaterials', {})).toMatchObject({ value: [{ id: 'r1', partNumber: 'CF-009' }, { id: 'r2' }, { id: 'r3' }, { id: 'r4' }, { id: 'r5' }, { id: 'r6' }, { id: 'r7' }] });
   });
 
   it('sends no edit when another workspace opened while the table was read', async () => {
