@@ -2784,7 +2784,7 @@ How a mate connector is turned and moved from where it sits, as the settings of 
 | Field | Type | Meaning |
 |---|---|---|
 | `offset` | `Point` | Moves it along its own x, y and z, in millimetres. |
-| `rotation` | `Rotation` | Turns it about one of its own axes. |
+| `rotation` | `Rotation \| null` | Turns it about one of its own axes. `null` turns it back, as a read gives for one not turned. |
 | `flip` | `boolean` | Turns its z axis round, as Flip primary axis does. |
 | `reorient` | `'+x' \| '+y' \| '-x' \| '-y'` | Where its x axis points, as Reorient secondary axis sets it: along `+x`, `+y`, `-x` or `-y` of where it sits. |
 | `align` | `{ primary?: InstanceEntity; secondary?: InstanceEntity } \| null` | Lines its z axis up with `primary` and its x axis with `secondary`, faces or edges of instances, as Realign does. In an edit, an axis left out stays as it is. `null` takes that away. |
@@ -2810,7 +2810,7 @@ The settings of a mate between two connectors, as Onshape's mate dialog has them
 | `flip` | `boolean` | Turns the first side round, as Flip primary axis does. |
 | `reorient` | `'+x' \| '+y' \| '-x' \| '-y'` | Where the first side's x axis points against the second's, as Reorient secondary axis sets it. |
 | `offset` | `Point` | Moves the first side from the second along the mate's own x, y and z, in millimetres. |
-| `rotation` | `Rotation` | Turns the first side about one of the mate's own axes. |
+| `rotation` | `Rotation \| null` | Turns the first side about one of the mate's own axes. `null` turns it back, as a read gives for one not turned. |
 | `limits` | `{ x?: MateLimit; y?: MateLimit; z?: MateLimit; angle?: MateLimit; cone?: number } \| null` | How far the mate may move, in millimetres and degrees. `null` takes its limits away. |
 
 ### TangentSettings

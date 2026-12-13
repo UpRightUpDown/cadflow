@@ -621,8 +621,8 @@ export interface Rotation {
 export interface ConnectorSettings {
   /** Moves it along its own x, y and z, in millimetres. */
   offset?: Point;
-  /** Turns it about one of its own axes. */
-  rotation?: Rotation;
+  /** Turns it about one of its own axes. `null` turns it back, as a read gives for one not turned. */
+  rotation?: Rotation | null;
   /** Turns its z axis round, as Flip primary axis does. */
   flip?: boolean;
   /** Where its x axis points, as Reorient secondary axis sets it: along `+x`, `+y`, `-x` or `-y` of where it sits. */
@@ -665,8 +665,8 @@ export interface MateSettings {
   reorient?: '+x' | '+y' | '-x' | '-y';
   /** Moves the first side from the second along the mate's own x, y and z, in millimetres. */
   offset?: Point;
-  /** Turns the first side about one of the mate's own axes. */
-  rotation?: Rotation;
+  /** Turns the first side about one of the mate's own axes. `null` turns it back, as a read gives for one not turned. */
+  rotation?: Rotation | null;
   /** How far the mate may move, in millimetres and degrees. `null` takes its limits away. */
   limits?: { x?: MateLimit; y?: MateLimit; z?: MateLimit; angle?: MateLimit; cone?: number } | null;
 }

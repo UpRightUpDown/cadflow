@@ -49,7 +49,7 @@ export interface PlannedSettings {
   flip?: boolean;
   reorient?: (typeof reorients)[keyof typeof reorients];
   offset?: [string, string, string];
-  rotation?: { axis: 'ABOUT_X' | 'ABOUT_Y' | 'ABOUT_Z'; angle: string };
+  rotation?: { axis: 'ABOUT_X' | 'ABOUT_Y' | 'ABOUT_Z'; angle: string } | null;
   limits?: { x?: PlannedLimit; y?: PlannedLimit; z?: PlannedLimit; angle?: PlannedLimit; cone?: string } | null;
   propagate?: boolean;
   align?: { primary?: PlannedEntity; secondary?: PlannedEntity } | null;
@@ -121,13 +121,13 @@ const mateSettings = {
   flip: z.boolean().optional(),
   reorient: reorient.optional(),
   offset: point.optional(),
-  rotation: rotation.optional(),
+  rotation: rotation.nullable().optional(),
   limits: z.strictObject({ x: limit.optional(), y: limit.optional(), z: limit.optional(), angle: limit.optional(), cone: amount.min(0).max(180).optional() }).nullable().optional(),
 };
 const tangentSettings = { flip: z.boolean().optional(), propagate: z.boolean().optional() };
 const connectorSettings = {
   offset: point.optional(),
-  rotation: rotation.optional(),
+  rotation: rotation.nullable().optional(),
   flip: z.boolean().optional(),
   reorient: reorient.optional(),
   align: z.strictObject({ primary: entity.optional(), secondary: entity.optional() }).nullable().optional(),
@@ -232,7 +232,7 @@ function planSettings(given: { type?: keyof typeof mateTypes } & Partial<Record<
   if (s.flip !== undefined) planned.flip = s.flip;
   if (s.reorient !== undefined) planned.reorient = reorients[s.reorient];
   if (s.offset !== undefined) planned.offset = [mm(s.offset[0]), mm(s.offset[1]), mm(s.offset[2])];
-  if (s.rotation !== undefined) planned.rotation = { axis: about(s.rotation.axis), angle: deg(s.rotation.angle) };
+  if (s.rotation !== undefined) planned.rotation = s.rotation === null ? null : { axis: about(s.rotation.axis), angle: deg(s.rotation.angle) };
   if (s.limits !== undefined) {
     const each = (l: z.infer<typeof limit> | undefined, unit: (value: number) => string): PlannedLimit | undefined => {
       if (l === undefined) return undefined;

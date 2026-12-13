@@ -1850,6 +1850,44 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ mate: { type: 'fastened', between: [{ instance: refs.b!, partConnector: 'Fpc' }, { origin: refs.a! }] } }], off)).toMatchObject({ error: { code: 'not-available' } });
   });
 
+  it('turns off folders, specs and reads only with the pieces each uses', async () => {
+    const page = assembly();
+    const made = await step(page, [...pair, { mate: { type: 'revolute', between: [{ origin: 'a' }, { origin: 'b' }], ref: 'turn' } }]);
+    const refs = 'value' in made ? made.value.refs : {};
+    // Without the instance list's folders, the mate list's still work.
+    const noInstanceFolders = onshapeChanges({ fail: ['assemblyFolders'] }, page.root);
+    const folder = await step(page, [{ folder: { name: 'Joints', holds: [refs.pair!], ref: 'f' } }, { move: refs.turn!, into: 'f' }], noInstanceFolders);
+    if (!('value' in folder)) throw new Error(folder.error.message);
+    expect(await step(page, [{ unpack: folder.value.refs.f! }], noInstanceFolders)).toMatchObject({ value: expect.any(Object) });
+    expect(await step(page, [{ folder: { name: 'Parts', holds: [refs.a!] } }], noInstanceFolders)).toMatchObject({ error: { code: 'not-available' } });
+    // Without groups, patterns and mirrors, a connector is still built from the specs.
+    const noPatterns = onshapeChanges({ fail: ['assemblyFeatures'] }, page.root);
+    expect(await step(page, [{ connector: { on: refs.a!, ref: 'c' } }], noPatterns)).toMatchObject({ value: expect.any(Object) });
+    // Without what a step sends, a mate still reads back.
+    const noSteps = onshapeChanges({ fail: ['assemblyClasses'] }, page.root);
+    expect(await noSteps.call('assembly.mate', { mate: refs.turn! })).toMatchObject({ value: { type: 'revolute' } });
+  });
+
+  it('takes a mate and a connector back as they read, and a turn of null turns one back', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [...pair, { connector: { on: 'a', ref: 'c' } }], changing);
+    const refs = 'value' in made ? made.value.refs : {};
+    const mate = (await changing.call('assembly.mate', { mate: refs.pair! })) as { value: Record<string, unknown> };
+    const { type, flip, reorient, offset, rotation, limits } = mate.value;
+    expect(rotation).toBeNull();
+    expect(await step(page, [{ edit: refs.pair!, settings: { type, flip, reorient, offset, rotation, limits } }], changing)).toMatchObject({ value: expect.any(Object) });
+    const connector = (await changing.call('assembly.connector', { connector: refs.c! })) as { value: Record<string, unknown> };
+    expect(await step(page, [{ edit: refs.c!, settings: { offset: connector.value.offset, rotation: connector.value.rotation, flip: connector.value.flip, reorient: connector.value.reorient } }], changing)).toMatchObject({ value: expect.any(Object) });
+    const held = (id: string) => page.state().features[refs.pair!]!.parameters.find((p) => p.parameterId === id)!;
+    await step(page, [{ edit: refs.pair!, settings: { rotation: { axis: 'x', angle: 90 } } }], changing);
+    expect(await step(page, [{ edit: refs.pair!, settings: { rotation: null } }], changing)).toMatchObject({ value: expect.any(Object) });
+    expect([held('mateOffsetEnabled').value, held('rotation').value]).toEqual([false, 0]);
+    // A kind of mate Onshape has and cadflow does not know is not read as one it does.
+    Object.assign(held('mateType'), { value: 'WELDED' });
+    expect(await changing.call('assembly.mate', { mate: refs.pair! })).toMatchObject({ error: { code: 'not-available' } });
+  });
+
   it("mates at every place Onshape's mate dialog picks, with its settings, as one step that one undo takes back", async () => {
     const page = assembly();
     const answer = await step(page, [
@@ -2047,8 +2085,11 @@ describe('onshapeChanges in an Assembly', () => {
     await step(page, [{ move: refs.pair!, into: folder }]);
     expect(page.writes()).toEqual(['ui.assembly.GBTUiAssemblyReorderMates']);
     expect(page.state().features[refs.pair!]!.order).toBeGreaterThan(page.state().features[refs.turn!]!.order!);
-    // A mate in a folder fails a step as one at the top does.
-    expect(await step(page, [{ edit: refs.turn!, settings: { rotation: { axis: 'z', angle: 10 } } }])).toMatchObject({ error: { code: 'invalid-args' } });
+    // A mate Onshape leaves failing in a folder fails the step as one at the top does.
+    const tree = page.tree();
+    const bad = await step(page, [{ mate: { type: 'revolute', between: [{ origin: refs.a! }, { connector: refs.c! }], ref: 'bad' } }, { move: 'bad', into: folder }]);
+    expect(bad).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Mate cannot resolve mate connectors.') } });
+    expect(page.tree()).toEqual(tree);
     expect(await step(page, [{ folder: { name: 'Mixed', holds: [refs.c!, refs.a!] } }])).toEqual({ error: { code: 'invalid-args', message: `A folder holds things of one list, and ${refs.a} is not in the mate list: make one folder of instances and another of mates.` } });
     await step(page, [{ move: refs.turn!, after: refs.c! }, { unpack: folder }]);
     expect(page.state().folders[folder]).toBeUndefined();

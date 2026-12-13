@@ -288,31 +288,35 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // assembly toolbar builds it.
     assemblyFeatures: () => {
       classesFor('assemblyFeatures');
+      return use('assemblySpecs');
+    },
+    // The specs every Assembly feature is built from, which each kind's own piece reaches alone.
+    assemblySpecs: () => {
       const set = (use('featureSpecs') as { assemblyFeatureSpecSet?: { specs?: unknown } }).assemblyFeatureSpecSet;
       if (!Array.isArray(set?.specs)) throw shapeless();
       return set.specs as { gbtSpec?: { featureType: string; featureTypeName: string; parameters: { getDefaultValueWithUniqueId(): Msg }[] } }[];
     },
-    // Relations and replicates are built from the same specs, and turn off alone when their classes go.
+    // Relations, replicates, mate connectors, tangent and width mates are built from the same
+    // specs, and each turns off alone when its own classes go.
     mateRelations: () => {
       classesFor('mateRelations');
-      return use('assemblyFeatures');
+      return use('assemblySpecs');
     },
     replicates: () => {
       classesFor('replicates');
-      return use('assemblyFeatures');
+      return use('assemblySpecs');
     },
-    // Mate connectors, tangent and width mates are built from the same specs too.
     mateConnectors: () => {
       classesFor('mateConnectors');
-      return use('assemblyFeatures');
+      return use('assemblySpecs');
     },
     tangentMates: () => {
       classesFor('tangentMates');
-      return use('assemblyFeatures');
+      return use('assemblySpecs');
     },
     widthMates: () => {
       classesFor('widthMates');
-      return use('assemblyFeatures');
+      return use('assemblySpecs');
     },
     partConnectors: () => classesFor('partConnectors'),
     // The mate list's folders: made, renamed and unpacked as the instance list's are, and filled
@@ -1768,9 +1772,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (s.rotation) {
       set('rotationType', { value: s.rotation.axis });
       quantity('rotation', s.rotation.angle);
-    }
+    } else if (s.rotation === null && (!mate || offers.rotation!.includes(type!)) && amountOf(now('rotation')) !== 0) quantity('rotation', '0 deg');
     // Onshape moves and turns by these only while the check box over them is on.
-    if (s.offset || s.rotation) {
+    if (s.offset || s.rotation !== undefined) {
       const box = mate ? 'mateOffsetEnabled' : 'transform';
       const offered = (axis: 'X' | 'Y' | 'Z') => !mate || offers[`offset${axis}`]!.includes(type!);
       const shifting = () => (['X', 'Y', 'Z'] as const).some((axis) => offered(axis) && amountOf(now(along(axis))) !== 0);
@@ -3456,6 +3460,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return { id, name, type: 'width', tab: pair('tabMateConnectorsQuery'), width: pair('widthMateConnectorsQuery') };
     }
     const mateType = String(valueIn(node, 'mateType')?.value);
+    if (!Object.hasOwn(mateNumbers, mateType)) throw shapeless();
     const moved = valueIn(node, 'mateOffsetEnabled')?.value === true;
     const offset = (['X', 'Y', 'Z'] as const).map((axis) => (moved && offers[`offset${axis}`]!.includes(mateType) ? rounded(amountOf(valueIn(node, `mateOffsetDistance${axis}`))) : 0));
     const turned = moved && offers.rotation!.includes(mateType) && amountOf(valueIn(node, 'rotation')) !== 0;
@@ -3507,7 +3512,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   }
   // A mate's or mate connector's sides and settings, in the shapes `assembly.change` takes them.
   async function readFeature(name: 'assembly.mate' | 'assembly.connector', args: unknown): Promise<ToolkitAnswer> {
-    const missing = broken(name, ['documentController', 'connection', 'assemblyClasses']);
+    const missing = broken(name, ['documentController', 'connection']);
     if (missing) return missing;
     if (placeNow() !== 'assembly') return { error: { code: 'wrong-place', message: `${name} works only in an Assembly, and the tab on screen is not one.` } };
     const mates = name === 'assembly.mate';
@@ -3515,7 +3520,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return answerOf(
       name,
       (async () => {
-        use('assemblyClasses');
         const what = mates ? 'mate' : 'mate connector';
         if (typeof given !== 'string') throw new RangeError(`Give ${name} a ${what}'s id, as assembly.tree gives it.`);
         const node = featureNode(given);
@@ -3555,7 +3559,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
-    const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
+    const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c);
     if (kind === 'assembly') {
       const features = changes.some((c) => ['group', 'pattern', 'mirror'].some((k) => k in c));
       const suppression = changes.some((c) => 'suppress' in c);
@@ -3565,11 +3569,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       });
       const updates = changes.some((c) => 'update' in c);
       const each = (key: string, piece: string) => (changes.some((c) => key in c) ? [piece] : []);
-      // A part's own connector is a place holding a partConnector key, wherever a change has one;
-      // a name that says partConnector is not one.
-      const holdsPartConnector = (value: unknown): boolean => typeof value === 'object' && value !== null && ('partConnector' in value || Object.values(value).some(holdsPartConnector));
+      // Which list a folder change acts on, and whether a side is a part's own connector, is known
+      // only once the step is prepared, which uses the piece it needs before anything is sent.
       return [
-        ...(folders ? ['assemblyFolders'] : []),
         ...(features ? ['assemblyFeatures'] : []),
         ...(suppression ? ['assemblySuppression'] : []),
         ...each('relation', 'mateRelations'),
@@ -3581,7 +3583,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         ...each('connector', 'mateConnectors'),
         ...(changes.some((c) => (c.mate as { type?: unknown } | undefined)?.type === 'TANGENT') ? ['tangentMates'] : []),
         ...(changes.some((c) => (c.mate as { type?: unknown } | undefined)?.type === 'WIDTH') ? ['widthMates'] : []),
-        ...(changes.some(holdsPartConnector) ? ['partConnectors'] : []),
       ];
     }
     const parts = changes.filter((c) => 'part' in c);

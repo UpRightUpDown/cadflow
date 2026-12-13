@@ -255,7 +255,8 @@ try {
   const filed = await change([{ folder: { name: 'Joints', holds: [kinds.refs.slot, kinds.refs.joint], ref: 'joints' } }, { move: kinds.refs.rail, into: 'joints' }, { rename: 'joints', name: 'Moving joints' }]);
   const folder = filed.refs.joints!;
   const filedTree = await tree();
-  assert.deepEqual(filedTree.mateFolders.map((f) => [f.name, f.holds.toSorted()]), [['Moving joints', [kinds.refs.slot, kinds.refs.joint, kinds.refs.rail].toSorted()]]);
+  // In the mate list's order: the two it was made with as they were, then the one moved into it, last.
+  assert.deepEqual(filedTree.mateFolders.map((f) => [f.name, f.holds]), [['Moving joints', [kinds.refs.slot, kinds.refs.joint, kinds.refs.rail]]]);
   assert.deepEqual(filedTree.mates.filter((m) => m.folder === folder).map((m) => m.state), ['ok', 'ok', 'ok']);
   console.log(`  mate folder: ${JSON.stringify(filedTree.mateFolders)}`);
   await picture('mate-folder');
