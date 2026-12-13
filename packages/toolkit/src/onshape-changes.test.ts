@@ -206,7 +206,7 @@ const specSet = [
   { gbtSpec: { featureType: 'originCube', namespace: shafts, linkedLocationName: studioNames[shafts] } },
 ];
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; librariesLimited?: number } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
@@ -579,11 +579,23 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     setTimeout(() => (registering = null), ms);
   };
   const exported = Object.fromEntries([...classes.values()].map((c, i) => [`x${i}`, c]));
+  // Onshape's own material library and one the account added, as its material service reads them.
+  const answers = (value: unknown) => ({ subscribe: (to: { next(v: unknown): void }) => void setTimeout(() => to.next(value), 1) });
+  const onshapeLibrary = { libraryName: 'Onshape Material Library', documentId: '2718281828459eacfeeda11f', elementId: '6bbab304a1f64e7d640a2d7d' };
+  const shopLibrary = { libraryName: 'Shop stock', documentId: 'a'.repeat(24), elementId: 'b'.repeat(24) };
+  const library = (ref: Fields, materials: [string, string][]) => ({
+    propertyDefinitions: [{ name: 'DENS', category: 'Physical', units: 'kg/m^3', type: 'REAL', displayName: 'Density', description: 'Density' }],
+    materials: materials.map(([name, density]) => ({ id: name.trim(), displayName: name, category: 'Metal', propertyValues: { DENS: density } })),
+    externalElementReference: ref,
+  });
+  const onshapeMaterials = library({ documentId: onshapeLibrary.documentId, elementId: onshapeLibrary.elementId, versionId: 'v'.repeat(24), elementMicroversionId: 'm'.repeat(24) }, [['Aluminum - 6061', '2700'], ['Polyetherimide ', '1270']]);
+  const shopMaterials = library({ documentId: shopLibrary.documentId, elementId: shopLibrary.elementId, versionId: 'c'.repeat(24), elementMicroversionId: 'd'.repeat(24) }, [['Steel', '7850']]);
+  const materialReads: string[] = [];
   // Onshape's material builder, as its material dialog's service: a material from what its library
   // or Custom tab gives.
   const materials = {
-    convertRESTMaterialToSocketMaterial: (rest: { id: string; displayName: string; libraryName: string; properties: Fields[] }) => {
-      const material: Fields = { id: rest.id, name: rest.displayName, libraryName: rest.libraryName, properties: Object.fromEntries(rest.properties.map((p) => [p.name, { ...p }])) };
+    convertRESTMaterialToSocketMaterial: (rest: { id: string; displayName: string; libraryName: string; libraryReference?: Fields | null; properties: Fields[] }) => {
+      const material: Fields = { id: rest.id, name: rest.displayName, libraryName: rest.libraryName, libraryReference: rest.libraryReference ?? null, properties: Object.fromEntries(rest.properties.map((p) => [p.name, { ...p }])) };
       material.clone = () => ({ ...material });
       return { material };
     },
@@ -606,6 +618,18 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       injector: {
         // Onshape's own way to another tab; this document has no other Part Studio.
         StateService: { goToElement: () => Promise.resolve() },
+        // The material dialog's reads of the material libraries, each answered as an observable.
+        MaterialsResource: {
+          findLibraries: (params: { documentId?: string }) => answers(params.documentId === '2718281828459eacfeeda11f' ? [onshapeLibrary] : [shopLibrary]),
+          getLibraryAtRecentVersion: (ids: { documentId: string; elementId: string }) => {
+            materialReads.push(ids.elementId);
+            // Onshape's limit on the account's reads, with a wait it names as nothing.
+            if (materialReads.length <= (options.librariesLimited ?? 0)) {
+              return { subscribe: (to: { error(e: unknown): void }) => void setTimeout(() => to.error({ status: 429, headers: { get: () => '0' } }), 1) };
+            }
+            return answers(ids.elementId === onshapeLibrary.elementId ? onshapeMaterials : shopMaterials);
+          },
+        },
         ConfigurationsService: {
           getElementConfiguration: () => ({
             getConfigurationParameters: () =>
@@ -655,7 +679,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   // A checkbox input, which has no options, as the person might have made it.
   const addCheckbox = (name: string) => nowConfig().inputs.push({ id: 'Box_hollow', name, options: undefined as unknown as [], defaultValue: 'false' });
   const configuration = () => ({ inputs: nowConfig().inputs.map((i) => `${i.name}: ${i.options.map((o) => (o.option === i.defaultValue ? `${o.optionName}*` : o.optionName)).join(', ')}`), current: nowConfig().current });
-  return { root, sent, features, lists, undo, redo, now, configuration, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios, switchWorkspace, controller, tell, register };
+  const materialOf = (id: string) => nowParts().find((p) => p.id === id)!.material;
+  return { root, sent, features, lists, undo, redo, now, configuration, materialOf, materialReads, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios, switchWorkspace, controller, tell, register };
 }
 
 // Two Part Studios of one document, with Onshape's one document controller showing whichever is on
@@ -1603,6 +1628,15 @@ describe('onshapeChanges', () => {
       expect(page.features()).toEqual([]);
     });
 
+    it('gives a part a library material in a later part, reading the library once for the whole step', async () => {
+      const page = studio({ secondPart: true });
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const { more } = parts(plan([{ part: 'JKD', material: { name: 'Polyetherimide' } }]));
+      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Aluminum - 6061' } }]), more })).toHaveProperty('value');
+      expect([page.materialOf('JID')?.name, page.materialOf('JKD')?.name]).toEqual(['Aluminum - 6061', 'Polyetherimide ']);
+      expect(page.materialReads).toEqual(['6bbab304a1f64e7d640a2d7d']);
+    });
+
     it('takes back every part when a later part is refused, or the function fails', async () => {
       const page = studio();
       const changes = onshapeChanges({ fail: [] }, page.root);
@@ -1974,6 +2008,58 @@ describe('onshapeChanges', () => {
     expect(page.sent).toHaveLength(sent);
   });
 
+  it("gives a part a material from Onshape's library or another by its name, as the material dialog does, reading each library once", async () => {
+    const page = studio({ secondPart: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', {
+      elementId: 'e1',
+      workspaceId: 'w1',
+      by: 'Acme',
+      plan: plan([
+        { part: 'JID', material: { name: 'Aluminum - 6061' } },
+        { part: 'JKD', material: { name: 'Polyetherimide' } },
+        { part: 'JKD', material: { name: 'Steel', library: 'Shop stock' } },
+      ]),
+    });
+    expect(answer).toMatchObject({ value: {} });
+    expect(page.materialOf('JID')).toMatchObject({
+      id: 'Aluminum - 6061',
+      name: 'Aluminum - 6061',
+      libraryName: 'Onshape Material Library',
+      libraryReference: { documentId: '2718281828459eacfeeda11f', elementId: '6bbab304a1f64e7d640a2d7d' },
+      properties: { DENS: { name: 'DENS', value: '2700', units: 'kg/m^3', displayName: 'Density' } },
+    });
+    expect(page.materialOf('JKD')).toMatchObject({ name: 'Steel', libraryName: 'Shop stock', properties: { DENS: { value: '7850' } } });
+    expect(page.lists.undoStrings).toEqual(['Assign material : Part 2 (Acme)', 'Assign material : Part 2 (Acme)', 'Assign material : Part 1 (Acme)']);
+    expect(page.materialReads).toEqual(['6bbab304a1f64e7d640a2d7d', 'b'.repeat(24)]);
+    // Already that material: nothing is sent.
+    const sent = page.sent.length;
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Aluminum - 6061' } }]) })).toMatchObject({ value: {} });
+    expect(page.sent).toHaveLength(sent);
+  });
+
+  it('reads a material library again once the wait Onshape names has passed when it limits the reads, and stops after a few tries', async () => {
+    const eased = studio({ librariesLimited: 1 });
+    const go = (page: typeof eased) => onshapeChanges({ fail: [] }, page.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Aluminum - 6061' } }]) });
+    expect(await go(eased)).toMatchObject({ value: {} });
+    expect(eased.materialReads).toHaveLength(2);
+    const limited = studio({ librariesLimited: 99 });
+    expect(await go(limited)).toEqual({ error: { code: 'busy', message: 'Onshape is limiting how often this account reads material libraries. Try again in a while.' } });
+    expect(limited.materialReads).toHaveLength(4);
+    expect(limited.sent).toEqual([]);
+  });
+
+  it('refuses a library or a material it cannot find, naming what is there and the names it may mean, and sends nothing', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = (material: unknown) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Renamed' }, { part: 'JID', material }]) });
+    expect(await go({ name: 'Aluminum' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('Onshape Material Library has no material named Aluminum. Close names: Aluminum - 6061.') } });
+    // A name spelt another way still finds the material it means.
+    expect(await go({ name: 'Aluminium - 6061' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('no material named Aluminium - 6061. Close names: Aluminum - 6061.') } });
+    expect(await go({ name: 'Steel', library: 'Wood' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('There is no material library named Wood. Your libraries are Onshape Material Library, Shop stock.') } });
+    expect(page.sent).toEqual([]);
+  });
+
   it('keeps a hidden part hidden when its colour or material changes', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
@@ -2208,6 +2294,13 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges({ fail: ['materialBuilder'] }, page.root);
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket', color: '#00ff00' }]) })).toMatchObject({ value: {} });
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Oak', density: 700 } }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('materialBuilder') } });
+  });
+
+  it("needs Onshape's material libraries only for a library's material", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: ['materialLibraries'] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Oak', density: 700 } }]) })).toMatchObject({ value: {} });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Aluminum - 6061' } }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('materialLibraries') } });
   });
 
   it('turns off only part changes when the material builder is missing, and keeps the rest', async () => {

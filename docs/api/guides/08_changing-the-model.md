@@ -239,12 +239,12 @@ cadflow.commands.handle('acme.bracket', async () => {
     { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'outline' }], depth: '20 mm' } } },
   ]);
   const block = (await cadflow.partStudio.parts()).find((part) => !before.has(part.id));
-  if (block) await cadflow.partStudio.change([{ part: block.id, name: 'Bracket', material: { name: 'Aluminium 6061', density: 2700 }, color: '#ff0000' }]);
+  if (block) await cadflow.partStudio.change([{ part: block.id, name: 'Bracket', material: { name: 'Aluminum - 6061' }, color: '#ff0000' }]);
   return refs;
 });
 ```
 
-A material is one of your own, `{ name, density }` with the density in kilograms per cubic metre, as Onshape's Custom tab makes one, or a copy of another part's, `{ from: '<part id>' }`, which keeps the library it came from. A package cannot pick a library material by name, and cadflow neither reads nor sets a part's description. A part's number is set through an Assembly's Bill of Materials. `color` is `#rrggbb`, and `opacity` runs from 0, clear, to 1.
+A material is picked as Onshape's material dialog picks one. `{ name }` takes it from Onshape's Material Library by the name the dialog shows, and `{ name, library }` from another library your account has. `{ name, density }` makes one of your own, with the density in kilograms per cubic metre, as the dialog's Custom tab does. `{ from: '<part id>' }` copies another part's, keeping the library it came from. A name the library does not have fails with nothing sent, and the message lists names close to it. Each library read is a request Onshape limits per account, so a step reads each library once. When Onshape answers that this account has asked too much, cadflow waits as long as Onshape asks and asks again, a few times at most, and answers `busy` when the tries run out or Onshape asks for a long wait. cadflow neither reads nor sets a part's description. A part's number is set through an Assembly's Bill of Materials. `color` is `#rrggbb`, and `opacity` runs from 0, clear, to 1.
 
 ## Folders
 

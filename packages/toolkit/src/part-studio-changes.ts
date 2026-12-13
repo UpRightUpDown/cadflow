@@ -59,8 +59,11 @@ export type PlannedChange =
   | { deleteInput: string }
   | { configuration: Record<string, string> }
   | { useVariableStudio: string };
-/** A material of the package's own, in kilograms per cubic metre, or one copied from another part. */
-type PlannedMaterial = { custom: { name: string; density: number } } | { from: string };
+/**
+ * A material of the package's own, in kilograms per cubic metre, one copied from another part, or
+ * one from a material library by its name: Onshape's own library when `library` is null.
+ */
+type PlannedMaterial = { custom: { name: string; density: number } } | { from: string } | { library: { name: string; library: string | null } };
 
 const id = z.string().min(1).max(200);
 const name = z.string().min(1).max(200);
@@ -123,7 +126,7 @@ const kinds = {
   part: z.strictObject({
     part: id,
     name: name.optional(),
-    material: z.union([z.strictObject({ name, density: z.number().finite().positive() }), z.strictObject({ from: id })]).optional(),
+    material: z.union([z.strictObject({ name, density: z.number().finite().positive() }), z.strictObject({ from: id }), z.strictObject({ name, library: name.optional() })]).optional(),
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb, such as #ff0000').optional(),
     opacity: z.number().min(0).max(1).optional(),
     hidden: z.boolean().optional(),
@@ -332,6 +335,12 @@ function planOne(change: unknown): PlannedChange {
   return c;
 }
 
+function planMaterial(given: NonNullable<z.infer<typeof kinds.part>['material']>): PlannedMaterial {
+  if ('from' in given) return { from: given.from };
+  if ('density' in given) return { custom: given };
+  return { library: { name: given.name, library: given.library ?? null } };
+}
+
 // Onshape keeps a colour as three bytes and its opacity as one, from 0 to 255.
 function planPart(c: z.infer<typeof kinds.part>): PlannedChange {
   const { part, material, color, opacity, hidden } = c;
@@ -342,7 +351,7 @@ function planPart(c: z.infer<typeof kinds.part>): PlannedChange {
   return {
     part,
     ...(newName !== undefined ? { name: newName } : {}),
-    ...(material ? { material: 'from' in material ? { from: material.from } : { custom: material } } : {}),
+    ...(material ? { material: planMaterial(material) } : {}),
     ...(color ? { color: [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)) as [number, number, number] } : {}),
     ...(opacity !== undefined ? { opacity: Math.round(opacity * 255) } : {}),
     ...(hidden !== undefined ? { hidden } : {}),
