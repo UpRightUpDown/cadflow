@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { MainToPage, PackageRequest } from '@cadflow/contracts/page';
+import type { MainToPage, PackageRequest, PlacedPanel } from '@cadflow/contracts/page';
 import { Commands } from './commands.ts';
 import { FakeHostProcess } from './host-fake.ts';
 import { Keymap } from './keymap.ts';
@@ -505,6 +505,46 @@ describe('Packages', () => {
       packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: { view: 'front', by: 'globex' } });
       await expect(ran).resolves.toEqual({ value: { view: 'front', by: 'globex' } });
       expect(tab.last('event')).toEqual({ type: 'event', name: 'command.finished', event: { command: 'acme.views.turn', args: {}, source: 'key', result: { view: 'front', by: 'globex' } } });
+    });
+
+    it("keeps where the person left a package's float panel, by its id, and tells every tab, the one that loads next first of all", () => {
+      const panelled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.timer', title: 'Timer', place: 'float' }, { id: 'acme.panels.side', title: 'Side', place: 'side' }] };
+      const { packages } = setUp({ packagesJson: '{ "on": ["acme.panels"] }', more: { panels: panelled } });
+      const tab = page(packages, 1);
+      const other = page(packages, 2);
+      for (const id of [1, 2]) packages.pages.receive(id, { type: 'hello' });
+      const kept: PlacedPanel[] = [];
+      packages.pages.setPanelPlaces({ list: () => kept, set: (panel) => kept.push(panel) });
+      const place = { corner: 'top-right' as const, x: 12, y: 40 };
+      packages.pages.receive(1, { type: 'panelPlaced', package: 'acme.panels', panel: 'acme.panels.timer', place });
+      // Only a float panel the package itself declares.
+      packages.pages.receive(1, { type: 'panelPlaced', package: 'acme.panels', panel: 'acme.panels.side', place });
+      packages.pages.receive(1, { type: 'panelPlaced', package: 'acme.panels', panel: 'acme.views.timer', place });
+      packages.pages.receive(1, { type: 'panelPlaced', package: 'globex.other', panel: 'acme.panels.timer', place });
+      expect(kept).toEqual([{ panel: 'acme.panels.timer', place }]);
+      expect(other.last('panelPlaces')).toEqual({ type: 'panelPlaces', panels: kept });
+      tab.load(doc);
+      const after = tab.sent.slice(tab.sent.findLastIndex((m) => m.type === 'panelPlaces'));
+      expect(after[0]).toEqual({ type: 'panelPlaces', panels: kept });
+      expect(after.some((m) => m.type === 'packages')).toBe(true);
+      // A place that cannot be written is said, and no tab hears of it.
+      const told = other.sent.length;
+      packages.pages.setPanelPlaces({ list: () => kept, set: () => { throw new Error('EPERM: the file is read-only'); } });
+      packages.pages.receive(1, { type: 'panelPlaced', package: 'acme.panels', panel: 'acme.panels.timer', place: { ...place, x: 30 } });
+      expect(packages.pages.notice).toMatchObject({ tone: 'warning', text: expect.stringContaining('could not keep where you put Timer') });
+      expect(other.sent.length).toBe(told);
+    });
+
+    it("copies a package's text only for a package the tab runs", () => {
+      const { packages } = listening([]);
+      // A second tab that was given no package's code: Acme views is on, but not running there.
+      page(packages, 2);
+      const copied: string[] = [];
+      packages.pages.setClipboard((text) => copied.push(text));
+      packages.pages.receive(1, { type: 'copy', package: 'acme.views', text: 'Debug info' });
+      packages.pages.receive(2, { type: 'copy', package: 'acme.views', text: 'Not given' });
+      packages.pages.receive(1, { type: 'copy', package: 'globex.other', text: 'Not installed' });
+      expect(copied).toEqual(['Debug info']);
     });
 
     it('runs a command straight away when no package in the tab on screen listens', async () => {

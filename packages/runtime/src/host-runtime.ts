@@ -136,6 +136,9 @@ const bootstrap = `'use strict';
         setPartNumber: pageOnlyAsync('assembly.setPartNumber'),
         tree: pageOnlyAsync('assembly.tree'),
       }),
+      clipboard: freeze({
+        writeText: pageOnlyAsync('clipboard.writeText'),
+      }),
       commands: freeze({
         handle: handle(commands, 'command', start.commands),
       }),

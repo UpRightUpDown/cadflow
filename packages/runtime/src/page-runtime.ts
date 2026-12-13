@@ -74,6 +74,8 @@ interface RawApi {
   notify(text: string, options: unknown): ToolkitAnswer;
   /** Asks cadflow itself for something, such as to change one of the package's settings, through the main process. */
   service(request: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
+  /** Puts text on the system's clipboard. */
+  copy(text: string): ToolkitAnswer;
   log(text: string): void;
   failed(message: string, stack: string): void;
   /** The bootstrap hands over how to clear what the package's code set going, for when it stops. */
@@ -324,6 +326,12 @@ const bootstrap = `(() => {
       setPartNumber: (row, partNumber) => toolkit('assembly.setPartNumber', { row, partNumber }),
       tree: () => toolkit('assembly.tree'),
     }),
+    clipboard: Object.freeze({
+      writeText: (text) => Promise.resolve().then(() => {
+        if (typeof text !== 'string') throw Object.assign(new TypeError('Give clipboard.writeText the text to copy.'), { code: 'invalid-args' });
+        return unwrap(raw.copy(text));
+      }),
+    }),
     commands: Object.freeze({
       handle: (id, fn) => { unwrap(raw.handle(String(id), answering(fn))); },
     }),
@@ -448,6 +456,8 @@ const chainAliveEvery = 5000;
 // How long the package log's entries wait to go to the main process, and how many go at once.
 const traceEvery = 100;
 const traceBatch = 200;
+// The most text a package may put on the clipboard at once.
+const copyLimit = 1_000_000;
 // Milliseconds, to a tenth: most handlers take less than one.
 const since = (start: number) => Math.round((performance.now() - start) * 10) / 10;
 
@@ -1177,6 +1187,12 @@ export function startPage(host: PageHost): void {
         if (!asked.success) return { error: { code: 'invalid-args', message: `It cannot take these arguments: ${asked.error.issues[0]?.message ?? 'they do not fit'}.` } };
         return called('call', `cadflow.${asked.data.name}`, () => askMain(pkg, asked.data));
       },
+      copy(text) {
+        if (!run.alive) return off(pkg.name);
+        if (typeof text !== 'string' || text.length > copyLimit) return { error: { code: 'invalid-args', message: `clipboard.writeText takes text of at most ${copyLimit} characters.` } };
+        host.send({ type: 'copy', package: pkg.id, text });
+        return { value: undefined };
+      },
       log(text) {
         if (run.alive) host.send({ type: 'log', package: pkg.id, level: 'info', message: text });
       },
@@ -1472,6 +1488,9 @@ export function startPage(host: PageHost): void {
         outsideReads = message.events;
         outsidePackages = new Set(message.packages);
         watch();
+        break;
+      case 'panelPlaces':
+        screen.setPanelPlaces(message.panels);
         break;
     }
   });
