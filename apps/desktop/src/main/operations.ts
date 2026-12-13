@@ -173,10 +173,11 @@ export function registerBrowserOperations(
   });
   operations.handle(settingsList, () => ({ settings: settings.list(), problems: settings.problems }));
   operations.handle(settingsSet, ({ id, value }, caller) => {
-    // A folder setting gives a package's host the files in it.
-    if (caller.access !== 'full' && settings.list().find((s) => s.id === id)?.type === 'folder') {
-      throw new OperationError('not-allowed', 'Setting a folder gives a package its files, so it needs full access.');
-    }
+    // A folder setting gives a package's host the files in it, and a secret decides whose
+    // account a package acts as.
+    const type = caller.access === 'full' ? undefined : settings.list().find((s) => s.id === id)?.type;
+    if (type === 'folder') throw new OperationError('not-allowed', 'Setting a folder gives a package its files, so it needs full access.');
+    if (type === 'secret') throw new OperationError('not-allowed', 'Setting a secret decides whose account a package acts as, so it needs full access.');
     return { setting: settings.set(id, value) };
   });
   operations.handle(settingsChooseFolder, async ({ id }) => {

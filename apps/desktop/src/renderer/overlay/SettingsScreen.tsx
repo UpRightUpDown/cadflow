@@ -85,6 +85,38 @@ function FolderSetting({ setting, onError }: { setting: SettingInfo; onError: On
   );
 }
 
+// A secret is typed but never shown again: the screen gets no value back, only whether one is kept.
+function SecretSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
+  const [draft, setDraft] = useState('');
+  const save = () => {
+    if (draft === '') return;
+    call(settingsSet, { id: setting.id, value: draft }).then(
+      () => (setDraft(''), onError(null)),
+      (error: unknown) => onError(failureMessage(error)),
+    );
+  };
+  return (
+    <Input
+      id={setting.id}
+      type="password"
+      autoComplete="off"
+      spellCheck={false}
+      className="w-72"
+      placeholder={setting.changed ? 'Saved. Type a new one to replace it' : 'Not set'}
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') save();
+        if (event.key === 'Escape' && draft !== '') {
+          event.preventDefault();
+          setDraft('');
+        }
+      }}
+    />
+  );
+}
+
 // A number is typed and kept on Enter or leaving the box, like text; the unit sits after it.
 function NumberSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -256,14 +288,14 @@ function SettingRow({ setting, platform }: { setting: SettingInfo; platform: str
         <p className="mt-0.5 max-w-[60ch] text-xs text-muted-foreground">{setting.description}</p>
         {setting.changed && (
           <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-            Changed. The default is {shown(setting, setting.default)}.
+            {setting.type === 'secret' ? "Kept encrypted by your system's key store." : `Changed. The default is ${shown(setting, setting.default)}.`}
             <Button variant="quiet" size="sm" className="-my-1" onClick={() =>
                 call(settingsReset, { id: setting.id }).then(
                   () => setError(null),
                   (failure: unknown) => setError(failureMessage(failure)),
                 )
               }>
-              Reset
+              {setting.type === 'secret' ? 'Clear' : 'Reset'}
             </Button>
           </p>
         )}
@@ -290,6 +322,7 @@ function SettingRow({ setting, platform }: { setting: SettingInfo; platform: str
         {setting.type === 'choices' && <ChoicesSetting setting={setting} set={(value) => void set(value)} />}
         {setting.type === 'key' && <KeySetting setting={setting} platform={platform} onError={setError} />}
         {setting.type === 'colour' && <ColourSetting setting={setting} onError={setError} />}
+        {setting.type === 'secret' && <SecretSetting setting={setting} onError={setError} />}
         {setting.type === 'list' && <ListSetting setting={setting} set={(value) => void set(value)} onError={setError} />}
       </div>
     </div>

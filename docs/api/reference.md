@@ -69,7 +69,7 @@ cadflow.log(`The view to turn to is ${view}.`);
 set(id: string, value: SettingValue): Promise<SettingValue>;
 ```
 
-Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved. It is saved to `settings.json`, the **Settings** screen shows it, and `setting.changed` follows in every tab and your host before this answers. A folder setting gives your host that folder, so only the person chooses one.
+Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved. It is saved to `settings.json`, the **Settings** screen shows it, and `setting.changed` follows in every tab and your host before this answers. A folder setting gives your host that folder, so only the person chooses one. A secret is set with `cadflow.secrets.set`.
 
 **Works in:** any Onshape document, host code.
 
@@ -77,7 +77,7 @@ Changes one of your settings, as the person would on the **Settings** screen, an
 
 - `setting-not-found`: Your manifest declares no setting with that id.
 - `invalid-value`: The value is not one the setting takes.
-- `not-allowed`: The setting is a folder setting.
+- `not-allowed`: The setting is a folder setting or a secret.
 - `not-saved`: `settings.json` could not be written. The message says why.
 - `invalid-args`: The value is not true or false, a number, a text or a list of texts.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -87,6 +87,53 @@ Changes one of your settings, as the person would on the **Settings** screen, an
 ```ts
 const on = await cadflow.settings.set('acme.announce', !cadflow.settings.get('acme.announce'));
 cadflow.notify(on ? 'Acme announces again.' : 'Acme stays quiet.');
+```
+
+### cadflow.secrets.get
+
+```ts
+get(id: string): Promise<string | null>;
+```
+
+Answers your secret, or null while none is saved.
+
+**Works in:** host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `setting-not-found`: Your manifest declares no secret with that id.
+- `not-available`: Page code called it: only your host reads a secret.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const token = await cadflow.secrets.get('acme.token');
+if (!token) cadflow.notify('Acme needs its token: add it on the Settings screen.');
+```
+
+### cadflow.secrets.set
+
+```ts
+set(id: string, value: string | null): Promise<null>;
+```
+
+Saves your secret, or clears it with null. Page code can set one too, say from a sign-in form in your panel, but cannot read it back.
+
+**Works in:** any Onshape document, host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `setting-not-found`: Your manifest declares no secret with that id.
+- `invalid-args`: The value is not a text of at most 4000 characters, or null.
+- `not-saved`: The system has no key store, or it would not save the secret. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+await cadflow.secrets.set('acme.token', null);
+cadflow.notify('Acme forgot its token.');
 ```
 
 ### cadflow.tabs.open
@@ -3727,6 +3774,22 @@ A folder the person chooses on the Settings screen. Your code reads its full pat
 }
 ```
 
+#### secret
+
+A secret, such as an API key or a token, which the person types on the Settings screen or your code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `settings[].type` | `"secret"` | yes | A secret, such as an API key. |
+
+```json
+{
+  "id": "acme.key",
+  "title": "Acme API key",
+  "type": "secret"
+}
+```
+
 ### Functions
 
 A function other packages can call with cadflow.functions.call. Your page code, or your host code for a host function, hands cadflow its code with cadflow.functions.handle.
@@ -4260,7 +4323,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ setting?: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+Answers: `{ setting?: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 
@@ -4275,7 +4338,7 @@ List cadflow's settings with their values and defaults, and any mistakes in sett
 
 Arguments: none.
 
-Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string }[] }`
+Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string }[] }`
 
 ### settings.reset
 
@@ -4285,7 +4348,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 
@@ -4294,21 +4357,21 @@ Errors:
 
 ### settings.set
 
-Change a setting. It applies at once and is saved to settings.json. Access: act.
+Change a setting. It applies at once and is saved to settings.json, or for a secret, encrypted with the system's key store. An empty secret clears it. Access: act.
 
 Arguments:
 
 - `id`: `string`.
 - `value`: `boolean | string | number | string[]`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 
 - `setting-not-found`: There is no setting with that id.
 - `not-saved`: settings.json could not be written.
 - `invalid-value`: The value does not fit the setting.
-- `not-allowed`: A folder setting gives a package's host its files, so an outside program needs full access to set one.
+- `not-allowed`: A folder setting gives a package's host its files, and a secret decides whose account a package acts as, so an outside program needs full access to set either.
 
 ### shell.notify
 

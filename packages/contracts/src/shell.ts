@@ -170,14 +170,14 @@ const settingErrors = {
 
 export const settingsSet = defineOperation({
   name: 'settings.set',
-  description: 'Change a setting. It applies at once and is saved to settings.json.',
+  description: "Change a setting. It applies at once and is saved to settings.json, or for a secret, encrypted with the system's key store. An empty secret clears it.",
   access: 'act',
   args: z.object({ id: z.string(), value: settingValue }),
   result: z.object({ setting: settingInfo }),
   errors: {
     ...settingErrors,
     'invalid-value': 'The value does not fit the setting.',
-    'not-allowed': "A folder setting gives a package's host its files, so an outside program needs full access to set one.",
+    'not-allowed': "A folder setting gives a package's host its files, and a secret decides whose account a package acts as, so an outside program needs full access to set either.",
   },
 });
 
