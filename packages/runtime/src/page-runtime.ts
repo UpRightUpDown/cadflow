@@ -6,9 +6,10 @@ import { sameValue } from './setting-value.ts';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/toolkit/onshape-document';
+import { withDrawing } from '@cadflow/toolkit/onshape-drawing';
 import { onshapeExport, withExport, type OnshapeExport } from '@cadflow/toolkit/onshape-export';
 import { onshapeImport, withImport, type OnshapeImport } from '@cadflow/toolkit/onshape-import';
-import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
+import { onshapePage, type OnshapePage, type ToolkitAnswer, type ToolkitCheck, type Watch } from '@cadflow/toolkit/onshape-page';
 import { assemblyKinds, planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
 import { onshapeScreen, withScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { onshapeView, withView, type OnshapeView } from '@cadflow/toolkit/onshape-view';
@@ -43,6 +44,11 @@ export interface PageHost {
    * code, Lucide's icons by name, and the page's DOM. A page without it gives packages no screen.
    */
   screen?: { library: string; icon(name: string): IconNode | null; dom: PageDom };
+  /**
+   * Runs `code` in each frame of the tab cadflow can reach and answers the first answer that is
+   * not null, or null. A Drawing's editor is such a frame. A page without it reaches no Drawing.
+   */
+  drawing?(code: string): Promise<unknown>;
   /**
    * Keeps the tab awake while a step or one of Onshape's commands waits on Onshape, and lets it
    * sleep again after. A tab out of sight is throttled, and its page reads Onshape's answers late.
@@ -351,6 +357,10 @@ const bootstrap = `(() => {
       find: (options) => toolkit('documents.find', options === undefined ? {} : options),
       versions: (document) => toolkit('documents.versions', { document }),
     }),
+    drawing: Object.freeze({
+      entities: () => toolkit('drawing.entities'),
+      selection: () => toolkit('drawing.selection'),
+    }),
     events: Object.freeze({
       emit,
       on,
@@ -543,6 +553,8 @@ const leavesModel = new Set([
   'assembly.massProperties',
   'assembly.export',
   'onshape.commands',
+  'drawing.selection',
+  'drawing.entities',
 ]);
 // The view and the selection are the person's to look at, never the model.
 const leaves = (name: string) => leavesModel.has(name) || name.startsWith('view.') || name.startsWith('selection.');
@@ -605,6 +617,8 @@ export function startPage(host: PageHost): void {
   let nextWorld = 1000;
   let toolkit: OnshapePage | null = null;
   let screenKit: OnshapeScreen | null = null;
+  // The self-test of a Drawing's editor, which waits on its frame, so it runs apart from the page's.
+  let drawingTest: ((commit?: boolean) => Promise<ToolkitCheck[] | null>) | null = null;
   // Packages' interfaces in this tab: what each placed, and who holds the keyboard and pointer.
   const screen = new PageScreen({
     dom: host.screen?.dom,
@@ -809,8 +823,10 @@ export function startPage(host: PageHost): void {
       }
       return;
     }
-    const until = pending ?? Date.now() + settleFor;
+    // A Drawing's editor loads in its frame after the page is ready, as slowly as the page itself.
+    const until = pending ?? Date.now() + (place === 'drawing' ? readyFor : settleFor);
     testUntil.set(place, until);
+    if (place === 'drawing' && drawingTest) return testDrawing(drawingTest, until);
     if (toolkit.selfTest(false).every((found) => found.ok) || Date.now() >= until) {
       tested.add(place);
       host.send({ type: 'checks', checks: toolkit.selfTest(true) });
@@ -818,6 +834,44 @@ export function startPage(host: PageHost): void {
     }
     clearTimeout(retest);
     retest = setTimeout(check, readyEvery);
+  }
+
+  // A Drawing's editor loads in its frame a while after the tab shows, and answers only through it.
+  let drawingTesting = false;
+  // Whether the page's own pieces went out while the Drawing's editor had not answered yet.
+  let drawingPageSent = false;
+  function testDrawing(test: (commit?: boolean) => Promise<ToolkitCheck[] | null>, until: number): void {
+    if (drawingTesting) return;
+    drawingTesting = true;
+    const element = toolkit?.element();
+    void test(false).then(async (found) => {
+      drawingTesting = false;
+      if (!toolkit || place !== 'drawing' || tested.has('drawing')) return;
+      // The tab on screen now, not as last seen: the person may have opened another while the editor
+      // answered, so look again rather than commit for it.
+      if (toolkit.place() !== 'drawing' || toolkit.element() !== element) {
+        clearTimeout(retest);
+        retest = setTimeout(check, readyEvery);
+        return;
+      }
+      // An editor that has not answered has not loaded: past the wait, the page's pieces are reported
+      // alone, and the editor's once it answers.
+      if (found === null && Date.now() >= until) {
+        if (!drawingPageSent) host.send({ type: 'checks', checks: toolkit.selfTest(true) });
+        drawingPageSent = true;
+      } else if (found !== null && ([...toolkit.selfTest(false), ...found].every((check) => check.ok) || Date.now() >= until)) {
+        // The page's pieces are committed now, while the Drawing still shows, not after the frame answers.
+        const page = toolkit.selfTest(true);
+        const frame = await test(true);
+        if (frame !== null) {
+          tested.add('drawing');
+          host.send({ type: 'checks', checks: [...page, ...frame] });
+          return;
+        }
+      }
+      clearTimeout(retest);
+      retest = setTimeout(check, readyEvery);
+    });
   }
 
   // Looks for the document every so often until it opens or the time is up, then tests once.
@@ -1540,19 +1594,24 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          const page = withImport(
-            withExport(
-              withView(
-                withDocument(
-                  withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
-                  host.toolkit(onshapeDocument, message.toolkit.fail),
+          const page = withDrawing(
+            withImport(
+              withExport(
+                withView(
+                  withDocument(
+                    withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
+                    host.toolkit(onshapeDocument, message.toolkit.fail),
+                  ),
+                  host.toolkit(onshapeView, message.toolkit.fail),
                 ),
-                host.toolkit(onshapeView, message.toolkit.fail),
+                host.toolkit(onshapeExport, message.toolkit.fail),
               ),
-              host.toolkit(onshapeExport, message.toolkit.fail),
+              host.toolkit(onshapeImport, message.toolkit.fail),
             ),
-            host.toolkit(onshapeImport, message.toolkit.fail),
+            host.drawing ? (code) => host.drawing!(code) : undefined,
+            message.toolkit.fail,
           );
+          drawingTest = page.drawingTest;
           ({ toolkit, screen: screenKit } = withScreen(page, host.toolkit(onshapeScreen, message.toolkit.fail)));
           screen.toolkitReady();
           waitForDocument(readyEvery, Date.now() + readyFor, () => {

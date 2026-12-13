@@ -32,7 +32,7 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
 
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
 // `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.
-function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, awake?: (on: boolean) => void, screen?: PageHost['screen']) {
+function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, awake?: (on: boolean) => void, screen?: PageHost['screen'], drawing?: PageHost['drawing']) {
   const sent: PageMessage[] = [];
   let listener: (message: MainToPage) => void = () => {};
   const worlds: { id: number; name: string; context: Record<string, unknown> }[] = [];
@@ -54,6 +54,7 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     run: async (id, { code, url }) => {
       runInContext(code, worlds.find((w) => w.id === id)!.context, { filename: url });
     },
+    ...(drawing ? { drawing } : {}),
     ...(awake ? { awake } : {}),
     ...(screen ? { screen } : {}),
   };
@@ -410,6 +411,99 @@ describe('startPage', () => {
       await vi.advanceTimersByTimeAsync(2000);
       await sent;
       expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'viewer', ok: false, message: 'Not found.' }] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for a Drawing's editor to load in its frame, then reports its pieces with the page's", async () => {
+    vi.useFakeTimers();
+    try {
+      let loaded = false;
+      // The frame answers its self-test once the editor has loaded; before, no frame holds it.
+      const frame = async (code: string) => (loaded ? (code.includes('{"name":"drawing.selfTest"') ? { value: [{ piece: 'drawingEditor', ok: true }] } : { value: ['100000EA'] }) : null);
+      const page = tab({ place: () => 'drawing', selfTest: () => [{ piece: 'documentModel', ok: true }] }, undefined, undefined, undefined, frame);
+      const sent = page.send(packages([pkg('acme.a', "cadflow.commands.handle('acme.a.go', () => cadflow.drawing.selection());")]));
+      await vi.advanceTimersByTimeAsync(300);
+      expect(page.of('checks')).toEqual([]);
+      loaded = true;
+      await vi.advanceTimersByTimeAsync(600);
+      await sent;
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'documentModel', ok: true }, { piece: 'drawingEditor', ok: true }] }]);
+      const ran = page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.go', args: {} });
+      await vi.advanceTimersByTimeAsync(10);
+      await ran;
+      expect([...page.of('result'), ...page.of('error')]).toEqual([{ type: 'result', call: 1, value: ['100000EA'] }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("commits the page's pieces while the Drawing shows, though another tab shows by the time its editor answers", async () => {
+    vi.useFakeTimers();
+    try {
+      let place: 'drawing' | 'partStudio' = 'drawing';
+      const committedIn: string[] = [];
+      // The editor takes its time to answer; the person opens a Part Studio meanwhile.
+      const frame = (code: string) => new Promise<unknown>((resolve) => setTimeout(() => resolve(code.includes('{"name":"drawing.selfTest"') ? { value: [{ piece: 'drawingEditor', ok: true }] } : null), 100));
+      const selfTest = (commit?: boolean) => {
+        if (commit) committedIn.push(place);
+        return [{ piece: 'documentModel', ok: true }];
+      };
+      const page = tab({ place: () => place, selfTest }, undefined, undefined, undefined, frame);
+      const sent = page.send(packages([]));
+      await vi.advanceTimersByTimeAsync(150);
+      place = 'partStudio';
+      await vi.advanceTimersByTimeAsync(200);
+      await sent;
+      expect(committedIn[0]).toBe('drawing');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("commits nothing when another tab shows by the time the Drawing's editor first answers, after the wait ran out", async () => {
+    vi.useFakeTimers();
+    try {
+      let place: 'drawing' | 'partStudio' = 'drawing';
+      const committedIn: string[] = [];
+      // The editor finds a piece missing each time it looks. Its last look before the wait runs out
+      // answers late, after the person has opened a Part Studio that is still loading.
+      const start = Date.now();
+      const missing = { value: [{ piece: 'drawingEditor', ok: false }] };
+      const frame = (code: string) =>
+        !code.includes('{"name":"drawing.selfTest"') ? Promise.resolve(null) : Date.now() < start + 59_000 ? Promise.resolve(missing) : new Promise<unknown>((resolve) => setTimeout(() => resolve(missing), 20_000));
+      const selfTest = (commit?: boolean) => {
+        if (commit) committedIn.push(place);
+        return [{ piece: 'documentModel', ok: false }];
+      };
+      const page = tab({ place: () => place, ready: () => place === 'drawing', selfTest }, undefined, undefined, undefined, frame);
+      const sent = page.send(packages([]));
+      await vi.advanceTimersByTimeAsync(65_000);
+      place = 'partStudio';
+      await vi.advanceTimersByTimeAsync(20_000);
+      await sent;
+      expect(committedIn).not.toContain('partStudio');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports the page's pieces alone while the Drawing's editor has not answered, and the editor's once it does", async () => {
+    vi.useFakeTimers();
+    try {
+      let loaded = false;
+      const frame = async (code: string) => (loaded && code.includes('{"name":"drawing.selfTest"') ? { value: [{ piece: 'drawingEditor', ok: true }] } : null);
+      const page = tab({ place: () => 'drawing', selfTest: () => [{ piece: 'documentModel', ok: true }] }, undefined, undefined, undefined, frame);
+      const sent = page.send(packages([]));
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'documentModel', ok: true }] }]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(page.of('checks')).toHaveLength(1);
+      loaded = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      await sent;
+      expect(page.of('checks').at(-1)).toEqual({ type: 'checks', checks: [{ piece: 'documentModel', ok: true }, { piece: 'drawingEditor', ok: true }] });
     } finally {
       vi.useRealTimers();
     }
@@ -1904,6 +1998,8 @@ describe('changes for outside programs', () => {
       for (const reached of sent.slice(before)) unasked.add(reached.name);
     }
     expect(asked).toEqual(expect.arrayContaining(Object.keys(given)));
+    // A Drawing's reads stop at its own frame, which this tab lacks, so they never reach the toolkit here: they must not ask either.
+    expect(asked.filter((name) => name.startsWith('drawing.'))).toEqual([]);
     // A function added to the api lands here or asks: deciding which is part of adding it.
     expect([...unasked].toSorted()).toEqual([
       'document.info',
