@@ -5,6 +5,7 @@ import type { Cadflow, FunctionMap } from '@cadflow/api/cadflow.d.ts';
 import declarations from '@cadflow/api/cadflow.d.ts?raw';
 import { startHost } from '@cadflow/runtime/host-runtime';
 import { startPage, tabToolkit } from '@cadflow/runtime/page-runtime';
+import { onshapeToolkit } from '@cadflow/toolkit/onshape-toolkit';
 import { apiFunctions, apiProblems, readDeclarations } from './api-declarations.ts';
 
 const sample = `// A header comment, skipped.
@@ -183,8 +184,7 @@ describe('FunctionMap', () => {
   // functions.call types a toolkit function by its entry here; one left out answers Json unseen.
   it('has an entry for each toolkit function the api documents', async () => {
     // The toolkit a tab runs, on an empty page: it answers unknown-function for a name not its own.
-    const make = (part: (options: { fail: string[] }, root: unknown) => unknown, fail: string[]) => part({ fail }, {});
-    const { toolkit } = tabToolkit({ toolkit: make as never }, []);
+    const { toolkit } = tabToolkit({ toolkit: (fail) => onshapeToolkit({ fail }, {}) }, []);
     const served: string[] = [];
     for (const { path } of apiFunctions(readDeclarations(declarations))) {
       const name = path.slice('cadflow.'.length);

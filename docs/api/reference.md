@@ -5241,11 +5241,11 @@ Answers: `{ updated: string[]; waiting: string[]; failed: { id: string; message:
 
 ### packages.chooseFolder
 
-Ask the person to pick a package folder in a dialog, then get it ready to install as packages.install does. Answers no package when the person cancels. Access: full.
+Ask the person to pick a package folder in a dialog, then get it ready to install as packages.install does, on the Packages screen. It runs the packages.addFolder command, so a package listening for command.running hears it. Answers no package when the person cancels. Access: full.
 
 Arguments: none.
 
-Answers: `{ package?: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package?: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string }; stoppedBy?: string }`
 
 Errors:
 

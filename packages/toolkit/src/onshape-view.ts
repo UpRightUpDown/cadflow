@@ -3,44 +3,12 @@
 // on it, Onshape's own highlight and isolate. The toolkit's code for them, so it names Onshape's internals.
 // docs/internals/02_onshape.md says what it relies on.
 //
-// Like `onshapePage`, `onshapeView` runs in the page's own world, copied there as text: it must use
-// nothing from outside its own body. It is a function of its own so that a piece only it needs
-// turns off only these functions. Nothing here changes the model or the person's own settings, and
-// nothing sends anything to Onshape but the named views' read.
+// It runs in the page's own world, as onshape-base.ts says. Nothing here changes the model or the
+// person's own settings, and nothing sends anything to Onshape but the named views' read.
 
-import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
+import { call, fail, has, Missing, oneNamed, shapeless, wait, type Any, type PageWorld, type Piece, type Place, type ToolkitFunction } from './onshape-base.ts';
 
-export interface OnshapeView {
-  /** Looks for every piece the view's functions need in the place on screen, as `OnshapePage.selfTest` does. */
-  selfTest(commit?: boolean): ToolkitCheck[];
-  /**
-   * Runs one of `viewFunctions`, or `view.endEffects`, which ends everything the caller `owner`
-   * shows or holds in the view, or with no owner the effects of the tab, which end when another
-   * tab shows. Any other name answers `unknown-function`. Never throws.
-   */
-  call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
-}
-
-/** The functions `onshapeView` runs. Those that show or hold something take `owner`, the caller, from the page runtime. */
-const viewFunctions = [
-  'view.highlight',
-  'view.isolate',
-  'view.camera',
-  'view.setCamera',
-  'view.namedViews',
-  'view.showNamedView',
-  'view.renderMode',
-  'view.setRenderMode',
-  'view.section',
-  'view.setSection',
-  'view.graphics',
-  'view.setGraphics',
-  'view.setPartLook',
-  'view.picture',
-];
-
-export function onshapeView(options: { fail: string[] }, root: unknown = globalThis): OnshapeView {
-  type Any = Record<string, unknown>;
+export function viewKit(world: PageWorld): void {
   type Vector = [number, number, number];
   type Viewer = Any & {
     getCamera(): Camera;
@@ -129,72 +97,14 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     getContextTranslucencySliderConfig(): { sliderMax: number };
     currentIsolateManager: { dialog?: { destroySubject?: { subscribe(fn: () => void): unknown } } | null; enableTranslucentMode(): void; disableTranslucentMode(exit: boolean, keepRequest: boolean): void; updateActiveModeOpacity(): void; isInPickingMode: boolean };
   };
-  const any = root as Any;
-  class Missing extends Error {}
+  const { root: any, use, btTs, messageClass, place, off } = world;
   // An id Onshape does not show yet: just after a tab opens, its parts are drawn a moment later.
   class NotShown extends RangeError {}
-  class Failure extends Error {}
-  const fail = (code: string, message: string) => Object.assign(new Failure(message), { code });
-  // One item a package names: Onshape's id, or else the one item whose name Onshape shows is the one
-  // given. A ref of the step's own is the caller's to look up first. None or several is `not-found`,
-  // and the message says what is there. Each toolkit function that takes names holds this same
-  // copy, as it runs on its own in the page, and onshape-names.test.ts holds them alike.
-  const oneNamed = (given: string, items: { id: string; name: string }[], [what, plural]: [string, string], where: string): string => {
-    if (items.some((item) => item.id === given)) return given;
-    const named = items.filter((item) => item.name === given);
-    if (named.length === 1) return named[0]!.id;
-    if (named.length > 1) throw fail('not-found', `${where} has ${named.length} ${plural} named ${given}: give its id, one of ${named.map((item) => item.id).join(', ')}, or rename one.`);
-    const names = items.map((item) => item.name);
-    const listed = names.length > 40 ? `${names.slice(0, 40).join(', ')} and ${names.length - 40} more` : names.join(', ') || 'none';
-    throw fail('not-found', `${where} has no ${what} named ${given}. Its ${plural} are ${listed}.`);
-  };
-  const has = (value: unknown, ...names: string[]) =>
-    (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
-  const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
-  const btTs = () => any.btTs as Any | undefined;
-  const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
   // How long Onshape may take to answer one call, and to turn the view, which it animates.
   const answerWithin = 20_000;
   const turnsWithin = 3000;
 
-  type Require = ((id: string) => Record<string, unknown>) & { m: Record<string, unknown> };
-  let webpackRequire: Require | undefined;
-  function findRequire(): Require {
-    if (webpackRequire) return webpackRequire;
-    const chunks = any.webpackChunkNewton as { push?: unknown } | undefined;
-    if (!has(chunks, 'push')) throw new Missing("Onshape's code was not found.");
-    let require: Require | undefined;
-    call(chunks, 'push', [[Symbol('cadflow')], {}, (r: Require) => (require = r)]);
-    if (!require || typeof require.m !== 'object') throw shapeless();
-    return (webpackRequire = require);
-  }
-  // Onshape's message classes by name, from the module that holds them all, read before it is required.
-  const messageClasses = new Map<string, new () => Any>();
-  const messageClass = (name: string) => {
-    const cached = messageClasses.get(name);
-    if (cached) return cached;
-    const require = findRequire();
-    const ids = Object.keys(require.m).filter((key) => Function.prototype.toString.call(require.m[key]).includes('getMessageName(){return"ui.GBTUiAddFeatureCall"}'));
-    if (ids.length !== 1) throw new Missing('Not found.');
-    const found = Object.values(require(ids[0]!)).find((value) => {
-      const proto = (value as { prototype?: { getMessageName?: unknown } } | null)?.prototype;
-      try {
-        return typeof proto?.getMessageName === 'function' && (proto.getMessageName as () => string).call(Object.create(proto as object)) === name;
-      } catch {
-        return false;
-      }
-    });
-    if (typeof found !== 'function') throw new Missing('Not found.');
-    messageClasses.set(name, found as new () => Any);
-    return found as new () => Any;
-  };
-
-  function documentModel(): { get(key: string): unknown; getActiveElement(): { get(key: string): unknown } | null } {
-    const found = (((btTs()?.ui as Any | undefined)?.model as Any | undefined)?.document as Any | undefined)?.Model;
-    const model = has(found, 'getOpenDocumentModel') ? call(found, 'getOpenDocumentModel') : undefined;
-    if (!has(model, 'get', 'getActiveElement')) throw new Missing('Not found.');
-    return model as ReturnType<typeof documentModel>;
-  }
+  const documentModel = () => use<{ get(key: string): unknown; getActiveElement(): { get(key: string): unknown } | null }>('documentModel');
   // Onshape's controller of the open document, which its connections and render mode hang off.
   function documentController(): Any {
     const found = (((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller;
@@ -205,16 +115,6 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   // The renderer's own names, among them its section planes.
   const graphicsNames = () => (btTs()?.graphics as Any | undefined)?.camera as Any | undefined;
 
-  // `unknown` when what the place is read through, Onshape's document model, is missing.
-  type Place = 'partStudio' | 'assembly' | 'other' | 'unknown';
-  function place(): Place {
-    try {
-      const type = documentModel().getActiveElement()?.get('elementType');
-      return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : 'other';
-    } catch (error) {
-      return error instanceof Missing ? 'unknown' : 'other';
-    }
-  }
   const elementNow = (): unknown => {
     try {
       return documentModel().getActiveElement()?.get('elementId') ?? null;
@@ -261,7 +161,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     return listed.some((item) => item.id === given) || !listed.some((item) => item.name === given) ? given : oneNamed(given, listed, shownWords(), shownWhere());
   };
 
-  const pieces: Record<string, { places: Place[]; find: () => unknown }> = {
+  const pieces: Record<string, Piece> = {
     // The view manager draws each selection list registered with it in that list's highlight type.
     highlights: {
       places: ['partStudio', 'assembly'],
@@ -298,7 +198,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       },
     },
     // An Assembly names an instance by its path, which Onshape's occurrence class reads.
-    occurrences: {
+    occurrencePaths: {
       places: ['assembly'],
       find: () => {
         const found = ((btTs()?.serialize as Any | undefined)?.assembly as Any | undefined)?.BTOccurrence;
@@ -445,23 +345,10 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         ) {
           throw shapeless();
         }
-        return { viewer, shown, tree, occurrences: use('occurrences') } as AssemblyLooks;
+        return { viewer, shown, tree, occurrences: use('occurrencePaths') } as AssemblyLooks;
       },
     },
   };
-  const off = new Map<string, string>();
-  let lastMissing = '';
-  function use(piece: string): unknown {
-    try {
-      if (off.has(piece)) throw new Missing(off.get(piece));
-      if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
-      return pieces[piece]!.find();
-    } catch (error) {
-      if (error instanceof Missing) lastMissing = piece;
-      throw error;
-    }
-  }
-
   // Looks every so often until `done` holds, for at most `within`.
   async function until(done: () => boolean, within: number): Promise<boolean> {
     const end = Date.now() + within;
@@ -1051,7 +938,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   function selectionOf(item: Item, kit: Highlights): Selection {
     let made: Selection | null;
     if (place() === 'assembly') {
-      const occurrences = use('occurrences') as { getOccurrenceFromPathString(path: string): unknown };
+      const occurrences = use('occurrencePaths') as { getOccurrenceFromPathString(path: string): unknown };
       made =
         typeof item === 'string'
           ? kit.selections.createSelectionForOccurrence(occurrences.getOccurrenceFromPathString(item))
@@ -1472,7 +1359,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
 
   // `tab`: the function shows something on the tab on screen, and waits for an item not shown yet.
   type Fn = { needs: string[]; tab?: true; run: (args: Any, owner: string) => unknown };
-  const functions: Record<string, Fn> = {
+  const own: Record<string, Fn> = {
     'view.highlight': {
       needs: ['highlights'],
       tab: true,
@@ -1522,88 +1409,55 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     'view.picture': { needs: ['viewCamera', 'picture'], run: picture },
   };
 
-  let waiting: Promise<ToolkitAnswer> | null = null;
-  return {
-    selfTest(commit = true) {
-      const here = place();
-      return Object.entries(pieces)
-        // A tab whose place cannot be told is not called the wrong place: every piece is looked for.
-        .filter(([, piece]) => here === 'unknown' || piece.places.includes(here))
-        .map(([name]) => {
-          try {
-            use(name);
-            return { piece: name, ok: true };
-          } catch (error) {
-            const message = error instanceof Missing ? error.message : 'Looking for it failed.';
-            if (commit) off.set(name, message);
-            return { piece: name, ok: false, message };
-          }
-        });
-    },
-    call(name, args) {
-      const fn = Object.hasOwn(functions, name) ? functions[name]! : null;
-      if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
-      const given = typeof args === 'object' && args !== null ? (args as Any) : {};
-      const owner = typeof given.owner === 'string' ? given.owner : '';
-      if (name !== 'view.endEffects') {
-        const here = place();
-        // Before the self-test finds btTs gone, a tab whose place cannot be told is still loading.
-        if (here === 'other' || (here === 'unknown' && off.size === 0)) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly.` } };
-        const missing = fn.needs.find((piece) => off.has(piece) || options.fail.includes(piece));
-        if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
-      }
-      const failure = (error: unknown): ToolkitAnswer => {
-        if (error instanceof Failure) return { error: { code: (error as Failure & { code: string }).code, message: error.message } };
-        if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
-        if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: cadflow could not find the ${lastMissing}. ${error.message} Onshape itself is fine.` } };
-        return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
-      };
-      const attempt = (): { answer: ToolkitAnswer | Promise<ToolkitAnswer>; notShown: boolean } => {
+  // A function that shows something on the tab on screen tries again for a while an item not shown
+  // yet. Calls made meanwhile wait their turn, so they land in the order they were made, an end of
+  // effects too.
+  let waiting: Promise<unknown> | null = null;
+  const onTab = (name: string, fn: Fn) => (given: Any) => {
+    const owner = typeof given.owner === 'string' ? given.owner : '';
+    const attempt = () => {
+      sameTab();
+      return fn.run(given, owner);
+    };
+    const tab = elementNow();
+    const settle = async (): Promise<unknown> => {
+      for (const until = Date.now() + 10_000; ; await wait(250)) {
+        // A call made for one tab never lands in another.
+        if (name !== 'view.endEffects' && elementNow() !== tab) throw fail('wrong-place', `The tab on screen changed before Onshape showed the items, so ${name} showed nothing.`);
         try {
-          if (fn.tab) sameTab();
-          const value = fn.run(given, owner);
-          return { answer: value instanceof Promise ? value.then((settled: unknown) => ({ value: settled }), failure) : { value }, notShown: false };
+          return attempt();
         } catch (error) {
-          return { answer: failure(error), notShown: error instanceof NotShown };
+          if (!(error instanceof NotShown) || Date.now() >= until) throw error;
         }
+      }
+    };
+    const queue = (run: Promise<unknown>) => {
+      waiting = run;
+      const done = () => {
+        if (waiting === run) waiting = null;
       };
-      if (!fn.tab) return attempt().answer;
-      // An item not shown yet is tried again for a while. Calls made meanwhile wait their turn, so
-      // they land in the order they were made, an end of effects too.
-      const tab = elementNow();
-      const settle = async (): Promise<ToolkitAnswer> => {
-        for (const until = Date.now() + 10_000; ; await new Promise((done) => setTimeout(done, 250))) {
-          // A call made for one tab never lands in another.
-          if (name !== 'view.endEffects' && elementNow() !== tab) {
-            return { error: { code: 'wrong-place', message: `The tab on screen changed before Onshape showed the items, so ${name} showed nothing.` } };
-          }
-          const { answer, notShown } = attempt();
-          if (!notShown || Date.now() >= until) return answer;
-        }
-      };
-      const queue = (run: Promise<ToolkitAnswer>): Promise<ToolkitAnswer> => {
-        waiting = run;
-        void run.finally(() => {
-          if (waiting === run) waiting = null;
-        });
-        return run;
-      };
-      if (waiting) return queue(waiting.then(settle));
-      const now = attempt();
-      return now.notShown ? queue(settle()) : now.answer;
-    },
+      run.then(done, done);
+      return run;
+    };
+    if (waiting) return queue(waiting.catch(() => undefined).then(settle));
+    try {
+      return attempt();
+    } catch (error) {
+      if (error instanceof NotShown) return queue(settle());
+      throw error;
+    }
   };
-}
-
-/** The toolkit as the page runtime uses it, with the 3D view's functions. */
-export function withView(page: OnshapePage, view: OnshapeView): OnshapePage {
-  return {
-    ready: () => page.ready(),
-    place: () => page.place(),
-    element: () => page.element(),
-    workspace: () => page.workspace(),
-    watch: (kind, fn) => page.watch(kind, fn),
-    selfTest: (commit) => [...page.selfTest(commit), ...view.selfTest(commit)],
-    call: (name, args) => (viewFunctions.includes(name) || name === 'view.endEffects' ? view.call(name, args) : page.call(name, args)),
-  };
+  const places: Place[] = ['partStudio', 'assembly'];
+  const functions: Record<string, ToolkitFunction> = Object.fromEntries(
+    Object.entries(own).map(([name, fn]) => [
+      name,
+      {
+        // Ending effects works anywhere: they end with the tab they were shown on.
+        ...(name === 'view.endEffects' ? {} : { places }),
+        needs: fn.needs,
+        run: fn.tab ? onTab(name, fn) : (given: Any) => fn.run(given, typeof given.owner === 'string' ? given.owner : ''),
+      },
+    ]),
+  );
+  world.add({ pieces, functions });
 }

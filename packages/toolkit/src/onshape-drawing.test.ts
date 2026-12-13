@@ -1,7 +1,7 @@
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onshapeDrawing, withDrawing, type DrawingRequest } from './onshape-drawing.ts';
-import type { OnshapePage } from './onshape-page.ts';
+import type { OnshapePage } from './onshape-toolkit.ts';
 
 // Plain objects with the shapes the toolkit looks for in a Drawing's editor. These test the
 // toolkit's own rules; whether the editor has these shapes is checked live by the drawing scenario.

@@ -26,7 +26,7 @@ import { Settings } from '@cadflow/runtime/settings';
 import { SignBackIn } from '@cadflow/runtime/sign-back-in';
 import { isNew, userFolder } from '@cadflow/runtime/user-folder';
 import { menuTemplate, withoutWindow } from './app-menu.ts';
-import { registerBrowserCommands } from './browser-commands.ts';
+import { registerBrowserCommands, sayFailures } from './browser-commands.ts';
 import { keepAwake } from './awake.ts';
 import { browserSettings } from './browser-settings.ts';
 import { cookiesToEncrypt, encryptStoredCookies, keepSessionCookies } from './cookies.ts';
@@ -367,13 +367,9 @@ function saveSession(window: ShellWindow): void {
   }
 }
 
-// A key or a menu item runs a command with nobody waiting on the answer, so a failure is shown here.
+// A key or a menu item runs a command with nobody waiting on the answer: sayFailures shows a failure.
 function runCommand(id: string, source: 'key' | 'shell'): void {
-  void commands.run(id, { source }).catch((error: unknown) => {
-    log.write('warn', 'cadflow', `${id}: ${String(error)}`);
-    // A package's failing command has said so already; this is for failures that did not.
-    if (error instanceof OperationError && error.code === 'failed' && packages.notice?.text !== error.message) packages.pages.say(error.message, 'warning');
-  });
+  void commands.run(id, { source }).catch(() => {});
 }
 
 const keys = new KeyInput({
@@ -495,7 +491,6 @@ const browser = {
   approvals,
   checkAll,
   say: (text: string) => packages.pages.say(text, 'info'),
-  warn: (text: string) => packages.pages.say(text, 'warning'),
   tour,
   signBackIn,
   copyBookmarklet: () => {
@@ -517,6 +512,13 @@ const browser = {
   },
 };
 registerBrowserCommands(commands, browser);
+sayFailures(commands, {
+  log: (text) => log.write('warn', 'cadflow', text),
+  // A package's failing command may have said so already.
+  warn: (text) => {
+    if (packages.notice?.text !== text) packages.pages.say(text, 'warning');
+  },
+});
 packages.ownTabs = {
   show: (url) => browser.shell().tabs.show(url),
   close: async (url) => {
