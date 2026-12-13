@@ -730,6 +730,21 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       throw new RangeError('Each item is an id, such as "JHD", or in an Assembly { instance, id } for a face or edge of an instance.');
     });
   };
+  // A highlight is its items with one look, or a list of groups, each { items, color?, outline? }.
+  const isGroup = (given: unknown) => typeof given === 'object' && given !== null && 'items' in given;
+  function highlightGroups(args: Any): Highlighted[] {
+    const grouped = Array.isArray(args.items) && args.items.some(isGroup);
+    if (grouped && (args.outline !== undefined || args.color !== undefined)) throw new RangeError('Give outline and color in each group, not beside the list of groups.');
+    const given = grouped ? (args.items as unknown[]) : [{ items: args.items, outline: args.outline, color: args.color }];
+    return given.map((group) => {
+      if (!isGroup(group)) throw new RangeError('Give a list of items, or a list of groups, each { items, color?, outline? }, not both in one list.');
+      const { items: list, outline, color, ...rest } = group as Any;
+      if (Object.keys(rest).length > 0) throw new RangeError(`A group has items, color and outline, not ${Object.keys(rest).join(', ')}.`);
+      if (outline !== undefined && typeof outline !== 'boolean') throw new RangeError('outline is true or false.');
+      if (color !== undefined && !(typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color))) throw new RangeError('color is #rrggbb, such as #e6a23c.');
+      return { items: items(list), outline: outline === true, color: typeof color === 'string' ? color.toLowerCase() : null };
+    });
+  }
   const named = (item: Item) => (typeof item === 'string' ? item : `${item.id} of ${item.instance}`);
   // Onshape's selection for an item, made the way its own lists make one.
   function selectionOf(item: Item, kit: Highlights): Selection {
@@ -757,10 +772,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   const spareKinds = ['NO_CONNECTION_EDGES', 'FILTERED_ENTITIES', 'OPERATION_PERSISTENT', 'PROFILE_INSPECTOR', 'PROFILE_INSPECTOR_FOCUS'];
   const listNameOf = (kind: string) => (kind === commentKind ? 'cadflow-highlight' : `cadflow-highlight-${kind.toLowerCase()}`);
   type Highlighted = { items: Item[]; outline: boolean; color: string | null };
-  // By caller and colour: each colour of a caller's is a highlight of its own.
-  const highlighted = new Map<string, Highlighted>();
-  const highlightKey = (owner: string, color: string | null) => `${owner}\n${color ?? ''}`;
-  const ownersHighlights = (owner: string) => [...highlighted.keys()].filter((key) => key.startsWith(`${owner}\n`));
+  // By caller: each call replaces its caller's whole highlight, every colour of it.
+  const highlighted = new Map<string, Highlighted[]>();
   // The kinds cadflow draws in now: each with its list and the colour lent to it, null for the comment's own.
   const drawn = new Map<string, { list: List; color: string | null }>();
   // Onshape's own lists of a kind cadflow draws in, whose reset clears cadflow's entries too.
@@ -776,10 +789,10 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       .map(([, entry]) => entry.selectionList!);
 
   // A free kind Onshape shows nothing in is lent first, so its tool's own items keep their colour.
-  function kindsFor(wanted: Map<string, Highlighted>, kit: Highlights): Map<string | null, string> {
+  function kindsFor(wanted: Map<string, Highlighted[]>, kit: Highlights): Map<string | null, string> {
     const shown = (kind: string) => onshapeLists(kit, kind).some((list) => list.models.length > 0);
     const spare = [...spareKinds].sort((a, b) => Number(shown(a)) - Number(shown(b)));
-    const colors = new Set([...wanted.values()].map((h) => h.color));
+    const colors = new Set([...wanted.values()].flat().map((h) => h.color));
     const kinds = new Map<string | null, string>();
     for (const [kind, { color }] of drawn) if (color !== null && colors.has(color)) kinds.set(color, kind);
     for (const color of colors) {
@@ -846,7 +859,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   function drawHighlights(kit: Highlights): void {
     const kinds = kindsFor(highlighted, kit);
     const desired = new Map<string, Map<string, Selection>>();
-    for (const { items: given, outline, color } of highlighted.values()) {
+    for (const { items: given, outline, color } of [...highlighted.values()].flat()) {
       const kind = kinds.get(color)!;
       const inKind = desired.get(kind) ?? new Map<string, Selection>();
       desired.set(kind, inKind);
@@ -1025,7 +1038,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   // The effects of every caller, or with one named, also all it holds.
   function endEffects(owner: string): unknown {
     const all = owner === '';
-    const mine = all ? [...highlighted.keys()] : ownersHighlights(owner);
+    const mine = all ? [...highlighted.keys()] : highlighted.has(owner) ? [owner] : [];
     if (mine.length > 0) {
       for (const key of mine) highlighted.delete(key);
       try {
@@ -1063,30 +1076,27 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       needs: ['highlights'],
       tab: true,
       run: (args, owner) => {
-        const given = items(args.items);
-        if (args.outline !== undefined && typeof args.outline !== 'boolean') throw new RangeError('outline is true or false.');
-        if (args.color !== undefined && !(typeof args.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(args.color))) throw new RangeError('color is #rrggbb, such as #e6a23c.');
-        const color = typeof args.color === 'string' ? args.color.toLowerCase() : null;
+        const groups = highlightGroups(args);
         const kit = use('highlights') as Highlights;
-        if (color !== null) use('highlightColors');
+        if (groups.some((group) => group.color !== null)) use('highlightColors');
         // Every item is checked, and the colours counted, before anything changes.
-        for (const item of given) selectionOf(item, kit);
-        const key = highlightKey(owner, color);
+        for (const item of groups.flatMap((group) => group.items)) selectionOf(item, kit);
+        const shown = groups.filter((group) => group.items.length > 0);
         const next = new Map(highlighted);
-        if (given.length > 0) next.set(key, { items: given, outline: args.outline === true, color });
-        else next.delete(key);
+        if (shown.length > 0) next.set(owner, shown);
+        else next.delete(owner);
         kindsFor(next, kit);
-        const previous = highlighted.get(key);
-        if (given.length > 0) highlighted.set(key, next.get(key)!);
-        else highlighted.delete(key);
+        const previous = highlighted.get(owner);
+        if (shown.length > 0) highlighted.set(owner, shown);
+        else highlighted.delete(owner);
         try {
           drawHighlights(kit);
         } catch (error) {
-          if (previous) highlighted.set(key, previous);
-          else highlighted.delete(key);
+          if (previous) highlighted.set(owner, previous);
+          else highlighted.delete(owner);
           throw error;
         }
-        return { items: given };
+        return { items: groups.flatMap((group) => group.items) };
       },
     },
     'view.isolate': { needs: ['isolate', 'highlights'], tab: true, run: (args, owner) => isolate(owner, args) },

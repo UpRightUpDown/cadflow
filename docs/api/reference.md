@@ -1476,16 +1476,16 @@ if (part !== undefined) {
 ### cadflow.view.highlight
 
 ```ts
-highlight(items: ViewItem[], options?: HighlightOptions): Promise<{ items: ViewItem[] }>;
+highlight(items: ViewItem[] | HighlightGroup[], options?: HighlightOptions): Promise<{ items: ViewItem[] }>;
 ```
 
-Highlights items in the 3D view in Onshape's own highlight: the blue Onshape uses for a comment's items, or the `color` you give. Each colour is a highlight of its own: a call takes the place of your last highlight in the same colour, and an empty list clears it, so your other colours stay. The person's selection draws over it, and while the pointer is on an item of yours in a colour, Onshape's hover shows there instead. Each package's highlights show beside the others'. Answers the items shown.
+Highlights items in the 3D view in Onshape's own highlight: the blue Onshape uses for a comment's items, or the `color` you give. To show items in several looks at once, give a list of groups instead, each with its own `color` and `outline`, and no `options`. Each call takes the place of your package's last highlight, every colour of it, and an empty list clears it. The person's selection draws over it, and while the pointer is on an item of yours in a colour, Onshape's hover shows there instead. Each package's highlight shows beside the others'. Answers the items shown.
 
 **Works in:** a Part Studio, an Assembly.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: An item is not one Onshape shows in this tab, or is not in a shape this function takes, or `color` is not `#rrggbb`. Nothing of the call shows.
+- `invalid-args`: An item is not one Onshape shows in this tab, or is not in a shape this function takes, a list mixes items and groups, or `color` is not `#rrggbb`. Nothing of the call shows.
 - `busy`: The tab already shows five colours of highlight and yours is not one of them. Nothing of the call shows.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot find its highlights.
@@ -1497,8 +1497,11 @@ Highlights items in the 3D view in Onshape's own highlight: the blue Onshape use
 const [part] = await cadflow.partStudio.parts();
 await cadflow.view.highlight([part.id], { outline: true });
 cadflow.log(`Outlined ${part.name}.`);
-await cadflow.view.highlight([part.id], { color: '#9b6fe6' });
-await cadflow.view.highlight([], { color: '#9b6fe6' });
+const [first, second] = await cadflow.partStudio.parts();
+await cadflow.view.highlight([
+  { items: [first.id], color: '#e6a23c' },
+  { items: [second.id], color: '#9b6fe6', outline: true },
+]);
 await cadflow.view.highlight([]);
 ```
 
@@ -3088,7 +3091,7 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.selection.items` | `{ args: Record<string, never>; result: Selected[] }` | The same as `cadflow.selection.items()`. |
 | `cadflow.selection.pointer` | `{ args: Record<string, never>; result: { item: Selected \| null; at: Point \| null } }` | The same as `cadflow.selection.pointer()`. |
 | `cadflow.selection.set` | `{ args: { ids: string[]; add?: boolean }; result: Selected[] }` | The same as `cadflow.selection.set(ids, { add })`. |
-| `cadflow.view.highlight` | `{ args: { items: ViewItem[]; outline?: boolean; color?: string }; result: { items: ViewItem[] } }` | The same as `cadflow.view.highlight(items, options)`. |
+| `cadflow.view.highlight` | `{ args: { items: ViewItem[] \| HighlightGroup[]; outline?: boolean; color?: string }; result: { items: ViewItem[] } }` | The same as `cadflow.view.highlight(items, options)`. |
 | `cadflow.view.isolate` | `{ args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: { items: ViewItem[] } }` | The same as `cadflow.view.isolate(items, options)`. |
 | `cadflow.onshape.commands` | `{ args: Record<string, never>; result: OnshapeCommand[] }` | The same as `cadflow.onshape.commands()`. |
 | `cadflow.onshape.run` | `{ args: { id: string; values?: { [id: string]: string \| boolean } }; result: { dialog: boolean } }` | The same as `cadflow.onshape.run(id, values)`. |
@@ -3201,6 +3204,14 @@ How `view.highlight` draws: filled, or with `outline` only the edges around each
 |---|---|---|
 | `outline` | `boolean` | Draws only the edges around each item. |
 | `color` | `string` | The colour to draw in, as `#rrggbb`. Without it, the highlight is the blue of Onshape's comments. A tab shows at most five colours at once, besides that blue, across every package. |
+
+### HighlightGroup
+
+Items that `view.highlight` draws in one look, beside groups in other looks.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `items` | `ViewItem[]` | The items to draw in this group's look. |
 
 ### IsolateOptions
 

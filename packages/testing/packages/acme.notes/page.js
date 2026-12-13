@@ -32,9 +32,8 @@ cadflow.commands.handle('acme.notes.show', () => {
   return { shown: true };
 });
 
-// Each colour is a highlight of its own, so the two kinds of mark show together.
+// Both kinds of mark in one call, since each call replaces the package's whole highlight.
 cadflow.commands.handle('acme.notes.mark', async ({ question = [], change = [] } = {}) => {
-  await cadflow.view.highlight(question, { color: '#e6a23c' });
-  await cadflow.view.highlight(change, { color: '#9b6fe6' });
+  await cadflow.view.highlight([{ items: question, color: '#e6a23c' }, { items: change, color: '#9b6fe6' }]);
   return { question: question.length, change: change.length };
 });
