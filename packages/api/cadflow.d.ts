@@ -58,16 +58,22 @@ export interface PictureOptions {
    * view's own camera.
    */
   camera?: { eye?: Point; direction: [number, number, number]; up: [number, number, number]; height?: number };
-  /** The only parts, in a Part Studio, or instances, in an Assembly, the picture shows. Left out, everything the view shows. */
-  items?: string[];
+  /**
+   * The only parts, in a Part Studio, or instances, in an Assembly, the picture shows, as
+   * `view.highlight` takes items. A face or edge of an instance shows the whole instance. Left out,
+   * everything the view shows.
+   */
+  items?: ViewItem[];
   /** Moves the camera, keeping its direction and up, to show what the picture shows, as Onshape's Fit does. */
   fit?: boolean;
 }
 
 /** A picture of the 3D view. */
 export interface Picture {
+  /** The file type of `data`. */
+  format: 'png';
   /** The picture as a PNG file, in base64. Where nothing is drawn it is see-through. */
-  png: string;
+  data: string;
   /** Its width in pixels, the view's own. */
   width: number;
   /** Its height in pixels, the view's own. */

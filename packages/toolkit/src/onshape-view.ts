@@ -946,7 +946,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   // A picture of the view as it draws the model, from a camera of its own and with only some parts
   // or instances, drawn and read in one go with the person's view drawn again after it, so the
   // screen never shows it. Onshape's own print and image of the view draw the same way.
-  function picture(args: Any): { png: string; width: number; height: number } {
+  function picture(args: Any): { format: 'png'; data: string; width: number; height: number } {
     for (const key of Object.keys(args)) if (!['camera', 'items', 'fit'].includes(key)) throw new RangeError(`picture takes camera, items and fit, not ${key}.`);
     if (args.fit !== undefined && typeof args.fit !== 'boolean') throw new RangeError('fit is true or false.');
     const camera = args.camera === undefined ? null : cameraOf(args.camera, 'picture', ['eye', 'direction', 'up', 'height']);
@@ -954,9 +954,11 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     const eye = camera?.eye === undefined ? null : vectorOf(camera.eye, 'eye').map((n) => n / 1000);
     let only: string[] | null = null;
     if (args.items !== undefined) {
+      // Items as view.highlight takes them: a face or edge of an instance shows the whole instance.
       only = items(args.items).map((item) => {
-        if (typeof item !== 'string') throw new RangeError('A picture shows whole parts and instances: name each by its id, such as "JHD".');
-        return item;
+        if (typeof item === 'string') return item;
+        if (place() !== 'assembly') throw new RangeError('In a Part Studio, name an item by its id alone, such as "JHD".');
+        return item.instance;
       });
       if (only.length === 0) throw new RangeError('Give items at least one id, or leave items out for everything the view shows.');
     }
@@ -992,7 +994,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       cube?.show();
       viewer.draw();
     }
-    return { png: png.slice(png.indexOf(',') + 1), width: canvas.width, height: canvas.height };
+    return { format: 'png', data: png.slice(png.indexOf(',') + 1), width: canvas.width, height: canvas.height };
   }
 
   // Effects belong to the tab they were shown in, and end when another shows.

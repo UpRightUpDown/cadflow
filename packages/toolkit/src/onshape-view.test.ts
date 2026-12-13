@@ -690,9 +690,9 @@ describe('pictures of the view', () => {
   it('draws the picture with a camera of its own and the parts asked for, then puts the view back as it was', () => {
     const p = picturePage();
     const view = onshapeView({ fail: [] }, p.root);
-    const answer = view.call('view.picture', { camera: { eye: [0, 0, 500], direction: [0, 0, -2], up: [0, 1, 0], height: 40 }, items: ['JHD'] }) as { value: { png: string; width: number; height: number } };
-    expect(answer.value).toMatchObject({ width: 800, height: 600 });
-    expect(p.drawn(answer.value.png)).toEqual({ camera: { eye: [0, 0, 0.5], direction: [0, 0, -1], up: [0, 1, 0], top: 0.02, bottom: -0.02 }, shown: ['JHD'], cube: false });
+    const answer = view.call('view.picture', { camera: { eye: [0, 0, 500], direction: [0, 0, -2], up: [0, 1, 0], height: 40 }, items: ['JHD'] }) as { value: { format: string; data: string; width: number; height: number } };
+    expect(answer.value).toMatchObject({ format: 'png', width: 800, height: 600 });
+    expect(p.drawn(answer.value.data)).toEqual({ camera: { eye: [0, 0, 0.5], direction: [0, 0, -1], up: [0, 1, 0], top: 0.02, bottom: -0.02 }, shown: ['JHD'], cube: false });
     // The person's view is drawn again, in the same moment, as it was: camera, parts and view cube.
     expect(p.draws.at(-1)).toEqual({ camera: null, shown: ['JHD', 'JID'], cube: true });
     expect(p.camera).toMatchObject({ eye: [0.1, -0.1, 0.1], direction: [-0.577, 0.577, -0.577], up: [0, 0, 1], top: 0.1, bottom: -0.1 });
@@ -701,8 +701,8 @@ describe('pictures of the view', () => {
   it("fits what the picture shows when its camera has no eye, keeping the camera's turn", () => {
     const p = picturePage();
     const view = onshapeView({ fail: [] }, p.root);
-    const answer = view.call('view.picture', { camera: { direction: [0, 1, 0], up: [0, 0, 1] } }) as { value: { png: string } };
-    expect(p.drawn(answer.value.png).camera).toEqual({ eye: [0, -1, 0], direction: [0, 1, 0], up: [0, 0, 1], top: 0.05, bottom: -0.05 });
+    const answer = view.call('view.picture', { camera: { direction: [0, 1, 0], up: [0, 0, 1] } }) as { value: { data: string } };
+    expect(p.drawn(answer.value.data).camera).toEqual({ eye: [0, -1, 0], direction: [0, 1, 0], up: [0, 0, 1], top: 0.05, bottom: -0.05 });
   });
 
   it('puts the parts and the view cube back even when the picture cannot be drawn', () => {
@@ -719,8 +719,8 @@ describe('pictures of the view', () => {
     const p = picturePage();
     const view = onshapeView({ fail: [] }, p.root);
     view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { hidden: false } });
-    const answer = view.call('view.picture', { items: ['JHD'] }) as { value: { png: string } };
-    expect(p.drawn(answer.value.png).shown).toEqual(['JHD']);
+    const answer = view.call('view.picture', { items: ['JHD'] }) as { value: { data: string } };
+    expect(p.drawn(answer.value.data).shown).toEqual(['JHD']);
     view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: null });
     expect(p.visibility).toEqual({ JHD: 1, JID: 1, JKD: 0 });
   });
@@ -728,13 +728,20 @@ describe('pictures of the view', () => {
   it('shows every instance of a subassembly it is given, and leaves the other instances out', () => {
     const p = picturePage(1);
     const view = onshapeView({ fail: [] }, p.root);
-    const answer = view.call('view.picture', { items: ['M2'] }) as { value: { png: string } };
-    expect(p.drawn(answer.value.png).shown).toEqual(['M2.I1', 'M2.I2']);
+    const answer = view.call('view.picture', { items: ['M2'] }) as { value: { data: string } };
+    expect(p.drawn(answer.value.data).shown).toEqual(['M2.I1', 'M2.I2']);
     expect(p.visibility).toEqual({ M1: 1, 'M2.I1': 1, 'M2.I2': 1 });
     expect(view.call('view.picture', { items: ['M2.I3'] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
-  it('shows whole parts and instances only, and refuses an id the view does not show', () => {
+  it('takes items as view.highlight does: a face of an instance shows the whole instance', () => {
+    const p = picturePage(1);
+    const view = onshapeView({ fail: [] }, p.root);
+    const answer = view.call('view.picture', { items: [{ instance: 'M2.I1', id: 'JHD' }, 'M1'] }) as { value: { data: string } };
+    expect(p.drawn(answer.value.data).shown).toEqual(['M1', 'M2.I1']);
+  });
+
+  it('refuses a face in a Part Studio, an id the view does not show, and an option it does not take', () => {
     const p = picturePage();
     const view = onshapeView({ fail: [] }, p.root);
     expect(view.call('view.picture', { items: [{ instance: 'M1', id: 'JHD' }] })).toMatchObject({ error: { code: 'invalid-args' } });

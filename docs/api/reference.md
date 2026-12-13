@@ -2296,7 +2296,7 @@ What `view.picture` draws. Left out, the picture is the view as the person sees 
 | Field | Type | Meaning |
 |---|---|---|
 | `camera` | `{ eye?: Point; direction: [number, number, number]; up: [number, number, number]; height?: number }` | Where the picture looks from, as `view.setCamera` takes a camera. Without `eye`, the picture looks along `direction` from wherever it shows what it shows, as `fit` does. Left out, the view's own camera. |
-| `items` | `string[]` | The only parts, in a Part Studio, or instances, in an Assembly, the picture shows. Left out, everything the view shows. |
+| `items` | `ViewItem[]` | The only parts, in a Part Studio, or instances, in an Assembly, the picture shows, as `view.highlight` takes items. A face or edge of an instance shows the whole instance. Left out, everything the view shows. |
 | `fit` | `boolean` | Moves the camera, keeping its direction and up, to show what the picture shows, as Onshape's Fit does. |
 
 ### Picture
@@ -2305,7 +2305,8 @@ A picture of the 3D view.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `png` | `string` | The picture as a PNG file, in base64. Where nothing is drawn it is see-through. |
+| `format` | `'png'` | The file type of `data`. |
+| `data` | `string` | The picture as a PNG file, in base64. Where nothing is drawn it is see-through. |
 | `width` | `number` | Its width in pixels, the view's own. |
 | `height` | `number` | Its height in pixels, the view's own. |
 
