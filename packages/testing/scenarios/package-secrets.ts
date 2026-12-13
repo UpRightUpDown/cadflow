@@ -50,9 +50,12 @@ for (const theme of ['light', 'dark'] as const) {
   });
   const { client, userFolder } = app;
   const profile = join(app.run, 'profile');
-  const overlay = await overlayPage(profile);
   const token = async () => (await client.call(settingsList, {})).settings.find((s) => s.id === 'acme.keys.token');
+  // Inside the try, so the app closes even if its screens cannot be reached.
+  let opened: Awaited<ReturnType<typeof overlayPage>> | undefined;
   try {
+    const overlay = await overlayPage(profile);
+    opened = overlay;
     await client.call(tabsOpen, { url: 'https://example.com/' });
     await client.call(packagesTurnOn, { id: 'acme.keys' });
     await client.call(packagesTurnOn, { id: 'initech.peek' });
@@ -122,7 +125,7 @@ for (const theme of ['light', 'dark'] as const) {
     assert.deepEqual(JSON.parse(readFileSync(join(profile, 'secrets.json'), 'utf8')), {});
     console.log('  removing the package, keeping its settings, clears both its secrets too');
   } finally {
-    overlay.close();
+    opened?.close();
     await app.quit();
   }
 }
