@@ -622,6 +622,8 @@ describe("a Variable Studio's variables", () => {
     for (const name of ['variableStudio.variables', 'variableStudio.setVariable', 'variableStudio.addVariable', 'variableStudio.deleteVariable']) {
       const args = { name: 'width', expression: '1 mm', workspaceId: 'w1', elementId: 'v1' };
       expect(await kit({ elementType: 0 }).call(name, args)).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Variable Studio') } });
+      // The wrong tab comes before whether the person can edit.
+      expect(await kit({ elementType: 0, canEdit: false }).call(name, args)).toMatchObject({ error: { code: 'wrong-place' } });
     }
   });
   it("adds a variable as the table's own row, gives it its type and expression, and answers it", async () => {

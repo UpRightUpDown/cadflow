@@ -52,6 +52,7 @@ cadflow.commands.handle('acme.tidy', async (args) => {
   return ids;
 });
 cadflow.commands.handle('acme.addStudio', async () => cadflow.document.addVariableStudio());
+cadflow.commands.handle('acme.place', async () => (await cadflow.document.info()).place);
 cadflow.commands.handle('acme.studioVariables', async () => (await cadflow.variableStudio.variables()).map((v) => '#' + v.name + ' = ' + v.expression));
 cadflow.commands.handle('acme.assemblyItems', async () => {
   const tree = await cadflow.assembly.tree();

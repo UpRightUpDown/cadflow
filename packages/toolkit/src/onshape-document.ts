@@ -419,9 +419,9 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const model = use('documentModel') as Model;
     if (typeof workspaceId !== 'string' || typeof asked !== 'string') throw fail('wrong-place', 'No Assembly was open when the part number was asked for, so nothing was changed.');
     if (model.get('workspaceId') !== workspaceId) throw fail('wrong-place', 'Another workspace opened in this tab before the part number was sent, so nothing was changed.');
-    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its part numbers.');
     const elementId = assemblyId();
     if (elementId !== asked) throw fail('wrong-place', 'Another tab opened before the part number was sent, so nothing was changed.');
+    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its part numbers.');
     const find = (t: Table) => t.tableRows.find((r) => r.Id === rowId);
     const read = await table(elementId);
     // The table as the server last pushed it on the connection read from.
@@ -487,11 +487,11 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const model = use('documentModel') as Model;
     if (typeof workspaceId !== 'string' || typeof asked !== 'string') throw fail('wrong-place', 'No Variable Studio was open when the variable was asked for, so nothing was changed.');
     if (model.get('workspaceId') !== workspaceId) throw fail('wrong-place', 'Another workspace opened in this tab before the variable was sent, so nothing was changed.');
-    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its variables.');
     // Any other tab on screen now, a Variable Studio or not, is the wrong place.
     const onScreen = model.getActiveElement() as { get(key: string): unknown } | null;
     if (!onScreen || String(onScreen.get('elementId')) !== asked) throw fail('wrong-place', 'Another tab opened before the variable was sent, so nothing was changed.');
     const { elementId, name: tabName } = studioId();
+    if (model.get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change its variables.');
     const read = await pushed(variableTable, elementId);
     const latest = () => read.kept.tables.get(`${variableTable.data} ${elementId}`)!;
     const here = () => {
