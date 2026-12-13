@@ -619,24 +619,46 @@ describe('Packages', () => {
       }
     });
 
-    it("tells the tab when it gives up on a program's call or chain, so the code left running is no longer the program's", async () => {
+    // The package's page code clicks its own entry, and the chain that sets off says whose it is.
+    const clicked = (packages: Packages, tab: ReturnType<typeof page>) => {
+      packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn' });
+      const chain = tab.last('chain')!;
+      packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: null });
+      return chain;
+    };
+
+    it("counts what the tab's packages do for a program while its call still runs there, after the program stopped waiting", async () => {
+      vi.useFakeTimers();
+      try {
+        const { packages, tab } = listening(['command.running']);
+        const waited = onBehalfOf(['p1'], () => packages.pages.callFunction('acme.views.build', {})).catch((error: unknown) => error);
+        const call = tab.last('call')!.call;
+        await vi.advanceTimersByTimeAsync(61_000);
+        expect(await waited).toMatchObject({ code: 'failed' });
+        expect(clicked(packages, tab)).toMatchObject({ outside: ['p1'] });
+        // Its code is done once the tab answers, however late.
+        packages.pages.receive(1, { type: 'result', call, value: null });
+        expect(clicked(packages, tab)).not.toHaveProperty('outside');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("counts what the tab's packages do for a program while a chain it set off still runs there, until the tab loads again", async () => {
       vi.useFakeTimers();
       try {
         const { commands, packages, tab } = listening(['command.running']);
         commands.register({ id: 'test.go', title: 'Go', run: () => 'went' });
-        void onBehalfOf(['p1'], () => commands.run('test.go', { source: 'outside' }));
-        const chain = tab.last('chain')!.chain;
+        const ran = onBehalfOf(['p1'], () => commands.run('test.go', { source: 'outside' }));
         await vi.advanceTimersByTimeAsync(15_000);
-        expect(tab.last('gaveUp')).toEqual({ type: 'gaveUp', chain });
-        void onBehalfOf(['p1'], () => packages.pages.callFunction('cadflow.document.info', {})).catch(() => {});
-        const call = tab.last('call')!.call;
-        await vi.advanceTimersByTimeAsync(61_000);
-        expect(tab.last('gaveUp')).toEqual({ type: 'gaveUp', call });
-        // The person's own work was never the program's, so there is nothing to tell.
-        void commands.run('test.go', { source: 'key' });
-        void packages.pages.callFunction('cadflow.document.info', {}).catch(() => {});
-        await vi.advanceTimersByTimeAsync(61_000);
-        expect(tab.sent.filter((m) => m.type === 'gaveUp')).toHaveLength(2);
+        expect(await ran).toEqual({ value: 'went' });
+        expect(clicked(packages, tab)).toMatchObject({ outside: ['p1'] });
+        // The code that ran in the tab before it loaded again is gone.
+        packages.pages.receive(1, { type: 'hello' });
+        packages.pages.receive(1, { type: 'started', package: 'acme.views', revision: tab.last('packages')!.packages[0]!.revision });
+        packages.pages.receive(1, { type: 'place', place: 'partStudio' });
+        packages.pages.receive(1, { type: 'listening', listeners: [{ name: 'command.running', filter: null }] });
+        expect(clicked(packages, tab)).not.toHaveProperty('outside');
       } finally {
         vi.useRealTimers();
       }

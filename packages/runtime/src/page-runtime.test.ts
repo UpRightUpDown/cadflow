@@ -1980,26 +1980,24 @@ describe('changes for outside programs', () => {
     expect(page.of('ask')).toHaveLength(1);
   });
 
-  it('stops counting a call or chain for its programs once the main process gave up on it, though its code still runs', async () => {
+  it('answers the calls and commands a package was still at when it stops, so their programs no longer count', async () => {
     const { page, names } = recording();
-    const code = `cadflow.functions.handle('acme.a.build', () => new Promise(() => {}));
-      cadflow.events.on('command.running', () => new Promise(() => {}));
-      globalThis.change = () => cadflow.onshape.undo().catch(() => {});`;
-    await page.send(packages([pkg('acme.a', code, 1, { functions: [{ id: 'acme.a.build', description: 'Builds' }] as never })]));
+    const hangs = `cadflow.functions.handle('acme.a.build', () => new Promise(() => {}));
+      cadflow.commands.handle('acme.a.go', () => new Promise(() => {}));`;
+    const other = pkg('globex.b', 'globalThis.change = () => cadflow.onshape.undo().catch(() => {});');
+    await page.send(packages([pkg('acme.a', hangs, 1, { functions: [{ id: 'acme.a.build', description: 'Builds', errors: {} }] as never }), other]));
     await page.send({ type: 'call', call: 1, function: 'acme.a.build', args: {}, outside: ['p1'] });
-    await page.send({ type: 'chain', chain: 1, name: 'command.running', event: { command: 'acme.go', args: {}, source: 'outside' }, outside: ['p2'] });
-    const world = page.worlds.find((w) => w.name === 'acme.a')!.context;
+    await page.send({ type: 'run', call: 2, package: 'acme.a', command: 'acme.a.go', args: {}, outside: ['p2'] });
+    const world = page.worlds.find((w) => w.name === 'globex.b')!.context;
     void (world.change as () => Promise<unknown>)();
     await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ programs: ['p1', 'p2'] })]));
     await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: false });
-    await page.send({ type: 'gaveUp', call: 1 });
+    // The person turns acme.a off.
+    await page.send(packages([other]));
+    await vi.waitFor(() => expect(page.of('error')).toEqual(expect.arrayContaining([expect.objectContaining({ call: 1, message: 'acme.a is turned off.' }), expect.objectContaining({ call: 2, message: 'acme.a is turned off.' })])));
     void (world.change as () => Promise<unknown>)();
-    await vi.waitFor(() => expect(page.of('ask')[1]).toMatchObject({ programs: ['p2'] }));
-    await page.send({ type: 'answered', ask: page.of('ask')[1]!.ask, allowed: false });
-    await page.send({ type: 'gaveUp', chain: 1 });
-    void (world.change as () => Promise<unknown>)();
-    await vi.waitFor(() => expect(names()).toEqual(['onshape.undo']));
-    expect(page.of('ask')).toHaveLength(2);
+    await vi.waitFor(() => expect(names()).toContain('onshape.undo'));
+    expect(page.of('ask')).toHaveLength(1);
   });
 
   it('describes each change by the kind the planner reads it as, whatever order its keys come in', async () => {

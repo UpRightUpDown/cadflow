@@ -113,9 +113,6 @@ export type MainToPage =
   | { type: 'screen'; call: number; action: OutsideAction; args: JsonObject }
   /** The person's answer to the page's `ask`, or cadflow's for them. */
   | { type: 'answered'; ask: number; allowed: boolean; reason?: string }
-  /** The main process stopped waiting on a call or chain: what its code goes on doing is no longer the programs'. */
-  | { type: 'gaveUp'; call: number }
-  | { type: 'gaveUp'; chain: number }
   /** Where the person left packages' floating panels, sent when the page says hello and when it changes. */
   | { type: 'panelPlaces'; panels: PlacedPanel[] };
 
