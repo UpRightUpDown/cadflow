@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onshapePage } from './onshape-page.ts';
 
 // Plain objects with the shapes the toolkit looks for. These test the toolkit's own rules: what it
@@ -90,6 +90,14 @@ function page(elementType = 0) {
   };
   return { root, turned, element, model, selected, hovered, changes, configuration, partList };
 }
+
+// The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
+// whenever nothing else is left to run.
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setTimerTickMode('nextTimerAsync');
+});
+afterEach(() => vi.useRealTimers());
 
 describe('onshapePage', () => {
   it('is not ready until a document is open with its tab on screen', () => {
@@ -229,7 +237,6 @@ describe('onshapePage', () => {
   });
 
   it('waits for Onshape to load what a Part Studio offers, and says so when it never does', async () => {
-    vi.useFakeTimers();
     try {
       const { root } = page();
       const answer = onshapePage({ fail: [] }, root).call('partStudio.featureTypes', {});
