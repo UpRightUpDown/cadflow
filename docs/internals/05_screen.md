@@ -126,4 +126,6 @@ A package's interface sits inside Onshape's page, so it takes Onshape's light or
 | Prompt and messages | The top and bottom centre of the view |
 | The top row | Beside the address bar, drawn by the shell |
 
+A panel is declared in its package's manifest, so cadflow gives it a command to show it and one to close it, which the palette, a key and outside control all run. Its close button and its close command close it the same way. Labels, messages and the prompt come and go with what the package is doing, so they have no commands.
+
 cadflow draws a panel's title and close button, and the frame of every label and message, so two packages' screens look the same. A package lays out its own content with the classes its guide lists; Tailwind builds only those and the components' own, so any other class does nothing.
