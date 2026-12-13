@@ -33,6 +33,8 @@ export interface PagePackage {
   needs: Manifest['needs'];
   /** Its commands, with their titles, for what it puts in Onshape's toolbar and menu. */
   commands: { id: string; title: string }[];
+  /** The panels its page code draws. */
+  panels: Manifest['panels'];
 }
 
 /** A place in a package's page file that an error's stack names, counted from 1. */
@@ -90,6 +92,8 @@ export type MainToPage =
   | { type: 'outside'; events: WatchedOutside[]; packages: string[] }
   /** Runs code in a package's world, for an outside program. The page answers `result` or `error`, as for `run`. */
   | { type: 'eval'; call: number; package: string; code: string }
+  /** Stops the step of changes running in this page before its next change. */
+  | { type: 'stopStep' }
   /**
    * Shows or changes what an outside program shows in the page, in cadflow's world for outside
    * programs. A progress note or label is known by the `id` the main process gave it. The page
@@ -97,7 +101,7 @@ export type MainToPage =
    */
   | { type: 'screen'; call: number; action: OutsideAction; args: JsonObject }
   /** Where the person left packages' floating panels, sent when the page says hello and when it changes. */
-  | { type: 'panels'; panels: PlacedPanel[] };
+  | { type: 'panelPlaces'; panels: PlacedPanel[] };
 
 export type OutsideAction = 'ask' | 'pick' | 'progress' | 'label' | 'update' | 'remove';
 
@@ -128,8 +132,8 @@ const panelPlace = z.object({
   height: pixels.optional(),
 });
 export type PanelPlace = z.infer<typeof panelPlace>;
-/** A package's floating panel, known by its title, and where the person left it. */
-export const placedPanel = z.object({ package: packageId, title: z.string().min(1).max(200), place: panelPlace });
+/** A float panel, known by its id, and where the person left it. */
+export const placedPanel = z.object({ panel: z.string().min(1).max(200), place: panelPlace });
 export type PlacedPanel = z.infer<typeof placedPanel>;
 
 // One thing a package did in a page, for its log: a handler that ran, a call it made, and what failed.
@@ -163,7 +167,7 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('log'), package: packageId, level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
   z.object({ type: z.literal('notice'), package: packageId, text: text(300) }),
   z.object({ type: z.literal('copy'), package: packageId, text: z.string().max(1_000_000) }),
-  z.object({ type: z.literal('panelPlaced'), package: packageId, title: z.string().min(1).max(200), place: panelPlace }),
+  z.object({ type: z.literal('panelPlaced'), package: packageId, panel: z.string().min(1).max(200), place: panelPlace }),
   // The events some package in the page listens for, with their filters, so the main process sends
   // only the events that some handler would run for.
   z.object({
@@ -208,8 +212,12 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('screenFailed'), package: packageId, revision: z.number().int(), message: text(2000), frames: frames.optional() }),
   // What a package shows in the shell's top row for this tab, or null to take it away.
   z.object({ type: z.literal('topRow'), package: packageId, item: topRowItem.nullable() }),
+  // The panels of a package open in this tab, after each one opens or closes.
+  z.object({ type: z.literal('panels'), package: packageId, open: z.array(z.string().max(200)).max(20) }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.
   z.object({ type: z.literal('runCommand'), package: packageId, command: z.string().max(200) }),
+  // How far the step of changes running in this page has got, or null once it ends.
+  z.object({ type: z.literal('step'), step: z.object({ package: packageId, place: z.enum(['partStudio', 'assembly']), done: z.number().int().nonnegative(), of: z.number().int().nonnegative() }).nullable() }),
 ]);
 export type TraceEntry = z.input<typeof traceEntry>;
 export type PageMessage = z.infer<typeof pageMessage>;

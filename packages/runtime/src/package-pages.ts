@@ -3,7 +3,7 @@ import { outsideEventNames, type OutsideEvent, type OutsideEventName, type Watch
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
-import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type OutsideAction, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
+import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type OutsideAction, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { fits, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
@@ -54,7 +54,13 @@ interface PageState {
   waiting: { name: EventName; event: object }[] | null;
   /** What each package shows in the shell's top row while this page is on screen. */
   topRow: Map<string, TopRowItem>;
+  /** How far the step of changes running in this page has got, as it last said. */
+  step: StepProgress | null;
+  /** The panels each package has open in this page, by id. */
+  panels: Map<string, Set<string>>;
 }
+
+type StepProgress = NonNullable<Extract<PageMessage, { type: 'step' }>['step']>;
 
 /** Why a package's code stopped in a tab: the place is in the developer's source when its source map says. */
 interface Failure {
@@ -117,7 +123,7 @@ export class PackagePages {
   #active: () => number | null = () => null;
   #outside: (name: OutsideEventName | (string & {}), event: OutsideEvent['data'], page?: number) => void = () => {};
   #clipboard: (text: string) => void = () => {};
-  #panels: { list(): PlacedPanel[]; set(panel: PlacedPanel): void } = { list: () => [], set: () => {} };
+  #panelPlaces: { list(): PlacedPanel[]; set(panel: PlacedPanel): void } = { list: () => [], set: () => {} };
   #outsideWatch: WatchedOutside[] = [];
   // The packages whose own events pages send, for an outside program that reads them.
   #outsidePackages: string[] = [];
@@ -177,13 +183,13 @@ export class PackagePages {
 
   /** Where the places the person leaves floating panels are kept. */
   setPanelPlaces(store: { list(): PlacedPanel[]; set(panel: PlacedPanel): void }): void {
-    this.#panels = store;
+    this.#panelPlaces = store;
   }
 
   /** Tells every page where floating panels go, after the places kept changed. */
   panelsChanged(): void {
-    const panels = this.#panels.list();
-    for (const page of this.#pages.values()) if (page.ready) page.link.send({ type: 'panels', panels });
+    const panels = this.#panelPlaces.list();
+    for (const page of this.#pages.values()) if (page.ready) page.link.send({ type: 'panelPlaces', panels });
   }
 
   /**
@@ -197,7 +203,7 @@ export class PackagePages {
   }
 
   attach(link: PageLink): void {
-    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map() });
+    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map(), panels: new Map(), step: null });
   }
 
   detach(id: number): void {
@@ -415,6 +421,8 @@ export class PackagePages {
         page.listening = [];
         page.told.clear();
         page.topRow.clear();
+        page.step = null;
+        page.panels.clear();
         page.ready = true;
         page.given.clear();
         page.started.clear();
@@ -424,7 +432,7 @@ export class PackagePages {
         if (page.place !== 'none') this.#outside('place.changed', { place: 'none' }, id);
         page.place = 'none';
         // Before the packages, so a panel a package shows as it starts goes where it was left.
-        page.link.send({ type: 'panels', panels: this.#panels.list() });
+        page.link.send({ type: 'panelPlaces', panels: this.#panelPlaces.list() });
         this.#send(page);
         if (this.#outsideWatch.length > 0 || this.#outsidePackages.length > 0) page.link.send({ type: 'outside', events: this.#outsideWatch, packages: this.#outsidePackages });
         break;
@@ -480,7 +488,9 @@ export class PackagePages {
         return;
       case 'panelPlaced':
         if (!page.given.has(message.package) || current(message.package) === undefined) return;
-        this.#panels.set({ package: message.package, title: message.title, place: message.place });
+        // Only a float panel the package declares.
+        if (!this.#source().find((p) => p.id === message.package)?.panels.some((p) => p.id === message.panel && p.place === 'float')) return;
+        this.#panelPlaces.set({ panel: message.panel, place: message.place });
         this.panelsChanged();
         return;
       case 'copy':
@@ -561,6 +571,17 @@ export class PackagePages {
         if (message.item) page.topRow.set(message.package, message.item);
         else page.topRow.delete(message.package);
         break;
+      case 'step':
+        page.step = message.step;
+        break;
+      case 'panels': {
+        // Kept by package, so a package whose manifest broke still clears what it had open.
+        const declared = this.#source().find((p) => p.id === message.package)?.panels.map((p) => p.id) ?? [];
+        const open = message.open.filter((panel) => declared.includes(panel));
+        if (open.length > 0) page.panels.set(message.package, new Set(open));
+        else page.panels.delete(message.package);
+        break;
+      }
       case 'runCommand': {
         // Only a command of the package that asked, which runs as any click in cadflow's screens does.
         const declared = this.#commandsOf(message.package);
@@ -595,6 +616,11 @@ export class PackagePages {
     return places.includes('onshape') ? page.place !== 'none' : places.includes(page.place as Place);
   }
 
+  /** Whether a package's panel is open in the tab on screen. */
+  panelOpen(pkg: string, id: string): boolean {
+    return this.#activePage()?.panels.get(pkg)?.has(id) ?? false;
+  }
+
   /** What the packages started in the tab on screen show in the shell's top row, in the person's order. */
   topRow(): { package: string; item: TopRowItem }[] {
     const page = this.#activePage();
@@ -603,6 +629,23 @@ export class PackagePages {
       const item = page.topRow.get(p.id);
       return item && page.started.get(p.id) === p.revision ? [{ package: p.id, item }] : [];
     });
+  }
+
+  /** What the step of changes running in the tab on screen has done, from 0 to 1, said for the person. */
+  step(): { text: string; done: number } | null {
+    const step = this.#activePage()?.step;
+    if (!step) return null;
+    const who = step.package === 'outside' ? 'An outside program' : this.#names(step.package);
+    const where = step.place === 'partStudio' ? 'the Part Studio' : 'the Assembly';
+    return { text: `${who} is changing ${where}: ${step.done} of ${step.of}`, done: step.of === 0 ? 0 : step.done / step.of };
+  }
+
+  /** Asks the step running in a page, the tab on screen unless named, to stop before its next change, and answers whether one runs. */
+  stopStep(pageId: number | null = this.activeId()): boolean {
+    const page = pageId === null ? undefined : this.#pages.get(pageId);
+    if (!page?.step) return false;
+    page.link.send({ type: 'stopStep' });
+    return true;
   }
 
   #commandsOf(pkg: string): string[] {

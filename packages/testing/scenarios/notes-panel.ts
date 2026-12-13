@@ -89,11 +89,11 @@ try {
   assert.ok(parts.length >= 2, `The Part Studio shows ${parts.length} parts, not Part 1 and the block.`);
 
   // A note typed into the text box, and the tab's details copied with it.
-  assert.deepEqual(await run('acme.notes.show'), { shown: true });
+  await run('acme.notes.panel.show');
   await drawn();
-  // An empty box starts as many lines tall as its rows: Acme's three, and eight in a panel of its own.
+  // An empty box starts as many lines tall as its rows: Acme's three, and eight in a label of its own.
   const threeRows = await boxOf(page, 'The note box', (node, host) => notes(host) && node.nodeName === 'TEXTAREA');
-  await evaluate("const { React, ui } = cadflow.screen; globalThis.rows = cadflow.screen.show({ place: 'float', title: 'Eight rows', corner: 'top-left' }, React.createElement(ui.Textarea, { rows: 8 })); return null;");
+  await evaluate("const { React, ui } = cadflow.screen; globalThis.rows = cadflow.screen.show({ place: 'point', at: [0, 0, 0] }, React.createElement('div', { className: 'w-60' }, 'Eight rows', React.createElement(ui.Textarea, { rows: 8 }))); return null;");
   await drawn();
   const eightRows = await boxOf(page, 'The eight-row box', (node, host) => host !== null && textOf(host).includes('Eight rows') && node.nodeName === 'TEXTAREA');
   await evaluate('globalThis.rows.close(); return null;');
@@ -138,7 +138,7 @@ try {
   await run('page.reload');
   await logLine(client, 'acme.notes: Started in a tab', reloaded);
   await logLine(client, 'toolkit: The self-test found everything', reloaded);
-  await run('acme.notes.show');
+  await run('acme.notes.panel.show');
   await drawn();
   const again = await panelOf(page);
   assert.ok(near(again.left, sized.left) && near(again.top, sized.top) && near(again.width, sized.width) && near(again.height, sized.height), `After a reload the panel is at ${JSON.stringify(again)}, not ${JSON.stringify(sized)}.`);
@@ -164,7 +164,7 @@ try {
   // only this page, never the account's choice.
   const theme = await page.read<string>('document.body.dataset.osTheme');
   await page.read(`document.body.dataset.osTheme = ${JSON.stringify(theme === 'dark' ? 'light' : 'dark')}`);
-  await run('acme.notes.show');
+  await run('acme.notes.panel.show');
   // Buttons fade to the theme's colours.
   await evaluate('await new Promise((r) => setTimeout(r, 400)); return null;');
   await app.screenshot(`marks-${theme === 'dark' ? 'light' : 'dark'}-theme`);

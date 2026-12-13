@@ -8,7 +8,7 @@ const most = 200;
 
 /**
  * Where the person left packages' floating panels, kept in the app's data folder so a panel shows
- * there again after a restart. A package and a title name one panel; the latest move is last.
+ * there again after a restart. The latest move is last.
  */
 export class PanelPlaces {
   readonly #path: string;
@@ -24,7 +24,7 @@ export class PanelPlaces {
   }
 
   set(panel: PlacedPanel): void {
-    this.#panels = [...this.#panels.filter((p) => p.package !== panel.package || p.title !== panel.title), panel].slice(-most);
+    this.#panels = [...this.#panels.filter((p) => p.panel !== panel.panel), panel].slice(-most);
     this.#save();
   }
 

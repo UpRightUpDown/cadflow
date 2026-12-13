@@ -222,7 +222,7 @@ describe('onshapeView', () => {
     const { root } = page();
     delete (root as { btTs?: unknown }).btTs;
     const view = onshapeView({ fail: [] }, root);
-    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'highlightColors', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'partLooks']);
+    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'highlightColors', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'partLooks']);
     for (const name of ['view.camera', 'view.setRenderMode', 'view.section', 'view.namedViews', 'view.setPartLook']) {
       expect(await view.call(name, { owner: 'acme.look', mode: 'shaded', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'not-available' } });
     }
@@ -734,12 +734,154 @@ describe('the view without btTs', () => {
     const view = onshapeView({ fail: [] }, {});
     // Before the self-test, as while a document still loads, the tab is no place yet.
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'highlightColors', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'partLooks']);
+    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'highlightColors', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'partLooks']);
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the highlights') } });
     expect(view.call('view.isolate', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'not-available' } });
   });
 
   it('turns nothing off on a tab that is no Part Studio or Assembly', () => {
     expect(effectsPage(2).view.selfTest()).toEqual([]);
+  });
+});
+
+// A Part Studio with two parts shown and one hidden, or an Assembly with an instance and a
+// subassembly of two, whose view draws onto a canvas, keeping what each draw used.
+function picturePage(elementType = 0) {
+  const visibility: Record<string, number> = elementType === 1 ? { M1: 1, 'M2.I1': 1, 'M2.I2': 1 } : { JHD: 1, JID: 1, JKD: 0 };
+  const occurrence = (part: string) => (part in visibility ? { getVisibility: () => visibility[part]!, setVisibility: (v: number) => (visibility[part] = v) } : null);
+  type Cam = { eye: number[]; direction: number[]; up: number[]; top: number; bottom: number };
+  const makeCamera = (from: Partial<Cam> = {}): Cam & Record<string, unknown> => {
+    const c = {
+      eye: [0.1, -0.1, 0.1],
+      direction: [-0.577, 0.577, -0.577],
+      up: [0, 0, 1],
+      top: 0.1,
+      bottom: -0.1,
+      ...from,
+      isPerspective: () => false,
+      getPerspectiveCamera: () => ({ angle: 45 }),
+      getOrthographicCamera: () => c,
+      clone: () => makeCamera({ eye: [...c.eye], direction: [...c.direction], up: [...c.up], top: c.top, bottom: c.bottom }),
+      copyFrom: (other: Cam) => Object.assign(c, { eye: [...other.eye], direction: [...other.direction], up: [...other.up], top: other.top, bottom: other.bottom }),
+      setViewPositionAndOrientation: (eye: ArrayLike<number>, direction: ArrayLike<number>, up: ArrayLike<number>) => Object.assign(c, { eye: Array.from(eye), direction: Array.from(direction), up: Array.from(up) }),
+      setExtents: (e: number[]) => Object.assign(c, { bottom: e[1], top: e[4] }),
+      getFrame: () => [...c.up, ...c.direction, ...c.eye],
+    };
+    return c;
+  };
+  const camera = makeCamera();
+  const draws: { camera: Cam | null; shown: string[]; cube: boolean }[] = [];
+  let failDraw = false;
+  let cube = true;
+  // What runs as the view is about to draw, as part looks do.
+  const willDraw = new Set<() => void>();
+  const viewer = {
+    getCamera: () => camera,
+    animateToView: () => undefined,
+    requestDraw: () => undefined,
+    isReadyForDrawing: () => true,
+    viewManipulator: { hide: () => (cube = false), show: () => (cube = true) },
+    getFitBounds: () => ({}),
+    // Onshape's fit keeps the camera's turn and moves its eye back from the model.
+    getPrimaryViewController: () => ({ getZoomFitTargetCamera: (frame: number[]) => makeCamera({ up: frame.slice(0, 3), direction: frame.slice(3, 6), eye: frame.slice(3, 6).map((n) => -n), top: 0.05, bottom: -0.05 }) }),
+    draw: (_time?: number, options?: { camera?: Cam; forPrint?: boolean }) => {
+      if (failDraw && options?.camera) throw new Error('lost the GL context');
+      for (const fn of willDraw) fn();
+      const used = options?.camera ?? null;
+      draws.push({ camera: used && { eye: used.eye, direction: used.direction, up: used.up, top: used.top, bottom: used.bottom }, shown: Object.keys(visibility).filter((part) => visibility[part] === 1), cube });
+    },
+    getModelViewManagers: () => ({
+      getManager: () =>
+        elementType === 1
+          ? { displayedElementId: 'e1', assemblies: { e1: { occurrences: Object.fromEntries(['', ...Object.keys(visibility)].map((path) => [path, {}])) } } }
+          : { displayedPartStudio: studio, getDisplayedPartStudio: () => studio },
+    }),
+    // The view keeps an Assembly's occurrences by number, given for each path.
+    getOccurrenceIdManager: () => ({ getIdForName: (path: string) => Object.keys(visibility).indexOf(path) }),
+    getOccurrenceDataManager: () => ({ getOccurrenceData: (id: number) => occurrence(Object.keys(visibility)[id] ?? '') }),
+    getEventDispatcher: () => ({ on: (_: string, fn: () => void) => willDraw.add(fn), off: (_: string, fn: () => void) => willDraw.delete(fn) }),
+  };
+  const appearance = () => ({ appearance: { color: new Uint8Array([100, 100, 100]), opacity: 255 } });
+  const studio = {
+    changePartColor: () => undefined,
+    changePartOpacity: () => undefined,
+    bodyComponent: { bodyMetaData: { JHD: appearance(), JID: appearance(), JKD: appearance() }, getBodyOccurrenceData: (part: string) => occurrence(part) },
+  };
+  const canvas = { width: 800, height: 600, toDataURL: () => `data:image/png;base64,${Buffer.from(JSON.stringify(draws.at(-1))).toString('base64')}` };
+  const element = { get: (key: string) => ({ elementId: 'e1', elementType })[key] };
+  const root = {
+    btTs: {
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => undefined, getActiveElement: () => element }) } } } },
+      graphics: { camera: { getActiveViewer: () => viewer } },
+      serialize: { assembly: { BTOccurrence: { getOccurrenceFromPathString: (path: string) => ({ path }) } } },
+    },
+    document: { querySelector: (selector: string) => (selector === 'canvas#canvas' ? canvas : null) },
+  };
+  const drawn = (png: string) => JSON.parse(Buffer.from(png, 'base64').toString()) as (typeof draws)[number];
+  return { root, camera, visibility, draws, drawn, failDraw: () => (failDraw = true), cube: () => cube };
+}
+
+describe('pictures of the view', () => {
+  it('draws the picture with a camera of its own and the parts asked for, then puts the view back as it was', () => {
+    const p = picturePage();
+    const view = onshapeView({ fail: [] }, p.root);
+    const answer = view.call('view.picture', { camera: { eye: [0, 0, 500], direction: [0, 0, -2], up: [0, 1, 0], height: 40 }, items: ['JHD'] }) as { value: { format: string; data: string; width: number; height: number } };
+    expect(answer.value).toMatchObject({ format: 'png', width: 800, height: 600 });
+    expect(p.drawn(answer.value.data)).toEqual({ camera: { eye: [0, 0, 0.5], direction: [0, 0, -1], up: [0, 1, 0], top: 0.02, bottom: -0.02 }, shown: ['JHD'], cube: false });
+    // The person's view is drawn again, in the same moment, as it was: camera, parts and view cube.
+    expect(p.draws.at(-1)).toEqual({ camera: null, shown: ['JHD', 'JID'], cube: true });
+    expect(p.camera).toMatchObject({ eye: [0.1, -0.1, 0.1], direction: [-0.577, 0.577, -0.577], up: [0, 0, 1], top: 0.1, bottom: -0.1 });
+  });
+
+  it("fits what the picture shows when its camera has no eye, keeping the camera's turn", () => {
+    const p = picturePage();
+    const view = onshapeView({ fail: [] }, p.root);
+    const answer = view.call('view.picture', { camera: { direction: [0, 1, 0], up: [0, 0, 1] } }) as { value: { data: string } };
+    expect(p.drawn(answer.value.data).camera).toEqual({ eye: [0, -1, 0], direction: [0, 1, 0], up: [0, 0, 1], top: 0.05, bottom: -0.05 });
+  });
+
+  it('puts the parts and the view cube back even when the picture cannot be drawn', () => {
+    const p = picturePage();
+    const view = onshapeView({ fail: [] }, p.root);
+    p.failDraw();
+    expect(view.call('view.picture', { items: ['JID'] })).toMatchObject({ error: { code: 'failed' } });
+    expect(p.visibility).toEqual({ JHD: 1, JID: 1, JKD: 0 });
+    expect(p.cube()).toBe(true);
+    expect(p.draws.at(-1)).toEqual({ camera: null, shown: ['JHD', 'JID'], cube: true });
+  });
+
+  it('leaves out a part a package holds shown, and keeps the part as it was once the package lets go', () => {
+    const p = picturePage();
+    const view = onshapeView({ fail: [] }, p.root);
+    view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { hidden: false } });
+    const answer = view.call('view.picture', { items: ['JHD'] }) as { value: { data: string } };
+    expect(p.drawn(answer.value.data).shown).toEqual(['JHD']);
+    view.call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: null });
+    expect(p.visibility).toEqual({ JHD: 1, JID: 1, JKD: 0 });
+  });
+
+  it('shows every instance of a subassembly it is given, and leaves the other instances out', () => {
+    const p = picturePage(1);
+    const view = onshapeView({ fail: [] }, p.root);
+    const answer = view.call('view.picture', { items: ['M2'] }) as { value: { data: string } };
+    expect(p.drawn(answer.value.data).shown).toEqual(['M2.I1', 'M2.I2']);
+    expect(p.visibility).toEqual({ M1: 1, 'M2.I1': 1, 'M2.I2': 1 });
+    expect(view.call('view.picture', { items: ['M2.I3'] })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it('takes items as view.highlight does: a face of an instance shows the whole instance', () => {
+    const p = picturePage(1);
+    const view = onshapeView({ fail: [] }, p.root);
+    const answer = view.call('view.picture', { items: [{ instance: 'M2.I1', id: 'JHD' }, 'M1'] }) as { value: { data: string } };
+    expect(p.drawn(answer.value.data).shown).toEqual(['M1', 'M2.I1']);
+  });
+
+  it('refuses a face in a Part Studio, an id the view does not show, and an option it does not take', () => {
+    const p = picturePage();
+    const view = onshapeView({ fail: [] }, p.root);
+    expect(view.call('view.picture', { items: [{ instance: 'M1', id: 'JHD' }] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(view.call('view.picture', { items: ['JZZ'] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('JZZ') } });
+    expect(view.call('view.picture', { size: 3 })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(p.draws).toEqual([]);
   });
 });

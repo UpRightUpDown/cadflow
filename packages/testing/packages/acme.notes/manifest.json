@@ -9,7 +9,7 @@
   "description": "Keeps a note on the tab in a panel over the model, copies the tab's details, and marks parts for review.",
   "page": "page.js",
   "commands": [
-    { "id": "acme.notes.show", "title": "Show the notes panel", "places": ["partStudio", "assembly"] },
     { "id": "acme.notes.mark", "title": "Mark parts for review", "places": ["partStudio", "assembly"] }
-  ]
+  ],
+  "panels": [{ "id": "acme.notes.panel", "title": "Notes", "place": "float", "corner": "bottom-right" }]
 }

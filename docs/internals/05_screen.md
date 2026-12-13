@@ -120,10 +120,12 @@ A package's interface sits inside Onshape's page, so it takes Onshape's light or
 | Place | Where |
 |---|---|
 | Beside the document | A column at the right, below Onshape's own bars; Onshape's document gives up the room. Panels stack in it |
-| Floating | A stack in a corner of the 3D view. A panel with a title moves by its title and sizes from its lower right corner, or with the arrow keys on its title, and stays where it was put, kept by package and title against the nearest corner, until Put panels back |
+| Floating | A stack in a corner of the 3D view. A float panel moves by its title and sizes from its lower right corner, or with the arrow keys on its title, and stays where it was put, kept by panel id against the nearest corner, until Put panels back |
 | On a point | Centred above the point, with a dot on it, following each frame of the view |
 | By the pointer | Below and right of the pointer |
 | Prompt and messages | The top and bottom centre of the view |
 | The top row | Beside the address bar, drawn by the shell |
+
+A panel is declared in its package's manifest, so cadflow gives it a command to show it and one to close it, which the palette, a key and outside control all run. Its close button and its close command close it the same way. Labels, messages and the prompt come and go with what the package is doing, so they have no commands.
 
 cadflow draws a panel's title and close button, and the frame of every label and message, so two packages' screens look the same. A package lays out its own content with the classes its guide lists; Tailwind builds only those and the components' own, so any other class does nothing.

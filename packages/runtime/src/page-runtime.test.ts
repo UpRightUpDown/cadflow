@@ -84,6 +84,7 @@ const pkg = (id: string, code: string, revision = 1, more: Partial<PagePackage> 
   events: [],
   needs: [],
   commands: [],
+  panels: [],
   ...more,
 });
 const packages = (list: PagePackage[]): MainToPage => ({ type: 'packages', packages: list, hosts: [], onshape: true, toolkit: { fail: [] } });
@@ -120,6 +121,22 @@ describe('startPage', () => {
       { type: 'error', call: 2, code: 'failed', message: 'No parts to turn.' },
       { type: 'error', call: 3, code: 'no-handler', message: expect.stringContaining('acme.a.none') },
     ]);
+  });
+
+  it("runs a panel's show and close commands through the screen, not the package's command handlers", async () => {
+    const page = tab();
+    await page.send(packages([pkg('acme.a', '', 1, { panels: [{ id: 'acme.a.side', title: 'Side', place: 'side' }] })]));
+    await page.send({ type: 'run', call: 1, package: 'acme.a', command: 'acme.a.side.show', args: {} });
+    await page.send({ type: 'run', call: 2, package: 'acme.a', command: 'acme.a.side.close', args: {} });
+    expect(page.of('error')).toEqual([{ type: 'error', call: 1, code: 'no-handler', message: 'acme.a.side has no code in this tab: the package did not hand it to cadflow.screen.panel.' }]);
+    expect(page.of('result')).toEqual([{ type: 'result', call: 2 }]);
+  });
+
+  it("refuses a handler for a panel's show or close command, which cadflow runs itself", async () => {
+    const page = tab();
+    const code = `try { cadflow.commands.handle('acme.a.side.show', () => 1); } catch (e) { globalThis.handled = e.message; }`;
+    await page.send(packages([pkg('acme.a', code, 1, { panels: [{ id: 'acme.a.side', title: 'Side', place: 'side' }] })]));
+    expect(page.worlds[0]?.context.handled).toBe('acme.a.side.show shows a panel, so cadflow runs it: draw the panel with cadflow.screen.panel.');
   });
 
   it("refuses a command that is not the package's own, and a setting that is not its own", async () => {
@@ -684,8 +701,9 @@ describe('startPage', () => {
     });
 
     it("offers the toolkit the same way, under the name cadflow", async () => {
-      const { out } = await from("return [await cadflow.functions.call('cadflow.view.fit'), await cadflow.functions.call('cadflow.nothing').catch((e) => e.code)];", [], {});
-      expect(out).toEqual(['toolkit answer', 'function-not-found']);
+      const { out } = await from("return [await cadflow.functions.call('cadflow.view.fit'), await cadflow.functions.call('cadflow.nothing').catch((e) => e.code), await cadflow.functions.call('cadflow.step.stop').catch((e) => e.code)];", [], {});
+      // Stopping a step is the person's, through Stop what is running, never a package's.
+      expect(out).toEqual(['toolkit answer', 'function-not-found', 'function-not-found']);
     });
 
     it("refuses to take a function that is not the package's own, or not in its manifest", async () => {
@@ -822,7 +840,7 @@ describe('startPage', () => {
           return next({ ...event, changes: event.changes.map((c) => ({ add: { ...c.add, parameters: { depth: '10 mm' } } })) });
         });`);
       expect(out).toEqual({ added: ['F1'], refs: {} });
-      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' } } } }], elementId: 'e1', by: 'acme.a' } }]);
+      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' } } } }], elementId: 'e1', by: 'acme.a', progress: expect.any(Function) } }]);
     });
 
     it('sends a step to the tab given, and tells packages of no move while Onshape shows that tab for it', async () => {
@@ -853,7 +871,7 @@ describe('startPage', () => {
       const code = "cadflow.events.on('place.changed', (e) => cadflow.log(e.previous, 'to', e.place)); cadflow.events.on('selection.changed', () => {}); globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }], { elementId: 'e2' });";
       await page.send(packages([pkg('acme.a', code)]));
       expect(await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>)).toEqual({ added: [], refs: {} });
-      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: {} } }], elementId: 'a1', by: 'acme.a', tab: 'e2' } }]);
+      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: {} } }], elementId: 'a1', by: 'acme.a', progress: expect.any(Function), tab: 'e2' } }]);
       await page.settle();
       expect(page.of('log').map((m) => m.message)).toEqual(['none to assembly']);
       // What packages watch is set up again once the step is back.
@@ -867,7 +885,155 @@ describe('startPage', () => {
       await page.send({ type: 'call', call: 1, function: 'cadflow.partStudio.change', args: { changes: extrude } });
       await vi.waitFor(() => expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: { added: ['F1'], refs: {} } }]));
       expect(page.of('log').map((m) => m.message)).toEqual(['changing for outside']);
-      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '25 mm' } } } }], elementId: 'e1', by: 'outside control' } }]);
+      expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '25 mm' } } } }], elementId: 'e1', by: 'outside control', progress: expect.any(Function) } }]);
+    });
+
+    describe('a step in parts', () => {
+      // A toolkit that sends each part it gets, answering each with the id it made, as onshapeChanges does.
+      function parts() {
+        const plans: unknown[] = [];
+        const page = tab({
+          element: () => 'e1',
+          call: (async (name: string, args: { plan: unknown; more: (result: unknown) => Promise<unknown> }) => {
+            plans.push(args.plan);
+            const added: string[] = [];
+            for (let part: unknown = { plan: args.plan }; ; ) {
+              added.push(`F${added.length + 1}`);
+              part = await args.more({ added: [added.at(-1)], refs: {} });
+              if (part === null) return { value: { added, refs: {} } };
+              if ((part as { error?: unknown }).error) return part;
+              plans.push((part as { plan: unknown }).plan);
+            }
+          }) as never,
+        });
+        return { page, plans };
+      }
+      const run = async (page: ReturnType<typeof tab>, code: string, handlers = '') => {
+        await page.send(packages([pkg('globex.b', handlers), pkg('acme.a', `globalThis.out = (async () => { ${codeOf(code)} })();`)]));
+        return page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>;
+      };
+
+      it('sends each part through model.changing as one step, answering each part and then the whole', async () => {
+        const { page, plans } = parts();
+        const out = await run(
+          page,
+          `cadflow.partStudio.change(async (step) => {
+            const first = await step.change([{ add: { type: 'extrude', parameters: { depth: '25 mm' } } }]);
+            cadflow.log('first', first.added[0]);
+            await step.change([{ add: { type: 'extrude', parameters: { depth: '5 mm' } } }]);
+          })`,
+          "cadflow.events.on('model.changing', (event, next) => { cadflow.log('changing', event.changes.length); return next(); });",
+        );
+        expect(await out).toEqual({ added: ['F1', 'F2'], refs: {} });
+        expect(plans).toHaveLength(2);
+        expect(page.of('log').map((m) => m.message)).toEqual(['changing 1', 'first F1', 'changing 1']);
+      });
+
+      it('fails the whole step with what the function threw, and refuses a step of its own inside it', async () => {
+        const { page } = parts();
+        const out = await run(
+          page,
+          `cadflow.partStudio.change(async (step) => {
+            await step.change([{ add: { type: 'extrude' } }]);
+            const inner = await cadflow.partStudio.change([{ add: { type: 'extrude' } }]).catch((e) => e.code);
+            const undo = await cadflow.onshape.undo().catch((e) => e.code);
+            cadflow.log('inner', inner, undo);
+            throw Object.assign(new Error('No parts to mate.'), { code: 'no-parts' });
+          })`,
+        );
+        expect(await out).toEqual({ code: 'no-parts', message: 'No parts to mate.' });
+        expect(page.of('log').map((m) => m.message)).toEqual(['inner busy busy']);
+      });
+
+      it('answers a stop at once while a handler holds the next part, and that part gets the stop', async () => {
+        let stop: (answer: unknown) => void = () => {};
+        const page = tab({
+          element: () => 'e1',
+          call: ((name: string, args: { more: (result: unknown) => Promise<unknown> }) => {
+            if (name !== 'partStudio.change') return { value: null };
+            void args.more({ added: ['F1'], refs: {} });
+            return new Promise((resolve) => (stop = resolve));
+          }) as never,
+        });
+        // Not awaited: the answer comes only once the step is stopped.
+        void run(
+          page,
+          `cadflow.partStudio.change(async (step) => {
+            await step.change([{ add: { type: 'extrude' } }]);
+            const second = await step.change([{ add: { type: 'extrude' } }]).catch((e) => e.code);
+            cadflow.log('second', second);
+          })`,
+          "cadflow.events.on('model.changing', async (event, next) => { globalThis.seen = (globalThis.seen ?? 0) + 1; if (globalThis.seen === 2) await new Promise((resolve) => (globalThis.release = resolve)); return next(); });",
+        );
+        const handlers = page.worlds.find((w) => w.name === 'globex.b')!.context as { release?: () => void };
+        await vi.waitFor(() => expect(handlers.release).toBeDefined());
+        const out = page.worlds.find((w) => w.name === 'acme.a')!.context.out as Promise<unknown>;
+        stop({ error: { code: 'cancelled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' } });
+        expect(await out).toEqual({ code: 'cancelled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' });
+        handlers.release!();
+        await vi.waitFor(() => expect(page.of('log').map((m) => m.message)).toEqual(['second cancelled']));
+      });
+
+      it('answers a stop while the function waits between parts, and then takes plain changes again', async () => {
+        let stop: (answer: unknown) => void = () => {};
+        const page = tab({
+          element: () => 'e1',
+          call: ((name: string, args: { more?: (result: unknown) => Promise<unknown> }) => {
+            if (name !== 'partStudio.change') return { value: null };
+            if (!args.more) return { value: { added: ['F2'], refs: {} } };
+            void args.more({ added: ['F1'], refs: {} });
+            return new Promise((resolve) => (stop = resolve));
+          }) as never,
+        });
+        void run(
+          page,
+          `cadflow.partStudio.change(async (step) => {
+            await step.change([{ add: { type: 'extrude' } }]);
+            globalThis.waiting = true;
+            await new Promise(() => {});
+          })`,
+        );
+        const world = page.worlds.find((w) => w.name === 'acme.a')!.context as { waiting?: boolean; out?: Promise<unknown> };
+        await vi.waitFor(() => expect(world.waiting).toBe(true));
+        stop({ error: { code: 'cancelled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' } });
+        expect(await world.out).toMatchObject({ code: 'cancelled' });
+        // The function never returns, yet the package is no longer held in a step in parts.
+        const after = runInContext(`cadflow.partStudio.change([{ add: { type: 'extrude' } }])`, world) as Promise<unknown>;
+        expect(await after).toEqual({ added: ['F2'], refs: {} });
+      });
+
+      it('answers nothing added, and sends nothing, when the function sends no part', async () => {
+        const { page, plans } = parts();
+        expect(await run(page, 'cadflow.partStudio.change(async () => {})')).toEqual({ added: [], refs: {} });
+        expect(plans).toEqual([]);
+      });
+    });
+
+    it('tells the main process how far a running step has got, and passes on a stop', async () => {
+      const calls: string[] = [];
+      let finish: (answer: unknown) => void = () => {};
+      const page = tab({
+        element: () => 'e1',
+        call: (name: string, args: unknown) => {
+          calls.push(name);
+          if (name === 'step.stop') return { value: { stopped: true } };
+          const { progress } = args as { progress: (done: number, of: number) => void };
+          progress(0, 3);
+          progress(1, 3);
+          return new Promise((resolve) => (finish = resolve)) as never;
+        },
+      });
+      await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${codeOf(`cadflow.partStudio.change(${JSON.stringify(extrude)})`)} })();`)]));
+      await vi.waitFor(() => expect(page.of('step')).toHaveLength(2));
+      expect(page.of('step')).toEqual([
+        { type: 'step', step: { package: 'acme.a', place: 'partStudio', done: 0, of: 3 } },
+        { type: 'step', step: { package: 'acme.a', place: 'partStudio', done: 1, of: 3 } },
+      ]);
+      await page.send({ type: 'stopStep' });
+      expect(calls).toEqual(['partStudio.change', 'step.stop']);
+      finish({ error: { code: 'cancelled', message: 'Stopped after 1 of 3 changes. cadflow took them back.' } });
+      expect(await (page.worlds[0]?.context.out as Promise<unknown>)).toEqual({ code: 'cancelled', message: 'Stopped after 1 of 3 changes. cadflow took them back.' });
+      expect(page.of('step').at(-1)).toEqual({ type: 'step', step: null });
     });
 
     it('lets a handler stop a step, so nothing is sent, and names the package that stopped it', async () => {
@@ -898,7 +1064,7 @@ describe('startPage', () => {
         `cadflow.assembly.change(${JSON.stringify(insert)})`,
       );
       expect(out).toEqual({ added: ['F1'], refs: {} });
-      expect(plans).toEqual([{ name: 'assembly.change', args: { plan: [{ insert: { from: 'Part Studio 1', part: 'Part 1', at: [0, 0, 0.05] } }], elementId: 'e1', by: 'acme.a' } }]);
+      expect(plans).toEqual([{ name: 'assembly.change', args: { plan: [{ insert: { from: 'Part Studio 1', part: 'Part 1', at: [0, 0, 0.05] } }], elementId: 'e1', by: 'acme.a', progress: expect.any(Function) } }]);
       const stopped = await changing("cadflow.events.on('model.changing', { place: 'partStudio' }, () => ({ stopped: true }));", `cadflow.assembly.change(${JSON.stringify(insert)})`);
       expect(stopped.out).toEqual({ added: ['F1'], refs: {} });
       const wrong = await changing('', "cadflow.assembly.change([{ glue: 'a' }])");
@@ -1012,7 +1178,7 @@ describe('startPage', () => {
       expect(out).toEqual({ added: ['F1'], refs: {} });
       expect(calls).toEqual([
         { name: 'onshape.commands', args: {} },
-        { name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' }, entities: { geometry: [{ sketchRegions: 'F0' }] } } } }], elementId: 'e1', workspaceId: 'w1', by: 'acme.a' } },
+        { name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: { depth: { text: '10 mm' }, entities: { geometry: [{ sketchRegions: 'F0' }] } } } }], elementId: 'e1', workspaceId: 'w1', by: 'acme.a', progress: expect.any(Function) } },
       ]);
       const stopped = await running("cadflow.functions.call('cadflow.onshape.commit', { id: 'extrude' })", "cadflow.events.on('model.changing', () => ({ stopped: true }));");
       expect(stopped.out).toMatchObject({ code: 'cancelled' });

@@ -26,11 +26,7 @@ function Notes() {
   );
 }
 
-let panel = null;
-cadflow.commands.handle('acme.notes.show', () => {
-  panel ??= cadflow.screen.show({ place: 'float', title: 'Notes', corner: 'bottom-right', onClose: () => (panel = null) }, h(Notes));
-  return { shown: true };
-});
+cadflow.screen.panel('acme.notes.panel', () => h(Notes));
 
 // Both kinds of mark in one call, since each call replaces the package's whole highlight.
 cadflow.commands.handle('acme.notes.mark', async ({ question = [], change = [] } = {}) => {

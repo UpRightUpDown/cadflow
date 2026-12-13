@@ -13,7 +13,7 @@ import { Progress } from '@cadflow/ui/components/progress';
 import { Switch } from '@cadflow/ui/components/switch';
 import { Textarea } from '@cadflow/ui/components/textarea';
 import tokens from '@cadflow/ui/tokens.css?raw';
-import type { Corner, PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cadflow/runtime/screen-types';
+import type { PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cadflow/runtime/screen-types';
 import css from './screen.css?inline';
 import { propertyDefaults, shadowTokens } from './styles.ts';
 import { describe, pickRules, same, type Item, type Kind } from './items.ts';
@@ -61,9 +61,10 @@ function makeScreen(raw: ScreenRaw) {
 
   // Places a host element, gives it a closed shadow root that only this world holds, and draws into it.
   // `through` lets the pointer pass to the view, for a label that stands where the person clicks.
-  function mount(spec: PlaceSpec, draw: (host: HTMLElement, id: string) => Node, through = false) {
+  // `close` is what a panel's close button does, which its close command does too.
+  function mount(spec: PlaceSpec, draw: (host: HTMLElement, id: string) => Node, through = false, close?: () => void) {
     if (off) throw off;
-    const id = unwrap<string>(raw.place(spec));
+    const id = unwrap<string>(raw.place(spec, close));
     const host = document.querySelector<HTMLElement>(`[data-cadflow-screen="${id}"]`);
     if (!host) throw coded('failed', 'cadflow could not find the place it made for this interface.');
     if (through) host.style.pointerEvents = 'none';
@@ -245,44 +246,25 @@ function makeScreen(raw: ScreenRaw) {
     );
   }
 
-  const corners: Corner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
   const isPoint = (at: unknown): at is Point => Array.isArray(at) && at.length === 3 && at.every((n) => typeof n === 'number' && Number.isFinite(n));
 
-  type Where = { place: 'side' | 'float'; title: string; corner?: Corner; onClose?: () => void } | { place: 'point'; at: Point } | { place: 'pointer' };
+  type Where = { place: 'point'; at: Point } | { place: 'pointer' };
   function show(where: Where, node: Node) {
-    if (typeof where !== 'object' || where === null) throw invalid('Give show a place, such as { place: "side", title: "Measure" }.');
+    if (typeof where !== 'object' || where === null) throw invalid('Give show a place, such as { place: "point", at: [0, 0, 0] }.');
     let spec: PlaceSpec;
-    if (where.place === 'side' || where.place === 'float') {
-      if (typeof where.title !== 'string' || where.title.trim() === '') throw invalid(`A ${where.place} panel needs a title.`);
-      // A floating panel's place is kept by its title, so the title is short enough to keep.
-      if (where.place === 'float' && where.title.length > 200) throw invalid('A float panel title is at most 200 characters.');
-      if (where.corner !== undefined && !corners.includes(where.corner)) throw invalid(`corner must be one of ${corners.join(', ')}.`);
-      spec = where.place === 'side' ? { place: 'side' } : { place: 'float', corner: where.corner ?? 'bottom-right', title: where.title };
+    const place = (where as { place: unknown }).place;
+    if (place === 'side' || place === 'float') {
+      throw invalid(`A ${place} panel is declared in your manifest's panels and drawn with cadflow.screen.panel, so its commands can show and close it.`);
     } else if (where.place === 'point') {
       if (!isPoint(where.at)) throw invalid('A point label needs at: [x, y, z], in millimetres.');
       spec = { place: 'point', at: where.at };
     } else if (where.place === 'pointer') {
       spec = { place: 'pointer' };
     } else {
-      throw invalid('place must be side, float, point or pointer.');
+      throw invalid('place must be point or pointer.');
     }
     let current = node;
-    let shown: ReturnType<typeof mount>;
-    const byPerson = () => {
-      shown.close();
-      if ('onClose' in where && typeof where.onClose === 'function') where.onClose();
-    };
-    const draw = (host: HTMLElement, id: string) =>
-      'title' in where ? (
-        <Frame title={where.title} onClose={byPerson} move={where.place === 'float' ? { host, moved: (box, how) => raw.moveFloat(id, box, how) } : undefined}>
-          {current}
-        </Frame>
-      ) : where.place === 'point' ? (
-        <Pinned>{current}</Pinned>
-      ) : (
-        <Label>{current}</Label>
-      );
-    shown = mount(spec, draw);
+    const shown = mount(spec, () => (where.place === 'point' ? <Pinned>{current}</Pinned> : <Label>{current}</Label>));
     return Object.freeze({
       render(next: Node) {
         current = next;
@@ -294,6 +276,50 @@ function makeScreen(raw: ScreenRaw) {
         raw.move(shown.id, at);
       },
       close: () => shown.close(),
+    });
+  }
+
+  // A panel the manifest declares. Its show command runs `open`; its close command and its close
+  // button both reach `byPerson` through cadflow, so the package hears of either through onClose and
+  // cadflow logs what onClose throws.
+  function panel(id: string, draw: () => Node, options: { onClose?: () => void } = {}) {
+    if (typeof draw !== 'function') throw invalid('Give panel a function that answers what to draw.');
+    if (options.onClose !== undefined && typeof options.onClose !== 'function') throw invalid('onClose must be a function.');
+    let shown: ReturnType<typeof mount> | null = null;
+    const take = () => {
+      const was = shown;
+      shown = null;
+      was?.close();
+      return was !== null;
+    };
+    const byPerson = () => {
+      if (take()) options.onClose?.();
+    };
+    // draw runs as a component, so what it throws turns off this package's interface as any component's would.
+    const Body = () => draw();
+    const open = () => {
+      if (shown) return;
+      // The person can move and size a float panel, and cadflow keeps where they left it.
+      const move = (host: HTMLElement, at: string): Move | undefined => (declared.place === 'float' ? { host, moved: (box, how) => raw.moveFloat(at, box, how) } : undefined);
+      shown = mount(
+        { place: 'panel', id },
+        (host, at) => (
+          <Frame title={declared.title} onClose={() => shown && raw.close(shown.id)} move={move(host, at)}>
+            <Body />
+          </Frame>
+        ),
+        false,
+        byPerson,
+      );
+    };
+    const declared = unwrap<{ title: string; place: 'side' | 'float' }>(raw.panel(String(id), open));
+    return Object.freeze({
+      show: open,
+      close: () => void take(),
+      render: () => shown?.render(),
+      get shown() {
+        return shown !== null;
+      },
     });
   }
 
@@ -624,6 +650,7 @@ function makeScreen(raw: ScreenRaw) {
     ui,
     Icon,
     show,
+    panel,
     progress,
     ask,
     pick,
