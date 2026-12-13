@@ -12,14 +12,14 @@ function backbone(attributes: Record<string, unknown>) {
 function selectionList() {
   const subscribers = new Set<() => void>();
   return {
-    models: [] as { selectionId: string }[],
+    models: [] as { selectionId: unknown }[],
     eventObservable: {
       subscribe: (fn: () => void) => {
         subscribers.add(fn);
         return { unsubscribe: () => subscribers.delete(fn) };
       },
     },
-    change(ids: string[]) {
+    change(ids: unknown[]) {
       this.models = ids.map((selectionId) => ({ selectionId }));
       for (const fn of subscribers) fn();
     },
@@ -370,6 +370,15 @@ describe('onshapePage', () => {
       await later();
       expect(seen).toEqual([{ ids: ['JDC'] }, { ids: ['JDC', 'JHD'] }]);
       expect(selected.subscribers.size).toBe(0);
+    });
+
+    it('tells of an instance selected in an Assembly by its id, which Onshape keeps as its path', async () => {
+      const { root, selected } = page(1);
+      const seen: unknown[] = [];
+      onshapePage({ fail: [] }, root).watch('selection', (data) => seen.push(data));
+      selected.change([{ path: ['Mpattern', 'Minstance'] }]);
+      await later();
+      expect(seen).toEqual([{ ids: ['Minstance'] }]);
     });
 
     it('tells what is under the pointer, and nothing when it is the same', async () => {
