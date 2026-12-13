@@ -1637,6 +1637,22 @@ describe("the progress notes of packages' hosts", () => {
     expect(plain.worlds).toEqual([]);
   });
 
+  it('shows the notes it has when a world that failed to start is made again for an outside program', async () => {
+    let fail = true;
+    const page = tab({}, async () => {
+      if (fail) {
+        fail = false;
+        throw new Error('The world could not be made.');
+      }
+    }, undefined, { library, icon: () => null, dom: undefined as never });
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting')] });
+    await page.settle();
+    expect(page.worlds).toEqual([]);
+    await page.send({ type: 'screen', call: 1, action: 'progress', args: { id: 'p1', text: 'Exporting' } });
+    await page.settle();
+    expect((page.worlds[0]!.context.notes as Note[]).map((n) => n.text).toSorted()).toEqual(['Acme: Counting', 'Exporting']);
+  });
+
   it('shows the notes in the same world of cadflow\'s own that outside programs show things in', async () => {
     const page = tab({}, undefined, undefined, { library, icon: () => null, dom: undefined as never });
     await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting')] });

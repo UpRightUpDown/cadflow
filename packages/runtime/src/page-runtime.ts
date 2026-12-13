@@ -1274,6 +1274,8 @@ export function startPage(host: PageHost): void {
   const cadflowScreen: PagePackage = { id: 'cadflow', name: 'cadflow', revision: 0, code: '', file: '', settings: {}, functions: [], events: [], needs: [], commands: [], panels: [] };
   type Serve = (action: string, args: JsonObject) => Promise<FunctionAnswer>;
   let cadflowWorld: Promise<Serve | null> | null = null;
+  // The latest of the hosts' notes, which a world made after a failed try shows at once.
+  let hostTasks: HostTaskNote[] = [];
   function cadflowServe(library: string): Promise<Serve | null> {
     cadflowWorld ??= new Promise<Serve | null>((resolve) => {
       const api: CadflowRaw = { screen: screen.raw(cadflowScreen, () => true), serve: (fn) => resolve(fn), cancel: (id) => host.send({ type: 'cancelHostTask', id: String(id) }) };
@@ -1284,6 +1286,7 @@ export function startPage(host: PageHost): void {
       host.world(nextWorld++, 'cadflow', api, scripts).then(() => resolve(null), () => resolve(null));
     }).then((serve) => {
       if (!serve) cadflowWorld = null;
+      else if (hostTasks.length > 0) void serve('tasks', { tasks: hostTasks as unknown as JsonObject[] });
       return serve;
     });
     return cadflowWorld;
@@ -1304,8 +1307,9 @@ export function startPage(host: PageHost): void {
   // Each list of hosts' notes is the whole of them; a page that never showed one makes no world for none.
   function showHostTasks(tasks: HostTaskNote[]): void {
     const library = host.screen?.library;
+    hostTasks = tasks;
     if (library === undefined || (tasks.length === 0 && !cadflowWorld)) return;
-    void cadflowServe(library).then((serve) => serve?.('tasks', { tasks: tasks as unknown as JsonObject[] }));
+    void cadflowServe(library).then((serve) => serve?.('tasks', { tasks: hostTasks as unknown as JsonObject[] }));
   }
 
   async function evaluate(call: number, pkg: string, code: string): Promise<void> {

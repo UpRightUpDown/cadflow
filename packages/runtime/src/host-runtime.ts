@@ -462,6 +462,7 @@ export function startHost(port: HostPort): void {
       case 'files.write':
         return reply(m.id, () => {
           const bytes = bytesOf(m.text, encodingOf(m.as, 'as'));
+          if (bytes.length > largestHostFile) throw new OperationError('too-large', 'The file would be larger than 50 MB.');
           const path = place(roots, grants, m.path, true);
           mkdirSync(dirname(path), { recursive: true });
           writeFileSync(path, bytes);
