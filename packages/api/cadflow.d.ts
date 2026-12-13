@@ -3359,11 +3359,13 @@ export interface ViewTools {
    * @places partStudio, assembly
    * @throws not-found The group has ended: it was removed, your package stopped or another tab showed.
    * @throws invalid-args A shape or the frame is not as `addShapes` takes them; the group stays as it was.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot draw in the view, or cannot draw copies of parts.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { id } = await cadflow.view.addShapes({ sphere: { center: [0, 0, 0], radius: 2 } });
    * await cadflow.view.updateShapes(id, { sphere: { center: [0, 0, 0], radius: 4 }, color: '#3cb371' });
+   * await cadflow.view.removeShapes(id);
    */
   updateShapes(id: string, shapes: Shape | Shape[], options?: { frame?: Frame }): Promise<void>;
   /**
@@ -3372,10 +3374,12 @@ export interface ViewTools {
    * @places partStudio, assembly
    * @throws not-found The group has ended: it was removed, your package stopped or another tab showed.
    * @throws invalid-args The frame is not as `addShapes` takes it.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { id } = await cadflow.view.addShapes({ arrow: { from: [0, 0, 0], to: [0, 0, 10] } });
    * await cadflow.view.moveShapes(id, { origin: [5, 0, 0], z: [1, 0, 0] });
+   * await cadflow.view.removeShapes(id);
    */
   moveShapes(id: string, frame: Frame): Promise<void>;
   /**

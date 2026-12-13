@@ -395,6 +395,7 @@ describe('startPage', () => {
     const page = tab({ call: (name, args) => (calls.push({ name, args }), name === 'view.addShapes' ? { value: { id: 'shapes1' } } : { value: {} }) });
     await page.send(
       packages([
+        // The owner a package gives is ignored: the runtime names the caller itself.
         pkg(
           'acme.a',
           `cadflow.commands.handle('acme.a.go', async () => {
