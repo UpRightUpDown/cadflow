@@ -100,6 +100,8 @@ const outsideEvents = new OutsideEvents({
 let toldOutside = '';
 const watchOutside = () => {
   const names = outsideEvents.watching().filter((name): name is WatchedOutside => (watchedOutside as readonly string[]).includes(name));
+  // What a package no longer allowed sent is not read any more, by any program.
+  outsideEvents.keepPackages(packages.outsideIds());
   const ids = outsideEvents.packagesWatched() ? packages.outsideIds() : [];
   const told = JSON.stringify([names, ids]);
   if (told === toldOutside) return;

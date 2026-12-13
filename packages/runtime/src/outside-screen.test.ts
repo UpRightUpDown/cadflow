@@ -60,6 +60,19 @@ describe('OutsideScreen', () => {
     await expect(screen.update(1, { text: 'Back' }, 'p1')).rejects.toMatchObject({ code: 'not-found' });
   });
 
+  it('takes away a label its program was unpaired while showing', async () => {
+    const { pages: tabs, asked } = pages();
+    let answer!: () => void;
+    const slow = { ...tabs, screen: (...args: Parameters<typeof tabs.screen>) => (args[1] === 'label' ? new Promise<unknown>((done) => (answer = () => done(tabs.screen(...args)))) : tabs.screen(...args)) };
+    const screen = new OutsideScreen(slow);
+    const showing = screen.show(1, 'label', { text: 'A', at: [0, 0, 0] }, 'p1');
+    screen.unpaired(new Set());
+    answer();
+    await showing;
+    await Promise.resolve();
+    expect(asked.filter(([, action]) => action === 'remove')).toEqual([[1, 'remove', { id: 1 }]]);
+  });
+
   it('forgets what was shown in a tab that loaded again or closed', async () => {
     const { pages: tabs, loads, asked } = pages();
     const screen = new OutsideScreen(tabs);

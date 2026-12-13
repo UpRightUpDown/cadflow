@@ -114,6 +114,9 @@ describe('OutsideEvents', () => {
     expect((await read(list, { after: -1, names: ['acme.views.turned'] })).events).toMatchObject([{ name: 'acme.views.turned', tab: 1, data: { view: 'top' } }]);
     await vi.advanceTimersByTimeAsync(31_000);
     expect([list.packagesWatched(), calls]).toEqual([false, 2]);
+    // The person stopped letting programs hear Acme views: what it sent is gone, cadflow's stays.
+    list.keepPackages(['globex.watch']);
+    expect((await read(list, { after: -1 })).events.map((e) => e.name)).toEqual(['tab.opened']);
     // Reading every event reads packages' too.
     await read(list);
     expect(list.packagesWatched()).toBe(true);

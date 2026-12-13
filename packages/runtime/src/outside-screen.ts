@@ -32,8 +32,14 @@ export class OutsideScreen {
     this.#forgetGone();
     const id = this.#next++;
     const load = page === null ? null : this.#pages.loadOf(page);
-    await this.#pages.screen(page, action, { ...args, id });
+    // Kept before the page answers, so unpairing meanwhile takes it away too.
     if (page !== null && load !== null) this.#shown.set(id, { page, load, program });
+    try {
+      await this.#pages.screen(page, action, { ...args, id });
+    } catch (error) {
+      this.#shown.delete(id);
+      throw error;
+    }
     return { id };
   }
 
