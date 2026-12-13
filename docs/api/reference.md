@@ -23,6 +23,7 @@ Gives cadflow the code to run for one of your package's commands. cadflow runs i
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-yours`: The id does not start with your package's id.
+- `invalid-args`: The id is a panel's show or close command, which cadflow runs itself: draw the panel with `screen.panel`.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -1797,27 +1798,54 @@ await cadflow.onshape.redo();
 show(where: Where, node: ScreenNode): Shown;
 ```
 
-Shows `node` in a place on screen and answers a handle to draw it again, move it or close it. Panels beside the document stack in one column, and the document makes room for it. What you show goes when your package is turned off, and when its tab loads again.
+Shows `node` as a label in a place on screen and answers a handle to draw it again, move it or close it. What you show goes when your package is turned off, and when its tab loads again.
 
 **Works in:** any Onshape document.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The place is not one of these, a panel has no title, or a point is not three numbers.
+- `invalid-args`: The place is not one of these, as for a side or float panel, which your manifest declares, or a point is not three numbers.
 - `screen-off`: Your interface was turned off in this tab after one of its components threw.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
 
 ```ts
-const { React, ui } = cadflow.screen;
-const h = React.createElement;
-const panel = cadflow.screen.show({ place: 'side', title: 'Acme' }, h('div', { className: 'flex flex-col gap-2' }, h('p', null, 'Ready.'), h(ui.Button, { onClick: () => panel.close() }, 'Close Acme')));
 const label = cadflow.screen.show({ place: 'point', at: [0, 0, 0] }, 'Origin');
 label.move([10, 0, 0]);
-panel.render(h('p', null, 'Done.'));
+label.render('Moved');
 label.close();
-panel.close();
+```
+
+### cadflow.screen.panel
+
+```ts
+panel(id: string, draw: () => ScreenNode, options?: { onClose?: () => void }): Panel;
+```
+
+Gives a panel your manifest declares what it draws, and answers the panel. cadflow draws its title and close button; a `side` panel stacks in the column beside the document, which makes room for it, and a `float` panel sits over a corner of the 3D view. Its show command, such as acme.panel.show, calls `draw` and shows what it answers; its close command and close button take it away and call `onClose`. It goes when your package is turned off, and when its tab loads again.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: Your manifest declares no panel with that id, or `draw` or `onClose` is not a function.
+- `screen-off`: Your interface was turned off in this tab after one of its components threw.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+// manifest.json: "panels": [{ "id": "acme.panel", "title": "Acme", "place": "side" }]
+const { React, ui } = cadflow.screen;
+const h = React.createElement;
+let done = false;
+const panel = cadflow.screen.panel('acme.panel', () => h('div', { className: 'flex flex-col gap-2' }, h('p', null, done ? 'Done.' : 'Ready.'), h(ui.Button, { onClick: () => panel.close() }, 'Close Acme')), {
+  onClose: () => cadflow.log('Acme closed.'),
+});
+panel.show();
+done = true;
+panel.render();
 ```
 
 ### cadflow.screen.progress
@@ -3352,21 +3380,24 @@ cadflow's components, as the shell uses them, in cadflow's design and Onshape's 
 | `Progress` | `Component<{ value: number }>` | How much of a task is done, from 0 to 1. |
 | `Switch` | `Component<SwitchProps>` | An on and off switch. |
 
-### Corner
-
-A corner of the 3D view, for a floating panel.
-
-```ts
-export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
-```
-
 ### Where
 
-Where `screen.show` puts your interface. `side` is a panel beside the document, and `float` a panel over the 3D view, each with your title and a close button cadflow draws; `onClose` runs when the person closes it. `point` is a label pinned to a point in the model, which follows the view as it turns, and `pointer` a label by the pointer over the view.
+Where `screen.show` puts a label: `point` pins it to a point in the model, and it follows the view as it turns; `pointer` keeps it by the pointer over the view. A panel is declared in your manifest and drawn with `screen.panel`.
 
 ```ts
-export type Where = { place: 'side'; title: string; onClose?: () => void } | { place: 'float'; title: string; corner?: Corner; onClose?: () => void } | { place: 'point'; at: Point } | { place: 'pointer' };
+export type Where = { place: 'point'; at: Point } | { place: 'pointer' };
 ```
+
+### Panel
+
+A panel your manifest declares, as `screen.panel` answers it. Its show and close commands, and its close button, work on it too.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `show` | `() => void` | Shows it, drawing what your function answers. Showing it while it shows does nothing; showing it while another answer of `screen.panel` for the same id shows it fails with `invalid-args`. |
+| `close` | `() => void` | Takes it away, without calling `onClose`. Closing it twice does nothing. |
+| `render` | `() => void` | Calls your function again and draws what it answers, while it shows. |
+| `shown` | `boolean` | Whether it shows now. |
 
 ### Shown
 
@@ -3493,6 +3524,7 @@ A package's `manifest.json` says everything the package adds, so cadflow can lis
 | `host` | `string` | no | The host code: a JavaScript file in the package folder that runs in your package's host, a process of its own, from when something first needs it until it has been idle a while. |
 | `asks` | `{ data?: boolean; network?: string[]; programs?: string[] }` | no | What your host code may reach: its own data folder, hosts on the network, and programs. |
 | `commands` | `object[]` | no | The commands it adds. Each entry is described below. Without it: `[]`. |
+| `panels` | `object[]` | no | The panels its page code draws beside the document or over the 3D view. Each entry is described below. Without it: `[]`. |
 | `settings` | `object[]` | no | The settings it adds, in the order the Settings screen shows them. Each entry is described below. Without it: `[]`. |
 | `functions` | `object[]` | no | The functions it offers other packages. Each entry is described below. Without it: `[]`. |
 | `events` | `object[]` | no | The events it sends, which other packages can hear. Each entry is described below. Without it: `[]`. |
@@ -3867,6 +3899,13 @@ The manifest of acme, the made-up package every example uses:
       "places": [
         "app"
       ]
+    }
+  ],
+  "panels": [
+    {
+      "id": "acme.panel",
+      "title": "Acme",
+      "place": "side"
     }
   ],
   "settings": [
