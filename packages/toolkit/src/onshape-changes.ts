@@ -2511,7 +2511,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const range = spec.rangeAndDefault ?? {};
       const units = String(range.units ?? '');
       // A number without its range or default would be checked or filled in wrong.
-      if (type === 'quantity' && ![range.minValue, range.maxValue, range.defaultValue].every(Number.isFinite)) throw new RangeError(`cadflow cannot read the range of ${name}, so it sets no configuration with it.`);
+      if (type === 'quantity' && ![range.minValue, range.maxValue, range.defaultValue].every(Number.isFinite)) throw new RangeError(`Onshape gave ${name} without its range and default, so cadflow cannot check a value for it or read it.`);
       const fallback: Given = type === 'list' ? String(spec.defaultValue) : type === 'checkbox' ? spec.defaultValue === true : type === 'quantity' ? expressionOf(Number(range.defaultValue ?? 0), units) : String(spec.defaultValue ?? '');
       const wrong = (what: string) => new RangeError(`${name} is a ${type === 'quantity' ? 'number' : type} input: give it ${what}.`);
       const set = (given: Given): Given => {
@@ -2576,8 +2576,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (kind === 'bsedit.GBTMParameterQuantity') return typeof p.expression === 'string' && p.expression !== '' ? p.expression : typeof p.value === 'number' ? expressionOf(p.value, String(p.units ?? '')) : undefined;
     if (kind === 'fsvalue.GBTFSValueWithUnits' && typeof p.value === 'number') {
       const size = unitSizes[unitWords[units] ?? units] ?? 1;
-      // Rounded to read, as metres in inches carry noise; exact to write back unchanged.
-      return expressionOf(exact ? p.value / size : Number((p.value / size).toPrecision(12)), units);
+      // Metres back in inches or degrees carry noise in the last digits: rounded to 12 figures to
+      // read, and to 15 to write back, which keeps every figure the person typed.
+      return expressionOf(Number((p.value / size).toPrecision(exact ? 15 : 12)), units);
     }
     if (typeof p.value === 'number') return String(p.value);
     return typeof p.value === 'string' || typeof p.value === 'boolean' ? p.value : undefined;

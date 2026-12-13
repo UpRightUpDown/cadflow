@@ -2046,7 +2046,10 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ configure: g, values: { Threaded: true } }], changing)).toHaveProperty('value');
     const length = String(page.state().instances[g]!.configuration?.Length);
     expect(length).not.toBe('12.3456789012 mm');
-    expect(Math.abs(Number.parseFloat(length) - 12.345678901234567)).toBeLessThan(1e-12);
+    expect(Math.abs(Number.parseFloat(length) - 12.345678901234567)).toBeLessThan(1e-12);    // A length metres leave noise in goes back as it was typed.
+    expect(await step(page, [{ configure: g, values: { Length: '15.7 mm' } }], changing)).toHaveProperty('value');
+    expect(await step(page, [{ configure: g, values: { Threaded: false } }], changing)).toHaveProperty('value');
+    expect(page.state().instances[g]!.configuration?.Length).toBe('15.7 mm');
   });
 
   it('updates an instance from an older version of another document to its newest version, as one step that one undo takes back', async () => {
