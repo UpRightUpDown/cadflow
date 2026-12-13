@@ -268,12 +268,12 @@ cadflow.commands.handle('acme.circleAtHome', async () => {
 
 ## Change or stop another package's step
 
-Every step goes through the `model.changing` before-event before anything is sent. Its handlers run as a chain, as `command.running`'s do, and get the step's `changes`, the `package` that asked and the `place` it goes to, `partStudio` or `assembly`. A handler can pass on changed `changes`, or stop the step, which then throws `cancelled` naming your package. This handler makes every extrude Initech parts adds 10 mm deep:
+Every step goes through the `model.changing` before-event before anything is sent. Its handlers run as a chain, as `command.running`'s do, and get the step's `changes`, the `package` that asked and the `place` it goes to, `partStudio` or `assembly`. A handler can pass on changed `changes`, or stop the step, which then throws `cancelled` naming your package. This handler makes every extrude Initech parts adds 10 mm deep. An add whose `from` names a Feature Studio is a custom feature, which can share a type with one of Onshape's own, so the handler leaves those alone:
 
 ```ts
 cadflow.events.on('model.changing', { package: 'initech.parts' }, (event, next) => {
   if (event.place !== 'partStudio') return next();
-  const changes = event.changes.map((change) => ('add' in change && change.add.type === 'extrude' ? { add: { ...change.add, parameters: { ...change.add.parameters, depth: '10 mm' } } } : change));
+  const changes = event.changes.map((change) => ('add' in change && change.add.type === 'extrude' && !change.add.from ? { add: { ...change.add, parameters: { ...change.add.parameters, depth: '10 mm' } } } : change));
   return next({ ...event, changes });
 });
 ```

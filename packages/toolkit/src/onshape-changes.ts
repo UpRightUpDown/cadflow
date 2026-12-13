@@ -1081,7 +1081,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const variables = new Map<string, { name: unknown; type: unknown; mode: unknown; parameters: Msg[] }>();
     const keep = (featureId: string, parameters: Msg[]) =>
       variables.set(featureId, { name: holding(parameters, 'name'), type: holding(parameters, 'variableType'), mode: holding(parameters, 'mode'), parameters });
-    for (const n of features()) if (n.get('featureType') === 'assignVariable') keep(String(n.get('featureId')), (n.get('featureMsg') as Msg).parameters as Msg[]);
+    // Onshape's own Variable feature: a custom feature can have the same type.
+    const isVariable = (type: unknown, from: unknown) => type === 'assignVariable' && !from;
+    for (const n of features()) if (isVariable(n.get('featureType'), n.get('namespace'))) keep(String(n.get('featureId')), (n.get('featureMsg') as Msg).parameters as Msg[]);
     const variableNamed = (variable: string) => {
       const setting = [...variables].filter(([, v]) => v.name === variable);
       if (setting.length === 0) throw new RangeError(`No Variable feature in this Part Studio sets #${variable}.`);
@@ -1205,7 +1207,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const featureId = String(feature.featureId);
       const made = { featureId, type, from: String(feature.namespace ?? '') };
       known.set(featureId, made);
-      if (type === 'assignVariable') keep(featureId, feature.parameters as Msg[]);
+      if (isVariable(type, made.from)) keep(featureId, feature.parameters as Msg[]);
       if (ref) known.set(ref, made);
       const adding: Prepared = {
         start: () => ({
@@ -1227,7 +1229,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           },
         }),
         landed: () => nodeOf(featureId) !== undefined,
-        ...(type === 'assignVariable' ? { variableOf: featureId } : {}),
+        ...(isVariable(type, made.from) ? { variableOf: featureId } : {}),
       };
       // Onshape numbers the name a new feature brings, so a name of the package's own is a rename.
       return name ? [adding, renaming(featureId, name)] : [adding];

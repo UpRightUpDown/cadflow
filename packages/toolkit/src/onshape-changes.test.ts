@@ -175,6 +175,8 @@ const customSpecs: Record<string, Record<string, { parameters: Fields[] }>> = {
   [shafts]: {
     hexShaft: { parameters: [{ parameterId: 'length', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' }] },
     originCube: { parameters: [{ parameterId: 'createOriginCube', kind: 'bsedit.GBTMParameterBoolean', value: true }] },
+    // A custom feature can share its type with Onshape's own, here its Variable feature.
+    assignVariable: { parameters: [{ parameterId: 'size', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' }] },
   },
   [newerShafts]: { hexShaft: { parameters: [{ parameterId: 'length', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' }] } },
   // Known to another Part Studio of the document, whose specs Onshape's spec manager holds too.
@@ -1033,6 +1035,14 @@ describe('onshapeChanges', () => {
     expect(page.sent).toEqual(['ui.GBTUiQuickEditFeature']);
     expect(made('shaft').parameters[0]!.expression).toBe('4 in');
     expect(await run([{ edit: refs.shaft, parameters: { size: '1 in' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('has no parameter size') } });
+    // A custom feature of the same type as Onshape's Variable feature is no Variable feature, in
+    // the step that adds it and after.
+    const custom = (await run([
+      { add: { type: 'assignVariable', from: shafts, ref: 'v' } },
+      { edit: 'v', parameters: { size: '2 in' } },
+    ])) as { value: { refs: Record<string, string> } };
+    expect(await run([{ edit: custom.value.refs.v!, parameters: { size: '3 in' } }])).toHaveProperty('value');
+    expect(page.now().find((f) => f.featureId === custom.value.refs.v)!.parameters[0]!.expression).toBe('3 in');
   });
 
   it('refuses a custom feature the Part Studio does not know, or knows from more than one Feature Studio, before sending anything', async () => {
