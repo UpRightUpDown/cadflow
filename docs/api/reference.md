@@ -1529,6 +1529,31 @@ cadflow.log(`Isolated ${part.name}.`);
 await cadflow.view.isolate([]);
 ```
 
+### cadflow.view.picture
+
+```ts
+picture(options?: PictureOptions): Promise<Picture>;
+```
+
+Takes a picture of the model as the view draws it, from a camera of its own and with only some parts or instances, and leaves the view as it is: the person never sees the picture's camera or the parts it leaves out. It shows the view's render mode, section, looks and highlights, and leaves out Onshape's view cube. Nothing is sent to Onshape.
+
+**Works in:** a Part Studio, an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: A camera, item or option is not in the shape this function takes, or an item is not one Onshape shows in this tab.
+- `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find how its view draws a picture.
+- `failed`: The view has not drawn the model yet, as while the tab loads, or Onshape could not draw the picture.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const above = await cadflow.view.picture({ camera: { direction: [0, 0, -1], up: [0, 1, 0] } });
+cadflow.log(`A ${above.width} by ${above.height} picture from above.`);
+```
+
 ### cadflow.selection.items
 
 ```ts
@@ -2293,6 +2318,27 @@ Where the 3D view looks from, in the model's coordinates, in millimetres.
 | `up` | `[number, number, number]` | The direction that is up on screen. |
 | `perspective` | `boolean` | Whether the view is in perspective. |
 | `height` | `number \| null` | How much of the model it shows top to bottom, or null in perspective, which shows more the further away. |
+
+### PictureOptions
+
+What `view.picture` draws. Left out, the picture is the view as the person sees it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `camera` | `{ eye?: Point; direction: [number, number, number]; up: [number, number, number]; height?: number }` | Where the picture looks from, as `view.setCamera` takes a camera. Without `eye`, the picture looks along `direction` from wherever it shows what it shows, as `fit` does. Left out, the view's own camera. |
+| `items` | `ViewItem[]` | The only parts, in a Part Studio, or instances, in an Assembly, the picture shows, as `view.highlight` takes items. A face or edge of an instance shows the whole instance. Left out, everything the view shows. |
+| `fit` | `boolean` | Moves the camera, keeping its direction and up, to show what the picture shows, as Onshape's Fit does. |
+
+### Picture
+
+A picture of the 3D view.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `format` | `'png'` | The file type of `data`. |
+| `data` | `string` | The picture as a PNG file, in base64. Where nothing is drawn it is see-through. |
+| `width` | `number` | Its width in pixels, the view's own. |
+| `height` | `number` | Its height in pixels, the view's own. |
 
 ### SectionPlane
 
@@ -3102,6 +3148,7 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.selection.set` | `{ args: { ids: string[]; add?: boolean }; result: Selected[] }` | The same as `cadflow.selection.set(ids, { add })`. |
 | `cadflow.view.highlight` | `{ args: { items: ViewItem[]; outline?: boolean }; result: { items: ViewItem[] } }` | The same as `cadflow.view.highlight(items, options)`. |
 | `cadflow.view.isolate` | `{ args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: { items: ViewItem[] } }` | The same as `cadflow.view.isolate(items, options)`. |
+| `cadflow.view.picture` | `{ args: PictureOptions; result: Picture }` | The same as `cadflow.view.picture(options)`. |
 | `cadflow.onshape.commands` | `{ args: Record<string, never>; result: OnshapeCommand[] }` | The same as `cadflow.onshape.commands()`. |
 | `cadflow.onshape.run` | `{ args: { id: string; values?: { [id: string]: string \| boolean } }; result: { dialog: boolean } }` | The same as `cadflow.onshape.run(id, values)`. |
 | `cadflow.onshape.commit` | `{ args: { id: string; values?: Parameters }; result: ChangeResult }` | The same as `cadflow.onshape.commit(id, values)`. |
