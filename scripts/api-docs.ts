@@ -102,7 +102,7 @@ export function manifestProblems(schema: Schema): string[] {
   return problems;
 }
 
-const placeNames: Record<string, string> = { app: 'host code', onshape: 'any Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly', variableStudio: 'a Variable Studio', drawing: 'a Drawing' };
+const placeNames: Record<string, string> = { app: 'host code', onshape: 'any Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly', variableStudio: 'a Variable Studio', drawing: 'a Drawing', tab: "your package's own tab" };
 const fence = (lang: string, code: string) => `\`\`\`${lang}\n${code}\n\`\`\``;
 const cell = (text: string) => text.replaceAll('|', '\\|');
 
@@ -200,8 +200,8 @@ function renderManifest(schema: Schema): string {
     out.push(`#### ${type}`, '', `${variant.description}.`, '', ...fieldTable(variant, 'settings[].', new Set([...common].filter((name) => name !== 'type'))));
     for (const example of variant.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
   }
-  // Functions, events and needs: their fields, and an example of each.
-  for (const [field, title] of [['functions', 'Functions'], ['events', 'Events'], ['needs', 'Needs']] as const) {
+  // Functions, events, needs and tabs: their fields, and an example of each.
+  for (const [field, title] of [['functions', 'Functions'], ['events', 'Events'], ['needs', 'Needs'], ['tabs', 'Tabs']] as const) {
     const entry = props[field]?.items ?? {};
     out.push(`### ${title}`, '', `${entry.description}.`, '', ...fieldTable(entry, `${field}[].`));
     for (const example of entry.examples ?? []) out.push(fence('json', JSON.stringify(example, null, 2)), '');
