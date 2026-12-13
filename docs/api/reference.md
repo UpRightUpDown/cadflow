@@ -2107,7 +2107,7 @@ await cadflow.files.remove('old.txt');
 ### cadflow.net.fetch
 
 ```ts
-fetch<Options extends FetchOptions = {}>(url: string, options?: Options): Promise<Options extends { as: 'base64' } ? FetchBytes : 'as' extends keyof Options ? ('base64' extends Options['as'] ? FetchAnswer | FetchBytes : FetchAnswer) : FetchAnswer>;
+fetch<Options extends FetchOptions | undefined = undefined>(url: string, ...options: [] | [options: Options]): Promise<FetchResult<Options>>;
 ```
 
 Sends a request over http or https to a host your manifest names, and answers what came back. A redirect is followed only to a host your manifest names. It carries no cookies: the person's Onshape session never leaves their tabs.
@@ -2333,6 +2333,14 @@ What a request answered when you asked for `as: 'base64'`.
 | `ok` | `boolean` | Whether the status is from 200 to 299. |
 | `headers` | `{ [name: string]: string }` | The headers, by lowercase name. |
 | `data` | `string` | The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this. |
+
+### FetchResult
+
+What `net.fetch` answers for `Options`: bytes for `as: 'base64'`, text without it, and either when `as` may be either.
+
+```ts
+export type FetchResult<Options extends FetchOptions | undefined> = Options extends { as: 'base64' } ? FetchBytes : 'as' extends keyof Options ? ('base64' extends Options['as'] ? FetchAnswer | FetchBytes : FetchAnswer) : FetchAnswer;
+```
 
 ### FetchOptions
 
