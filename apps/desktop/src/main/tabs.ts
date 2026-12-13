@@ -20,6 +20,14 @@ const notDrawn = 'The tab is not drawn: the window is covered, minimised or on a
 const firstFrameWait = 2000;
 // Reopen remembers this many closed tabs.
 const closedKept = 25;
+// Each page's tab, by the page's id, until the page is gone. It outlives a closing tab and a closed
+// window, whose pages go after them. A page's id is never reused, so it is one map for every window.
+const tabOfPage = new Map<number, number>();
+
+/** The tab a page is in, by the page's id, until the page is gone. */
+export function tabOf(page: number): number | undefined {
+  return tabOfPage.get(page);
+}
 
 interface Entry {
   id: number;
@@ -124,6 +132,17 @@ export class Tabs {
   contentsOf(id?: number): WebContents | null {
     const entry = this.#target(id);
     return this.#live(entry);
+  }
+
+  /**
+   * The id of a tab's page, or of the one on screen without an id: how packages and the shell know
+   * a page. A tab gets its page when it is first shown.
+   */
+  pageOf(id?: number): number {
+    if (id === undefined && this.#active === null) throw new OperationError('not-available', 'No tab is open.');
+    const page = this.contentsOf(id);
+    if (!page) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
+    return page.id;
   }
 
   /** The page on screen, if it has one. */
@@ -511,6 +530,8 @@ export class Tabs {
   #attach(entry: Entry, view: WebContentsView): void {
     entry.view = view;
     const contents = view.webContents;
+    const page = contents.id;
+    tabOfPage.set(page, entry.id);
     if (entry.packaged) return this.#attachPackageTab(entry, view);
     // A page's new windows, from target=_blank, window.open or a middle click, open as tabs. The
     // tab gets the new window's own page, so a form's POST stays a POST and the opener can still
@@ -533,6 +554,8 @@ export class Tabs {
     this.#follow(entry, view);
     this.#options.onContents(contents);
     this.#options.onPage(contents);
+    // After onPage's own listeners, so what the page says as it goes still names its tab.
+    contents.on('destroyed', () => tabOfPage.delete(page));
     this.#addView(view);
   }
 
@@ -557,6 +580,8 @@ export class Tabs {
     });
     this.#follow(entry, view);
     this.#options.onContents(contents);
+    const page = contents.id;
+    contents.on('destroyed', () => tabOfPage.delete(page));
     this.#addView(view);
   }
 

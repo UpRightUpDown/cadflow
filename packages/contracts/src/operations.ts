@@ -24,7 +24,7 @@ export const screenshot = z.object({
 });
 
 export const tabNotFound = { 'tab-not-found': 'No open tab has that id.' };
-export const noTab = { 'no-tab': 'No tab is open.' };
+const noTab = { 'no-tab': 'No tab is open.' };
 
 export const tabsList = defineOperation({
   name: 'tabs.list',
