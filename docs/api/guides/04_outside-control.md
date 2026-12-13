@@ -69,4 +69,8 @@ A tab watches Onshape's model and selection only while a package listens or a pr
 
 ## Access
 
-A request from a web page is always refused. Every operation needs an access level: read, act or full. Today every client holds the token from `control.json`, which grants full access. Pairing a client at a lower level is not built yet.
+A request from a web page is always refused. Every operation needs an access level: read, act or full. The token from `control.json` grants full access. A program the person pairs, with `cadflow pair` or by asking at `/pair`, gets its own token at the level the person gives it.
+
+## Changes the person allows
+
+A paired program at act access changes models only as the person lets it, for every document or for one: read only, ask first, or allow. A new program asks first. While it asks first, each change it makes waits in its tab for the person to allow or refuse it, and a change any package makes while the program's call into package code runs waits too, as does one a package's handler makes on the chain of the program's command or change. A refused change is never sent, and the call answers `refused` with the reason. A program at read access only reads, and one at full access, or holding the file's token, changes freely, as the person does. Reading the model, the view and the selection never waits. Binding or removing keys needs full access, because a key runs its command as the person, without asking.

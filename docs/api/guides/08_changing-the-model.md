@@ -315,6 +315,10 @@ cadflow.events.on('model.changing', { package: 'initech.parts' }, (event, next) 
 
 The changes you pass on are checked as the package's own were. If they cannot be sent, your handler is skipped and the step goes ahead unchanged. Once your handler has passed the step on, `change` answers what Onshape did, whatever your handler returns.
 
+## Changes for an outside program
+
+While an outside program's call into your package runs, as `functions.call` or `commands.run` from an agent, every change to the model in that tab may be the program's doing. Where the person chose to be asked, each one waits for them after the `model.changing` chain, and a refused one throws `refused` with their reason. Finish your changes before your function answers: what your code goes on doing after it answers counts as your package's own.
+
 ## Check it
 
 To see what a step left, read the feature list. From outside, run your command and look at the tab:

@@ -35,8 +35,8 @@ export async function call<D extends OperationDefinition>(definition: D, args: A
 }
 
 /** Runs a command by id, as its key would. A failure is shown where it matters, not here. */
-export function run(id: string): void {
-  void window.cadflow.call('commands.run', { id });
+export function run(id: string, args?: Record<string, number>): void {
+  void window.cadflow.call('commands.run', args ? { id, args } : { id });
 }
 
 /** The latest state from the main process, checked where it enters. */

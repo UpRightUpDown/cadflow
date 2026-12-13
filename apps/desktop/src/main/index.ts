@@ -1,10 +1,11 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, screen, session, shell as desktop, webContents, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
 import { problemText, type Tab } from '@cadflow/contracts/operations';
 import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
 import { shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellProblem, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import { Approvals } from '@cadflow/control/approvals';
 import { Programs } from '@cadflow/control/programs';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
@@ -16,6 +17,7 @@ import { Log } from '@cadflow/runtime/log';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
 import { OutsideEvents } from '@cadflow/runtime/outside-events';
 import { PackageInstalls } from '@cadflow/runtime/package-installs';
+import { documentIdOf } from '@cadflow/runtime/package-pages';
 import { Packages } from '@cadflow/runtime/packages';
 import { PanelPlaces } from '@cadflow/runtime/panel-places';
 import { Settings } from '@cadflow/runtime/settings';
@@ -145,6 +147,8 @@ const packages = new Packages({
     // A test run can make hosts stop sooner when idle, in seconds.
     ...(Number(process.env.CADFLOW_HOST_IDLE) > 0 ? { limits: { idle: Number(process.env.CADFLOW_HOST_IDLE) * 1000 } } : {}),
   },
+  // A change an outside program asked for waits in its tab for the person's answer.
+  ask: (request, ended) => approvals.ask(request, ended),
   desktop: {
     openTab: async (url) => {
       if (!shell) throw new OperationError('not-available', 'cadflow has no window open.');
@@ -203,6 +207,23 @@ programs.subscribe(() => {
   pairingShown = programs.waiting !== null;
   push();
 });
+// The changes outside programs asked for that wait for the person, named by their document. A tab
+// not on screen is named by its title, which also names the Part Studio or Assembly.
+const approvals = new Approvals({
+  programs,
+  documentName: async (page, document) => {
+    // The tab may have gone to another document, before or while it answered: a name is saved only with its own document.
+    const shows = () => documentIdOf(webContents.fromId(page)?.getURL() ?? '') === document;
+    if (!shows()) return 'this document';
+    const named = await packages.callFunction('cadflow.document.name', {}, page).catch(() => ({ result: undefined }));
+    if (!shows()) return 'this document';
+    return typeof named.result === 'string' ? named.result : webContents.fromId(page)?.getTitle() || 'this document';
+  },
+  onChange: () => {
+    shell?.setAsking(approvals.waiting !== null);
+    push();
+  },
+});
 // Where the control the tour points at sits, as the shell measures it. Only the shell's own page says.
 let tourAnchor: TourAnchor | null = null;
 ipcMain.on(channels.tourAnchor, (event, value: unknown) => {
@@ -257,6 +278,7 @@ function state(window: ShellWindow): ShellState {
     installs: installs.waiting,
     programs: programs.list(),
     pairing: programs.waiting,
+    approval: approvals.waiting,
     notice: packages.notice,
     tour: tour.step,
     tourAnchor,
@@ -429,8 +451,10 @@ const browser = {
   packages,
   installs,
   programs,
+  approvals,
   checkAll,
   say: (text: string) => packages.pages.say(text, 'info'),
+  warn: (text: string) => packages.pages.say(text, 'warning'),
   tour,
   signBackIn,
   copyBookmarklet: () => {
