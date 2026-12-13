@@ -1,12 +1,13 @@
 // A package's secret, in light and dark: the person types it on the Settings screen, which shows
 // only that one is kept; it is encrypted in the profile and never in settings.json; the package's
 // host reads it back and another package's cannot; an outside program needs full access to set
-// one and never sees it; and Clear takes it out of the profile.
+// one and never sees it; Clear takes it out of the profile; and so does removing the package, even
+// when its other settings stay.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { packagesTurnOn } from '@cadflow/contracts/package';
+import { packagesList, packagesTurnOn } from '@cadflow/contracts/package';
 import { programsList } from '@cadflow/contracts/programs';
 import { commandsRun, settingsList, settingsSet, shellShow } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
@@ -98,6 +99,23 @@ for (const theme of ['light', 'dark'] as const) {
     assert.equal((await client.call(commandsRun, { id: 'acme.keys.use' })).result, null);
     assert.deepEqual(JSON.parse(readFileSync(join(profile, 'secrets.json'), 'utf8')), {});
     console.log('  Clear takes it out of the profile, and the host reads null');
+
+    // Removed with its settings kept, it still takes its secret with it.
+    await client.call(settingsSet, { id: 'acme.keys.token', value: typed });
+    await client.call(shellShow, { screen: 'packages' });
+    const bin = await waitFor('the bin beside Acme keys', () =>
+      overlay.read<{ x: number; y: number } | null>(`(() => {
+        const box = document.querySelector('[aria-label="Remove Acme keys"]')?.getBoundingClientRect();
+        return box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
+      })()`),
+    );
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await overlay.send('Input.dispatchMouseEvent', { type, x: bin.x, y: bin.y, button: 'left', clickCount: 1 });
+    await waitFor('the question to remove', () => overlay.read<boolean>(`document.body.innerText.includes('but its secrets are cleared')`));
+    await app.windowShot('package-secrets-remove');
+    await pressButton(overlay, 'Remove');
+    await waitFor('Acme keys to be removed', async () => !(await client.call(packagesList, {})).packages.some((p) => p.id === 'acme.keys'));
+    assert.deepEqual(JSON.parse(readFileSync(join(profile, 'secrets.json'), 'utf8')), {});
+    console.log('  removing the package, keeping its settings, clears its secret too');
   } finally {
     overlay.close();
     await app.quit();

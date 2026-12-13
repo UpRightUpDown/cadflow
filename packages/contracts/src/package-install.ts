@@ -66,7 +66,7 @@ export const packagesDecline = defineOperation({
 export const packagesRemove = defineOperation({
   name: 'packages.remove',
   description:
-    "Remove a package: turn it off and delete its folder from the packages folder. A package loaded from a folder the person picked is only forgotten; its folder stays. The person's values for its settings stay in settings.json, ready for when it comes back, unless settings is true.",
+    "Remove a package: turn it off and delete its folder from the packages folder. A package loaded from a folder the person picked is only forgotten; its folder stays. The person's values for its settings stay in settings.json, ready for when it comes back, unless settings is true. Its secrets are cleared either way.",
   access: 'full',
   args: z.object({
     id: z.string(),
