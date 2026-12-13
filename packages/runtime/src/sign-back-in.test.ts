@@ -83,6 +83,8 @@ function memoryStore(saved: Login | null = login): LoginStore & { state: { login
     save: (value) => Object.assign(state, { login: value, paused: false }),
     pause: () => void (state.paused = true),
     paused: () => state.paused,
+    saved: () => state.login !== null,
+    forget: () => Object.assign(state, { login: null, paused: true }),
   };
 }
 
@@ -193,6 +195,43 @@ describe('SignBackIn', () => {
     signer.typed(1, { email: 'a@example.com', password: 'changed' });
     signer.requested('POST', session, 200, 1);
     expect(store.state).toEqual({ login: { email: 'a@example.com', password: 'changed' }, paused: false });
+  });
+
+  it('forgets the saved login and signs in on its own again only after the person signs in by hand', async () => {
+    const { onshape, store, signer } = setUp();
+    expect(signer.saved).toBe(true);
+    signer.forget();
+    expect(signer.saved).toBe(false);
+    expect(store.state.login).toBeNull();
+    await signer.navigated(1, signin);
+    expect(onshape.events).toEqual([]);
+
+    signer.typed(1, { email: 'b@example.com', password: 'new' });
+    signer.requested('POST', session, 200, 1);
+    expect(store.state).toEqual({ login: { email: 'b@example.com', password: 'new' }, paused: false });
+  });
+
+  it('never saves a login sent before it was forgotten', async () => {
+    const { store, signer } = setUp({}, null);
+    await signer.navigated(1, signin);
+    signer.typed(1, { email: 'b@example.com', password: 'pw' });
+    signer.forget();
+    signer.requested('POST', session, 200, 1);
+    expect(store.state.login).toBeNull();
+  });
+
+  it('stops a sign-in under way when the login is forgotten', async () => {
+    const { onshape, warnings, signer } = setUp();
+    const type = onshape.tab.type;
+    onshape.tab.type = async (text) => {
+      await type(text);
+      signer.forget();
+    };
+    await signer.navigated(1, signin);
+    expect(onshape.values.password).toBe('');
+    expect(onshape.events).not.toContain(`click ${SUBMIT}`);
+    // Stopped as the person asked, not given up on.
+    expect(warnings).toEqual([]);
   });
 
   it('saves the login the person signs in with by hand, and only once Onshape took it', async () => {
