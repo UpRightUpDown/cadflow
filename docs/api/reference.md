@@ -2120,7 +2120,7 @@ Sends a request over http or https to a host your manifest names, and answers wh
 - `invalid-args`: The address cannot be read.
 - `too-large`: The answer is larger than 50 MB.
 - `failed`: The request could not be sent, or got no answer within a minute.
-- `not-available`: Page code called it: the network exists only in host code.
+- `not-available`: Page code called it: page code uses the web's own `fetch`, for the sites your manifest names.
 
 **Example:**
 
@@ -3223,7 +3223,7 @@ export type Component<P> = (props: P) => ScreenNode;
 
 ### ElementProps
 
-What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows only a `data:` address in `src`, since page code has no network.
+What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows a `data:` or `blob:` address in `src`, or a picture from a site your manifest names.
 
 ```ts
 export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; [attribute: `aria-${string}`]: string | boolean | undefined };

@@ -1,7 +1,8 @@
-// A picture from a site outside Onshape, on the scratch document. Acme catalogue's manifest names
-// localhost, where this run serves a part's picture. Its host fetches the picture as base64, and its
-// page code, which has no network, shows it in a panel as a data: address. Page code cannot load the
-// picture by its address, and the host is refused it at an address the manifest does not name.
+// Sites outside Onshape, on the scratch document. Acme catalogue's manifest names localhost, where
+// this run serves a part's picture, and example.com. Its host fetches the picture as base64 and its
+// page code shows it in a panel as a data: address. Its page code reaches example.com and not
+// example.org, and the host is refused the picture at an address the manifest does not name. Acme
+// account asks for onshape, so its page code alone reaches Onshape's site as the person.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { deflateSync, crc32 } from 'node:zlib';
@@ -44,7 +45,15 @@ const picture = boltPicture();
 const catalogue = createServer((_request, response) => response.writeHead(200, { 'content-type': 'image/png' }).end(picture));
 const port = await new Promise<number>((resolve) => catalogue.listen(0, () => resolve((catalogue.address() as { port: number }).port)));
 
-const app = await launchOnshape({ packages: ['acme.catalogue'], files: { 'packages.json': '{ "on": ["acme.catalogue"] }\n' } });
+const app = await launchOnshape({
+  packages: ['acme.catalogue'],
+  files: {
+    'packages.json': '{ "on": ["acme.catalogue", "acme.account"] }\n',
+    // A made-up package that asks to reach Onshape as the person, and nothing else.
+    'packages/acme.account/manifest.json': JSON.stringify({ id: 'acme.account', name: 'Acme account', version: '1.0.0', developer: 'Acme', page: 'page.js', asks: { onshape: true } }),
+    'packages/acme.account/page.js': '',
+  },
+});
 const { client, document } = app;
 const show = async (url: string) => (await client.call(commandsRun, { id: 'acme.catalogue.show', args: { url, name: 'Hex bolt M6' } })).result;
 
@@ -52,6 +61,7 @@ try {
   const mark = await logMark(client);
   await client.call(tabsOpen, { url: document });
   await logLine(client, 'acme.catalogue: Started in a tab', mark);
+  await logLine(client, 'acme.account: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
 
   // The host fetched the picture whole, and the page drew it at its own size.
@@ -61,14 +71,20 @@ try {
   await client.call(packagesEval, { id: 'acme.catalogue', code: 'await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;' });
   await app.windowShot('picture');
 
-  // Page code still has no network: the same picture by its address does not load, even from the
-  // site the manifest names.
-  const loads = (await client.call(packagesEval, {
-    id: 'acme.catalogue',
-    code: `const image = new Image(); return await new Promise((done) => { image.onload = () => done(true); image.onerror = () => done(false); image.src = 'http://localhost:${port}/bolt.png'; });`,
-  })).result;
-  assert.equal(loads, false);
-  console.log('  page code could not load the picture by its address');
+  // Page code reaches the sites its manifest names and no other. A no-cors request settles whatever
+  // the site answers, so only the world's policy can refuse it.
+  const reaches = async (id: string, url: string) =>
+    (await client.call(packagesEval, { id, code: `try { await fetch(${JSON.stringify(url)}, { mode: 'no-cors' }); return true; } catch { return false; }` })).result;
+  assert.equal(await reaches('acme.catalogue', 'https://example.com/'), true);
+  assert.equal(await reaches('acme.catalogue', 'https://example.org/'), false);
+  console.log('  page code reached example.com, which its manifest names, and not example.org');
+
+  // Only a package that asks for onshape sends Onshape's site requests of its own, as the person.
+  const sessionInfo = async (id: string) =>
+    (await client.call(packagesEval, { id, code: "try { return (await fetch('/api/users/sessioninfo')).status; } catch { return 'refused'; }" })).result;
+  assert.equal(await sessionInfo('acme.account'), 200);
+  assert.equal(await sessionInfo('acme.catalogue'), 'refused');
+  console.log("  Acme account read Onshape's session info as the person; Acme catalogue, which did not ask, was refused");
 
   // The same picture at an address the manifest does not name.
   await assert.rejects(show(`http://127.0.0.1:${port}/bolt.png`), (error: { message: string }) => {

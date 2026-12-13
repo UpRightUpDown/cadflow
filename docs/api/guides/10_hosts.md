@@ -1,6 +1,6 @@
 # Work outside the page
 
-Page code runs inside Onshape's page, beside the person's session, so it has no files, no network and no programs. Work that needs them goes in host code: reading a parts list from disk, asking a supplier's site for a price, running a program the person has installed. Host code runs in your package's host, a process of its own that cadflow starts for your package alone. It gets only what your manifest asks for, and the person sees each thing before they turn your package on.
+Page code runs inside Onshape's page, beside the person's session, so it has no files and no programs, and reaches only the sites your manifest names. Work that needs them goes in host code: reading a parts list from disk, asking a supplier's site for a price, running a program the person has installed. Host code runs in your package's host, a process of its own that cadflow starts for your package alone. It gets only what your manifest asks for, and the person sees each thing before they turn your package on.
 
 ## Ask for what the host needs
 
@@ -31,10 +31,11 @@ Name the host code in `host`, and what it may reach in `asks`:
 
 - `data` gives your host a folder of its own, `data/acme` in the user folder. It stays when your package updates.
 - A `folder` setting lets the person choose a folder on the **Settings** screen. Your host may read the files in it, and change them when the setting has `"write": true`.
-- `network` names each host your code may send requests to, exactly: `example.com` does not let it reach `www.example.com`.
+- `network` names each site your code may reach, exactly: `example.com` does not let it reach `www.example.com`. Host code sends requests there with `cadflow.net.fetch`. Page code reaches it by https with the web's own `fetch`, WebSockets, pictures, video and frames; the site must allow requests from Onshape's pages, as for any page on the web. `*` is any site, Onshape's own included.
+- `onshape` lets your page code send Onshape's site requests of its own, such as `fetch('/api/users/sessioninfo')`, which carry the person's session. It reaches every document they can open, and the review says so. It needs page code, not a host.
 - `programs` names each program your code may run, by name.
 
-Ask for nothing you do not use. Each is a line on the review, and an update that asks for one more waits for the person to agree.
+`data` and `programs` need host code; `network` and `onshape` do not. Ask for nothing you do not use. Each is a line on the review, and an update that asks for one more waits for the person to agree.
 
 ## Write host code
 

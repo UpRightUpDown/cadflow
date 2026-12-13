@@ -1364,7 +1364,7 @@ export interface Network {
    * @throws invalid-args The address cannot be read.
    * @throws too-large The answer is larger than 50 MB.
    * @throws failed The request could not be sent, or got no answer within a minute.
-   * @throws not-available Page code called it: the network exists only in host code.
+   * @throws not-available Page code called it: page code uses the web's own `fetch`, for the sites your manifest names.
    * @example
    * const answer = await cadflow.net.fetch('https://example.com/');
    * cadflow.log(`example.com answered ${answer.status} with ${answer.text.length} characters.`);
@@ -2543,7 +2543,7 @@ export type ScreenNode = ScreenElement | string | number | boolean | null | unde
 /** A component: a function that takes its props and answers what to draw. */
 export type Component<P> = (props: P) => ScreenNode;
 
-/** What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows only a `data:` address in `src`, since page code has no network. */
+/** What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows a `data:` or `blob:` address in `src`, or a picture from a site your manifest names. */
 export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; [attribute: `aria-${string}`]: string | boolean | undefined };
 
 /**

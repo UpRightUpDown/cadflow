@@ -1,7 +1,7 @@
 {
   // An example package that shows a picture from a site outside Onshape. Its host fetches the
-  // picture from the one site its manifest names, as base64, and its page code shows it in the
-  // document on screen, since page code has no network of its own.
+  // picture as base64 from a site its manifest names, and its page code shows it in the document
+  // on screen. Its page code reaches the sites it names too, by https, and nothing else.
   "id": "acme.catalogue",
   "name": "Acme catalogue",
   "version": "1.0.0",
@@ -9,7 +9,7 @@
   "description": "Shows a part's picture from Acme's catalogue in the document on screen.",
   "page": "page.js",
   "host": "host.js",
-  "asks": { "network": ["localhost"] },
+  "asks": { "network": ["localhost", "example.com"] },
   "commands": [{ "id": "acme.catalogue.show", "title": "Show a part from the Acme catalogue", "places": ["onshape"] }],
   "functions": [
     {
