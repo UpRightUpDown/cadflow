@@ -427,7 +427,7 @@ describe('onshapePage', () => {
   it('says which instance it cannot read: one not there, one of an Assembly, and one Onshape has not drawn', async () => {
     const { root } = assembly();
     const read = (items: unknown) => onshapePage({ fail: [] }, root).call('assembly.geometry', { items });
-    await expect(read([{ path: ['S', 'Z'], id: 'hole' }])).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('S > Z') } });
+    await expect(read([{ path: ['S', 'Z'], id: 'hole' }])).resolves.toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('S > Z') } });
     await expect(read([{ instance: 'S', id: 'hole' }])).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('instance of an Assembly') } });
     await expect(read([{ instance: 'C', id: 'hole' }])).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('not drawn') } });
     expect(read([{ id: 'hole' }])).toMatchObject({ error: { code: 'invalid-args' } });
@@ -491,7 +491,7 @@ describe('onshapePage', () => {
       // Another part's face, which is not this part's.
       other: { bodyId: 'JKD', geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1, 1, 0, 0] }], meshIncrement: { points: flat([[0, 0, 0]]) } },
     };
-    return { idToMetaData, bodyMetaData: { JID: { name: 'Block', isTessellationLoaded: true }, JKD: { name: 'Plate', isTessellationLoaded: false } } };
+    return { idToMetaData, bodyMetaData: { JID: { isTessellationLoaded: true }, JKD: { isTessellationLoaded: false } } };
   }
 
   it("lists a part's faces with their loops in order, its edges with the faces they bound, and its vertices", async () => {
@@ -511,19 +511,16 @@ describe('onshapePage', () => {
     expect(vertices).toHaveLength(8);
   });
 
-  it('lists a part by the name Onshape shows, and refuses a name that is no part or more than one', async () => {
-    const { root, element } = page();
+  it('lists a part by the name the parts list shows, and refuses a name that is no part or more than one', async () => {
+    const { root, element, partList } = page();
     const { studio } = geometry(element, root);
-    const { idToMetaData, bodyMetaData } = block();
-    Object.assign(studio, { bodyComponent: { idToMetaData, bodyMetaData } });
+    Object.assign(studio, { bodyComponent: block() });
+    partList.parts = [{ id: 'JID', name: 'Block' }, { id: 'JKD', name: 'Plate' }];
     const read = (part: string) => onshapePage({ fail: [] }, root).call('partStudio.partGeometry', { part });
     expect(await read('Block')).toEqual(await read('JID'));
-    await expect(read('Nope')).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Block, Plate') } });
-    // A sketch's body has a name too, but is no part.
-    Object.assign(bodyMetaData, { JKE: { name: 'Block', isTessellationLoaded: true, isSketchBody: true } });
-    expect(await read('Block')).toEqual(await read('JID'));
-    Object.assign(bodyMetaData, { JKF: { name: 'Block', isTessellationLoaded: true } });
-    await expect(read('Block')).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('JID, JKF') } });
+    await expect(read('Nope')).resolves.toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('Block, Plate') } });
+    partList.parts.push({ id: 'JKF', name: 'Block' });
+    await expect(read('Block')).resolves.toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('JID, JKF') } });
   });
 
   it("keeps each body of a composite part to its own loops, where two bodies touch", async () => {
@@ -562,7 +559,7 @@ describe('onshapePage', () => {
     const { root: studioRoot, element } = page();
     Object.assign(geometry(element, studioRoot).studio, { bodyComponent: block() });
     await expect(onshapePage({ fail: [] }, studioRoot).call('partStudio.partGeometry', { part: 'JKD' })).resolves.toMatchObject({ error: { code: 'failed' } });
-    await expect(onshapePage({ fail: [] }, studioRoot).call('partStudio.partGeometry', { part: 'JZZ' })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
+    await expect(onshapePage({ fail: [] }, studioRoot).call('partStudio.partGeometry', { part: 'JZZ' })).resolves.toMatchObject({ error: { code: 'not-found' } });
   });
 
   // The same block as the 3D view draws its faces: each side two triangles, the top and bottom
@@ -706,7 +703,9 @@ describe('onshapePage', () => {
         },
       },
     });
-    expect(toolkit.call('partStudio.feature', { id: 'F9' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('F9') } });
+    expect(toolkit.call('partStudio.feature', { id: 'F9' })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('F9') } });
+    // By the name the feature list shows.
+    expect(toolkit.call('partStudio.feature', { id: 'Extrude 1' })).toMatchObject({ value: { name: 'Extrude 1', type: 'extrude' } });
     // A custom feature reads the same way, with the Feature Studio it is from, once Onshape has
     // loaded the specs that name it.
     const set: Record<string, unknown> = {};

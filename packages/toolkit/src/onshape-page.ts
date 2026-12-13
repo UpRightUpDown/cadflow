@@ -298,6 +298,22 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   const views: Record<string, string> = { isometric: 'Isometric', dimetric: 'Dimetric', trimetric: 'Trimetric', top: 'XY', front: 'XZ', right: 'YZ' };
   const states = ['ok', 'info', 'warning', 'error'];
   class Refused extends Error {}
+  // A failure with the code the caller gets.
+  class Failure extends Error {}
+  const fail = (code: string, message: string) => Object.assign(new Failure(message), { code });
+  // One item a package names: Onshape's id, or else the one item whose name Onshape shows is the one
+  // given. A ref of the step's own is the caller's to look up first. None or several is `not-found`,
+  // and the message says what is there. Each toolkit function that takes names holds this same
+  // copy, as it runs on its own in the page, and onshape-names.test.ts holds them alike.
+  const oneNamed = (given: string, items: { id: string; name: string }[], [what, plural]: [string, string], where: string): string => {
+    if (items.some((item) => item.id === given)) return given;
+    const named = items.filter((item) => item.name === given);
+    if (named.length === 1) return named[0]!.id;
+    if (named.length > 1) throw fail('not-found', `${where} has ${named.length} ${plural} named ${given}: give its id, one of ${named.map((item) => item.id).join(', ')}, or rename one.`);
+    const names = items.map((item) => item.name);
+    const listed = names.length > 40 ? `${names.slice(0, 40).join(', ')} and ${names.length - 40} more` : names.join(', ') || 'none';
+    throw fail('not-found', `${where} has no ${what} named ${given}. Its ${plural} are ${listed}.`);
+  };
 
   // Answers once `done` holds, looking every so often; a change Onshape never makes is an error,
   // because a write that might not have happened must not look like it did.
@@ -326,11 +342,12 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     type: String(get(node, 'featureType') ?? ''),
     state: get(node, 'suppressed') === true ? 'suppressed' : (states[get(node, 'hasRegenError') as number] ?? 'error'),
   });
-  const featureNode = (id: unknown) => {
-    if (typeof id !== 'string') throw new RangeError('Give the id of a feature, as partStudio.features gives it.');
-    const node = (use('featureList') as unknown[]).find((n) => get(n, 'featureId') === id && !get(n, 'isDefaultFeature') && !get(n, 'isRollbackBar') && !get(n, 'isFolder'));
-    if (!node) throw new RangeError(`The Part Studio on screen has no feature ${id}.`);
-    return node;
+  // A feature by its id or the name the feature list shows.
+  const featureNode = (given: unknown) => {
+    if (typeof given !== 'string') throw new RangeError('Give the name or id of a feature, as partStudio.features gives them.');
+    const nodes = (use('featureList') as unknown[]).filter((n) => !get(n, 'isDefaultFeature') && !get(n, 'isRollbackBar') && !get(n, 'isFolder'));
+    const id = oneNamed(given, nodes.map(listed), ['feature', 'features'], 'This Part Studio');
+    return nodes.find((n) => get(n, 'featureId') === id)!;
   };
   type Msg = { getMessageName(): string } & Record<string, unknown>;
   const classOf = (message: Msg) => message.getMessageName().replace(/^.*\.GBTM?/, '');
@@ -409,7 +426,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   type Vec = number[];
   type Mesh = { points?: ArrayLike<number>; indices?: ArrayLike<number>; primitiveType?: number };
   type Meta = { bodyId?: unknown; featureIds?: unknown[]; geometries?: Record<string, unknown>[]; meshIncrement?: Mesh };
-  type Body = { name?: unknown; isTessellationLoaded?: unknown; isSketchBody?: unknown; isComposite?: unknown; isFlattenedSheetMetalBody?: unknown; isBendCenterLineBody?: unknown; constituentBodyIds_?: unknown; bounds?: { min?: Vec; max?: Vec } };
+  type Body = { isTessellationLoaded?: unknown; isSketchBody?: unknown; isComposite?: unknown; isFlattenedSheetMetalBody?: unknown; isBendCenterLineBody?: unknown; constituentBodyIds_?: unknown; bounds?: { min?: Vec; max?: Vec } };
   type Studio = { id?: unknown; microversionIdAndConfiguration?: { microversion?: { theId?: unknown } }; bodyComponent?: { idToMetaData?: Record<string, Meta | undefined>; bodyMetaData?: Record<string, Body | undefined> } };
   type Occurrence = { partIds?: unknown; occurrenceData?: { occurrence?: unknown; transform?: Record<string, number> } };
   // Where a part's own frame sits in the tab's: an instance's transform, row by row, or none.
@@ -550,10 +567,29 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     if (now) return current() ? Promise.resolve(read()) : Promise.reject(notShown());
     return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(read);
   };
-  // An instance at the top by its id, or any instance by its path from the top, as a picked Item has it.
+  // An instance at the top of the Assembly or in its folders, by its id or the name its tree shows.
+  // An id needs no tree, so a read by id works without it.
+  const instanceId = (given: string) => {
+    let tree: Map<string, { getMessageName(): string; displayName?: unknown }>;
+    try {
+      tree = use('assemblyTree') as typeof tree;
+    } catch {
+      return given;
+    }
+    const kind = (path: string) => tree.get(path)?.getMessageName().replace('assembly.tree.GBTAssemblyTree', '');
+    const lists = new Set(['', 'Origin', 'itemList', 'loadList', 'mateList']);
+    const instances = [...tree.entries()]
+      .filter(([path]) => {
+        const steps = path.split('.');
+        return !lists.has(steps[0]!) && kind(path) === 'Instance' && steps.slice(0, -1).every((_, i) => kind(steps.slice(0, i + 1).join('.')) === 'Folder');
+      })
+      .map(([path, node]) => ({ id: path.split('.').at(-1)!, name: String(node.displayName ?? '') }));
+    return instances.some((item) => item.id === given) || !instances.some((item) => item.name === given) ? given : oneNamed(given, instances, ['instance', 'instances'], 'This Assembly');
+  };
+  // An instance at the top by its id or name, or any instance by its path from the top, as a picked Item has it.
   const pathOf = (given: unknown): string[] => {
     const { instance, path } = (given ?? {}) as { instance?: unknown; path?: unknown };
-    if (path === undefined && typeof instance === 'string' && instance !== '') return [instance];
+    if (path === undefined && typeof instance === 'string' && instance !== '') return [instanceId(instance)];
     if (instance === undefined && Array.isArray(path) && path.length > 0 && path.every((step) => typeof step === 'string' && step !== '')) return path as string[];
     throw new RangeError('Name each instance by its id at the top of the Assembly, as { instance }, or by its path from the top, as { path }, as assembly.tree and the selection give them, but not both.');
   };
@@ -565,7 +601,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   const drawnPart = (drawn: Drawn, path: string[]) => {
     const occurrence = drawn.occurrences[path.join('.')];
     const where = path.join(' > ');
-    if (!occurrence) throw new RangeError(`The Assembly on screen shows no instance at ${where}: it is not there, or it is suppressed.`);
+    if (!occurrence) throw fail('not-found', `The Assembly on screen shows no instance at ${where}: it is not there, or it is suppressed.`);
     const parts = Array.isArray(occurrence.partIds) ? (occurrence.partIds as unknown[]).map(String) : [];
     if (parts.length === 0) throw new RangeError(`${where} is an instance of an Assembly: name an instance of a part inside it, by its path.`);
     const studio = drawn.manager.getPartStudioDataFromOccurrence(occurrence.occurrenceData?.occurrence);
@@ -867,8 +903,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       needs: ['activeElement', 'featureList', 'sketchGeometry'],
       run: (args) => {
         const node = featureNode(args.id);
-        const id = String(args.id);
-        if (get(node, 'isSketch') !== true) throw new RangeError(`${id} is not a sketch. Give the id of a sketch, as partStudio.features gives it.`);
+        const id = String(get(node, 'featureId'));
+        if (get(node, 'isSketch') !== true) throw new RangeError(`${String(args.id)} is not a sketch. Give the name or id of a sketch, as partStudio.features gives them.`);
         const sketch = get(node, 'featureMsg') as { entities?: Msg[]; constraints?: Msg[] } | undefined;
         const m = (get(node, 'computedDataMsg') as { planeMatrix?: Record<string, number> } | undefined)?.planeMatrix;
         if (!Array.isArray(sketch?.entities) || !Array.isArray(sketch.constraints)) throw new Missing('Found the sketch, but not in the shape cadflow expects.');
@@ -1078,16 +1114,13 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       places: ['partStudio'],
       needs: ['activeElement', 'viewer', 'partGeometry'],
       run: (args) => {
+        if (typeof args.part !== 'string' || args.part === '') throw new RangeError("part must be a part's name or id, such as partStudio.parts gives.");
         const given = args.part;
-        if (typeof given !== 'string' || given === '') throw new RangeError("part must be a part's name or id, such as partStudio.parts gives.");
         return drawnStudio().then(({ meta, bodies }) => {
-          // By its id, or else by the one part with that name, as setVariable takes a variable.
-          const parts = Object.entries(bodies).filter(([, body]) => body && !body.isSketchBody && !body.isFlattenedSheetMetalBody && !body.isBendCenterLineBody);
-          const named = parts.filter(([, body]) => body!.name === given).map(([id]) => id);
-          const part = Object.hasOwn(bodies, given) ? given : named[0];
-          if (part !== given && named.length > 1) throw new RangeError(`More than one part of the Part Studio on screen is named ${given}: give its id, one of ${named.join(', ')}.`);
-          const body = part === undefined ? undefined : bodies[part];
-          if (part === undefined || !body) throw new RangeError(`The Part Studio on screen has no part named ${given}. Its parts are ${parts.flatMap(([, b]) => (typeof b!.name === 'string' ? [b!.name] : [])).join(', ') || 'none'}.`);
+          // A part the view draws by its id, or one the part list names.
+          const part = Object.hasOwn(bodies, given) ? given : oneNamed(given, (use('parts') as { getPartsArray(): { id: unknown; name: unknown }[] }).getPartsArray().map((p) => ({ id: String(p.id), name: String(p.name) })), ['part', 'parts'], 'This Part Studio');
+          const body = Object.hasOwn(bodies, part) ? bodies[part] : undefined;
+          if (!body) throw fail('not-found', `The Part Studio on screen does not draw ${given} now.`);
           if (body.isTessellationLoaded === false) throw notDrawn([part]);
           return partOf(meta, madeOf([part], [body]), frameOf(undefined));
         });
@@ -1538,6 +1571,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and the tab on screen is ${placeNames[here]}.` } };
       }
       const failure = (error: unknown): ToolkitAnswer => {
+        if (error instanceof Failure) return { error: { code: (error as Failure & { code: string }).code, message: error.message } };
         if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
         if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: ${error.message} Onshape itself is fine.` } };
         if (error instanceof Refused) return { error: { code: 'failed', message: error.message } };
