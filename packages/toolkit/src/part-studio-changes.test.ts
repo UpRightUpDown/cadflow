@@ -111,6 +111,60 @@ describe('planChanges', () => {
     ]);
   });
 
+  it("plans arcs, points and ellipses into the sketch, and splines, slots and text for Onshape's own sketch tools", () => {
+    const planned = planChanges([
+      {
+        sketch: {
+          on: { plane: 'top' },
+          entities: [
+            { arc: 'a', center: [0, 0], from: [10, 0], to: [0, 10] },
+            { arc: 'b', center: [0, 0], from: [0, 10], to: [10, 0], clockwise: true, construction: true },
+            { point: 'p', at: [5, 5] },
+            { ellipse: 'e', center: [20, 0], radius: 8, minorRadius: 4, angle: 90 },
+            { line: 'path', from: [0, 20], to: [30, 20], construction: true },
+            { spline: [[0, 0], [10, 10], [20, 0]] },
+            { slot: 'path', width: 6 },
+            { text: 'cadflow', from: [0, -20], to: [40, -10] },
+          ],
+          constraints: [{ coincident: ['a.end', 'p'] }, { concentric: ['a', 'e'] }],
+        },
+      },
+    ]);
+    if (!('plan' in planned)) throw new Error(planned.error.message);
+    const sketch = (planned.plan[0] as { sketch: { entities: unknown[]; tools: unknown[]; constraints: unknown[] } }).sketch;
+    const quarter = Math.PI / 2;
+    expect(sketch.entities).toEqual([
+      { arc: 'a', x: 0, y: 0, radius: 0.01, start: 0, end: quarter, clockwise: false, construction: false },
+      // A clockwise arc runs the circle the other way, from its start's angle measured clockwise.
+      { arc: 'b', x: 0, y: 0, radius: 0.01, start: 3 * quarter, end: 2 * Math.PI, clockwise: true, construction: true },
+      { point: 'p', x: 0.005, y: 0.005, construction: false },
+      { ellipse: 'e', x: 0.02, y: 0, radius: 0.008, minorRadius: 0.004, dirX: expect.closeTo(0, 12), dirY: 1, construction: false },
+      { line: 'path', x: 0, y: 0.02, dx: 1, dy: 0, length: 0.03, construction: true },
+    ]);
+    expect(sketch.tools).toEqual([
+      { spline: [[0, 0], [0.01, 0.01], [0.02, 0]], closed: false, construction: false },
+      { slot: 'path', width: 0.006, construction: false },
+      { text: 'cadflow', from: [0, -0.02], to: [0.04, -0.01], font: 'OpenSans-Regular.ttf', construction: false },
+    ]);
+    expect(sketch.constraints).toEqual([
+      { id: 'cadflow.c1', type: 'COINCIDENT', first: 'a.end', second: 'p' },
+      { id: 'cadflow.c2', type: 'CONCENTRIC', first: 'a', second: 'e' },
+    ]);
+  });
+
+  it("refuses an arc, ellipse, slot or constraint it cannot draw, naming what is wrong", () => {
+    const failure = (entities: unknown[], constraints: unknown[] = []) => {
+      const planned = planChanges([{ sketch: { on: { plane: 'top' }, entities, constraints } }]);
+      return 'error' in planned ? planned.error.message : 'planned';
+    };
+    expect(failure([{ arc: 'a', center: [0, 0], from: [0, 0], to: [1, 1] }])).toContain('arc a starts at its center');
+    expect(failure([{ ellipse: 'e', center: [0, 0], radius: 2, minorRadius: 3 }])).toContain('ellipse e has a minor radius larger than its radius');
+    expect(failure([{ point: 'p', at: [0, 0] }, { slot: 'p', width: 2 }])).toContain('A slot goes around p, which is no line or arc of the sketch');
+    expect(failure([{ spline: [[0, 0]] }])).toContain('A spline goes through at least 2 points');
+    expect(failure([{ spline: [[0, 0], [1, 1]], closed: true }])).toContain('A closed spline goes through at least 3 points');
+    expect(failure([{ text: 'cadflow', from: [0, 0], to: [10, 0] }])).toContain('no width or no height');
+  });
+
   it('plans circles, constraints and dimensions with the names Onshape gives their parts', () => {
     const planned = planChanges([
       {
@@ -137,6 +191,7 @@ describe('planChanges', () => {
               { line: 'l', x: 0, y: 0, dx: 0, dy: 1, length: 0.03, construction: true },
               { circle: 'c', x: 0.005, y: 0.005, radius: 0.0025, construction: false },
             ],
+            tools: [],
             constraints: [
               { id: 'cadflow.c1', type: 'COINCIDENT', first: 'l.start', second: 'c.center' },
               { id: 'cadflow.c2', type: 'VERTICAL', first: 'l' },
@@ -230,7 +285,7 @@ describe('planChanges', () => {
     );
     expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'cadflow.c1', center: [0, 0], radius: 1 }] } }]).message).toBe('Change 1: cadflow.c1 starts with cadflow., which cadflow keeps for the constraints it names.');
     expect(failure([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'a', center: [0, 0], radius: 1 }], constraints: [{ horizontal: 'a.start' }] } }]).message).toBe(
-      'Change 1: constraint 1 names a.start, which is not in the sketch. Name a line, a circle, or a point such as line.start, line.end or circle.center.',
+      'Change 1: constraint 1 names a.start, which is not in the sketch. Name an entity, or a point such as line.start, arc.end or circle.center.',
     );
   });
 });

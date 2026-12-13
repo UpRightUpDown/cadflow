@@ -32,7 +32,7 @@ A `ref` names a feature the step adds, so a later change in the same step can po
 
 ## Sketches
 
-A sketch goes `on` a default plane, `{ plane: 'top' }`, `'front'` or `'right'`, or on a planar face, `{ id: '<face id>' }`. Its `entities` are lines, circles and rectangles. Positions are millimetres in the sketch's plane. On a face, the sketch's origin is where the model's origin falls on the face's plane.
+A sketch goes `on` a default plane, `{ plane: 'top' }`, `'front'` or `'right'`, or on a planar face, `{ id: '<face id>' }`. Its `entities` are what it draws. Positions are millimetres in the sketch's plane. On a face, the sketch's origin is where the model's origin falls on the face's plane.
 
 Each entity has an id, and its points are named after it:
 
@@ -41,10 +41,21 @@ Each entity has an id, and its points are named after it:
 | Line | `{ line: 'a', from: [0, 0], to: [30, 0] }` | `a`, `a.start`, `a.end` |
 | Circle | `{ circle: 'c', center: [5, 5], radius: 2.5 }` | `c`, `c.center` |
 | Rectangle | `{ rectangle: 'r', from: [0, 0], to: [40, 20] }` | `r.bottom`, `r.right`, `r.top`, `r.left`, and each line's `.start` and `.end` |
+| Arc | `{ arc: 'a', center: [0, 0], from: [10, 0], to: [0, 10] }` | `a`, `a.start`, `a.end`, `a.center` |
+| Point | `{ point: 'p', at: [5, 5] }` | `p` |
+| Ellipse | `{ ellipse: 'e', center: [0, 0], radius: 8, minorRadius: 4, angle: 30 }` | `e`, `e.center` |
 
-A rectangle's four lines are joined at the corners, with two level and two upright. Add `construction: true` to a line or circle to make it construction geometry.
+A rectangle's four lines are joined at the corners, with two level and two upright. An arc runs counter-clockwise from `from` round to the direction of `to`, unless you add `clockwise: true`. Add `construction: true` to any entity but a rectangle to make it construction geometry.
 
-Constraints hold entities and points: `coincident`, `parallel`, `perpendicular`, `equal`, `concentric` and `tangent` take two names, and `horizontal`, `vertical` and `fix` take one. Dimensions take a `value` with its unit: `length` of a line, `radius` and `diameter` of a circle, and `distance` between two names, at the shortest or only across (`direction: 'horizontal'`) or up (`'vertical'`).
+Splines, slots and text are drawn by Onshape's own sketch tools, as if you drew them with the sketch open. Each tool adds the constraints it adds when you draw with it, and names what it draws itself, so these have no id for your constraints:
+
+| Entity | Written as |
+|---|---|
+| Spline through points | `{ spline: [[0, 0], [10, 10], [20, 0]] }`, with `closed: true` to close it |
+| Slot round a line or arc of the sketch | `{ slot: 'a', width: 6 }` |
+| Text in a box | `{ text: 'cadflow', from: [0, -20], to: [40, -10], font: 'OpenSans-Regular.ttf' }` |
+
+Constraints hold entities and points: `coincident`, `parallel`, `perpendicular`, `equal`, `concentric` and `tangent` take two names, and `horizontal`, `vertical` and `fix` take one. Dimensions take a `value` with its unit: `length` of a line, `radius` and `diameter` of a circle or arc, and `distance` between two names, at the shortest or only across (`direction: 'horizontal'`) or up (`'vertical'`).
 
 ## Features and their parameters
 

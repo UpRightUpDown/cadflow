@@ -315,12 +315,40 @@ export interface Configuration {
 }
 
 /**
- * A line, circle or rectangle in a sketch. Positions are millimetres in the sketch's own plane. Each
- * entity has an `id` that constraints use, and its points are named after it: `<id>.start` and
- * `<id>.end` for a line, `<id>.center` for a circle. A rectangle is four lines, `<id>.bottom`,
- * `<id>.right`, `<id>.top` and `<id>.left`, joined at the corners, two level and two upright.
+ * An entity of a new sketch. Positions are millimetres in the sketch's own plane.
+ *
+ * Lines, circles, rectangles, arcs, points and ellipses have an `id` that constraints use, and their
+ * points are named after it: `<id>.start` and `<id>.end` for a line or an arc, `<id>.center` for a
+ * circle, an arc or an ellipse. A rectangle is four lines, `<id>.bottom`, `<id>.right`, `<id>.top`
+ * and `<id>.left`, joined at the corners, two level and two upright.
+ *
+ * - An arc is centred on `center` and runs from `from` round to the direction of `to`,
+ *   counter-clockwise unless `clockwise`. Its radius is the distance from `center` to `from` unless
+ *   `radius` gives another.
+ * - An ellipse's `radius` is its larger one. `angle` turns that axis from the sketch's x, in degrees
+ *   counter-clockwise.
+ *
+ * Splines, slots and text are drawn by Onshape's own sketch tools, which add the constraints they
+ * add when you draw them, and name what they draw themselves, so these take no `id`.
+ * `partStudio.sketch` reads the names Onshape gave them.
+ *
+ * - A spline runs through its points, at least 2, with the end slopes Onshape's spline tool gives
+ *   it. A closed one goes through at least 3.
+ * - A slot of `width` goes round a line or arc of the same sketch, named by its id. The path is
+ *   often a construction line.
+ * - Text fills the box between two opposite corners, in a font Onshape offers, such as
+ *   `OpenSans-Regular.ttf`, the one it uses unless you give another.
  */
-export type SketchEntity = { line: string; from: [number, number]; to: [number, number]; construction?: boolean } | { circle: string; center: [number, number]; radius: number; construction?: boolean } | { rectangle: string; from: [number, number]; to: [number, number] };
+export type SketchEntity =
+  | { line: string; from: [number, number]; to: [number, number]; construction?: boolean }
+  | { circle: string; center: [number, number]; radius: number; construction?: boolean }
+  | { rectangle: string; from: [number, number]; to: [number, number] }
+  | { arc: string; center: [number, number]; from: [number, number]; to: [number, number]; radius?: number; clockwise?: boolean; construction?: boolean }
+  | { point: string; at: [number, number]; construction?: boolean }
+  | { ellipse: string; center: [number, number]; radius: number; minorRadius: number; angle?: number; construction?: boolean }
+  | { spline: [number, number][]; closed?: boolean; construction?: boolean }
+  | { slot: string; width: number; construction?: boolean }
+  | { text: string; from: [number, number]; to: [number, number]; font?: string; construction?: boolean };
 
 /**
  * A constraint or dimension in a sketch, naming the entities or points it holds. A dimension's
@@ -393,7 +421,7 @@ export interface NewSketch {
   name?: string;
   /** A name later changes in the same step use for this sketch, and the answer's `refs` key. */
   ref?: string;
-  /** Its lines, circles and rectangles. */
+  /** What it draws. */
   entities: SketchEntity[];
   /** Its constraints and dimensions. */
   constraints?: SketchConstraint[];

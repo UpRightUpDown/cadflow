@@ -155,6 +155,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     mateRelations: ['assembly.GBTMMateRelation'],
     replicates: ['assembly.GBTAssemblyReplicate', 'assembly.GBTMAssemblyReplicateFeature'],
     mateValues: ['assembly.GBTUiAssemblySetMateValuesRequest', 'assembly.GBTAssemblyMateValue', 'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest'],
+    sketchShapes: ['bsedit.GBTMSketchPoint', 'bsedit.GBTCurveGeometryEllipse'],
+    sketchTools: ['ui.sketch.GBTUiSketchSlotCurvesCall', 'ui.sketch.GBTUiSketchSlotData', 'ui.sketch.GBTUiSketchAddTextRectangleCall'],
   };
   const classesFor = (piece: string) => {
     const found = findClasses();
@@ -236,6 +238,22 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return (materialBuilder = builder);
     },
     featureFolders: () => classesFor('featureFolders'),
+    sketchShapes: () => classesFor('sketchShapes'),
+    sketchTools: () => classesFor('sketchTools'),
+    // Onshape's spline tool sends the slopes at a spline's ends that its own fit through the points
+    // gives, and refuses a spline without them. cadflow takes the fit the tool calls, by the call.
+    splineFit: () => {
+      if (splineFit) return splineFit;
+      if (!allClasses().has('ui.sketch.GBTUiSketchAddSplineCall')) throw shapeless();
+      const tool = modulesWith('constructEditMessage("Insert","spline")');
+      if (tool.length !== 1) throw new Missing("Onshape's spline tool was not found.");
+      const source = Function.prototype.toString.call(findRequire().m[tool[0]!]);
+      const [, from, name] = /\(0,([\w$]+)\.([\w$]+)\)\([\w$]+,\{closed:[\w$]+\.isClosed\}\)/.exec(source) ?? [];
+      const module = from ? new RegExp(`[,;\\s]${from.replaceAll('$', '\\$')}=[\\w$]+\\(([\\w"']+)\\)`).exec(source)?.[1]?.replace(/["']/g, '') : undefined;
+      const fit = module ? findRequire()(module)[name!] : undefined;
+      if (typeof fit !== 'function') throw shapeless();
+      return (splineFit = fit as SplineFit);
+    },
     // The Variable Studios a Part Studio uses, as its variable table lists and adds them.
     variableStudios: () => {
       classesFor('variableStudios');
@@ -335,6 +353,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     },
   };
   let materialBuilder: unknown;
+  type SplineFit = (points: [number, number][], options: { closed: boolean }) => { degree: number; knots: number[]; cpts: number[][] };
+  let splineFit: SplineFit | undefined;
   let standardContent: { service: unknown; Reader: new (bytes: Uint8Array) => { readMessage(): unknown }; parser: unknown } | undefined;
   type MateData = { createFromComputedData(node: unknown, nodes: unknown, computedData: unknown, a?: undefined, b?: undefined, owner?: string): { isValidData(): boolean; getMateType(): string; getFirstTransform(): ArrayLike<number>; getSecondTransform(): ArrayLike<number> } };
   let mateData: MateData | undefined;
@@ -1185,7 +1205,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     };
 
     // A feature made as Onshape's toolbar makes one, added at the end of the feature list.
-    const adding = (feature: Msg, type: string, name: string | undefined, ref: string | undefined): Prepared[] => {
+    // A new sketch's tools draw into it between the two, as they do while the person has it open.
+    const adding = (feature: Msg, type: string, name: string | undefined, ref: string | undefined, tools: { message: Msg; what: string }[] = []): Prepared[] => {
       const featureId = String(feature.featureId);
       known.set(featureId, { featureId, type });
       if (type === 'assignVariable') keep(featureId, feature.parameters as Msg[]);
@@ -1201,6 +1222,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             add.editDescription = add.constructEditMessage('Insert feature', '');
             await send(add);
             try {
+              for (const { message, what } of tools) {
+                const error = ((await send(message)) as { sketchError?: { statusType?: unknown; statusMsg?: unknown } } | null)?.sketchError;
+                if (typeof error?.statusType === 'number' && error.statusType >= 3) throw fail('rejected', `Onshape refused the ${what}: ${String(error.statusMsg)}`);
+              }
               await send(make('ui.GBTUiCommit', { elementId, featureNodeId: feature.nodeId, editDescription: this.description }));
             } catch (error) {
               // Without its commit the feature's edit stays open on the server: close it.
@@ -1222,9 +1247,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const spec = specFor(type);
         // Onshape's own default feature of that type, with its own new id, as its toolbar makes one.
         const feature = call(flc, 'createBelScriptFeature', spec) as Msg;
-        if ('add' in change) fillAll(feature.parameters as Msg[], type, spec, change.add.parameters);
-        else sketch(feature, change.sketch, geometry);
-        return adding(feature, type, name, ref);
+        if ('add' in change) {
+          fillAll(feature.parameters as Msg[], type, spec, change.add.parameters);
+          return adding(feature, type, name, ref);
+        }
+        return adding(feature, type, name, ref, sketch(feature, change.sketch, geometry, elementId));
       }
       if ('insert' in change) {
         // As the Part Studio's Insert dialog inserts a part: a Derived feature that takes it from
@@ -1471,29 +1498,100 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     });
   }
 
-  // Fills a new sketch: its plane, its lines and circles, and its constraints and dimensions.
-  function sketch(feature: Msg, planned: Extract<PlannedChange, { sketch: unknown }>['sketch'], geometry: (given: unknown[]) => Msg[]): void {
+  // Fills a new sketch: its plane, its entities, and its constraints and dimensions. Answers what
+  // Onshape's own sketch tools draw into it once it is open, each with what it is for an error.
+  function sketch(feature: Msg, planned: Extract<PlannedChange, { sketch: unknown }>['sketch'], geometry: (given: unknown[]) => Msg[], elementId: string): { message: Msg; what: string }[] {
     const plane = (feature.parameters as Msg[]).find((p) => p.parameterId === 'sketchPlane');
     if (!plane) throw shapeless();
     plane.queries = geometry([planned.plane]);
-    feature.entities = planned.entities.map((e) =>
-      'line' in e
-        ? make('bsedit.GBTMSketchCurveSegment', {
-            entityId: e.line,
-            startPointId: `${e.line}.start`,
-            endPointId: `${e.line}.end`,
-            startParam: 0,
-            endParam: e.length,
-            isConstruction: e.construction,
-            geometry: make('bsedit.GBTCurveGeometryLine', { pntX: e.x, pntY: e.y, dirX: e.dx, dirY: e.dy }),
-          })
-        : make('bsedit.GBTMSketchCurve', {
-            entityId: e.circle,
-            centerId: `${e.circle}.center`,
-            isConstruction: e.construction,
-            geometry: make('bsedit.GBTCurveGeometryCircle', { radius: e.radius, xCenter: e.x, yCenter: e.y, xDir: 1, yDir: 0, clockwise: false }),
+    feature.entities = planned.entities.map((e) => {
+      if ('line' in e) {
+        return make('bsedit.GBTMSketchCurveSegment', {
+          entityId: e.line,
+          startPointId: `${e.line}.start`,
+          endPointId: `${e.line}.end`,
+          startParam: 0,
+          endParam: e.length,
+          isConstruction: e.construction,
+          geometry: make('bsedit.GBTCurveGeometryLine', { pntX: e.x, pntY: e.y, dirX: e.dx, dirY: e.dy }),
+        });
+      }
+      if ('arc' in e) {
+        return make('bsedit.GBTMSketchCurveSegment', {
+          entityId: e.arc,
+          startPointId: `${e.arc}.start`,
+          endPointId: `${e.arc}.end`,
+          centerId: `${e.arc}.center`,
+          startParam: e.start,
+          endParam: e.end,
+          isConstruction: e.construction,
+          geometry: make('bsedit.GBTCurveGeometryCircle', { radius: e.radius, xCenter: e.x, yCenter: e.y, xDir: 1, yDir: 0, clockwise: e.clockwise }),
+        });
+      }
+      if ('point' in e) return make('bsedit.GBTMSketchPoint', { entityId: e.point, x: e.x, y: e.y, isConstruction: e.construction, isUserPoint: true });
+      if ('ellipse' in e) {
+        return make('bsedit.GBTMSketchCurve', {
+          entityId: e.ellipse,
+          centerId: `${e.ellipse}.center`,
+          isConstruction: e.construction,
+          geometry: make('bsedit.GBTCurveGeometryEllipse', { radius: e.radius, minorRadius: e.minorRadius, xCenter: e.x, yCenter: e.y, xDir: e.dirX, yDir: e.dirY, clockwise: false }),
+        });
+      }
+      return make('bsedit.GBTMSketchCurve', {
+        entityId: e.circle,
+        centerId: `${e.circle}.center`,
+        isConstruction: e.construction,
+        geometry: make('bsedit.GBTCurveGeometryCircle', { radius: e.radius, xCenter: e.x, yCenter: e.y, xDir: 1, yDir: 0, clockwise: false }),
+      });
+    });
+    const tools = planned.tools.map((t) => {
+      if ('spline' in t) {
+        // The slopes at the ends, worked out from Onshape's fit as its spline tool works them out.
+        const fitted = (use('splineFit') as SplineFit)(t.spline, { closed: t.closed });
+        const { degree: r, knots, cpts } = fitted;
+        const o = cpts?.length ?? 0;
+        if (typeof r !== 'number' || !Array.isArray(knots) || o < 2) throw shapeless();
+        const [a, l] = [knots[r + 1]! - knots[1]!, knots[o + r - 1]! - knots[o - 1]!];
+        const slope = (to: number, from: number, by: number, axis: number) => (r * (cpts[to]![axis]! - cpts[from]![axis]!)) / by;
+        return {
+          what: 'spline',
+          message: make('ui.sketch.GBTUiSketchAddSplineCall', {
+            elementId,
+            isClosed: t.closed,
+            x: t.spline.map((p) => p[0]),
+            y: t.spline.map((p) => p[1]),
+            inferenceId: t.spline.map(() => ''),
+            isConstruction: t.construction,
+            startDerivativeX: slope(1, 0, a, 0),
+            startDerivativeY: slope(1, 0, a, 1),
+            endDerivativeX: slope(o - 1, o - 2, l, 0),
+            endDerivativeY: slope(o - 1, o - 2, l, 1),
           }),
-    );
+        };
+      }
+      if ('slot' in t) {
+        // Its width dimension sits beside the start of its path, as a click there would put it.
+        const path = planned.entities.find((e): e is Extract<typeof e, { line: string } | { arc: string }> => ('line' in e && e.line === t.slot) || ('arc' in e && e.arc === t.slot))!;
+        const [x, y] = 'line' in path ? [path.x - path.dy * t.width, path.y + path.dx * t.width] : [path.x + (path.radius + t.width) * Math.cos(path.start), path.y + (path.clockwise ? -1 : 1) * (path.radius + t.width) * Math.sin(path.start)];
+        const slots = [make('ui.sketch.GBTUiSketchSlotData', { curveId: t.slot, deterministicId: '' })];
+        return { what: `slot around ${t.slot}`, message: make('ui.sketch.GBTUiSketchSlotCurvesCall', { elementId, slots, diameter: t.width, isConstruction: t.construction, labelX: x, labelY: y }) };
+      }
+      return {
+        what: `text ${JSON.stringify(t.text)}`,
+        message: make('ui.sketch.GBTUiSketchAddTextRectangleCall', {
+          elementId,
+          firstX: t.from[0],
+          firstY: t.from[1],
+          oppositeX: t.to[0],
+          oppositeY: t.to[1],
+          isConstruction: t.construction,
+          fontName: t.font,
+          text: t.text,
+          mirrorHorizontal: false,
+          mirrorVertical: false,
+        }),
+      };
+    });
     const text = (parameterId: string, value: string) => make('bsedit.GBTMParameterString', { parameterId, value });
     feature.constraints = planned.constraints.map((c) =>
       make('bsedit.GBTMSketchConstraint', {
@@ -1506,7 +1604,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           ...(c.value === undefined ? [] : [make('bsedit.GBTMParameterQuantity', { parameterId: 'length', expression: c.value })]),
         ],
       }),
-    );
+    );    return tools;
   }
 
   // The Assembly on screen: its tree, by path, and Onshape's own ways to name and delete what is in it.
@@ -2965,7 +3063,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios', 'tabSwitch'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'tabSwitch', 'standardContent', 'mateRelations', 'replicates', 'mateValues', 'instanceUpdates'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios', 'tabSwitch', 'sketchShapes', 'sketchTools', 'splineFit'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'tabSwitch', 'standardContent', 'mateRelations', 'replicates', 'mateValues', 'instanceUpdates'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
@@ -2990,7 +3088,21 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const custom = parts.some((c) => typeof c.material === 'object' && c.material !== null && 'custom' in c.material);
     const configured = changes.some((c) => ['addInput', 'addOption', 'renameInput', 'deleteInput', 'configuration'].some((k) => k in c));
     const studios = changes.some((c) => 'useVariableStudio' in c);
-    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(folders ? ['featureFolders'] : []), ...(configured ? ['configurations'] : []), ...(studios ? ['variableStudios'] : [])];
+    const drawn = changes.flatMap((c) => {
+      const sketch = c.sketch as { entities?: unknown; tools?: unknown } | undefined;
+      return [...(Array.isArray(sketch?.entities) ? sketch.entities : []), ...(Array.isArray(sketch?.tools) ? sketch.tools : [])] as Record<string, unknown>[];
+    });
+    const draws = (...keys: string[]) => drawn.some((e) => keys.some((k) => k in e));
+    return [
+      ...(parts.length > 0 ? ['partProperties'] : []),
+      ...(custom ? ['materialBuilder'] : []),
+      ...(folders ? ['featureFolders'] : []),
+      ...(configured ? ['configurations'] : []),
+      ...(studios ? ['variableStudios'] : []),
+      ...(draws('point', 'ellipse') ? ['sketchShapes'] : []),
+      ...(draws('slot', 'text') ? ['sketchTools'] : []),
+      ...(draws('spline') ? ['splineFit'] : []),
+    ];
   };
   const functions: Record<string, Kind> = { 'partStudio.change': 'partStudio', 'assembly.change': 'assembly' };
   const answerOf = (name: string, run: Promise<unknown>): Promise<ToolkitAnswer> =>

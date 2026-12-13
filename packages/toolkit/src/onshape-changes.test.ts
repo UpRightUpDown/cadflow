@@ -77,6 +77,12 @@ const names = [
   'bsedit.GBTCurveGeometryLine',
   'bsedit.GBTCurveGeometryCircle',
   'bsedit.GBTMSketchConstraint',
+  'bsedit.GBTMSketchPoint',
+  'bsedit.GBTCurveGeometryEllipse',
+  'ui.sketch.GBTUiSketchAddSplineCall',
+  'ui.sketch.GBTUiSketchSlotCurvesCall',
+  'ui.sketch.GBTUiSketchSlotData',
+  'ui.sketch.GBTUiSketchAddTextRectangleCall',
   'bsedit.GBTMParameterString',
   'bsedit.GBTMParameterEnum',
   'bsedit.GBTMParameterQuantity',
@@ -103,6 +109,8 @@ const names = [
   'ui.document.GBTUiInsertableAssembly',
   ...Object.keys(defaults),
 ];
+// Onshape's spline fit, here one whose end slopes come to 0.03 across and -0.03 up.
+const fit = (points: [number, number][]) => ({ degree: 3, knots: [0, 0, 0, 0, 1, 1, 1, 1], cpts: [points[0]!, [points[0]![0] + 0.01, 0], [0, points.at(-1)![1] + 0.01], points.at(-1)!] });
 function classOf(name: string) {
   const made = class {
     constructor() {
@@ -299,6 +307,17 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       case 'ui.GBTUiCancel':
         pending = null;
         return;
+      // Onshape's sketch tools draw into the open sketch. Its spline tool refuses a spline whose end
+      // slopes are not its fit's, as it refuses one with none.
+      case 'ui.sketch.GBTUiSketchAddSplineCall':
+      case 'ui.sketch.GBTUiSketchSlotCurvesCall':
+      case 'ui.sketch.GBTUiSketchAddTextRectangleCall': {
+        if (!pending) return;
+        const unfitted = name.endsWith('SplineCall') && (Math.abs(Number(message.startDerivativeX) - 0.03) > 1e-9 || Math.abs(Number(message.endDerivativeY) + 0.03) > 1e-9);
+        if (unfitted || message.text === 'refused') return { sketchError: { statusType: 3, statusMsg: 'Could not create spline through selected points.' } };
+        (pending as Feature & { drawn?: Fields[] }).drawn = [...((pending as Feature & { drawn?: Fields[] }).drawn ?? []), message];
+        return { sketchError: { statusType: 0, statusMsg: '' } };
+      }
       case 'ui.GBTUiQuickEditFeature': {
         let changed = false;
         for (const edit of (message.featureChange as Fields).edits as Fields[]) {
@@ -545,9 +564,14 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       return { material };
     },
   };
-  const require = Object.assign((id: string) => (id === '7' ? exported : id === '9' ? { G: materials } : {}), {
+  const require = Object.assign((id: string) => (id === '7' ? exported : id === '9' ? { G: materials } : id === '11' ? { BO: fit } : {}), {
     // Module sources as Onshape's build writes them; a test transform would rewrite a literal's quotes.
-    m: { '3': () => 'nothing here', '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }'), '9': new Function('return class { static convertRESTMaterialToSocketMaterial(e){ return e } }') },
+    m: {
+      '3': () => 'nothing here',
+      '7': new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }'),
+      '9': new Function('return class { static convertRESTMaterialToSocketMaterial(e){ return e } }'),
+      '10': new Function('e', 't', 'n', 'var Mn=n(11); return class { commit(){ const e={}; e.editDescription=e.constructEditMessage("Insert","spline"); return (0,Mn.BO)(n,{closed:e.isClosed}) } }'),
+    },
   });
   const chunks: unknown[] = [];
   chunks.push = (chunk: unknown) => {
@@ -678,6 +702,49 @@ describe('onshapeChanges', () => {
     page.redo();
     await settle();
     expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  it('draws arcs, points and ellipses into a new sketch, and splines, slots and text with Onshape\'s own tools, as one step', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const sketch = {
+      on: { plane: 'top' },
+      entities: [
+        { line: 'path', from: [0, 0], to: [30, 0], construction: true },
+        { arc: 'a', center: [0, 0], from: [10, 0], to: [0, 10] },
+        { point: 'p', at: [5, 5] },
+        { ellipse: 'e', center: [20, 0], radius: 8, minorRadius: 4 },
+        { spline: [[0, 0], [10, 10], [20, 0]] },
+        { slot: 'path', width: 6 },
+        { text: 'cadflow', from: [40, -10], to: [0, -20] },
+      ],
+    };
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch }]) })).toHaveProperty('value');
+    expect(page.sent).toEqual(['ui.GBTUiAddFeatureCall', 'ui.sketch.GBTUiSketchAddSplineCall', 'ui.sketch.GBTUiSketchSlotCurvesCall', 'ui.sketch.GBTUiSketchAddTextRectangleCall', 'ui.GBTUiCommit']);
+    expect(page.lists.undoStrings).toEqual(['Insert feature : Sketch (Acme)']);
+    const drawn = page.now()[0] as Feature & { entities: Fields[]; drawn: Fields[] };
+    expect(drawn.entities.map((e) => e.entityId)).toEqual(['path', 'a', 'p', 'e']);
+    expect(drawn.entities[1]).toMatchObject({ centerId: 'a.center', startParam: 0, endParam: Math.PI / 2, geometry: { radius: 0.01, clockwise: false } });
+    expect(drawn.entities[3]).toMatchObject({ geometry: { radius: 0.008, minorRadius: 0.004, xCenter: 0.02, xDir: 1, yDir: 0 } });
+    expect(drawn.drawn[0]).toMatchObject({ x: [0, 0.01, 0.02], y: [0, 0.01, 0], isClosed: false, inferenceId: ['', '', ''] });
+    expect(drawn.drawn[1]).toMatchObject({ diameter: 0.006, isConstruction: false });
+    expect(drawn.drawn[2]).toMatchObject({ text: 'cadflow', firstX: 0, firstY: -0.02, oppositeX: 0.04, oppositeY: -0.01, fontName: 'OpenSans-Regular.ttf' });
+  });
+
+  it('closes a new sketch that a sketch tool refused, and lands nothing', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ text: 'refused', from: [0, 0], to: [10, 5] }] } }]) });
+    expect(answer).toEqual({ error: { code: 'rejected', message: expect.stringContaining('Onshape refused the text "refused": Could not create spline through selected points.') } });
+    expect(page.sent.at(-1)).toBe('ui.GBTUiCancel');
+    expect(page.features()).toEqual([]);
+  });
+
+  it('turns off only splines when Onshape\'s spline fit cannot be found', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: ['splineFit'] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ spline: [[0, 0], [1, 1]] }] } }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('splineFit') } });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities: [{ slot: 'l', width: 1 }, { line: 'l', from: [0, 0], to: [5, 0] }] } }]) })).toHaveProperty('value');
   });
 
   it('changes a Part Studio that is not on screen, then goes back to the tab on screen', async () => {
