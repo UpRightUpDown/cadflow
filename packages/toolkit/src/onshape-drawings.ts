@@ -33,7 +33,7 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
   type Node = {
     children?: Node[] | null;
     properties: Properties;
-    nodeOccurrences?: { map?: Map<number, { styledRanges: { style: Style; meshRanges: unknown; styleOverrideRanges?: unknown }[] }> } | null;
+    nodeOccurrences?: { map?: Map<number, { styledRanges: { style: Style | null; meshRanges: unknown }[] }> } | null;
     addChild(node: Node): void;
     remove(): void;
     addOccurrenceGeometryToNode(properties: Properties, occurrence: unknown, style: Style | null, ranges: unknown): void;
@@ -43,7 +43,7 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
   type Occurrence = { setIsolated(on: boolean): void; isHiddenFromPick: boolean };
   type Viewer = {
     requestDraw(): void;
-    getOccurrenceIdManager(): { getOrCreateIdForName(name: string): number; getIdForName(name: string): number; removeName(name: string): void };
+    getOccurrenceIdManager(): { getOrCreateIdForName(name: string): number; getNameForId(id: number): string | undefined };
     getOccurrenceDataManager(): { setOccurrenceTransform(id: number, transform: Float64Array): Occurrence; getOccurrenceData(id: number): { transform?: ArrayLike<number> | null } | undefined; destroyOccurrenceData(id: number): void };
     getEventDispatcher(): { on(name: string, fn: () => void): unknown; off(name: string, fn: () => void): unknown };
     getModelViewManagers(): { getManager(): Manager | null };
@@ -115,7 +115,15 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
         const { viewer, names } = use('scene') as Scene;
         const manager = viewer.getModelViewManagers().getManager();
         if (manager == null) throw new Missing('Not found.');
-        if (!has(manager, 'getElementRootNode', 'getSharedBodyNode', 'getDisplayedPartStudio') || typeof names.Node !== 'function' || !has(manager.getSharedBodyNode(), 'addChild')) throw shapeless();
+        if (
+          !has(manager, 'getElementRootNode', 'getSharedBodyNode', 'getDisplayedPartStudio') ||
+          typeof names.Node !== 'function' ||
+          !has(manager.getSharedBodyNode(), 'addChild', 'addOccurrenceGeometryToNode') ||
+          !has(viewer.getOccurrenceIdManager(), 'getOrCreateIdForName', 'getNameForId') ||
+          !has(viewer.getOccurrenceDataManager(), 'setOccurrenceTransform', 'getOccurrenceData', 'destroyOccurrenceData')
+        ) {
+          throw shapeless();
+        }
         return manager;
       },
     },
@@ -198,7 +206,6 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
       if (!smooth) {
         if (r0 > 0) flat(built, a, b, d);
         if (r1 > 0) flat(built, a, d, c);
-        if (r0 === 0) flat(built, a, d, c);
         continue;
       }
       const normal = (k: number) => unit(add(sub(at(from, 1, k), from), scale(z, lean)));
@@ -299,8 +306,12 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
     if (kind.length + (mesh.length > 0 ? 1 : 0) !== 1) throw new RangeError(`${what} is one shape: one of ${[...Object.keys(kinds), 'copy'].join(', ')}, or a mesh of ${meshKeys.join(', ')}.`);
     const built: Built = { look: lookOf(given), triangles: [], normals: [], lines: [], points: [], copy: null };
     if (kind[0] === 'copy') {
-      if (typeof given.copy !== 'string' || given.copy === '') throw new RangeError(`${what}'s copy is the id of a part in a Part Studio, or of an instance in an Assembly.`);
-      built.copy = given.copy;
+      const path = typeof given.copy === 'string' ? [given.copy] : given.copy;
+      if (!Array.isArray(path) || path.length === 0 || !path.every((id) => typeof id === 'string' && id !== '' && !id.includes('.'))) {
+        throw new RangeError(`${what}'s copy is the id of a part in a Part Studio, or of an instance in an Assembly, or the path of ids to an instance inside a sub-assembly.`);
+      }
+      // Onshape names an instance inside a sub-assembly by its path, joined with dots.
+      built.copy = path.join('.');
       // A copy keeps the part's own colour unless one is given.
       if (given.color === undefined) built.look.color = [-1, -1, -1];
     } else if (kind[0]) kinds[kind[0]]!(given[kind[0]], built);
@@ -333,13 +344,16 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
   }
 
   // What cadflow drew, by id, with whose it is: an interface element for its meshes, and for each
-  // copy an occurrence of its own, on the tab it was drawn in.
-  type Copy = { shape: Built; name: string; id: number; node: Node };
+  // occurrence a copy draws an occurrence of its own, on the tab it was drawn in.
+  type Copy = { name: string; id: number; node: Node; of: number; look: Built['look'] };
   type Drawing = { owner: string; shapes: Built[]; frame: Float64Array | null; element: UIElement | null; copies: Copy[] };
   const drawings = new Map<string, Drawing>();
   let made = 0;
   let shownIn: unknown = null;
   let watching: { viewer: Viewer; fn: () => void } | null = null;
+  // Occurrences cadflow made that no drawing uses now, kept for the next copy: a preview drawn
+  // again at each move of the mouse would otherwise make a new one each time.
+  let spare: { viewer: Viewer; copies: Copy[] } | null = null;
   // Onshape draws the model again after a rebuild, from new ranges: copies are made again from them.
   const rebuilt = ['BODIES_LOADED', 'NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED', 'ASSEMBLY_DATA_PROCESSED'];
   const identity = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -350,71 +364,112 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
     return m;
   };
 
-  // The occurrence an item is drawn at, which the view's leaves hold its ranges under: a Part
-  // Studio's part by the body it is, an Assembly's instance by its id. Missing as -1.
-  function occurrenceOf(manager: Manager, viewer: Viewer, item: string): number {
+  // Every occurrence an item is drawn at, with the leaves of the model's drawing that hold its
+  // ranges: a Part Studio's part by the body it is, an Assembly's instance by its id with all that
+  // is inside it, whose occurrence names add their own ids after a dot.
+  type Held = Map<number, { leaf: Node; ranges: { style: Style | null; meshRanges: unknown }[] }[]>;
+  function heldBy(manager: Manager, viewer: Viewer, item: string): Held {
     const ids = manager.getDisplayedPartStudio()?.bodyComponent.partStudioBodyIdToOccurrenceId;
-    if (ids) return Object.hasOwn(ids, item) && typeof ids[item] === 'number' ? ids[item] : -1;
-    const id = viewer.getOccurrenceIdManager().getIdForName(item);
-    return typeof id === 'number' && id >= 0 ? id : -1;
-  }
-  // Every leaf of the model's drawing that holds an occurrence's ranges, with them.
-  function rangesOf(manager: Manager, occurrence: number) {
-    const found: { leaf: Node; ranges: { style: Style; meshRanges: unknown }[] }[] = [];
+    const names = viewer.getOccurrenceIdManager();
+    const asked = new Map<number, boolean>();
+    const wanted = (occurrence: number) => {
+      if (ids) return Object.hasOwn(ids, item) && ids[item] === occurrence;
+      if (!asked.has(occurrence)) {
+        const name = names.getNameForId(occurrence);
+        asked.set(occurrence, name === item || (typeof name === 'string' && name.startsWith(`${item}.`)));
+      }
+      return asked.get(occurrence)!;
+    };
+    const found: Held = new Map();
     const walk = (node: Node) => {
-      const held = node.nodeOccurrences?.map?.get(occurrence);
-      if (held) found.push({ leaf: node, ranges: held.styledRanges });
+      for (const [occurrence, held] of node.nodeOccurrences?.map ?? []) {
+        if (wanted(occurrence)) found.set(occurrence, [...(found.get(occurrence) ?? []), { leaf: node, ranges: held.styledRanges }]);
+      }
       for (const child of node.children ?? []) walk(child);
     };
     walk(manager.getElementRootNode());
     return found;
   }
   function checkCopy(manager: Manager, viewer: Viewer, item: string): void {
-    const occurrence = occurrenceOf(manager, viewer, item);
-    if (occurrence < 0 || rangesOf(manager, occurrence).length === 0) {
+    if (heldBy(manager, viewer, item).size === 0) {
       throw fail('not-found', `The tab on screen shows nothing with the id ${item}. In a Part Studio, partStudio.parts() lists its parts; in an Assembly, assembly.tree() lists its instances.`);
     }
   }
 
-  // Puts a copy where its item is, moved by the drawing's frame, and answers its occurrence.
-  function placeCopy(copy: Copy, frame: Float64Array | null, scene: Scene): { target: Occurrence; occurrence: number } {
-    const data = scene.viewer.getOccurrenceDataManager();
-    const occurrence = occurrenceOf(use('copies') as Manager, scene.viewer, copy.shape.copy!);
-    const placed = occurrence < 0 ? null : data.getOccurrenceData(occurrence)?.transform;
-    const target = data.setOccurrenceTransform(copy.id, times(frame ?? identity, placed ?? identity));
-    target.setIsolated(true);
-    target.isHiddenFromPick = true;
-    return { target, occurrence };
+  const empty = (node: Node) => {
+    for (const child of (node.children ?? []).slice()) child.remove();
+  };
+  // A spare occurrence, or a new one, drawn under the model's own.
+  function take(scene: Scene, manager: Manager): Copy {
+    const { viewer, names } = scene;
+    if (spare?.viewer !== viewer) spare = { viewer, copies: [] };
+    let copy = spare.copies.pop();
+    if (!copy) {
+      const name = `cadflow-drawing-${++made}`;
+      copy = { name, id: viewer.getOccurrenceIdManager().getOrCreateIdForName(name), node: new (names.Node as new (id: string) => Node)(name), of: -1, look: { color: [-1, -1, -1], opacity: 1, width: 2 } };
+    }
+    manager.getSharedBodyNode().addChild(copy.node);
+    return copy;
   }
-  // Fills a copy from its item's ranges as the view has them now.
-  function fillCopy(copy: Copy, frame: Float64Array | null, scene: Scene): void {
-    const manager = use('copies') as Manager;
-    for (const child of (copy.node.children ?? []).slice()) child.remove();
-    const { target, occurrence } = placeCopy(copy, frame, scene);
-    // An item gone since, such as a part a rebuild deleted, leaves its copy empty.
-    if (occurrence < 0) return;
-    const node = new (scene.names.Node as new (id: string) => Node)(`${copy.name}-shapes`);
-    copy.node.addChild(node);
-    const { color, opacity } = copy.shape.look;
-    for (const { leaf, ranges } of rangesOf(manager, occurrence)) {
-      const faces = leaf.isFaces();
-      const properties = leaf.properties.cloneAndModify({ isPickable: false, ...(faces && opacity < 1 ? { primitivesHaveTransparency: true } : {}) });
-      for (const range of ranges) {
-        let style: Style | null = range.style;
-        if (faces && (color[0] >= 0 || opacity < 1)) {
-          // A face's colour is its style's vertex colour, red, green, blue and alpha from 0 to 1.
-          const [key, own] = [...range.style.attributeSettings.map.entries()][0] ?? [];
-          if (key === undefined) continue;
-          const base = color[0] >= 0 ? color.map((n) => n / 255) : Array.from(own as ArrayLike<number>).slice(0, 3);
-          style = new range.style.constructor();
-          style.copyFrom(range.style);
-          style.setAttribute(key, [...base, opacity]);
-        }
-        node.addOccurrenceGeometryToNode(properties, target, style, range.meshRanges);
-      }
+  // Takes a drawing's copies after the first `keep` off the view, and keeps their occurrences spare.
+  function dropCopies(drawing: Drawing, viewer: Viewer, keep = 0): void {
+    const dropped = drawing.copies.splice(keep);
+    // Off the view first, so a failure after leaves none drawn.
+    for (const copy of dropped) {
+      copy.node.remove();
+      empty(copy.node);
+    }
+    if (spare?.viewer !== viewer) spare = { viewer, copies: [] };
+    for (const copy of dropped) {
+      viewer.getOccurrenceDataManager().destroyOccurrenceData(copy.id);
+      spare.copies.push(copy);
     }
   }
 
+  // Puts a copy where the occurrence it copies is, moved by the drawing's frame.
+  function placeCopy(copy: Copy, frame: Float64Array | null, scene: Scene): Occurrence {
+    const data = scene.viewer.getOccurrenceDataManager();
+    const target = data.setOccurrenceTransform(copy.id, times(frame ?? identity, data.getOccurrenceData(copy.of)?.transform ?? identity));
+    target.setIsolated(true);
+    target.isHiddenFromPick = true;
+    return target;
+  }
+  // Draws a drawing's copies from the ranges the view has now, where their items are now. An item
+  // gone since, such as a part a rebuild deleted, has no copy until it is back.
+  function fillCopies(drawing: Drawing, scene: Scene): void {
+    if (drawing.copies.length === 0 && drawing.shapes.every((shape) => shape.copy === null)) return;
+    const manager = use('copies') as Manager;
+    const wanted = drawing.shapes.flatMap((shape) => (shape.copy === null ? [] : [...heldBy(manager, scene.viewer, shape.copy)].map(([of, held]) => ({ of, held, look: shape.look }))));
+    dropCopies(drawing, scene.viewer, wanted.length);
+    wanted.forEach(({ of, held, look }, index) => {
+      // Kept before it is filled, so a failure part way still takes it away.
+      const copy = (drawing.copies[index] ??= take(scene, manager));
+      Object.assign(copy, { of, look });
+      empty(copy.node);
+      const target = placeCopy(copy, drawing.frame, scene);
+      const node = new (scene.names.Node as new (id: string) => Node)(`${copy.name}-shapes`);
+      copy.node.addChild(node);
+      const { color, opacity } = look;
+      for (const { leaf, ranges } of held) {
+        // A colour is for faces. Edges take theirs from a material Onshape shares between leaves, so
+        // a see-through copy's are drawn as a see-through part's, at the material's own alpha.
+        const recolour = leaf.isFaces() && color[0] >= 0;
+        const properties = leaf.properties.cloneAndModify({ isPickable: false, ...(opacity < 1 ? { primitivesHaveTransparency: true } : {}) });
+        for (const range of ranges) {
+          // A range's colour is its style's vertex colour, red, green, blue and alpha from 0 to 1.
+          const [key, own] = [...(range.style?.attributeSettings.map.entries() ?? [])][0] ?? [];
+          let style = range.style;
+          if (style && key !== undefined && (recolour || opacity < 1)) {
+            const base = recolour ? color.map((n) => n / 255) : Array.from(own as ArrayLike<number>).slice(0, 3);
+            style = new style.constructor();
+            style.copyFrom(range.style!);
+            style.setAttribute(key, [...base, opacity]);
+          }
+          node.addOccurrenceGeometryToNode(properties, target, style, range.meshRanges);
+        }
+      }
+    });
+  }
   // Draws a drawing's shapes as they are now, in place of what it showed before.
   function show(drawing: Drawing, scene: Scene): void {
     const { names, viewer } = scene;
@@ -450,27 +505,9 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
       }
     });
     element?.setTransform(drawing.frame);
-    dropCopies(drawing, viewer);
-    for (const shape of drawing.shapes) {
-      if (shape.copy === null) continue;
-      const manager = use('copies') as Manager;
-      const name = `cadflow-drawing-${++made}`;
-      const node = new (names.Node as new (id: string) => Node)(name);
-      const copy: Copy = { shape, name, id: viewer.getOccurrenceIdManager().getOrCreateIdForName(name), node };
-      // Kept before it is filled, so a failure part way still takes it away.
-      drawing.copies.push(copy);
-      manager.getSharedBodyNode().addChild(node);
-      fillCopy(copy, drawing.frame, scene);
-    }
+    fillCopies(drawing, scene);
     watch(viewer);
     viewer.requestDraw();
-  }
-  function dropCopies(drawing: Drawing, viewer: Viewer): void {
-    for (const copy of drawing.copies.splice(0)) {
-      copy.node.remove();
-      viewer.getOccurrenceDataManager().destroyOccurrenceData(copy.id);
-      viewer.getOccurrenceIdManager().removeName(copy.name);
-    }
   }
   function erase(id: string): void {
     const drawing = drawings.get(id);
@@ -490,10 +527,11 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
     if (drawings.size === 0) watch(null);
   }
 
+  const copying = (drawing: Drawing) => drawing.shapes.some((shape) => shape.copy !== null);
   // Copies follow the model: after each rebuild they are filled again from its new ranges, where
   // its items are now.
   function watch(viewer: Viewer | null): void {
-    const wanted = viewer && [...drawings.values()].some((drawing) => drawing.copies.length > 0) ? viewer : null;
+    const wanted = viewer && [...drawings.values()].some(copying) ? viewer : null;
     if (watching && watching.viewer !== wanted) {
       for (const name of rebuilt) watching.viewer.getEventDispatcher().off(name, watching.fn);
       watching = null;
@@ -502,12 +540,14 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
       // A callback inside Onshape's drawing: one that throws turns copies off for this tab.
       const fn = () => {
         try {
+          // Another tab's rebuild: its parts may share ids with the one drawn in.
+          sameTab();
           const scene = use('scene') as Scene;
-          for (const drawing of drawings.values()) for (const copy of drawing.copies) fillCopy(copy, drawing.frame, scene);
+          for (const drawing of drawings.values()) fillCopies(drawing, scene);
           scene.viewer.requestDraw();
         } catch {
           off.set('copies', 'Drawing a copy again after a rebuild failed.');
-          for (const [id, drawing] of drawings) if (drawing.copies.length > 0) erase(id);
+          for (const [id, drawing] of drawings) if (copying(drawing)) erase(id);
         }
       };
       for (const name of rebuilt) wanted.getEventDispatcher().on(name, fn);
@@ -536,10 +576,9 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
     const given = args.shapes;
     const list = Array.isArray(given) ? given : [given];
     if (list.length === 0) throw new RangeError('Give at least one shape.');
-    // Counted before anything is built: the kit's solids are small, and a mesh is its lists.
-    const count = list.reduce((sum: number, shape: unknown) => sum + meshKeys.reduce((n, key) => n + (Array.isArray((shape as Any | null)?.[key]) ? ((shape as Any)[key] as unknown[]).length : 0), 0), 0);
-    if (count > mostPoints) throw new RangeError(`A drawing holds at most ${mostPoints} points, and this one has ${count}.`);
     const shapes = list.map(build);
+    const count = shapes.reduce((sum, shape) => sum + (shape.triangles.length + shape.lines.length + shape.points.length) / 3, 0);
+    if (count > mostPoints) throw new RangeError(`A drawing holds at most ${mostPoints} points, and this one has ${count}.`);
     const frame = frameOf(args.frame);
     use('scene');
     if (shapes.some((shape) => shape.copy !== null)) {
@@ -578,7 +617,13 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
         try {
           show(drawing, use('scene') as Scene);
         } catch (error) {
+          // Shows what it showed before, or ends: never half of each.
           Object.assign(drawing, before);
+          try {
+            show(drawing, use('scene') as Scene);
+          } catch {
+            erase(drawing.id);
+          }
           throw error;
         }
         return { id: drawing.id };
@@ -588,12 +633,13 @@ export function onshapeDrawings(options: { fail: string[] }, root: unknown = glo
       needs: ['scene'],
       run: (args, owner) => {
         const drawing = owned(args, owner);
+        if (args.frame === undefined) throw new RangeError('Give the frame to move the drawing to.');
         const frame = frameOf(args.frame);
         drawing.frame = frame;
-        const { viewer } = use('scene') as Scene;
+        const scene = use('scene') as Scene;
         drawing.element?.setTransform(frame);
-        for (const copy of drawing.copies) placeCopy(copy, frame, use('scene') as Scene);
-        viewer.requestDraw();
+        for (const copy of drawing.copies) placeCopy(copy, frame, scene);
+        scene.viewer.requestDraw();
         return {};
       },
     },

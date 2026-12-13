@@ -2128,7 +2128,8 @@ export interface IsolateOptions {
 
 /**
  * How a shape `view.draw` draws looks. Without a colour, a solid or mesh is amber, `#f5a524`, and a
- * copy keeps its part's colours.
+ * copy keeps its part's colours. A colour is for a copy's faces, and its edges keep their own; a
+ * see-through copy's edges are drawn faint, as Onshape draws a see-through part's.
  */
 export interface ShapeLook {
   /** Its colour, as `#rrggbb`. */
@@ -2150,8 +2151,10 @@ export interface ShapeLook {
  * - `arrow` is a line with a head at `to`.
  * - `copy` draws a copy of something in the model by its id, where it is, moved by the frame: a part
  *   in a Part Studio, as `partStudio.parts` lists it, or an instance in an Assembly, as
- *   `assembly.tree` lists it. It draws it as the model has it, so it follows each rebuild, and one
- *   deleted since leaves it empty.
+ *   `assembly.tree` lists it. A sub-assembly's instance is copied with all that is inside it. An
+ *   instance inside a sub-assembly is copied by its path, as a selected instance's `path` gives it,
+ *   such as `[subAssemblyId, instanceId]`. It draws it as the model has it, so it follows each
+ *   rebuild; one deleted since has no copy until it is back.
  * - A mesh has `triangles`, three points to each, `lines`, two points to each, and `points`.
  */
 export type Shape =
@@ -2161,7 +2164,7 @@ export type Shape =
   | (ShapeLook & { sphere: { center: Point; radius: number } })
   | (ShapeLook & { line: { from: Point; to: Point } })
   | (ShapeLook & { arrow: { from: Point; to: Point } })
-  | (ShapeLook & { copy: string })
+  | (ShapeLook & { copy: string | string[] })
   | (ShapeLook & { triangles?: Point[]; lines?: Point[]; points?: Point[] });
 
 /**
@@ -2184,9 +2187,16 @@ export interface Frame {
 export interface Drawing {
   /** The drawing's id, for your own bookkeeping. */
   readonly id: string;
-  /** Draws other shapes in its place. With `frame` it moves there too; without one it stays where it is. */
+  /**
+   * Draws other shapes in its place. With `frame` it moves there too; without one it stays where it is.
+   * @throws not-found The drawing has ended: it was removed, your package stopped or another tab showed.
+   * @throws invalid-args A shape or the frame is not as `view.draw` takes them; the drawing stays as it was.
+   */
   readonly update: (shapes: Shape | Shape[], options?: { frame?: Frame }) => Promise<void>;
-  /** Puts it in another frame, without drawing its shapes again. */
+  /**
+   * Puts it in another frame, without drawing its shapes again.
+   * @throws not-found The drawing has ended: it was removed, your package stopped or another tab showed.
+   */
   readonly move: (frame: Frame) => Promise<void>;
   /** Takes it out of the view. Taking it away twice does nothing. */
   readonly remove: () => Promise<void>;

@@ -3221,7 +3221,7 @@ How `view.isolate` shows the rest of the model, as the controls of Onshape's Iso
 
 ### ShapeLook
 
-How a shape `view.draw` draws looks. Without a colour, a solid or mesh is amber, `#f5a524`, and a copy keeps its part's colours.
+How a shape `view.draw` draws looks. Without a colour, a solid or mesh is amber, `#f5a524`, and a copy keeps its part's colours. A colour is for a copy's faces, and its edges keep their own; a see-through copy's edges are drawn faint, as Onshape draws a see-through part's.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -3233,10 +3233,10 @@ How a shape `view.draw` draws looks. Without a colour, a solid or mesh is amber,
 
 One shape `view.draw` draws, in millimetres in the drawing's own frame: one of the kit's solids, a line or arrow, a copy of a part, or a mesh of triangles, lines and points.
 
-- `box` is the box between two opposite corners. - `cylinder` runs along its axis from `from` to `to`. With few `sides` it is a prism, such as a hex with 6. It is round by default. - `cone` narrows from `radius` at `from` to `toRadius`, 0 by default, at `to`. - `arrow` is a line with a head at `to`. - `copy` draws a copy of something in the model by its id, where it is, moved by the frame: a part in a Part Studio, as `partStudio.parts` lists it, or an instance in an Assembly, as `assembly.tree` lists it. It draws it as the model has it, so it follows each rebuild, and one deleted since leaves it empty. - A mesh has `triangles`, three points to each, `lines`, two points to each, and `points`.
+- `box` is the box between two opposite corners. - `cylinder` runs along its axis from `from` to `to`. With few `sides` it is a prism, such as a hex with 6. It is round by default. - `cone` narrows from `radius` at `from` to `toRadius`, 0 by default, at `to`. - `arrow` is a line with a head at `to`. - `copy` draws a copy of something in the model by its id, where it is, moved by the frame: a part in a Part Studio, as `partStudio.parts` lists it, or an instance in an Assembly, as `assembly.tree` lists it. A sub-assembly's instance is copied with all that is inside it. An instance inside a sub-assembly is copied by its path, as a selected instance's `path` gives it, such as `[subAssemblyId, instanceId]`. It draws it as the model has it, so it follows each rebuild; one deleted since has no copy until it is back. - A mesh has `triangles`, three points to each, `lines`, two points to each, and `points`.
 
 ```ts
-export type Shape = | (ShapeLook & { box: { from: Point; to: Point } }) | (ShapeLook & { cylinder: { from: Point; to: Point; radius: number; sides?: number } }) | (ShapeLook & { cone: { from: Point; to: Point; radius: number; toRadius?: number; sides?: number } }) | (ShapeLook & { sphere: { center: Point; radius: number } }) | (ShapeLook & { line: { from: Point; to: Point } }) | (ShapeLook & { arrow: { from: Point; to: Point } }) | (ShapeLook & { copy: string }) | (ShapeLook & { triangles?: Point[]; lines?: Point[]; points?: Point[] });
+export type Shape = | (ShapeLook & { box: { from: Point; to: Point } }) | (ShapeLook & { cylinder: { from: Point; to: Point; radius: number; sides?: number } }) | (ShapeLook & { cone: { from: Point; to: Point; radius: number; toRadius?: number; sides?: number } }) | (ShapeLook & { sphere: { center: Point; radius: number } }) | (ShapeLook & { line: { from: Point; to: Point } }) | (ShapeLook & { arrow: { from: Point; to: Point } }) | (ShapeLook & { copy: string | string[] }) | (ShapeLook & { triangles?: Point[]; lines?: Point[]; points?: Point[] });
 ```
 
 ### Frame

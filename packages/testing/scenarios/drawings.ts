@@ -28,11 +28,13 @@ try {
   await logLine(client, 'acme.measure: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
   const page = await tabAt(join(app.run, 'profile'), document.split('?')[0]!);
-  // What cadflow has put in Onshape's scene: its interface elements and its copies' nodes.
-  const scene = () =>
-    page.read<{ elements: number; copies: string[] }>(
+  // What cadflow has put in Onshape's scene: interface elements, those holding cadflow's meshes,
+  // and its copies' nodes. Read
+  // from the view on screen, or with `kept` from the one read last, after another tab shows.
+  const scene = (kept = false) =>
+    page.read<{ elements: number; ours: number; copies: string[] }>(
       // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- no api lists what a package drew, so the check reads the view
-      `((viewer) => ({ elements: Object.keys(viewer.uiElements ?? {}).length, copies: (viewer.getModelViewManagers().getManager().getSharedBodyNode().children ?? []).map((n) => String(n.id)).filter((id) => id.startsWith('cadflow-drawing-')) }))(btTs.graphics.viewer.getActiveViewer())`,
+      `((viewer) => ({ elements: Object.keys(viewer.uiElements ?? {}).length, ours: Object.values(viewer.uiElements ?? {}).filter((e) => Object.keys(e.nameToMeshIncrement ?? {}).some((n) => /^shape\\d+-/.test(n))).length, copies: (viewer.getModelViewManagers().getManager().getSharedBodyNode().children ?? []).map((n) => String(n.id)).filter((id) => id.startsWith('cadflow-drawing-')) }))(${kept ? 'globalThis.scenarioViewer' : '(globalThis.scenarioViewer = btTs.graphics.viewer.getActiveViewer())'})`,
     );
   const click = async (at: { x: number; y: number }) => {
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
@@ -73,7 +75,7 @@ try {
   await evaluate('acme.measure', 'await cadflow.view.fit(); return null;');
   await drawn('acme.measure');
   await app.screenshot('bolt');
-  assert.equal((await scene()).elements, before.elements + 1, 'The bolt is one interface element in the scene.');
+  assert.equal((await scene()).ours, before.ours + 1, 'The bolt is one interface element in the scene.');
 
   // 2. Moving it places it again without drawing its shapes again, and an update recolours it.
   await evaluate('acme.measure', `await globalThis.bolt.move({ origin: [${cx + size / 3}, ${cy}, ${cz}] }); return null;`);
@@ -89,7 +91,11 @@ try {
   await evaluate('acme.measure', 'await cadflow.view.fit(); return null;');
   await drawn('acme.measure');
   await app.screenshot('copy');
-  assert.equal((await scene()).copies.length, 1, 'The copy is one node in the scene.');
+  const copies = (await scene()).copies;
+  assert.equal(copies.length, 1, 'The copy is one node in the scene.');
+  // A preview drawn again at each move of the mouse: each time at the same occurrence.
+  await evaluate('acme.measure', `for (let i = 0; i < 5; i++) await globalThis.copy.update({ copy: ${JSON.stringify(part.id)}, opacity: 0.4 }); return null;`);
+  assert.deepEqual((await scene()).copies, copies, 'Drawing a copy again makes no new occurrence.');
   await evaluate('acme.measure', 'await globalThis.bolt.remove(); await cadflow.selection.set([]); return null;');
   // Behind the copy is only Onshape's own planes, which a click through it may pick.
   const planes = new Set(['Top', 'Front', 'Right', 'Origin']);
@@ -122,7 +128,7 @@ try {
   await logLine(client, 'globex.panel: Started in a tab', off);
   const left = await poll('the drawings gone', async () => {
     const now = await scene().catch(() => undefined);
-    return now && now.copies.length === 0 && now.elements <= before.elements ? now : undefined;
+    return now && now.copies.length === 0 && now.ours === 0 ? now : undefined;
   }, 30_000);
   console.log(`  after the package turned off: ${JSON.stringify(left)}`);
   await app.screenshot('package-off');
@@ -133,6 +139,7 @@ try {
     catch (error) { if (error.code !== 'wrong-place' || Date.now() > until) return error.code + ': ' + error.message; }
   }`;
   assert.equal(await evaluate('globex.panel', drawing), 'drawn');
+  const withMark = await scene();
   // The person clicks the Assembly's tab at the foot of the page.
   const tabAtFoot = await page.read<{ x: number; y: number } | null>(`(() => {
     const id = ${JSON.stringify(elementOf(assembly))};
@@ -147,6 +154,8 @@ try {
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...tabAtFoot, button: 'left', clickCount: 1 });
   // Off the tab again, so its hover card is not in the picture.
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tabAtFoot.x, y: 300 });
+  // The page runtime takes it away by itself, before anything asks for it again.
+  await poll('the drawing gone from the view it was drawn in', async () => ((await scene(true)).ours < withMark.ours ? true : undefined), 30_000);
   const ended = await poll('the drawing ended', async () => {
     const answer = (await evaluate('globex.panel', 'try { await globalThis.mark.move({ origin: [0, 0, 0] }); return \'moved\'; } catch (e) { return e.code; }')) as string;
     return answer === 'not-found' ? answer : undefined;
