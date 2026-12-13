@@ -6,7 +6,7 @@
 // off takes its stylesheet away. Every dialog is closed without its feature, so the document does
 // not change.
 import assert from 'node:assert/strict';
-import { tabsOpen } from '@cadflow/contracts/operations';
+import { logsRead, tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { packagesEval } from '@cadflow/contracts/package-dev';
 import { join } from 'node:path';
@@ -18,6 +18,19 @@ const app = await launchOnshape({ packages: ['acme.measure', 'globex.panel'], fi
 const { client, document, assembly } = app;
 const evaluate = async (code: string, id = 'acme.measure') => (await client.call(packagesEval, { id, code })).result;
 const drawn = () => evaluate('await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
+// Answers what `test` finds, read in the page as each frame is drawn, or null once 5 seconds pass.
+// A frame, not the DOM, is what to wait on: a list that opens moves without changing the DOM.
+const until = (test: string) => evaluate(`
+  const test = () => { ${test} };
+  return await new Promise((done) => {
+    const end = performance.now() + 5000;
+    const look = (now) => {
+      const found = test();
+      if (found || now > end) done(found ?? null);
+      else requestAnimationFrame(look);
+    };
+    look(performance.now());
+  });`);
 
 try {
   const mark = await logMark(client);
@@ -64,26 +77,20 @@ try {
   try {
     // Waits until the text is on top where it shows, so a list still opening is not clicked through.
     const click = async (text: string, within: string) => {
-      const at = (await evaluate(`
-        for (const end = Date.now() + 5000; Date.now() < end; await new Promise((done) => setTimeout(done, 100))) {
-          for (const e of document.querySelectorAll(${JSON.stringify(`${within} *`)})) {
-            if (e.childElementCount !== 0 || e.textContent.trim() !== ${JSON.stringify(text)}) continue;
-            const box = e.getBoundingClientRect();
-            const x = box.x + box.width / 2, y = box.y + box.height / 2;
-            if (box.width > 0 && e.contains(document.elementFromPoint(x, y))) return { x, y };
-          }
-        }
-        return null;`)) as { x: number; y: number } | null;
+      const at = (await until(`
+        for (const e of document.querySelectorAll(${JSON.stringify(`${within} *`)})) {
+          if (e.childElementCount !== 0 || e.textContent.trim() !== ${JSON.stringify(text)}) continue;
+          const box = e.getBoundingClientRect();
+          const x = box.x + box.width / 2, y = box.y + box.height / 2;
+          if (box.width > 0 && e.contains(document.elementFromPoint(x, y))) return { x, y };
+        }`)) as { x: number; y: number } | null;
       assert.ok(at, `${text} was not on screen.`);
       for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await tab.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
     };
     await click('Blind', '#feature-dialog');
     // Onshape's list of end types opens where it likes in the page.
     await click('Through all', 'body');
-    await evaluate(`
-      for (const end = Date.now() + 5000; Date.now() < end && document.querySelector('#feature-dialog [data-parameter-id="depth"].os-parameter-list-item'); ) await new Promise((done) => setTimeout(done, 100));
-      return null;`);
-    await drawn();
+    await until(`return !document.querySelector('#feature-dialog [data-parameter-id="depth"].os-parameter-list-item');`);
   } finally {
     tab.close();
   }
@@ -121,9 +128,14 @@ try {
   await evaluate("cadflow.screen.css(''); return null;");
   assert.equal(await evaluate(style), 0, "Empty text did not take Acme's stylesheet away.");
   await evaluate("cadflow.screen.css('#feature-dialog .os-param-label { color: #d97706 !important; }'); return null;");
-  const off = await logMark(client);
+  // Both tabs load again; the log does not say which tab started, so wait for both.
+  let off = await logMark(client);
   await client.call(packagesTurnOff, { id: 'acme.measure' });
-  await logLine(client, 'globex.panel: Started in a tab', off);
+  for (let started = 0; started < 2; ) {
+    const { lines, next } = await client.call(logsRead, { after: off, grep: 'globex.panel: Started in a tab', wait: true });
+    started += lines.length;
+    off = next;
+  }
   assert.equal(await evaluate("return document.querySelectorAll('style[data-cadflow-style]').length;", 'globex.panel'), 0, "Acme's stylesheet outlived its package.");
   console.log('onshape-dialogs: passed');
 } finally {

@@ -889,12 +889,15 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     watch(kind, fn) {
       // Onshape's own code is mid-change when it tells a watcher: what cadflow does about it waits
       // for a task of its own, so a slow or failing package never holds Onshape up.
+      // A stopped watch tells nothing more, even what it queued; nor does a told dialog that has gone.
       let last: string | undefined;
-      const tell = (data: unknown) => {
+      let watching = true;
+      const tell = (data: unknown, still = () => true) => {
         const key = JSON.stringify(data);
         if (key === last) return;
         last = key;
         setTimeout(() => {
+          if (!watching || !still()) return;
           try {
             fn(data);
           } catch {
@@ -911,7 +914,10 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             tell({ elementId });
           };
           element.on('change:microversionId', changed);
-          return () => element.off('change:microversionId', changed);
+          return () => {
+            watching = false;
+            element.off('change:microversionId', changed);
+          };
         }
         if (kind === 'dialog') {
           type Feature = { getFeatureType: () => unknown; getFeatureId: () => unknown; getIsNewFeature: () => unknown };
@@ -939,13 +945,16 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
               if (typeof type !== 'string' || typeof featureId !== 'string') return;
               told = now;
               last = undefined;
-              tell({ feature: type, featureId, isNew: feature!.getIsNewFeature() === true, parameters });
+              tell({ feature: type, featureId, isNew: feature!.getIsNewFeature() === true, parameters }, () => doc.querySelector('#feature-dialog') === now);
             } catch {
               // Onshape is still making the dialog's feature, or changed: the next change looks again.
             }
           });
           observer.observe(doc.documentElement, { childList: true, subtree: true });
-          return () => observer.disconnect();
+          return () => {
+            watching = false;
+            observer.disconnect();
+          };
         }
         const piece = kind === 'selection' ? 'selection' : 'pointer';
         const read = () => {
@@ -960,7 +969,10 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             // The list went while Onshape changed it; the next change reads the new one.
           }
         });
-        return () => subscription.unsubscribe();
+        return () => {
+          watching = false;
+          subscription.unsubscribe();
+        };
       } catch {
         return null;
       }

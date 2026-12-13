@@ -702,12 +702,21 @@ describe('onshapePage', () => {
       open('extrude', 'F9', true, ['depth', 'symmetric']);
       // Onshape redraws the open dialog's rows as the person works: the same dialog, not a new one.
       for (const fn of pageChanged) fn();
-      close();
-      open('linearPattern', 'F3', false, ['distance']);
+      await later();
       close();
       open('linearPattern', 'F3', false, ['distance']);
       await later();
+      close();
+      open('linearPattern', 'F3', false, ['distance']);
+      await later();
+      // A dialog that closes before it is told is not told, nor is one open as watching stops.
+      close();
+      open('sweep', 'F11', true, ['path']);
+      close();
+      await later();
+      open('extrude', 'F12', true, ['depth']);
       stop?.();
+      await later();
       close();
       open('extrude', 'F10', true, ['depth']);
       await later();
