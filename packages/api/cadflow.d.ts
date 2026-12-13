@@ -119,6 +119,8 @@ export interface FetchOptions {
   headers?: { [name: string]: string };
   /** The body, as text. Send JSON with `JSON.stringify`. */
   body?: string;
+  /** How `body` holds what to send: `text`, the default, or `base64` for bytes such as an STL file. */
+  bodyAs?: 'text' | 'base64';
   /** How to read the answer's body: `text`, the default, or `base64` for bytes such as a picture, which page code can show as a `data:` address. */
   answerAs?: 'text' | 'base64';
 }
@@ -1298,12 +1300,12 @@ export interface Files {
    */
   dataFolder(): string | null;
   /**
-   * Reads a text file and answers its text.
+   * Reads a file and answers its text, or its bytes as base64 when you give `{ as: 'base64' }`.
    * @places app
    * @throws not-allowed The file is outside your data folder and the folders the person chose.
    * @throws file-not-found There is no such file.
    * @throws too-large The file is larger than 50 MB.
-   * @throws invalid-args The path is not text.
+   * @throws invalid-args The path is not text, or `as` is not `text` or `base64`.
    * @throws not-available Page code called it: files exist only in host code.
    * @example
    * const folder = cadflow.settings.get('acme.folder');
@@ -1312,17 +1314,18 @@ export interface Files {
    *   cadflow.log(`parts.csv has ${text.split('\n').length} lines.`);
    * }
    */
-  read(path: string): Promise<string>;
+  read(path: string, options?: { as?: 'text' | 'base64' }): Promise<string>;
   /**
-   * Writes a text file, replacing one that is there and making the folders it needs.
+   * Writes a file, replacing one that is there and making the folders it needs. Give `{ as: 'base64' }`
+   * to write bytes, such as a .glb or .stl, from base64.
    * @places app
    * @throws not-allowed The file is outside your data folder and the folders the person chose, or in a folder you may only read.
-   * @throws invalid-args The path is not text.
+   * @throws invalid-args The path is not text, `as` is not `text` or `base64`, or the text is not base64 when you said it is.
    * @throws not-available Page code called it: files exist only in host code.
    * @example
    * await cadflow.files.write('counts/today.json', JSON.stringify({ parts: 12 }));
    */
-  write(path: string, text: string): Promise<void>;
+  write(path: string, text: string, options?: { as?: 'text' | 'base64' }): Promise<void>;
   /**
    * Lists the files and folders in a folder: your data folder, without a path.
    * @places app

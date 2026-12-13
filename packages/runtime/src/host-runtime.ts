@@ -124,15 +124,15 @@ const bootstrap = `'use strict';
       }),
       files: freeze({
         dataFolder: () => start.grants.data,
-        read: (path) => ask('files.read', { path }),
-        write: (path, text) => ask('files.write', { path, text: S(text) }),
+        read: (path, options) => ask('files.read', { path, ...(options && options.as !== undefined ? { as: S(options.as) } : {}) }),
+        write: (path, text, options) => ask('files.write', { path, text: S(text), ...(options && options.as !== undefined ? { as: S(options.as) } : {}) }),
         list: (path) => ask('files.list', { path: path === undefined ? '' : path }),
         remove: (path) => ask('files.remove', { path }),
       }),
       net: freeze({
         fetch: (url, init) => {
-          const { method, headers, body, answerAs } = init || {};
-          return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }), ...(answerAs === undefined ? {} : { answerAs: S(answerAs) }) });
+          const { method, headers, body, bodyAs, answerAs } = init || {};
+          return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }), ...(bodyAs === undefined ? {} : { bodyAs: S(bodyAs) }), ...(answerAs === undefined ? {} : { answerAs: S(answerAs) }) });
         },
       }),
       programs: freeze({
@@ -205,11 +205,11 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('timer'), id, ms: z.number(), repeat: z.boolean() }),
   z.object({ op: z.literal('untimer'), id }),
   z.object({ op: z.literal('call'), id, function: z.string(), args: z.unknown() }),
-  z.object({ op: z.literal('files.read'), id, path: z.unknown() }),
+  z.object({ op: z.literal('files.read'), id, path: z.unknown(), as: z.string().optional() }),
   z.object({ op: z.literal('files.list'), id, path: z.unknown() }),
   z.object({ op: z.literal('files.remove'), id, path: z.unknown() }),
-  z.object({ op: z.literal('files.write'), id, path: z.unknown(), text: z.string() }),
-  z.object({ op: z.literal('fetch'), id, url: z.string(), method: z.string(), headers: z.unknown(), body: z.string().optional(), answerAs: z.string().optional() }),
+  z.object({ op: z.literal('files.write'), id, path: z.unknown(), text: z.string(), as: z.string().optional() }),
+  z.object({ op: z.literal('fetch'), id, url: z.string(), method: z.string(), headers: z.unknown(), body: z.string().optional(), bodyAs: z.string().optional(), answerAs: z.string().optional() }),
   z.object({ op: z.literal('run'), id, name: z.string(), args: z.unknown(), input: z.string().optional() }),
 ]);
 type FromContext = z.infer<typeof fromContext>;
@@ -296,8 +296,9 @@ export function startHost(port: HostPort): void {
       case 'files.read':
         return reply(m.id, () => {
           const path = place(roots, grants, m.path, false);
+          const as = encodingOf(m.as, 'as');
           if (statSync(path).size > largestFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
-          return readFileSync(path, 'utf8');
+          return readFileSync(path, as);
         });
       case 'files.list':
         return reply(m.id, () =>
@@ -307,9 +308,10 @@ export function startHost(port: HostPort): void {
         );
       case 'files.write':
         return reply(m.id, () => {
+          const bytes = bytesOf(m.text, encodingOf(m.as, 'as'));
           const path = place(roots, grants, m.path, true);
           mkdirSync(dirname(path), { recursive: true });
-          writeFileSync(path, m.text);
+          writeFileSync(path, bytes);
         });
       case 'files.remove':
         return reply(m.id, () => {
@@ -452,12 +454,25 @@ function place(roots: Root[], grants: HostGrants, path: unknown, write: boolean)
 
 const headersOf = z.record(z.string(), z.string());
 
+// Every string that may hold bytes takes an option of 'text', the default, or 'base64'.
+function encodingOf(as: string | undefined, name: string): 'utf8' | 'base64' {
+  if (as === undefined || as === 'text') return 'utf8';
+  if (as === 'base64') return 'base64';
+  throw new OperationError('invalid-args', `Give ${name} as 'text' or 'base64'.`);
+}
+
+// Node skips what is not base64 and keeps going, which would send or write other bytes than meant.
+function bytesOf(text: string, encoding: 'utf8' | 'base64'): Buffer {
+  if (encoding === 'base64' && (text.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(text))) throw new OperationError('invalid-args', 'That is not base64.');
+  return Buffer.from(text, encoding);
+}
+
 /** Sends a request to a host the manifest named, and follows redirects only to hosts it named. */
 async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }>): Promise<{ status: number; ok: boolean; headers: Record<string, string>; text: string }> {
   const headers = headersOf.safeParse(m.headers);
   if (!headers.success) throw new OperationError('invalid-args', 'Give headers as an object of texts.');
-  const answerAs = m.answerAs ?? 'text';
-  if (answerAs !== 'text' && answerAs !== 'base64') throw new OperationError('invalid-args', "Give answerAs as 'text' or 'base64'.");
+  const answerAs = encodingOf(m.answerAs, 'answerAs');
+  const sent = m.body === undefined ? undefined : bytesOf(m.body, encodingOf(m.bodyAs, 'bodyAs'));
   let url: URL;
   try {
     url = new URL(m.url);
@@ -465,7 +480,7 @@ async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }
     throw new OperationError('invalid-args', `${m.url} is not an address.`);
   }
   let method = m.method.toUpperCase();
-  let body = m.body;
+  let body = sent;
   for (let hop = 0; hop <= mostRedirects; hop++) {
     if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !pkg.grants.network.includes(url.hostname)) {
       throw refuse(`${pkg.name} did not name ${url.protocol === 'https:' || url.protocol === 'http:' ? url.hostname : url.protocol} in its manifest, so it cannot reach it.`);
@@ -481,7 +496,7 @@ async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }
       }
       continue;
     }
-    const text = (await capped(response)).toString(answerAs === 'base64' ? 'base64' : 'utf8');
+    const text = (await capped(response)).toString(answerAs);
     return { status: response.status, ok: response.ok, headers: Object.fromEntries(response.headers), text };
   }
   throw new OperationError('failed', `${m.url} redirected more than ${mostRedirects} times.`);
