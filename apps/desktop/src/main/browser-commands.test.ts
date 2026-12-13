@@ -50,6 +50,18 @@ describe('registerBrowserCommands', () => {
     expect(logged).toEqual(['acme.views: No view is open.', 'acme.views: No view is open.', 'acme.broken: TypeError: views is undefined']);
   });
 
+  it("says a package's command cannot run now, but not cadflow's own, whose buttons show only when it can", async () => {
+    const commands = new Commands();
+    const said: string[] = [];
+    sayFailures(commands, { log: () => {}, warn: (text) => said.push(text) });
+    commands.register({ id: 'acme.views.turn', title: 'Turn the view', package: 'acme.views', available: () => false, run: () => {} });
+    commands.register({ id: 'screen.close', title: 'Close the palette or screen', available: () => false, run: () => {} });
+    await commands.run('acme.views.turn', { source: 'shell' }).catch(() => {});
+    // A second Esc while the palette closes.
+    await commands.run('screen.close', { source: 'shell' }).catch(() => {});
+    expect(said).toEqual(['Turn the view cannot run now.']);
+  });
+
   it('adds a package from a folder the person picks, on the Packages screen, and answers what waits for review', async () => {
     const commands = new Commands();
     const screens: unknown[] = [];

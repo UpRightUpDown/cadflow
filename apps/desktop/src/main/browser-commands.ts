@@ -1,3 +1,4 @@
+import { reservedIds } from '@cadflow/contracts/package';
 import type { Commands } from '@cadflow/runtime/commands';
 import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import { OperationError } from '@cadflow/runtime/operations';
@@ -139,6 +140,8 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
 export function sayFailures(commands: Commands, report: { log: (text: string) => void; warn: (text: string) => void }): void {
   commands.onFinished((event, error) => {
     if (!event.error || event.source === 'outside') return;
+    // cadflow's own buttons show only while their command can run, so this one was a second click.
+    if (event.error.code === 'not-available' && reservedIds.includes(event.command.split('.')[0]!)) return;
     report.log(`${event.command}: ${error instanceof OperationError ? error.message : String(error)}`);
     report.warn(event.error.message);
   });

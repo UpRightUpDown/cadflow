@@ -1,12 +1,12 @@
 import { CircleAlert, FolderOpen, Star } from 'lucide-react';
 import { useState } from 'react';
 import type { PackageInfo } from '@cadflow/contracts/package';
-import { packagesAgree, packagesDecline, packagesInstall, packagesSearch } from '@cadflow/contracts/package-install';
+import { packagesAgree, packagesChooseFolder, packagesDecline, packagesInstall, packagesSearch } from '@cadflow/contracts/package-install';
 import { Button } from '@cadflow/ui/components/button';
 import { Input } from '@cadflow/ui/components/input';
 import { Kbd } from '@cadflow/ui/components/kbd';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
-import { call, failureMessage, run } from '../bridge.ts';
+import { call, failureMessage } from '../bridge.ts';
 
 type Found = Awaited<ReturnType<typeof search>>[number];
 const search = async (words: string) => (await call(packagesSearch, { words })).results;
@@ -155,10 +155,11 @@ export function GetPackages({ installs }: { installs: PackageInfo[] }) {
       },
     );
   };
-  // It runs the packages.addFolder command, as the palette does, which says why if it fails.
+  // packages.chooseFolder runs the packages.addFolder command, as the palette does, and its answer
+  // lets this screen show a failure next to the button, as Get does.
   const folder = () => {
     setError(null);
-    void run('packages.addFolder');
+    call(packagesChooseFolder, {}).catch((failure: unknown) => setError(failureMessage(failure)));
   };
 
   return (
