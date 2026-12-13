@@ -111,10 +111,100 @@ const bootstrap = `'use strict';
       map.set(id, fn);
     };
     globalThis.cadflow = freeze({
-      commands: freeze({ handle: handle(commands, 'command', start.commands) }),
+      assembly: freeze({
+        billOfMaterials: pageOnlyAsync('assembly.billOfMaterials'),
+        change: pageOnlyAsync('assembly.change'),
+        configuration: pageOnlyAsync('assembly.configuration'),
+        export: pageOnlyAsync('assembly.export'),
+        massProperties: pageOnlyAsync('assembly.massProperties'),
+        mateValues: pageOnlyAsync('assembly.mateValues'),
+        measure: pageOnlyAsync('assembly.measure'),
+        setPartNumber: pageOnlyAsync('assembly.setPartNumber'),
+        tree: pageOnlyAsync('assembly.tree'),
+      }),
+      clipboard: freeze({
+        writeText: pageOnlyAsync('clipboard.writeText'),
+      }),
+      commands: freeze({
+        handle: handle(commands, 'command', start.commands),
+      }),
+      document: freeze({
+        addVariableStudio: pageOnlyAsync('document.addVariableStudio'),
+        featureStudios: pageOnlyAsync('document.featureStudios'),
+        info: pageOnlyAsync('document.info'),
+        name: pageOnlyAsync('document.name'),
+        setUnits: pageOnlyAsync('document.setUnits'),
+        switchWorkspace: pageOnlyAsync('document.switchWorkspace'),
+        units: pageOnlyAsync('document.units'),
+      }),
+      documents: freeze({
+        contents: pageOnlyAsync('documents.contents'),
+        find: pageOnlyAsync('documents.find'),
+        versions: pageOnlyAsync('documents.versions'),
+      }),
+      events: freeze({
+        emit: pageOnlyAsync('events.emit'),
+        on: pageOnly('events.on'),
+      }),
+      files: freeze({
+        dataFolder: () => start.grants.data,
+        list: (path) => ask('files.list', { path: path === undefined ? '' : path }),
+        read: (path) => ask('files.read', { path }),
+        remove: (path) => ask('files.remove', { path }),
+        write: (path, text) => ask('files.write', { path, text: S(text) }),
+      }),
       functions: freeze({
-        handle: handle(functions, 'function', start.functions),
         call: (id, args) => ask('call', { function: S(id), args: args === undefined ? {} : args }),
+        handle: handle(functions, 'function', start.functions),
+      }),
+      log: log('info'),
+      net: freeze({
+        fetch: (url, init) => {
+          const { method, headers, body } = init || {};
+          return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }) });
+        },
+      }),
+      notify: (text) => { send({ op: 'notice', text: S(text) }); },
+      onshape: freeze({
+        closeDialog: pageOnlyAsync('onshape.closeDialog'),
+        commands: pageOnlyAsync('onshape.commands'),
+        commit: pageOnlyAsync('onshape.commit'),
+        redo: pageOnlyAsync('onshape.redo'),
+        run: pageOnlyAsync('onshape.run'),
+        undo: pageOnlyAsync('onshape.undo'),
+      }),
+      partStudio: freeze({
+        change: pageOnlyAsync('partStudio.change'),
+        configuration: pageOnlyAsync('partStudio.configuration'),
+        export: pageOnlyAsync('partStudio.export'),
+        feature: pageOnlyAsync('partStudio.feature'),
+        featureTypes: pageOnlyAsync('partStudio.featureTypes'),
+        features: pageOnlyAsync('partStudio.features'),
+        folders: pageOnlyAsync('partStudio.folders'),
+        geometry: pageOnlyAsync('partStudio.geometry'),
+        massProperties: pageOnlyAsync('partStudio.massProperties'),
+        measure: pageOnlyAsync('partStudio.measure'),
+        parts: pageOnlyAsync('partStudio.parts'),
+        sketch: pageOnlyAsync('partStudio.sketch'),
+        variables: pageOnlyAsync('partStudio.variables'),
+      }),
+      programs: freeze({
+        run: (name, args, options) => ask('run', { name: S(name), args: args === undefined ? [] : args, ...(options && options.input !== undefined ? { input: S(options.input) } : {}) }),
+      }),
+      screen: freeze({
+        ask: pageOnlyAsync('screen.ask'),
+        menu: pageOnly('screen.menu'),
+        pick: pageOnlyAsync('screen.pick'),
+        progress: pageOnly('screen.progress'),
+        show: pageOnly('screen.show'),
+        takeInput: pageOnly('screen.takeInput'),
+        toolbar: pageOnly('screen.toolbar'),
+        topRow: pageOnly('screen.topRow'),
+      }),
+      selection: freeze({
+        items: pageOnlyAsync('selection.items'),
+        pointer: pageOnlyAsync('selection.pointer'),
+        set: pageOnlyAsync('selection.set'),
       }),
       settings: freeze({
         get: (id) => {
@@ -122,35 +212,29 @@ const bootstrap = `'use strict';
           return settings[id];
         },
       }),
-      files: freeze({
-        dataFolder: () => start.grants.data,
-        read: (path) => ask('files.read', { path }),
-        write: (path, text) => ask('files.write', { path, text: S(text) }),
-        list: (path) => ask('files.list', { path: path === undefined ? '' : path }),
-        remove: (path) => ask('files.remove', { path }),
+      variableStudio: freeze({
+        addVariable: pageOnlyAsync('variableStudio.addVariable'),
+        deleteVariable: pageOnlyAsync('variableStudio.deleteVariable'),
+        setVariable: pageOnlyAsync('variableStudio.setVariable'),
+        variables: pageOnlyAsync('variableStudio.variables'),
       }),
-      net: freeze({
-        fetch: (url, init) => {
-          const { method, headers, body } = init || {};
-          return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }) });
-        },
+      view: freeze({
+        camera: pageOnlyAsync('view.camera'),
+        fit: pageOnlyAsync('view.fit'),
+        graphics: pageOnlyAsync('view.graphics'),
+        highlight: pageOnlyAsync('view.highlight'),
+        isolate: pageOnlyAsync('view.isolate'),
+        namedViews: pageOnlyAsync('view.namedViews'),
+        renderMode: pageOnlyAsync('view.renderMode'),
+        section: pageOnlyAsync('view.section'),
+        setCamera: pageOnlyAsync('view.setCamera'),
+        setGraphics: pageOnlyAsync('view.setGraphics'),
+        setPartLook: pageOnlyAsync('view.setPartLook'),
+        setRenderMode: pageOnlyAsync('view.setRenderMode'),
+        setSection: pageOnlyAsync('view.setSection'),
+        showNamedView: pageOnlyAsync('view.showNamedView'),
+        turnTo: pageOnlyAsync('view.turnTo'),
       }),
-      programs: freeze({
-        run: (name, args, options) => ask('run', { name: S(name), args: args === undefined ? [] : args, ...(options && options.input !== undefined ? { input: S(options.input) } : {}) }),
-      }),
-      events: freeze({ on: pageOnly('events.on'), emit: pageOnlyAsync('events.emit') }),
-      document: freeze({ info: pageOnlyAsync('document.info'), name: pageOnlyAsync('document.name'), units: pageOnlyAsync('document.units'), setUnits: pageOnlyAsync('document.setUnits'), switchWorkspace: pageOnlyAsync('document.switchWorkspace'), addVariableStudio: pageOnlyAsync('document.addVariableStudio'), featureStudios: pageOnlyAsync('document.featureStudios') }),
-      documents: freeze({ find: pageOnlyAsync('documents.find'), versions: pageOnlyAsync('documents.versions'), contents: pageOnlyAsync('documents.contents') }),
-      variableStudio: freeze({ variables: pageOnlyAsync('variableStudio.variables'), setVariable: pageOnlyAsync('variableStudio.setVariable'), addVariable: pageOnlyAsync('variableStudio.addVariable'), deleteVariable: pageOnlyAsync('variableStudio.deleteVariable') }),
-      partStudio: freeze({ features: pageOnlyAsync('partStudio.features'), feature: pageOnlyAsync('partStudio.feature'), sketch: pageOnlyAsync('partStudio.sketch'), parts: pageOnlyAsync('partStudio.parts'), geometry: pageOnlyAsync('partStudio.geometry'), folders: pageOnlyAsync('partStudio.folders'), variables: pageOnlyAsync('partStudio.variables'), configuration: pageOnlyAsync('partStudio.configuration'), featureTypes: pageOnlyAsync('partStudio.featureTypes'), measure: pageOnlyAsync('partStudio.measure'), massProperties: pageOnlyAsync('partStudio.massProperties'), change: pageOnlyAsync('partStudio.change'), export: pageOnlyAsync('partStudio.export') }),
-      assembly: freeze({ tree: pageOnlyAsync('assembly.tree'), configuration: pageOnlyAsync('assembly.configuration'), mateValues: pageOnlyAsync('assembly.mateValues'), billOfMaterials: pageOnlyAsync('assembly.billOfMaterials'), setPartNumber: pageOnlyAsync('assembly.setPartNumber'), measure: pageOnlyAsync('assembly.measure'), massProperties: pageOnlyAsync('assembly.massProperties'), change: pageOnlyAsync('assembly.change'), export: pageOnlyAsync('assembly.export') }),
-      view: freeze({ turnTo: pageOnlyAsync('view.turnTo'), fit: pageOnlyAsync('view.fit'), camera: pageOnlyAsync('view.camera'), setCamera: pageOnlyAsync('view.setCamera'), namedViews: pageOnlyAsync('view.namedViews'), showNamedView: pageOnlyAsync('view.showNamedView'), renderMode: pageOnlyAsync('view.renderMode'), setRenderMode: pageOnlyAsync('view.setRenderMode'), section: pageOnlyAsync('view.section'), setSection: pageOnlyAsync('view.setSection'), graphics: pageOnlyAsync('view.graphics'), setGraphics: pageOnlyAsync('view.setGraphics'), setPartLook: pageOnlyAsync('view.setPartLook'), highlight: pageOnlyAsync('view.highlight'), isolate: pageOnlyAsync('view.isolate') }),
-      selection: freeze({ items: pageOnlyAsync('selection.items'), pointer: pageOnlyAsync('selection.pointer'), set: pageOnlyAsync('selection.set') }),
-      onshape: freeze({ commands: pageOnlyAsync('onshape.commands'), run: pageOnlyAsync('onshape.run'), commit: pageOnlyAsync('onshape.commit'), closeDialog: pageOnlyAsync('onshape.closeDialog'), undo: pageOnlyAsync('onshape.undo'), redo: pageOnlyAsync('onshape.redo') }),
-      screen: freeze({ show: pageOnly('screen.show'), progress: pageOnly('screen.progress'), ask: pageOnlyAsync('screen.ask'), pick: pageOnlyAsync('screen.pick'), takeInput: pageOnly('screen.takeInput'), topRow: pageOnly('screen.topRow'), toolbar: pageOnly('screen.toolbar'), menu: pageOnly('screen.menu') }),
-      notify: (text) => { send({ op: 'notice', text: S(text) }); },
-      clipboard: freeze({ writeText: pageOnlyAsync('clipboard.writeText') }),
-      log: log('info'),
     });
     globalThis.console = freeze({ log: log('info'), info: log('info'), debug: log('info'), warn: log('warn'), error: log('error') });
     globalThis.setTimeout = timer(false);
