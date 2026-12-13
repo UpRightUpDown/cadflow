@@ -108,7 +108,7 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
           </Notice>
         ) : (
           item.problem && (
-            <Notice tone="warning" className="mt-1">
+            <Notice tone="warning" role="status" className="mt-1">
               {why} {item.problem}
             </Notice>
           )
