@@ -2,10 +2,7 @@ import { EventEmitter } from 'node:events';
 import type { WebContents } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 import { KeyDispatcher, resolveBindings } from '@cadflow/runtime/bindings';
-
-const ipc = new EventEmitter();
-vi.mock('electron', () => ({ ipcMain: ipc }));
-const { KeyInput } = await import('./keys.ts');
+import { KeyInput } from './keys.ts';
 
 let nextId = 1;
 function page() {
@@ -35,10 +32,10 @@ describe('KeyInput', () => {
     const tab = page();
     input.attach(tab.contents);
     expect(tab.press('Escape', 'Escape')).toBe(true);
-    ipc.emit('cadflow:holding', { sender: tab.contents }, true);
+    input.holding(tab.contents.id, true);
     expect(tab.press('Escape', 'Escape')).toBe(false);
     expect(tab.press('t', 'KeyT', { control: true })).toBe(false);
-    ipc.emit('cadflow:holding', { sender: tab.contents }, false);
+    input.holding(tab.contents.id, false);
     expect(tab.press('Escape', 'Escape')).toBe(true);
     expect(ran).toEqual(['palette.close', 'palette.close']);
   });
@@ -71,9 +68,9 @@ describe('KeyInput', () => {
     const { input, ran } = keys();
     const tab = page();
     input.attach(tab.contents);
-    ipc.emit('cadflow:editable', { sender: tab.contents }, true);
+    input.inText(tab.contents.id, true);
     expect(tab.press('n', 'KeyN')).toBe(false);
-    ipc.emit('cadflow:editable', { sender: tab.contents }, false);
+    input.inText(tab.contents.id, false);
     expect(tab.press('n', 'KeyN')).toBe(true);
     expect(ran).toEqual(['tabs.new']);
   });
@@ -82,7 +79,7 @@ describe('KeyInput', () => {
     const { input, ran } = keys();
     const tab = page();
     input.attach(tab.contents);
-    ipc.emit('cadflow:editable', { sender: tab.contents }, true);
+    input.inText(tab.contents.id, true);
     tab.contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
     expect(tab.press('n', 'KeyN')).toBe(false);
     tab.contents.emit('did-navigate', {}, 'https://example.com/next');
@@ -90,16 +87,17 @@ describe('KeyInput', () => {
     expect(ran).toEqual(['tabs.new']);
   });
 
-  it('runs nothing from the shell while the keys screen records, and only the shell can say so', () => {
+  it("runs nothing from the shell while the keys screen records, and leaves the tabs' keys alone", () => {
     const shell = page();
     const tab = page();
     const { input, ran } = keys(shell.contents);
     input.attach(shell.contents);
     input.attach(tab.contents);
-    ipc.emit('cadflow:recording', { sender: tab.contents }, true);
-    expect(shell.press('t', 'KeyT', { control: true })).toBe(true);
-    ipc.emit('cadflow:recording', { sender: shell.contents }, true);
+    input.recording(true);
     expect(shell.press('t', 'KeyT', { control: true })).toBe(false);
-    expect(ran).toEqual(['tabs.new']);
+    expect(tab.press('t', 'KeyT', { control: true })).toBe(true);
+    input.recording(false);
+    expect(shell.press('t', 'KeyT', { control: true })).toBe(true);
+    expect(ran).toEqual(['tabs.new', 'tabs.new']);
   });
 });
