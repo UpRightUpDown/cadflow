@@ -250,6 +250,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!builder) throw shapeless();
       return (materialBuilder = builder);
     },
+    // The material dialog's reads of the material libraries, which ask Onshape's server as the person.
+    materialLibraries: () => {
+      use('materialBuilder');
+      const resource = (btTs()?.injector as Any | undefined)?.MaterialsResource;
+      if (resource == null) throw new Missing("Onshape's material libraries were not found.");
+      if (!has(resource, 'findLibraries', 'getLibraryAtRecentVersion')) throw shapeless();
+      return resource;
+    },
     featureFolders: () => classesFor('featureFolders'),
     // The Variable Studios a Part Studio uses, as its variable table lists and adds them.
     variableStudios: () => {
@@ -476,6 +484,71 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         reject(error);
       }
     });
+  }
+
+  // An answer from one of Onshape's services that ask its server as the person, such as the Insert
+  // dialog's, bounded by a timeout.
+  function observed<T>(observable: unknown): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      let done = false;
+      let subscription: { unsubscribe(): void } | undefined;
+      const timer = setTimeout(() => {
+        done = true;
+        subscription?.unsubscribe();
+        reject(fail('failed', 'Onshape did not answer in time.'));
+      }, answerWithin);
+      const settle = (fn: () => void) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        fn();
+      };
+      // A subscribe that throws settles here, so the timer never fires on its own.
+      try {
+        subscription = call(observable, 'subscribe', {
+          next: (value: unknown) => settle(() => resolve((value ?? {}) as T)),
+          error: (error: { status?: unknown; error?: { message?: unknown }; headers?: { get?(name: string): unknown } } | null) =>
+            settle(() =>
+              reject(
+                error?.status === 429
+                  ? new Limited(error.headers?.get?.('Retry-After'))
+                  : fail('rejected', `Onshape refused it: ${typeof error?.error?.message === 'string' ? error.error.message : `status ${String(error?.status)}`}`),
+              ),
+            ),
+        }) as { unsubscribe(): void } | undefined;
+      } catch (error) {
+        settle(() => reject(error));
+      }
+    });
+  }
+
+  // A step's reads from those services, such as of standard content or material libraries. Onshape
+  // limits them for the whole account, so each is made once a step by what it asked, and one Onshape
+  // refuses as one too many is asked again once the wait its Retry-After names has passed, a few
+  // times at most. A longer wait than a step should hold answers busy with Onshape's own wait.
+  function reads(what: string) {
+    const made = new Map<string, Promise<unknown>>();
+    const once = <T>(key: string, ask: () => Promise<T>): Promise<T> => {
+      if (!made.has(key)) made.set(key, ask().catch((error: unknown) => { made.delete(key); throw error; }));
+      return made.get(key) as Promise<T>;
+    };
+    const ask = <T>(key: string, observable: () => unknown): Promise<T> =>
+      once(key, async () => {
+        for (let tries = 1; ; tries++) {
+          try {
+            return await observed<T>(observable());
+          } catch (error) {
+            if (!(error instanceof Limited)) throw error;
+            const wait = error.after ?? 2 ** tries * 1000;
+            if (tries >= limitedTries || wait > longestLimitedWait) {
+              const when = wait > longestLimitedWait ? `in ${Math.ceil(wait / 1000)} seconds, as Onshape asks` : 'in a while';
+              throw fail('busy', `Onshape is limiting how often this account reads ${what}. Try again ${when}.`);
+            }
+            await new Promise((resolve) => setTimeout(resolve, wait));
+          }
+        }
+      });
+    return { once, ask };
   }
 
   // A change that is one message, under the undo entry it makes.
@@ -765,6 +838,77 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   };
 
+  // A material from a material library, as the material dialog makes one when it is picked from
+  // the library's latest version: what the builder takes, not yet built.
+  type LibraryMaterial = Record<string, unknown>;
+  // The library Onshape's own material dialog lists first, by the document its code names.
+  const onshapeLibraries = '2718281828459eacfeeda11f';
+  const nameMatch = (a: string, b: string) => a.trim() === b.trim();
+  // The names a person may have meant: those that hold what they typed, then those a few letters
+  // from it, nearest first, such as Aluminum for Aluminium.
+  const closeNames = (names: string[], asked: string) => {
+    const want = asked.trim().toLowerCase();
+    const apart = (a: string, b: string) => {
+      let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+      for (let i = 1; i <= a.length; i++) {
+        const next = [i];
+        for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+        row = next;
+      }
+      return row[b.length]!;
+    };
+    const holding = names.filter((n) => n.toLowerCase().includes(want));
+    const near = names
+      .filter((n) => !holding.includes(n))
+      .map((n) => ({ n, d: apart(n.toLowerCase(), want) }))
+      .filter(({ d }) => d <= Math.max(2, Math.floor(want.length / 4)))
+      .sort((x, y) => x.d - y.d)
+      .map(({ n }) => n);
+    return [...holding, ...near].slice(0, 10);
+  };
+  // Each library is read once a step, whatever number of parts take its materials.
+  async function libraryMaterials(plan: PlannedChange[], { ask }: ReturnType<typeof reads>): Promise<Map<PlannedChange, LibraryMaterial>> {
+    const found = new Map<PlannedChange, LibraryMaterial>();
+    const asked = plan.filter((change) => 'part' in change && change.material !== undefined && 'library' in change.material);
+    if (asked.length === 0) return found;
+    const resource = use('materialLibraries');
+    type Library = { libraryName: string; documentId: string; elementId: string };
+    type Read = { materials?: { id: string; displayName: string; description?: string; category?: string; propertyValues?: Record<string, string> }[]; propertyDefinitions?: Record<string, unknown>[]; externalElementReference?: unknown };
+    for (const change of asked) {
+      const { name, library } = (change as { material: { library: { name: string; library: string | null } } }).material.library;
+      // Onshape's own libraries, and the ones the account has, as the material dialog lists them.
+      const libraries = [
+        ...(await ask<Library[]>('onshape', () => call(resource, 'findLibraries', { documentId: onshapeLibraries }))),
+        ...(library === null ? [] : await ask<Library[]>('theirs', () => call(resource, 'findLibraries', {}))),
+      ];
+      const from = library === null ? libraries.find((l) => l.documentId === onshapeLibraries) : libraries.find((l) => nameMatch(l.libraryName, library));
+      if (!from) {
+        if (library === null) throw fail('failed', "Onshape did not list its own material library.");
+        throw new RangeError(`There is no material library named ${library}. Your libraries are ${libraries.map((l) => l.libraryName).join(', ')}.`);
+      }
+      const { materials = [], propertyDefinitions = [], externalElementReference } = await ask<Read>(`${from.documentId}/${from.elementId}`, () =>
+        call(resource, 'getLibraryAtRecentVersion', { documentId: from.documentId, elementId: from.elementId }),
+      );
+      const material = materials.find((m) => nameMatch(m.displayName, name)) ?? materials.find((m) => nameMatch(m.id, name));
+      if (!material) {
+        const close = closeNames(materials.map((m) => m.displayName.trim()), name);
+        throw new RangeError(`${from.libraryName} has no material named ${name}.${close.length > 0 ? ` Close names: ${close.join(', ')}.` : ''}`);
+      }
+      // As the dialog picks one: its own words, the library's name and reference, and a value for
+      // each property the library defines.
+      found.set(change, {
+        id: material.id,
+        displayName: material.displayName,
+        ...(material.description === undefined ? {} : { description: material.description }),
+        ...(material.category === undefined ? {} : { category: material.category }),
+        libraryName: from.libraryName,
+        libraryReference: externalElementReference,
+        properties: propertyDefinitions.map((d) => ({ name: d.name, category: d.category, units: d.units, type: d.type, displayName: d.displayName, description: d.description, value: material.propertyValues?.[String(d.name)] })),
+      });
+    }
+    return found;
+  }
+
   // `kept` holds each part and Variable feature as it was before the step first changed it, across all
   // of a step's parts. One an earlier part made was not there before, so taken back it is gone.
   function prepare(
@@ -773,6 +917,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     by: string,
     known: Map<string, { featureId: string; type: string }>,
     inserts: Map<PlannedChange, Insertable>,
+    materials: Map<PlannedChange, LibraryMaterial>,
     kept: { parts: Map<string, string>; variables: Map<string, string>; atStart?: { parts: Set<string>; features: Set<string> } } = { parts: new Map(), variables: new Map() },
   ): Prepared[] {
     // Each change's entry in Onshape's undo list names the package, so the person sees who made it
@@ -1179,10 +1324,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // A copy is of the material the other part has when the change is sent. A change the step made
         // to that part before counted only once the part list showed it, so this reads it as it is.
         let copy = () => wanted;
+        const build = (rest: unknown) => (call(use('materialBuilder'), 'convertRESTMaterialToSocketMaterial', rest) as { material: Msg }).material;
         if ('custom' in given) {
           // As the material dialog's Custom tab makes one: no library, and a density in kg/m^3.
-          const rest = { id: 'CustomMaterial', displayName: given.custom.name, libraryName: '', libraryReference: null, properties: [{ name: 'DENS', value: String(given.custom.density), units: 'kg/m^3', displayName: 'Density' }] };
-          wanted = (call(use('materialBuilder'), 'convertRESTMaterialToSocketMaterial', rest) as { material: Msg }).material;
+          wanted = build({ id: 'CustomMaterial', displayName: given.custom.name, libraryName: '', libraryReference: null, properties: [{ name: 'DENS', value: String(given.custom.density), units: 'kg/m^3', displayName: 'Density' }] });
+        } else if ('library' in given) {
+          wanted = build(materials.get(change));
         } else {
           if (!partNamed(given.from)) throw new RangeError(`${given.from} is not a part in this Part Studio, so its material cannot be copied.`);
           copy = () => {
@@ -1722,12 +1869,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // a configuration, so its parts are asked for in its default one.
     const offers = new Map<string, { offered: Msg[]; configuration: Msg[] }>();
     // Every other read the step makes, by what it asked, so inserting the same thing again asks
-    // Onshape nothing: its reads of standard content count against a limit for the whole account.
-    const read = new Map<string, Promise<unknown>>();
-    const once = <T>(key: string, ask: () => Promise<T>): Promise<T> => {
-      if (!read.has(key)) read.set(key, ask().catch((error: unknown) => { read.delete(key); throw error; }));
-      return read.get(key) as Promise<T>;
-    };
+    // Onshape nothing.
+    const { once, ask } = reads('standard content');
     // A tab in a version of another document, as the Insert dialog asks for one. Onshape's socket
     // names neither its kind nor its inputs, which the dialog reads over REST, so its inputs and
     // options are given by id, and what it is comes from what Onshape offers.
@@ -1773,57 +1916,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // each only once however many times it inserts the same content.
     const standardInsertable = async (from: StandardContent, asked: Record<string, string>): Promise<Insertable> => {
       const { service, Reader, parser } = use('standardContent') as NonNullable<typeof standardContent>;
-      // A read Onshape refuses as one too many is asked again once the wait its Retry-After names
-      // has passed, a few times at most, and at once when it names none. A longer wait than a step
-      // should hold answers busy with Onshape's own wait.
-      const ask = async <T>(key: string, observable: () => unknown): Promise<T> =>
-        once(key, async () => {
-          for (let tries = 1; ; tries++) {
-            try {
-              return await answerOf<T>(observable());
-            } catch (error) {
-              if (!(error instanceof Limited)) throw error;
-              const wait = error.after ?? 2 ** tries * 1000;
-              if (tries >= limitedTries || wait > longestLimitedWait) {
-                const when = wait > longestLimitedWait ? `in ${Math.ceil(wait / 1000)} seconds, as Onshape asks` : 'in a while';
-                throw fail('busy', `Onshape is limiting how often this account reads standard content. Try again ${when}.`);
-              }
-              await new Promise((resolve) => setTimeout(resolve, wait));
-            }
-          }
-        });
-      const answerOf = <T>(observable: unknown) =>
-        new Promise<T>((resolve, reject) => {
-          let done = false;
-          let subscription: { unsubscribe(): void } | undefined;
-          const timer = setTimeout(() => {
-            done = true;
-            subscription?.unsubscribe();
-            reject(fail('failed', 'Onshape did not answer in time.'));
-          }, answerWithin);
-          const settle = (fn: () => void) => {
-            if (done) return;
-            done = true;
-            clearTimeout(timer);
-            fn();
-          };
-          // A subscribe that throws settles here, so the timer never fires on its own.
-          try {
-            subscription = call(observable, 'subscribe', {
-              next: (value: unknown) => settle(() => resolve((value ?? {}) as T)),
-              error: (error: { status?: unknown; error?: { message?: unknown }; headers?: { get?(name: string): unknown } } | null) =>
-                settle(() =>
-                  reject(
-                    error?.status === 429
-                      ? new Limited(error.headers?.get?.('Retry-After'))
-                      : fail('rejected', `Onshape refused it: ${typeof error?.error?.message === 'string' ? error.error.message : `status ${String(error?.status)}`}`),
-                  ),
-                ),
-            }) as { unsubscribe(): void } | undefined;
-          } catch (error) {
-            settle(() => reject(error));
-          }
-        });
       type Level = { standard?: unknown; category?: unknown; types?: unknown; type?: unknown; componentDocumentId?: unknown };
       const level = (asking: Record<string, string>) => ask<Level>(JSON.stringify(['level', asking]), () => call(service, 'getHierarchy', { standard: null, category: null, types: null, type: null, ...asking }));
       const pick = (given: string, offered: unknown, what: string, plural: string, where: string) => {
@@ -2877,6 +2969,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const insertable = insertables(elementId, 'partStudio');
       for (const change of plan as PlannedChange[]) if ('insert' in change) inserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
     }
+    // Read once for the whole step, whatever number of parts it comes in.
+    const libraries = reads('material libraries');
+    const fromLibraries = kind === 'partStudio' ? await libraryMaterials(plan as PlannedChange[], libraries) : new Map<PlannedChange, LibraryMaterial>();
     // A mate or feature that fails to build, which did not before, makes the step refused.
     const failingNow = kind === 'partStudio' ? failing : failingInAssembly;
     const nameOf = (id: string) => {
@@ -2904,7 +2999,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // A dialog Onshape opened while the step waited, such as from its toolbar, shows by now.
     editOpen();
     const kept = { parts: new Map<string, string>(), variables: new Map<string, string>() };
-    if (kind === 'partStudio') prepared = prepare(plan as PlannedChange[], elementId, by, known, inserts, kept);
+    if (kind === 'partStudio') prepared = prepare(plan as PlannedChange[], elementId, by, known, inserts, fromLibraries, kept);
     const before = [...lists.undoStrings];
     const othersAtStart = others;
     const failingBefore = failingNow();
@@ -3094,9 +3189,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const insertable = insertables(elementId, 'partStudio');
         for (const change of next as PlannedChange[]) if ('insert' in change) nextInserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
       }
+      const nextMaterials = kind === 'partStudio' ? await libraryMaterials(next as PlannedChange[], libraries) : new Map<PlannedChange, LibraryMaterial>();
       await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
       editOpen();
-      if (kind === 'partStudio') prepared = prepare(next as PlannedChange[], elementId, by, known, nextInserts, kept);
+      if (kind === 'partStudio') prepared = prepare(next as PlannedChange[], elementId, by, known, nextInserts, nextMaterials, kept);
       progress(offset, offset + prepared.length);
       }
       // A variable set to what it already held sends nothing, and must build all the same.
@@ -3223,7 +3319,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios', 'tabSwitch'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'featureVisibility', 'tabSwitch', 'standardContent', 'mateRelations', 'replicates', 'mateValues', 'instanceUpdates', 'instanceReplace'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'materialLibraries', 'featureFolders', 'configurations', 'variableStudios', 'tabSwitch'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'featureVisibility', 'tabSwitch', 'standardContent', 'mateRelations', 'replicates', 'mateValues', 'instanceUpdates', 'instanceReplace'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
@@ -3249,10 +3345,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       ];
     }
     const parts = changes.filter((c) => 'part' in c);
-    const custom = parts.some((c) => typeof c.material === 'object' && c.material !== null && 'custom' in c.material);
+    const material = (kind: string) => parts.some((c) => typeof c.material === 'object' && c.material !== null && kind in c.material);
+    const custom = material('custom');
+    const library = material('library');
     const configured = changes.some((c) => ['addInput', 'addOption', 'renameInput', 'deleteInput', 'configuration'].some((k) => k in c));
     const studios = changes.some((c) => 'useVariableStudio' in c);
-    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(folders ? ['featureFolders'] : []), ...(configured ? ['configurations'] : []), ...(studios ? ['variableStudios'] : [])];
+    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(library ? ['materialLibraries'] : []), ...(folders ? ['featureFolders'] : []), ...(configured ? ['configurations'] : []), ...(studios ? ['variableStudios'] : [])];
   };
   const functions: Record<string, Kind> = { 'partStudio.change': 'partStudio', 'assembly.change': 'assembly' };
   const answerOf = (name: string, run: Promise<unknown>): Promise<ToolkitAnswer> =>

@@ -430,11 +430,19 @@ export interface NewSketch {
 }
 
 /**
- * A part's material: one of your own, by its name and density in kilograms per cubic metre, as
- * Onshape's Custom tab makes one, or a copy of another part's material, such as one from a library,
- * by that part's id.
+ * A part's material, as Onshape's material dialog sets one:
+ *
+ * - `{ name }` picks a material from Onshape's Material Library by the name the dialog shows, such
+ *   as `'Aluminum - 6061'`.
+ * - `{ name, library }` picks one from another material library your account has, by the library's
+ *   name.
+ * - `{ name, density }` makes one of your own, in kilograms per cubic metre, as the dialog's Custom
+ *   tab does.
+ * - `{ from }` copies another part's material, by that part's id.
+ *
+ * A library material comes from the library's latest version, with every property it defines.
  */
-export type Material = { name: string; density: number } | { from: string };
+export type Material = { name: string } | { name: string; library: string } | { name: string; density: number } | { from: string };
 
 /**
  * A part's properties to set. Each one given is one entry in Onshape's undo list, and the step's one
@@ -729,6 +737,52 @@ export interface ExportedFile {
   name: string;
   /** The file's contents in base64. Left out when the file was saved. */
   data?: string;
+}
+
+/** A file to import: its name, whose extension tells Onshape what kind of file it is, and its contents. */
+export interface FileToImport {
+  /** The file's name, such as `bracket.step`. Onshape names the new tabs after it. */
+  name: string;
+  /** The file's contents in base64, as an export gives them, at most 50 MB. */
+  data: string;
+}
+
+/** The choices Onshape's Import dialog offers for a file imported into a document. Each is left as the dialog first shows it when left out. */
+export interface ImportOptions {
+  /** Combine an assembly's parts into a single Part Studio, with no Assembly, as the dialog's "Combine to a single Part Studio" does. */
+  singlePartStudio?: boolean;
+  /** A mesh file's units, such as an STL file's, which the file does not say. Millimetres if left out, or metres for OBJ, as the dialog first offers. Only a mesh file takes units. */
+  units?: Units['length'];
+  /** Orient the model with its Y axis up, for a file from a program that works that way. */
+  yAxisUp?: boolean;
+  /** Import the appearances the file gives its parts. On if left out. */
+  appearances?: boolean;
+  /** Import the material density the file gives its parts, where its kind of file can say it. */
+  materialDensity?: boolean;
+  /** Make a composite part of the bodies in each Part Studio. Not with `singlePartStudio`. */
+  composite?: boolean;
+  /** Join surfaces whose edges meet into one. Not with `singlePartStudio`. */
+  joinSurfaces?: boolean;
+  /** Clean up an IGES file's shapes, which can take longer. */
+  igesPostprocessing?: boolean;
+}
+
+/** A Part Studio or Assembly an import made. */
+export interface ImportedTab {
+  /** The tab's id, as in its address after `/e/`, which an Assembly's `insert` takes as `from`. */
+  elementId: string;
+  /** The tab's name. */
+  name: string;
+  /** The kind of tab. */
+  type: 'partStudio' | 'assembly';
+}
+
+/** What an import made. */
+export interface ImportResult {
+  /** The tab that holds the file itself, which Onshape makes for every file it imports. */
+  file: { elementId: string; name: string };
+  /** The Part Studios and Assemblies Onshape made from the file. Empty for a file it does not translate into a model, such as an image or a PDF. */
+  tabs: ImportedTab[];
 }
 
 /**
@@ -1203,6 +1257,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.documents.contents': { args: { document: string; version: string }; result: VersionTab[] };
   /** The same as `cadflow.document.featureStudios()`. */
   'cadflow.document.featureStudios': { args: Record<string, never>; result: FeatureStudio[] };
+  /** The same as `cadflow.document.import(file, options)`. */
+  'cadflow.document.import': { args: ImportOptions & { file: FileToImport }; result: ImportResult };
   /** The same as `cadflow.variableStudio.variables()`. */
   'cadflow.variableStudio.variables': { args: Record<string, never>; result: StudioVariable[] };
   /** The same as `cadflow.variableStudio.setVariable(name, expression)`. */
@@ -1585,6 +1641,34 @@ export interface DocumentTools {
    * cadflow.log(studios.map((s) => `${s.name}: ${s.text.split('\n').length} lines`).join(', ') || 'No Feature Studios.');
    */
   featureStudios(): Promise<FeatureStudio[]>;
+  /**
+   * Imports a file into the open workspace, as Onshape's Import dialog does: a STEP, Parasolid,
+   * IGES, SOLIDWORKS or other CAD file, a mesh such as STL or OBJ, an image, a PDF or any other
+   * file. Onshape keeps the file in a tab of its own, and translates a model into new Part Studios
+   * and, for an assembly, an Assembly; an assembly of one instance comes in as a Part Studio alone. The tab on screen stays, and Onshape's own notification shows
+   * the import. It answers once Onshape has made the tabs, naming them, so your next step can insert
+   * or mate what it made. The file can come from your host, or from a file the person dropped on the
+   * page, which your page code hears and reads. Adding tabs has no entry in Onshape's undo list.
+   * Imports run one at a time, so each answers only the tabs its own file made; a tab someone else
+   * adds while one runs is counted with them. After an import that did not finish in time, the next
+   * waits for Onshape to finish it, up to 10 minutes more; tabs it adds after that are counted with
+   * the import running then. An outside program's call is one message of at most
+   * 1 MB, so it can send a file of about 750 KB; a larger file comes through a package.
+   * @places onshape
+   * @throws invalid-args The file has no name or its data is not base64, a choice is not one this function takes, units were given for a file that is not a mesh, or `composite` or `joinSurfaces` came with `singlePartStudio`.
+   * @throws too-large The file is larger than 50 MB.
+   * @throws cannot-edit The person can only view this document.
+   * @throws wrong-place No workspace was open when you asked, or another workspace opened in the tab before the file was sent. Nothing was imported.
+   * @throws rejected Onshape refused the file or could not translate it. The message is Onshape's own. A file it could not translate keeps its tab, as Onshape leaves it.
+   * @throws failed Onshape did not finish in time, its new tabs did not reach the page in time, or it took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. Onshape may still finish: its notifications say when.
+   * @throws not-available Onshape's page has changed and cadflow cannot import. Onshape's own Import may still work.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const step = await cadflow.partStudio.export({ format: 'step' });
+   * const made = await cadflow.document.import({ name: step.name, data: step.data ?? '' });
+   * cadflow.log(`${made.file.name} made ${made.tabs.map((tab) => tab.name).join(', ')}.`);
+   */
+  import(file: FileToImport, options?: ImportOptions): Promise<ImportResult>;
 }
 
 /** A Feature Studio of the document and its FeatureScript. */
@@ -2035,9 +2119,9 @@ export interface PartStudioTools {
    * each next part must come within a minute of the last one's answer. The answer is what every part
    * added.
    * @places onshape
-   * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
+   * @throws invalid-args A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature or material, or `elementId` is no Part Studio of the document. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
-   * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
+   * @throws busy A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place Without `elementId`, the tab on screen is not a Part Studio. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
