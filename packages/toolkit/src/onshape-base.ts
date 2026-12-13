@@ -1,0 +1,325 @@
+// What every part of the toolkit in Onshape's page shares: its pieces, the place on screen, the
+// self-test, and the one table of functions a package calls by name, with one way to answer them.
+// docs/internals/02_onshape.md says what it relies on and why.
+//
+// This code runs in the page's own world, where Onshape's objects are. Each kit (onshape-page.ts,
+// onshape-changes.ts and the rest) adds its pieces and functions to one `PageWorld`, and the build
+// bundles them all into one script (apps/desktop/toolkit-build.ts).
+
+export type Place = 'none' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing';
+export interface ToolkitCheck {
+  piece: string;
+  ok: boolean;
+  message?: string;
+}
+export type ToolkitAnswer = { value: unknown } | { error: { code: string; message: string } };
+export type Any = Record<string, unknown>;
+
+/** Every place in a document. A piece every tab has is looked for in each. */
+export const inDocument: Place[] = ['onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing'];
+const placeNames: Record<Place, string> = {
+  none: 'not an Onshape document',
+  onshape: 'an Onshape document',
+  partStudio: 'a Part Studio',
+  assembly: 'an Assembly',
+  variableStudio: 'a Variable Studio',
+  drawing: 'a Drawing',
+};
+
+/** A piece that is not there, or not in the shape cadflow expects. `piece` is the one that was looked for. */
+export class Missing extends Error {
+  piece: string | undefined;
+}
+/** A failure that answers with its own code. */
+export class Failure extends Error {
+  code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+export const fail = (code: string, message: string) => new Failure(code, message);
+export const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
+/** Whether `value` has a method of each name. */
+export const has = (value: unknown, ...names: string[]) =>
+  (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
+export const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
+export const get = (model: unknown, key: string) => (model as { get: (key: string) => unknown }).get(key);
+export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * Asks a geometry read for what the 3D view draws now, without the wait for the model, as the
+ * selection and the pointer are read. A symbol, so only the toolkit's own code can ask: Electron's
+ * bridge drops it from what a package sends.
+ */
+export const drawnNow = Symbol('drawn now');
+
+// One item a package names: Onshape's id, or else the one item whose name Onshape shows is the one
+// given. A ref of the step's own is the caller's to look up first. None or several is `not-found`,
+// and the message says what is there.
+export const oneNamed = (given: string, items: { id: string; name: string }[], [what, plural]: [string, string], where: string): string => {
+  if (items.some((item) => item.id === given)) return given;
+  const named = items.filter((item) => item.name === given);
+  if (named.length === 1) return named[0]!.id;
+  if (named.length > 1) throw fail('not-found', `${where} has ${named.length} ${plural} named ${given}: give its id, one of ${named.map((item) => item.id).join(', ')}, or rename one.`);
+  const names = items.map((item) => item.name);
+  const listed = names.length > 40 ? `${names.slice(0, 40).join(', ')} and ${names.length - 40} more` : names.join(', ') || 'none';
+  throw fail('not-found', `${where} has no ${what} named ${given}. Its ${plural} are ${listed}.`);
+};
+
+/** One thing found in Onshape's page, with the shape it must have, and the places the self-test looks for it in. */
+export interface Piece {
+  places: Place[];
+  find: () => unknown;
+}
+/** Pieces that are each looked for in the same places. */
+export const piecesIn = (places: Place[], finds: Record<string, () => unknown>): Record<string, Piece> =>
+  Object.fromEntries(Object.entries(finds).map(([name, find]) => [name, { places, find }]));
+/**
+ * A function a package calls by name. `needs` are the pieces it cannot work without, worked out
+ * from its arguments when they decide it. Without `places` it works anywhere, or says itself where not.
+ */
+export interface ToolkitFunction {
+  places?: Place[];
+  needs: string[] | ((args: Any) => string[]);
+  run: (args: Any) => unknown;
+}
+
+export type PageWorld = ReturnType<typeof pageWorld>;
+
+/** The toolkit's shared state in one tab's page: what kits add to, and what answers for them all. */
+export function pageWorld(options: { fail: string[] }, root: unknown = globalThis) {
+  const any = root as Any;
+  const pieces: Record<string, Piece> = Object.create(null);
+  const functions: Record<string, ToolkitFunction> = Object.create(null);
+  // Pieces the self-test could not find stay off until the page loads again.
+  const off = new Map<string, string>();
+
+  function use<T = unknown>(piece: string): T {
+    try {
+      if (off.has(piece)) throw new Missing(off.get(piece));
+      if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
+      return pieces[piece]!.find() as T;
+    } catch (error) {
+      if (error instanceof Missing) error.piece ??= piece;
+      throw error;
+    }
+  }
+  /** Whether `piece` can be used now. */
+  function found(piece: string): boolean {
+    try {
+      use(piece);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  const btTs = () => any.btTs as Any | undefined;
+  // Webpack's own require, the way in to Onshape's modules, whose source can be read before one is required.
+  type Require = ((id: string) => Record<string, unknown>) & { m: Record<string, unknown> };
+  let webpackRequire: Require | undefined;
+  function findRequire(): Require {
+    if (webpackRequire) return webpackRequire;
+    const chunks = any.webpackChunkNewton as { push?: unknown } | undefined;
+    if (!has(chunks, 'push')) throw new Missing("Onshape's code was not found.");
+    let require: Require | undefined;
+    call(chunks, 'push', [[Symbol('cadflow')], {}, (r: Require) => (require = r)]);
+    if (!require || typeof require.m !== 'object') throw shapeless();
+    return (webpackRequire = require);
+  }
+  /** The ids of the modules whose source holds `needle`, read before any is required. */
+  const modulesWith = (needle: string) => {
+    const require = findRequire();
+    return Object.keys(require.m).filter((key) => Function.prototype.toString.call(require.m[key]).includes(needle));
+  };
+  // Onshape's message classes by name, such as ui.GBTUiAddFeatureCall, all in one module of its code.
+  let classes: Map<string, new () => Any> | undefined;
+  function messageClasses(): Map<string, new () => Any> {
+    if (classes) return classes;
+    const ids = modulesWith('getMessageName(){return"ui.GBTUiAddFeatureCall"}');
+    if (ids.length !== 1) throw new Missing('Not found.');
+    const map = new Map<string, new () => Any>();
+    for (const value of Object.values(findRequire()(ids[0]!))) {
+      const proto = (value as { prototype?: { getMessageName?: unknown } } | null)?.prototype;
+      if (typeof value !== 'function' || typeof proto?.getMessageName !== 'function') continue;
+      try {
+        map.set((proto.getMessageName as () => string).call(Object.create(proto as object)), value as new () => Any);
+      } catch {
+        // Not a message class.
+      }
+    }
+    return (classes = map);
+  }
+  const messageClass = (name: string) => {
+    const found = messageClasses().get(name);
+    if (!found) throw new Missing(`Onshape's message ${name} was not found.`);
+    return found;
+  };
+
+  const add = (kit: { pieces?: Record<string, Piece>; functions?: Record<string, ToolkitFunction> }) => {
+    for (const [name, piece] of Object.entries(kit.pieces ?? {})) {
+      if (name in pieces) throw new Error(`Two pieces of the toolkit are named ${name}.`);
+      pieces[name] = piece;
+    }
+    for (const [name, fn] of Object.entries(kit.functions ?? {})) {
+      if (name in functions) throw new Error(`Two functions of the toolkit are named ${name}.`);
+      functions[name] = fn;
+    }
+  };
+  add({
+    pieces: {
+      documentModel: {
+        places: inDocument,
+        find: () => {
+          const found = (((btTs()?.ui as Any | undefined)?.model as Any | undefined)?.document as Any | undefined)?.Model;
+          const document = has(found, 'getOpenDocumentModel') ? call(found, 'getOpenDocumentModel') : undefined;
+          if (document == null) throw new Missing('Not found.');
+          if (!has(document, 'get', 'getActiveElement')) throw shapeless();
+          return document;
+        },
+      },
+      activeElement: {
+        places: inDocument,
+        find: () => {
+          const element = call(use('documentModel'), 'getActiveElement');
+          if (element == null) throw new Missing('Not found.');
+          if (!has(element, 'get') || typeof get(element, 'elementId') !== 'string' || typeof get(element, 'elementType') !== 'number') throw shapeless();
+          return element;
+        },
+      },
+      // What each kind of feature is, as the feature list's specs describe it: what a Part Studio
+      // offers to add, and what a dialog or a change is built from. Each kit checks the part it uses
+      // as a piece of its own, so a part gone turns off only what uses it.
+      featureSpecs: {
+        places: ['partStudio', 'assembly'],
+        find: () => {
+          const found = (((btTs()?.elements as Any | undefined)?.featureSpecs as Any | undefined)?.FeatureSpecManager as Any | undefined)?.instance;
+          if (typeof found !== 'object' || found === null) throw new Missing('Not found.');
+          return found;
+        },
+      },
+      // The configurations of the document's tabs, as Onshape's AngularJS service keeps them: the
+      // instance btTs holds, which changing a configuration goes through too.
+      configurations: {
+        places: ['partStudio'],
+        find: () => {
+          const service = (btTs()?.injector as Any | undefined)?.ConfigurationsService;
+          if (service == null) throw new Missing('Not found.');
+          if (!has(service, 'getElementConfiguration', 'getElementConfigurationPlainObject')) throw shapeless();
+          return service;
+        },
+      },
+    },
+  });
+
+  // The place on screen is read one way, through the document model. Without it the place cannot be
+  // told, which reads as none.
+  function place(): Place {
+    try {
+      const element = use('activeElement');
+      const type = get(element, 'elementType');
+      // Every app tab is type 5; a Drawing is the one whose data is Onshape's drawing app's.
+      if (type === 5 && get(element, 'dataType') === 'onshape-app/drawing') return 'drawing';
+      return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : type === 8 ? 'variableStudio' : 'onshape';
+    } catch {
+      return found('documentModel') ? 'onshape' : 'none';
+    }
+  }
+
+  const answer = (name: string, error: unknown): ToolkitAnswer => {
+    if (error instanceof Failure) return { error: { code: error.code, message: error.message } };
+    if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
+    if (error instanceof Missing) {
+      const what = error.piece ? `cadflow could not find the ${error.piece}. ` : '';
+      return { error: { code: 'not-available', message: `${name} is off: ${what}${error.message} Onshape itself is fine.` } };
+    }
+    return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
+  };
+  /** Refuses `name` with not-available when one of `needs` is off. */
+  const need = (name: string, needs: string[]) => {
+    const missing = needs.find((piece) => off.has(piece) || options.fail.includes(piece));
+    if (missing) throw fail('not-available', `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.`);
+  };
+
+  return {
+    root: any,
+    options,
+    /** The pieces turned off until the page loads again, with why: by the self-test, or by a kit that found one failing. */
+    off,
+    add,
+    use,
+    found,
+    btTs,
+    findRequire,
+    modulesWith,
+    messageClasses,
+    messageClass,
+    place,
+    /** Whether a document is open with its tab on screen, so the self-test can run. What the self-test turned off does not count. */
+    ready(): boolean {
+      try {
+        return pieces.activeElement!.find() !== undefined;
+      } catch {
+        return false;
+      }
+    },
+    /** The id of the tab of the document on screen, or null before one is open. */
+    element(): string | null {
+      try {
+        const id = get(use('activeElement'), 'elementId');
+        return typeof id === 'string' ? id : null;
+      } catch {
+        return null;
+      }
+    },
+    /** The id of the workspace open in the tab, or null before a document is open. */
+    workspace(): string | null {
+      try {
+        const id = get(use('documentModel'), 'workspaceId');
+        return typeof id === 'string' ? id : null;
+      } catch {
+        return null;
+      }
+    },
+    /**
+     * Looks for every piece the place on screen uses, or every piece when the place cannot be told.
+     * With `commit`, a piece not found stays off until the page loads again; without it, the test
+     * only looks, as while Onshape still loads.
+     */
+    selfTest(commit = true): ToolkitCheck[] {
+      const here = place();
+      return Object.entries(pieces)
+        .filter(([, piece]) => here === 'none' || piece.places.includes(here))
+        .map(([name]) => {
+          try {
+            use(name);
+            return { piece: name, ok: true };
+          } catch (error) {
+            const message = error instanceof Missing ? error.message : 'Looking for it failed.';
+            if (commit) off.set(name, message);
+            return { piece: name, ok: false, message };
+          }
+        });
+    },
+    need,
+    /** Runs a toolkit function by name. Never throws. */
+    call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
+      const fn = Object.hasOwn(functions, name) ? functions[name]! : null;
+      if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+      const given = (typeof args === 'object' && args !== null ? args : {}) as Any;
+      try {
+        need(name, typeof fn.needs === 'function' ? fn.needs(given) : fn.needs);
+        const here = fn.places ? place() : null;
+        if (fn.places && !fn.places.includes(here!)) {
+          // The place is read through these two: with one off, it is not known, so say which.
+          need(name, ['documentModel', 'activeElement']);
+          return { error: { code: 'wrong-place', message: `${name} works only in ${fn.places.map((p) => placeNames[p]).join(' or ')}, and the tab on screen is ${placeNames[here!]}.` } };
+        }
+        const value = fn.run(given);
+        return value instanceof Promise ? value.then((settled: unknown) => ({ value: settled }), (error: unknown) => answer(name, error)) : { value };
+      } catch (error) {
+        return answer(name, error);
+      }
+    },
+  };
+}

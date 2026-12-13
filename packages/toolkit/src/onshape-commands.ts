@@ -1,39 +1,15 @@
 // Onshape's own commands: the toolkit's code that lists them, runs them and fills their dialogs, so
 // it names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
 //
-// Like `onshapePage`, `onshapeCommands` runs in the page's own world, copied there as text: it must
-// use nothing from outside its own body. It is a function of its own so that a piece only it needs
-// turns off only these functions.
+// It runs in the page's own world, as onshape-base.ts says.
 
-import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
+import { call, fail, Failure, has, Missing, piecesIn, shapeless, wait, type Any, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
 
-export interface OnshapeCommands {
-  /** Looks for every piece running commands needs, as `OnshapePage.selfTest` does. */
-  selfTest(commit?: boolean): ToolkitCheck[];
-  /**
-   * Runs `onshape.commands`, `onshape.run`, `onshape.closeDialog`, or `onshape.pin`, which only the
-   * page runtime calls, as a run or close is asked for. Any other name answers `unknown-function`.
-   * Never throws.
-   */
-  call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
-}
-
-export function onshapeCommands(options: { fail: string[] }, root: unknown = globalThis): OnshapeCommands {
-  type Any = Record<string, unknown>;
+export function commandsKit(world: PageWorld): void {
   type Tool = { namespace?: string; command: string; commandDetails?: string | null; name: string; ignoreNamespace?: boolean };
   type Parameter = { gbtParameter?: { value?: unknown }; getParameterId(): string; getIsAQuantity?(): boolean; getIsValidatingExpression?(): boolean; getParameterError?(): string | null; setEditableValueUsingDataString(text: string): string | null };
   type FeatureDialog = { featureModel?: { parameters?: Parameter[]; getParameter(id: string): Parameter | null; get(key: string): unknown }; isSketchFeatureController?(): boolean; getIsNewFeature?(): boolean };
-  const any = root as Any;
-  class Missing extends Error {}
-  class Failure extends Error {}
-  const fail = (code: string, message: string) => Object.assign(new Failure(message), { code });
-  // An object, or a class such as Onshape's Model, whose methods are static.
-  const has = (value: unknown, ...names: string[]) =>
-    (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
-  const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
-  const btTs = () => any.btTs as Any | undefined;
-  const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
-  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const { use, btTs } = world;
   // Onshape's result for a dialog closed without its changes: its enum's CANCEL.
   const cancel = 0;
   // How long a command may take to open its dialog (Onshape asks its server for the feature's
@@ -48,7 +24,14 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
   // How long Onshape may take to load its feature specs after the tab shows.
   const loadsWithin = 15_000;
 
-  const pieces: Record<string, () => unknown> = {
+  const places: Place[] = ['partStudio', 'assembly'];
+  const pieces = piecesIn(places, {
+    // Whether the feature specs of the tab on screen have loaded, which a dialog is built from.
+    featureSpecsLoaded: () => {
+      const specs = use('featureSpecs');
+      if (!has(specs, 'getAreFeatureSpecsLoadedForCurrentElement')) throw shapeless();
+      return specs;
+    },
     // The service behind Onshape's toolbar and its tool search.
     toolbar: () => {
       const toolbar = (btTs()?.injector as Any | undefined)?.ElementToolbarService;
@@ -67,7 +50,7 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     // The connection the document's dialogs send their calls over. A dialog's own calls are still
     // on their way a moment after it shows, and an answer that comes after the dialog closed can
     // put back in the feature list what closing it took out.
-    connection: () => {
+    dialogConnection: () => {
       const raw = ((use('dialogs') as Any).elementConnection as Any | undefined)?.connection as Any | undefined;
       if (raw == null) throw new Missing('Not found.');
       if (typeof raw.waitingPromises !== 'object' || raw.waitingPromises === null) throw shapeless();
@@ -80,47 +63,13 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
       if (!has(dispatcher, 'trigger')) throw shapeless();
       return dispatcher;
     },
-    // Onshape loads its feature specs a while after the tab shows. Until then its tool search
-    // offers only some commands, and a feature's dialog does not open.
-    featureSpecs: () => {
-      const specs = (((btTs()?.elements as Any | undefined)?.featureSpecs as Any | undefined)?.FeatureSpecManager as Any | undefined)?.instance;
-      if (specs == null) throw new Missing('Not found.');
-      if (!has(specs, 'getAreFeatureSpecsLoadedForCurrentElement')) throw shapeless();
-      return specs;
-    },
     workspace: () => {
       const model = (((btTs()?.ui as Any | undefined)?.model as Any | undefined)?.document as Any | undefined)?.Model;
       if (model == null) throw new Missing('Not found.');
       if (!has(model, 'getIsInEditableWorkspace')) throw shapeless();
       return model;
     },
-  };
-  const off = new Map<string, string>();
-  function use(piece: string): unknown {
-    if (off.has(piece)) throw new Missing(off.get(piece));
-    if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
-    return pieces[piece]!();
-  }
-
-  const lookFor = (piece: string) => {
-    try {
-      use(piece);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  const placeNow = (): 'partStudio' | 'assembly' | null => {
-    try {
-      const model = (((btTs()?.ui as Any | undefined)?.model as Any | undefined)?.document as Any | undefined)?.Model;
-      const element = call(call(model, 'getOpenDocumentModel'), 'getActiveElement') as { get(key: string): unknown } | null;
-      const type = element?.get('elementType');
-      return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : null;
-    } catch {
-      return null;
-    }
-  };
-
+  });
   // A command's id: its name, then its details when it has some, as an Assembly's mates share one
   // name and a custom feature's details name the Feature Studio it comes from.
   const idOf = (tool: Tool) => (tool.commandDetails ? `${tool.command}:${tool.commandDetails}` : tool.command);
@@ -138,13 +87,13 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
   }
 
   async function loaded(): Promise<void> {
-    if (!(await until(() => (call(use('featureSpecs'), 'getAreFeatureSpecsLoadedForCurrentElement') === true ? true : null), loadsWithin))) {
+    if (!(await until(() => (call(use('featureSpecsLoaded'), 'getAreFeatureSpecsLoadedForCurrentElement') === true ? true : null), loadsWithin))) {
       throw fail('busy', 'Onshape is still loading the tab. Try again in a moment.');
     }
   }
 
   // Whether no call waits on Onshape's server, so the dialog shows all Onshape has done.
-  const idle = () => Object.keys((use('connection') as { waitingPromises: object }).waitingPromises).length === 0;
+  const idle = () => Object.keys((use('dialogConnection') as { waitingPromises: object }).waitingPromises).length === 0;
 
   const featureDialog = () => call(use('dialogs'), 'getActiveFeatureController') as FeatureDialog | null;
   const operationDialog = () => call(use('dialogs'), 'getActiveOperationDialogController') as { onDialogClosed(result: number): void } | null;
@@ -190,7 +139,7 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     // The feature is looked for in the tab it was closed in, and its calls on that tab's connection,
     // whatever tab is on screen after.
     const element = activeTab() as { getNodeModelFromFeatureId?(id: string): unknown } | null;
-    const connection = use('connection') as { waitingPromises: object };
+    const connection = use('dialogConnection') as { waitingPromises: object };
     const quiet = () => Object.keys(connection.waitingPromises).length === 0;
     call(use('commandBus'), 'trigger', 'command:closeAllDialogs', cancel);
     const unconfirmed = 'Onshape was sent the cancel, but cadflow could not confirm the feature it started is gone. Check the feature list.';
@@ -391,78 +340,27 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     if (!checked) throw fail('failed', `Onshape did not finish checking the values for ${label}, so ${await close()} Try again.`);
   }
 
-  const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {
+  const functions: Record<string, ToolkitFunction> = {
     'onshape.commands': {
-      needs: ['toolbar', 'featureSpecs'],
+      places,
+      needs: ['toolbar', 'featureSpecsLoaded'],
       run: async () => {
         await loaded();
         return tools().map(({ tool, id, label }) => ({ id, label, ...(tool.namespace === 'CREATE_FEATURE' && !tool.commandDetails ? { feature: tool.command } : {}) }));
       },
     },
-    'onshape.run': { needs: ['toolbar', 'featureSpecs', 'dialogs', 'connection', 'commandBus', 'workspace'], run },
+    'onshape.run': { places, needs: ['toolbar', 'featureSpecsLoaded', 'dialogs', 'dialogConnection', 'commandBus', 'workspace'], run },
     'onshape.closeDialog': {
-      needs: ['dialogs', 'connection', 'commandBus', 'workspace'],
+      places,
+      needs: ['dialogs', 'dialogConnection', 'commandBus', 'workspace'],
       run: async (args) => {
         const pin = pinOf(args) ?? { tab: tabNow(), dialog: tokenOf(openDialog()) };
         return { closed: await closeDialog(pin.tab, pin.dialog) };
       },
     },
     // Read as a run or close is asked for, before it waits its turn; only the page runtime asks.
-    'onshape.pin': { needs: ['dialogs', 'workspace'], run: (): Pin => ({ tab: tabNow(), dialog: tokenOf(openDialog()) }) },
+    'onshape.pin': { places, needs: ['dialogs', 'workspace'], run: (): Pin => ({ tab: tabNow(), dialog: tokenOf(openDialog()) }) },
   };
 
-  return {
-    selfTest(commit = true) {
-      // The place is read through Onshape's document model, the workspace piece. Without it this tab
-      // cannot be told from one that is no Part Studio or Assembly, so every piece is looked for.
-      if (!placeNow() && lookFor('workspace')) return [];
-      return Object.keys(pieces).map((piece) => {
-        try {
-          use(piece);
-          return { piece, ok: true };
-        } catch (error) {
-          const message = error instanceof Missing ? error.message : 'Looking for it failed.';
-          if (commit) off.set(piece, message);
-          return { piece, ok: false, message };
-        }
-      });
-    },
-    call(name, args) {
-      const fn = Object.hasOwn(functions, name) ? functions[name]! : null;
-      if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
-      const missing = fn.needs.find((piece) => off.has(piece) || options.fail.includes(piece));
-      if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
-      if (!placeNow()) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and the tab on screen is neither.` } };
-      const failure = (error: unknown): ToolkitAnswer => {
-        if (error instanceof Failure) return { error: { code: (error as Failure & { code: string }).code, message: error.message } };
-        if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
-        if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: ${error.message} Onshape itself is fine.` } };
-        return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
-      };
-      try {
-        const value = fn.run(typeof args === 'object' && args !== null ? (args as Any) : {});
-        return value instanceof Promise ? value.then((settled: unknown) => ({ value: settled }), failure) : { value };
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  };
-}
-
-/** The toolkit with Onshape's own commands added to it. */
-export function withCommands(page: OnshapePage, commands: OnshapeCommands): OnshapePage {
-  return {
-    ready: () => page.ready(),
-    place: () => page.place(),
-    element: () => page.element(),
-    workspace: () => page.workspace(),
-    watch: (kind, fn) => page.watch(kind, fn),
-    selfTest: (commit) => [...page.selfTest(commit), ...commands.selfTest(commit)],
-    // An onshape function the commands do not have, such as onshape.undo, is the toolkit's under them.
-    call: (name, args) => {
-      const answer = name.startsWith('onshape.') ? commands.call(name, args) : null;
-      if (answer === null || (!(answer instanceof Promise) && 'error' in answer && answer.error.code === 'unknown-function')) return page.call(name, args);
-      return answer;
-    },
-  };
+  world.add({ pieces, functions });
 }
