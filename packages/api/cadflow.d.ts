@@ -149,7 +149,7 @@ export interface FetchBytes {
   ok: boolean;
   /** The headers, by lowercase name. */
   headers: { [name: string]: string };
-  /** The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this. */
+  /** The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this; `new TextDecoder().decode(Uint8Array.fromBase64(data))` reads text from it. */
   data: string;
 }
 

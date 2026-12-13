@@ -96,6 +96,17 @@ const kept = await cadflow.files.read('bolt.png', { as: 'base64' });
 await cadflow.net.fetch('https://example.com/upload', { method: 'POST', headers: { 'content-type': 'image/png' }, body: kept, as: 'base64' });
 ```
 
+Host code turns bytes into text and back as page code does: `Uint8Array.fromBase64` and `toBase64` for base64, and `TextEncoder` and `TextDecoder` for UTF-8. So an upload whose answer is JSON reads it like this:
+
+```ts host
+const mesh = new TextEncoder().encode('solid bolt\nendsolid bolt\n');
+const answer = await cadflow.net.fetch('https://example.com/quote', { method: 'POST', body: mesh.toBase64(), as: 'base64' });
+const quote = JSON.parse(new TextDecoder().decode(Uint8Array.fromBase64(answer.data)));
+cadflow.log(`Quoted: ${JSON.stringify(quote)}`);
+```
+
+In host code, `TextDecoder` reads UTF-8 only, and decodes all of its bytes at once.
+
 In host code, `cadflow` has `files`, `net` and `programs`, and the parts that need no page: commands, functions, settings, `notify` and `log`. The toolkit and events work only in page code, and throw `not-available` in the host; files, the network and programs throw it in page code. Host code calls its own page functions, and those of the packages it needs, in the tab on screen.
 
 Host code is plain JavaScript with nothing else in scope: no `require`, `process` or `fetch`. It cannot make code from text with `eval` or `new Function`, and cadflow refuses host code that holds an `import()`, even in a string. Bundle what it uses into the one file, and use `cadflow` for anything outside its own memory. A path, an address or a program outside what your manifest asks for is refused with `not-allowed`.

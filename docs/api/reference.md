@@ -2910,7 +2910,7 @@ What a request answered when you asked for `as: 'base64'`.
 | `status` | `number` | The status, such as 200. |
 | `ok` | `boolean` | Whether the status is from 200 to 299. |
 | `headers` | `{ [name: string]: string }` | The headers, by lowercase name. |
-| `data` | `string` | The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this. |
+| `data` | `string` | The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this; `new TextDecoder().decode(Uint8Array.fromBase64(data))` reads text from it. |
 
 ### FetchOptions
 

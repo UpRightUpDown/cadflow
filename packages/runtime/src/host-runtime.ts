@@ -72,6 +72,91 @@ const bootstrap = `'use strict';
   const describe = (error) => { try { return S(error && typeof error === 'object' && 'message' in error ? error.message : error); } catch { return 'It failed.'; } };
   const codeOf = (error) => { try { return error && typeof error.code === 'string' ? error.code : 'failed'; } catch { return 'failed'; } };
   const fail = (code, message) => { const error = new E(message); error.code = code; return error; };
+  // UTF-8 text to bytes and back, as the web's TextEncoder and TextDecoder do. They are made here,
+  // in the context, so no object from outside it reaches the package's code.
+  const U8 = Uint8Array;
+  const AB = ArrayBuffer;
+  class TextEncoder {
+    get encoding() { return 'utf-8'; }
+    encode(input = '') {
+      const text = S(input);
+      const out = new U8(text.length * 3);
+      let n = 0;
+      for (let i = 0; i < text.length; i++) {
+        let c = text.charCodeAt(i);
+        if (c >= 0xd800 && c <= 0xdfff) {
+          const d = c <= 0xdbff && i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+          if (d >= 0xdc00 && d <= 0xdfff) { c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00); i++; } else c = 0xfffd;
+        }
+        if (c < 0x80) out[n++] = c;
+        else if (c < 0x800) { out[n++] = 0xc0 | (c >> 6); out[n++] = 0x80 | (c & 63); }
+        else if (c < 0x10000) { out[n++] = 0xe0 | (c >> 12); out[n++] = 0x80 | ((c >> 6) & 63); out[n++] = 0x80 | (c & 63); }
+        else { out[n++] = 0xf0 | (c >> 18); out[n++] = 0x80 | ((c >> 12) & 63); out[n++] = 0x80 | ((c >> 6) & 63); out[n++] = 0x80 | (c & 63); }
+      }
+      return out.slice(0, n);
+    }
+  }
+  const utf8 = ['unicode-1-1-utf-8', 'unicode11utf8', 'unicode20utf8', 'utf-8', 'utf8', 'x-unicode20utf8'];
+  class TextDecoder {
+    #fatal;
+    #ignoreBOM;
+    constructor(label = 'utf-8', options = {}) {
+      if (!utf8.includes(S(label).trim().toLowerCase())) throw new RangeError('Host code decodes UTF-8 only.');
+      this.#fatal = Boolean(options && options.fatal);
+      this.#ignoreBOM = Boolean(options && options.ignoreBOM);
+    }
+    get encoding() { return 'utf-8'; }
+    get fatal() { return this.#fatal; }
+    get ignoreBOM() { return this.#ignoreBOM; }
+    decode(input, options) {
+      if (options && options.stream) throw new TypeError('Host code decodes the whole of its bytes at once.');
+      let bytes;
+      if (input === undefined) bytes = new U8(0);
+      else if (input instanceof AB) bytes = new U8(input);
+      else if (AB.isView(input)) bytes = new U8(input.buffer, input.byteOffset, input.byteLength);
+      else throw new TypeError('Give it an ArrayBuffer, a typed array or a DataView.');
+      let i = !this.#ignoreBOM && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+      const units = new Uint16Array(bytes.length + 1);
+      let n = 0;
+      let need = 0;
+      let point = 0;
+      let lower = 0x80;
+      let upper = 0xbf;
+      const bad = () => {
+        if (this.#fatal) throw new TypeError('That is not UTF-8.');
+        units[n++] = 0xfffd;
+      };
+      // The web's UTF-8 decoder: each broken sequence becomes one U+FFFD, and the byte that broke it
+      // starts again.
+      for (; i < bytes.length; i++) {
+        const b = bytes[i];
+        if (need === 0) {
+          if (b <= 0x7f) units[n++] = b;
+          else if (b >= 0xc2 && b <= 0xdf) { need = 1; point = b & 0x1f; }
+          else if (b >= 0xe0 && b <= 0xef) { if (b === 0xe0) lower = 0xa0; if (b === 0xed) upper = 0x9f; need = 2; point = b & 0xf; }
+          else if (b >= 0xf0 && b <= 0xf4) { if (b === 0xf0) lower = 0x90; if (b === 0xf4) upper = 0x8f; need = 3; point = b & 7; }
+          else bad();
+          continue;
+        }
+        if (b < lower || b > upper) {
+          need = 0; lower = 0x80; upper = 0xbf;
+          bad();
+          i--;
+          continue;
+        }
+        lower = 0x80; upper = 0xbf;
+        point = (point << 6) | (b & 0x3f);
+        if (--need === 0) {
+          if (point > 0xffff) { point -= 0x10000; units[n++] = 0xd800 + (point >> 10); units[n++] = 0xdc00 + (point & 0x3ff); }
+          else units[n++] = point;
+        }
+      }
+      if (need !== 0) bad();
+      let text = '';
+      for (let k = 0; k < n; k += 8192) text += S.fromCharCode(...units.subarray(k, Math.min(k + 8192, n)));
+      return text;
+    }
+  }
   return (outerSend, startText) => {
     const start = parse(startText);
     // Answers whether the message could be written as JSON. What send throws never reaches the package.
@@ -275,6 +360,8 @@ const bootstrap = `'use strict';
     globalThis.setInterval = timer(true);
     globalThis.clearTimeout = clear;
     globalThis.clearInterval = clear;
+    globalThis.TextEncoder = TextEncoder;
+    globalThis.TextDecoder = TextDecoder;
     let failed = false;
     globalThis.__cadflowFailed = (error) => { failed = true; send({ op: 'failed', message: describe(error), stack: (() => { try { return S(error && error.stack || ''); } catch { return ''; } })() }); };
     const answer = (call, run) => {
