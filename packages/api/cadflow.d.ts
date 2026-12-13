@@ -2547,42 +2547,36 @@ export type ScreenNode = ScreenElement | string | number | boolean | null | unde
 export type Component<P> = (props: P) => ScreenNode;
 
 /**
- * A press, move or release of the pointer on one of your elements. `clientX` and `clientY` are the page's, in
- * pixels. For a drag, call `currentTarget.setPointerCapture(pointerId)` on the press, so the moves
+ * A press, move or release of the pointer on one of your elements. For a drag, call `currentTarget.setPointerCapture(pointerId)` on the press, so the moves
  * and the release still come while the pointer is outside the element.
  */
 export interface ElementPointerEvent {
+  /** Across the page, in pixels. */
   readonly clientX: number;
+  /** Down the page, in pixels. */
   readonly clientY: number;
   /** The button that changed: 0 is the main one. */
   readonly button: number;
   /** The buttons held, one bit each: 1 is the main one. */
   readonly buttons: number;
+  /** Which pointer it is, for `setPointerCapture`. */
   readonly pointerId: number;
+  /** Whether Shift was held. */
   readonly shiftKey: boolean;
+  /** Whether Ctrl was held. */
   readonly ctrlKey: boolean;
+  /** Whether Alt was held. */
   readonly altKey: boolean;
+  /** Whether the Windows or Command key was held. */
   readonly metaKey: boolean;
   /** The element the handler is on. */
   readonly currentTarget: { setPointerCapture(pointerId: number): void; releasePointerCapture(pointerId: number): void; getBoundingClientRect(): { left: number; top: number; width: number; height: number } };
   /** Stops the browser's own reaction, such as selecting text while dragging. */
-  preventDefault(): void;
+  readonly preventDefault: () => void;
 }
 
-/** What a plain element such as `div` or `span` takes. `className` takes the layout classes the guide lists. */
-export type ElementProps = {
-  className?: string;
-  title?: string;
-  key?: string | number;
-  style?: { [name: string]: string | number };
-  onClick?: () => void;
-  onPointerDown?: (event: ElementPointerEvent) => void;
-  onPointerMove?: (event: ElementPointerEvent) => void;
-  onPointerUp?: (event: ElementPointerEvent) => void;
-  /** The pointer was lost mid-drag, as when the window lost it: end the drag as if released. */
-  onPointerCancel?: (event: ElementPointerEvent) => void;
-  [attribute: `aria-${string}`]: string | boolean | undefined;
-};
+/** What a plain element such as `div` or `span` takes. `className` takes the layout classes the guide lists. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release. */
+export type ElementProps = { className?: string; title?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
 
 /**
  * React 19, as `cadflow.screen.React`. Your package's page code gets its own copy, apart from every

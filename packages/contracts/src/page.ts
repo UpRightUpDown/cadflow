@@ -109,7 +109,7 @@ const pixels = z.number().int().min(0).max(100_000);
  * Where the person left a floating panel: its distance in CSS pixels from the nearest corner of the
  * 3D view, and the size they gave it, if they did.
  */
-export const panelPlace = z.object({
+const panelPlace = z.object({
   corner: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']),
   x: pixels,
   y: pixels,

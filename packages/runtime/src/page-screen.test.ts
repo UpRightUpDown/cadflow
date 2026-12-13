@@ -137,7 +137,7 @@ describe('PageScreen', () => {
     const a = screen.raw(pkg('acme.a'), () => true);
     const b = screen.raw(pkg('acme.b'), () => true);
     a.place({ place: 'side' });
-    b.place({ place: 'float', corner: 'top-left' });
+    b.place({ place: 'float', corner: 'top-left', title: 'Globex' });
     a.toolbar([{ command: 'acme.a.go', icon: 'ruler' }]);
     a.take(() => {});
     a.failed('Cannot read properties of undefined', 'at Panel');
@@ -199,7 +199,7 @@ describe('PageScreen, council round 1', () => {
   it('makes room for a side panel once the toolkit is ready, when it was not as the panel showed', () => {
     const rooms: number[] = [];
     let kit: OnshapeScreen | null = null;
-    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
     screen.raw(pkg('acme.a'), () => true).place({ place: 'side' });
     kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, project: () => [], makeRoom: (width: number) => (rooms.push(width), true) } as unknown as OnshapeScreen;
@@ -217,7 +217,7 @@ describe('PageScreen, council round 1', () => {
   });
 
   it('takes the pointer only where there is a 3D view, and the keyboard alone anywhere', () => {
-    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null } as unknown as OnshapeScreen;
     const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
     const a = screen.raw(pkg('acme.a'), () => true);
@@ -228,7 +228,7 @@ describe('PageScreen, council round 1', () => {
   it('gives input back when the person moves to another tab of the document, and shows a point only in its own', () => {
     let element = 'ps1';
     const shown: boolean[] = [];
-    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: (_id: string, _x: number, _y: number, on: boolean) => shown.push(on), theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: (_id: string, _x: number, _y: number, on: boolean) => shown.push(on), float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const kit = { rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: null }), theme: () => 'light', watch: () => null, project: (points: number[][]) => points.map(() => ({ x: 10, y: 10 })), makeRoom: () => true } as unknown as OnshapeScreen;
     const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {}, element: () => element });
     const told: ScreenInput[] = [];

@@ -1479,13 +1479,14 @@ if (part !== undefined) {
 highlight(items: ViewItem[], options?: HighlightOptions): Promise<{ items: ViewItem[] }>;
 ```
 
-Highlights items in the 3D view in Onshape's own highlight, in place of your package's last highlight. It is the blue Onshape uses for a comment's items, apart from the person's selection. Each package's highlight shows beside the others'. An empty list clears yours. Answers the items shown.
+Highlights items in the 3D view in Onshape's own highlight, in place of your package's last highlight. It is the blue Onshape uses for a comment's items, or the `color` you give. The person's selection draws over it, and while the pointer is on an item of yours in a colour, Onshape's hover shows there instead. Each package's highlight shows beside the others'. An empty list clears yours. Answers the items shown.
 
 **Works in:** a Part Studio, an Assembly.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: An item is not one Onshape shows in this tab, or is not in a shape this function takes. Nothing of the call shows.
+- `invalid-args`: An item is not one Onshape shows in this tab, or is not in a shape this function takes, or `color` is not `#rrggbb`. Nothing of the call shows.
+- `busy`: The tab already shows five colours of highlight and yours is not one of them. Nothing of the call shows.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot find its highlights.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -1496,6 +1497,7 @@ Highlights items in the 3D view in Onshape's own highlight, in place of your pac
 const [part] = await cadflow.partStudio.parts();
 await cadflow.view.highlight([part.id], { outline: true });
 cadflow.log(`Outlined ${part.name}.`);
+await cadflow.view.highlight([part.id], { color: '#9b6fe6' });
 await cadflow.view.highlight([]);
 ```
 
@@ -2152,6 +2154,29 @@ Runs a program on the person's computer by its name, as their command line finds
 ```ts
 const git = await cadflow.programs.run('git', ['--version']);
 cadflow.log(git.code === 0 ? git.stdout.trim() : `git failed: ${git.stderr}`);
+```
+
+### cadflow.clipboard.writeText
+
+```ts
+writeText(text: string): Promise<void>;
+```
+
+Puts text on the system's clipboard in place of what was there, as the person's own copy does, so they can paste it in any program.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `text` is not text, or is longer than a million characters.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const info = await cadflow.document.info();
+await cadflow.clipboard.writeText(JSON.stringify(info, null, 2));
+cadflow.log('Copied the document info.');
 ```
 
 ### cadflow.notify
@@ -3060,7 +3085,7 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.selection.items` | `{ args: Record<string, never>; result: Selected[] }` | The same as `cadflow.selection.items()`. |
 | `cadflow.selection.pointer` | `{ args: Record<string, never>; result: { item: Selected \| null; at: Point \| null } }` | The same as `cadflow.selection.pointer()`. |
 | `cadflow.selection.set` | `{ args: { ids: string[]; add?: boolean }; result: Selected[] }` | The same as `cadflow.selection.set(ids, { add })`. |
-| `cadflow.view.highlight` | `{ args: { items: ViewItem[]; outline?: boolean }; result: { items: ViewItem[] } }` | The same as `cadflow.view.highlight(items, options)`. |
+| `cadflow.view.highlight` | `{ args: { items: ViewItem[]; outline?: boolean; color?: string }; result: { items: ViewItem[] } }` | The same as `cadflow.view.highlight(items, options)`. |
 | `cadflow.view.isolate` | `{ args: { items: ViewItem[]; opacity?: number; internal?: boolean; selectable?: boolean }; result: { items: ViewItem[] } }` | The same as `cadflow.view.isolate(items, options)`. |
 | `cadflow.onshape.commands` | `{ args: Record<string, never>; result: OnshapeCommand[] }` | The same as `cadflow.onshape.commands()`. |
 | `cadflow.onshape.run` | `{ args: { id: string; values?: { [id: string]: string \| boolean } }; result: { dialog: boolean } }` | The same as `cadflow.onshape.run(id, values)`. |
@@ -3167,11 +3192,12 @@ export type ViewItem = string | InstanceEntity;
 
 ### HighlightOptions
 
-How `view.highlight` draws: filled, or with `outline` only the edges around each item.
+How `view.highlight` draws: filled, or with `outline` only the edges around each item, in the comment blue or a colour of yours.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `outline` | `boolean` | Draws only the edges around each item. |
+| `color` | `string` | The colour to draw in, as `#rrggbb`. Without it, the highlight is the blue of Onshape's comments. A tab shows at most five colours at once, besides that blue, across every package. |
 
 ### IsolateOptions
 
@@ -3219,12 +3245,30 @@ A component: a function that takes its props and answers what to draw.
 export type Component<P> = (props: P) => ScreenNode;
 ```
 
+### ElementPointerEvent
+
+A press, move or release of the pointer on one of your elements. For a drag, call `currentTarget.setPointerCapture(pointerId)` on the press, so the moves and the release still come while the pointer is outside the element.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `clientX` | `number` | Across the page, in pixels. |
+| `clientY` | `number` | Down the page, in pixels. |
+| `button` | `number` | The button that changed: 0 is the main one. |
+| `buttons` | `number` | The buttons held, one bit each: 1 is the main one. |
+| `pointerId` | `number` | Which pointer it is, for `setPointerCapture`. |
+| `shiftKey` | `boolean` | Whether Shift was held. |
+| `ctrlKey` | `boolean` | Whether Ctrl was held. |
+| `altKey` | `boolean` | Whether Alt was held. |
+| `metaKey` | `boolean` | Whether the Windows or Command key was held. |
+| `currentTarget` | `{ setPointerCapture(pointerId: number): void; releasePointerCapture(pointerId: number): void; getBoundingClientRect(): { left: number; top: number; width: number; height: number } }` | The element the handler is on. |
+| `preventDefault` | `() => void` | Stops the browser's own reaction, such as selecting text while dragging. |
+
 ### ElementProps
 
-What a plain element such as `div` or `span` takes. `className` takes the layout classes the guide lists.
+What a plain element such as `div` or `span` takes. `className` takes the layout classes the guide lists. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release.
 
 ```ts
-export type ElementProps = { className?: string; title?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; [attribute: `aria-${string}`]: string | boolean | undefined };
+export type ElementProps = { className?: string; title?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
 ```
 
 ### ReactApi
@@ -3267,6 +3311,19 @@ A text box's props.
 | `disabled` | `boolean` | Greys the box out. |
 | `aria-label` | `string` | What a screen reader says the box is for. |
 
+### TextareaProps
+
+A text box for several lines' props. Enter starts a new line.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `value` | `string` | The text in the box, when your component keeps it in state. |
+| `onChange` | `(event: { target: { value: string } }) => void` | Runs on each change; read the text from `event.target.value`. |
+| `placeholder` | `string` | Grey text shown while the box is empty. |
+| `rows` | `number` | How many lines tall it starts. It grows with its text, up to about twelve lines, then scrolls. |
+| `disabled` | `boolean` | Greys the box out. |
+| `aria-label` | `string` | What a screen reader says the box is for. |
+
 ### SwitchProps
 
 A switch's props.
@@ -3302,6 +3359,7 @@ cadflow's components, as the shell uses them, in cadflow's design and Onshape's 
 | `NativeSelect` | `Component<NativeSelectProps>` | The system's own list to choose from. |
 | `Progress` | `Component<{ value: number }>` | How much of a task is done, from 0 to 1. |
 | `Switch` | `Component<SwitchProps>` | An on and off switch. |
+| `Textarea` | `Component<TextareaProps>` | A text box for several lines, such as notes or a longer prompt. |
 
 ### Corner
 
@@ -3313,7 +3371,7 @@ export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
 ### Where
 
-Where `screen.show` puts your interface. `side` is a panel beside the document, and `float` a panel over the 3D view, each with your title and a close button cadflow draws; `onClose` runs when the person closes it. `point` is a label pinned to a point in the model, which follows the view as it turns, and `pointer` a label by the pointer over the view.
+Where `screen.show` puts your interface. `side` is a panel beside the document, and `float` a panel over the 3D view, each with your title and a close button cadflow draws; `onClose` runs when the person closes it. The person moves a `float` panel by its title and sizes it from its lower right corner, and cadflow shows your panel of that title where they last left it, in every tab, until they choose Put panels back. `point` is a label pinned to a point in the model, which follows the view as it turns, and `pointer` a label by the pointer over the view.
 
 ```ts
 export type Where = { place: 'side'; title: string; onClose?: () => void } | { place: 'float'; title: string; corner?: Corner; onClose?: () => void } | { place: 'point'; at: Point } | { place: 'pointer' };

@@ -839,7 +839,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         inKind.set(key, made);
       }
     }
-    for (const kind of [...drawn.keys()]) if (!desired.has(kind)) giveBack(kit, kind);
+    for (const kind of drawn.keys()) if (!desired.has(kind)) giveBack(kit, kind);
     for (const [kind, inKind] of desired) {
       const color = [...kinds].find(([, k]) => k === kind)![0];
       let entry = drawn.get(kind);
@@ -977,7 +977,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     if (element === shownIn) return;
     shownIn = element;
     highlighted.clear();
-    for (const kind of [...drawn.keys()]) {
+    for (const kind of drawn.keys()) {
       try {
         giveBack(use('highlights') as Highlights, kind);
       } catch {
