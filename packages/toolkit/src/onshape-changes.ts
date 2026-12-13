@@ -148,6 +148,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     ],
     featureFolders: ['partstudiofolders.GBTUiCreateFolder', 'partstudiofolders.GBTUiDeleteFolder'],
     assemblyFolders: ['ui.assembly.GBTUiCreateAssemblyFolder', 'ui.assembly.GBTUiAssemblyRestructure'],
+    featureVisibility: ['ui.assembly.GBTUiSetFeatureOccurrenceVisibility', 'assembly.GBTFeatureReference'],
     instanceUpdates: [
       'ui.assembly.GBTUiUpdateExternalReferences',
       'ui.externalreference.GBTChangeReferenceItem',
@@ -370,6 +371,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (!data || !has(proto, 'isValidData', 'getMateType', 'getFirstTransform', 'getSecondTransform')) throw shapeless();
       return (mateData = data);
     },
+    // The eye of the origin's, a mate's or a mate connector's row.
+    featureVisibility: () => classesFor('featureVisibility'),
     assemblyFolders: () => {
       classesFor('assemblyFolders');
       if (!has(active(), 'createDeleteFolderMessage')) throw shapeless();
@@ -3177,6 +3180,37 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           },
           landed: there,
         });
+      } else if ('hide' in change && !(known.get(change.hide)?.kind === 'instance' || (!known.has(change.hide) && isInstance(change.hide)))) {
+        use('featureVisibility');
+        const given = change.hide;
+        const ref = known.get(given);
+        if (ref?.kind === 'folder' || (!ref && isTreeFolder(given))) throw new RangeError(`${given} is a folder. Hide the instances in it.`);
+        if (ref?.kind === 'mateFolder' || (!ref && isMateFolder(given))) throw new RangeError(`${given} is a folder of mates. Hide the mates in it.`);
+        if (ref?.kind === 'parametric' || (!ref && isParametric(given))) throw new RangeError(`${given} is a pattern or mirror. Hide the instances it makes.`);
+        const origin = !ref && given === 'origin';
+        if (!origin && !ref && !featureNode(given)) throw new RangeError(`${given} is not an instance, mate or mate connector in this Assembly, nor its origin or a ref an earlier change in this step gave.`);
+        if (ref ? !(ref.kind === 'connector' || ref.joint) : !origin && !['mate', 'mateConnector'].includes(String(featureNode(given)!.featureType))) {
+          throw new RangeError(`${given} is a group, relation or replicate, which has no eye to hide it. Hide a mate, a mate connector or the origin.`);
+        }
+        // The origin's tree node is Onshape's own, by the feature id its eye sends.
+        const id = origin ? () => 'Origin' : feature(given);
+        const is = () => {
+          const node = assembly().tree.get(origin ? 'Origin' : (matePathOf(id()) ?? ''));
+          if (!node) throw gone(id());
+          // A hidden row's tree node has the second of its common flags.
+          return ((Number(node.commonFlags) & 2) === 2) === change.hidden;
+        };
+        prepared.push({
+          start() {
+            if (is()) return null;
+            // As the row's eye sends it, for the origin, a mate or a mate connector alike.
+            const features = [make('assembly.GBTFeatureReference', { featureId: id(), occurrence: make('assembly.GBTOccurrence', { path: [] }) })];
+            const message = make('ui.assembly.GBTUiSetFeatureOccurrenceVisibility', { elementId, features, visibility: change.hidden ? 1 : 2, handleFeatureForGroup: true });
+            message.editDescription = label(message.constructEditMessage(change.hidden ? 'Hide' : 'Show', origin ? 'Origin' : String(featureOf(id()).name_)));
+            return sends(message);
+          },
+          landed: is,
+        });
       } else if ('fix' in change || 'hide' in change) {
         const fixing = 'fix' in change;
         const given = fixing ? change.fix : change.hide;
@@ -3995,6 +4029,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       'assemblyFolders',
       'assemblyFeatures',
       'assemblySuppression',
+      'featureVisibility',
       'tabSwitch',
       'standardContent',
       'mateRelations',
