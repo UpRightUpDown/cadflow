@@ -76,12 +76,12 @@ try {
   await app.windowShot('picture');
 
   // The picture goes back as bytes, and the quote's JSON, with a character outside ASCII, reads whole.
-  const quote = await client.call(packagesEval, {
-    id: 'acme.catalogue',
-    code: `return await cadflow.functions.call('acme.catalogue.quote', { url: ${JSON.stringify(`http://localhost:${port}/quote`)}, picture: ${JSON.stringify(picture.toString('base64'))} });`,
-  });
-  assert.deepEqual(quote.result, { bytes: picture.length, part: 'M6 × 20' });
-  console.log(`  the host sent the picture back as ${picture.length} bytes and read the quote: ${JSON.stringify(quote.result)}`);
+  const quote = await app.evaluate(
+    'acme.catalogue',
+    `return await cadflow.functions.call('acme.catalogue.quote', { url: ${JSON.stringify(`http://localhost:${port}/quote`)}, picture: ${JSON.stringify(picture.toString('base64'))} });`,
+  );
+  assert.deepEqual(quote, { bytes: picture.length, part: 'M6 × 20' });
+  console.log(`  the host sent the picture back as ${picture.length} bytes and read the quote: ${JSON.stringify(quote)}`);
 
   // Page code reaches the sites its manifest names and no other. A no-cors request settles whatever
   // the site answers, so only the world's policy can refuse it.
