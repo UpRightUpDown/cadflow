@@ -57,10 +57,12 @@ A `pointer` label follows the pointer over the view instead.
 
 ```ts
 cadflow.commands.handle('acme.hole', async () => {
-  const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the inside of a hole', filter: (item) => item.surface === 'cylinder' });
+  // A face cadflow could not read fully has no `hole` or radius, so the filter leaves it out.
+  const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the inside of a hole', filter: (item) => item.hole === true && item.radius !== undefined });
   if (face === null) return { cancelled: true };
-  if (face.at) cadflow.screen.show({ place: 'point', at: face.at }, `${((face.radius ?? 0) * 2).toFixed(1)} mm across`);
-  return { across: (face.radius ?? 0) * 2 };
+  const across = (face.radius ?? Number.NaN) * 2;
+  if (face.at) cadflow.screen.show({ place: 'point', at: face.at }, `${across.toFixed(1)} mm across`);
+  return { across };
 });
 ```
 

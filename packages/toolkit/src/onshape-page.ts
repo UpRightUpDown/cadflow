@@ -428,7 +428,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   // Onshape keeps metres in the part's own frame; the api speaks millimetres in the tab's frame.
   type Vec = number[];
   type Mesh = { points?: ArrayLike<number>; indices?: ArrayLike<number>; primitiveType?: number };
-  type Meta = { bodyId?: unknown; geometries?: Record<string, unknown>[]; meshIncrement?: Mesh };
+  type Meta = { bodyId?: unknown; featureIds?: unknown[]; geometries?: Record<string, unknown>[]; meshIncrement?: Mesh };
   type Body = { isTessellationLoaded?: unknown; isSketchBody?: unknown; isComposite?: unknown; isFlattenedSheetMetalBody?: unknown; isBendCenterLineBody?: unknown; constituentBodyIds_?: unknown; bounds?: { min?: Vec; max?: Vec } };
   type Studio = { id?: unknown; microversionIdAndConfiguration?: { microversion?: { theId?: unknown } }; bodyComponent?: { idToMetaData?: Record<string, Meta | undefined>; bodyMetaData?: Record<string, Body | undefined> } };
   type Occurrence = { partIds?: unknown; occurrenceData?: { occurrence?: unknown; transform?: Record<string, number> } };
@@ -457,8 +457,14 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     return Array.from({ length: Math.floor(flat.length / 3) }, (_, i) => flat.slice(i * 3, i * 3 + 3));
   };
   const furthest = (points: Vec[], from: (p: Vec) => number) => points.reduce((best, p) => (from(p) > from(best) ? p : best), points[0]!);
-  // What a face, edge or vertex of a part is, where `frame` puts it.
+  // What a face, edge or vertex of a part is, where `frame` puts it, with the part it is on and the
+  // feature that made it. Selection and pick answer their items from this too, so they read the same.
   const itemOf = (id: string, meta: Meta | undefined, frame: Frame): Record<string, unknown> | null => {
+    const shape = shapeOf(id, meta, frame);
+    const feature = meta?.featureIds?.[0];
+    return shape && { ...shape, part: String(meta!.bodyId), ...(typeof feature === 'string' ? { feature } : {}) };
+  };
+  const shapeOf = (id: string, meta: Meta | undefined, frame: Frame): Record<string, unknown> | null => {
     const geometry = meta?.geometries?.[0];
     // Only the faces, edges and vertices of parts: planes and sketches have no body.
     if (!meta || !geometry || meta.bodyId == null) return null;
@@ -519,8 +525,12 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   };
   // The Part Studio on screen as the 3D view drew it, once the view shows the model as it is now.
   // The view draws another tab, or a change, a moment after the feature list shows it, and ids are
-  // only unique within a tab, so the read is of the tab on screen as it was asked.
-  const drawnStudio = (): Promise<{ studio: Studio; meta: Record<string, Meta | undefined>; bodies: Record<string, Body | undefined> }> => {
+  // only unique within a tab, so the read is of the tab on screen as it was asked. `now` reads what
+  // the view draws at once, as the selection and the pointer are on it: with a feature's dialog open,
+  // the view shows its preview, which never is the model as it is. It never waits: while the view
+  // still shows another tab, whose ids may be the same, it refuses.
+  const notShown = () => new Refused('The 3D view does not show the tab on screen yet.');
+  const drawnStudio = (now = false): Promise<{ studio: Studio; meta: Record<string, Meta | undefined>; bodies: Record<string, Body | undefined> }> => {
     const elementId = get(use('activeElement'), 'elementId');
     const found = () => use('partGeometry') as { viewer: { hasPendingBodiesToLoad: () => boolean }; manager: { displayedPartStudio?: Studio | null } };
     const current = () => {
@@ -534,16 +544,18 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       if (typeof studio.bodyComponent?.idToMetaData !== 'object' || studio.bodyComponent.idToMetaData === null || typeof studio.microversionIdAndConfiguration?.microversion?.theId !== 'string') {
         throw new Missing("Found the 3D view's geometry, but not in the shape cadflow expects.");
       }
-      return studio.microversionIdAndConfiguration.microversion.theId === version && !viewer.hasPendingBodiesToLoad();
+      return now || (studio.microversionIdAndConfiguration.microversion.theId === version && !viewer.hasPendingBodiesToLoad());
     };
-    return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(() => {
+    const read = () => {
       const studio = found().manager.displayedPartStudio!;
       return { studio, meta: studio.bodyComponent!.idToMetaData!, bodies: studio.bodyComponent!.bodyMetaData ?? {} };
-    });
+    };
+    if (now) return current() ? Promise.resolve(read()) : Promise.reject(notShown());
+    return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(read);
   };
   // The Assembly on screen as the 3D view placed it, once it shows the model as it is now.
   type Drawn = { manager: { getPartStudioDataFromOccurrence: (occurrence: unknown) => Studio | null }; occurrences: Record<string, Occurrence | undefined> };
-  const drawnAssembly = (): Promise<Drawn> => {
+  const drawnAssembly = (now = false): Promise<Drawn> => {
     const elementId = String(get(use('activeElement'), 'elementId'));
     const found = () => use('assemblyGeometry') as { viewer: { hasPendingBodiesToLoad: () => boolean }; manager: Drawn['manager'] & { assemblies: Record<string, { occurrences?: Drawn['occurrences']; microversionIdAndConfiguration?: { microversion?: { theId?: unknown } } } | undefined> } };
     const current = () => {
@@ -551,9 +563,12 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       if (get(element, 'elementId') !== elementId) throw new Refused('The tab on screen changed while cadflow read its geometry.');
       const { viewer, manager } = found();
       const version = (get(element, 'microversionId') as { theId?: unknown } | undefined)?.theId;
-      return manager.assemblies[elementId]?.microversionIdAndConfiguration?.microversion?.theId === version && !viewer.hasPendingBodiesToLoad();
+      const shown = manager.assemblies[elementId];
+      return (now && shown != null) || (shown?.microversionIdAndConfiguration?.microversion?.theId === version && !viewer.hasPendingBodiesToLoad());
     };
-    return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(() => ({ manager: found().manager, occurrences: use('occurrences') as Drawn['occurrences'] }));
+    const read = () => ({ manager: found().manager, occurrences: use('occurrences') as Drawn['occurrences'] });
+    if (now) return current() ? Promise.resolve(read()) : Promise.reject(notShown());
+    return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(read);
   };
   // An instance at the top of the Assembly or in its folders, by its id or the name its tree shows.
   // An id needs no tree, so a read by id works without it.
@@ -1088,7 +1103,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const ids = args.ids;
         if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) throw new RangeError('ids must be a list of ids, such as selection.changed gives.');
         const none = frameOf(undefined);
-        return drawnStudio().then(({ meta }) => (ids as string[]).map((id) => itemOf(id, Object.hasOwn(meta, id) ? meta[id] : undefined, none)));
+        // `drawn`: as the view draws it now, for the selection and the pointer (see drawnStudio).
+        return drawnStudio(args.drawn === true).then(({ meta }) => (ids as string[]).map((id) => itemOf(id, Object.hasOwn(meta, id) ? meta[id] : undefined, none)));
       },
     },
     // An instance's part is its Part Studio's, drawn where the instance's transform puts it.
@@ -1102,7 +1118,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           if (typeof id !== 'string') throw new RangeError("Give each item Onshape's id of a face, edge or vertex, as { instance, id } or { path, id }.");
           return { path: pathOf(item), id };
         });
-        return drawnAssembly().then((drawn) => {
+        return drawnAssembly(args.drawn === true).then((drawn) => {
           const unread = new Set<string>();
           const answer = items.map(({ path, id }) => {
             const { where, part } = drawnPart(drawn, path);
@@ -1110,7 +1126,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             const meta = Object.hasOwn(part.meta, id) ? part.meta[id] : undefined;
             if (!meta || !part.bodies.has(String(meta.bodyId))) return null;
             const item = itemOf(id, meta, part.frame);
-            return item && { ...item, part: String(meta.bodyId), path };
+            return item && { ...item, path };
           });
           if (unread.size > 0) throw notDrawn([...unread]);
           return answer;
@@ -1133,7 +1149,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         });
       },
     },
-    // Each item carries its part and the instance's path, as assembly.geometry's do.
+    // Each item carries the instance's path, as assembly.geometry's do.
     'assembly.partGeometry': {
       places: ['assembly'],
       needs: ['activeElement', 'viewer', 'occurrences', 'assemblyGeometry'],
@@ -1143,7 +1159,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           const { where, part } = drawnPart(drawn, path);
           if (!part) throw notDrawn([where]);
           const { faces, edges, vertices } = partOf(part.meta, part.bodies, part.frame);
-          const placed = (item: Record<string, unknown> | null) => ({ ...item, part: String(part.meta[String(item!.id)]!.bodyId), path });
+          const placed = (item: Record<string, unknown>) => ({ ...item, path });
           return { faces: faces.map(placed), edges: edges.map(placed), vertices: vertices.map(placed) };
         });
       },
