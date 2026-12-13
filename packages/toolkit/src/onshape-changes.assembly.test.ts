@@ -1593,13 +1593,15 @@ describe('onshapeChanges in an Assembly', () => {
     const made = await step(page, [...pair, { folder: { name: 'Joints', holds: ['pair'], ref: 'f' } }]);
     if (!('value' in made)) throw new Error(made.error.message);
     const { pair: mate, f } = made.value.refs;
+    // Onshape makes a mate hidden.
+    expect(page.tree()).toContain('Pair (hidden)');
+    expect(await step(page, [{ show: mate! }])).toMatchObject({ value: {} });
+    expect(page.tree()).toContain('Pair');
     expect(await step(page, [{ hide: mate! }])).toMatchObject({ value: {} });
     expect(page.tree()).toContain('Pair (hidden)');
     const before = page.writes().length;
     await step(page, [{ hide: mate! }]);
     expect(page.writes()).toHaveLength(before);
-    expect(await step(page, [{ show: mate! }])).toMatchObject({ value: {} });
-    expect(page.tree()).toContain('Pair');
     expect(await step(page, [{ hide: f! }])).toEqual({ error: { code: 'invalid-args', message: `${f!} is a folder of mates. Hide the mates in it.` } });
   });
 
