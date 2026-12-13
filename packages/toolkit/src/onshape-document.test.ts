@@ -400,7 +400,7 @@ describe("an Assembly's Bill of Materials", () => {
 
   it('refuses a row that is not there, another workspace, and a tab that is not an Assembly, and fails when Onshape does not set it', async () => {
     const kit = (options = {}) => onshapeDocument({ fail: [] }, bomPage(options).root);
-    expect(await kit().call('assembly.setPartNumber', { row: 'r9', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await kit().call('assembly.setPartNumber', { row: 'r9', partNumber: 'X', workspaceId: 'w1', elementId: 'a1' })).toMatchObject({ error: { code: 'not-found' } });
     expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w2', elementId: 'a1' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X' })).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await kit().call('assembly.setPartNumber', { row: 'r1', partNumber: 'X', workspaceId: 'w1' })).toMatchObject({ error: { code: 'wrong-place' } });
@@ -618,7 +618,7 @@ describe("a Variable Studio's variables", () => {
 
   it('refuses a variable it has not, and a tab that is not a Variable Studio', async () => {
     const kit = (options = {}) => onshapeDocument({ fail: [] }, studioPage(options).root);
-    expect(await kit().call('variableStudio.setVariable', { name: 'depth', expression: '1 mm', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Its variables are width') } });
+    expect(await kit().call('variableStudio.setVariable', { name: 'depth', expression: '1 mm', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('Its variables are width') } });
     for (const name of ['variableStudio.variables', 'variableStudio.setVariable', 'variableStudio.addVariable', 'variableStudio.deleteVariable']) {
       const args = { name: 'width', expression: '1 mm', workspaceId: 'w1', elementId: 'v1' };
       expect(await kit({ elementType: 0 }).call(name, args)).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('Variable Studio') } });
@@ -673,7 +673,7 @@ describe("a Variable Studio's variables", () => {
     const del = sent.find((s) => s.name === 'partstudio.GBTUiVariableTableDeleteVariable')!;
     expect([del.fields.variableFeatureNodeId, del.fields.referenceId, del.fields.editDescription]).toEqual(['Fwidth', 'localVariableTable', 'Delete variable width']);
     expect(expressions).toEqual({});
-    expect(await kit.call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('has no variable width') } });
+    expect(await kit.call('variableStudio.deleteVariable', { name: 'width', workspaceId: 'w1', elementId: 'v1' })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('has no variable width') } });
   });
 
   it('deletes nothing in another workspace or tab, and fails when the row stays', async () => {

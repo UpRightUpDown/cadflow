@@ -871,7 +871,7 @@ describe('startPage', () => {
           );
         },
       });
-      const code = "cadflow.events.on('place.changed', (e) => cadflow.log(e.previous, 'to', e.place)); cadflow.events.on('selection.changed', () => {}); globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }], { elementId: 'e2' });";
+      const code = "cadflow.events.on('place.changed', (e) => cadflow.log(e.previous, 'to', e.place)); cadflow.events.on('selection.changed', () => {}); globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }], { tab: 'e2' });";
       await page.send(packages([pkg('acme.a', code)]));
       expect(await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>)).toEqual({ added: [], refs: {} });
       expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: {} } }], elementId: 'a1', by: 'acme.a', progress: expect.any(Function), tab: 'e2' } }]);
@@ -1271,6 +1271,13 @@ describe('startPage', () => {
       expect((await running('cadflow.onshape.undo()', stop)).calls).toEqual([{ name: 'onshape.undo', args: { elementId: 'e1', workspaceId: 'w1' } }]);
       expect((await running('cadflow.onshape.redo()', stop)).calls).toEqual([{ name: 'onshape.redo', args: { elementId: 'e1', workspaceId: 'w1' } }]);
       expect((await running("cadflow.functions.call('cadflow.onshape.undo')")).calls).toEqual([{ name: 'onshape.undo', args: { elementId: 'e1', workspaceId: 'w1' } }]);
+    });
+
+    it('refuses a step option it does not take, such as elementId, and sends nothing', async () => {
+      const old = await running("cadflow.partStudio.change([{ suppress: 'F1' }], { elementId: 'e2' })");
+      expect(old.out).toEqual({ code: 'invalid-args', message: expect.stringContaining('elementId') });
+      expect(old.calls).toEqual([]);
+      expect((await running("cadflow.functions.call('cadflow.assembly.change', { changes: [], elementId: 'e2' })")).out).toMatchObject({ code: 'invalid-args' });
     });
 
     it("runs Onshape's commands and steps of changes in a tab one after another, never in the middle of each other", async () => {

@@ -30,6 +30,8 @@ In Onshape's undo list, each change a step makes ends with your package's name i
 
 A `ref` names a feature the step adds, so a later change in the same step can point at it. The answer gives the id Onshape gave each feature, by its ref, and `added` lists every feature the step added.
 
+A change names what it acts on, such as a feature, folder, part, tab, configuration option, instance or mate, by name, id or ref: a ref from earlier in the same step, Onshape's id for it, or the name Onshape shows, such as `Extrude 1` or `Bolt <1>`. Names are read when the step starts, so name something the step itself made or renamed by its ref. A name that nothing has, or that more than one thing has, throws `not-found` with nothing sent, and the message lists the names there are or the ids of the ones that share it.
+
 ## Sketches
 
 A sketch goes `on` a default plane, `{ plane: 'top' }`, `'front'` or `'right'`, or on a planar face, `{ id: '<face id>' }`. Its `entities` are what it draws. Positions are millimetres in the sketch's plane. On a face, the sketch's origin is where the model's origin falls on the face's plane.
@@ -71,31 +73,33 @@ A parameter's value depends on its kind:
 | A choice | the choice's name | `endBound: 'THROUGH_ALL'` |
 | A check box | `true` or `false` | `oppositeDirection: true` |
 | A selection | a list of geometry | `entities: [{ sketchRegions: 'outline' }]` |
-| A list of features | a list of features, by id or ref | `instanceFunction: [{ feature: 'boss' }]` |
+| A list of features | a list of features, by name, id or ref | `instanceFunction: [{ feature: 'boss' }]` |
 | A lookup table | its dropdowns' choices by name | `ansiHoleTableEx: { holeType: 'Tapped', size: '#8' }` |
 | An array | its items, each with its own parameters | `pointOnEdgeSettings: [{ edge: [{ id: 'JHl' }], pointOnEdgeRadius: '2 mm' }]` |
 
-Geometry is `{ plane: 'top' }`, an item by Onshape's id, `{ id: 'JHK' }`, or every region of a sketch, `{ sketchRegions: '<feature id or ref>' }`. The ids are the ones `selection.changed` gives.
+Geometry is `{ plane: 'top' }`, an item by Onshape's id, `{ id: 'JHK' }`, or every region of a sketch, `{ sketchRegions: '<sketch>' }`. The ids are the ones `selection.changed` gives.
 
-cadflow checks every change against Onshape's description of the feature before it sends anything. A parameter that does not exist, or a value of the wrong kind, fails with `invalid-args`, and the message lists the parameters the feature has or the choices it takes.
+cadflow checks every change against Onshape's description of the feature before it sends anything. A parameter that does not exist, or a value of the wrong kind, fails with `invalid-args`, and the message lists the parameters the feature has. A choice the parameter does not offer fails with `not-found`, and the message lists the choices it takes.
 
 ## Change features
 
-`edit` sets parameters of a feature, `rename` gives it a name, `move` puts it after another feature (or first, with `after: null`), `suppress` and `unsuppress` turn it off and on, and `delete` takes it out. Name a feature by its id, as `partStudio.features` answers it, or by a ref from earlier in the same step. This command adds a block, then makes it taller and renames it, then deletes it, in three steps:
+`edit` sets parameters of a feature, `rename` gives it a name, `move` puts it after another feature (or first, with `after: null`), `suppress` and `unsuppress` turn it off and on, and `delete` takes it out. This command adds a block, then makes it taller and renames it by the name the feature list shows, then deletes it, in three steps:
 
 ```ts
 cadflow.commands.handle('acme.blockTwice', async () => {
   const { refs } = await cadflow.partStudio.change([
     { sketch: { on: { plane: 'front' }, ref: 'outline', entities: [{ rectangle: 'r', from: [0, 0], to: [10, 10] }] } },
-    { add: { type: 'extrude', ref: 'block', parameters: { entities: [{ sketchRegions: 'outline' }], depth: '5 mm' } } },
+    { add: { type: 'extrude', name: 'Block', parameters: { entities: [{ sketchRegions: 'outline' }], depth: '5 mm' } } },
   ]);
   await cadflow.partStudio.change([
-    { edit: refs.block, parameters: { depth: '15 mm' } },
-    { rename: refs.block, name: 'Tall block' },
+    { edit: 'Block', parameters: { depth: '15 mm', endBound: 'Blind' } },
+    { rename: 'Block', name: 'Tall block' },
   ]);
-  await cadflow.partStudio.change([{ delete: refs.block }, { delete: refs.outline }]);
+  await cadflow.partStudio.change([{ delete: 'Tall block' }, { delete: refs.outline }]);
 });
 ```
+
+A choice parameter, such as an extrude's `endBound`, takes the option's id, `'BLIND'`, or the name its dialog shows, `'Blind'`.
 
 A change the model already shows, such as a rename to the name a feature has, sends nothing.
 
@@ -179,9 +183,9 @@ cadflow.commands.handle('acme.pair', async () => {
 
 A mate joins two connectors: an instance's own origin, `{ origin: '<instance>' }`, a mate connector, `{ connector: '<connector>' }`, or anywhere else Onshape's mate dialog attaches one, such as the centre of a hole's rim, `{ instance: '<instance>', id: '<edge>', at: 'center' }`, or a connector of the part's own, `{ instance: '<instance>', partConnector: '<feature id>' }`, by the id `cadflow.partStudio.features()` gives it in the part's Part Studio. Onshape moves instances to solve a mate, so the fastened mate above brings the second part down onto the first, whatever its `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset. `{ connector: { on: '<instance>', offset: [0, 0, 25], ref: 'top' } }` makes one at an instance's origin, 25 mm up. The kinds of mate are `fastened`, `revolute`, `slider`, `cylindrical`, `pinSlot`, `planar`, `ball` and `parallel`, with `tangent` and `width` mates taking other sides. `edit` sets a mate's or connector's settings in plain words, such as `{ edit: '<mate>', settings: { type: 'revolute', offset: [0, 0, 10] } }`: offsets are millimetres and turns degrees, as `drive` takes them. `cadflow.assembly.mate('<mate>')` reads every setting back.
 
-An instance can `move` `to` a point, keeping how it is turned, and be fixed, unfixed, hidden and shown: `{ fix: '<instance>' }`, `{ unfix }`, `{ hide }`, `{ show }`. An instance of an Assembly cannot be fixed or unfixed, as Onshape offers no fix for one. `delete` takes out an instance, mate or connector: delete a mate and the connectors on an instance before the instance. A move that mates or fixing hold is refused, with Onshape's message. `cadflow.assembly.tree()` reads the instances, mates and connectors at the top of the Assembly, with their ids.
+An instance can `move` `to` a point, keeping how it is turned, and be fixed, unfixed, hidden and shown: `{ fix: '<instance>' }`, `{ unfix }`, `{ hide }`, `{ show }`. An instance of an Assembly cannot be fixed or unfixed, as Onshape offers no fix for one. `delete` takes out an instance, mate or connector: delete a mate and the connectors on an instance before the instance. A move that mates or fixing hold is refused, with Onshape's message. `cadflow.assembly.tree()` reads the instances, mates and connectors at the top of the Assembly, with their names and ids.
 
-`suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror. `group` makes instances move as one. `pattern` copies instances: `{ pattern: { type: 'linear', seeds: ['<instance>'], direction: { instance: '<instance>', id: '<edge>' }, distance: '30 mm', count: 3 } }`, or `type: 'circular'` round an `axis`, over an `angle`. `mirror` copies instances across the plane of a face: `{ mirror: { seeds: ['<instance>'], plane: { instance: '<instance>', id: '<face>' } } }`. Edge and face ids are the ones `selection.changed` gives. A pattern or mirror is known by the id the step answers, and `cadflow.assembly.tree()` lists them in `patterns`; `delete` and `suppress` take the id.
+`suppress` and `unsuppress` act on an instance, a mate, a group, a pattern or a mirror. `group` makes instances move as one. `pattern` copies instances: `{ pattern: { type: 'linear', seeds: ['<instance>'], direction: { instance: '<instance>', id: '<edge>' }, distance: '30 mm', count: 3 } }`, or `type: 'circular'` round an `axis`, over an `angle`. `mirror` copies instances across the plane of a face: `{ mirror: { seeds: ['<instance>'], plane: { instance: '<instance>', id: '<face>' } } }`. Edge and face ids are the ones `selection.changed` gives. A pattern or mirror is known by the id the step answers, and `cadflow.assembly.tree()` lists them in `patterns`; `delete` and `suppress` take it.
 
 `cadflow.assembly.billOfMaterials()` reads each part in each configuration with its part number, and `cadflow.assembly.setPartNumber(row, number)` sets one, as typing in the Bill of Materials does. A part number is not a step and has no undo: set it back to take it back.
 
@@ -209,7 +213,7 @@ While any step runs, cadflow's bars say how far it has got, and the person can s
 
 ## Configurations
 
-`cadflow.partStudio.configuration()` reads the Part Studio's configuration inputs and the option each list is set to. In an Assembly, `cadflow.assembly.configuration(instance)` reads the inputs of the tab an instance comes from and the options its configuration sets, and `{ configure: '<instance>', values: { '<input id>': '<option id>' } }` sets them, as a change in a step. A part from a configured Part Studio is inserted in the `configuration` an `insert` names, by input and option names or ids, and in the defaults for inputs it leaves out. cadflow reads and sets only list inputs, and inserts only from a Part Studio whose inputs are all lists. This command switches the first instance to the next option of its first list:
+`cadflow.partStudio.configuration()` reads the Part Studio's configuration inputs and the option each list is set to. In an Assembly, `cadflow.assembly.configuration(instance)` reads the inputs of the tab an instance comes from and the options its configuration sets, and `{ configure: '<instance>', values: { '<input>': '<option>' } }` sets them, as a change in a step. A part from a configured Part Studio is inserted in the `configuration` an `insert` names, and in the defaults for inputs it leaves out. cadflow reads and sets only list inputs, and inserts only from a Part Studio whose inputs are all lists. This command switches the first instance to the next option of its first list:
 
 ```ts
 cadflow.commands.handle('acme.nextOption', async () => {
@@ -226,7 +230,7 @@ cadflow.commands.handle('acme.nextOption', async () => {
 });
 ```
 
-In a Part Studio, `addInput` adds a list input with its options, `addOption` adds an option, `renameInput` and `deleteInput` rename and delete an input, and `configuration` shows the Part Studio in another option, by its id or name. Each is a change in a step, so one Ctrl+Z takes it back. This command adds a Size input and shows its Large option:
+In a Part Studio, `addInput` adds a list input with its options, `addOption` adds an option, `renameInput` and `deleteInput` rename and delete an input, and `configuration` shows the Part Studio in another option. Each is a change in a step, so one Ctrl+Z takes it back. This command adds a Size input and shows its Large option:
 
 ```ts
 cadflow.commands.handle('acme.addSize', async () => {
@@ -257,7 +261,7 @@ cadflow.commands.handle('acme.bracket', async () => {
 });
 ```
 
-A material is picked as Onshape's material dialog picks one. `{ name }` takes it from Onshape's Material Library by the name the dialog shows, and `{ name, library }` from another library your account has. `{ name, density }` makes one of your own, with the density in kilograms per cubic metre, as the dialog's Custom tab does. `{ from: '<part id>' }` copies another part's, keeping the library it came from. A name the library does not have fails with nothing sent, and the message lists names close to it. Each library read is a request Onshape limits per account, so a step reads each library once. When Onshape answers that this account has asked too much, cadflow waits as long as Onshape asks and asks again, a few times at most, and answers `busy` when the tries run out or Onshape asks for a long wait. cadflow neither reads nor sets a part's description. A part's number is set through an Assembly's Bill of Materials. `color` is `#rrggbb`, and `opacity` runs from 0, clear, to 1.
+A material is picked as Onshape's material dialog picks one. `{ name }` takes it from Onshape's Material Library by the name the dialog shows, and `{ name, library }` from another library your account has. `{ name, density }` makes one of your own, with the density in kilograms per cubic metre, as the dialog's Custom tab does. `{ from: '<part>' }` copies another part's, keeping the library it came from. A name the library does not have fails with nothing sent, and the message lists names close to it. Each library read is a request Onshape limits per account, so a step reads each library once. When Onshape answers that this account has asked too much, cadflow waits as long as Onshape asks and asks again, a few times at most, and answers `busy` when the tries run out or Onshape asks for a long wait. cadflow neither reads nor sets a part's description. A part's number is set through an Assembly's Bill of Materials. `color` is `#rrggbb`, and `opacity` runs from 0, clear, to 1.
 
 ## Folders
 
@@ -289,7 +293,7 @@ cadflow.commands.handle('acme.pairFolder', async () => {
 
 ## Change a tab that is not on screen
 
-Give a step the `elementId` of a Part Studio or Assembly of the document, and it goes there from whichever tab is on screen. Onshape shows that tab for the step, then goes back to the tab the person was on. Each tab keeps its own undo list, so the step's Ctrl+Z is in its own tab. A feature, sketch or mate dialog open in the Part Studio or Assembly on screen makes the step throw `busy`, since leaving the tab would close it. `model.changing` runs before Onshape shows the tab, so a handler that reads the model reads the tab the person is on. While the step is away, a read by another package sees the tab the step went to. This command remembers the first Part Studio it runs in, and from then on draws a circle there, from whichever tab you are in:
+Give a step the `tab` of a Part Studio or Assembly of the document, by the name its tab shows or its id, and it goes there from whichever tab is on screen. Onshape shows that tab for the step, then goes back to the tab the person was on. Each tab keeps its own undo list, so the step's Ctrl+Z is in its own tab. A feature, sketch or mate dialog open in the Part Studio or Assembly on screen makes the step throw `busy`, since leaving the tab would close it. `model.changing` runs before Onshape shows the tab, so a handler that reads the model reads the tab the person is on. While the step is away, a read by another package sees the tab the step went to. This command remembers the first Part Studio it runs in, and from then on draws a circle there, from whichever tab you are in:
 
 ```ts
 let home = '';
@@ -297,7 +301,7 @@ cadflow.commands.handle('acme.circleAtHome', async () => {
   const info = await cadflow.document.info();
   if (!home && info.place === 'partStudio') home = info.elementId;
   if (!home) return;
-  await cadflow.partStudio.change([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'c', center: [0, 0], radius: 10 }] } }], { elementId: home });
+  await cadflow.partStudio.change([{ sketch: { on: { plane: 'top' }, entities: [{ circle: 'c', center: [0, 0], radius: 10 }] } }], { tab: home });
 });
 ```
 

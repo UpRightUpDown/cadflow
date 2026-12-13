@@ -4,6 +4,8 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 
 Reading the model and turning the view never change the model. [Change the model](08_changing-the-model.md) says how a package changes it.
 
+A function that takes a feature, part, tab, instance or mate takes it by the name Onshape shows, such as `Extrude 1` or `Bolt <1>`, or by Onshape's id for it. In a change or a read, a name that nothing has, or that more than one thing has, throws `not-found`, and the message lists the names there are or the ids of the ones that share it. The view's functions also take faces and edges by id, so they read a name nothing has as an id.
+
 ## Read the document and the model
 
 Every toolkit function answers a promise. This command names the tab on screen and lists the features that failed:

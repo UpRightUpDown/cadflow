@@ -30,6 +30,19 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   class Missing extends Error {}
   class Failure extends Error {}
   const fail = (code: string, message: string) => Object.assign(new Failure(message), { code });
+  // One item a package names: Onshape's id, or else the one item whose name Onshape shows is the one
+  // given. A ref of the step's own is the caller's to look up first. None or several is `not-found`,
+  // and the message says what is there. Each toolkit function that takes names holds this same
+  // copy, as it runs on its own in the page, and onshape-names.test.ts holds them alike.
+  const oneNamed = (given: string, items: { id: string; name: string }[], [what, plural]: [string, string], where: string): string => {
+    if (items.some((item) => item.id === given)) return given;
+    const named = items.filter((item) => item.name === given);
+    if (named.length === 1) return named[0]!.id;
+    if (named.length > 1) throw fail('not-found', `${where} has ${named.length} ${plural} named ${given}: give its id, one of ${named.map((item) => item.id).join(', ')}, or rename one.`);
+    const names = items.map((item) => item.name);
+    const listed = names.length > 40 ? `${names.slice(0, 40).join(', ')} and ${names.length - 40} more` : names.join(', ') || 'none';
+    throw fail('not-found', `${where} has no ${what} named ${given}. Its ${plural} are ${listed}.`);
+  };
   const has = (value: unknown, ...names: string[]) =>
     (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
   const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
@@ -427,7 +440,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     // The table as the server last pushed it on the connection read from.
     const latest = () => read.kept.tables.get(`${billOfMaterials.data} ${elementId}`)!;
     const row = find(read.table);
-    if (!row) throw new RangeError(`The Bill of Materials has no row ${rowId}. Read the rows with assembly.billOfMaterials().`);
+    if (!row) throw fail('not-found', `The Bill of Materials has no row ${rowId}. Read the rows with assembly.billOfMaterials().`);
     // Reading the table waited on Onshape: the edit goes only to the Assembly and workspace asked for.
     const here = () => {
       try {
@@ -567,7 +580,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (!isExpression(expression)) throw new RangeError("Give setVariable the variable's expression, such as '40 mm'.");
     const studio = await studioAsked(args);
     const row = studio.find(name);
-    if (!row) throw new RangeError(`${studio.tabName} has no variable ${name}. Its variables are ${studio.names()}.`);
+    if (!row) throw fail('not-found', `${studio.tabName} has no variable ${name}. Its variables are ${studio.names()}.`);
     if (cellText(row, 'value') === expression.trim()) {
       // Already so: nothing is sent, but an expression Onshape cannot build is no success. The
       // feature may still be rebuilding with what the table shows.
@@ -649,7 +662,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const { name } = args;
     if (typeof name !== 'string' || !name || name.startsWith('#')) throw new RangeError('Give deleteVariable the name of a variable without its #, such as width.');
     const studio = await studioAsked(args);
-    if (!studio.find(name)) throw new RangeError(`${studio.tabName} has no variable ${name}. Its variables are ${studio.names()}.`);
+    if (!studio.find(name)) throw fail('not-found', `${studio.tabName} has no variable ${name}. Its variables are ${studio.names()}.`);
     await sendDelete(studio, name, 'before the variable was sent', 'wrong-place');
     return undefined;
   }
@@ -850,10 +863,24 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     if (!(await until(() => drawn() != null, showsWithin))) throw fail('failed', 'Onshape did not show the Assembly in time.');
     return [...new Set(Object.keys(drawn()!).map((path) => path.split('.')[0]!))].filter(Boolean);
   }
+  // Instances at the top by their ids or the names the Assembly's tree shows, answered by id.
   const knownInstances = async (elementId: string, asked: string[]) => {
+    // The instances at the top and in its folders, by the names the tree shows; without the tree, ids alone.
+    const found = (tabOf(1, 'an Assembly').definition as { assemblyTree?: { pathToNodes?: unknown } } | undefined)?.assemblyTree?.pathToNodes;
+    const tree = found instanceof Map ? (found as Map<string, { getMessageName?(): string; displayName?: unknown }>) : new Map<string, never>();
+    const kind = (path: string) => String(tree.get(path)?.getMessageName?.() ?? '').replace('assembly.tree.GBTAssemblyTree', '');
+    const lists = new Set(['', 'Origin', 'itemList', 'loadList', 'mateList']);
+    const names = [...tree]
+      .filter(([path]) => {
+        const steps = path.split('.');
+        return !lists.has(steps[0]!) && kind(path) === 'Instance' && steps.slice(0, -1).every((_, i) => kind(steps.slice(0, i + 1).join('.')) === 'Folder');
+      })
+      .map(([path, node]) => ({ id: path.split('.').at(-1)!, name: String(node.displayName ?? '') }));
+    const ids = asked.map((given) => (names.some((item) => item.id === given) || !names.some((item) => item.name === given) ? given : oneNamed(given, names, ['instance', 'instances'], 'This Assembly')));
     const known = new Set(await topInstances(elementId));
-    const missing = asked.find((id) => !known.has(id));
-    if (missing) throw new RangeError(`The Assembly shows no instance ${missing} at its top. A suppressed instance is not shown and counts for nothing. Read the instances with assembly.tree().`);
+    const missing = ids.find((id) => !known.has(id));
+    if (missing) throw fail('not-found', `The Assembly shows no instance ${missing} at its top or in its folders. A suppressed instance is not shown and counts for nothing. Read the instances with assembly.tree().`);
+    return ids;
   };
   async function measureAssembly(args: Any): Promise<unknown> {
     // Each by its instance's id at the top, { instance, id }, or its path from the top, { path, id },
@@ -871,7 +898,8 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     // Taken before the wait, so the message goes to this tab even if another shows by then.
     const connection = use('measure');
     const given = entities as { path: string[]; id: string }[];
-    await knownInstances(elementId, given.map((e) => e.path[0]!));
+    const tops = await knownInstances(elementId, given.map((e) => e.path[0]!));
+    for (const [i, e] of given.entries()) e.path = [tops[i]!, ...e.path.slice(1)];
     const queries = given.map((e) => Object.assign(new (messageClass('assembly.GBTMIndividualQueryWithOccurrence'))(), { path: e.path, deterministicIds: [e.id] }));
     return measure(connection, elementId, queries, given.map((e) => `${e.id} of ${e.path.join(' > ')}`).join(', '));
   }
@@ -913,10 +941,9 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     // A Part Studio that just opened has no parts until the 3D view shows it.
     const shown = () => (modelView() as { displayedPartStudio?: { id?: unknown } }).displayedPartStudio?.id === elementId;
     if (!(await until(shown, showsWithin))) throw fail('failed', 'Onshape did not show the Part Studio in time.');
-    const parts = (call(tab, 'getVisibleBodiesParts') as { id: string }[]).map((p) => p.id);
-    const asked = args.parts === undefined ? parts : idsOf(args.parts, 'partStudio.massProperties the parts');
-    const missing = asked.find((id) => !parts.includes(id));
-    if (missing) throw new RangeError(`The Part Studio has no part ${missing}. Read the parts with partStudio.parts().`);
+    const parts = (call(tab, 'getVisibleBodiesParts') as { id: string; name?: unknown }[]).map((p) => ({ id: p.id, name: String(p.name ?? p.id) }));
+    // Each part by its id or name.
+    const asked = args.parts === undefined ? parts.map((p) => p.id) : idsOf(args.parts, 'partStudio.massProperties the parts').map((given) => oneNamed(given, parts, ['part', 'parts'], 'This Part Studio'));
     if (asked.length === 0) return nothing;
     return massProperties(connection, (useDensities) => Object.assign(new (messageClass('ui.GBTUiMassPropCall'))(), { elementId, entityIds: asked, useDensities }));
   }
@@ -924,8 +951,7 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
     const elementId = String(tabOf(1, 'an Assembly').get('elementId'));
     // Taken before the wait, so the message goes to this tab even if another shows by then.
     const connection = use('massProperties');
-    const asked = args.instances === undefined ? await topInstances(elementId) : idsOf(args.instances, 'assembly.massProperties the instances');
-    await knownInstances(elementId, asked);
+    const asked = await knownInstances(elementId, args.instances === undefined ? await topInstances(elementId) : idsOf(args.instances, 'assembly.massProperties the instances'));
     if (asked.length === 0) return nothing;
     // Onshape leaves suppressed instances out by itself.
     const occurrences = () => asked.map((id) => Object.assign(new (messageClass('assembly.GBTOccurrence'))(), { path: [id] }));

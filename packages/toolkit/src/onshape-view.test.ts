@@ -23,7 +23,14 @@ const graphic = (shownInModel: () => boolean) => ({
     else this.hide();
   },
 });
-const treeNode = (name: string) => ({ getMessageName: () => `assembly.tree.GBTAssemblyTree${name}` });
+const treeNode = (name: string, displayName?: string) => ({ getMessageName: () => `assembly.tree.GBTAssemblyTree${name}`, displayName });
+// The names Onshape shows: a Part Studio's parts, as its part list holds them, and an Assembly's
+// instances, as its tree holds them.
+const partList = { partListModel: { getPartsArray: () => [{ id: 'JHD', name: 'Part 1' }, { id: 'JID', name: 'Part 2' }, { id: 'JKD', name: 'Part 3' }] } };
+const definition = {
+  assemblyTree: { pathToNodes: new Map([['M1', treeNode('Instance', 'Bolt <1>')], ['M2', treeNode('Instance', 'Frame <1>')], ['Minst1', treeNode('Instance', 'Pin <1>')], ['Minst2', treeNode('Instance', 'Pin <2>')], ['Msub', treeNode('Instance', 'Arm <1>')]]) },
+};
+const shownBy = { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActivePartListController: () => partList }) } } } };
 
 function page(elementType = 0) {
   const saved: Record<string, unknown>[] = [];
@@ -63,7 +70,7 @@ function page(elementType = 0) {
     getLeafOccurrencesContainedWithinOccurrence: (occurrence: { path: string[] }) => ((occurrence.path[0] ?? '') in drawnBodies ? [occurrence] : []),
     getDisplayDataForOccurrence: (occurrence: { path: string[] }) => ({ isHidden: !model[occurrence.path[0] as 'Ma' | 'Mb'] }),
   };
-  const tree = new Map<string, unknown>([['Origin', treeNode('Origin')], ['Ma', treeNode('Instance')], ['Mb', treeNode('Instance')], ['mateList.F1', treeNode('Mate')], ['mateList.C1', treeNode('MateConnector')], ['mateList.R1', treeNode('MateRelation')]]);
+  const tree = new Map<string, unknown>([['Origin', treeNode('Origin')], ['Ma', treeNode('Instance', 'Bolt <1>')], ['Mb', treeNode('Instance', 'Frame <1>')], ['mateList.F1', treeNode('Mate', 'Hinge')], ['mateList.C1', treeNode('MateConnector', 'Top')], ['mateList.R1', treeNode('MateRelation', 'Gears')]]);
   let perspective = false;
   const camera = { eye: [0.1, -0.1, 0.1], direction: [-0.577, 0.577, -0.577], up: [0, 0, 1], top: 0.1, bottom: -0.1, isPerspective: () => perspective, getPerspectiveCamera: () => ({ angle: 45 }), getOrthographicCamera: () => camera };
   const viewer = {
@@ -90,6 +97,7 @@ function page(elementType = 0) {
     // Onshape keeps its mode while an analysis needs it.
     updateRenderingMode: (n: number) => (mode = n === 5 && locked ? mode : n),
     elementConnection: {},
+    getActivePartListController: () => partList,
     connection: { callAndPromise: () => Promise.resolve({ namedViews: { Below: { viewMatrix: [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, -0.2, 1], cameraViewport: [0.05, -0.05, 0.05, -0.05], isPerspective: false }, Wide: { viewMatrix: [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0.3, 0, 1], isPerspective: true } } }) },
   };
   let locked = false;
@@ -181,7 +189,14 @@ describe('onshapeView', () => {
     expect(p.look()).toEqual({ color: [230, 60, 60], opacity: 102, hidden: true });
     view.call('view.endEffects', { owner: 'acme.look' });
     expect(p.look()).toEqual({ color: [157, 207, 237], opacity: 255, hidden: false });
-    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'NOPE', look: { hidden: true } })).toMatchObject({ error: { code: 'not-found' } });
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'NOPE', look: { hidden: true } })).toEqual({ error: { code: 'not-found', message: 'The Part Studio on screen draws no part NOPE now. Its parts are Part 1, Part 2, Part 3.' } });
+    // A part by the name its part list shows.
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'Part 2', look: { hidden: true } })).toEqual({ value: undefined });
+    expect(p.look()).toMatchObject({ hidden: true });
+    view.call('view.setPartLook', { owner: 'acme.look', part: 'Part 2', look: null });
+    expect(p.look()).toMatchObject({ hidden: false });
+    // Without the part list, an id still works.
+    expect(onshapeView({ fail: ['names'] }, p.root).call('view.setPartLook', { owner: 'acme.other', part: 'JID', look: { hidden: true } })).toEqual({ value: undefined });
     expect(onshapeView({ fail: [] }, page(2).root).call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'wrong-place' } });
   });
 
@@ -200,6 +215,17 @@ describe('onshapeView', () => {
     view.call('view.endEffects', { owner: 'acme.look' });
     expect(p.assemblyShows()).toEqual(['origin', 'C1', 'F1', 'Ma', 'Mb']);
     expect(p.draws.size).toBe(0);
+  });
+
+  it('hides an Assembly item by the name Onshape shows, and gives it back by that name', () => {
+    const p = page(1);
+    const view = onshapeView({ fail: [] }, p.root);
+    for (const item of ['Top', 'Hinge', 'Bolt <1>']) expect(view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } })).toEqual({ value: undefined });
+    expect(p.assemblyShows()).toEqual(['origin', 'Mb']);
+    view.call('view.setPartLook', { owner: 'acme.look', part: 'Top', look: null });
+    expect(p.assemblyShows()).toEqual(['origin', 'C1', 'Mb']);
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'Gears', look: { hidden: true } })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'Nut <1>', look: { hidden: true } })).toMatchObject({ error: { code: 'not-found' } });
   });
 
   it('shows a hidden item while Onshape highlights it, as Onshape does its own, and gives back what Onshape hides as hidden', () => {
@@ -334,7 +360,7 @@ describe('onshapeView', () => {
     expect(look('Ma', { color: '#ff0000' })).toEqual({ error: { code: 'invalid-args', message: 'In an Assembly, a look hides an item: give { hidden: true }, or null to take yours back.' } });
     expect(look('Ma', { hidden: false })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(look('R1', { hidden: true })).toEqual({ error: { code: 'invalid-args', message: 'R1 is a mate relation, which the view does not draw. Hide an instance, a mate, a mate connector or the origin.' } });
-    expect(look('NOPE', { hidden: true })).toEqual({ error: { code: 'not-found', message: "The Assembly on screen has no instance, mate or mate connector NOPE. assembly.tree() lists them, and 'origin' names its origin." } });
+    expect(look('NOPE', { hidden: true })).toEqual({ error: { code: 'not-found', message: "The Assembly on screen has no instance, mate or mate connector by the name or id NOPE. assembly.tree() lists them, and 'origin' names its origin." } });
   });
 
   it('keeps what two callers set apart: the latest wins, and letting one go leaves the other', () => {
@@ -432,7 +458,7 @@ describe('onshapeView', () => {
     const { root } = page();
     delete (root as { btTs?: unknown }).btTs;
     const view = onshapeView({ fail: [] }, root);
-    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'highlightColors', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'partLooks', 'assemblyLooks']);
+    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'highlightColors', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'names', 'partLooks', 'assemblyLooks']);
     for (const name of ['view.camera', 'view.setRenderMode', 'view.section', 'view.namedViews', 'view.setPartLook']) {
       expect(await view.call(name, { owner: 'acme.look', mode: 'shaded', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'not-available' } });
     }
@@ -612,10 +638,10 @@ function effectsPage(elementType = 0, fail: string[] = [], change: (looks: Recor
     requestDraw: () => {},
   };
   const tab = { id: 'e1' };
-  const element = { get: (key: string) => ({ elementId: tab.id, elementType })[key] };
+  const element = { get: (key: string) => ({ elementId: tab.id, elementType })[key], definition };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => null, getActiveElement: () => element }) } } } },
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => null, getActiveElement: () => element }) } } }, ...shownBy },
       graphics: { viewer: { getActiveViewer: () => viewer } },
       selectionMgr: {
         SelectionList,
@@ -710,6 +736,10 @@ describe('view.highlight', () => {
   it('names an instance, or a face of one, in an Assembly', () => {
     const { view, shown } = effectsPage(1);
     view.call('view.highlight', { owner: 'acme', items: ['Minst1', { instance: 'Minst2', id: 'JHC' }] });
+    expect(shown()).toEqual(['COMMENT JHC.Minst2', 'COMMENT Minst1.Minst1']);
+    // By the names the instance list shows, drawn by id.
+    view.call('view.highlight', { owner: 'acme', items: [] });
+    expect(view.call('view.highlight', { owner: 'acme', items: ['Pin <1>', { instance: 'Pin <2>', id: 'JHC' }] })).toEqual({ value: undefined });
     expect(shown()).toEqual(['COMMENT JHC.Minst2', 'COMMENT Minst1.Minst1']);
     expect(view.call('view.highlight', { owner: 'acme', items: [{ id: 'JHC' }] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
@@ -999,7 +1029,7 @@ describe('the view without btTs', () => {
     const view = onshapeView({ fail: [] }, {});
     // Before the self-test, as while a document still loads, the tab is no place yet.
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'highlightColors', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'partLooks', 'assemblyLooks']);
+    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'highlightColors', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'names', 'partLooks', 'assemblyLooks']);
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the highlights') } });
     expect(view.call('view.isolate', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'not-available' } });
   });
@@ -1073,10 +1103,10 @@ function picturePage(elementType = 0) {
     bodyComponent: { bodyMetaData: { JHD: appearance(), JID: appearance(), JKD: appearance() }, getBodyOccurrenceData: (part: string) => occurrence(part) },
   };
   const canvas = { width: 800, height: 600, toDataURL: () => `data:image/png;base64,${Buffer.from(JSON.stringify(draws.at(-1))).toString('base64')}` };
-  const element = { get: (key: string) => ({ elementId: 'e1', elementType })[key] };
+  const element = { get: (key: string) => ({ elementId: 'e1', elementType })[key], definition };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => undefined, getActiveElement: () => element }) } } } },
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => undefined, getActiveElement: () => element }) } } }, ...shownBy },
       graphics: { camera: { getActiveViewer: () => viewer } },
       serialize: { assembly: { BTOccurrence: { getOccurrenceFromPathString: (path: string) => ({ path }) } } },
     },

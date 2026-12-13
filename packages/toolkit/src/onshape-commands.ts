@@ -267,7 +267,7 @@ export function onshapeCommands(options: { fail: string[] }, root: unknown = glo
     if (tabNow() !== tab) throw fail('wrong-place', `The tab on screen changed while Onshape loaded, so cadflow ran nothing.`);
     const listed = tools();
     const found = listed.find((t) => t.id === id);
-    if (!found) throw fail('command-not-found', `Onshape offers no command ${id} here. cadflow.onshape.commands() lists the ones it does.`);
+    if (!found) throw fail('not-found', `Onshape offers no command ${id} here. cadflow.onshape.commands() lists the ones it does.`);
     const { tool, label } = found;
     // A sketch's own tools and modes, which leave an open sketch open and open no dialog to fill in.
     const inSketch = ['', 'START_SKETCH_TOOL', 'START_CONSTRAINT_TOOL'].includes(tool.namespace ?? '');
