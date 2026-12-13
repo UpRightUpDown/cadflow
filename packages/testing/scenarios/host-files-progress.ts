@@ -46,11 +46,15 @@ try {
   console.log(`  refused another file by its path: ${reached.byPath?.message}`);
   console.log(`  refused a change to the list it only opened: ${reached.changeOpened?.message}`);
 
+  // Waits for the count's log line, but fails at once if the count ends first.
+  const untilCounted = (line: string, from: number, run: Promise<unknown>) =>
+    Promise.race([logLine(client, line, from), run.then((ended) => Promise.reject(new Error(`The count ended before ${line}: ${String(ended)}`)))]);
+
   // The count shows its note; the command cancels it from outside control.
   assert.equal(await cancelAvailable(), false);
   let mark = await logMark(client);
   let counting = client.call(commandsRun, { id: 'acme.import.count' }).catch((error: unknown) => error);
-  await logLine(client, 'Counted 5', mark);
+  await untilCounted('Counted 5', mark, counting);
   assert.equal(await cancelAvailable(), true);
   await app.screenshot('counting');
   await client.call(commandsRun, { id: 'app.stop' });
@@ -63,7 +67,7 @@ try {
   // The palette lists the command while something can be cancelled.
   mark = await logMark(client);
   counting = client.call(commandsRun, { id: 'acme.import.count' }).catch((error: unknown) => error);
-  await logLine(client, 'Counted 2', mark);
+  await untilCounted('Counted 2', mark, counting);
   await client.call(shellShow, { screen: 'palette', search: 'Stop what' });
   await app.windowShot('palette');
   await client.call(shellShow, { screen: null });

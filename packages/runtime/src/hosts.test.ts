@@ -228,6 +228,15 @@ describe('Hosts', () => {
       expect(existsSync(other)).toBe(false);
     });
 
+    it('refuses to read or write a picked item that is not a file, such as a pipe, before opening it', async () => {
+      const { dir } = files();
+      for (const save of [false, true]) {
+        const { h } = hosts({}, { pick: async () => dir });
+        h.sync([spec(tryIt(`const file = await cadflow.files.pick({ save: ${save} }); return ${save} ? await cadflow.files.write(file, 'x') : await cadflow.files.read(file);`))]);
+        expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ value: expect.stringMatching(/^not-allowed: The picked item is not a file/) });
+      }
+    });
+
     it('refuses to change a file picked to open', async () => {
       const { part } = files();
       const { h } = hosts({}, { pick: async () => part });

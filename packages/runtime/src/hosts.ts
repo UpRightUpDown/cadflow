@@ -372,7 +372,10 @@ export class Hosts {
         return this.#answer(running, message.call, async () => {
           const path = this.#pickedFile(running, message.picked).path;
           return await named(path, 'read', async () => {
-            if ((await stat(path)).size > largestHostFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
+            const info = await stat(path);
+            // A pipe or device would hold the read open in the main process, beyond the host's life.
+            if (!info.isFile()) throw new OperationError('not-allowed', 'The picked item is not a file, so it cannot be read.');
+            if (info.size > largestHostFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
             return { value: await readFile(path, message.as) };
           });
         });
@@ -384,6 +387,8 @@ export class Hosts {
           const bytes = bytesOf(message.text, message.as);
           if (bytes.length > largestHostFile) throw new OperationError('too-large', 'The file would be larger than 50 MB.');
           return await named(file.path, 'write', async () => {
+            const info = await stat(file.path).catch(() => null);
+            if (info && !info.isFile()) throw new OperationError('not-allowed', 'The picked item is not a file, so it cannot be written.');
             await writeFile(file.path, bytes);
             return { value: null };
           });
