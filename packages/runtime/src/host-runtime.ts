@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createContext, constants, Script } from 'node:vm';
 import { z } from 'zod';
-import type { HostGrants, HostMessage, HostPackage, MainToHost } from '@cadflow/contracts/host';
+import { largestHostFile, pickFilters, type HostGrants, type HostMessage, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
 import { OperationError } from './operations.ts';
 
 // The part of cadflow in a package's host. It runs the package's host
@@ -89,6 +89,8 @@ const bootstrap = `'use strict';
       if (!send({ ...fields, op, id })) { asked.delete(id); reject(fail('invalid-args', 'Give it values that can be written as JSON.')); }
     });
     const own = (id) => typeof id === 'string' && id.startsWith(start.id + '.');
+    // A file the person picked, as files.pick answered it, in place of a path.
+    const picked = (path) => path !== null && typeof path === 'object' && typeof path.picked === 'number';
     const commands = new M();
     const functions = new M();
     const timers = new M();
@@ -124,8 +126,12 @@ const bootstrap = `'use strict';
       }),
       files: freeze({
         dataFolder: () => start.grants.data,
-        read: (path) => ask('files.read', { path }),
-        write: (path, text) => ask('files.write', { path, text: S(text) }),
+        pick: (options) => {
+          const { save, title, filters } = options || {};
+          return ask('files.pick', { save: save === true, title: title === undefined ? '' : S(title), filters: filters === undefined ? [] : filters });
+        },
+        read: (path) => (picked(path) ? ask('files.readPicked', { picked: path.picked }) : ask('files.read', { path })),
+        write: (path, text) => (picked(path) ? ask('files.writePicked', { picked: path.picked, text: S(text) }) : ask('files.write', { path, text: S(text) })),
         list: (path) => ask('files.list', { path: path === undefined ? '' : path }),
         remove: (path) => ask('files.remove', { path }),
       }),
@@ -209,6 +215,9 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('files.list'), id, path: z.unknown() }),
   z.object({ op: z.literal('files.remove'), id, path: z.unknown() }),
   z.object({ op: z.literal('files.write'), id, path: z.unknown(), text: z.string() }),
+  z.object({ op: z.literal('files.pick'), id, save: z.boolean(), title: z.string(), filters: z.unknown() }),
+  z.object({ op: z.literal('files.readPicked'), id, picked: z.number() }),
+  z.object({ op: z.literal('files.writePicked'), id, picked: z.number(), text: z.string() }),
   z.object({ op: z.literal('fetch'), id, url: z.string(), method: z.string(), headers: z.unknown(), body: z.string().optional() }),
   z.object({ op: z.literal('run'), id, name: z.string(), args: z.unknown(), input: z.string().optional() }),
 ]);
@@ -216,7 +225,6 @@ type FromContext = z.infer<typeof fromContext>;
 
 // A message from the context larger than this is dropped: a file or request body of up to 50 MB fits.
 const largestMessage = 64 * 1024 * 1024;
-const largestFile = 50 * 1024 * 1024;
 const largestOutput = 10 * 1024 * 1024;
 const requestLimit = 60_000;
 const programLimit = 10 * 60_000;
@@ -256,6 +264,13 @@ export function startHost(port: HostPort): void {
       );
   };
 
+  // Asks the main process on the context's behalf; its `answer` goes back as the reply.
+  const toMain = (asked: number, message: (call: number) => HostMessage) => {
+    const call = nextCall++;
+    calls.set(call, asked);
+    port.post(message(call));
+  };
+
   function handle(m: FromContext): void {
     const grants = pkg!.grants;
     switch (m.op) {
@@ -286,16 +301,25 @@ export function startHost(port: HostPort): void {
         timers.delete(m.id);
         return;
       case 'call': {
-        const call = nextCall++;
-        calls.set(call, m.id);
         const args = m.args;
         if (typeof args !== 'object' || args === null || Array.isArray(args)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', 'Give a function its arguments as an object.')));
-        return port.post({ type: 'call', call, function: m.function, args: args as never });
+        return toMain(m.id, (call) => ({ type: 'call', call, function: m.function, args: args as never }));
       }
+      // The main process shows the dialog and keeps the path: the host's own process may not reach it.
+      case 'files.pick': {
+        const filters = pickFilters.safeParse(m.filters);
+        if (!filters.success) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', "Give filters as a list of { name, extensions }, such as { name: 'Lists', extensions: ['csv'] }.")));
+        return toMain(m.id, (call) => ({ type: 'pick', call, save: m.save, title: m.title.slice(0, 200), filters: filters.data }));
+      }
+      case 'files.readPicked':
+        return toMain(m.id, (call) => ({ type: 'readPicked', call, picked: Math.trunc(m.picked) }));
+      case 'files.writePicked':
+        if (m.text.length > largestHostFile) return reply(m.id, () => Promise.reject(new OperationError('too-large', 'The text is larger than 50 MB.')));
+        return toMain(m.id, (call) => ({ type: 'writePicked', call, picked: Math.trunc(m.picked), text: m.text }));
       case 'files.read':
         return reply(m.id, () => {
           const path = place(roots, grants, m.path, false);
-          if (statSync(path).size > largestFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
+          if (statSync(path).size > largestHostFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
           return readFileSync(path, 'utf8');
         });
       case 'files.list':
@@ -493,7 +517,7 @@ async function capped(response: Response): Promise<string> {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > largestFile) {
+    if (size > largestHostFile) {
       await reader.cancel();
       throw new OperationError('too-large', 'The answer is larger than 50 MB.');
     }

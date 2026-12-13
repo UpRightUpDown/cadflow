@@ -880,6 +880,7 @@ describe('Packages with hosts', () => {
     const folder = () => cadflow.settings.get('acme.parts.folder');
     cadflow.functions.handle('acme.parts.read', async (args) => {
       if (args.file === 'number') return 5;
+      if (args.file === 'pick') return cadflow.files.read(await cadflow.files.pick());
       if (args.file === 'none' || args.file === 'odd') { const e = new Error('Not there.'); e.code = args.file === 'none' ? 'no-file' : 'odd'; throw e; }
       return cadflow.files.read(folder() + '/' + args.file);
     });
@@ -888,7 +889,7 @@ describe('Packages with hosts', () => {
   const stock = { id: 'acme.stock', name: 'Acme stock', version: '1.0.0', developer: 'Acme', page: 'page.js', host: 'host.js', functions: [{ id: 'acme.stock.count', description: 'Counts.', host: true }] };
   const reader = { id: 'initech.reader', name: 'Initech reader', version: '1.0.0', developer: 'Initech', page: 'page.js', needs: [{ id: 'acme.parts' }] };
 
-  function withHosts(packagesJson = '{ "on": ["acme.stock", "acme.parts", "initech.reader"] }') {
+  function withHosts(packagesJson = '{ "on": ["acme.stock", "acme.parts", "initech.reader"] }', picks: (folder: string) => string = () => '') {
     const folder = mkdtempSync(join(tmpdir(), 'cadflow-user-'));
     for (const [name, manifest, host] of [['parts', parts, partsHost], ['stock', stock, "cadflow.functions.handle('acme.stock.count', () => 12);"], ['reader', reader, '']] as const) {
       mkdirSync(join(folder, 'packages', name), { recursive: true });
@@ -919,6 +920,7 @@ describe('Packages with hosts', () => {
           made.push(fake);
           return fake;
         },
+        pick: async () => picks(folder),
       },
     });
     packages.load();
@@ -1012,6 +1014,17 @@ describe('Packages with hosts', () => {
       expect(() => settings.set('acme.parts.folder', path)).toThrow(expect.objectContaining({ code: 'invalid-value' }));
     }
     settings.set('acme.parts.folder', join(folder, 'parts'));
+  });
+
+  it("refuses a file the person picked inside cadflow's own user folder, and reads one outside it", async () => {
+    const outside = join(mkdtempSync(join(tmpdir(), 'cadflow-picked-')), 'bolts.csv');
+    writeFileSync(outside, 'bolt,9');
+    let pick = (folder: string) => join(folder, 'packages.json');
+    const { packages } = withHosts(undefined, (folder) => pick(folder));
+    packages.allowOutside('acme.parts', true);
+    await expect(packages.callFunction('acme.parts.read', { file: 'pick' })).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('your user folder') });
+    pick = () => outside;
+    expect(await packages.callFunction('acme.parts.read', { file: 'pick' })).toEqual({ result: 'bolt,9' });
   });
 });
 

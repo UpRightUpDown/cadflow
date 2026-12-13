@@ -47,10 +47,16 @@ export type MainToHost =
   | { type: 'settings'; values: Record<string, SettingValue> }
   /** Asks whether the host still answers. It answers `pong`. */
   | { type: 'ping' }
-  /** The answer to a function the host's code called. */
+  /** The answer to a function the host's code called, or to its pick, readPicked or writePicked. */
   | { type: 'answer'; call: number; value?: unknown; error?: { code: string; message: string } };
 
 const failure = { code: text(40), message: text(2000) };
+
+/** The kinds of file a dialog offers, as Electron takes them: `{ name: 'Lists', extensions: ['csv'] }`. */
+export const pickFilters = z.array(z.object({ name: z.string().max(100), extensions: z.array(z.string().regex(/^(?:\*|[\w-]{1,20})$/)).max(20) })).max(20);
+
+/** The largest file a host reads or writes, in bytes or characters. */
+export const largestHostFile = 50 * 1024 * 1024;
 
 export const hostMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('started') }),
@@ -63,5 +69,10 @@ export const hostMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('notice'), text: text(300) }),
   // The host's code calls a function, of its own package or of a package it needs.
   z.object({ type: z.literal('call'), call: z.number().int(), function: z.string().max(200), args: z.record(z.string(), z.json()) }),
+  // The host's code asks the person to pick a file in a dialog; the main process keeps its path and
+  // answers a number for it, which only this host's readPicked and writePicked take.
+  z.object({ type: z.literal('pick'), call: z.number().int(), save: z.boolean(), title: text(200), filters: pickFilters }),
+  z.object({ type: z.literal('readPicked'), call: z.number().int(), picked: z.number().int() }),
+  z.object({ type: z.literal('writePicked'), call: z.number().int(), picked: z.number().int(), text: z.string().max(largestHostFile) }),
 ]);
 export type HostMessage = z.infer<typeof hostMessage>;

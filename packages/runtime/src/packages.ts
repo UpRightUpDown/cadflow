@@ -12,8 +12,8 @@ import { JsoncFile, type Edit } from './jsonc-file.ts';
 import type { Keymap } from './keymap.ts';
 import { OperationError } from './operations.ts';
 import { checkedAnswer, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
-import { Hosts, type HostLimits, type HostProcess, type HostSpec } from './hosts.ts';
-import { chosenFolderProblem, grantsOf, type Guarded } from './package-hosts.ts';
+import { Hosts, type HostLimits, type HostProcess, type HostSpec, type PickRequest } from './hosts.ts';
+import { chosenFolderProblem, grantsOf, pickedFileProblem, type Guarded } from './package-hosts.ts';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { packageReference, packageTypes } from './package-docs.ts';
 import { reachesOf, readPackage, readPackages, type PackageEntry } from './package-folder.ts';
@@ -165,7 +165,7 @@ export class Packages {
     onChange: () => void;
     toolkitFail: string[];
     /** How a package's host process is started; without it, no host runs. */
-    hosts?: { spawn: (spec: HostSpec) => HostProcess; limits?: Partial<HostLimits>; profileFolder?: string };
+    hosts?: { spawn: (spec: HostSpec) => HostProcess; limits?: Partial<HostLimits>; profileFolder?: string; pick?: (request: PickRequest) => Promise<string | null> };
   }) {
     this.#dir = join(options.userFolder, 'packages');
     this.#guarded = { userFolder: options.userFolder, ...(options.hosts?.profileFolder ? { profileFolder: options.hosts.profileFolder } : {}) };
@@ -202,6 +202,7 @@ export class Packages {
       say: (text, tone) => this.pages.say(text, tone),
       onChange: options.onChange,
       callOut: (from, id, args) => this.#callOut(from, id, args),
+      ...(options.hosts?.pick ? { pick: this.#guardPick(options.hosts.pick) } : {}),
     });
     // Every command runs through its chain in the tab on screen.
     options.commands.setChain((event, final) => this.pages.command(event, final));
@@ -210,6 +211,16 @@ export class Packages {
       // A host hears its new settings; one whose chosen folder changed starts afresh.
       this.hosts.sync(this.#hostSpecs());
     });
+  }
+
+  // A file the person picked is checked as a chosen folder is: cadflow's own folders stay out of reach.
+  #guardPick(pick: (request: PickRequest) => Promise<string | null>) {
+    return async (request: PickRequest) => {
+      const path = await pick(request);
+      const problem = path === null ? null : pickedFileProblem(path, this.#guarded);
+      if (problem) throw new OperationError('not-allowed', `cadflow cannot give that file to ${request.package}. ${problem}`);
+      return path;
+    };
   }
 
   get folder(): string {

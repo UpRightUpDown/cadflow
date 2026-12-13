@@ -289,7 +289,7 @@ const bootstrap = `(() => {
       undo: () => toolkit('onshape.undo'),
       redo: () => toolkit('onshape.redo'),
     }),
-    files: Object.freeze({ dataFolder: () => { throw Object.assign(new Error("cadflow.files.dataFolder works in host code, in your package's host, not in page code."), { code: 'not-available' }); }, read: hostOnly('files.read'), write: hostOnly('files.write'), list: hostOnly('files.list'), remove: hostOnly('files.remove') }),
+    files: Object.freeze({ dataFolder: () => { throw Object.assign(new Error("cadflow.files.dataFolder works in host code, in your package's host, not in page code."), { code: 'not-available' }); }, pick: hostOnly('files.pick'), read: hostOnly('files.read'), write: hostOnly('files.write'), list: hostOnly('files.list'), remove: hostOnly('files.remove') }),
     net: Object.freeze({ fetch: hostOnly('net.fetch') }),
     programs: Object.freeze({ run: hostOnly('programs.run') }),
     notify: (text) => { unwrap(raw.notify(String(text))); },

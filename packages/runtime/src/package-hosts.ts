@@ -41,6 +41,17 @@ export function chosenFolderProblem(path: string, guarded: Guarded): string | nu
   return null;
 }
 
+/**
+ * Why a file the person picked in a host's dialog cannot be given to it, or null: the same folders a
+ * chosen folder may not hold, since a host could be let write the key outside programs use.
+ */
+export function pickedFileProblem(path: string, guarded: Guarded): string | null {
+  const picked = real(path);
+  if (within(real(guarded.userFolder), picked)) return 'It is in your user folder, where cadflow keeps its settings and the key outside programs use.';
+  if (guarded.profileFolder && within(real(guarded.profileFolder), picked)) return "It is in cadflow's browser profile, where your Onshape sign-in is kept.";
+  return null;
+}
+
 /** What a package's host may reach: what its manifest asked for, and the folders the person chose for it. */
 export function grantsOf(manifest: Manifest, value: (id: string) => SettingValue, guarded: Guarded): HostGrants {
   const asks = manifest.asks ?? { data: false, network: [], programs: [] };

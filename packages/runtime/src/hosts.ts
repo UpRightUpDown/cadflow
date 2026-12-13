@@ -1,4 +1,6 @@
-import { hostMessage, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { basename } from 'node:path';
+import { hostMessage, largestHostFile, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
 import type { JsonObject } from '@cadflow/contracts/page';
 import type { FunctionAnswer } from './functions.ts';
 import { programPathsOf } from './host-runtime.ts';
@@ -19,6 +21,16 @@ export interface HostProcess {
 export interface HostSpec extends Omit<HostPackage, 'programPaths'> {
   /** Counts up each time the package is read again, so a host of older code stops. */
   revision: number;
+}
+
+/** What a host asks the person to pick, for its package. */
+export interface PickRequest {
+  /** The package's name, which the dialog shows. */
+  package: string;
+  /** Whether to ask where to save, in place of which file to open. */
+  save: boolean;
+  title: string;
+  filters: { name: string; extensions: string[] }[];
 }
 
 /** What a package's host is doing, as packages.list shows it. */
@@ -45,6 +57,10 @@ interface Running {
   stopping: string | null;
   /** What went wrong, when cadflow stopped it for a fault: it stopped answering, or used too much memory. */
   fault: string | null;
+  /** The files the person picked for it, by the number it was given; `save` when picked to save. */
+  picked: Map<number, { path: string; save: boolean }>;
+  /** Whether its dialog shows, so it cannot stack another. */
+  picking: boolean;
 }
 
 interface Kept {
@@ -85,6 +101,7 @@ export class Hosts {
   readonly #onChange: () => void;
   readonly #callOut: (from: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
   readonly #limits: HostLimits;
+  readonly #pick: ((request: PickRequest) => Promise<string | null>) | undefined;
   #specs = new Map<string, HostSpec>();
   #running = new Map<string, Running>();
   #kept = new Map<string, Kept>();
@@ -99,6 +116,8 @@ export class Hosts {
     /** Runs a function a host's code called, as its package: checked and routed by the runtime. */
     callOut: (from: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
     limits?: Partial<HostLimits>;
+    /** Shows the dialog a host asked for and answers the path the person picked, or null. Without it, no host can pick. */
+    pick?: (request: PickRequest) => Promise<string | null>;
   }) {
     this.#spawn = options.spawn;
     this.#log = options.log;
@@ -106,6 +125,7 @@ export class Hosts {
     this.#onChange = options.onChange;
     this.#callOut = options.callOut;
     this.#limits = { ...hostLimits, ...options.limits };
+    this.#pick = options.pick;
   }
 
   /**
@@ -203,7 +223,7 @@ export class Hosts {
     const started = new Promise<void>((resolve, reject) => (settle = { resolve, reject }));
     // A call that waits on it handles a failed start; nothing else needs to.
     started.catch(() => {});
-    const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), idle: undefined, lastPong: Date.now(), memory: undefined, stopping: null, fault: null };
+    const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), idle: undefined, lastPong: Date.now(), memory: undefined, stopping: null, fault: null, picked: new Map(), picking: false };
     this.#running.set(spec.id, running);
     process.onMessage((raw) => this.#receive(running, raw));
     process.onExit(() => this.#exited(running));
@@ -254,21 +274,61 @@ export class Hosts {
         return this.#log(message.level, id, message.message);
       case 'notice':
         return this.#say(`${name}: ${message.text}`, 'info');
-      case 'call': {
-        clearTimeout(running.idle);
-        const call = message.call;
-        // Counted as work, so the host does not stop while it waits for the answer.
-        const placeholder = -call;
-        running.calls.set(placeholder, () => {});
-        void this.#callOut(id, message.function, message.args).then((answer) => {
-          running.calls.delete(placeholder);
-          if (this.#running.get(id) !== running || running.stopping) return;
-          running.process.post({ type: 'answer', call, ...('error' in answer ? { error: answer.error } : { value: answer.value }) });
-          this.#idleIfQuiet(running);
+      case 'call':
+        return this.#answer(running, message.call, () => this.#callOut(id, message.function, message.args));
+      case 'pick':
+        return this.#answer(running, message.call, () => this.#picked(running, message));
+      case 'readPicked':
+        return this.#answer(running, message.call, async () => {
+          const path = this.#pickedFile(running, message.picked).path;
+          if ((await stat(path)).size > largestHostFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
+          return { value: await readFile(path, 'utf8') };
         });
-        return;
-      }
+      case 'writePicked':
+        return this.#answer(running, message.call, async () => {
+          const file = this.#pickedFile(running, message.picked);
+          if (!file.save) throw new OperationError('not-allowed', 'The person picked that file to open, so it can only be read. Pick it with { save: true } to change it.');
+          await writeFile(file.path, message.text);
+          return { value: null };
+        });
     }
+  }
+
+  // Answers what the host's code asked the main process for. Counted as work meanwhile, so the host
+  // does not stop while it waits.
+  #answer(running: Running, call: number, work: () => Promise<FunctionAnswer>): void {
+    clearTimeout(running.idle);
+    const placeholder = -call;
+    running.calls.set(placeholder, () => {});
+    void work()
+      .catch((error: unknown): FunctionAnswer => ({ error: { code: error instanceof OperationError ? error.code : 'failed', message: error instanceof Error ? error.message : String(error) } }))
+      .then((answer) => {
+        running.calls.delete(placeholder);
+        if (this.#running.get(running.spec.id) !== running || running.stopping) return;
+        running.process.post({ type: 'answer', call, ...('error' in answer ? { error: answer.error } : { value: answer.value }) });
+        this.#idleIfQuiet(running);
+      });
+  }
+
+  async #picked(running: Running, asked: { save: boolean; title: string; filters: PickRequest['filters'] }): Promise<FunctionAnswer> {
+    if (!this.#pick) throw new OperationError('not-available', 'cadflow cannot show a dialog here.');
+    if (running.picking) throw new OperationError('busy', 'A dialog of this package already shows.');
+    running.picking = true;
+    try {
+      const path = await this.#pick({ package: running.spec.name, save: asked.save, title: asked.title, filters: asked.filters });
+      if (path === null) return { value: null };
+      const picked = running.picked.size + 1;
+      running.picked.set(picked, { path, save: asked.save });
+      return { value: { picked, name: basename(path) } };
+    } finally {
+      running.picking = false;
+    }
+  }
+
+  #pickedFile(running: Running, picked: number): { path: string; save: boolean } {
+    const file = running.picked.get(picked);
+    if (!file) throw new OperationError('file-not-found', 'No file was picked with that, or its host stopped since. Ask the person to pick it again.');
+    return file;
   }
 
   // With nothing to do, a host stops after a while; it uses no processor time meanwhile.

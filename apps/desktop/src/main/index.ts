@@ -125,6 +125,17 @@ const packages = new Packages({
     // runs the host runtime in host.js under Node's permission model.
     spawn: (spec) => forkHost(spec.grants, { entry: join(import.meta.dirname, 'host.js'), execPath: process.execPath }),
     profileFolder: app.getPath('userData'),
+    // The dialog names the package that asks, since the person decides what it may reach.
+    pick: async ({ package: name, save, title, filters }) => {
+      const window = (shell ?? openWindow()).window;
+      const shown = `${name}: ${title || (save ? 'Save a file' : 'Open a file')}`;
+      if (save) {
+        const picked = await dialog.showSaveDialog(window, { title: shown, filters });
+        return picked.canceled ? null : (picked.filePath ?? null);
+      }
+      const picked = await dialog.showOpenDialog(window, { title: shown, filters, properties: ['openFile'] });
+      return picked.canceled ? null : (picked.filePaths[0] ?? null);
+    },
     // A test run can make hosts stop sooner when idle, in seconds.
     ...(Number(process.env.CADFLOW_HOST_IDLE) > 0 ? { limits: { idle: Number(process.env.CADFLOW_HOST_IDLE) * 1000 } } : {}),
   },

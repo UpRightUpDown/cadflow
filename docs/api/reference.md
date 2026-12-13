@@ -2006,20 +2006,44 @@ Answers the full path of your data folder, `data/<your id>` in the user folder, 
 cadflow.log(`Acme keeps its files in ${cadflow.files.dataFolder()}.`);
 ```
 
+### cadflow.files.pick
+
+```ts
+pick(options?: PickOptions): Promise<PickedFile | null>;
+```
+
+Asks the person to pick a file in a dialog, titled with your package's name, and answers it, or null when they cancel. A file picked to open you may only read; one picked to save you may write and read. Files in cadflow's own user folder and browser profile are refused.
+
+**Works in:** host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `not-allowed`: The person picked a file in cadflow's own folders. The message says which.
+- `busy`: A dialog of your package already shows.
+- `invalid-args`: A filter is not `{ name, extensions }`.
+- `not-available`: Page code called it: files exist only in host code.
+
+**Example:**
+
+```ts
+const file = await cadflow.files.pick({ title: 'Choose a parts list', filters: [{ name: 'Lists', extensions: ['csv'] }] });
+if (file) cadflow.log(`${file.name} has ${(await cadflow.files.read(file)).split('\n').length} lines.`);
+```
+
 ### cadflow.files.read
 
 ```ts
-read(path: string): Promise<string>;
+read(path: string | PickedFile): Promise<string>;
 ```
 
-Reads a text file and answers its text.
+Reads a text file, by path or as the person picked it, and answers its text.
 
 **Works in:** host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-allowed`: The file is outside your data folder and the folders the person chose.
-- `file-not-found`: There is no such file.
+- `file-not-found`: There is no such file, or it was picked before your host last stopped.
 - `too-large`: The file is larger than 50 MB.
 - `invalid-args`: The path is not text.
 - `not-available`: Page code called it: files exist only in host code.
@@ -2037,16 +2061,18 @@ if (folder) {
 ### cadflow.files.write
 
 ```ts
-write(path: string, text: string): Promise<void>;
+write(path: string | PickedFile, text: string): Promise<void>;
 ```
 
-Writes a text file, replacing one that is there and making the folders it needs.
+Writes a text file, by path or as the person picked it to save, replacing one that is there and making the folders a path needs.
 
 **Works in:** host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `not-allowed`: The file is outside your data folder and the folders the person chose, or in a folder you may only read.
+- `not-allowed`: The file is outside your data folder and the folders the person chose, or in a folder you may only read, or the person picked it to open.
+- `file-not-found`: It was picked before your host last stopped.
+- `too-large`: The text is larger than 50 MB.
 - `invalid-args`: The path is not text.
 - `not-available`: Page code called it: files exist only in host code.
 
@@ -2302,6 +2328,25 @@ The error every `cadflow` function throws. `code` says what went wrong, as liste
 | Field | Type | Meaning |
 |---|---|---|
 | `code` | `string` | Such as `wrong-place` or `not-available`. |
+
+### PickedFile
+
+A file the person picked in a dialog, as `files.pick` answers it. Give it to `files.read` or `files.write` in place of a path. It reaches only that file, and only until your host stops.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `picked` | `number` | cadflow's number for it, in your host. |
+| `name` | `string` | The file's name, without its folder, such as `parts.csv`. |
+
+### PickOptions
+
+What `files.pick` asks for.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `save` | `boolean` | Ask where to save a file, which you may then write and read, in place of which file to open, which you may only read. |
+| `title` | `string` | The dialog's title, after your package's name. |
+| `filters` | `{ name: string; extensions: string[] }[]` | The kinds of file it offers, such as `{ name: 'Lists', extensions: ['csv'] }`; `*` is any. |
 
 ### FileEntry
 
