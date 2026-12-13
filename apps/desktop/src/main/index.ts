@@ -580,7 +580,7 @@ function bringForward(): void {
   if (!window) return void openWindow();
   if (window.isMinimized()) window.restore();
   if (wasUnseen) {
-    shell!.takeOver();
+    shell!.takeOver(placesAtStart);
     window.setSkipTaskbar(false);
     window.center();
   }

@@ -181,11 +181,11 @@ export class ShellWindow {
   }
 
   /** A person took over this unseen run: its package windows come on screen with the main one. */
-  takeOver(): void {
+  takeOver(places: ReadonlyMap<string, Rectangle | undefined>): void {
     this.#unseen = undefined;
+    this.tabs.takeOver(places);
     for (const window of this.#packageWindows) {
       window.setSkipTaskbar(false);
-      window.center();
       window.show();
     }
   }

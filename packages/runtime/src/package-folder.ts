@@ -145,7 +145,7 @@ export function readPackage(path: string, folder: string, shown: string): Packag
   const page = manifest.page === undefined ? null : readCode(path, shown, manifest.page, 'page');
   const host = manifest.host === undefined ? null : readCode(path, shown, manifest.host, 'host');
   const failed = [page, host].find((code) => typeof code === 'object' && code !== null);
-  const tabMissing = manifest.tabs.find((tab) => !statSync(join(path, tab.page), { throwIfNoEntry: false })?.isFile());
+  const tabMissing = manifest.tabs.find((tab) => !isFile(join(path, tab.page)));
   const missing = tabMissing ? { file: `${shown}/manifest.json`, message: `${tabMissing.page} is not in the package folder.` } : null;
   const problem = failed ?? missing;
   if (problem) return { ...place, id: manifest.id, manifest: null, code: null, problems: [problem as Problem] };
@@ -153,6 +153,15 @@ export function readPackage(path: string, folder: string, shown: string): Packag
 }
 
 // Reads one of a package's code files, or the problem with it.
+// Any error is a no: a path through a file throws ENOTDIR on macOS and Linux, not ENOENT.
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function readCode(path: string, shown: string, file: string, kind: 'page' | 'host'): string | Problem {
   let code: string;
   try {

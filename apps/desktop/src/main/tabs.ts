@@ -378,6 +378,19 @@ export class Tabs {
     }
   }
 
+  /**
+   * A person took over an unseen run, whose package windows stood off screen: each page gets back
+   * where its window stood at start, and an open window goes there, or to the middle.
+   */
+  takeOver(places: ReadonlyMap<string, Rectangle | undefined>): void {
+    this.#places = new Map(places);
+    for (const entry of this.#entries.values()) {
+      const bounds = entry.window && places.get(pageOf(this.#address(entry)));
+      if (bounds) entry.window!.setContentBounds(bounds);
+      else entry.window?.center();
+    }
+  }
+
   /** What to put back next run: tabs in windows of their own come last. */
   saved(): { tabs: { url: string; title: string; window?: true; shown?: string }[]; active: number; places: { page: string; bounds?: Rectangle }[] } {
     const windowed = [...this.#entries.values()].filter((entry) => entry.window);

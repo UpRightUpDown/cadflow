@@ -34,14 +34,16 @@ const { Tabs } = await import('./tabs.ts');
 
 let minimised = false;
 // The windows of their own that package tabs moved to, with the place each was asked for.
-const windows: (EventEmitter & { bounds?: object; views: unknown[]; destroyed: boolean; destroy: () => void })[] = [];
+const windows: (EventEmitter & { bounds?: object | string; views: unknown[]; destroyed: boolean; destroy: () => void })[] = [];
 function packageWindow(bounds?: object) {
   const window = Object.assign(new EventEmitter(), {
-    bounds,
+    bounds: bounds as object | string | undefined,
     views: [] as unknown[],
     destroyed: false,
     contentView: { addChildView: (view: unknown) => window.views.push(view), removeChildView: (view: unknown) => window.views.splice(window.views.indexOf(view), 1) },
     getContentBounds: () => ({ x: 5, y: 5, width: 400, height: 300 }),
+    setContentBounds: (moved: object) => (window.bounds = moved),
+    center: () => (window.bounds = 'middle'),
     isMinimized: () => false,
     isDestroyed: () => window.destroyed,
     setTitle: () => {},
@@ -205,6 +207,21 @@ describe("a package's tab in a window of its own", () => {
     await strip.show(parts);
     expect(windows.at(-1)!.bounds).toEqual({ x: 5, y: 5, width: 400, height: 300 });
     expect(strip.count).toBe(0);
+  });
+
+  it('puts windows back where they stood at start when a person takes over an unseen run', async () => {
+    const report = 'cadflow-package://acme/tabs/report.html';
+    const start = { x: 100, y: 100, width: 600, height: 500 };
+    const strip = tabs();
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    await strip.close(tab.id);
+    const open = await strip.show(report);
+    strip.toWindow(open.id);
+    strip.takeOver(new Map([[parts, start]]));
+    expect(windows.at(-1)!.bounds).toBe('middle');
+    await strip.show(parts);
+    expect(windows.at(-1)!.bounds).toEqual(start);
   });
 
   it('keeps where its window stood when closed as a tab', async () => {
