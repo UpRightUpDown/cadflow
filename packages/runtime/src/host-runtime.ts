@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createContext, constants, Script } from 'node:vm';
 import { z } from 'zod';
-import type { HostGrants, HostMessage, HostPackage, MainToHost } from '@cadflow/contracts/host';
+import { largestHostFile, pickFilters, type HostGrants, type HostMessage, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
 import { noticeOptions, packageRequest } from '@cadflow/contracts/page';
 import { isJsonObject } from './chain.ts';
 import { notAnObject } from './functions.ts';
@@ -193,6 +193,8 @@ const bootstrap = `'use strict';
       if (!send({ ...fields, op, id })) { asked.delete(id); reject(fail('invalid-args', 'Give it values that can be written as JSON.')); }
     });
     const own = (id) => typeof id === 'string' && id.startsWith(start.id + '.');
+    // A file the person picked, as files.pick answered it, in place of a path.
+    const picked = (path) => path !== null && typeof path === 'object' && typeof path.picked === 'number';
     const noticeOf = (options) => {
       if (options === undefined) return {};
       const wrong = () => fail('invalid-args', 'notify takes { system, sound }: system is true or false, and sound is the path of a sound file in your package.');
@@ -205,6 +207,26 @@ const bootstrap = `'use strict';
     const functions = new M();
     const timers = new M();
     let nextTimer = 1;
+    // The progress notes shown, by number, with what their Cancel calls.
+    const notes = new M();
+    let nextNote = 1;
+    const progress = (text, options) => {
+      const { onCancel } = options || {};
+      if (typeof text !== 'string') throw fail('invalid-args', 'Give progress the text to show.');
+      if (onCancel !== undefined && typeof onCancel !== 'function') throw fail('invalid-args', 'onCancel must be a function.');
+      const task = nextNote++;
+      notes.set(task, onCancel);
+      const cancellable = onCancel !== undefined;
+      send({ op: 'progress', task, text, cancellable });
+      return freeze({
+        update: (next, done) => {
+          if (typeof next !== 'string') throw fail('invalid-args', 'Give update the text to show.');
+          if (done !== undefined && (typeof done !== 'number' || !Number.isFinite(done))) throw fail('invalid-args', 'done is a number from 0 to 1.');
+          if (notes.has(task)) send({ op: 'progress', task, text: next, cancellable, ...(done === undefined ? {} : { done: Math.min(1, Math.max(0, done)) }) });
+        },
+        end: () => { if (notes.delete(task)) send({ op: 'progressEnd', task }); },
+      });
+    };
     const timer = (repeat) => (fn, ms, ...args) => {
       if (typeof fn !== 'function') return 0;
       const id = nextTimer++;
@@ -244,6 +266,7 @@ const bootstrap = `'use strict';
       }),
       commands: freeze({
         handle: handle(commands, 'command', start.commands),
+        run: () => P.reject(fail('not-available', "cadflow.commands.run works in your package's own tab, not in the host.")),
       }),
       document: freeze({
         addVariableStudio: pageOnlyAsync('document.addVariableStudio'),
@@ -273,9 +296,19 @@ const bootstrap = `'use strict';
       files: freeze({
         dataFolder: () => start.grants.data,
         list: (path) => ask('files.list', { path: path === undefined ? '' : path }),
-        read: (path, options) => ask('files.read', { path, ...(options && options.as !== undefined ? { as: S(options.as) } : {}) }),
+        pick: (options) => {
+          const { save, title, filters } = options || {};
+          return ask('files.pick', { save: save === true, title: title === undefined ? '' : S(title), filters: filters === undefined ? [] : filters });
+        },
+        read: (path, options) => {
+          const as = options && options.as !== undefined ? { as: S(options.as) } : {};
+          return picked(path) ? ask('files.readPicked', { picked: path.picked, ...as }) : ask('files.read', { path, ...as });
+        },
         remove: (path) => ask('files.remove', { path }),
-        write: (path, text, options) => ask('files.write', { path, text: S(text), ...(options && options.as !== undefined ? { as: S(options.as) } : {}) }),
+        write: (path, text, options) => {
+          const as = options && options.as !== undefined ? { as: S(options.as) } : {};
+          return picked(path) ? ask('files.writePicked', { picked: path.picked, text: S(text), ...as }) : ask('files.write', { path, text: S(text), ...as });
+        },
       }),
       functions: freeze({
         call: (id, args) => ask('call', { function: S(id), args: args === undefined ? {} : args }),
@@ -322,7 +355,7 @@ const bootstrap = `'use strict';
         menu: pageOnly('screen.menu'),
         panel: pageOnly('screen.panel'),
         pick: pageOnlyAsync('screen.pick'),
-        progress: pageOnly('screen.progress'),
+        progress,
         show: pageOnly('screen.show'),
         takeInput: pageOnly('screen.takeInput'),
         toolbar: pageOnly('screen.toolbar'),
@@ -405,6 +438,11 @@ const bootstrap = `'use strict';
         if (!t) return;
         if (!t.repeat) timers.delete(m.id);
         try { t.fn(...t.args); } catch (error) { send({ op: 'log', level: 'error', message: 'A timer failed: ' + describe(error) }); }
+      } else if (m.kind === 'cancel') {
+        if (!notes.has(m.task)) return;
+        const onCancel = notes.get(m.task);
+        notes.delete(m.task);
+        try { onCancel(); } catch (error) { send({ op: 'log', level: 'error', message: 'The onCancel of a progress note failed: ' + describe(error) }); }
       } else if (m.kind === 'settings') {
         settings = m.values;
       } else if (m.kind === 'call' || m.kind === 'run') {
@@ -429,11 +467,16 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('service'), id, request: z.unknown() }),
   z.object({ op: z.literal('timer'), id, ms: z.number(), repeat: z.boolean() }),
   z.object({ op: z.literal('untimer'), id }),
+  z.object({ op: z.literal('progress'), task: id, text: z.string(), done: z.number().optional(), cancellable: z.boolean() }),
+  z.object({ op: z.literal('progressEnd'), task: id }),
   z.object({ op: z.literal('call'), id, function: z.string(), args: z.unknown() }),
   z.object({ op: z.literal('files.read'), id, path: z.unknown(), as: z.string().optional() }),
   z.object({ op: z.literal('files.list'), id, path: z.unknown() }),
   z.object({ op: z.literal('files.remove'), id, path: z.unknown() }),
   z.object({ op: z.literal('files.write'), id, path: z.unknown(), text: z.string(), as: z.string().optional() }),
+  z.object({ op: z.literal('files.pick'), id, save: z.boolean(), title: z.string(), filters: z.unknown() }),
+  z.object({ op: z.literal('files.readPicked'), id, picked: z.number(), as: z.string().optional() }),
+  z.object({ op: z.literal('files.writePicked'), id, picked: z.number(), text: z.string(), as: z.string().optional() }),
   z.object({ op: z.literal('fetch'), id, url: z.string(), method: z.string(), headers: z.unknown(), body: z.string().optional(), as: z.string().optional() }),
   z.object({ op: z.literal('run'), id, name: z.string(), args: z.unknown(), input: z.string().optional() }),
 ]);
@@ -442,7 +485,6 @@ type FromContext = z.infer<typeof fromContext>;
 // A message from the context larger than this is dropped: a file or request body of up to 50 MB
 // fits, and so does an answer of up to 50 MB as base64.
 const largestMessage = 80 * 1024 * 1024;
-const largestFile = 50 * 1024 * 1024;
 const largestOutput = 10 * 1024 * 1024;
 const requestLimit = 60_000;
 const programLimit = 10 * 60_000;
@@ -482,6 +524,13 @@ export function startHost(port: HostPort): void {
       );
   };
 
+  // Asks the main process on the context's behalf; its `answer` goes back as the reply.
+  const toMain = (asked: number, message: (call: number) => HostMessage) => {
+    const call = nextCall++;
+    calls.set(call, asked);
+    port.post(message(call));
+  };
+
   function handle(m: FromContext): void {
     const grants = pkg!.grants;
     switch (m.op) {
@@ -514,22 +563,43 @@ export function startHost(port: HostPort): void {
         timers.set(m.id, m.repeat ? setInterval(fire, Math.max(m.ms, 1)) : setTimeout(fire, m.ms));
         return;
       }
+      case 'progress':
+        return port.post({ type: 'progress', task: m.task, text: m.text.slice(0, 300), ...(m.done === undefined ? {} : { done: m.done }), cancellable: m.cancellable });
+      case 'progressEnd':
+        return port.post({ type: 'progressEnd', task: m.task });
       case 'untimer':
         clearTimeout(timers.get(m.id));
         timers.delete(m.id);
         return;
       case 'call': {
-        const call = nextCall++;
-        calls.set(call, m.id);
         const args = m.args;
         if (!isJsonObject(args)) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', notAnObject)));
-        return port.post({ type: 'call', call, function: m.function, args: args as never });
+        return toMain(m.id, (call) => ({ type: 'call', call, function: m.function, args: args as never }));
+      }
+      // The main process shows the dialog and keeps the path: the host's own process may not reach it.
+      case 'files.pick': {
+        const filters = pickFilters.safeParse(m.filters);
+        if (!filters.success) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', "Give filters as a list of { name, extensions }, such as { name: 'Lists', extensions: ['csv'] }.")));
+        return toMain(m.id, (call) => ({ type: 'pick', call, save: m.save, title: m.title.slice(0, 200), filters: filters.data }));
+      }
+      case 'files.readPicked':
+      case 'files.writePicked': {
+        let as: 'utf8' | 'base64';
+        try {
+          as = encodingOf(m.as, 'as');
+          if (m.op === 'files.writePicked' && bytesOf(m.text, as).length > largestHostFile) throw new OperationError('too-large', 'The file would be larger than 50 MB.');
+        } catch (error) {
+          return reply(m.id, () => Promise.reject(error));
+        }
+        return m.op === 'files.readPicked'
+          ? toMain(m.id, (call) => ({ type: 'readPicked', call, picked: Math.trunc(m.picked), as }))
+          : toMain(m.id, (call) => ({ type: 'writePicked', call, picked: Math.trunc(m.picked), text: m.text, as }));
       }
       case 'files.read':
         return reply(m.id, () => {
           const path = place(roots, grants, m.path, false);
           const as = encodingOf(m.as, 'as');
-          if (statSync(path).size > largestFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
+          if (statSync(path).size > largestHostFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
           return readFileSync(path, as);
         });
       case 'files.list':
@@ -541,6 +611,7 @@ export function startHost(port: HostPort): void {
       case 'files.write':
         return reply(m.id, () => {
           const bytes = bytesOf(m.text, encodingOf(m.as, 'as'));
+          if (bytes.length > largestHostFile) throw new OperationError('too-large', 'The file would be larger than 50 MB.');
           const path = place(roots, grants, m.path, true);
           mkdirSync(dirname(path), { recursive: true });
           writeFileSync(path, bytes);
@@ -603,6 +674,8 @@ export function startHost(port: HostPort): void {
         return toContext({ kind: 'run', call: message.call, name: message.command, args: message.args });
       case 'settings':
         return toContext({ kind: 'settings', values: message.values });
+      case 'cancel':
+        return toContext({ kind: 'cancel', task: message.task });
       case 'ping':
         return port.post({ type: 'pong', ...(port.memory ? { memory: port.memory() } : {}) });
       case 'answer': {
@@ -694,7 +767,7 @@ function encodingOf(as: string | undefined, name: string): 'utf8' | 'base64' {
 }
 
 // Node skips what is not base64 and keeps going, which would send or write other bytes than meant.
-function bytesOf(text: string, encoding: 'utf8' | 'base64'): Buffer {
+export function bytesOf(text: string, encoding: 'utf8' | 'base64'): Buffer {
   if (encoding === 'base64' && (text.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(text))) throw new OperationError('invalid-args', 'That is not base64.');
   return Buffer.from(text, encoding);
 }
@@ -745,7 +818,7 @@ async function capped(response: Response): Promise<Buffer> {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > largestFile) {
+    if (size > largestHostFile) {
       await reader.cancel();
       throw new OperationError('too-large', 'The answer is larger than 50 MB.');
     }

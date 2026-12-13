@@ -52,6 +52,13 @@ const ownId = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-zA-Z][a-zA-Z0-9-]*)+$/, 'U
 
 // The descriptions and examples below are the manifest's reference: npm run docs makes
 // docs/api/reference.md and packages/api/manifest.schema.json from them, and every field needs one.
+// Keys a package suggests for a command, or for the command that opens one of its tabs.
+const suggestedKeys = z
+  .array(z.string().min(1).max(60).describe('Such as Alt+Shift+C, written as the Keys screen shows keys'))
+  .max(4)
+  .optional()
+  .describe('Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them');
+
 const manifestCommand = z
   .object({
     id: ownId.describe("The command's id: your package's id, a dot, then a name of its own, such as acme.count"),
@@ -61,11 +68,7 @@ const manifestCommand = z
       .min(1)
       .default(['onshape'])
       .describe('Where it works. cadflow offers it and runs its keys only there. app stands alone'),
-    keys: z
-      .array(z.string().min(1).max(60).describe('Such as Alt+Shift+C, written as the Keys screen shows keys'))
-      .max(4)
-      .optional()
-      .describe('Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them'),
+    keys: suggestedKeys,
   })
   .strict()
   .refine((c) => !c.places.includes('app') || c.places.length === 1, { message: 'app runs in the host, so it cannot share a command with a place in a tab', path: ['places'] })
@@ -323,7 +326,7 @@ export const callErrors = {
   'function-not-found': 'The package, or cadflow, offers no function with that id.',
   'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
   'no-handler': 'The package runs, but its code has not handed cadflow the function.',
-  'not-available': "The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code called one of `cadflow`'s, which run only in page code.",
+  'not-available': "The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code or a package's own tab called one of `cadflow`'s, which run only in page code.",
   failed: 'The function failed, answered something its manifest does not allow, or did not finish in time.',
 };
 /** The errors cadflow also gives a call from a package's code. */
@@ -439,6 +442,19 @@ const manifestNeed = z
   .strict()
   .meta({ description: 'A package whose functions your code calls or whose events it hears', examples: [{ id: 'acme' }, { id: 'globex', optional: true }] });
 
+const manifestTab = z
+  .object({
+    // Room for .close, within the 200 characters a tab's call may name.
+    id: ownId.max(194).describe("The tab's id: your package's id, a dot, then a name of its own, such as acme.parts. cadflow gives it a command to show it and one to close it, such as acme.parts.show and acme.parts.close"),
+    title: z.string().min(1).max(80).describe('Its name in the palette, as in Show Parts browser and Close Parts browser. The tab shows the title of its page'),
+    page: z
+      .string()
+      .regex(/^(?!.*\.\.)(?!.*\/\.?\/)[\w-][\w./-]*\.html$/, 'Name an .html file inside the package folder, such as tabs/parts.html')
+      .describe('The page the tab shows: an HTML file in the package folder. It and the files it loads come only from the package folder'),
+    keys: suggestedKeys.describe('Suggested keys for its show command. They apply only where the person has not chosen otherwise, and the person can change them'),
+  })
+  .strict()
+  .meta({ description: 'A tab of your own: a page from your package folder, apart from Onshape, that opens beside the Onshape tabs', examples: [{ id: 'acme.parts', title: 'Parts browser', page: 'tabs/parts.html' }] });
 
 /** The made-up package acme, as every example in the docs uses it. */
 export const acmeManifest = {
@@ -502,7 +518,7 @@ export const acmeManifest = {
   ],
 };
 
-/** The ids of the commands that show and close a panel. */
+/** The ids of the commands that show and close a panel, or a package's own tab. */
 export const panelCommands = (panel: string) => [`${panel}.show`, `${panel}.close`] as const;
 
 // A name or version goes into comments in the generated types, where a line break would end the comment.
@@ -537,10 +553,11 @@ export const manifest = z
     functions: z.array(manifestFunction).max(200).default([]).describe('The functions it offers other packages'),
     events: z.array(manifestEvent).max(200).default([]).describe('The events it sends, which other packages can hear'),
     needs: z.array(manifestNeed).max(50).default([]).describe('The packages it calls or hears, each required or optional'),
+    tabs: z.array(manifestTab).max(20).default([]).describe('The tabs of its own it can open, each with a command that opens it'),
   })
   .strict()
   .superRefine((m, context) => {
-    const check = (list: { id: string }[], field: 'commands' | 'panels' | 'settings' | 'functions' | 'events') => {
+    const check = (list: { id: string }[], field: 'commands' | 'panels' | 'settings' | 'functions' | 'events' | 'tabs') => {
       const seen = new Set<string>();
       for (const [index, { id }] of list.entries()) {
         if (!id.startsWith(`${m.id}.`)) context.addIssue({ code: 'custom', path: [field, index, 'id'], message: `Start it with the package's id: ${m.id}.` });
@@ -560,6 +577,14 @@ export const manifest = z
     check(m.settings, 'settings');
     check(m.functions, 'functions');
     check(m.events, 'events');
+    check(m.tabs, 'tabs');
+    // A tab gets a show and a close command as a panel does, so its ids keep clear of both.
+    const panelMade = new Set(m.panels.flatMap((p) => panelCommands(p.id)));
+    for (const [index, { id }] of m.tabs.entries()) {
+      for (const made of panelCommands(id)) {
+        if (commandIds.has(made) || panelMade.has(made)) context.addIssue({ code: 'custom', path: ['tabs', index, 'id'], message: `${made} is already one of your commands, and the tab makes a command with that id` });
+      }
+    }
     const ids = new Set(m.settings.map((s) => s.id));
     for (const [index, { was }] of m.settings.entries()) {
       if (was === undefined) continue;

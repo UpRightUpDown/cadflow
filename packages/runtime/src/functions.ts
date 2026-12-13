@@ -1,7 +1,7 @@
 import type { Manifest } from '@cadflow/contracts/package';
 import type { JsonObject, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import { problemWith, type ValueType } from '@cadflow/contracts/value-type';
-import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
+import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
 import { isJsonObject, jsonCopy } from './chain.ts';
 
 // Calls between packages in one tab. Every call goes through here, which knows

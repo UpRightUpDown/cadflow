@@ -101,11 +101,13 @@ export type MainToPage =
    * code returned as `{ result }` or what it threw as `{ error }`, or `error` when the code could not finish.
    */
   | { type: 'eval'; call: number; package: string; code: string; outside?: string[] }
+  /** The progress notes packages' hosts show, which the page shows at the bottom of the 3D view. */
+  | { type: 'hostTasks'; tasks: HostTaskNote[] }
   /** Stops the step of changes running in this page before its next change. */
   | { type: 'stopStep' }
   /**
-   * Shows or changes what an outside program shows in the page, in cadflow's world for outside
-   * programs. A progress note or label is known by the `id` the main process gave it. The page
+   * Shows or changes what an outside program shows in the page, in cadflow's own world in the
+   * page. A progress note or label is known by the `id` the main process gave it. The page
    * answers `result` or `error`, as for `run`.
    */
   | { type: 'screen'; call: number; action: OutsideAction; args: JsonObject }
@@ -118,6 +120,16 @@ export type MainToPage =
   | { type: 'panelPlaces'; panels: PlacedPanel[] };
 
 export type OutsideAction = 'ask' | 'pick' | 'progress' | 'label' | 'update' | 'remove';
+
+/** A progress note of a package's host, as a page shows it: its text names the package. */
+export interface HostTaskNote {
+  id: string;
+  text: string;
+  /** How much is done, from 0 to 1, when the host's code says. */
+  done?: number;
+  /** Whether it has a Cancel. */
+  cancellable: boolean;
+}
 
 // A package's id as a page names it. The main process looks the package up, so only its length is checked here.
 const packageField = z.string().max(60);
@@ -260,6 +272,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('panels'), package: packageField, open: z.array(z.string().max(200)).max(20) }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.
   z.object({ type: z.literal('runCommand'), package: packageField, command: z.string().max(200) }),
+  // The person pressed Cancel on a progress note of a package's host.
+  z.object({ type: z.literal('cancelHostTask'), id: z.string().max(100) }),
   // How far the step of changes running in this page has got, or null once it ends.
   z.object({ type: z.literal('step'), step: z.object({ package: packageField, place: z.enum(['partStudio', 'assembly']), done: z.number().int().nonnegative(), of: z.number().int().nonnegative() }).nullable() }),
 ]);

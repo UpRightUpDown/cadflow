@@ -164,6 +164,35 @@ describe('the settings a manifest declares', () => {
   });
 });
 
+describe('the tabs a manifest declares', () => {
+  const base = { id: 'acme', name: 'Acme', version: '1.0.0', developer: 'Acme', commands: [{ id: 'acme.count', title: 'Count the features' }] };
+  const problems = (tabs: unknown) => manifest.safeParse({ ...base, tabs }).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
+
+  it('takes a tab of its own, with no page or host code', () => {
+    expect(problems([{ id: 'acme.parts', title: 'Parts', page: 'tabs/parts.html' }])).toEqual([]);
+  });
+
+  it("starts each id with the package id, and keeps its show and close commands apart from the package's commands", () => {
+    expect(problems([{ id: 'globex.parts', title: 'Parts', page: 'parts.html' }])).toEqual(["tabs.0.id: Start it with the package's id: acme."]);
+    const clash = manifest.safeParse({ ...base, commands: [{ id: 'acme.parts.close', title: 'Close' }], tabs: [{ id: 'acme.parts', title: 'Parts', page: 'parts.html' }] });
+    expect(clash.error?.issues.map((issue) => issue.message)).toEqual(['acme.parts.close is already one of your commands, and the tab makes a command with that id']);
+  });
+
+  it("keeps a tab's id short enough for its close command to be run from a tab", () => {
+    expect(problems([{ id: `acme.${'a'.repeat(189)}`, title: 'Parts', page: 'parts.html' }])).toEqual([]);
+    expect(problems([{ id: `acme.${'a'.repeat(190)}`, title: 'Parts', page: 'parts.html' }])).toHaveLength(1);
+  });
+
+  it('takes only an HTML file inside the package folder', () => {
+    expect(problems([{ id: 'acme.parts', title: 'Parts', page: '../parts.html' }])).toHaveLength(1);
+    expect(problems([{ id: 'acme.parts', title: 'Parts', page: '/parts.html' }])).toHaveLength(1);
+    expect(problems([{ id: 'acme.parts', title: 'Parts', page: 'parts.js' }])).toHaveLength(1);
+    // Two names for one page would let a restored tab open twice.
+    expect(problems([{ id: 'acme.parts', title: 'Parts', page: 'tabs/./parts.html' }])).toHaveLength(1);
+    expect(problems([{ id: 'acme.parts', title: 'Parts', page: 'tabs//parts.html' }])).toHaveLength(1);
+  });
+});
+
 describe('a manifest with panels', () => {
   const problems = (value: unknown) => manifest.safeParse(value).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
   const withPanels = (panels: unknown[], more: object = {}) => ({ ...acmeManifest, panels, ...more });

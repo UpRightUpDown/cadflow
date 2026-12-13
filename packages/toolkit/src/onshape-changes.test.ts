@@ -1,8 +1,15 @@
 /* oxlint-disable cadflow/no-wait-in-tests -- the fake Onshape page answers and fills its lists after
    lags each test sets, and these waits sit those lags out, on the fake clock set below. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { onshapeChanges } from './onshape-changes.ts';
+import { pageWorld } from './onshape-base.ts';
+import { changesKit } from './onshape-changes.ts';
 import { planChanges, type PlannedChange } from './part-studio-changes.ts';
+
+const onshapeChanges = (options: { fail: string[] }, root: unknown) => {
+  const world = pageWorld(options, root);
+  changesKit(world);
+  return world;
+};
 
 // A stand-in for the parts of Onshape's page that changing a Part Studio uses. Its server keeps a
 // feature list and an undo list the way Onshape's does, so these test the toolkit's own rules: what
@@ -790,7 +797,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   const root = {
     webpackChunkNewton: chunks,
     btTs: {
-      ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
+      ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } }, model: { document: { Model: { getOpenDocumentModel: () => controller.documentModel } } } },
       elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: specFor, partStudioElementIdToFeatureSpecSet: { [own]: { specs: specSet } } } } } },
       // Onshape's configuration panel's service, which keeps the inputs as the tab shows them.
       injector: {
@@ -912,7 +919,7 @@ function twoTabs(options: Parameters<typeof studio>[0] = {}) {
     return Promise.resolve();
   };
   const btTs = one.root.btTs;
-  const root = { ...one.root, btTs: { ...btTs, ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => shown.controller } } } }, injector: { ...btTs.injector, StateService: { goToElement } } } };
+  const root = { ...one.root, btTs: { ...btTs, ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => shown.controller } } }, model: { document: { Model: { getOpenDocumentModel: () => shown.controller.documentModel } } } }, injector: { ...btTs.injector, StateService: { goToElement } } } };
   return { root, one, two, opened, shown: () => shown };
 }
 
@@ -1760,8 +1767,8 @@ describe('onshapeChanges', () => {
     }
   });
 
-  it('turns nothing off on a tab that is no Part Studio or Assembly', () => {
-    expect(onshapeChanges({ fail: [] }, studio({ elementType: 2 }).root).selfTest()).toEqual([]);
+  it('looks for none of its own pieces on a tab that is no Part Studio or Assembly', () => {
+    expect(onshapeChanges({ fail: [] }, studio({ elementType: 2 }).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement']);
   });
 
   it("answers not-available, not wrong-place, when the piece of Onshape's page an undo sends through is missing", async () => {
@@ -2954,7 +2961,7 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges({ fail: ['messageClasses'] }, page.root);
     expect(changes.selfTest()).toContainEqual({ piece: 'messageClasses', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' });
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('messageClasses') } });
-    expect(onshapeChanges({ fail: [] }, { ...page.root, webpackChunkNewton: undefined }).selfTest()).toContainEqual({ piece: 'messageClasses', ok: false, message: 'Not found.' });
+    expect(onshapeChanges({ fail: [] }, { ...page.root, webpackChunkNewton: undefined }).selfTest()).toContainEqual({ piece: 'messageClasses', ok: false, message: "Onshape's code was not found." });
     expect(onshapeChanges({ fail: [] }, page.root).selfTest().every((check) => check.ok)).toBe(true);
   });
 });

@@ -2,7 +2,14 @@
    lags each test sets, and these waits sit those lags out, on the fake clock set below. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { planAssemblyChanges } from './assembly-changes.ts';
-import { onshapeChanges } from './onshape-changes.ts';
+import { pageWorld } from './onshape-base.ts';
+import { changesKit } from './onshape-changes.ts';
+
+const onshapeChanges = (options: { fail: string[] }, root: unknown) => {
+  const world = pageWorld(options, root);
+  changesKit(world);
+  return world;
+};
 
 // A stand-in for the parts of Onshape's page that changing an Assembly uses. Its server keeps the
 // instances, mates and connectors and an undo list the way Onshape's does, so these test the
@@ -971,7 +978,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
       }),
     },
     btTs: {
-      ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
+      ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } }, model: { document: { Model: { getOpenDocumentModel: () => controller.documentModel } } } },
       // The Insert dialog's read of what a version of another document offers, with each Part
       // Studio's inputs: an observable, then its socket's shape.
       injector: {

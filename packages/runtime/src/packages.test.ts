@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -1087,6 +1087,11 @@ describe('Packages with hosts', () => {
     const folder = () => cadflow.settings.get('acme.parts.folder');
     cadflow.functions.handle('acme.parts.read', async (args) => {
       if (args.file === 'number') return 5;
+      if (args.file === 'pick') return cadflow.files.read(await cadflow.files.pick());
+      if (args.file === 'count') return new Promise((resolve) => {
+        const note = cadflow.screen.progress('Counting', { onCancel: () => resolve('cancelled') });
+        note.update('Counting 1 of 3', 1 / 3);
+      });
       if (args.file === 'none' || args.file === 'odd') { const e = new Error('Not there.'); e.code = args.file === 'none' ? 'no-file' : 'odd'; throw e; }
       return cadflow.files.read(folder() + '/' + args.file);
     });
@@ -1104,7 +1109,7 @@ describe('Packages with hosts', () => {
   const stock = { id: 'acme.stock', name: 'Acme stock', version: '1.0.0', developer: 'Acme', page: 'page.js', host: 'host.js', functions: [{ id: 'acme.stock.count', description: 'Counts.', host: true }] };
   const reader = { id: 'initech.reader', name: 'Initech reader', version: '1.0.0', developer: 'Initech', page: 'page.js', needs: [{ id: 'acme.parts' }] };
 
-  function withHosts(packagesJson = '{ "on": ["acme.stock", "acme.parts", "initech.reader"] }') {
+  function withHosts(packagesJson = '{ "on": ["acme.stock", "acme.parts", "initech.reader"] }', picks: (folder: string) => string = () => '') {
     const folder = mkdtempSync(join(tmpdir(), 'cadflow-user-'));
     for (const [name, manifest, host] of [['parts', parts, partsHost], ['stock', stock, "cadflow.functions.handle('acme.stock.count', () => 12);"], ['reader', reader, '']] as const) {
       mkdirSync(join(folder, 'packages', name), { recursive: true });
@@ -1135,6 +1140,7 @@ describe('Packages with hosts', () => {
           made.push(fake);
           return fake;
         },
+        pick: async () => picks(folder),
       },
     });
     packages.load();
@@ -1291,6 +1297,212 @@ describe('Packages with hosts', () => {
       expect(() => settings.set('acme.parts.folder', path)).toThrow(expect.objectContaining({ code: 'invalid-value' }));
     }
     settings.set('acme.parts.folder', join(folder, 'parts'));
+  });
+
+  it("shows a host's progress note in each tab, named for its package, and cancels it from the tab, the palette or outside control", async () => {
+    const { packages, commands, made } = withHosts();
+    packages.allowOutside('acme.parts', true);
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    expect(commands.available('app.stop')).toBe(false);
+    await expect(commands.run('app.stop', { source: 'outside' })).rejects.toMatchObject({ code: 'not-available' });
+    const count = () => packages.callFunction('acme.parts.read', { file: 'count' });
+    let counting = count();
+    await vi.waitUntil(() => tab.last('hostTasks')?.tasks[0]?.done !== undefined);
+    expect(tab.last('hostTasks')).toEqual({ type: 'hostTasks', tasks: [{ id: 'acme.parts/1', text: 'Acme parts: Counting 1 of 3', done: 1 / 3, cancellable: true }] });
+    expect(commands.available('app.stop')).toBe(true);
+    // The note's own Cancel, in the tab.
+    packages.pages.receive(1, { type: 'cancelHostTask', id: 'acme.parts/1' });
+    expect(await counting).toEqual({ result: 'cancelled' });
+    await vi.waitUntil(() => tab.last('hostTasks')?.tasks.length === 0);
+    // The palette, a key and outside control all run the command.
+    for (const source of ['shell', 'key', 'outside'] as const) {
+      counting = count();
+      await vi.waitUntil(() => commands.available('app.stop'));
+      await commands.run('app.stop', { source });
+      expect(await counting).toEqual({ result: 'cancelled' });
+    }
+    expect(commands.available('app.stop')).toBe(false);
+    // A host that stops takes its note from the tab.
+    const stopping = count().catch((error: unknown) => error);
+    await vi.waitUntil(() => packages.hosts.tasks().length === 1);
+    const id = packages.hosts.tasks()[0]!.id;
+    await vi.waitUntil(() => tab.last('hostTasks')?.tasks[0]?.id === id);
+    made.at(-1)!.kill();
+    await vi.waitUntil(() => tab.last('hostTasks')?.tasks.length === 0);
+    expect(await stopping).toMatchObject({ message: expect.stringContaining('quit unexpectedly') });
+  });
+
+  it('stops the step in the tab on screen before a host task, and the host task once no step runs, as settled when asked', async () => {
+    const { packages, commands } = withHosts();
+    packages.allowOutside('acme.parts', true);
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const counting = packages.callFunction('acme.parts.read', { file: 'count' });
+    await vi.waitUntil(() => commands.available('app.stop'));
+    packages.pages.receive(1, { type: 'step', step: { package: 'acme.parts', place: 'partStudio', done: 1, of: 3 } });
+    await commands.run('app.stop', { source: 'shell' });
+    expect(tab.last('stopStep')).toEqual({ type: 'stopStep' });
+    expect(packages.hosts.tasks()).toHaveLength(1);
+    // A step that ends between asking and running leaves the host task alone.
+    commands.setChain((event, final) => {
+      packages.pages.receive(1, { type: 'step', step: null });
+      return packages.pages.command(event, final);
+    });
+    await expect(commands.run('app.stop', { source: 'shell' })).rejects.toMatchObject({ code: 'not-available' });
+    commands.setChain((event, final) => packages.pages.command(event, final));
+    expect(packages.hosts.tasks()).toHaveLength(1);
+    await commands.run('app.stop', { source: 'shell' });
+    expect(await counting).toEqual({ result: 'cancelled' });
+  });
+
+  it("refuses a file the person picked inside cadflow's own user folder, and reads one outside it", async () => {
+    const outside = join(mkdtempSync(join(tmpdir(), 'cadflow-picked-')), 'bolts.csv');
+    writeFileSync(outside, 'bolt,9');
+    let pick = (folder: string) => join(folder, 'packages.json');
+    const { packages } = withHosts(undefined, (folder) => pick(folder));
+    packages.allowOutside('acme.parts', true);
+    await expect(packages.callFunction('acme.parts.read', { file: 'pick' })).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('your user folder') });
+    pick = () => outside;
+    expect(await packages.callFunction('acme.parts.read', { file: 'pick' })).toEqual({ result: 'bolt,9' });
+  });
+
+  it('refuses a new file picked to save behind a folder link into the user folder', async () => {
+    const links = mkdtempSync(join(tmpdir(), 'cadflow-links-'));
+    try {
+      const { packages } = withHosts(undefined, (folder) => {
+        symlinkSync(folder, join(links, 'into'), 'junction');
+        return join(links, 'into', 'new.csv');
+      });
+      packages.allowOutside('acme.parts', true);
+      await expect(packages.callFunction('acme.parts.read', { file: 'pick' })).rejects.toMatchObject({ message: expect.stringContaining('your user folder') });
+    } finally {
+      rmSync(links, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a file picked to save that is a link to what is not yet in the user folder', async () => {
+    const links = mkdtempSync(join(tmpdir(), 'cadflow-links-'));
+    try {
+      const { packages } = withHosts(undefined, (folder) => {
+        symlinkSync(join(folder, 'not-yet'), join(links, 'into'), 'junction');
+        return join(links, 'into');
+      });
+      packages.allowOutside('acme.parts', true);
+      await expect(packages.callFunction('acme.parts.read', { file: 'pick' })).rejects.toMatchObject({ message: expect.stringContaining('your user folder') });
+    } finally {
+      rmSync(links, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Packages with tabs of their own', () => {
+  const tabbed = {
+    id: 'acme.tabs',
+    name: 'Acme tabs',
+    version: '1.0.0',
+    developer: 'Acme',
+    page: 'page.js',
+    settings: [
+      { id: 'acme.tabs.title', title: 'Title', type: 'text', default: 'Parts' },
+      { id: 'acme.tabs.token', title: 'Token', type: 'secret' },
+    ],
+    tabs: [{ id: 'acme.tabs.parts', title: 'Parts browser', page: 'tabs/parts.html', keys: ['Alt+Shift+P'] }],
+  };
+  function withTab() {
+    const set = setUp({ more: { tabs: tabbed } });
+    mkdirSync(join(set.folder, 'packages', 'tabs', 'tabs'));
+    writeFileSync(join(set.folder, 'packages', 'tabs', 'tabs', 'parts.html'), '<title>Parts</title>');
+    writeFileSync(join(set.folder, 'packages', 'tabs', 'tabs', 'parts.css'), 'body {}');
+    writeFileSync(join(set.folder, 'packages', 'secret.txt'), 'not the package\'s');
+    set.packages.load();
+    return set;
+  }
+
+  it('names a tab whose page is missing as a problem with the manifest', () => {
+    const { packages } = setUp({ more: { tabs: tabbed } });
+    expect(packages.list().find((p) => p.id === 'acme.tabs')?.problem).toContain('tabs/parts.html is not in the package folder');
+  });
+
+  it('names a tab whose page links to a file outside the package folder as a problem with the manifest', () => {
+    const { packages, folder } = setUp({ more: { tabs: tabbed } });
+    // A folder link, which Windows makes without an administrator, as a junction.
+    mkdirSync(join(folder, 'outside'));
+    writeFileSync(join(folder, 'outside', 'parts.html'), '<title>Outside</title>');
+    symlinkSync(join(folder, 'outside'), join(folder, 'packages', 'tabs', 'tabs'), 'junction');
+    packages.load();
+    expect(packages.list().find((p) => p.id === 'acme.tabs')?.problem).toContain('tabs/parts.html is not in the package folder');
+  });
+
+  it('names a tab whose page is a folder as a problem with the manifest', () => {
+    const { packages, folder } = setUp({ more: { tabs: tabbed } });
+    mkdirSync(join(folder, 'packages', 'tabs', 'tabs', 'parts.html'), { recursive: true });
+    packages.load();
+    expect(packages.list().find((p) => p.id === 'acme.tabs')?.problem).toContain('tabs/parts.html is not in the package folder');
+  });
+
+  it('gives each tab a command to show it and one to close it, only while the package is on', async () => {
+    const { commands, packages } = withTab();
+    const open = new Set<string>();
+    packages.ownTabs = { show: async (url) => void open.add(url), close: async (url) => void open.delete(url), isOpen: (url) => open.has(url) };
+    expect(commands.has('acme.tabs.parts.show')).toBe(false);
+    packages.turnOn('acme.tabs');
+    const listed = () => commands.list([]).filter((c) => c.id.startsWith('acme.tabs.parts.'));
+    expect(listed()).toMatchObject([
+      { id: 'acme.tabs.parts.show', title: 'Show Parts browser', package: 'acme.tabs', available: true },
+      { id: 'acme.tabs.parts.close', title: 'Close Parts browser', package: 'acme.tabs', available: false },
+    ]);
+    await commands.run('acme.tabs.parts.show', { source: 'outside' });
+    expect([...open]).toEqual(['cadflow-package://acme.tabs/tabs/parts.html']);
+    expect(listed()[1]?.available).toBe(true);
+    await commands.run('acme.tabs.parts.close', { source: 'outside' });
+    expect(open.size).toBe(0);
+    // Listed with its package's commands, so its page code can offer them, as on a top-row button.
+    expect(packages.list().find((p) => p.id === 'acme.tabs')?.commands).toContainEqual({ id: 'acme.tabs.parts.show', title: 'Show Parts browser', places: ['app'], keys: ['Alt+Shift+P'] });
+    expect(packages.list().find((p) => p.id === 'acme.tabs')?.commands).toContainEqual({ id: 'acme.tabs.parts.close', title: 'Close Parts browser', places: ['app'], keys: [] });
+    const tab = page(packages, 1);
+    tab.load(doc);
+    expect(tab.last('packages')?.packages.find((p) => p.id === 'acme.tabs')?.commands).toContainEqual({ id: 'acme.tabs.parts.show', title: 'Show Parts browser' });
+    packages.turnOff('acme.tabs');
+    expect(commands.has('acme.tabs.parts.show')).toBe(false);
+  });
+
+  it('serves the files of a package that runs from its own folder, and nothing outside it', () => {
+    const { folder, packages } = withTab();
+    expect(packages.tabFile('acme.tabs', 'tabs/parts.html')).toBeNull();
+    packages.turnOn('acme.tabs');
+    expect(packages.tabFile('acme.tabs', 'tabs/parts.css')).toBe(join(folder, 'packages', 'tabs', 'tabs', 'parts.css'));
+    expect(packages.tabFile('acme.tabs', '../secret.txt')).toBeNull();
+    expect(packages.tabFile('acme.tabs', 'tabs/../../secret.txt')).toBeNull();
+    expect(packages.tabFile('acme.tabs', 'tabs/missing.css')).toBeNull();
+    expect(packages.tabFile('acme.views', 'page.js')).toBeNull();
+  });
+
+  it("answers a tab's calls as its package: its own settings, the log, and functions it may call", async () => {
+    const { packages, logged } = withTab();
+    packages.turnOn('acme.tabs');
+    expect(await packages.tabCall('acme.tabs', { type: 'setting', id: 'acme.tabs.title' })).toEqual({ value: 'Parts' });
+    expect(await packages.tabCall('acme.tabs', { type: 'setting', id: 'acme.other.secret' })).toMatchObject({ error: { code: 'setting-not-found' } });
+    expect(await packages.tabCall('acme.tabs', { type: 'setting', id: 'acme.tabs.token' })).toMatchObject({ error: { code: 'not-available' } });
+    expect(await packages.tabCall('acme.tabs', { type: 'call', function: 'acme.other.read', args: {} })).toMatchObject({ error: { code: 'not-needed' } });
+    await packages.tabCall('acme.tabs', { type: 'log', level: 'info', text: 'opened' });
+    expect(logged).toContain('acme.tabs: opened');
+    packages.turnOff('acme.tabs');
+    expect(await packages.tabCall('acme.tabs', { type: 'setting', id: 'acme.tabs.title' })).toMatchObject({ error: { code: 'package-off' } });
+  });
+
+  it("runs its package's own commands for a tab, and no other", async () => {
+    const { commands, packages } = withTab();
+    const opened: string[] = [];
+    packages.ownTabs = { show: async (url) => (opened.push(url), 'opened'), close: async () => {}, isOpen: () => false };
+    let ranOther = false;
+    commands.register({ id: 'tabs.new', title: 'New tab', run: () => void (ranOther = true) });
+    packages.turnOn('acme.tabs');
+    expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'acme.tabs.parts.show', args: {} })).toEqual({ value: 'opened' });
+    expect(opened).toEqual(['cadflow-package://acme.tabs/tabs/parts.html']);
+    expect(await packages.tabCall('acme.tabs', { type: 'command', id: 'tabs.new', args: {} })).toMatchObject({ error: { code: 'command-not-found' } });
+    expect(ranOther).toBe(false);
   });
 });
 
@@ -1498,6 +1710,14 @@ describe('changes outside programs ask for', () => {
     // With no program's call running in the tab, it is the person's.
     packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn' });
     expect(await vi.waitUntil(() => runs()[1])).not.toHaveProperty('outside');
+  });
+
+  // No caller waits for a command a package's screen runs, so its failure goes in the package's log.
+  it('logs under the package a command its screen runs that cannot run now', async () => {
+    const { packages, logged } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    ready(packages);
+    packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn' });
+    expect(await vi.waitUntil(() => logged.find((line) => line.startsWith('acme.views: acme.views.turn')))).toBeDefined();
   });
 
   it('ends what waits for the person when its tab closes or loads again', () => {

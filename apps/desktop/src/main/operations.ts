@@ -35,6 +35,7 @@ import {
   packagesTurnOff,
   packagesTurnOn,
   toolkitChecks,
+  type PackageInfo,
 } from '@cadflow/contracts/package';
 import {
   packagesAgree,
@@ -87,8 +88,8 @@ export function registerBrowserOperations(
   operations.handle(tabsList, () => ({ tabs: tabs().list() }));
   operations.handle(tabsOpen, async ({ url }) => ({ tab: await tabs().open(url, { wait: true }) }));
   operations.handle(tabsSwitch, ({ id }) => ({ tab: tabs().switch(id) }));
-  // The shell's buttons and outside control close, reopen and quit through the commands, so a
-  // package's chain hears them as it hears the keys.
+  // The shell's buttons and outside control close, reopen, quit and add a package from a folder
+  // through the commands, so a package's chain hears them as it hears the keys.
   operations.handle(tabsClose, async ({ id }, caller) => {
     // Checked first, so a wrong id is tab-not-found and no package's chain hears of it.
     if (!tabs().list().some((tab) => tab.id === id)) throw new OperationError('tab-not-found', 'No open tab has that id.');
@@ -120,7 +121,12 @@ export function registerBrowserOperations(
 
   operations.handle(commandsList, () => ({ commands: commands.list(keymap.bindings) }));
   operations.handle(commandsRun, async ({ id, args }, caller) => {
-    const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller) });
+    const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller) }).catch((error: unknown) => {
+      // A command's own error, such as a folder that holds no package, is its failure, not a bug in
+      // cadflow. The errors commands.run promises, such as the person's refusal, and bad arguments stay as they are.
+      if (!(error instanceof OperationError) || error.code in commandsRun.errors || error.code === 'invalid-args') throw error;
+      throw new OperationError('failed', error.message, { cause: error });
+    });
     return { ...(value === undefined ? {} : { result: value as never }), ...(stoppedBy ? { stoppedBy } : {}) };
   });
   operations.handle(packagesList, () => ({ packages: packages.list(), installs: installs.waiting, problems: packages.problems }));
@@ -130,9 +136,11 @@ export function registerBrowserOperations(
     if (caller.via === 'outside') shell().setScreen('packages');
     return { package: review };
   });
-  operations.handle(packagesChooseFolder, async () => {
-    const path = await browser.chooseFolder();
-    return path === null ? {} : { package: await installs.install(path) };
+  operations.handle(packagesChooseFolder, async (_args, caller) => {
+    const { value, stoppedBy } = await commands.run('packages.addFolder', { source: sourceOf(caller) });
+    // What the package that stopped it answered is its own, not a package to review.
+    if (stoppedBy) return { stoppedBy };
+    return value === undefined ? {} : { package: value as PackageInfo };
   });
   operations.handle(packagesAgree, async ({ id, review }) => ({ package: await installs.agree(id, review) }));
   operations.handle(packagesDecline, ({ id }) => {
