@@ -153,6 +153,71 @@
         "description": "A command your code handles with cadflow.commands.handle: your page code, or your host code for a command in the app place"
       }
     },
+    "panels": {
+      "default": [],
+      "description": "The panels its page code draws beside the document or over the 3D view",
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+            "description": "The panel's id: your package's id, a dot, then a name of its own, such as acme.panel. Its commands are this id with .show and .close"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "The title cadflow draws on the panel, and names its commands with: Show Acme and Close Acme"
+          },
+          "place": {
+            "type": "string",
+            "enum": [
+              "side",
+              "float"
+            ],
+            "description": "side is a column beside the document, where panels stack; float is over a corner of the 3D view"
+          },
+          "corner": {
+            "description": "For a float panel: the corner of the 3D view it sits in. bottom-right unless you name one",
+            "type": "string",
+            "enum": [
+              "top-left",
+              "top-right",
+              "bottom-left",
+              "bottom-right"
+            ]
+          },
+          "keys": {
+            "description": "Suggested keys for the command that shows it. The person can change them",
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "description": "Such as Alt+Shift+M, written as the Keys screen shows keys"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "place"
+        ],
+        "additionalProperties": false,
+        "description": "A panel your page code draws with cadflow.screen.panel. cadflow adds a command to show it and one to close it, which the palette, keys and outside programs run",
+        "examples": [
+          {
+            "id": "acme.panel",
+            "title": "Acme",
+            "place": "side"
+          }
+        ]
+      }
+    },
     "settings": {
       "default": [],
       "description": "The settings it adds, in the order the Settings screen shows them",
@@ -1327,6 +1392,13 @@
           "places": [
             "app"
           ]
+        }
+      ],
+      "panels": [
+        {
+          "id": "acme.panel",
+          "title": "Acme",
+          "place": "side"
         }
       ],
       "settings": [

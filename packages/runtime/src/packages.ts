@@ -4,7 +4,7 @@ import { Script } from 'node:vm';
 import type { Problem } from '@cadflow/contracts/operations';
 import { getNodeValue, parse } from 'jsonc-parser';
 import { z } from 'zod';
-import { manifest as manifestSchema, tabCommands, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
+import { manifest as manifestSchema, panelCommands, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
 import { packageTabUrl, type PackageTabAnswer, type PackageTabCall } from '@cadflow/contracts/package-tab';
 import type { Frame, JsonObject, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
@@ -91,13 +91,16 @@ const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', '
 const hostErrors = ['host-stopped', 'host-off', 'package-off', 'no-handler'];
 const failure = (code: string, message: string): FunctionAnswer => ({ error: { code, message } });
 
-// A package's commands with its tabs' show and close commands, which its page code and its tabs may run.
+// A package's commands with its panels' and tabs' show and close commands, which its page code and its tabs may run.
 const ownCommands = (m: Manifest): { id: string; title: string }[] => [
-  ...m.commands.map((c) => ({ id: c.id, title: c.title })),
-  ...m.tabs.flatMap((t) => [
-    { id: tabCommands(t.id).show, title: `Show ${t.title}` },
-    { id: tabCommands(t.id).close, title: `Close ${t.title}` },
-  ]),
+  ...[...m.commands, ...panelCommandsOf(m)].map((c) => ({ id: c.id, title: c.title })),
+  ...m.tabs.flatMap((t) => {
+    const [show, close] = panelCommands(t.id);
+    return [
+      { id: show, title: `Show ${t.title}` },
+      { id: close, title: `Close ${t.title}` },
+    ];
+  }),
 ];
 
 const header = `// The packages you turned on, by id, in the order they run. The packages screen writes here too.
@@ -748,7 +751,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: ownCommands(m) }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: ownCommands(m), panels: m.panels }];
     });
   }
 
@@ -1013,9 +1016,24 @@ ${code}
           }),
         );
       }
+      // Each panel's commands run in the tab like the package's own; the page draws or closes it.
+      for (const c of panelCommandsOf(m)) {
+        removes.push(
+          this.#commands.register({
+            id: c.id,
+            title: c.title,
+            package: p.id,
+            ...(c.keys ? { keys: c.keys } : {}),
+            available: () => this.pages.canRun(p.id, ['onshape']) && this.pages.panelOpen(p.id, c.panel) === c.open,
+            capture: () => this.pages.activeId(),
+            run: (args: JsonObject, page: unknown) => this.pages.run(p.id, c.id, args, page as number | null),
+          }),
+        );
+      }
+      // Each tab of its own gets a show and a close command, as a panel does.
       for (const t of m.tabs) {
         const url = packageTabUrl(p.id, t.page);
-        const { show, close } = tabCommands(t.id);
+        const [show, close] = panelCommands(t.id);
         const on = () => this.#active.has(p.id);
         removes.push(
           this.#commands.register({ id: show, title: `Show ${t.title}`, package: p.id, ...(t.keys ? { keys: t.keys } : {}), available: on, run: () => this.ownTabs.show(url) }),
@@ -1130,7 +1148,7 @@ ${code}
         ...(m?.commands ?? []).map((c) => ({ id: c.id, title: c.title, places: c.places, keys: on ? keysOf(c.id) : (c.keys ?? []) })),
         // A tab opens from anywhere.
         ...(m?.tabs ?? []).flatMap((t) => {
-          const { show, close } = tabCommands(t.id);
+          const [show, close] = panelCommands(t.id);
           return [
             { id: show, title: `Show ${t.title}`, places: ['app' as const], keys: on ? keysOf(show) : (t.keys ?? []) },
             { id: close, title: `Close ${t.title}`, places: ['app' as const], keys: on ? keysOf(close) : [] },
@@ -1153,4 +1171,15 @@ ${code}
       ...(this.refusedUpdate(p.id) ? { refused: this.refusedUpdate(p.id) } : {}),
     };
   }
+}
+
+/** The command that shows each panel and the one that closes it, which run only while it is shut or open. */
+function panelCommandsOf(m: Manifest): { id: string; title: string; panel: string; open: boolean; keys?: string[] }[] {
+  return m.panels.flatMap((panel) => {
+    const [show, close] = panelCommands(panel.id);
+    return [
+      { id: show, title: `Show ${panel.title}`, panel: panel.id, open: false, ...(panel.keys ? { keys: panel.keys } : {}) },
+      { id: close, title: `Close ${panel.title}`, panel: panel.id, open: true },
+    ];
+  });
 }
