@@ -150,6 +150,7 @@ const packages = new Packages({
       if (!shell) throw new OperationError('not-available', 'cadflow has no window open.');
       return (await shell.tabs.open(url)).id;
     },
+    tabs: () => shell?.tabs.list().map((tab) => tab.id) ?? [],
     alert: systemNotice,
     play: (data) => {
       if (!shell || shell.window.isDestroyed()) return;

@@ -7,6 +7,7 @@ import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolk
 import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/toolkit/onshape-document';
 import { onshapeExport, withExport, type OnshapeExport } from '@cadflow/toolkit/onshape-export';
+import { onshapeImport, withImport, type OnshapeImport } from '@cadflow/toolkit/onshape-import';
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
 import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
 import { onshapeScreen, withScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
@@ -22,7 +23,7 @@ import type { IconNode, ScreenRaw } from './screen-types.ts';
 export interface PageHost {
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
-  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument`, `onshapeView`, `onshapeExport` or `onshapeScreen`, in the page's own world and answers it. */
+  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument`, `onshapeView`, `onshapeExport`, `onshapeImport` or `onshapeScreen`, in the page's own world and answers it. */
   // The screen's first: it would also fit the shapes of the ones that only self-test and call.
   toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
   toolkit(make: typeof onshapePage, fail: string[]): OnshapePage;
@@ -32,6 +33,7 @@ export interface PageHost {
   toolkit(make: typeof onshapeCommands, fail: string[]): OnshapeCommands;
   toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
   toolkit(make: typeof onshapeExport, fail: string[]): OnshapeExport;
+  toolkit(make: typeof onshapeImport, fail: string[]): OnshapeImport;
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
   world(id: number, name: string, api: RawApi | OutsideRaw, scripts: { code: string; url: string }[]): Promise<void>;
   /** Runs one more script in a world `world` made. */
@@ -325,6 +327,7 @@ const bootstrap = `(() => {
     document: Object.freeze({
       addVariableStudio: () => toolkit('document.addVariableStudio'),
       featureStudios: () => toolkit('document.featureStudios'),
+      import: (file, options) => toolkit('document.import', { ...options, file }),
       info: () => toolkit('document.info'),
       name: () => toolkit('document.name'),
       setUnits: (units) => toolkit('document.setUnits', { units }),
@@ -591,19 +594,19 @@ export function startPage(host: PageHost): void {
   let nextListener = 1;
   // The packages whose hosts run, and the host functions this page's packages called that wait for an answer.
   let hosts: RunningHost[] = [];
-  const hostCalls = new Map<number, (answer: FunctionAnswer) => void>();
+  const hostCalls = new Map<number, { pkg: PagePackage; resolve: (answer: FunctionAnswer) => void }>();
   let nextHostCall = 1;
   // What a package asks of cadflow itself goes the same way, and its answer comes back as a host call's does.
   const askMain = (pkg: PagePackage, request: PackageRequest) =>
     new Promise<FunctionAnswer>((resolve) => {
       const call = nextHostCall++;
-      hostCalls.set(call, resolve);
+      hostCalls.set(call, { pkg, resolve });
       host.send({ type: 'service', call, package: pkg.id, revision: pkg.revision, request });
     });
   const callHost = (pkg: PagePackage) => (id: string, args: JsonObject) =>
     new Promise<FunctionAnswer>((resolve) => {
       const call = nextHostCall++;
-      hostCalls.set(call, resolve);
+      hostCalls.set(call, { pkg, resolve });
       host.send({ type: 'hostCall', call, package: pkg.id, function: id, args });
     });
   // The chains waiting on the main process to run what they are about.
@@ -766,6 +769,12 @@ export function startPage(host: PageHost): void {
         // Clearing up is best effort; the bridge is already cut.
       }
     }
+    // What it asked of cadflow or a host and still waits on ends as code that was stopped.
+    for (const [call, asked] of hostCalls) {
+      if (asked.pkg !== run.pkg) continue;
+      hostCalls.delete(call);
+      asked.resolve(off(run.pkg.name));
+    }
     for (const [call, asked] of evaluating) {
       if (asked.pkg !== run.pkg.id) continue;
       evaluating.delete(call);
@@ -830,6 +839,9 @@ export function startPage(host: PageHost): void {
       };
       return ownTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
+    // An import goes to the workspace open when it was asked for. It is not a step and can take
+    // minutes, so it does not wait its turn or hold up the steps after it.
+    if (name === 'document.import') return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), workspaceId: workspaceNow() });
     if (name === 'onshape.run' || name === 'onshape.closeDialog') {
       const pinned = toolkit.call('onshape.pin', {});
       // What cannot be pinned cannot be acted on safely later. The error names what the package called.
@@ -1365,15 +1377,18 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          const page = withExport(
-            withView(
-              withDocument(
-                withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
-                host.toolkit(onshapeDocument, message.toolkit.fail),
+          const page = withImport(
+            withExport(
+              withView(
+                withDocument(
+                  withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
+                  host.toolkit(onshapeDocument, message.toolkit.fail),
+                ),
+                host.toolkit(onshapeView, message.toolkit.fail),
               ),
-              host.toolkit(onshapeView, message.toolkit.fail),
+              host.toolkit(onshapeExport, message.toolkit.fail),
             ),
-            host.toolkit(onshapeExport, message.toolkit.fail),
+            host.toolkit(onshapeImport, message.toolkit.fail),
           );
           const kit = host.toolkit(onshapeScreen, message.toolkit.fail);
           screenKit = kit;
@@ -1402,9 +1417,9 @@ export function startPage(host: PageHost): void {
         break;
       }
       case 'answer': {
-        const resolve = hostCalls.get(message.call);
+        const asked = hostCalls.get(message.call);
         hostCalls.delete(message.call);
-        resolve?.(message.error ? { error: message.error } : { value: message.value });
+        asked?.resolve(message.error ? { error: message.error } : { value: message.value });
         break;
       }
       case 'call':

@@ -45,7 +45,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object> } =
   const logged: string[] = [];
   let changes = 0;
   // What packages reached of the desktop.
-  const desktop = { opened: [] as string[], alerts: [] as [string, string][], played: [] as string[] };
+  const desktop = { opened: [] as string[], closed: [] as number[], alerts: [] as [string, string][], played: [] as string[] };
   const packages = new Packages({
     userFolder: folder,
     commands,
@@ -56,6 +56,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object> } =
     toolkitFail: [],
     desktop: {
       openTab: async (url) => desktop.opened.push(url) + 10,
+      tabs: () => desktop.opened.map((_, index) => index + 11).filter((tab) => !desktop.closed.includes(tab)),
       alert: (title, text) => desktop.alerts.push([title, text]),
       play: (sound) => desktop.played.push(sound),
     },
@@ -1303,20 +1304,25 @@ describe("packages asking cadflow for its services", () => {
     expect(desktop.opened).toEqual(['https://example.com/quote']);
   });
 
-  // A package that opens a document as it starts would start again in that tab, and open another.
-  it('refuses a package more tabs once it opened several in a few seconds', async () => {
+  // A package that opens a document as it starts starts again in that tab and opens another, one
+  // tab at a time however slowly each loads, so what counts is how many it has open.
+  it('refuses a package another tab while ten it opened are still open', async () => {
     const { desktop, ask } = running();
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      for (let call = 1; call <= 5; call++) expect(await ask(call, 'acme.switches', { name: 'tabs.open', url: 'https://example.com/' })).toMatchObject({ value: expect.any(Number) });
-      expect(await ask(6, 'acme.switches', { name: 'tabs.open', url: 'https://example.com/' })).toMatchObject({ error: { code: 'not-allowed' } });
-      expect(await ask(7, 'acme.views', { name: 'tabs.open', url: 'https://example.com/' })).toMatchObject({ value: expect.any(Number) });
-      vi.setSystemTime(Date.now() + 10_000);
-      expect(await ask(8, 'acme.switches', { name: 'tabs.open', url: 'https://example.com/' })).toMatchObject({ value: expect.any(Number) });
-      expect(desktop.opened).toHaveLength(7);
-    } finally {
-      vi.useRealTimers();
-    }
+    const open = (call: number, from = 'acme.switches') => ask(call, from, { name: 'tabs.open', url: 'https://example.com/' });
+    for (let call = 1; call <= 10; call++) expect(await open(call)).toMatchObject({ value: 10 + call });
+    expect(await open(11)).toMatchObject({ error: { code: 'not-allowed' } });
+    expect(await open(12, 'acme.views')).toMatchObject({ value: 21 });
+    desktop.closed.push(11);
+    expect(await open(13)).toMatchObject({ value: 22 });
+    expect(await open(14)).toMatchObject({ error: { code: 'not-allowed' } });
+    expect(desktop.opened).toHaveLength(12);
+  });
+
+  it('counts tabs still opening, so many asked at once open no more than ten', async () => {
+    const { desktop, ask } = running();
+    const answers = await Promise.all(Array.from({ length: 12 }, (_, i) => ask(i + 1, 'acme.switches', { name: 'tabs.open', url: 'https://example.com/' })));
+    expect(answers.filter((a) => 'error' in a)).toHaveLength(2);
+    expect(desktop.opened).toHaveLength(10);
   });
 
   it("shows a notice in the shell, the computer's notification when asked, and plays a sound file from the package's folder", () => {

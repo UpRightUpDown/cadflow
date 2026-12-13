@@ -5,6 +5,7 @@ import { onshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument } from '@cadflow/toolkit/onshape-document';
 import { onshapeExport } from '@cadflow/toolkit/onshape-export';
+import { onshapeImport } from '@cadflow/toolkit/onshape-import';
 import type { OnshapePage, ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
 import { onshapeScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { onshapeView } from '@cadflow/toolkit/onshape-view';
@@ -38,9 +39,9 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
     onMessage: (fn) => (listener = fn),
     toolkit: ((make: unknown) => {
       const page: OnshapePage = { ready: () => true, selfTest: () => [], place: () => 'partStudio', call: (name: string) => (name === 'nothing' ? { error: { code: 'unknown-function', message: 'No such function.' } } : { value: 'toolkit answer' }), element: () => null, workspace: () => null, watch: () => null, ...toolkit };
-      // Changing the model, Onshape's own commands, the document's settings, export and the selection answer as the rest of this toolkit does.
+      // Changing the model, Onshape's own commands, the document's settings, export, import and the selection answer as the rest of this toolkit does.
       if (make === onshapeScreen) return screenKit({ call: (name, args) => page.call(name, args) as ToolkitAnswer });
-      return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument || make === onshapeView || make === onshapeExport ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
+      return make === onshapeChanges || make === onshapeCommands || make === onshapeDocument || make === onshapeView || make === onshapeExport || make === onshapeImport ? { selfTest: () => [], call: (name: string, args: unknown) => page.call(name, args) } : page;
     }) as never,
     world: async (id, name, api, scripts) => {
       if (worldsWait) await worldsWait();
@@ -1605,6 +1606,13 @@ describe('startPage', () => {
       await page.send(packages([pkg('acme.a', `globalThis.out = (async () => { ${code} })();`)]));
       return { page, out: () => page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown> };
     }
+
+    it('settles what it asked when it is turned off before the answer comes', async () => {
+      const { page, out } = await asking("try { await cadflow.settings.set('acme.a.on', true); } catch (e) { return e.code; }");
+      const result = out();
+      await page.send(packages([]));
+      expect(await result).toBe('off');
+    });
 
     it('changes its own setting through the main process, and answers what was saved', async () => {
       const { page, out } = await asking("return await cadflow.settings.set('acme.a.on', true);");
