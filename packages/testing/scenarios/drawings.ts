@@ -140,20 +140,27 @@ try {
   }`;
   assert.equal(await evaluate('globex.panel', drawing), 'drawn');
   const withMark = await scene();
-  // The person clicks the Assembly's tab at the foot of the page.
-  const tabAtFoot = await page.read<{ x: number; y: number } | null>(`(() => {
-    const id = ${JSON.stringify(elementOf(assembly))};
-    const tab = [...document.querySelectorAll('*')].find((e) => [...e.attributes].some((a) => a.value === id) && e.getBoundingClientRect().width > 0);
-    if (!tab) return null;
-    const box = tab.getBoundingClientRect();
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  })()`);
-  assert.ok(tabAtFoot, "Onshape's tab for the Assembly is on the page.");
+  // The person clicks the Assembly's tab at the foot of the page, once the point is on it: the
+  // strip of tabs may still be laying itself out.
+  const tabAtFoot = await poll(
+    "Onshape's tab for the Assembly under the pointer",
+    () =>
+      page.read<{ x: number; y: number } | null>(`(() => {
+        const id = ${JSON.stringify(elementOf(assembly))};
+        const tab = [...document.querySelectorAll('*')].find((e) => [...e.attributes].some((a) => a.value === id) && e.getBoundingClientRect().width > 0);
+        if (!tab) return null;
+        const box = tab.getBoundingClientRect();
+        const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        return tab.contains(document.elementFromPoint(at.x, at.y)) ? at : null;
+      })()`),
+    30_000,
+  );
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...tabAtFoot });
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...tabAtFoot, button: 'left', clickCount: 1 });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...tabAtFoot, button: 'left', clickCount: 1 });
   // Off the tab again, so its hover card is not in the picture.
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tabAtFoot.x, y: 300 });
+  await poll('the Assembly on screen', async () => (await page.read<string>('location.href')).includes(elementOf(assembly)), 30_000);
   // The page runtime takes it away by itself, before anything asks for it again.
   await poll('the drawing gone from the view it was drawn in', async () => ((await scene(true)).ours < withMark.ours ? true : undefined), 30_000);
   const ended = await poll('the drawing ended', async () => {
