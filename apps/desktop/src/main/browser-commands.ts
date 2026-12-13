@@ -18,6 +18,8 @@ export interface Browser {
   installs: PackageInstalls;
   tour: Tour;
   signBackIn: Pick<SignBackIn, 'saved' | 'forget'>;
+  /** Puts the bookmarklet that sends a page from another browser to cadflow on the clipboard. */
+  copyBookmarklet: () => void;
 }
 
 const mac = process.platform === 'darwin';
@@ -112,5 +114,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     available: () => browser.signBackIn.saved,
     run: () => browser.signBackIn.forget(),
   });
+
+  add({ id: 'app.copyBookmarklet', title: 'Copy the Open in cadflow bookmarklet', run: () => browser.copyBookmarklet() });
   add({ id: 'app.quit', title: 'Quit cadflow', keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
 }

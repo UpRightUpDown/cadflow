@@ -1,5 +1,6 @@
 ; electron-builder includes this in the Windows installer and uninstaller. It puts the `cadflow`
-; command line (resources\bin) on the person's PATH, and takes it off on uninstall. An update runs the
+; command line (resources\bin) on the person's PATH, and takes it off on uninstall. Uninstalling
+; also forgets cadflow links, which the app registers when it starts. An update runs the
 ; old uninstaller first, and keeps the entry. cadflow-path.ps1 does the edit; see why there.
 
 !macro cadflowPath action
@@ -22,5 +23,6 @@
 !macro customUnInstall
   ${ifNot} ${isUpdated}
     !insertmacro cadflowPath remove
+    DeleteRegKey HKCU "Software\Classes\cadflow"
   ${endIf}
 !macroend
