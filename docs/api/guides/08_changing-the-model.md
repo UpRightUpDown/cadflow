@@ -213,7 +213,7 @@ While any step runs, cadflow's bars say how far it has got, and the person can s
 
 ## Configurations
 
-`cadflow.partStudio.configuration()` reads the Part Studio's configuration inputs and the option each list is set to. In an Assembly, `cadflow.assembly.configuration(instance)` reads the inputs of the tab an instance comes from and the options its configuration sets, and `{ configure: '<instance>', values: { '<input>': '<option>' } }` sets them, as a change in a step. A part from a configured Part Studio is inserted in the `configuration` an `insert` names, and in the defaults for inputs it leaves out. cadflow reads and sets only list inputs, and inserts only from a Part Studio whose inputs are all lists. This command switches the first instance to the next option of its first list:
+`cadflow.partStudio.configuration()` reads the Part Studio's configuration inputs and the value each is set to. In an Assembly, `cadflow.assembly.configuration(instance)` reads the inputs of the tab an instance comes from and the values its configuration sets, and `{ configure: '<instance>', values: { '<input>': <value> } }` sets them, as a change in a step: an option of a list, `true` or `false` for a checkbox, text, or a number with or without its units. A part from a configured Part Studio is inserted in the `configuration` an `insert` names, and in the defaults for inputs it leaves out. This command switches the first instance to the next option of its first list:
 
 ```ts
 cadflow.commands.handle('acme.nextOption', async () => {
@@ -230,7 +230,7 @@ cadflow.commands.handle('acme.nextOption', async () => {
 });
 ```
 
-In a Part Studio, `addInput` adds a list input with its options, `addOption` adds an option, `renameInput` and `deleteInput` rename and delete an input, and `configuration` shows the Part Studio in another option. Each is a change in a step, so one Ctrl+Z takes it back. This command adds a Size input and shows its Large option:
+In a Part Studio, `addInput` adds an input: a list with its options, or a checkbox, text or number with its default, `addOption` adds an option, `renameInput` and `deleteInput` rename and delete an input, and `configuration` shows the Part Studio in another option. Each is a change in a step, so one Ctrl+Z takes it back. This command adds a Size input and shows its Large option:
 
 ```ts
 cadflow.commands.handle('acme.addSize', async () => {
