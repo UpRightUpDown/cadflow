@@ -152,6 +152,7 @@ Opens an http or https address in a new tab, shows it, and answers the tab's id,
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: The address cannot be read, or is not http or https.
+- `not-allowed`: Your package opened several tabs in the last few seconds. Code that opens a document as your package starts runs again in that document's tab, so it opens another.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -681,6 +682,61 @@ cadflow.events.on('selection.changed', async ({ ids }) => {
 });
 ```
 
+### cadflow.partStudio.partGeometry
+
+```ts
+partGeometry(part: string): Promise<PartGeometry>;
+```
+
+Answers every face, edge and vertex of a part of the Part Studio on screen, by the id `parts` gives, as `geometry` answers each, with how they meet: the faces each edge bounds, and each face's loops of edges in order. A flat face's outline comes first. cadflow works out how they meet from the points the 3D view drew them with, and waits for the view to show the model as it is now.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `part` is not the id of a part of the Part Studio on screen.
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+- `failed`: The 3D view did not catch up with the model in time, or Onshape has not drawn the part yet. The message says so.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+for (const part of await cadflow.partStudio.parts()) {
+  const { faces } = await cadflow.partStudio.partGeometry(part.id);
+  // A #10 screw passes through a hole about 5 mm across.
+  const holes = faces.filter((face) => face.surface === 'cylinder' && face.hole && Math.abs((face.radius ?? 0) * 2 - 5) < 0.2);
+  cadflow.log(`${part.name} has ${holes.length} holes for #10 screws.`);
+}
+```
+
+### cadflow.partStudio.alongLine
+
+```ts
+alongLine(line: Line): Promise<{ hits: LineHit[]; unread: string[] }>;
+```
+
+Answers where a line through the model crosses the faces of the parts of the Part Studio on screen, or with a `radius`, where the rod around it passes through them, in order along the line. Hidden parts count; sketches do not. `unread` lists the parts Onshape has not drawn yet, which the line may cross too. cadflow works it out from the 3D view's drawing of each face, true to within what Onshape draws, and waits for the view to show the model as it is now.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `line` has no point or direction, its direction is zero, or its radius is less than 0.
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+- `failed`: The 3D view did not catch up with the model in time. The message says so.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+// Straight down through the model at x 10 mm, y 10 mm: the faces in order, the top first.
+const { hits } = await cadflow.partStudio.alongLine({ through: [10, 10, 1000], direction: [0, 0, -1] });
+for (const hit of hits) cadflow.log(`Face ${hit.face} of part ${hit.part}, at a height of ${1000 - hit.from} mm.`);
+```
+
 ### cadflow.partStudio.folders
 
 ```ts
@@ -835,7 +891,7 @@ cadflow.log(mass === null ? `${withoutMaterial.length} parts have no material; t
 ### cadflow.partStudio.change
 
 ```ts
-change(changes: Change[], options?: StepOptions): Promise<ChangeResult>;
+change(changes: Change[] | ((step: Step<Change>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
 ```
 
 Changes the Part Studio on screen with one step: the changes, in order. One Ctrl+Z takes the whole step back and one Ctrl+Y puts it back, while nothing else was changed since. Each change goes through Onshape's page, as its own dialogs send it, so others in the document see it and it is in the document's history. Before anything is sent, the step goes through the `model.changing` chain, and every change is checked against Onshape's own description of the feature, so a misspelt parameter fails with nothing sent.
@@ -844,18 +900,20 @@ If Onshape refuses a change, or the step leaves a feature failing that did not f
 
 With `elementId`, the step goes to that Part Studio, from any tab of the document. If it is not on screen, Onshape shows it for the step and then goes back to the tab you were on, unless you went to another meanwhile. Onshape's address and the window's title follow it for that moment; packages get no `place.changed`. Ctrl+Z in each tab takes back that tab's own steps.
 
+Given a function in place of the changes, the step comes in parts, so your code can read the model between them: the function sends each part with `step.change`, and every part stays one step that one Ctrl+Z takes back. If Onshape refuses a part or the function throws, cadflow takes back every part, and the call fails, with your error's code and message when the function threw. Each part goes through `model.changing` on its own, and the step holds the tab while it runs, so each next part must come within a minute of the last one's answer. The answer is what every part added.
+
 **Works in:** any Onshape document.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: A change is not in a shape this function takes, a feature type or parameter does not exist, a value does not fit its parameter, a name points at no feature, or `elementId` is no Part Studio of the document. The message names it.
-- `cancelled`: A package's `model.changing` handler stopped the step. The message names it.
-- `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
+- `cancelled`: A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
+- `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, or the step left a feature failing. Nothing of the step is left. The message is Onshape's own.
 - `wrong-place`: Without `elementId`, the tab on screen is not a Part Studio. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
 - `not-available`: Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-- `failed`: Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
+- `failed`: Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. A step's function sent no next part, nor ended, within a minute of the last part's answer. The message says what to undo.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -903,7 +961,7 @@ cadflow.log(`${name}: ${data?.length ?? 0} characters of base64`);
 tree(): Promise<AssemblyTree>;
 ```
 
-Answers what is at the top of the Assembly on screen: its instances, with where each comes from, where it is, whether it is fixed or hidden and the folder it is in; its mates, with the instances each joins; its mate connectors; its mate relations; and the folders of its instance list.
+Answers what is at the top of the Assembly on screen: its instances, with where each comes from, where it is and which way it is turned, whether it is fixed or hidden and the folder it is in, and for an instance of an Assembly the instances inside it; its mates, with the instances each joins; its mate connectors; its mate relations; and the folders of its instance list.
 
 **Works in:** an Assembly.
 
@@ -920,6 +978,16 @@ Answers what is at the top of the Assembly on screen: its instances, with where 
 const tree = await cadflow.assembly.tree();
 const failing = tree.mates.filter((mate) => mate.state === 'error');
 cadflow.log(`${tree.instances.length} instances, ${failing.length} failing mates.`);
+
+// Two gears mesh only if their axles are parallel and their centres sit in one plane across them.
+const all = [...(await cadflow.assembly.tree()).instances];
+for (let n = 0; n < all.length; n++) all.push(...(all[n]?.instances ?? []));
+const [a, b] = all.filter((instance) => instance.name.startsWith('Gear'));
+if (a && b) {
+  const turn = a.axes.z.reduce((sum, n, k) => sum + n * b.axes.z[k], 0);
+  const offset = b.position.reduce((sum, n, k) => sum + (n - a.position[k]) * a.axes.z[k], 0);
+  cadflow.log(Math.abs(Math.abs(turn) - 1) < 1e-6 && Math.abs(offset) < 0.01 ? 'The gears are coplanar.' : 'The gears are not coplanar.');
+}
 ```
 
 ### cadflow.assembly.configuration
@@ -1037,14 +1105,14 @@ if (row) await cadflow.assembly.setPartNumber(row.id, row.partNumber);
 measure(entities: InstanceEntity[]): Promise<Measurement[]>;
 ```
 
-Measures faces, edges and points of instances at the top of the Assembly on screen, each by its instance and Onshape's id for it on the instance's part, as Onshape's Measure tool does for what is selected, and answers each of its measurements.
+Measures faces, edges and points of instances in the Assembly on screen, those inside sub-assemblies too, each by its instance and Onshape's id for it on the instance's part, as Onshape's Measure tool does for what is selected, and answers each of its measurements.
 
 **Works in:** an Assembly.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `wrong-place`: The tab on screen is not an Assembly.
-- `invalid-args`: `entities` is not a list of at least one `{ instance, id }`, or an instance is not at the Assembly's top.
+- `invalid-args`: `entities` is not a list of at least one `InstanceEntity`, or an instance, or the first of a path, is not at the Assembly's top.
 - `rejected`: An id is of a whole part, or Onshape measured nothing. Onshape leaves out an id it cannot find on its instance and measures the rest.
 - `not-available`: Onshape's page has changed and cadflow cannot measure.
 - `failed`: Onshape did not answer in time, or refused the call. The message says why.
@@ -1058,6 +1126,107 @@ const [a, b] = (await cadflow.assembly.tree()).instances;
 if (a && b && a.source.partId === b.source.partId) {
   const measured = await cadflow.assembly.measure([{ instance: a.id, id: 'JIO' }, { instance: b.id, id: 'JIO' }]);
   cadflow.log(measured.map((m) => `${m.type}: ${m.value}`).join(', '));
+}
+```
+
+### cadflow.assembly.geometry
+
+```ts
+geometry(items: InstanceEntity[]): Promise<(Item | null)[]>;
+```
+
+Answers what each face, edge and vertex is, as `partStudio.geometry` does, on any instance of a part in the Assembly on screen, those inside sub-assemblies too, in the order of `items`. Positions and directions are the Assembly's, where the instance puts them, and each item has the `part` it is on and its `path`. An id that is not a face, edge or vertex of that instance's part answers null. cadflow reads them as the 3D view drew them, and waits for the view to show the model as it is now.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `items` is not a list of `InstanceEntity`, an instance is not in the Assembly or is suppressed, or it is an instance of an Assembly.
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+- `failed`: The 3D view did not catch up with the model in time, or Onshape has not drawn an instance's part yet. The message names the instances.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const edges = (await cadflow.selection.items()).filter((item) => item.kind === 'edge');
+for (const edge of await cadflow.assembly.geometry(edges)) {
+  if (edge?.kind === 'edge' && edge.curve === 'circle') cadflow.log(`A circle ${(edge.radius ?? 0) * 2} mm across, centred at ${edge.center?.join(', ')}.`);
+}
+```
+
+### cadflow.assembly.partGeometry
+
+```ts
+partGeometry(instance: { instance: string } | { path: string[] }): Promise<PartGeometry>;
+```
+
+Answers every face, edge and vertex of an instance's part, as `partStudio.partGeometry` does, on any instance of a part in the Assembly on screen, by its id at the top, `{ instance }`, or by its path from the top, `{ path }`, as `tree` gives it. Positions and directions are the Assembly's, where the instance puts them, and each item has the `part` it is on and the instance's `path`, so `geometry` takes it back.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The instance is not in the Assembly or is suppressed, or it is an instance of an Assembly.
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+- `failed`: The 3D view did not catch up with the model in time, or Onshape has not drawn the instance's part yet. The message names the instance.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const { instances } = await cadflow.assembly.tree();
+const plate = instances.find((instance) => instance.source.partId !== '' && !instance.suppressed);
+if (plate) {
+  const { faces, vertices } = await cadflow.assembly.partGeometry({ path: plate.path });
+  // The flat face with the most loops, and the corners of its outline in order around it.
+  const [face] = faces.filter((f) => f.surface === 'plane').sort((a, b) => b.loops.length - a.loops.length);
+  const at = new Map(vertices.map((vertex) => [vertex.id, vertex.point]));
+  if (face?.loops[0]) cadflow.log(`Corners: ${face.loops[0].vertices.map((id) => at.get(id)?.join(', ')).join(' / ')}. Holes: ${face.loops.length - 1}.`);
+}
+```
+
+### cadflow.assembly.alongLine
+
+```ts
+alongLine(line: Line): Promise<{ hits: (LineHit & { path: string[] })[]; unread: string[][] }>;
+```
+
+Answers where a line through the Assembly on screen crosses the faces of every instance of a part, those inside sub-assemblies too, or with a `radius`, where the rod around it passes through them, in order along the line, as `partStudio.alongLine` does. Each hit has the instance's `path`. Hidden instances count; suppressed ones do not. `unread` lists the paths of the instances Onshape has not drawn yet, which the line may cross too.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `line` has no point or direction, its direction is zero, or its radius is less than 0.
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+- `failed`: The 3D view did not catch up with the model in time. The message says so.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+// Along a hex shaft drawn on its own z axis: a rod wider than the shaft across its flats meets
+// the bore of each bearing and spacer on it, and the gaps between them are bare shaft.
+const { instances } = await cadflow.assembly.tree();
+const shaft = instances.find((instance) => instance.name.startsWith('Hex shaft'));
+if (shaft) {
+  const { hits } = await cadflow.assembly.alongLine({ through: shaft.position, direction: shaft.axes.z, radius: 7 });
+  const spans = new Map();
+  for (const hit of hits) {
+    const on = hit.path.join(' > ');
+    if (on === shaft.path.join(' > ')) continue;
+    const span = spans.get(on) ?? { from: hit.from, to: hit.to };
+    spans.set(on, { from: Math.min(span.from, hit.from), to: Math.max(span.to, hit.to) });
+  }
+  let end = null;
+  for (const [on, span] of [...spans].sort((a, b) => a[1].from - b[1].from)) {
+    cadflow.log(`${on} from ${span.from} to ${span.to} mm${end === null ? '' : `, ${span.from - end} mm after the last`}.`);
+    end = Math.max(end ?? span.to, span.to);
+  }
 }
 ```
 
@@ -1090,23 +1259,23 @@ if (mass !== null) cadflow.log(`The Assembly weighs ${mass} kg, centred at ${cen
 ### cadflow.assembly.change
 
 ```ts
-change(changes: AssemblyChange[], options?: StepOptions): Promise<ChangeResult>;
+change(changes: AssemblyChange[] | ((step: Step<AssemblyChange>) => Promise<void>), options?: StepOptions): Promise<ChangeResult>;
 ```
 
-Changes the Assembly on screen with one step: the changes, in order. It works as `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back, each change goes through Onshape's page as its own tools send it, the step goes through the `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that did not fail before, is taken back whole. Parts and Assemblies come from this document. With `elementId`, the step goes to that Assembly from any tab of the document, as `partStudio.change` does.
+Changes the Assembly on screen with one step: the changes, in order. It works as `partStudio.change` does: one Ctrl+Z takes the whole step back and one Ctrl+Y puts it back, each change goes through Onshape's page as its own tools send it, the step goes through the `model.changing` chain first, and a step Onshape refuses, or one that leaves a mate failing that did not fail before, is taken back whole. Parts and Assemblies come from this document. With `elementId`, the step goes to that Assembly from any tab of the document, and given a function the step comes in parts, as `partStudio.change` does: read where an inserted part landed, then mate it.
 
 **Works in:** any Onshape document.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, a parameter does not exist or a value does not fit it, or `elementId` is no Assembly of the document. The message names it.
-- `cancelled`: A package's `model.changing` handler stopped the step. The message names it.
-- `busy`: A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
+- `cancelled`: A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
+- `busy`: A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
 - `cannot-edit`: The person can only view this document.
 - `rejected`: Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing. Nothing of the step is left. The message is Onshape's own.
 - `wrong-place`: Without `elementId`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.
 - `not-available`: Onshape's page has changed and cadflow cannot find what changing needs. Reading still works.
-- `failed`: Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. The message says what to undo.
+- `failed`: Onshape did not answer or open the tab in time, or cadflow could not take back a failed step or tell whether a change was made, such as when the tab on screen changed after a change was sent. A step's function sent no next part, nor ended, within a minute of the last part's answer. The message says what to undo.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -2814,6 +2983,14 @@ A folder in the feature list, or in the Assembly's instance list.
 | `folder` | `string \| null` | The id of the folder it is in, or null at the top. |
 | `holds` | `string[]` | The ids of the features, instances and folders directly in it, in order. |
 
+### Step
+
+What a step in parts gives its function. Each `change` sends one part of the step and answers what that part added. A ref an earlier part gave works in a later one.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `change` | `change(changes: C[]): Promise<ChangeResult>;` | Sends one part of the step: the changes, in order, through the `model.changing` chain as any step's are. Send the next part only once this one answered. |
+
 ### StepOptions
 
 Where a step of `partStudio.change` or `assembly.change` goes.
@@ -2876,12 +3053,11 @@ export type Connector = { origin: string } | { connector: string };
 
 ### InstanceEntity
 
-A face or edge of an instance, by the instance's id or ref and Onshape's id of the face or edge, as `selection.changed` gives it.
+A face, edge or vertex of an instance of a part in an Assembly, with Onshape's id for it on the part. Name the instance by its id at the top, or the ref an earlier change in the step gave it, as `{ instance, id }`, or by the ids of the instances from the top down to it, as `{ path, id }`, which reaches inside sub-assemblies; a path of one id is an instance at the top. Name it one way, not both. An `Item` that `screen.pick` or `cadflow.selection` gives in an Assembly is one as it is, since it has its `path`.
 
-| Field | Type | Meaning |
-|---|---|---|
-| `instance` | `string` | The instance's id, or the ref an earlier change in the step gave it. |
-| `id` | `string` | Onshape's id of the face or edge on the instance. |
+```ts
+export type InstanceEntity = { instance: string; id: string } | { path: string[]; id: string } | Item;
+```
 
 ### Measurement
 
@@ -2992,19 +3168,22 @@ export type AssemblyChange = | { insert: { from: string | OtherDocumentTab | Sta
 
 ### Instance
 
-An instance at the top of the Assembly on screen, or in one of its folders.
+An instance in the Assembly on screen: at its top, in one of its folders, or inside an instance of another Assembly. Every instance's `position` and `axes` are in the frame of the Assembly on screen, wherever it sits.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | `string` | Its id, which stays the same when it moves. |
+| `path` | `string[]` | The ids of the instances from the top of the Assembly down to it, ending with its own, as an `Item`'s `path` names them. Folders are not in it. |
 | `name` | `string` | The name shown in the instance list, such as `Part 1 <1>`. |
 | `source` | `{ documentId: string; elementId: string; partId: string; versionId: string }` | Where it comes from: the document and tab, the part's id, empty for an Assembly, and the version of the document, empty when it follows a tab of this workspace. |
 | `outOfDate` | `boolean` | Whether it comes from a version of a document that has a newer version, as Onshape's instance list marks it. Onshape checks a moment after the Assembly opens, and false until then. `assembly.change` with `update` moves it to the newest version. |
 | `position` | `Point` | Where its origin is, in millimetres. |
+| `axes` | `{ x: Point; y: Point; z: Point }` | Which way its own x, y and z axes point, as unit vectors. With `position` they place every point of its part: a point `p` of the part is at `position + p[0] * x + p[1] * y + p[2] * z`. |
 | `fixed` | `boolean` | Whether it is fixed where it is. |
 | `hidden` | `boolean` | Whether it is hidden in the 3D view. |
 | `suppressed` | `boolean` | Whether it is suppressed. |
 | `folder` | `string \| null` | The id of the folder it is in, or null at the top. |
+| `instances` | `Instance[]` | For an instance of an Assembly, the instances in it, in the order of its instance list. An instance of a part has none: check that it is there before going through it. |
 
 ### Mate
 
@@ -3050,7 +3229,7 @@ What `assembly.tree` answers: what is at the top of the Assembly.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `instances` | `Instance[]` | The instances, in the order of the instance list. |
+| `instances` | `Instance[]` | The instances at the top and in its folders, in the order of the instance list. |
 | `mates` | `Mate[]` | The mates, in the order of the mate list. |
 | `connectors` | `MateConnector[]` | The mate connectors made in the Assembly itself. |
 | `relations` | `MateRelation[]` | The mate relations, in the order of the mate list. |
@@ -3211,6 +3390,8 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.partStudio.sketch` | `{ args: { id: string }; result: SketchRead }` | The same as `cadflow.partStudio.sketch(id)`. |
 | `cadflow.partStudio.parts` | `{ args: Record<string, never>; result: Part[] }` | The same as `cadflow.partStudio.parts()`. |
 | `cadflow.partStudio.geometry` | `{ args: { ids: string[] }; result: (Item \| null)[] }` | The same as `cadflow.partStudio.geometry(ids)`. |
+| `cadflow.partStudio.partGeometry` | `{ args: { part: string }; result: PartGeometry }` | The same as `cadflow.partStudio.partGeometry(part)`. |
+| `cadflow.partStudio.alongLine` | `{ args: { line: Line }; result: { hits: LineHit[]; unread: string[] } }` | The same as `cadflow.partStudio.alongLine(line)`. |
 | `cadflow.partStudio.folders` | `{ args: Record<string, never>; result: Folder[] }` | The same as `cadflow.partStudio.folders()`. |
 | `cadflow.partStudio.variables` | `{ args: Record<string, never>; result: Variable[] }` | The same as `cadflow.partStudio.variables()`. |
 | `cadflow.partStudio.configuration` | `{ args: Record<string, never>; result: Configuration }` | The same as `cadflow.partStudio.configuration()`. |
@@ -3225,6 +3406,9 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.assembly.billOfMaterials` | `{ args: Record<string, never>; result: BillOfMaterialsRow[] }` | The same as `cadflow.assembly.billOfMaterials()`. |
 | `cadflow.assembly.setPartNumber` | `{ args: { row: string; partNumber: string }; result: BillOfMaterialsRow }` | The same as `cadflow.assembly.setPartNumber(row, partNumber)`. |
 | `cadflow.assembly.measure` | `{ args: { entities: InstanceEntity[] }; result: Measurement[] }` | The same as `cadflow.assembly.measure(entities)`. |
+| `cadflow.assembly.geometry` | `{ args: { items: InstanceEntity[] }; result: (Item \| null)[] }` | The same as `cadflow.assembly.geometry(items)`. |
+| `cadflow.assembly.partGeometry` | `{ args: { instance: string } \| { path: string[] }; result: PartGeometry }` | The same as `cadflow.assembly.partGeometry(instance)`. |
+| `cadflow.assembly.alongLine` | `{ args: { line: Line }; result: { hits: (LineHit & { path: string[] })[]; unread: string[][] } }` | The same as `cadflow.assembly.alongLine(line)`. |
 | `cadflow.assembly.massProperties` | `{ args: { instances?: string[] }; result: MassProperties }` | The same as `cadflow.assembly.massProperties(instances)`. |
 | `cadflow.assembly.change` | `{ args: { changes: AssemblyChange[]; elementId?: string }; result: ChangeResult }` | The same as `cadflow.assembly.change(changes, { elementId })`. |
 | `cadflow.assembly.export` | `{ args: ExportOptions; result: ExportedFile }` | The same as `cadflow.assembly.export(options)`. |
@@ -3344,7 +3528,7 @@ A variable of a Variable Studio, as its table lists it.
 
 ### ViewItem
 
-Something in the 3D view: in a Part Studio, the id of a part, face or edge, as `selection.changed` and `partStudio.parts` give it; in an Assembly, an instance's id, or a face or edge of an instance.
+Something in the 3D view: in a Part Studio, the id of a part, face or edge, as `selection.changed` and `partStudio.parts` give it; in an Assembly, an instance's id, or a face or edge of an instance as an `InstanceEntity`, a picked `Item` included.
 
 ```ts
 export type ViewItem = string | InstanceEntity;
@@ -3538,13 +3722,53 @@ export type PickKind = 'face' | 'edge' | 'vertex';
 
 A face, edge or vertex, as `screen.pick`, `cadflow.selection` and `partStudio.geometry` answer it, with Onshape's id for it, such as `selection.changed` gives. Positions are points in the model, directions are unit vectors, and a radius or length is in millimetres. A field cadflow does not know for the item is left out. `part` is the part it is on, by the id `partStudio.parts` gives; a plane or a sketch is on no part. `feature` is the feature that made it.
 
-In an Assembly, every instance of a part has the same ids, so `path` says which instance the item is on: the ids of the instances from the top of the Assembly down to the part's. Positions and directions are where the instance puts them. For a part at the top, `{ instance: item.path[0], id: item.id }` names the face or edge in `assembly.change`.
+In an Assembly, every instance of a part has the same ids, so `path` says which instance the item is on: the ids of the instances from the top of the Assembly down to the part's. Positions and directions are where the instance puts them. Such an item is an `InstanceEntity` as it is, so `assembly.change`, `assembly.measure`, `assembly.geometry` and `view.highlight` take it.
 
 A round face's `axis` runs through `origin`. A cylinder's `hole` is true when the part is outside it, as in a hole, and false when the part is inside it, as in a boss or a shaft; its `ends` are the two points on its axis where the face starts and stops, so a hole's depth is the distance between them. A circle's `axis` points along its plane's normal, one way or the other: Onshape keeps no direction for it.
 
 ```ts
 export type Item = ( | { kind: 'face'; id: string; surface: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other'; origin?: Point; normal?: Point; axis?: Point; radius?: number; hole?: boolean; ends?: [Point, Point] } | { kind: 'edge'; id: string; curve: 'line' | 'circle' | 'other'; from?: Point; to?: Point; length?: number; center?: Point; axis?: Point; radius?: number } | { kind: 'vertex'; id: string; point?: Point } ) & { part?: string; feature?: string; path?: string[] };
 ```
+
+### PartGeometry
+
+Every face, edge and vertex of one part, each an `Item`, with how they meet. An edge has the `faces` it bounds and its `vertices`, a line's from its start to its end. A face has its `loops`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `faces` | `(ItemOf<'face'> & { loops: Loop[] })[]` | The part's faces, each with its loops. |
+| `edges` | `(ItemOf<'edge'> & { faces: string[]; vertices: string[] })[]` | The part's edges, each with the faces it bounds and its vertices. |
+| `vertices` | `ItemOf<'vertex'>[]` | The part's vertices. |
+
+### Loop
+
+A run of a face's edges joined end to end, by their ids, with the vertex each edge starts at. An edge that closes on itself, such as a whole circle, is a loop alone, with no vertex. A face's largest loop comes first. On a flat face that is its outline, which runs anticlockwise seen from the side the face faces, and the loops inside it, its holes and cutouts, run clockwise.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `edges` | `string[]` | The edges in order around the loop. |
+| `vertices` | `string[]` | The vertex each edge starts at, in the same order. |
+
+### Line
+
+A line through the model: the point it passes `through` and its `direction`, which need not be a unit vector, in millimetres. With a `radius`, a rod of that radius around the line.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `through` | `Point` | A point the line passes through. |
+| `direction` | `Point` | The way the line runs. |
+| `radius` | `number` | The rod's radius, in millimetres. None, or 0, for the line alone. |
+
+### LineHit
+
+Where a line, or the rod around it, meets a face of a part: Onshape's id of the face, the `part` it is on, and how far along the line the meeting starts and stops, in millimetres from the line's point in its direction: the line runs both ways, so a meeting behind the point is less than 0. A line that crosses a face meets it at one point, so `from` and `to` are the same. A line that crosses a face twice, as across a hole, meets it twice.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `face` | `string` | Onshape's id of the face. |
+| `part` | `string` | The part the face is on. |
+| `from` | `number` | Where along the line the meeting starts. |
+| `to` | `number` | Where along the line the meeting stops. |
 
 ### PickCount
 
