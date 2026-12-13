@@ -351,6 +351,15 @@ describe('withDrawing', () => {
     expect(a.ran).toEqual([]);
   });
 
+  it('learns nothing from a self-test the editor is too slow to answer, and tests again once it answers', async () => {
+    const frame = inFrame(editor().root);
+    let stuck = true;
+    const kit = drawingKit(pageKit('drawing'), (code) => (stuck ? new Promise(() => {}) : frame(code)), []);
+    expect(await kit.drawingTest(true)).toBeNull();
+    stuck = false;
+    expect((await kit.drawingTest(true))!.every((c) => c.ok)).toBe(true);
+  });
+
   it('answers nothing from an editor still opening its document, so nothing is turned off', async () => {
     const { root } = editor();
     const loaded = root.getXeActiveDocument;

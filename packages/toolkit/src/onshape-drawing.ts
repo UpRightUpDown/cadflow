@@ -256,19 +256,21 @@ export function withDrawing(
   let pins = 0;
   const now = (): Target => ({ element: page.element(), workspace: page.workspace() });
   const showing = (target: Target) => page.place() === 'drawing' && page.element() === target.element && page.workspace() === target.workspace;
-  const ask = async (name: string, args: unknown, target = now()): Promise<ToolkitAnswer | null> => {
+  // Null when no editor answered, as one that has not loaded; `late` says what an answer too slow is.
+  const ask = async (name: string, args: unknown, target = now(), late: 'failed' | 'none' = 'failed'): Promise<ToolkitAnswer | null> => {
     if (!frame) return { error: { code: 'not-available', message: `${name} is off: cadflow cannot reach a Drawing's editor in this tab. Onshape itself is fine.` } };
     const request: DrawingRequest = { name, args: typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}, fail, off, ...target, sendBy: Date.now() + sendWithin };
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), answerWithin)));
+    const slow = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), answerWithin)));
     let raw: unknown;
     try {
-      raw = await Promise.race([frame(`(${onshapeDrawing.toString()})(${JSON.stringify(request)})`), late]);
+      raw = await Promise.race([frame(`(${onshapeDrawing.toString()})(${JSON.stringify(request)})`), slow]);
     } catch {
       raw = null;
     } finally {
       clearTimeout(timer);
     }
+    if (raw === 'late' && late === 'none') return null;
     if (raw === 'late') return { error: { code: 'failed', message: `The Drawing did not answer ${name} in time. Look at the Drawing before trying again.` } };
     if (raw == null) return null;
     const checked = answer(values[name] ?? z.unknown()).safeParse(raw);
@@ -321,7 +323,8 @@ export function withDrawing(
       return queued;
     },
     async drawingTest(commit = true) {
-      const found = await ask('drawing.selfTest', {});
+      // A self-test that took too long has learned nothing: it is tried again, as one not loaded.
+      const found = await ask('drawing.selfTest', {}, now(), 'none');
       // An editor that has not loaded yet is not a changed one: nothing is turned off for it.
       if (found === null) return null;
       const checks: ToolkitCheck[] = 'value' in found ? (found.value as ToolkitCheck[]) : pieceNames.map((piece) => ({ piece, ok: false, message: found.error.message }));
