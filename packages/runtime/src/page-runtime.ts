@@ -8,6 +8,7 @@ import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/to
 import { onshapePage, type OnshapePage, type ToolkitAnswer, type Watch } from '@cadflow/toolkit/onshape-page';
 import { planAssemblyChanges } from '@cadflow/toolkit/assembly-changes';
 import { onshapeScreen, withScreen, type OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
+import { onshapeView, withView, type OnshapeView } from '@cadflow/toolkit/onshape-view';
 import { planChanges } from '@cadflow/toolkit/part-studio-changes';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { jsonCopy, Listeners } from './chain.ts';
@@ -19,10 +20,12 @@ import type { IconNode, ScreenRaw } from './screen-types.ts';
 export interface PageHost {
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
-  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument` or `onshapeScreen`, in the page's own world and answers it. */
+  /** Runs one of the toolkit's functions, `onshapePage`, `onshapeChanges`, `onshapeCommands`, `onshapeDocument`, `onshapeView` or `onshapeScreen`, in the page's own world and answers it. */
   // The screen's first: it would also fit the shapes of the ones that only self-test and call.
   toolkit(make: typeof onshapeScreen, fail: string[]): OnshapeScreen;
   toolkit(make: typeof onshapePage, fail: string[]): OnshapePage;
+  // Before the others: an OnshapeView would also fit their shapes.
+  toolkit(make: typeof onshapeView, fail: string[]): OnshapeView;
   toolkit(make: typeof onshapeChanges, fail: string[]): OnshapeChanges;
   toolkit(make: typeof onshapeCommands, fail: string[]): OnshapeCommands;
   toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
@@ -256,7 +259,12 @@ const bootstrap = `(() => {
       massProperties: (instances) => toolkit('assembly.massProperties', instances === undefined ? {} : { instances }),
       change: (changes, options) => step('assembly.change', changes, options),
     }),
-    view: Object.freeze({ turnTo: (view) => toolkit('view.turnTo', { view }), fit: () => toolkit('view.fit') }),
+    view: Object.freeze({
+      turnTo: (view) => toolkit('view.turnTo', { view }),
+      fit: () => toolkit('view.fit'),
+      highlight: (items, options) => toolkit('view.highlight', { ...options, items }),
+      isolate: (items, options) => toolkit('view.isolate', { ...options, items }),
+    }),
     selection: Object.freeze({ items: () => toolkit('selection.items'), pointer: () => toolkit('selection.pointer'), set: (ids, options) => toolkit('selection.set', options && options.add !== undefined ? { ids, add: options.add } : { ids }) }),
     onshape: Object.freeze({
       commands: () => toolkit('onshape.commands'),
@@ -513,11 +521,15 @@ export function startPage(host: PageHost): void {
       listeners.emit('place.changed', { place, previous });
       watch(true);
       screen.placeChanged();
+      // An effect names items of the tab it was shown in. Coming from no place, an effect is one
+      // made in this tab already, before the place was looked at again.
+      if (previous !== 'none') endEffects();
     } else if (shown !== element) {
       // Another tab of the same kind, such as a second Part Studio: what is watched is its own.
       element = shown;
       watch(true);
       screen.placeChanged();
+      endEffects();
     }
     if (place === 'none' || tested.has(place)) return;
     const pending = testUntil.get(place);
@@ -563,10 +575,19 @@ export function startPage(host: PageHost): void {
     tick();
   }
 
+  // The callers whose view effects may show: each ends with its caller, and all of them with the tab.
+  const withEffects = new Set<string>();
+  function endEffects(): void {
+    if (withEffects.size === 0) return;
+    withEffects.clear();
+    toolkit?.call('view.endEffects', {});
+  }
+
   function stop(run: Running): void {
     if (!run.alive) return;
     run.alive = false;
     screen.stop(run.pkg.id);
+    if (withEffects.delete(run.pkg.id)) toolkit?.call('view.endEffects', { owner: run.pkg.id });
     run.handlers.clear();
     run.functions.clear();
     listeners.forget(run.pkg.id);
@@ -619,7 +640,12 @@ export function startPage(host: PageHost): void {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
     if (name === 'onshape.commit') return commitCommand(pkg, args);
     // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
-    if (name === 'onshape.pin') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    if (name === 'onshape.pin' || name === 'view.endEffects') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    // A view effect is its caller's, to end when the caller stops.
+    if (name === 'view.highlight' || name === 'view.isolate') {
+      withEffects.add(pkg.id);
+      return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), owner: pkg.id });
+    }
     // A change of units or workspace waits for any step before it, and the next waits for it.
     // Units, part numbers, variables and new tabs go to the workspace open when they were asked for, or nowhere.
     const studioWrites = ['variableStudio.setVariable', 'variableStudio.addVariable', 'variableStudio.deleteVariable'];
@@ -1037,9 +1063,12 @@ export function startPage(host: PageHost): void {
         const batch = startOrder(message.packages).filter((p) => !running.has(p.id) && !failedHere.has(`${p.id}@${p.revision}`));
         for (const pkg of batch) start(pkg, given);
         if (document && !toolkit) {
-          const page = withDocument(
-            withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
-            host.toolkit(onshapeDocument, message.toolkit.fail),
+          const page = withView(
+            withDocument(
+              withCommands(withChanges(host.toolkit(onshapePage, message.toolkit.fail), host.toolkit(onshapeChanges, message.toolkit.fail)), host.toolkit(onshapeCommands, message.toolkit.fail)),
+              host.toolkit(onshapeDocument, message.toolkit.fail),
+            ),
+            host.toolkit(onshapeView, message.toolkit.fail),
           );
           const kit = host.toolkit(onshapeScreen, message.toolkit.fail);
           screenKit = kit;
