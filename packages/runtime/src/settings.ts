@@ -151,7 +151,7 @@ export class Settings {
         const renamed = definition ? undefined : [...this.#definitions.values()].find((d) => d.type === 'secret' && d.was === id);
         if (renamed) {
           // Its token is sealed when the package is read; one a failed save leaves behind is named here.
-          problems.push({ file: this.#file.name, line, message: `${id} is the old name of the secret ${renamed.id}, which cadflow keeps in your system's key store and never reads from here. Check it on the Settings screen, and take it out of this file.` });
+          problems.push({ file: this.#file.name, line, message: `${id} is the old name of the secret ${renamed.id}, which cadflow keeps in your system's key store. Make sure it is set on the Settings screen, then take it out of this file.` });
         } else if (!definition) {
           if (this.#mistaken(id)) problems.push({ file: this.#file.name, line, message: `cadflow has no setting named ${id}.` });
         } else if (definition.type === 'secret') {
