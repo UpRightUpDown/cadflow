@@ -172,6 +172,15 @@ describe('planChanges', () => {
     });
   });
 
+  it('plans inserting a part from another Part Studio of this document or a version of another document', () => {
+    const from = { documentId: '5fc8c3f8489db4d984897867', versionId: '394bc561697f11d9fb78cf6f', elementId: 'a17e7b0fd833ca2ebb8fbcbf' };
+    expect(planChanges([{ insert: { from: 'Brackets', part: 'Bracket', name: 'Left bracket', ref: 'b' } }, { insert: { from, part: 'Part 2', configuration: { List_size: 'Large' } } }])).toEqual({
+      plan: [{ insert: { from: 'Brackets', part: 'Bracket', name: 'Left bracket', ref: 'b' } }, { insert: { from, part: 'Part 2', configuration: { List_size: 'Large' } } }],
+    });
+    expect(failure([{ insert: { from: 'Brackets' } }]).message).toMatch(/^Change 1, insert\.part: /);
+    expect(failure([{ insert: { from: { ...from, versionId: 'V3' }, part: 'Part 2' } }]).message).toMatch(/^Change 1, insert\.from/);
+  });
+
   it("plans a part's name, material and colour, and folders, in Onshape's terms", () => {
     expect(
       planChanges([
@@ -195,7 +204,7 @@ describe('planChanges', () => {
   });
 
   it('refuses a part change that changes nothing, and a colour or material it cannot read', () => {
-    expect(failure([{ part: 'JID' }]).message).toBe('Change 1: give a part change at least one of name, material, color or opacity.');
+    expect(failure([{ part: 'JID' }]).message).toBe('Change 1: give a part change at least one of name, material, color, opacity or hidden.');
     expect(failure([{ part: 'JID', name: '  ' }]).message).toBe('Change 1: give a part a name that is not only spaces.');
     expect(planChanges([{ part: 'JID', name: ' Bracket ' }])).toEqual({ plan: [{ part: 'JID', name: 'Bracket' }] });
     expect(failure([{ part: 'JID', color: 'red' }]).message).toMatch(/^Change 1, color: /);
@@ -208,8 +217,8 @@ describe('planChanges', () => {
   it('refuses what it cannot plan, naming the change and the field', () => {
     expect(failure('extrude')).toEqual({ code: 'invalid-args', message: 'Give partStudio.change a list of changes, such as [{ add: { type: "extrude" } }].' });
     expect(failure([])).toMatchObject({ message: 'Give partStudio.change at least one change.' });
-    expect(failure([{ make: 'extrude' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress, delete, part, folder, unpack, addVariable, setVariable, deleteVariable, addInput, addOption, renameInput, deleteInput, configuration or useVariableStudio.');
-    expect(failure([{ add: { type: 'extrude' }, delete: 'F1' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress, delete, part, folder, unpack, addVariable, setVariable, deleteVariable, addInput, addOption, renameInput, deleteInput, configuration or useVariableStudio.');
+    expect(failure([{ make: 'extrude' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress, delete, part, folder, unpack, addVariable, setVariable, deleteVariable, addInput, addOption, renameInput, deleteInput, configuration, useVariableStudio or insert.');
+    expect(failure([{ add: { type: 'extrude' }, delete: 'F1' }]).message).toBe('Change 1 must have one of add, sketch, edit, rename, move, suppress, unsuppress, delete, part, folder, unpack, addVariable, setVariable, deleteVariable, addInput, addOption, renameInput, deleteInput, configuration, useVariableStudio or insert.');
     expect(failure([{ folder: { name: 'A', holds: ['F1'], ref: 'a' } }, { add: { type: 'extrude', ref: 'a' } }]).message).toBe('Change 2 gives the ref a, which change 1 gave already.');
     expect(failure([{ add: { type: 'extrude', parameters: { depth: 25 } } }]).message).toMatch(/^Change 1, add\.parameters\.depth: /);
     expect(failure([{ add: { type: 'extrude', ref: 'a' } }, { add: { type: 'extrude', ref: 'a' } }]).message).toBe('Change 2 gives the ref a, which change 1 gave already.');

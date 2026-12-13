@@ -14,6 +14,7 @@ import { packagesEval } from '@cadflow/contracts/package-dev';
 import { commandsRun } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
+import { whileRunning } from '../src/running.ts';
 
 
 const app = await launchOnshape({
@@ -41,16 +42,6 @@ const appears = (selector: string, id = 'acme.measure') =>
     id,
     `await new Promise((done) => { const look = () => { if (document.querySelector(${JSON.stringify(selector)})) { watcher.disconnect(); done(); } }; const watcher = new MutationObserver(look); watcher.observe(document.documentElement, { childList: true, subtree: true }); look(); }); return null;`,
   );
-// Waits for what a running command shows, and fails as soon as the command ends first, so a run whose
-// command failed still reaches its cleanup.
-function whileRunning<T>(waiting: Promise<T>, running: Promise<unknown>, what: string): Promise<T> {
-  waiting.catch(() => {});
-  const ended = running.then(() => {
-    throw new Error(`The command ended before ${what}.`);
-  });
-  ended.catch(() => {});
-  return Promise.race([waiting, ended]);
-}
 let block: { block: string; sketch: string } | null = null;
 
 try {

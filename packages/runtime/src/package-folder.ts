@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { Problem } from '@cadflow/contracts/operations';
 import { manifest as manifestSchema, packageId, type Manifest } from '@cadflow/contracts/package';
 import { JsoncFile } from './jsonc-file.ts';
+import { parseKeys } from './keys.ts';
 import { guardHostCode, hostCodeProblem, lineIn } from './host-runtime.ts';
 import { guardCode } from './page-runtime.ts';
 
@@ -102,6 +103,14 @@ function readRelease(path: string): ReleaseRecord | undefined {
   }
 }
 
+function unreadableKeys(manifest: Manifest): { path: (string | number)[]; message: string }[] {
+  return manifest.settings.flatMap((s, index) =>
+    s.type === 'key' && s.default !== '' && parseKeys(s.default, process.platform) === null
+      ? [{ path: ['settings', index, 'default'], message: `${s.default} are not keys cadflow can read. Write them as the Keys screen shows keys, such as Alt+Shift+I` }]
+      : [],
+  );
+}
+
 /** Reads one package folder. `shown` names it in messages, such as packages/acme or a full path. */
 export function readPackage(path: string, folder: string, shown: string): PackageEntry {
   const place = { folder, where: shown, path };
@@ -119,8 +128,10 @@ export function readPackage(path: string, folder: string, shown: string): Packag
   const named = problems.map((p) => ({ ...p, file: `${shown}/manifest.json`, message: p.message.replace('The rest of the file is in use.', 'The package is not used until it is fixed.') }));
   if (named.length > 0) return { ...place, ...kept, manifest: null, code: null, problems: named };
   const parsed = manifestSchema.safeParse(value);
-  if (!parsed.success) {
-    const mistakes = parsed.error.issues.map((issue) => {
+  // Keys are read by the runtime's parser, which the manifest's schema cannot reach.
+  const issues = parsed.success ? unreadableKeys(parsed.data) : parsed.error.issues;
+  if (!parsed.success || issues.length > 0) {
+    const mistakes = issues.map((issue) => {
       const node = root && findNodeAtLocation(root, issue.path as (string | number)[]);
       // A missing field has no node: its object's line is the nearest.
       const nearest = node ?? (root && findNodeAtLocation(root, issue.path.slice(0, -1) as (string | number)[]));

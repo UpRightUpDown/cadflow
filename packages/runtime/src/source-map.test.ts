@@ -146,8 +146,10 @@ describe('SourceMaps', () => {
     const frames = framesOf(stackOf(code), codeUrl({ id: 'acme', file: 'page.js' }));
     const map = readFileSync(join(folder, 'dist', 'page.js.map'), 'utf8');
     expect(maps.places(folder, page, code, frames)[0]?.file).toBe('src/helper.ts');
-    // A build that rewrites only the map, here naming the helper by another path.
-    writeFileSync(join(folder, 'dist', 'page.js.map'), map.replace('"src/helper.ts"', '"lib/helper.ts"').replace('"../src/helper.ts"', '"../lib/helper.ts"'));
+    // A build that rewrites only the map, here naming the helper by another path. Swapped in by a
+    // rename, since a rewrite in place of the same size can keep its times on Windows' clock.
+    writeFileSync(join(folder, 'dist', 'page.js.map.new'), map.replace('"src/helper.ts"', '"lib/helper.ts"').replace('"../src/helper.ts"', '"../lib/helper.ts"'));
+    renameSync(join(folder, 'dist', 'page.js.map.new'), join(folder, 'dist', 'page.js.map'));
     expect(maps.places(folder, page, code, frames)[0]?.file).toBe('lib/helper.ts');
     // Gone, then back.
     rmSync(join(folder, 'dist', 'page.js.map'));

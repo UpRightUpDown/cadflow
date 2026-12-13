@@ -1,3 +1,5 @@
+/* oxlint-disable cadflow/no-wait-in-tests -- the fake Onshape page answers and fills its lists after
+   lags each test sets, and these waits sit those lags out. */
 import { describe, expect, it, vi } from 'vitest';
 import { onshapeChanges } from './onshape-changes.ts';
 import { planChanges, type PlannedChange } from './part-studio-changes.ts';
@@ -22,7 +24,11 @@ interface Part {
   name: string;
   material: Fields;
   appearance: { color: Uint8Array; opacity: number };
+  hidden?: boolean;
 }
+
+// Another document, by the ids in the address of a version of it: a Part Studio and an Assembly.
+const elsewhere = { documentId: 'dddddddddddddddddddddddd', versionId: 'bbbbbbbbbbbbbbbbbbbbbbbb', studio: 'eeeeeeeeeeeeeeeeeeeeeeee', assembly: 'cccccccccccccccccccccccc' };
 
 let ids = 0;
 const location = () => ({
@@ -50,6 +56,8 @@ const defaults: Record<string, () => Fields> = {
   'partstudiofolders.GBTUiDeleteFolder': () => ({ folderNode: { nodeId: '' } }),
   'ui.configuration.GBTUiRenameConfigurationParameters': () => ({ configurationParameterIdToName: {} }),
   'ui.configuration.GBTUiChangeCurrentConfiguration': () => ({ parameterIdToValue: {} }),
+  'ui.document.GBTUiQueryInsertablesForConfiguration': () => ({ filter: {} }),
+  'bsedit.GBTMParameterReferencePartStudio': () => ({ namespace: '', configuration: [], partQuery: make('bsedit.GBTMParameterQueryList') }),
 };
 const names = [
   'ui.GBTUiAddFeatureCall',
@@ -90,6 +98,9 @@ const names = [
   'ui.GBTUiVariableTableSubscriptionCall',
   'ui.GBTUiVariableTableData',
   'partstudio.GBTUiVariableTableVariableStudioReference',
+  'ui.document.GBTUiInsertablePart',
+  'ui.document.GBTUiInsertablePartStudio',
+  'ui.document.GBTUiInsertableAssembly',
   ...Object.keys(defaults),
 ];
 function classOf(name: string) {
@@ -135,6 +146,8 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
   // A feature pattern names the features it copies; a hole's size comes from a lookup table.
   linearPattern: { parameters: [{ parameterId: 'instanceFunction', kind: 'bsedit.GBTMParameterFeatureList', featureIds: [] }] },
+  // A Derived feature, which is how the Part Studio's Insert dialog inserts a part.
+  importDerived: { parameters: [{ parameterId: 'partStudio', kind: 'bsedit.GBTMParameterReferencePartStudio' }] },
   hole: { parameters: [{ parameterId: 'ansiHoleTableEx', kind: 'bsedit.GBTMParameterLookupTablePath', value: { holeType: 'Drilled', size: '1/4' } }] },
   // An array starts with no items; each item it gets starts from its own parameters' defaults.
   fillet: {
@@ -153,7 +166,7 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[] } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string } = {}) {
   const sent: string[] = [];
   const base: Feature[] = [];
   // Onshape's undo list: each entry with the feature list after it.
@@ -174,6 +187,9 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     else shownParts = parts;
   };
   const nowParts = () => (at === 0 ? baseParts : entries[at - 1]!.parts);
+  // The part list, hidden parts and all, as Onshape's part list model holds it.
+  const listedParts = () =>
+    shownParts.map((part) => ({ ...part, isHidden: part.hidden === true, visibility: part.hidden ? 0 : 1, getFilledInAppearance: () => ({ color: new Uint8Array([153, 153, 153]), opacity: 255 }) }));
   // The configuration inputs, each with its options, and the option each list shows.
   // The Variable Studios the Part Studio uses, by name, are kept with its configuration.
   type Config = { inputs: { id: string; name: string; options: { option: string; optionName: string }[]; defaultValue: string }[]; current: Record<string, string>; studios?: string[] };
@@ -221,6 +237,12 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   };
   // An extrude fails when the sketch it extrudes is not before it, or is suppressed.
   const failure = (list: Feature[], f: Feature) => {
+    // A Derived feature fails unless it names where its part is, the part, and each option of the
+    // configuration it is in by that same place and by the list it is from, as Onshape's does.
+    if (f.featureType === 'importDerived') {
+      const from = f.parameters.find((p) => p.parameterId === 'partStudio') as { namespace: string; configuration: Fields[]; partQuery: { queries: unknown[] } };
+      return from.namespace && from.partQuery.queries.length === 1 && from.configuration.every((c) => c.enumName && c.namespace === from.namespace) ? '' : 'Error regenerating.';
+    }
     // A Variable feature fails on an expression Onshape cannot read, here one ending in +.
     if (f.featureType === 'assignVariable') return f.parameters.some((p) => String(p.expression ?? '').endsWith('+')) ? 'Error regenerating.' : '';
     if (f.featureType !== 'extrude' || f.suppressed) return '';
@@ -250,8 +272,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     },
     getRollbackBarNodeId: () => 'RB',
     locationBeforeNode: (where: ReturnType<typeof location>, id: string) => where.beforeNode(id),
-    getVisibleBodiesParts: () =>
-      shownParts.map((part) => ({ ...part, isHidden: false, visibility: 2, getFilledInAppearance: () => ({ color: new Uint8Array([153, 153, 153]), opacity: 255 }) })),
+    getVisibleBodiesParts: () => listedParts().filter((part) => part.visibility !== 0),
     getNodeModelFromFeatureId: (id: string) => {
       const list = shown();
       const found = list.find((f) => f.featureId === id && !f.folder);
@@ -306,6 +327,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
           // Onshape drops a change to a part that is not there, and answers cleanly.
           if (!part) return;
           if (property.name) part.name = String(property.name);
+          if (property.visibility === 0 || property.visibility === 1) part.hidden = property.isHidden === true;
           if ((property.material as Fields).id) part.material = property.material as Fields;
           const appearance = property.appearance as Part['appearance'];
           if (appearance.color.length === 3) part.appearance = { color: new Uint8Array(appearance.color), opacity: appearance.opacity };
@@ -369,6 +391,26 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
         config.inputs = config.inputs.filter((i) => !(message.configurationParameterIds as string[]).includes(i.id));
         return record('Delete configuration input', list, undefined, config);
       }
+      // What a tab offers to insert, as Onshape answers it: another document's Part Studio never with
+      // its inputs, and with its parts only for a configuration.
+      case 'ui.document.GBTUiQueryInsertablesForConfiguration': {
+        const from = String(message.sourceElementId);
+        const configuration = message.configuration as Fields[];
+        const offer = (name: string, namespace: string, fields: Fields) =>
+          make(name, { ...fields, getImplicitImportNamespace: () => namespace, buildMatchingQuery: () => make('bsedit.GBTMIndividualQuery', { queryString: `query=qTransient("${String(fields.deterministicId)}");` }) });
+        if (message.sourceDocumentId) {
+          if (message.sourceDocumentId !== elsewhere.documentId || message.sourceVersionId !== elsewhere.versionId || ![elsewhere.studio, elsewhere.assembly].includes(from)) {
+            throw new Error('Onshape encountered a problem with your last operation. If the problem persists, contact support.');
+          }
+          const namespace = `d${elsewhere.documentId}::v${elsewhere.versionId}::e${from}::mM5`;
+          if (from === elsewhere.assembly) return { contents: [offer('ui.document.GBTUiInsertableAssembly', namespace, {})] };
+          if (configuration.length === 0) return { contents: [offer('ui.document.GBTUiInsertablePartStudio', namespace, {})] };
+          const sizes = configuration.filter((p) => p.parameterId === 'List_bolt' && ['M3', 'M4'].includes(String(p.value)));
+          return { contents: sizes.length === 1 ? [offer('ui.document.GBTUiInsertablePart', namespace, { deterministicId: 'JHD', partName: 'Bolt' })] : [] };
+        }
+        if (from !== 'e2') return { contents: [] };
+        return { contents: [offer('ui.document.GBTUiInsertablePartStudio', 'ee2::mM2', {}), offer('ui.document.GBTUiInsertablePart', 'ee2::mM2', { deterministicId: 'JID', partName: 'Bracket' })] };
+      }
       case 'ui.GBTUiVariableTableSubscriptionCall':
         pushTables();
         return {};
@@ -414,7 +456,11 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   // A second studio, when asked for, comes first among the tabs.
   const studios = [...(options.twin || options.second ? [{ elementId: 'v2', name: options.second ?? 'Variable Studio 1', microversion: 'm8' }] : []), { elementId: 'v1', name: 'Variable Studio 1', microversion: 'm9' }];
   const documentModel = {
-    getElements: () => [...(options.tabs ?? [{ elementId: own, elementType: 0 }]).map((t) => ({ get: (key: string) => ({ name: 'Part Studio 1', ...t })[key as 'name'] })), ...studios.map((v) => ({ get: (key: string) => ({ elementId: v.elementId, elementType: 8, name: v.name, microversionId: { theId: v.microversion } })[key] }))],
+    getElements: () => [
+      ...(options.tabs ?? [{ elementId: own, elementType: 0 }]).map((t) => ({ get: (key: string) => ({ name: 'Part Studio 1', ...t })[key as 'name'] })),
+      ...(options.otherStudio ? [{ get: (key: string) => ({ elementId: 'e2', elementType: 0, name: 'Part Studio 2' })[key] }] : []),
+      ...studios.map((v) => ({ get: (key: string) => ({ elementId: v.elementId, elementType: 8, name: v.name, microversionId: { theId: v.microversion } })[key] })),
+    ],
     get: (key: string) => ({ canEdit: options.canEdit ?? true, workspaceId: 'w1' })[key],
     // Onshape has no tab of the document on screen for a moment as it changes tabs.
     // A Variable Studio has no feature list.
@@ -427,7 +473,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       return make(spec.type === 'newSketch' ? 'bsedit.GBTMSketch' : 'bsedit.GBTMFeature', {
         featureType: spec.type,
         featureId: `F${n}_0`,
-        name: spec.type === 'newSketch' ? 'Sketch' : spec.type === 'assignVariable' ? 'Variable' : spec.type === 'extrude' ? 'Extrude' : spec.type,
+        name: spec.type === 'newSketch' ? 'Sketch' : spec.type === 'assignVariable' ? 'Variable' : spec.type === 'extrude' ? 'Extrude' : spec.type === 'importDerived' ? 'Derived' : spec.type,
         suppressed: false,
         parameters: specs[spec.type]!.parameters.map(({ kind, options: _options, parameters: _items, ...p }) => make(String(kind), { ...p })),
       });
@@ -443,6 +489,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     elementConnection: {
       callAndPromise: (message: Fields & { getMessageName(): string }) => {
         tell(message);
+        // A message Onshape never answers.
+        if (message.getMessageName() === options.silent) return new Promise(() => {});
         return Promise.resolve().then(() => server(message));
       },
       send: (message: Fields & { getMessageName(): string }) => {
@@ -469,6 +517,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     getPendingElementChangePromise: () => registering,
     // As Onshape's part list builds a rename of a part.
     getActivePartListController: () => ({
+      partListModel: { getPartsArray: listedParts },
       createRenameMessage: (fields: Fields) => make('ui.GBTUiPartProperty', { name: fields.newName, partQuery: { transientId: [fields.nodeId] }, editDescription: `Rename part : ${String(fields.newName)}` }),
     }),
     // As Onshape's own undo and redo: its document model hears of the message before it goes.
@@ -550,7 +599,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   };
   const slow = (ms: number) => (options.lag = ms);
   const partsShown = () => shownParts.map((p) => p.name);
-  const partsNow = () => nowParts().map((p) => ({ name: p.name, material: p.material.name ?? '', color: Array.from(p.appearance.color), opacity: p.appearance.opacity }));
+  const partsNow = () => nowParts().map((p) => ({ name: p.name, material: p.material.name ?? '', color: Array.from(p.appearance.color), opacity: p.appearance.opacity, ...(p.hidden ? { hidden: true } : {}) }));
   const switchTab = (to: string) => (tab = to);
   // A dialog Onshape opens from its toolbar: it shows once the call that opens it is answered.
   const dialogOpensIn = (ms: number) => {
@@ -714,6 +763,54 @@ describe('onshapeChanges', () => {
     expect(await changes.call('partStudio.change', { elementId: 'e1', by: 'Acme', plan: plan(block) })).toMatchObject({ error: { code: 'wrong-place', message: expect.stringContaining('none was open') } });
     expect(page.sent).toEqual([]);
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
+  });
+
+  it("inserts a part from another Part Studio of this document and from a version of another document, as Onshape's Derived feature, as one step that one undo takes back", async () => {
+    const page = studio({ otherStudio: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
+    const answer = (await changes.call('partStudio.change', {
+      elementId: 'e1',
+      workspaceId: 'w1',
+      by: 'Acme',
+      plan: plan([{ insert: { from: 'Part Studio 2', part: 'Bracket', ref: 'bracket' } }, { insert: { from, part: 'Bolt', configuration: { List_bolt: 'M3' }, name: 'Bolt M3' } }]),
+    })) as { value: { added: string[]; refs: Record<string, string> } };
+    expect(answer.value.added).toHaveLength(2);
+    expect(answer.value.refs).toEqual({ bracket: answer.value.added[0] });
+    expect(page.features()).toEqual(['Derived 1', 'Bolt M3']);
+    page.undo();
+    await settle();
+    expect(page.features()).toEqual([]);
+  });
+
+  it('refuses an insert into a Part Studio that Onshape offers nothing for, before anything is sent', async () => {
+    const page = studio({ otherStudio: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
+    const refused = (insert: Record<string, unknown>) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert }]) });
+    expect(await refused({ from: 'Part Studio 1', part: 'Part 1' })).toEqual({ error: { code: 'invalid-args', message: 'A Part Studio cannot be inserted into itself.' } });
+    expect(await refused({ from: 'Variable Studio 1', part: 'Part 1' })).toEqual({ error: { code: 'invalid-args', message: 'This document has no other Part Studio named Variable Studio 1.' } });
+    expect(await refused({ from, part: 'Bolt' })).toEqual({
+      error: { code: 'invalid-args', message: 'Onshape offers no parts of that tab without a configuration. Give its inputs and the options to insert by their ids, as `configuration`.' },
+    });
+    expect(await refused({ from: { ...from, versionId: 'aaaaaaaaaaaaaaaaaaaaaaaa' }, part: 'Bolt', configuration: { List_bolt: 'M3' } })).toEqual({
+      error: { code: 'invalid-args', message: 'Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.' },
+    });
+    expect(await refused({ from: { ...from, elementId: elsewhere.assembly }, part: 'Bolt' })).toEqual({ error: { code: 'invalid-args', message: 'That tab is an Assembly, and a Part Studio inserts only parts.' } });
+    expect(page.sent.filter((name) => name !== 'ui.document.GBTUiQueryInsertablesForConfiguration')).toEqual([]);
+  });
+
+  it('fails in time when Onshape never answers what a tab offers, rather than blame the ids', async () => {
+    vi.useFakeTimers();
+    try {
+      const page = studio({ silent: 'ui.document.GBTUiQueryInsertablesForConfiguration' });
+      const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
+      const answer = onshapeChanges({ fail: [] }, page.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration: { List_bolt: 'M3' } } }]) });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('did not answer in time') } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('adds a configuration input with its options, adds one more, and shows one, as one step that one undo takes back', async () => {
@@ -1622,6 +1719,28 @@ describe('onshapeChanges', () => {
     page.redo();
     await settle();
     expect(page.partsNow()).toEqual([{ name: 'Bracket', material: 'Aluminium 6061', color: [255, 0, 0], opacity: 255 }]);
+  });
+
+  it("hides a part and shows it again with Onshape's own Hide, each an undo entry, and finds a hidden part to show", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', hidden: true }]) })).toMatchObject({ value: {} });
+    expect(page.partsNow()).toEqual([{ name: 'Part 1', material: '', color: [], opacity: 255, hidden: true }]);
+    expect(page.lists.undoStrings).toEqual(['Hide : Part 1 (Acme)']);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', hidden: false }]) })).toMatchObject({ value: {} });
+    expect(page.partsNow()).toEqual([{ name: 'Part 1', material: '', color: [], opacity: 255 }]);
+    expect(page.lists.undoStrings).toEqual(['Show : Part 1 (Acme)', 'Hide : Part 1 (Acme)']);
+    const sent = page.sent.length;
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', hidden: false }]) })).toMatchObject({ value: {} });
+    expect(page.sent).toHaveLength(sent);
+  });
+
+  it('keeps a hidden part hidden when its colour or material changes', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', hidden: true }]) });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', color: '#ff0000', material: { name: 'Oak', density: 700 } }]) })).toMatchObject({ value: {} });
+    expect(page.partsNow()).toEqual([{ name: 'Part 1', material: 'Oak', color: [255, 0, 0], opacity: 255, hidden: true }]);
   });
 
   it("keeps a part's colour when only its opacity changes, copies a material, and sends nothing for what a part already has", async () => {

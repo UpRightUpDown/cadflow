@@ -36,13 +36,13 @@ export const examplePackages = join(import.meta.dirname, '../packages');
  * person's, and answers once outside control does. Given the `run` folder of an earlier launch, it
  * starts again on the same folders, as a restart would. `onshape` signs it in on the shared test
  * session (see onshape-session.ts). `packages` copies example packages into the user folder and
- * `files` writes files there. `env` adds to this process's environment. The shell is pictured in
+ * `files` writes files there. `env` adds to this process's environment, and `args` go to the app. The shell is pictured in
  * dark, or in light when CADFLOW_THEME is light, unless `env` names a theme.
  * A fresh user folder shows the first-run tour; it is ended at once unless `tour` is true, so
  * pictures show the shell as a person has it after the tour.
  */
 export async function launchApp(
-  options: { run?: string; env?: NodeJS.ProcessEnv; onshape?: boolean; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
+  options: { run?: string; env?: NodeJS.ProcessEnv; args?: string[]; onshape?: boolean; devtools?: boolean; packages?: string[]; files?: Record<string, string>; tour?: boolean } = {},
 ): Promise<LaunchedApp & { run: string }> {
   const run = options.run ?? mkdtempSync(join(tmpdir(), 'cadflow-scenario-'));
   const userFolder = join(run, 'user');
@@ -60,8 +60,9 @@ export async function launchApp(
   const show = env.CADFLOW_SHOW_WINDOW === '1';
   const profile = join(run, 'profile');
   // A restart on the same run must read the port this start writes, not the last one's.
-  if (options.onshape) forgetDevtoolsPort(profile);
-  const { client, child } = await launch({ userFolder, profile, detached: false, show, env, args: options.onshape ? devtoolsArgs : [] });
+  const devtools = options.onshape || options.devtools;
+  if (devtools) forgetDevtoolsPort(profile);
+  const { client, child } = await launch({ userFolder, profile, detached: false, show, env, args: [...(devtools ? devtoolsArgs : []), ...(options.args ?? [])] });
   if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   try {
@@ -136,13 +137,14 @@ export async function launchApp(
 
 /**
  * Starts the built app signed in to Onshape, as launchApp does, with a branch of the scratch
- * document of its own to change: the addresses of its Part Studio and its Assembly in that branch.
+ * document of its own to change: the addresses of its Part Studio and its Assembly in that branch,
+ * and the id of the version the branch was made from, which a scenario can insert from.
  * The scratch document's tabs are named by CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY,
  * and quitting deletes the branch.
  */
 export async function launchOnshape(
   options: Omit<Parameters<typeof launchApp>[0] & {}, 'onshape'> = {},
-): Promise<LaunchedApp & { run: string; document: string; assembly: string }> {
+): Promise<LaunchedApp & { run: string; document: string; assembly: string; startVersion: string }> {
   const document = process.env.CADFLOW_SCENARIO_DOCUMENT;
   const assembly = process.env.CADFLOW_SCENARIO_ASSEMBLY;
   if (!document || !assembly) throw new Error('This scenario needs the scratch document: set CADFLOW_SCENARIO_DOCUMENT and CADFLOW_SCENARIO_ASSEMBLY to the addresses of its Part Studio and Assembly.');
@@ -150,8 +152,9 @@ export async function launchOnshape(
   const app = await launchApp({ ...options, onshape: true });
   const profile = join(app.run, 'profile');
   let branch: string;
+  let startVersion: string;
   try {
-    branch = await makeBranch(app.client, profile, document, `scenario ${basename(app.run)}`);
+    ({ workspace: branch, version: startVersion } = await makeBranch(app.client, profile, document, `scenario ${basename(app.run)}`));
   } catch (error) {
     await app.quit().catch(() => undefined);
     throw error;
@@ -160,6 +163,7 @@ export async function launchOnshape(
     ...app,
     document: inWorkspace(document, branch),
     assembly: inWorkspace(assembly, branch),
+    startVersion,
     async quit() {
       try {
         await deleteBranch(app.client, profile, document, branch);

@@ -25,6 +25,19 @@ export function isOnshapePage(url: string): boolean {
   }
 }
 
+/**
+ * Whether `url` is one of Onshape's account pages, such as the one the sign-in page's "Forgot
+ * password?" opens: a step on the way to signing in, not a page someone was working on.
+ */
+export function isAccountPage(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin === origin && /^\/signup(\/|$)/.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
 /** The requests to watch for a sign-out, as Electron's web request filter takes them. */
 export const sessionRequests = { urls: [`${origin}/api/*`] };
 

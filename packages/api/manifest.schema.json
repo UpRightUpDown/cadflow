@@ -185,6 +185,36 @@
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
               },
+              "section": {
+                "description": "A heading the Settings screen puts it under, inside your package's settings, such as Export. Settings with the same section sit together",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "when": {
+                "description": "Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way",
+                "type": "object",
+                "properties": {
+                  "setting": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                    "description": "Another setting of your package, such as acme.export"
+                  },
+                  "is": {
+                    "description": "The value it must have. For a setting that holds several values, one of them",
+                    "type": [
+                      "boolean",
+                      "string",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "setting",
+                  "is"
+                ],
+                "additionalProperties": false
+              },
               "type": {
                 "type": "string",
                 "const": "boolean",
@@ -236,6 +266,36 @@
                 "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
+              },
+              "section": {
+                "description": "A heading the Settings screen puts it under, inside your package's settings, such as Export. Settings with the same section sit together",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "when": {
+                "description": "Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way",
+                "type": "object",
+                "properties": {
+                  "setting": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                    "description": "Another setting of your package, such as acme.export"
+                  },
+                  "is": {
+                    "description": "The value it must have. For a setting that holds several values, one of them",
+                    "type": [
+                      "boolean",
+                      "string",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "setting",
+                  "is"
+                ],
+                "additionalProperties": false
               },
               "type": {
                 "type": "string",
@@ -329,6 +389,36 @@
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
               },
+              "section": {
+                "description": "A heading the Settings screen puts it under, inside your package's settings, such as Export. Settings with the same section sit together",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "when": {
+                "description": "Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way",
+                "type": "object",
+                "properties": {
+                  "setting": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                    "description": "Another setting of your package, such as acme.export"
+                  },
+                  "is": {
+                    "description": "The value it must have. For a setting that holds several values, one of them",
+                    "type": [
+                      "boolean",
+                      "string",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "setting",
+                  "is"
+                ],
+                "additionalProperties": false
+              },
               "type": {
                 "type": "string",
                 "const": "text",
@@ -381,6 +471,525 @@
                 "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
+              },
+              "section": {
+                "description": "A heading the Settings screen puts it under, inside your package's settings, such as Export. Settings with the same section sit together",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "when": {
+                "description": "Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way",
+                "type": "object",
+                "properties": {
+                  "setting": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                    "description": "Another setting of your package, such as acme.export"
+                  },
+                  "is": {
+                    "description": "The value it must have. For a setting that holds several values, one of them",
+                    "type": [
+                      "boolean",
+                      "string",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "setting",
+                  "is"
+                ],
+                "additionalProperties": false
+              },
+              "type": {
+                "type": "string",
+                "const": "number",
+                "description": "A number, with a unit if it has one"
+              },
+              "default": {
+                "type": "number",
+                "description": "The number until the person changes it"
+              },
+              "min": {
+                "description": "The least number the person can give",
+                "type": "number"
+              },
+              "max": {
+                "description": "The greatest number the person can give",
+                "type": "number"
+              },
+              "step": {
+                "description": "How far the arrows on the Settings screen move it, such as 0.1. The person can still type any number",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "unit": {
+                "description": "What the Settings screen shows after the number, such as mm. Your code reads the number alone",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 12
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "type",
+              "default"
+            ],
+            "additionalProperties": false,
+            "description": "A number. Your code reads the number",
+            "examples": [
+              {
+                "id": "acme.clearance",
+                "title": "Hole clearance",
+                "type": "number",
+                "default": 0.2,
+                "min": 0,
+                "step": 0.05,
+                "unit": "mm"
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                "description": "The setting's id: your package's id, a dot, then a name of its own, such as acme.view"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "What the Settings screen shows, such as View to turn to"
+              },
+              "description": {
+                "default": "",
+                "description": "One or two sentences under the title on the Settings screen",
+                "type": "string",
+                "maxLength": 300
+              },
+              "was": {
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
+              },
+              "section": {
+                "description": "A heading the Settings screen puts it under, inside your package's settings, such as Export. Settings with the same section sit together",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "when": {
+                "description": "Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way",
+                "type": "object",
+                "properties": {
+                  "setting": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                    "description": "Another setting of your package, such as acme.export"
+                  },
+                  "is": {
+                    "description": "The value it must have. For a setting that holds several values, one of them",
+                    "type": [
+                      "boolean",
+                      "string",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "setting",
+                  "is"
+                ],
+                "additionalProperties": false
+              },
+              "type": {
+                "type": "string",
+                "const": "choices",
+                "description": "Any number of a list"
+              },
+              "options": {
+                "minItems": 1,
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60,
+                      "description": "What your code reads"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "description": "What the person sees"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ],
+                  "additionalProperties": false,
+                  "description": "One choice"
+                },
+                "description": "The choices, in the order shown"
+              },
+              "default": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "An option's value"
+                },
+                "description": "The values chosen until the person changes them. Each must be one of the options"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "type",
+              "options",
+              "default"
+            ],
+            "additionalProperties": false,
+            "description": "Several choices from a list. Your code reads the chosen options' values",
+            "examples": [
+              {
+                "id": "acme.standards",
+                "title": "Standards to offer",
+                "type": "choices",
+                "options": [
+                  {
+                    "value": "iso",
+                    "label": "ISO"
+                  },
+                  {
+                    "value": "din",
+                    "label": "DIN"
+                  }
+                ],
+                "default": [
+                  "iso"
+                ]
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                "description": "The setting's id: your package's id, a dot, then a name of its own, such as acme.view"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "What the Settings screen shows, such as View to turn to"
+              },
+              "description": {
+                "default": "",
+                "description": "One or two sentences under the title on the Settings screen",
+                "type": "string",
+                "maxLength": 300
+              },
+              "was": {
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
+              },
+              "section": {
+                "description": "A heading the Settings screen puts it under, inside your package's settings, such as Export. Settings with the same section sit together",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "when": {
+                "description": "Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way",
+                "type": "object",
+                "properties": {
+                  "setting": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                    "description": "Another setting of your package, such as acme.export"
+                  },
+                  "is": {
+                    "description": "The value it must have. For a setting that holds several values, one of them",
+                    "type": [
+                      "boolean",
+                      "string",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "setting",
+                  "is"
+                ],
+                "additionalProperties": false
+              },
+              "type": {
+                "type": "string",
+                "const": "key",
+                "description": "Keys the person presses"
+              },
+              "default": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "type",
+              "default"
+            ],
+            "additionalProperties": false,
+            "description": "Keys the person records on the Settings screen, such as keys your own panel listens for. Your code reads them as the Keys screen writes them, or an empty text for none. cadflow runs nothing on them: a key that runs a command belongs in the command's keys",
+            "examples": [
+              {
+                "id": "acme.insert",
+                "title": "Quick-insert key",
+                "type": "key",
+                "default": "Alt+Shift+I"
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                "description": "The setting's id: your package's id, a dot, then a name of its own, such as acme.view"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "What the Settings screen shows, such as View to turn to"
+              },
+              "description": {
+                "default": "",
+                "description": "One or two sentences under the title on the Settings screen",
+                "type": "string",
+                "maxLength": 300
+              },
+              "was": {
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
+              },
+              "section": {
+                "description": "A heading the Settings screen puts it under, inside your package's settings, such as Export. Settings with the same section sit together",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "when": {
+                "description": "Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way",
+                "type": "object",
+                "properties": {
+                  "setting": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                    "description": "Another setting of your package, such as acme.export"
+                  },
+                  "is": {
+                    "description": "The value it must have. For a setting that holds several values, one of them",
+                    "type": [
+                      "boolean",
+                      "string",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "setting",
+                  "is"
+                ],
+                "additionalProperties": false
+              },
+              "type": {
+                "type": "string",
+                "const": "colour",
+                "description": "A colour"
+              },
+              "default": {
+                "type": "string",
+                "pattern": "^#[0-9a-f]{6}$",
+                "description": "The colour until the person changes it, such as #e0792f"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "type",
+              "default"
+            ],
+            "additionalProperties": false,
+            "description": "A colour. Your code reads it as # and six hex digits in lowercase",
+            "examples": [
+              {
+                "id": "acme.highlight",
+                "title": "Highlight colour",
+                "type": "colour",
+                "default": "#e0792f"
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                "description": "The setting's id: your package's id, a dot, then a name of its own, such as acme.view"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "What the Settings screen shows, such as View to turn to"
+              },
+              "description": {
+                "default": "",
+                "description": "One or two sentences under the title on the Settings screen",
+                "type": "string",
+                "maxLength": 300
+              },
+              "was": {
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
+              },
+              "section": {
+                "description": "A heading the Settings screen puts it under, inside your package's settings, such as Export. Settings with the same section sit together",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "when": {
+                "description": "Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way",
+                "type": "object",
+                "properties": {
+                  "setting": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                    "description": "Another setting of your package, such as acme.export"
+                  },
+                  "is": {
+                    "description": "The value it must have. For a setting that holds several values, one of them",
+                    "type": [
+                      "boolean",
+                      "string",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "setting",
+                  "is"
+                ],
+                "additionalProperties": false
+              },
+              "type": {
+                "type": "string",
+                "const": "list",
+                "description": "A list of texts the person builds up"
+              },
+              "default": {
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500,
+                  "description": "One text"
+                },
+                "description": "The list until the person changes it"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "type",
+              "default"
+            ],
+            "additionalProperties": false,
+            "description": "A list of texts the person adds to and takes from. Your code reads the texts in order",
+            "examples": [
+              {
+                "id": "acme.prefixes",
+                "title": "Part prefixes",
+                "type": "list",
+                "default": [
+                  "BP-"
+                ]
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                "description": "The setting's id: your package's id, a dot, then a name of its own, such as acme.view"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "What the Settings screen shows, such as View to turn to"
+              },
+              "description": {
+                "default": "",
+                "description": "One or two sentences under the title on the Settings screen",
+                "type": "string",
+                "maxLength": 300
+              },
+              "was": {
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
+              },
+              "section": {
+                "description": "A heading the Settings screen puts it under, inside your package's settings, such as Export. Settings with the same section sit together",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "when": {
+                "description": "Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way",
+                "type": "object",
+                "properties": {
+                  "setting": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                    "description": "Another setting of your package, such as acme.export"
+                  },
+                  "is": {
+                    "description": "The value it must have. For a setting that holds several values, one of them",
+                    "type": [
+                      "boolean",
+                      "string",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "setting",
+                  "is"
+                ],
+                "additionalProperties": false
               },
               "type": {
                 "type": "string",

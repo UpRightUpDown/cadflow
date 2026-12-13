@@ -1,9 +1,18 @@
 {
+  "plugins": ["unicorn"],
   "jsPlugins": ["../src/plugin.ts"],
   "categories": { "correctness": "off" },
   "rules": {
     "cadflow/layer-imports": "error",
     "cadflow/onshape-only-in-toolkit": "error",
-    "cadflow/no-wedging-messages": "error"
+    "cadflow/no-wedging-messages": "error",
+    "cadflow/tokens-only": "error",
+    "cadflow/tooltips-from-ui": "error",
+    "cadflow/icon-stroke": "error",
+    "cadflow/no-barrel-files": "error",
+    "cadflow/no-fake-input": "error",
+    "cadflow/no-wait-in-tests": "error",
+    "cadflow/reasoned-suppression": "error",
+    "unicorn/no-abusive-eslint-disable": "error"
   }
 }

@@ -30,6 +30,12 @@ For a check in Onshape, start with `npm run live -- --user-folder <empty folder>
 
 Run `npx cadflow screenshot --out <file>.png`, then open the file with your image reading tool and check it shows what the change should show. A picture you have not looked at is not evidence. The picture is of the tab on screen; switch to a tab first to picture it. Add `--window` to picture the shell, the palette and the keys and settings screens too. The system's window buttons are not in it.
 
+## Hover, keys and focus
+
+Outside control cannot send pointer or key input. To check those, write a stand-alone Electron script in your scratch folder that loads the built renderer, and send input through the DevTools protocol (`webContents.debugger` with `Input.dispatchMouseEvent`, `Input.dispatchKeyEvent` and `Emulation.setFocusEmulationEnabled`).
+
+Its window stays off screen, as the app's does, unless the person asks to watch: create it with `show: false`, `skipTaskbar: true`, `focusable: false` and a `title` that names the check, move it to the left of every screen with `setBounds`, then call `showInactive()`. Add the `disable-features=CalculateNativeWinOcclusion` switch so it keeps drawing. Give it its own `userData` folder and an `app.exit` after a minute, so a stuck one ends by itself.
+
 ## Close it
 
 Run `npx cadflow quit`. It closes the app by its window, the way a person would. Never kill the process: the session would be lost.
