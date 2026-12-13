@@ -4,7 +4,6 @@
 // sets the instance's configuration again. The branch the run works on is deleted at the end.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -18,7 +17,7 @@ const { document, assembly, client } = app;
 type Configuration = { inputs: { id: string; name: string; type: string; units?: string; min?: number; max?: number; default: string | boolean }[]; values: Record<string, string | boolean> };
 // Runs code in Acme views' world, in the tab given, and answers what it returns, or the code of the
 // error it threw.
-const evaluate = async (tab: number, code: string) => (await client.call(packagesEval, { id: 'acme.views', tab, code: `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }` })).result;
+const evaluate = (tab: number, code: string) => app.evaluate('acme.views', `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }`, tab);
 const done = <T>(answer: unknown) => {
   const refused = answer as { code?: unknown; message?: unknown } | null;
   if (typeof refused?.code === 'string') throw new Error(`Refused: ${String(refused.message)}`);
