@@ -135,7 +135,8 @@ const valueOfType = {
   choices: z.array(z.string().describe("An option's value")),
   text: z.string().max(2000),
   number: z.number(),
-  key: z.string().max(100),
+  // Any spelling: the runtime reads keys, and writes them short before it keeps or compares them.
+  key: z.string(),
   colour: z.string().regex(/^#[0-9a-f]{6}$/, 'Write a colour as # and six hex digits in lowercase, such as #e0792f'),
   list: z.array(z.string().min(1).max(500).describe('One text')).max(200),
   folder: z.string().max(1000),
@@ -250,7 +251,7 @@ const manifestSetting = z.discriminatedUnion('type', [
     .object({
       ...settingCommon,
       type: z.literal('key').describe('Keys the person presses'),
-      default: valueOfType.key.describe('The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none'),
+      default: valueOfType.key.max(100).describe('The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none'),
     })
     .strict()
     .meta({

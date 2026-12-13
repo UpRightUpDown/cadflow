@@ -336,6 +336,8 @@ describe('Settings', () => {
       const settings = defined();
       settings.set('acme.insert', 'Ctrl+Alt+Shift+PageDown Ctrl+Alt+Shift+PageDown Ctrl+Alt+Shift+PageDown');
       expect(String(settings.get('acme.insert')).split(' ')).toHaveLength(3);
+      settings.set('acme.insert', Array.from({ length: 3 }, () => 'control+option+shift+command+backspace').join(' '));
+      expect(String(settings.get('acme.insert')).split(' ')).toHaveLength(3);
     });
 
     it('refuses a package whose default does not fit its own setting', () => {

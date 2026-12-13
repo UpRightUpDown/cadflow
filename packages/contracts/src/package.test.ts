@@ -135,6 +135,12 @@ describe('the settings a manifest declares', () => {
     expect(problems([secret, waiting('abc')])).toEqual(['settings.1.when.is: acme.other never has the value "abc"']);
   });
 
+  it('lets a setting wait on keys however long their spelling, as the keys are written short before they are compared', () => {
+    const key = { id: 'acme.other', title: 'Insert', type: 'key', default: 'Alt+Shift+I' };
+    const long = Array.from({ length: 3 }, () => 'control+option+shift+command+backspace').join(' ');
+    expect(problems([key, { id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.other', is: long } }])).toEqual([]);
+  });
+
   it('refuses a setting shown when a setting the package lacks, or itself, has a value', () => {
     expect(problems([{ id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.export', is: true } }])).toEqual([
       'settings.0.when.setting: acme.export is not a setting of this package',
