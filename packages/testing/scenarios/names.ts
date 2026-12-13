@@ -147,6 +147,28 @@ try {
   assert.equal(missing.code, 'not-found');
   assert.match(missing.message, /no instance, mate or mate connector named Part 1 <3>\. Its .* are Part 1 <1>, Part 1 <2>/);
 
+  // The tabs by name and kind, and where each instance comes from: Part 1 of this workspace, named by
+  // its tab, and Part 1 of the version the branch was made from, whose ids differ only in the
+  // version. The Bill of Materials tells them apart the same way.
+  const tabs = (await evaluate('return await cadflow.document.tabs();')) as { elementId: string; name: string; type: string }[];
+  const studioTab = named(tabs, studio);
+  assert.deepEqual([studioTab.type, named(tabs, ((await evaluate('return await cadflow.document.info();')) as { elementName: string }).elementName).type], ['partStudio', 'assembly']);
+  const documentId = /\/documents\/(\w+)/.exec(assembly)![1]!;
+  const from = { documentId, versionId: app.startVersion, elementId: studioTab.elementId };
+  assert.equal(await change('assembly', [{ insert: { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' }, ref: 'old', at: [0, 0, 120] } }]), 'done');
+  type Source = { documentId: string; versionId: string; elementId: string; tab: string | null; partId: string };
+  const sources = ((await evaluate('return (await cadflow.assembly.tree()).instances;')) as { name: string; source: Source }[]).map((instance) => instance.source);
+  const here = sources[0]!;
+  assert.ok(here.partId);
+  assert.deepEqual(here, { documentId, versionId: '', elementId: studioTab.elementId, tab: studio, partId: here.partId });
+  const old = { ...here, versionId: app.startVersion, tab: null };
+  assert.deepEqual(sources, [here, here, old]);
+  const rows = (await evaluate('return await cadflow.assembly.billOfMaterials();')) as { source: Source & { configuration: string } }[];
+  // JSON leaves the configuration out, so a row reads as an instance's source.
+  const listed = rows.map(({ source }) => JSON.stringify({ ...source, configuration: undefined })).toSorted();
+  assert.deepEqual(listed, [JSON.stringify(here), JSON.stringify(old)].toSorted());
+  console.log(`  ${tabs.map((tab) => `${tab.name} (${tab.type})`).join(', ')}; instances from ${JSON.stringify(here)} and ${JSON.stringify(old)}, as the Bill of Materials says`);
+
   // The Part Studio changed from the Assembly, by its tab's name.
   assert.equal(await change('partStudio', [{ part: 'Names part', name: 'Names part from afar' }], { tab: studio }), 'done');
   await open(document);

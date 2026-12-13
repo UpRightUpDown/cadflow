@@ -1,7 +1,8 @@
 // The document's units and workspaces on the scratch document. A package sets the length unit to
-// another one and back, and a unit Onshape does not offer is refused; it opens the workspace already
-// open, and a workspace the document does not have fails and names the one Onshape opened instead.
-// That is the workspace the account last opened, which may be another run's branch.
+// another one and back, and a unit Onshape does not offer is refused. It lists the workspaces, opens
+// Main by its name and the run's branch again by its name, and a workspace the document does not
+// have is refused before anything opens. Opening Main makes it the account's workspace for the
+// document for a moment; every run opens the scratch document by its branch's address, so none lands there.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { launchOnshape } from '../src/launcher.ts';
@@ -35,12 +36,19 @@ try {
   console.log(`  length set to ${other} and back to ${start.length}; furlong refused`);
 
   const { workspaceId } = (await evaluate('return await cadflow.document.info();')) as { workspaceId: string };
-  assert.deepEqual(await evaluate(`return await cadflow.document.switchWorkspace('${workspaceId}');`), { workspaceId });
+  const workspaces = (await evaluate('return await cadflow.document.workspaces();')) as { id: string; name: string }[];
+  const branch = workspaces.find((workspace) => workspace.id === workspaceId)!;
+  const main = workspaces.find((workspace) => workspace.name === 'Main')!;
+  assert.ok(branch && main, JSON.stringify(workspaces));
+  assert.deepEqual(await evaluate("return await cadflow.document.switchWorkspace('Main');"), { workspaceId: main.id });
+  assert.equal(((await evaluate('return await cadflow.document.info();')) as { workspaceId: string }).workspaceId, main.id);
+  assert.deepEqual(await evaluate(`return await cadflow.document.switchWorkspace(${JSON.stringify(branch.name)});`), { workspaceId });
+  console.log(`  opened Main and ${branch.name} by name, among ${workspaces.length} workspaces`);
   const missing = (await evaluate("return await cadflow.document.switchWorkspace('aaaaaaaaaaaaaaaaaaaaaaaa');")) as { code: string; message: string };
-  assert.equal(missing.code, 'failed', JSON.stringify(missing));
-  console.log(`  a workspace the document does not have: ${missing.message}`);
-  const after = (await evaluate('return await cadflow.document.info();')) as { workspaceId: string };
-  assert.ok(missing.message.includes(after.workspaceId), 'The failure names the workspace Onshape opened.');
+  assert.equal(missing.code, 'not-found', JSON.stringify(missing));
+  // The message lists at most 40 workspaces, and the scratch document may have more.
+  assert.match(missing.message, /^This document has no workspace named aaaaaaaaaaaaaaaaaaaaaaaa\. Its workspaces are /);
+  assert.equal(((await evaluate('return await cadflow.document.info();')) as { workspaceId: string }).workspaceId, workspaceId, 'Nothing opened.');
   console.log('document-settings: passed');
 } finally {
   await app.quit();
