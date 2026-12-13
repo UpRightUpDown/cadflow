@@ -121,7 +121,7 @@ try {
   await app.screenshot('after-rejected');
 
   // Part 1 from the version this branch was made from, by Onshape's ids, as from another document.
-  // Over the socket Onshape names no inputs of that Part Studio, so its input is given by id.
+  // Its input is given by id here; its name does as well.
   const { document: documentId, element: elementId } = parseAddress(app.document);
   const from = { documentId, versionId: app.startVersion, elementId };
   const large = (await run('acme.pairs.insert', { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' } })) as { id: string; values: Record<string, string> };
