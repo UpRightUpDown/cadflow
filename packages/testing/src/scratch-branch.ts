@@ -73,3 +73,47 @@ export function deleteBranch(client: ControlClient, profile: string, url: string
     await withServices(page, 'await get(p.DocumentWorkspaceResource.delete({ documentId: given.document, workspaceId: given.workspace }));', { document, workspace });
   }, url);
 }
+
+// Test tooling names this Onshape service itself, as makeBranch does: a scenario needs a Drawing in
+// its branch, which the scratch document's start version does not hold.
+// oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- test tooling makes the Drawing a scenario needs
+const drawings = 'window.btTs?.injector?.DrawingsService';
+// The document model, for the Part Studio's parts and the new Drawing's tab.
+// oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- test tooling reads the parts and the new tab
+const openModel = 'window.btTs?.ui?.model?.document?.Model?.getOpenDocumentModel()';
+
+/**
+ * Adds a Drawing of the first part of the Part Studio `url` names to that tab's workspace, with
+ * Onshape's suggested views on its ANSI template, as the part's Create Drawing dialog makes it, and
+ * answers the Drawing's address.
+ */
+export function addDrawing(client: ControlClient, profile: string, url: string, name: string): Promise<string> {
+  const { document, workspace, element } = parseAddress(url);
+  return onOnshape(client, profile, async (page) => {
+    await waitFor("Onshape's drawing service and the Part Studio's parts", () =>
+      page.read<boolean>(`!!${drawings}?.createDrawing && (${openModel}?.getActiveElement()?.getVisibleBodiesParts?.() ?? []).length > 0`),
+    );
+    const made = await page.read<{ id?: string; error?: string }>(`(async (given) => {
+      const model = ${openModel};
+      const part = model.getActiveElement().getVisibleBodiesParts()[0];
+      try {
+        await ${drawings}.createDrawing({
+          drawingName: given.name, documentId: given.document, workspaceId: given.workspace, elementId: given.element,
+          projection: 'third', views: 'suggested', referenceType: 3, isSurface: false, isFlattenedPart: false,
+          namedPositionId: '', displayStateId: '', explosionId: '', partId: part.id,
+          // Onshape's own ANSI A template, which its Create Drawing dialog offers first.
+          templateDocumentId: 'cbe6e776694549b5ba1a3e88', templateWorkspaceId: '24d08acf10234dbc8d3ab585', templateElementId: '17eef7862b224f6fb12cbc46',
+          hiddenLines: 'excluded', computeIntersection: false, showMbdAnnotations: true,
+        });
+      } catch (e) { return { error: String(e?.data?.message ?? e?.status ?? e).slice(0, 300) }; }
+      for (let i = 0; i < 100; i++) {
+        const found = [...(model.getElements().models ?? model.getElements())].find((e) => e.get('name') === given.name);
+        if (found) return { id: found.get('elementId') };
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      return { error: 'The new Drawing never showed in the document.' };
+    })(${JSON.stringify({ document, workspace, element, name })})`);
+    if (!made.id) throw new Error(`Onshape did not make the Drawing: ${made.error}`);
+    return `https://cad.onshape.com/documents/${document}/w/${workspace}/e/${made.id}`;
+  }, url);
+}
