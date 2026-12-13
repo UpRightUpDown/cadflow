@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { App } from 'electron';
 
 /** The link type cadflow registers with the system: `cadflow://open?url=<address>`. */
-export const linkScheme = 'cadflow';
+const linkScheme = 'cadflow';
 
 /**
  * What the person adds to another browser as a bookmark. Clicked on an Onshape page, it sends that
