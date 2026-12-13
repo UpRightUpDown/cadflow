@@ -3715,8 +3715,9 @@ export interface ScreenTools {
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * try {
-   *   const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a round face', filter: (item) => item.surface === 'cylinder' });
-   *   cadflow.notify(`That face is ${((face.radius ?? 0) * 2).toFixed(1)} mm across.`);
+   *   // A face cadflow could not read fully has no radius: the filter leaves it out.
+   *   const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a round face', filter: (item) => item.surface === 'cylinder' && item.radius !== undefined });
+   *   if (face.radius !== undefined) cadflow.notify(`That face is ${(face.radius * 2).toFixed(1)} mm across.`);
    *   const ends = await cadflow.screen.pick({ kind: ['edge', 'vertex'], prompt: 'Pick 2 to 4 edges or vertices', count: { min: 2, max: 4 } });
    *   cadflow.notify(`You picked ${ends.length}.`);
    * } catch (error) {
