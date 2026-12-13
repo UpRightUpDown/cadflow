@@ -1194,6 +1194,9 @@ describe('onshapeChanges in an Assembly', () => {
     const answer = await step(page, [{ insert: { from: 'Assembly 2', ref: 'sub' } }, { replace: 'sub', with: { from: 'Part Studio 1', part: 'Part 1' } }, { fix: 'sub' }]);
     if (!('value' in answer)) throw new Error(answer.error.message);
     expect(page.state().instances[answer.value.refs.sub!]).toMatchObject({ source: 'p1', fixed: true });
+    const every = await step(page, [{ insert: { from: 'Assembly 2', ref: 'next' } }, { replace: 'next', with: { from: 'Part Studio 1', part: 'Part 1' }, all: true }, { fix: 'next' }]);
+    if (!('value' in every)) throw new Error(every.error.message);
+    expect(page.state().instances[every.value.refs.next!]).toMatchObject({ source: 'p1', fixed: true });
   });
 
   it('refuses an insert from another document that Onshape offers nothing for, before anything is sent', async () => {

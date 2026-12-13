@@ -2492,9 +2492,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const id = instance(given);
         // Onshape offers no fix for an instance of an Assembly: it takes the message and an undo
         // entry, and fixes nothing. One an earlier change replaces is checked as it is sent.
-        const ofAssembly = () => (known.has(given) && !replacing.has(given) ? known.get(given)!.assembly === true : assembly().tree.get(pathOf(id()) ?? id())?.type === 1);
-        const noFix = () => new RangeError(`${given} is an instance of an Assembly, and Onshape fixes and unfixes only instances of parts.`);
         const later = replacing.has(given) || replacing.has('*');
+        const ofAssembly = () => (known.has(given) && !later ? known.get(given)!.assembly === true : assembly().tree.get(pathOf(id()) ?? id())?.type === 1);
+        const noFix = () => new RangeError(`${given} is an instance of an Assembly, and Onshape fixes and unfixes only instances of parts.`);
         if (fixing && !later && ofAssembly()) throw noFix();
         const wanted = fixing ? change.fixed : change.hidden;
         const is = () => (occurrence(id()) ?? (() => { throw gone(id()); })())[fixing ? 'isFixed' : 'isHidden'] === wanted;
