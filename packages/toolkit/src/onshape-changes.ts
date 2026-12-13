@@ -782,6 +782,28 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // The library Onshape's own material dialog lists first, by the document its code names.
   const onshapeLibraries = '2718281828459eacfeeda11f';
   const nameMatch = (a: string, b: string) => a.trim() === b.trim();
+  // The names a person may have meant: those that hold what they typed, then those a few letters
+  // from it, nearest first, such as Aluminum for Aluminium.
+  const closeNames = (names: string[], asked: string) => {
+    const want = asked.trim().toLowerCase();
+    const apart = (a: string, b: string) => {
+      let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+      for (let i = 1; i <= a.length; i++) {
+        const next = [i];
+        for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+        row = next;
+      }
+      return row[b.length]!;
+    };
+    const holding = names.filter((n) => n.toLowerCase().includes(want));
+    const near = names
+      .filter((n) => !holding.includes(n))
+      .map((n) => ({ n, d: apart(n.toLowerCase(), want) }))
+      .filter(({ d }) => d <= Math.max(2, Math.floor(want.length / 4)))
+      .sort((x, y) => x.d - y.d)
+      .map(({ n }) => n);
+    return [...holding, ...near].slice(0, 10);
+  };
   // Each library is read once a step, whatever number of parts take its materials.
   async function libraryMaterials(plan: PlannedChange[]): Promise<Map<PlannedChange, LibraryMaterial>> {
     const found = new Map<PlannedChange, LibraryMaterial>();
@@ -808,8 +830,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const { materials = [], propertyDefinitions = [], externalElementReference } = await reads.get(key)!;
       const material = materials.find((m) => nameMatch(m.displayName, name)) ?? materials.find((m) => nameMatch(m.id, name));
       if (!material) {
-        const close = materials.filter((m) => m.displayName.toLowerCase().includes(name.trim().toLowerCase())).map((m) => m.displayName.trim());
-        throw new RangeError(`${from.libraryName} has no material named ${name}.${close.length > 0 ? ` Close names: ${close.slice(0, 10).join(', ')}.` : ''}`);
+        const close = closeNames(materials.map((m) => m.displayName.trim()), name);
+        throw new RangeError(`${from.libraryName} has no material named ${name}.${close.length > 0 ? ` Close names: ${close.join(', ')}.` : ''}`);
       }
       // As the dialog picks one: its own words, the library's name and reference, and a value for
       // each property the library defines.

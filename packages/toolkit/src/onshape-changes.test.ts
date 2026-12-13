@@ -1786,11 +1786,13 @@ describe('onshapeChanges', () => {
     expect(page.sent).toHaveLength(sent);
   });
 
-  it('refuses a library or a material it cannot find, naming what is there, and sends nothing', async () => {
+  it('refuses a library or a material it cannot find, naming what is there and the names it may mean, and sends nothing', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
     const go = (material: unknown) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Renamed' }, { part: 'JID', material }]) });
     expect(await go({ name: 'Aluminum' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('Onshape Material Library has no material named Aluminum. Close names: Aluminum - 6061.') } });
+    // A name spelt another way still finds the material it means.
+    expect(await go({ name: 'Aluminium - 6061' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('no material named Aluminium - 6061. Close names: Aluminum - 6061.') } });
     expect(await go({ name: 'Steel', library: 'Wood' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('There is no material library named Wood. Your libraries are Onshape Material Library, Shop stock.') } });
     expect(page.sent).toEqual([]);
   });
