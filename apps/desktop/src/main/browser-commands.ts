@@ -140,7 +140,8 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
 export function sayFailures(commands: Commands, report: { log: (text: string) => void; warn: (text: string) => void }): void {
   commands.onFinished((event, error) => {
     if (!event.error || event.source === 'outside') return;
-    // cadflow's own buttons show only while their command can run, so this one was a second click.
+    // Keys, the menu, the palette and cadflow's own buttons offer a command of cadflow's only while it
+    // can run, so this was a second click or a race.
     if (event.error.code === 'not-available' && reservedIds.includes(event.command.split('.')[0]!)) return;
     report.log(`${event.command}: ${error instanceof OperationError ? error.message : String(error)}`);
     report.warn(event.error.message);
