@@ -1287,6 +1287,28 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree()).toEqual([]);
   });
 
+  it('fixes, in a later part, an instance of an Assembly an earlier part replaced with a part', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    let sent = false;
+    const more = async () => (sent ? null : ((sent = true), { plan: plan([{ fix: 'sub' }]) }));
+    const answer = (await changing.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from: 'Assembly 2', ref: 'sub' } }, { replace: 'sub', with: { from: 'Part Studio 1', part: 'Part 1' } }]), more })) as Answer;
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(page.state().instances[answer.value.refs.sub!]).toMatchObject({ source: 'p1', fixed: true });
+  });
+
+  it('reads standard content once for a step, however many parts insert it', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const nut = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
+    const rest = [plan([{ insert: { from: nut, configuration: { Size: 'M8' }, at: [20, 0, 0] } }]), plan([{ insert: { from: nut, configuration: { Size: 'M8' }, at: [40, 0, 0] } }])];
+    const more = async () => (rest.length > 0 ? { plan: rest.shift() } : null);
+    const answer = (await changing.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from: nut, configuration: { Size: 'M8' } } }]), more })) as Answer;
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(answer.value.added).toHaveLength(3);
+    expect(page.standardCalls.filter((c) => c === 'getHierarchy')).toHaveLength(5);
+  });
+
   it('inserts onto a connector made in the same step, which takes the instance there', async () => {
     const page = assembly();
     const answer = await step(page, [

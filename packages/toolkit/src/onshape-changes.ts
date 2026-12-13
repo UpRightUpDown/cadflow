@@ -1947,7 +1947,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   }
   // A mate, group or relation is a `mate`; only a mate itself is a `joint`, which relations and replicates take.
   type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder' | 'parametric'; id?: string; assembly?: true; joint?: true };
-  async function prepareAssembly(plan: PlannedAssemblyChange[], elementId: string, by: string, known: Map<string, Known>, added: string[]): Promise<Prepared[]> {
+  // `insertable` is the step's, so every part of a step shares its reads of standard content.
+  async function prepareAssembly(
+    plan: PlannedAssemblyChange[],
+    elementId: string,
+    by: string,
+    known: Map<string, Known>,
+    added: string[],
+    insertable = insertables(elementId, 'assembly'),
+  ): Promise<Prepared[]> {
     const label = (text: string) => `${text} (${by})`;
     const tree = use('treeController');
     const specs = use('featureSpecs');
@@ -2053,7 +2061,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         return copy;
       });
     };
-    const insertable = insertables(elementId, 'assembly');
     // Onshape's own rename, which its assembly tree builds.
     const renaming = (id: () => string, name: string): Prepared => {
       const named = () => featureOf(id()).name_ === name;
@@ -2526,7 +2533,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // Onshape offers no fix for an instance of an Assembly: it takes the message and an undo
         // entry, and fixes nothing. One an earlier change replaces is checked as it is sent.
         const later = replacing.has(given) || replacing.has('*');
-        const ofAssembly = () => (known.has(given) && !later ? known.get(given)!.assembly === true : assembly().tree.get(pathOf(id()) ?? id())?.type === 1);
+        // An instance not made yet is of what its insert planned. One made, such as by an earlier part
+        // of the step, is read as it is now, since a replace may have changed it.
+        const planned = known.get(given);
+        const ofAssembly = () => (planned && planned.id === undefined && !later ? planned.assembly === true : assembly().tree.get(pathOf(id()) ?? id())?.type === 1);
         const noFix = () => new RangeError(`${given} is an instance of an Assembly, and Onshape fixes and unfixes only instances of parts.`);
         if (fixing && !later && ofAssembly()) throw noFix();
         const wanted = fixing ? change.fixed : change.hidden;
@@ -2814,7 +2824,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // Every change is checked and built before the first is sent.
     // An Assembly step reads what it needs from Onshape here; a Part Studio's is planned once no
     // call waits, below, from the feature list as every edit sent so far left it.
-    let prepared = kind === 'assembly' ? await prepareAssembly(plan as PlannedAssemblyChange[], elementId, by, knownInAssembly, added) : [];
+    const inAssembly = kind === 'assembly' ? insertables(elementId, 'assembly') : undefined;
+    let prepared = kind === 'assembly' ? await prepareAssembly(plan as PlannedAssemblyChange[], elementId, by, knownInAssembly, added, inAssembly) : [];
     // What a Part Studio inserts is looked up here too; the rest of its step does not depend on it.
     const inserts = new Map<PlannedChange, Insertable>();
     if (kind === 'partStudio') {
@@ -3032,7 +3043,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const missing = broken(`${kind}.change`, extrasFor(kind, next));
       if (missing && 'error' in missing) throw fail(missing.error.code, missing.error.message);
       if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
-      if (kind === 'assembly') prepared = await prepareAssembly(next as PlannedAssemblyChange[], elementId, by, knownInAssembly, added);
+      if (kind === 'assembly') prepared = await prepareAssembly(next as PlannedAssemblyChange[], elementId, by, knownInAssembly, added, inAssembly);
       const nextInserts = new Map<PlannedChange, Insertable>();
       if (kind === 'partStudio') {
         const insertable = insertables(elementId, 'partStudio');
