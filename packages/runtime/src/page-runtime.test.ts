@@ -1432,6 +1432,22 @@ describe('changes for outside programs', () => {
     expect(page.of('ask')).toHaveLength(1);
   });
 
+  it("asks about a change a package's handler makes on the chain of a program's command", async () => {
+    const { page, names } = recording();
+    await page.send(packages([pkg('acme.a', "cadflow.events.on('command.running', async (event, next) => { await cadflow.onshape.undo(); return next(); });")]));
+    await page.send({ type: 'chain', chain: 1, name: 'command.running', event: { command: 'acme.go', args: {}, source: 'outside' }, outside: ['p1'] });
+    await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ programs: ['p1'], what: ['Undo'] })]));
+    expect(names()).toEqual([]);
+  });
+
+  it("asks about a change a package's handler makes on the model.changing chain of a program's own step", async () => {
+    const { page, names } = recording();
+    await page.send(packages([pkg('acme.a', "cadflow.events.on('model.changing', async (event, next) => { await cadflow.onshape.undo(); return next(); });")]));
+    await page.send({ type: 'call', call: 1, function: 'cadflow.partStudio.change', args: { changes: extrude }, outside: ['p1'] });
+    await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ programs: ['p1'], what: ['Undo'] })]));
+    expect(names()).toEqual([]);
+  });
+
   it("asks about every toolkit function it does not know to leave the model alone, so a new one cannot slip through", async () => {
     const { page } = recording();
     await page.send(packages([]));

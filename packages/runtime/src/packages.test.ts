@@ -388,6 +388,14 @@ describe('Packages', () => {
     }
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+    it("tells the tab which program's command set a chain off, and none for the person's", () => {
+      const { commands, tab } = listening(['command.running']);
+      void onBehalfOf(['p1'], () => commands.run('acme.views.turn', { source: 'outside' })).catch(() => {});
+      expect(tab.last('chain')).toMatchObject({ name: 'command.running', outside: ['p1'] });
+      void commands.run('acme.views.turn', { source: 'key' }).catch(() => {});
+      expect(tab.last('chain')).not.toHaveProperty('outside');
+    });
+
     it("runs a command through the chain in the tab on screen, with the arguments the chain passed on, and tells the tab it finished", async () => {
       const { commands, packages, tab } = listening(['command.running', 'command.finished']);
       const ran = commands.run('acme.views.turn', { source: 'key' });

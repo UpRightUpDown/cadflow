@@ -734,11 +734,11 @@ export function startPage(host: PageHost): void {
   // The workspace open in the tab now. A tab of another workspace of the document can have the same id.
   const workspaceNow = () => toolkit?.workspace() ?? undefined;
 
-  // Package code outside programs asked for that is running in this tab, by call, with the programs
+  // Package code outside programs asked for that is running in this tab, by call or chain, with the programs
   // it is for. Any package's change meanwhile may be theirs, and nothing tells it apart from the
   // person's own, so it waits for the person. What a package leaves running after it answers is not followed.
-  const outsideWork = new Map<number, readonly string[]>();
-  async function forOutside<T>(call: number, programs: readonly string[] | undefined, work: () => Promise<T>): Promise<T> {
+  const outsideWork = new Map<unknown, readonly string[]>();
+  async function forOutside<T>(call: unknown, programs: readonly string[] | undefined, work: () => Promise<T>): Promise<T> {
     if (!programs?.length) return work();
     outsideWork.set(call, programs);
     try {
@@ -845,7 +845,9 @@ export function startPage(host: PageHost): void {
         return answer.value;
       });
     const sent = () => (done && 'value' in done ? { value: jsonCopy(done.value) } : done!);
-    return listeners.chain('model.changing', { changes, package: pkg.id, place: where }, send, accept).then(
+    // The handlers that run for a program's own step do its work, so their changes wait too.
+    const chained = () => listeners.chain('model.changing', { changes, package: pkg.id, place: where }, send, accept);
+    return (pkg.id === outside.id ? forOutside({}, asking, chained) : chained()).then(
       (outcome) => (done ? sent() : { error: { code: 'cancelled', message: `${outcome.stoppedBy ?? 'A package'} stopped this change.` } }),
       (error: unknown) => (done ? sent() : { error: failureOf(error) }),
     );
@@ -1273,7 +1275,8 @@ export function startPage(host: PageHost): void {
         break;
       }
       case 'chain':
-        void runChain(message.chain, message.name, message.event);
+        // Its handlers do the work of the programs whose call set it off.
+        void forOutside({}, message.outside, () => runChain(message.chain, message.name, message.event));
         break;
       case 'proceeded': {
         const waiting = proceeding.get(message.chain);

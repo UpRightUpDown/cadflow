@@ -80,7 +80,7 @@ export type MainToPage =
   | { type: 'hostAnswer'; call: number; value?: unknown; error?: { code: string; message: string } }
   | { type: 'navigated' }
   /** Runs a before-event's chain in this page. The page answers `proceed` when the chain reaches its end, and `chained` when it is done. */
-  | { type: 'chain'; chain: number; name: BeforeEvent; event: object }
+  | { type: 'chain'; chain: number; name: BeforeEvent; event: object; outside?: string[] }
   /** What the end of a chain gave: the command's result or its failure. */
   | { type: 'proceeded'; chain: number; value?: unknown; error?: { code: string; message: string } }
   /** An after-event that happened outside this page. */

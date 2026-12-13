@@ -75,6 +75,8 @@ interface Chain {
   resolve: (outcome: Outcome) => void;
   reject: (error: unknown) => void;
   timer: NodeJS.Timeout;
+  // The programs whose call set it off, whose work its handlers are.
+  outside: readonly string[];
 }
 
 /** What a page asks the person about: a change outside programs asked for in it, by id, and the document it is in. */
@@ -125,7 +127,7 @@ export class PackagePages {
   #outside: (name: OutsideEventName, event: OutsideEvent['data'], page?: number) => void = () => {};
   #outsideWatch: WatchedOutside[] = [];
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
-  // `outside`: the programs a call into package code is for, while it runs in its page.
+  // `outside`: the programs a call is for, while it runs in its page.
   #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout | undefined; expire: () => void; name: string; keepCode: boolean; outside: readonly string[] }>();
   readonly #askPerson: Asker;
   // Each page's changes waiting for the person: its calls wait as long as the person takes, and
@@ -252,8 +254,10 @@ export class PackagePages {
     const page = id === null ? undefined : this.#pages.get(id);
     if (!page?.ready || !this.#hears(page, name, event)) return final(event).then((value) => ({ value }));
     const chain = this.#nextChain++;
+    const programs = programsNow();
     return new Promise<Outcome>((resolve, reject) => {
       const state: Chain = {
+        outside: programs,
         page: page.link.id,
         name,
         event,
@@ -264,7 +268,7 @@ export class PackagePages {
         timer: setTimeout(() => this.#giveUp(chain, slow), chainWait),
       };
       this.#chains.set(chain, state);
-      page.link.send({ type: 'chain', chain, name, event });
+      page.link.send({ type: 'chain', chain, name, event, ...(programs.length > 0 ? { outside: [...programs] } : {}) });
     });
   }
 
@@ -524,9 +528,11 @@ export class PackagePages {
         // Only a package this page runs may call, as itself; the main process checks the rest.
         if (!page.given.has(message.package) || current(message.package) === undefined) return;
         const generation = page.generation;
-        // Made while a program's call into package code runs in this page, it is that program's, as
-        // the page counts any package's change then, wherever the host's own calls go next.
-        const programs = [...new Set([...this.#calls.values()].filter((pending) => pending.page === id).flatMap((pending) => pending.outside))];
+        // Made while a program's call or a chain it set off runs in this page, it is that program's,
+        // as the page counts any package's change then, wherever the host's own calls go next. Even
+        // a call straight to the toolkit runs package handlers on its model.changing chain.
+        const running = [...this.#calls.values(), ...this.#chains.values()].filter((work) => work.page === id);
+        const programs = [...new Set(running.flatMap((work) => work.outside))];
         void onBehalfOf(programs, () => this.#callHost(message.package, message.function, message.args)).then((answer) => {
           if (this.#pages.get(id) !== page || page.generation !== generation) return;
           page.link.send({ type: 'hostAnswer', call: message.call, ...('error' in answer ? { error: answer.error } : { value: jsonCopy(answer.value) }) });
@@ -663,9 +669,7 @@ export class PackagePages {
     const programs = programsNow();
     const sent = message(call);
     return new Promise((resolve, reject) => {
-      // A call straight to the toolkit runs no package code, so nothing else in the page is its work.
-      const outside = sent.type === 'call' && sent.function.startsWith('cadflow.') ? [] : programs;
-      const entry = { page: page.link.id, resolve, reject, timer: undefined as NodeJS.Timeout | undefined, expire: () => {}, name, keepCode, outside };
+      const entry = { page: page.link.id, resolve, reject, timer: undefined as NodeJS.Timeout | undefined, expire: () => {}, name, keepCode, outside: programs };
       // Its time is counted while nothing in its page waits for the person.
       entry.expire = () => {
         clearTimeout(entry.timer);
