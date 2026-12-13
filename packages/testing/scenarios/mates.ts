@@ -241,6 +241,15 @@ try {
   const joint = (await call('cadflow.assembly.mate', { mate: kinds.refs.joint })) as { between: unknown; limits: unknown };
   assert.deepEqual([joint.between, joint.limits], [[{ origin: kinds.refs.ball }, { assemblyOrigin: 'z' }], { cone: 30 }]);
   await picture('every-kind');
+  // Limits taken away, then turned on again with one end: the end taken away stays away, and an
+  // end given alone is checked against the one it keeps.
+  const railLimits = async () => ((await call('cadflow.assembly.mate', { mate: kinds.refs.rail })) as { limits: unknown }).limits;
+  await change([{ edit: kinds.refs.rail, settings: { limits: null } }]);
+  assert.equal(await railLimits(), null);
+  await change([{ edit: kinds.refs.rail, settings: { limits: { z: { min: 2 } } } }]);
+  assert.deepEqual(await railLimits(), { z: { min: 2, max: null } });
+  assert.equal((await refused('cadflow.assembly.change', { changes: [{ edit: kinds.refs.rail, settings: { limits: { z: { max: 1 } } } }] })).code, 'invalid-args');
+  console.log(`  slider limits taken away, then a min alone: ${JSON.stringify(await railLimits())}`);
 
   // A turn about the axis a revolute turns freely about is refused before anything is sent.
   const turn = await refused('cadflow.assembly.change', { changes: [{ edit: seated.refs.inBore, settings: { rotation: { axis: 'z', angle: 30 } } }] });
@@ -260,6 +269,13 @@ try {
   assert.deepEqual(filedTree.mates.filter((m) => m.folder === folder).map((m) => m.state), ['ok', 'ok', 'ok']);
   console.log(`  mate folder: ${JSON.stringify(filedTree.mateFolders)}`);
   await picture('mate-folder');
+  // A mate Onshape takes but leaves failing, a second fastening of the bolt to the plate, made and
+  // moved into the folder in one step: the step is refused and taken back whole.
+  const clash = await refused('cadflow.assembly.change', { changes: [{ mate: { type: 'fastened', between: [{ origin: bolt }, { origin: plate }], ref: 'clash' } }, { move: 'clash', into: folder }] });
+  assert.equal(clash.code, 'rejected', clash.message);
+  const afterClash = await tree();
+  assert.deepEqual([afterClash.mates.map((m) => [m.id, m.state, m.folder]), afterClash.mateFolders], [filedTree.mates.map((m) => [m.id, m.state, m.folder]), filedTree.mateFolders]);
+  console.log(`  a failing mate moved into the folder: ${clash.message}`);
   await change([{ move: kinds.refs.rail, after: seated.refs.inBore }, { unpack: folder }]);
   const unpacked = await tree();
   assert.deepEqual(unpacked.mateFolders, []);
