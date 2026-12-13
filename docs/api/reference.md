@@ -5016,7 +5016,7 @@ Errors:
 - `package-off`: The package is off, or not running in the tab on screen.
 - `no-handler`: The package runs, but its code did not hand cadflow the function.
 - `invalid-args`: The arguments do not fit the function's manifest. The message names the field.
-- `not-available`: No tab is open, or the tab on screen is not an Onshape document.
+- `not-available`: No tab is open, the tab you named has no page yet, or the tab on screen is not an Onshape document.
 - `failed`: The function failed, its answer did not fit its manifest, or it did not finish in time.
 - `host-stopped`: The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
 - `host-off`: The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
@@ -5214,7 +5214,7 @@ Errors:
 - `package-not-found`: No package in the user folder has that id.
 - `tab-not-found`: No open tab has that id.
 - `package-off`: The package is off, or has not started in the tab.
-- `not-available`: No tab is open, or the tab is not an Onshape document.
+- `not-available`: No tab is open, or the tab has no page yet or is not an Onshape document.
 - `invalid-args`: The code does not parse. The message says where.
 - `failed`: The code threw, its answer could not be turned into JSON, or it did not finish within 60 seconds.
 
@@ -5445,7 +5445,7 @@ Answers: `{ choice: string | null }`
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `not-available`: No tab is open, or the tab has no page yet, is not an Onshape document or is still loading, so nothing can show in it.
 - `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
 - `busy`: A package or another program is already asking the person something, or taking their input, in the tab.
 
@@ -5464,7 +5464,7 @@ Answers: `{ id: number }`
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `not-available`: No tab is open, or the tab has no page yet, is not an Onshape document or is still loading, so nothing can show in it.
 - `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
 
 ### screen.pick
@@ -5483,7 +5483,7 @@ Answers: `{ picked: { [key: string]: JSON }[] | null }`
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `not-available`: No tab is open, or the tab has no page yet, is not an Onshape document or is still loading, so nothing can show in it.
 - `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
 - `busy`: A package or another program is already asking the person something, or taking their input, in the tab.
 - `wrong-place`: The tab is not a Part Studio or an Assembly, where there is a 3D view to pick in.
@@ -5503,7 +5503,7 @@ Answers: `{ id: number }`
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `not-available`: The tab is not an Onshape document, or is still loading, so nothing can show in it.
+- `not-available`: No tab is open, or the tab has no page yet, is not an Onshape document or is still loading, so nothing can show in it.
 - `screen-off`: What outside programs show was turned off in the tab after it failed. It comes back when the tab reloads.
 
 ### screen.remove
@@ -5734,8 +5734,7 @@ Answers: `{ place: "none" | "onshape" | "partStudio" | "assembly" | "variableStu
 Errors:
 
 - `tab-not-found`: No open tab has that id.
-- `no-tab`: No tab is open.
-- `not-available`: The tab has no page yet: switch to it first.
+- `not-available`: No tab is open, or the tab has no page yet: switch to it first.
 
 ### window.screenshot
 

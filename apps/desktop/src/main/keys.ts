@@ -1,5 +1,4 @@
-import { ipcMain, type WebContents } from 'electron';
-import { channels } from '@cadflow/contracts/channels';
+import type { WebContents } from 'electron';
 import type { KeyDispatcher } from '@cadflow/runtime/bindings';
 import { chordFromInput } from '@cadflow/runtime/keys';
 
@@ -29,11 +28,23 @@ export class KeyInput {
     this.#run = options.run;
     this.#available = options.available;
     this.#isShell = options.isShell;
-    ipcMain.on(channels.editable, (event, inText: unknown) => this.#inText.set(event.sender.id, inText === true));
-    ipcMain.on(channels.holding, (event, holding: unknown) => this.#holding.set(event.sender.id, holding === true));
-    ipcMain.on(channels.recording, (event, recording: unknown) => {
-      if (this.#isShell(event.sender)) this.#recording = recording === true;
-    });
+  }
+
+  // What the pages' preloads say, once the main process has checked who sent it.
+
+  /** Whether a page's focus is in a text box now. */
+  inText(page: number, on: boolean): void {
+    this.#inText.set(page, on);
+  }
+
+  /** Whether a package holds a page's keyboard and pointer now. */
+  holding(page: number, on: boolean): void {
+    this.#holding.set(page, on);
+  }
+
+  /** Whether the keys screen is listening for keys to bind. */
+  recording(on: boolean): void {
+    this.#recording = on;
   }
 
   attach(contents: WebContents): void {
