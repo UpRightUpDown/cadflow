@@ -29,6 +29,15 @@ describe('planAssemblyChanges', () => {
     });
   });
 
+  it("plans an insert from a version of another document by Onshape's ids, and names a mistaken id", () => {
+    const from = { documentId: '5fc8c3f8489db4d984897867', versionId: '394bc561697f11d9fb78cf6f', elementId: 'a17e7b0fd833ca2ebb8fbcbf' };
+    expect(planAssemblyChanges([{ insert: { from, part: 'Part 2', configuration: { List_size: 'Large' } } }])).toEqual({
+      plan: [{ insert: { from, part: 'Part 2', configuration: { List_size: 'Large' }, at: [0, 0, 0] } }],
+    });
+    expect(failure([{ insert: { from: { ...from, versionId: 'V3' }, part: 'Part 2' } }]).message).toMatch(/^Change 1, insert\.from/);
+    expect(failure([{ insert: { from: { documentId: from.documentId, elementId: from.elementId }, part: 'Part 2' } }]).message).toMatch(/^Change 1, insert\.from: give a tab of this document .* \{ documentId, versionId, elementId \}/);
+  });
+
   it('plans fixing, hiding and their opposites, edits, renames and deletes', () => {
     const planned = planAssemblyChanges([{ fix: 'a' }, { unfix: 'a' }, { hide: 'b' }, { show: 'b' }, { edit: 'pair', parameters: { mateType: 'REVOLUTE', mateOffsetEnabled: true } }, { rename: 'pair', name: 'Hinge' }, { delete: 'b' }]);
     expect(planned).toEqual({
