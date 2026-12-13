@@ -14,6 +14,7 @@ export function parseColor(text: string): string | null {
 export type Hsv = { h: number; s: number; v: number };
 
 export function hexToHsv(hex: string): Hsv {
+  // oxlint-disable-next-line cadflow/tokens-only -- a colour value the picker works on, not a colour it draws
   const full = parseColor(hex) ?? '#000000';
   const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(full.slice(i, i + 2), 16) / 255) as [number, number, number];
   const max = Math.max(r, g, b);
@@ -37,6 +38,7 @@ export function hsvToHex({ h, s, v }: Hsv): string {
 }
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
+// oxlint-disable-next-line cadflow/tokens-only -- the picker shows every hue itself, which no theme token holds
 const hues = `linear-gradient(to right, ${[0, 60, 120, 180, 240, 300, 360].map((h) => `hsl(${h} 100% 50%)`).join(', ')})`;
 
 // A colour shown in place of `value`: one being dragged in the picker, or one just chosen that the
@@ -204,6 +206,7 @@ export function ColorField({
               onPointerCancel={drop}
               onKeyDown={areaKeys}
               className="relative h-32 w-full cursor-crosshair touch-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              // oxlint-disable-next-line cadflow/tokens-only -- the picker shows the chosen hue itself, which no theme token holds
               style={{ background: `linear-gradient(to top, black, transparent), linear-gradient(to right, white, transparent), hsl(${hsv.h} 100% 50%)` }}
             >
               <span
