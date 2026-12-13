@@ -93,6 +93,23 @@ describe('Approvals', () => {
     expect(programs.changesFor(id, doc)).toBe('read');
   });
 
+  it('keeps the person choosing Ask first again for a document while it is named, though nothing they chose looks different', async () => {
+    const programs = new Programs(mkdtempSync(join(tmpdir(), 'cadflow-approvals-')));
+    const asked = programs.ask({ name: 'Program 1', access: 'act' });
+    const id = programs.approve().id;
+    await asked;
+    programs.setChanges(id, 'ask', { id: doc, name: 'Robot Arm' });
+    let name: (value: string) => void = () => {};
+    const approvals = new Approvals({ programs, documentName: () => new Promise((resolve) => (name = resolve)), onChange: () => {} });
+    void approvals.ask({ page: 1, document: doc, programs: [id], what: ['Undo'] });
+    const always = approvals.allowHere(approvals.waiting!.id);
+    programs.setChangesIn({ id: doc, name: 'Robot Arm' }, 'ask');
+    name('Robot Arm');
+    await always;
+    expect(programs.changesFor(id, doc)).toBe('ask');
+    expect(approvals.waiting).not.toBeNull();
+  });
+
   it('saves Always allow though a program acted while the document was named, since acting is no choice of the person', async () => {
     const programs = new Programs(mkdtempSync(join(tmpdir(), 'cadflow-approvals-')));
     const asked = programs.ask({ name: 'Program 1', access: 'act' });

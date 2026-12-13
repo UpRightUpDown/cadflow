@@ -46,6 +46,7 @@ export class Programs {
   readonly #listeners = new Set<() => void>();
   #programs: Saved[];
   #lastSaved = new Map<string, number>();
+  #choices = 0;
   #waiting: { ask: PairAsk; answer: (answer: PairAnswer) => void } | null = null;
   #pausedUntil = 0;
 
@@ -75,6 +76,14 @@ export class Programs {
     return program.documents.find((d) => d.id === document)?.changes ?? program.changes;
   }
 
+  /**
+   * Goes up with every choice the person makes about the programs, even one that repeats what was
+   * chosen, and never as a program acts: what the person said last must win over what they said before.
+   */
+  get choices(): number {
+    return this.#choices;
+  }
+
   /** Chooses what a program at act access may do to models, or in one document; null there forgets the choice. */
   setChanges(id: string, changes: Changes | null, document?: { id: string; name: string }): ProgramInfo {
     const program = this.#programs.find((p) => p.id === id);
@@ -100,6 +109,7 @@ export class Programs {
     } catch (error) {
       throw new OperationError('not-saved', `programs.json could not be written: ${error instanceof Error ? error.message : String(error)}`);
     }
+    this.#choices++;
     this.#changed();
   }
 
@@ -162,6 +172,7 @@ export class Programs {
       throw new OperationError('not-saved', `programs.json could not be written: ${error instanceof Error ? error.message : String(error)}`);
     }
     waiting.answer({ approved: true, token, access: given });
+    this.#choices++;
     this.#changed();
     return info(program);
   }
@@ -180,9 +191,11 @@ export class Programs {
     } catch (error) {
       // Unpaired in memory either way: the token must stop working now.
       this.#programs = rest;
+      this.#choices++;
       this.#changed();
       throw new OperationError('not-saved', `programs.json could not be written: ${error instanceof Error ? error.message : String(error)}`);
     }
+    this.#choices++;
     this.#changed();
   }
 
