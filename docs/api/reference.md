@@ -3750,7 +3750,7 @@ A command about to run, as `command.running` carries it.
 | Field | Type | Meaning |
 |---|---|---|
 | `command` | `string` | The command's id, such as `acme.count` or `tabs.new`. |
-| `args` | `{ [key: string]: Json }` | The arguments it runs with. A handler can pass on changed ones. cadflow's own commands take none. |
+| `args` | `{ [key: string]: Json }` | The arguments it runs with. A handler can pass on changed ones. Most of cadflow's own take none; the rest take an id, such as a tab's. |
 | `source` | `CommandSource` | Who asked for it. |
 
 ### CommandFinishedEvent
@@ -3772,8 +3772,8 @@ The events, by name, with what each carries: cadflow's, and those of the package
 
 | Field | Type | Meaning |
 |---|---|---|
-| `command.running` | `CommandEvent` | Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen. |
-| `command.finished` | `CommandFinishedEvent` | After: a command finished, with its result or its error. Told in the tab on screen. |
+| `command.running` | `CommandEvent` | Before: a command is about to run, asked for by a key, the shell or an outside program. Runs in the tab on screen. The commands that manage packages, such as `packages.turnOff`, skip it, so no package can stop one; and so do those only the person runs. |
+| `command.finished` | `CommandFinishedEvent` | After: a command finished, with its result or its error. Told in the tab on screen, for every command but those only the person runs. |
 | `tab.closing` | `{ tab: number }` | Before: the tab is about to close, because the person or a program asked. Stop it to keep the tab open. `tab` is its id in `tabs.list`. |
 | `place.changed` | `{ place: Place \| 'none'; previous: Place \| 'none' }` | After: the person moved to another kind of tab of the document, such as from a Part Studio to an Assembly. `none` is before Onshape has the document open. |
 | `document.opened` | `{ documentId: string; inThisTab: boolean }` | After: a tab finished opening a document. Told in every tab; `inThisTab` says whether it was this one. |
@@ -5205,6 +5205,7 @@ Errors:
 - `waiting`: A package with that id already waits for review. Install it or cancel it first.
 - `package-not-found`: No package in the user folder has that id.
 - `needs`: It cannot be turned on: a package it requires is missing or cannot be used. The message names it.
+- `changed`: The folder changed while it was read. Run it again.
 - `not-saved`: The packages folder or packages.json could not be written. Nothing changed.
 
 ### packages.docs

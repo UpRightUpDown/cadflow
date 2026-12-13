@@ -243,7 +243,7 @@ export class Packages {
       serve: (pkg, request) => this.#serve(pkg, request, 'host'),
     });
     // Every command runs through its chain in the tab on screen.
-    options.commands.setChain((event, final) => this.pages.command(event, final));
+    options.commands.setChain((event, final, unchained) => this.pages.command(event, final, unchained));
     options.settings.onChange((ids) => {
       for (const p of this.#running()) if (ids.some((id) => id in p.settings)) this.pages.pushSettings(p.id, p.settings);
       // A host hears its new settings; one whose chosen folder changed starts afresh.

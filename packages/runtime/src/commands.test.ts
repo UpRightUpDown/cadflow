@@ -98,18 +98,17 @@ describe('Commands', () => {
     expect(finished).toEqual([{ command: 'acme.turn', source: 'shell', error: { code: 'not-available', message: 'Turn cannot run now.' } }]);
   });
 
-  it('runs a command that manages packages without its chain, so no package can stop it or change what it acts on', async () => {
+  it('tells the chain a command that manages packages runs unchained, so the tab can skip command.running', async () => {
     const commands = new Commands();
-    const finished: unknown[] = [];
-    commands.onFinished((event) => finished.push(event));
     const turnedOff: unknown[] = [];
     commands.register({ id: 'packages.turnOff', title: 'Turn a package off', unchained: true, run: (args) => turnedOff.push(args.id) });
-    let chained = 0;
-    commands.setChain(async () => (chained++, { value: undefined, stoppedBy: 'acme.views' }));
+    commands.register({ id: 'tabs.new', title: 'New tab', run: () => {} });
+    const told: [string, boolean][] = [];
+    commands.setChain(async (event, final, unchained) => (told.push([event.command, unchained]), { value: await final(event) }));
     expect(await commands.run('packages.turnOff', { args: { id: 'acme.views' }, source: 'shell' })).toEqual({ value: 1 });
+    await commands.run('tabs.new', { source: 'shell' });
     expect(turnedOff).toEqual(['acme.views']);
-    expect(chained).toBe(0);
-    expect(finished).toEqual([{ command: 'packages.turnOff', source: 'shell' }]);
+    expect(told).toEqual([['packages.turnOff', true], ['tabs.new', false]]);
   });
 
   it('lists what a command must be given, and the access an outside program needs to run it', () => {

@@ -4,6 +4,7 @@ There is one version of the api, the current one: cadflow keeps no old behaviour
 
 ## Unreleased
 
+- New: turning a package on or off, reloading, moving and agreeing to it are the commands `packages.turnOn`, `packages.turnOff`, `packages.reload`, `packages.move` and `packages.agree`, which their operations run. They skip `command.running`, and a package hears their `command.finished`. `commands.list` gives what a command must be given as `takes`, and `commands.run` needs the access of the operation a command does. The `packages.dev` operation loads a folder in place in one call, as `cadflow dev` does.
 - New: `cadflow.settings.set` changes one of the package's own settings, except a folder setting. `setting.changed` also follows a change a package makes.
 - New: settings of type `secret`, kept encrypted with the system's key store. Host code reads, sets or clears one with `cadflow.secrets.get` and `cadflow.secrets.set`; page code can only clear one.
 - New: `cadflow.tabs.open` opens an http or https address in a new tab and answers its id.

@@ -122,6 +122,7 @@ export const packagesDev = defineOperation({
     ...fetchErrors,
     ...packageNotFound,
     needs: 'It cannot be turned on: a package it requires is missing or cannot be used. The message names it.',
+    changed: 'The folder changed while it was read. Run it again.',
     'not-saved': 'The packages folder or packages.json could not be written. Nothing changed.',
   },
 });

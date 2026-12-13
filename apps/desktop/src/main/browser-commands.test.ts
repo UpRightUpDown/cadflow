@@ -135,6 +135,25 @@ describe('registerBrowserCommands', () => {
     expect(said).toEqual(['Turn the view cannot run now.']);
   });
 
+  it("leaves the failure of a command given an id from a screen to that screen, but says a key's", async () => {
+    const commands = new Commands();
+    const said: string[] = [];
+    sayFailures(commands, { log: () => {}, warn: (text) => said.push(text) });
+    commands.register({
+      id: 'packages.turnOff',
+      title: 'Turn a package off',
+      takes: "the package's id as id",
+      run: () => {
+        throw new OperationError('invalid-args', "Turn a package off needs the package's id as id.");
+      },
+    });
+    // The Packages screen shows it in the package's row.
+    await commands.run('packages.turnOff', { source: 'shell', args: { id: 'acme' } }).catch(() => {});
+    // A key cannot give the id.
+    await commands.run('packages.turnOff', { source: 'key' }).catch(() => {});
+    expect(said).toEqual(["Turn a package off needs the package's id as id."]);
+  });
+
   it('adds a package from a folder the person picks, on the Packages screen, and answers what waits for review', async () => {
     const commands = new Commands();
     const screens: unknown[] = [];

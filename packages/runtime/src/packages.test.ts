@@ -523,6 +523,14 @@ describe('Packages', () => {
       expect(tab.last('event')).toEqual({ type: 'event', name: 'command.finished', event: { command: 'acme.views.turn', args: {}, source: 'key', result: { view: 'front', by: 'globex' } } });
     });
 
+    it('runs a command that manages packages with no command.running chain, and still tells the tab it finished', async () => {
+      const { commands, tab } = listening(['command.running', 'command.finished']);
+      commands.register({ id: 'packages.turnOff', title: 'Turn a package off', unchained: true, run: () => 'off' });
+      await expect(commands.run('packages.turnOff', { args: { id: 'acme.views' }, source: 'shell' })).resolves.toEqual({ value: 'off' });
+      expect(tab.sent.some((m) => m.type === 'chain')).toBe(false);
+      expect(tab.last('event')).toEqual({ type: 'event', name: 'command.finished', event: { command: 'packages.turnOff', args: { id: 'acme.views' }, source: 'shell', result: 'off' } });
+    });
+
     it("keeps where the person left a package's float panel, by its id, and tells every tab, the one that loads next first of all", () => {
       const panelled = { ...views, id: 'acme.panels', commands: [], settings: [], panels: [{ id: 'acme.panels.timer', title: 'Timer', place: 'float' }, { id: 'acme.panels.side', title: 'Side', place: 'side' }] };
       const { packages } = setUp({ packagesJson: '{ "on": ["acme.panels"] }', more: { panels: panelled } });

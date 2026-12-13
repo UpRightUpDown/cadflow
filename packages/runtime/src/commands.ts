@@ -27,8 +27,8 @@ interface CommandSpec {
    */
   person?: boolean;
   /**
-   * Runs without its chain, so no package can stop it or change what it acts on: a package must not
-   * keep itself on or turn another on. Packages hear what it changed as its own event.
+   * Runs with no command.running chain, so no package can stop it or change what it acts on: a
+   * package must not keep itself on or turn another on. Packages still hear command.finished.
    */
   unchained?: boolean;
   /** What it must be given, which the palette and keys cannot give, so they do not offer it. */
@@ -43,7 +43,7 @@ interface CommandSpec {
  * Runs a command's event through its chain, ending with `final`, which runs the command.
  * Packages set it; without one a command just runs.
  */
-type CommandChain = (event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>) => Promise<Outcome>;
+type CommandChain = (event: CommandEvent, final: (event: CommandEvent) => Promise<unknown>, unchained: boolean) => Promise<Outcome>;
 
 /** A command that ran, was stopped or failed: who asked, without what it was given or gave back. */
 export interface CommandFinished {
@@ -79,6 +79,11 @@ export class Commands {
 
   has(id: string): boolean {
     return this.#specs.has(id);
+  }
+
+  /** What the command must be given, if anything. */
+  takes(id: string): string | undefined {
+    return this.#specs.get(id)?.takes;
   }
 
   /** Whether only the person may run the command, so only they may bind a key to it. */
@@ -147,7 +152,7 @@ export class Commands {
     try {
       // No package's handler stands between the person and a command only they run, as Allow; nor
       // between anyone and one that manages packages, which a package must not stop or redirect.
-      const outcome = spec.person || spec.unchained ? { value: await final(event) } : await this.#chain(event, final);
+      const outcome = spec.person ? { value: await final(event) } : await this.#chain(event, final, spec.unchained === true);
       this.#tell(outcome.stoppedBy ? { ...done, stoppedBy: outcome.stoppedBy } : done);
       return outcome;
     } catch (error) {

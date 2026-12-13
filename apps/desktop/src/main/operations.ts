@@ -172,8 +172,7 @@ export function registerBrowserOperations(
   });
   operations.handle(packagesSearch, async ({ words }) => ({ results: await installs.search(words) }));
   operations.handle(packagesCheckUpdates, () => installs.checkUpdates());
-  // Each runs the command of its name, so a package's key, the Packages screen and outside control
-  // all reach the same one.
+  // Each runs the command of its name, so the Packages screen and outside control reach the same one.
   for (const definition of [packagesTurnOn, packagesTurnOff, packagesReload, packagesMove, packagesAgree]) {
     operations.handle(definition, async (args, caller) => (await commands.run(definition.name, { args, source: sourceOf(caller) })).value as never);
   }
