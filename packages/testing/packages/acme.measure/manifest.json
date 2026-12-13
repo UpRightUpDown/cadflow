@@ -8,8 +8,11 @@
   "developer": "Acme",
   "description": "Pick faces to label them, in a panel beside the document.",
   "page": "page.js",
+  "panels": [
+    { "id": "acme.measure.panel", "title": "Measure", "place": "side", "keys": ["Alt+M"] },
+    { "id": "acme.measure.keyboard", "title": "Keys", "place": "float", "corner": "top-left" }
+  ],
   "commands": [
-    { "id": "acme.measure.panel", "title": "Show the measure panel", "places": ["partStudio"], "keys": ["Alt+M"] },
     { "id": "acme.measure.pick", "title": "Pick a face to measure", "places": ["partStudio"], "keys": ["Alt+P"] },
     { "id": "acme.measure.clear", "title": "Clear the measure labels", "places": ["partStudio"] },
     { "id": "acme.measure.survey", "title": "Survey the features", "places": ["partStudio"] },

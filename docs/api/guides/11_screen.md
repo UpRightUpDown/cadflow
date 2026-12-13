@@ -6,7 +6,15 @@ Your code gets its own copy of React and the components, apart from every other 
 
 ## Show a panel beside the document
 
-`screen.show` takes a place and what to draw. Build what to draw with `React.createElement`, here called `h`; your package needs no build step for it. This command shows a panel with a count and a button:
+Declare the panel in your manifest, with an id, a title and a place:
+
+```json
+{ "panels": [{ "id": "acme.panel", "title": "Acme", "place": "side", "keys": ["Alt+Shift+A"] }] }
+```
+
+cadflow then adds two commands: `acme.panel.show`, titled **Show Acme**, and `acme.panel.close`, titled **Close Acme**. Each one is offered only when it can act, so the palette lists whichever applies, and an outside program sees in `commands.list` whether the panel is open. `keys` suggests keys for the show command.
+
+Your page code says what the panel draws with `screen.panel`. Build it with `React.createElement`, here called `h`; your package needs no build step for it. This panel has a count and a button:
 
 ```ts
 const { React, ui, Icon } = cadflow.screen;
@@ -22,16 +30,14 @@ function Counter() {
   );
 }
 
-let panel = null;
-cadflow.commands.handle('acme.panel', () => {
-  panel ??= cadflow.screen.show({ place: 'side', title: 'Acme', onClose: () => (panel = null) }, h(Counter));
-  return { shown: true };
-});
+const panel = cadflow.screen.panel('acme.panel', () => h(Counter), { onClose: () => cadflow.log('Acme closed.') });
 ```
 
-cadflow draws the panel's title and close button. The document makes room for the panel, and panels from several packages stack in one column. `float` puts a panel with a title over a corner of the 3D view instead.
+cadflow draws the panel's title and close button. The document makes room for the panel, and panels from several packages stack in one column. A `float` panel sits over a corner of the 3D view instead, the one its manifest's `corner` names.
 
-The handle `show` answers draws again with `render`, and `close` takes it away. Everything you show goes when your package is turned off.
+The close button and the close command take the panel away the same way, and both call `onClose`. Your own code can use the panel too: `panel.show()`, `panel.close()`, `panel.render()` to draw it again, and `panel.shown`. Everything you show goes when your package is turned off.
+
+`screen.show` takes no `side` or `float`: a panel needs its manifest entry so that its commands can show and close it.
 
 ## Label a point in the model
 
@@ -84,10 +90,32 @@ Name each choice by what it does, as "Clear labels" does, never "OK".
 ```ts
 cadflow.screen.toolbar([{ command: 'acme.hole', icon: 'circle-dot' }]);
 cadflow.screen.menu([{ command: 'acme.hole' }]);
-cadflow.screen.topRow({ text: '3 holes', icon: 'circle-dot', command: 'acme.panel' });
+cadflow.screen.topRow({ text: '3 holes', icon: 'circle-dot', command: 'acme.panel.show' });
 ```
 
-Each click runs the command as a click in cadflow's own screens does, so it goes through the `command.running` chain.
+A panel's show and close commands count as your commands here. Each click runs the command as a click in cadflow's own screens does, so it goes through the `command.running` chain.
+
+## Add to Onshape's dialogs
+
+`dialog.opened` tells your code each time one of Onshape's feature dialogs opens, such as Extrude, a sketch or a mate, once its rows show. Your code shares Onshape's page, so it can add to the dialog there. The dialog is `#feature-dialog`, and each row carries its parameter's id in `data-parameter-id`. Onshape leaves what you add in place as it redraws the rows, and takes it away with the dialog when it closes. This adds a row after Extrude's Depth:
+
+```ts
+cadflow.events.on('dialog.opened', ({ feature }) => {
+  if (feature !== 'extrude') return;
+  const depth = document.querySelector('#feature-dialog [data-parameter-id="depth"].os-parameter-list-item');
+  const row = document.createElement('div');
+  row.textContent = 'Supplier: Misumi';
+  depth?.after(row);
+});
+```
+
+`screen.css` restyles Onshape's own dialogs and controls with a stylesheet of yours, in place of the one you gave before. Empty text takes it away, and it goes when your package is turned off:
+
+```ts
+cadflow.screen.css('#feature-dialog[feature-type="extrude"] .ns-dialog-title { font-style: italic; }');
+```
+
+Both name Onshape's page as it is today, which cadflow does not check and Onshape changes without notice. A selector that no longer matches does nothing, and one that matches something else changes that instead. Keep each rule narrow, look for what you add before you add it, and never hide what the person needs to work, such as a dialog's buttons.
 
 ## Lay out your interface
 
@@ -101,7 +129,7 @@ The components come styled; pick a variant and a size, and do not restyle them. 
 
 ## When a component fails
 
-If one of your components throws while it draws, your interface turns off in that tab: everything you showed, your toolbar section, menu entries and top-row item go, and input is given back. The person sees one message naming your package, and your commands and Onshape carry on. The failure, with its place in your source, is in your package's log. Reloading the tab brings your interface back.
+If one of your components throws while it draws, your interface turns off in that tab: everything you showed, your toolbar section, menu entries, top-row item and stylesheet go, and input is given back. The person sees one message naming your package, and your commands and Onshape carry on. The failure, with its place in your source, is in your package's log. Reloading the tab brings your interface back.
 
 ## Write JSX
 

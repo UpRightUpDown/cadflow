@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { text, type JsonObject } from './page.ts';
+import { noticeOptions, packageRequest, text, type JsonObject } from './page.ts';
 import type { SettingValue } from './shell.ts';
 
 // The messages between the main process and a package's host. The
@@ -60,7 +60,9 @@ export const hostMessage = z.discriminatedUnion('type', [
   // With the memory its process uses, in bytes, as the host runtime reads it.
   z.object({ type: z.literal('pong'), memory: z.number().nonnegative().optional() }),
   z.object({ type: z.literal('log'), level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
-  z.object({ type: z.literal('notice'), text: text(300) }),
+  z.object({ type: z.literal('notice'), text: text(300), ...noticeOptions.shape }),
+  // The host's code asks cadflow for something, as page code can. The main process answers `answer`.
+  z.object({ type: z.literal('service'), call: z.number().int(), request: packageRequest }),
   // The host's code calls a function, of its own package or of a package it needs.
   z.object({ type: z.literal('call'), call: z.number().int(), function: z.string().max(200), args: z.record(z.string(), z.json()) }),
 ]);

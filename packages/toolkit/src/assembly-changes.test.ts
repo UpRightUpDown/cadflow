@@ -109,6 +109,12 @@ describe('planAssemblyChanges', () => {
         { mirror: { seeds: ['a'], plane: { instance: 'a', id: 'JHK' } } },
       ],
     });
+    // A face inside a sub-assembly, by its path, as a picked item has it; named one way, not both.
+    const picked = { kind: 'edge', id: 'JHl', curve: 'line', path: ['s', 'b'] };
+    expect(planAssemblyChanges([{ pattern: { type: 'linear', seeds: ['a'], direction: picked, distance: '30 mm', count: 3 } }] as never)).toEqual({
+      plan: [{ pattern: { type: 'LINEAR', seeds: ['a'], direction: { path: ['s', 'b'], id: 'JHl' }, distance: '30 mm', count: 3 } }],
+    });
+    expect(failure([{ mirror: { seeds: ['a'], plane: { instance: 'a', path: ['a'], id: 'JHK' } } }]).message).toMatch(/^Change 1, mirror/);
     expect(failure([{ group: { holds: ['a'] } }]).message).toMatch(/^Change 1, group\.holds: /);
     expect(failure([{ pattern: { type: 'linear', seeds: ['a'], direction: { instance: 'a', id: 'JHl' }, distance: '30 mm', count: 1 } }]).message).toMatch(/^Change 1, pattern/);
     expect(failure([{ pattern: { type: 'linear', seeds: ['a'], axis: { instance: 'a', id: 'JHl' }, count: 3 } }]).message).toMatch(/^Change 1, pattern/);

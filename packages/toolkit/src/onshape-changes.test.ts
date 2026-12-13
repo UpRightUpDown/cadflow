@@ -198,7 +198,7 @@ const specs: Record<string, { parameters: Fields[] }> = {
   },
 };
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number } = {}) {
   const sent: string[] = [];
   // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are
   // Small and Large, at a Width of 20 mm, not Hollow, with Mark A.
@@ -672,11 +672,23 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     setTimeout(() => (registering = null), ms);
   };
   const exported = Object.fromEntries([...classes.values()].map((c, i) => [`x${i}`, c]));
+  // Onshape's own material library and one the account added, as its material service reads them.
+  const answers = (value: unknown) => ({ subscribe: (to: { next(v: unknown): void }) => void setTimeout(() => to.next(value), 1) });
+  const onshapeLibrary = { libraryName: 'Onshape Material Library', documentId: '2718281828459eacfeeda11f', elementId: '6bbab304a1f64e7d640a2d7d' };
+  const shopLibrary = { libraryName: 'Shop stock', documentId: 'a'.repeat(24), elementId: 'b'.repeat(24) };
+  const library = (ref: Fields, materials: [string, string][]) => ({
+    propertyDefinitions: [{ name: 'DENS', category: 'Physical', units: 'kg/m^3', type: 'REAL', displayName: 'Density', description: 'Density' }],
+    materials: materials.map(([name, density]) => ({ id: name.trim(), displayName: name, category: 'Metal', propertyValues: { DENS: density } })),
+    externalElementReference: ref,
+  });
+  const onshapeMaterials = library({ documentId: onshapeLibrary.documentId, elementId: onshapeLibrary.elementId, versionId: 'v'.repeat(24), elementMicroversionId: 'm'.repeat(24) }, [['Aluminum - 6061', '2700'], ['Polyetherimide ', '1270']]);
+  const shopMaterials = library({ documentId: shopLibrary.documentId, elementId: shopLibrary.elementId, versionId: 'c'.repeat(24), elementMicroversionId: 'd'.repeat(24) }, [['Steel', '7850']]);
+  const materialReads: string[] = [];
   // Onshape's material builder, as its material dialog's service: a material from what its library
   // or Custom tab gives.
   const materials = {
-    convertRESTMaterialToSocketMaterial: (rest: { id: string; displayName: string; libraryName: string; properties: Fields[] }) => {
-      const material: Fields = { id: rest.id, name: rest.displayName, libraryName: rest.libraryName, properties: Object.fromEntries(rest.properties.map((p) => [p.name, { ...p }])) };
+    convertRESTMaterialToSocketMaterial: (rest: { id: string; displayName: string; libraryName: string; libraryReference?: Fields | null; properties: Fields[] }) => {
+      const material: Fields = { id: rest.id, name: rest.displayName, libraryName: rest.libraryName, libraryReference: rest.libraryReference ?? null, properties: Object.fromEntries(rest.properties.map((p) => [p.name, { ...p }])) };
       material.clone = () => ({ ...material });
       return { material };
     },
@@ -700,6 +712,18 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
         // Onshape's own way to another tab; this document has no other Part Studio.
         StateService: { goToElement: () => Promise.resolve() },
         DocumentInsertableService: otherInsertables(undefined, [{ elementId: studio2, name: 'Part Studio 2', inputs: studio2Inputs }]),
+        // The material dialog's reads of the material libraries, each answered as an observable.
+        MaterialsResource: {
+          findLibraries: (params: { documentId?: string }) => answers(params.documentId === '2718281828459eacfeeda11f' ? [onshapeLibrary] : [shopLibrary]),
+          getLibraryAtRecentVersion: (ids: { documentId: string; elementId: string }) => {
+            materialReads.push(ids.elementId);
+            // Onshape's limit on the account's reads, with a wait it names as nothing.
+            if (materialReads.length <= (options.librariesLimited ?? 0)) {
+              return { subscribe: (to: { error(e: unknown): void }) => void setTimeout(() => to.error({ status: 429, headers: { get: () => '0' } }), 1) };
+            }
+            return answers(ids.elementId === onshapeLibrary.elementId ? onshapeMaterials : shopMaterials);
+          },
+        },
         ConfigurationsService: {
           getElementConfiguration: () => ({
             getConfigurationParameters: () =>
@@ -773,7 +797,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     inputs: nowConfig().inputs.map((i) => (i.kind ? `${i.name}: ${i.kind.toLowerCase()}${i.range ? ` ${String(i.range.defaultValue)} ${String(i.range.units)} [${String(i.range.minValue)}, ${String(i.range.maxValue)}]` : ` ${i.defaultValue}`}` : `${i.name}: ${i.options.map((o) => (o.option === i.defaultValue ? `${o.optionName}*` : o.optionName)).join(', ')}`)),
     current: nowConfig().current,
   });
-  return { root, sent, features, lists, undo, redo, now, configuration, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios, switchWorkspace, controller, tell, register };
+  const materialOf = (id: string) => nowParts().find((p) => p.id === id)!.material;
+  return { root, sent, features, lists, undo, redo, now, configuration, materialOf, materialReads, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios, switchWorkspace, controller, tell, register };
 }
 
 // Two Part Studios of one document, with Onshape's one document controller showing whichever is on
@@ -1767,8 +1792,14 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges({ fail: [] }, page.root);
     const { value } = (await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } };
     page.sent.length = 0;
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: value.refs.block!, parameters: { depth: '25 mm' } }, { unsuppress: value.refs.block! }]) })).toHaveProperty('value');
+    const seen: number[] = [];
+    const same = plan([{ edit: value.refs.block!, parameters: { depth: '25 mm' } }, { unsuppress: value.refs.block! }]);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: same, progress: (done: number) => seen.push(done) })).toHaveProperty('value');
     expect(page.sent).toEqual([]);
+    // Each still counts as done, and a stop after them says nothing was changed.
+    expect(seen).toEqual([0, 1, 2]);
+    const stopped = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: same, progress: (done: number) => done === 1 && changes.call('step.stop', {}) });
+    expect(stopped).toEqual({ error: { code: 'cancelled', message: 'Stopped after 1 of 2 changes. Nothing was changed.' } });
   });
 
   it("takes a whole step back when it leaves a feature failing, with Onshape's message", async () => {
@@ -1787,6 +1818,138 @@ describe('onshapeChanges', () => {
     const deleted = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ delete: sketch!.featureId }]) });
     expect(deleted).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Extrude 1: Select face or sketch region to extrude.') } });
     expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+  });
+
+  describe('a step in parts', () => {
+    // The parts a package's function sends after the first, each once the one before answered.
+    const parts = (...rest: (PlannedChange[] | { error: { code: string; message: string } })[]) => {
+      const results: unknown[] = [];
+      const more = async (result: unknown) => {
+        results.push(result);
+        const next = rest.shift();
+        return next === undefined ? null : Array.isArray(next) ? { plan: next } : next;
+      };
+      return { results, more };
+    };
+
+    it('sends each part once the one before answered, refs and all, as one step that one undo takes back', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const { results, more } = parts(plan([block[1]]));
+      const seen: [number, number][] = [];
+      const answer = (await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]), more, progress: (done: number, of: number) => seen.push([done, of]) })) as { value: { added: string[]; refs: Record<string, string> } };
+      const [sketch, extrude] = answer.value.added;
+      expect(results).toEqual([
+        { added: [sketch], refs: { sketch } },
+        { added: [extrude], refs: { block: extrude } },
+      ]);
+      expect(answer.value.refs).toEqual({ sketch, block: extrude });
+      expect(seen).toEqual([
+        [0, 1],
+        [1, 1],
+        [1, 2],
+        [2, 2],
+      ]);
+      expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
+      page.undo();
+      await settle();
+      expect(page.features()).toEqual([]);
+    });
+
+    it('gives a part a library material in a later part, reading the library once for the whole step', async () => {
+      const page = studio({ secondPart: true });
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const { more } = parts(plan([{ part: 'JKD', material: { name: 'Polyetherimide' } }]));
+      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Aluminum - 6061' } }]), more })).toHaveProperty('value');
+      expect([page.materialOf('JID')?.name, page.materialOf('JKD')?.name]).toEqual(['Aluminum - 6061', 'Polyetherimide ']);
+      expect(page.materialReads).toEqual(['6bbab304a1f64e7d640a2d7d']);
+    });
+
+    it('takes back every part when a later part is refused, or the function fails', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const refused = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]), more: parts(plan([{ add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'F404_0' }] } } }])).more });
+      expect(refused).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('F404_0') } });
+      expect(page.features()).toEqual([]);
+      expect(page.lists.undoStrings).toEqual([]);
+      const failed = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]), more: parts({ error: { code: 'no-parts', message: 'No parts to mate.' } }).more });
+      expect(failed).toEqual({ error: { code: 'no-parts', message: 'No parts to mate.' } });
+      expect(page.features()).toEqual([]);
+      expect(page.lists.undoStrings).toEqual([]);
+      const again = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]), more: parts(plan([block[0]])).more });
+      expect(again).toEqual({ error: { code: 'invalid-args', message: 'Change 1 of this part gives the ref sketch, which an earlier part gave already.' } });
+      expect(page.features()).toEqual([]);
+      expect(page.lists.undoStrings).toEqual([]);
+    });
+
+    it('takes back a part two parts changed, to how it was before the first', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const { more } = parts(plan([{ part: 'JID', color: '#ff0000' }]), { error: { code: 'no-room', message: 'No room for the lid.' } });
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket' }]), more });
+      expect(answer).toEqual({ error: { code: 'no-room', message: 'No room for the lid.' } });
+      expect(page.partsNow()).toEqual([{ name: 'Part 1', material: '', color: [], opacity: 255 }]);
+      expect(page.lists.undoStrings).toEqual([]);
+    });
+
+    it('takes back a variable an earlier part added and a later part set, to none at all', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const { more } = parts(plan([{ setVariable: 'width', expression: '60 mm' }]), { error: { code: 'no-room', message: 'No room for the lid.' } });
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addVariable: { name: 'width', expression: '40 mm' } }]), more });
+      expect(answer).toEqual({ error: { code: 'no-room', message: 'No room for the lid.' } });
+      expect(page.features()).toEqual([]);
+      expect(page.lists.undoStrings).toEqual([]);
+    });
+
+    it('takes back a variable a later part set, to where it was before an earlier part moved it', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const seed = [{ addVariable: { name: 'height', expression: '10 mm' } }, { addVariable: { name: 'width', expression: '40 mm' } }];
+      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(seed) })).toHaveProperty('value');
+      const { more } = parts(plan([{ setVariable: 'width', expression: '60 mm +' }]));
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ deleteVariable: 'height' }]), more });
+      expect(answer).toMatchObject({ error: { code: 'rejected' } });
+      expect(page.features()).toEqual(['Variable 1', 'Variable 2']);
+    });
+
+    it('stops at once when asked while it waits for the next part', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const more = () => {
+        setTimeout(() => changes.call('step.stop', {}), 10);
+        return new Promise<null>(() => {});
+      };
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]), more });
+      expect(answer).toEqual({ error: { code: 'cancelled', message: 'Stopped after 1 of 1 changes. cadflow took them back.' } });
+      expect(page.features()).toEqual([]);
+    });
+  });
+
+  it('says how far a step has got after each change', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const seen: [number, number][] = [];
+    await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block), progress: (done: number, of: number) => seen.push([done, of]) });
+    expect(seen).toEqual([
+      [0, 2],
+      [1, 2],
+      [2, 2],
+    ]);
+  });
+
+  it('stops a step before its next change when asked, takes back what it made and says how far it got', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    expect(changes.call('step.stop', {})).toEqual({ value: { stopped: false } });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block), progress: () => changes.call('step.stop', {}) })).toEqual({ error: { code: 'cancelled', message: 'Stopped before the first change. Nothing was changed.' } });
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block), progress: (done: number) => done === 1 && changes.call('step.stop', {}) });
+    expect(answer).toEqual({ error: { code: 'cancelled', message: 'Stopped after 1 of 2 changes. cadflow took them back.' } });
+    expect(page.features()).toEqual([]);
+    expect(page.lists.undoStrings).toEqual([]);
+    expect(page.sent.filter((name) => name === 'ui.GBTUiAddFeatureCall')).toHaveLength(1);
+    // A stop asked while no step runs stops nothing later.
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })).toHaveProperty('value');
   });
 
   it('takes back the first change when the second is answered but not made', async () => {
@@ -2073,6 +2236,58 @@ describe('onshapeChanges', () => {
     expect(page.sent).toHaveLength(sent);
   });
 
+  it("gives a part a material from Onshape's library or another by its name, as the material dialog does, reading each library once", async () => {
+    const page = studio({ secondPart: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', {
+      elementId: 'e1',
+      workspaceId: 'w1',
+      by: 'Acme',
+      plan: plan([
+        { part: 'JID', material: { name: 'Aluminum - 6061' } },
+        { part: 'JKD', material: { name: 'Polyetherimide' } },
+        { part: 'JKD', material: { name: 'Steel', library: 'Shop stock' } },
+      ]),
+    });
+    expect(answer).toMatchObject({ value: {} });
+    expect(page.materialOf('JID')).toMatchObject({
+      id: 'Aluminum - 6061',
+      name: 'Aluminum - 6061',
+      libraryName: 'Onshape Material Library',
+      libraryReference: { documentId: '2718281828459eacfeeda11f', elementId: '6bbab304a1f64e7d640a2d7d' },
+      properties: { DENS: { name: 'DENS', value: '2700', units: 'kg/m^3', displayName: 'Density' } },
+    });
+    expect(page.materialOf('JKD')).toMatchObject({ name: 'Steel', libraryName: 'Shop stock', properties: { DENS: { value: '7850' } } });
+    expect(page.lists.undoStrings).toEqual(['Assign material : Part 2 (Acme)', 'Assign material : Part 2 (Acme)', 'Assign material : Part 1 (Acme)']);
+    expect(page.materialReads).toEqual(['6bbab304a1f64e7d640a2d7d', 'b'.repeat(24)]);
+    // Already that material: nothing is sent.
+    const sent = page.sent.length;
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Aluminum - 6061' } }]) })).toMatchObject({ value: {} });
+    expect(page.sent).toHaveLength(sent);
+  });
+
+  it('reads a material library again once the wait Onshape names has passed when it limits the reads, and stops after a few tries', async () => {
+    const eased = studio({ librariesLimited: 1 });
+    const go = (page: typeof eased) => onshapeChanges({ fail: [] }, page.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Aluminum - 6061' } }]) });
+    expect(await go(eased)).toMatchObject({ value: {} });
+    expect(eased.materialReads).toHaveLength(2);
+    const limited = studio({ librariesLimited: 99 });
+    expect(await go(limited)).toEqual({ error: { code: 'busy', message: 'Onshape is limiting how often this account reads material libraries. Try again in a while.' } });
+    expect(limited.materialReads).toHaveLength(4);
+    expect(limited.sent).toEqual([]);
+  });
+
+  it('refuses a library or a material it cannot find, naming what is there and the names it may mean, and sends nothing', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = (material: unknown) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Renamed' }, { part: 'JID', material }]) });
+    expect(await go({ name: 'Aluminum' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('Onshape Material Library has no material named Aluminum. Close names: Aluminum - 6061.') } });
+    // A name spelt another way still finds the material it means.
+    expect(await go({ name: 'Aluminium - 6061' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('no material named Aluminium - 6061. Close names: Aluminum - 6061.') } });
+    expect(await go({ name: 'Steel', library: 'Wood' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('There is no material library named Wood. Your libraries are Onshape Material Library, Shop stock.') } });
+    expect(page.sent).toEqual([]);
+  });
+
   it('keeps a hidden part hidden when its colour or material changes', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
@@ -2307,6 +2522,13 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges({ fail: ['materialBuilder'] }, page.root);
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Bracket', color: '#00ff00' }]) })).toMatchObject({ value: {} });
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Oak', density: 700 } }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('materialBuilder') } });
+  });
+
+  it("needs Onshape's material libraries only for a library's material", async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: ['materialLibraries'] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Oak', density: 700 } }]) })).toMatchObject({ value: {} });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Aluminum - 6061' } }]) })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('materialLibraries') } });
   });
 
   it('turns off only part changes when the material builder is missing, and keeps the rest', async () => {
