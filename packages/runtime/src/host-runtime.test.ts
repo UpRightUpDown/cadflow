@@ -380,6 +380,51 @@ describe('network', () => {
   });
 });
 
+// Uint8Array.fromBase64 and toBase64 come with Electron's V8, not yet with the Node tests run on:
+// the pictures scenario reads a JSON answer to bytes in the real host.
+describe('text and bytes', () => {
+  it('encodes and decodes UTF-8 as the web does, on text and bytes that are not well formed too', async () => {
+    const texts = ['', 'bolt', 'M6 × 20 — ⌀6', 'emoji 🔩 and 中文', 'lone \ud800 high', 'lone \udc00 low', 'ends high \ud83d'];
+    const bytes = [
+      [], [0x41], [0xef, 0xbb, 0xbf, 0x41], [0xc3, 0xa9], [0xc3], [0xc3, 0x41], [0x80], [0xff, 0xfe], [0xe2, 0x82], [0xe2, 0x82, 0xac],
+      [0xe0, 0x80, 0x80], [0xed, 0xa0, 0x80], [0xf0, 0x9f, 0x94, 0xa9], [0xf0, 0x9f, 0x94], [0xf4, 0x90, 0x80, 0x80], [0xf5, 0x41], [0xc0, 0xaf], [0xf0, 0x80, 0x80, 0x41],
+      // Longer than one 8192-unit chunk of the string the decoder builds, broken in places.
+      Array.from(new TextEncoder().encode('M6 × 20 🔩 '.repeat(2000))).map((b, i) => (i % 997 === 0 ? 0xff : b)),
+    ];
+    const h = host(
+      go(
+        "const d = new TextDecoder(); const kept = new TextDecoder('utf-8', { ignoreBOM: true }); return { encoded: args.texts.map((t) => Array.from(new TextEncoder().encode(t))), decoded: args.bytes.map((b) => d.decode(new Uint8Array(b))), kept: kept.decode(new Uint8Array([0xef, 0xbb, 0xbf, 0x41])), view: d.decode(new DataView(new Uint8Array([0x41, 0x42, 0x43]).buffer, 1, 2)), whole: d.decode(new Uint8Array([0x41, 0x42]).buffer), into: [4, 5, 7, 10].flatMap((size) => args.texts.map((t) => { const out = new Uint8Array(size); const { read, written } = new TextEncoder().encodeInto(t, out); return [read, written, Array.from(out.subarray(0, written))]; })) };",
+      ),
+    );
+    expect(await h.call({ texts, bytes })).toEqual({
+      value: {
+        encoded: texts.map((t) => Array.from(new TextEncoder().encode(t))),
+        decoded: bytes.map((b) => new TextDecoder().decode(new Uint8Array(b))),
+        kept: new TextDecoder('utf-8', { ignoreBOM: true }).decode(new Uint8Array([0xef, 0xbb, 0xbf, 0x41])),
+        view: 'BC',
+        whole: 'AB',
+        // Sizes that stop before a character with room left, and inside a surrogate pair.
+        into: [4, 5, 7, 10].flatMap((size) =>
+          texts.map((t) => {
+            const out = new Uint8Array(size);
+            const { read, written } = new TextEncoder().encodeInto(t, out);
+            return [read, written, Array.from(out.subarray(0, written))];
+          }),
+        ),
+      },
+    });
+  });
+
+  it('refuses what is not UTF-8 when told to be strict, and every encoding but UTF-8', async () => {
+    const h = host(
+      go(
+        "const caught = (f) => { try { f(); return 'no error'; } catch (e) { return e.name; } }; return [caught(() => new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array([0xc3]))), caught(() => new TextDecoder('latin1')), caught(() => new TextDecoder().decode('text')), new TextDecoder(' UTF8 ').encoding, new TextDecoder('utf-8', { fatal: true }).fatal];",
+      ),
+    );
+    expect(await h.call({})).toEqual({ value: ['TypeError', 'RangeError', 'TypeError', 'utf-8', true] });
+  });
+});
+
 describe('programs', () => {
   it('runs only the programs it named, by name', async () => {
     const h = host(go("try { return await cadflow.programs.run(args.name, args.args); } catch (e) { return e.code; }"), {

@@ -440,7 +440,10 @@ export const acmeManifest = {
     { id: 'acme.turn', title: 'Turn to the chosen view', places: ['partStudio', 'assembly'], keys: ['Alt+Shift+V'] },
     { id: 'acme.tally', title: 'Tally the parts list', places: ['app'] },
   ],
-  panels: [{ id: 'acme.panel', title: 'Acme', place: 'side' }],
+  panels: [
+    { id: 'acme.panel', title: 'Acme', place: 'side' },
+    { id: 'acme.bolt', title: 'Bolt', place: 'side' },
+  ],
   settings: [
     {
       id: 'acme.view',
@@ -458,6 +461,7 @@ export const acmeManifest = {
     { id: 'acme.announce', title: 'Say what was counted', type: 'boolean', default: true },
     { id: 'acme.prefix', title: 'Notice prefix', description: 'Put before each notice.', type: 'text', default: 'Acme' },
     { id: 'acme.folder', title: 'Parts folder', description: 'The folder that holds parts.csv.', type: 'folder' },
+    { id: 'acme.token', title: 'Acme token', description: "Your token for Acme's site.", type: 'secret' },
   ],
   functions: [
     {

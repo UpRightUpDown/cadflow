@@ -151,7 +151,7 @@ export interface FetchBytes {
   ok: boolean;
   /** The headers, by lowercase name. */
   headers: { [name: string]: string };
-  /** The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this. */
+  /** The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this; `new TextDecoder().decode(Uint8Array.fromBase64(data))` reads text from it. */
   data: string;
 }
 
@@ -3237,11 +3237,8 @@ export interface ViewTools {
    * const [part] = await cadflow.partStudio.parts();
    * await cadflow.view.highlight([part.id], { outline: true });
    * cadflow.log(`Outlined ${part.name}.`);
-   * const [first, second] = await cadflow.partStudio.parts();
-   * await cadflow.view.highlight([
-   *   { items: [first.id], color: '#e6a23c' },
-   *   { items: [second.id], color: '#9b6fe6', outline: true },
-   * ]);
+   * const parts = await cadflow.partStudio.parts();
+   * await cadflow.view.highlight(parts.map((p, i) => ({ items: [p.id], color: i % 2 ? '#9b6fe6' : '#e6a23c', outline: i % 2 === 1 })));
    * await cadflow.view.highlight([]);
    */
   highlight(items: ViewItem[] | HighlightGroup[], options?: HighlightOptions): Promise<void>;

@@ -79,12 +79,12 @@ A picture, or any other answer that is not text, comes through as base64 in `dat
 cadflow.functions.handle('acme.picture', async () => (await cadflow.net.fetch('https://example.com/bolt.png', { as: 'base64' })).data);
 ```
 
-Page code then shows it as a `data:` address, here in the package's `acme.panel`:
+Page code then shows it as a `data:` address, here in the package's `acme.bolt` panel:
 
 ```ts
 const picture = await cadflow.functions.call('acme.picture');
 const { React } = cadflow.screen;
-cadflow.screen.panel('acme.panel', () => React.createElement('img', { src: `data:image/png;base64,${picture}`, alt: 'Bolt' })).show();
+cadflow.screen.panel('acme.bolt', () => React.createElement('img', { src: `data:image/png;base64,${picture}`, alt: 'Bolt' })).show();
 ```
 
 Bytes go the other way with the same option. With `as: 'base64'`, a request's body is base64 too, and so is its answer. `files.read` and `files.write` take `{ as: 'base64' }`, so host code can keep a picture or upload a mesh:
@@ -95,6 +95,18 @@ await cadflow.files.write('bolt.png', picture.data, { as: 'base64' });
 const kept = await cadflow.files.read('bolt.png', { as: 'base64' });
 await cadflow.net.fetch('https://example.com/upload', { method: 'POST', headers: { 'content-type': 'image/png' }, body: kept, as: 'base64' });
 ```
+
+Host code turns bytes into text and back as page code does: `Uint8Array.fromBase64` and `toBase64` for base64, and `TextEncoder` and `TextDecoder` for UTF-8. So an upload whose answer is JSON reads it like this:
+
+```ts host
+const mesh = new TextEncoder().encode('solid bolt\nendsolid bolt\n');
+const answer = await cadflow.net.fetch('https://example.com/quote', { method: 'POST', body: mesh.toBase64(), as: 'base64' });
+const text = new TextDecoder().decode(Uint8Array.fromBase64(answer.data));
+if (answer.ok) cadflow.log(`Quoted: ${JSON.stringify(JSON.parse(text))}`);
+else cadflow.log(`No quote: example.com answered ${answer.status}.`);
+```
+
+In host code, `TextEncoder` and `TextDecoder` know UTF-8 only: `new TextDecoder('utf-16le')` throws a `RangeError`, and `decode` takes all of its bytes at once, with no `stream`.
 
 In host code, `cadflow` has `files`, `net` and `programs`, and the parts that need no page: commands, functions, settings, `notify` and `log`. The toolkit and events work only in page code, and throw `not-available` in the host; files, the network and programs throw it in page code. Host code calls its own page functions, and those of the packages it needs, in the tab on screen.
 
