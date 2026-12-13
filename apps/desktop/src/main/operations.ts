@@ -130,8 +130,8 @@ export function registerBrowserOperations(
     if (!allows(caller.access, needed)) throw new OperationError('not-allowed', `${id} needs ${needed} access.`);
     const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller) }).catch((error: unknown) => {
       // A command's own error, such as a folder that holds no package, is its failure, not a bug in
-      // cadflow. A refusal, and the errors any call can end with, stay as they are.
-      if (!(error instanceof OperationError) || ['command-not-found', 'not-available', 'not-allowed', 'invalid-args'].includes(error.code)) throw error;
+      // cadflow. The errors commands.run promises, such as the person's refusal, and bad arguments stay as they are.
+      if (!(error instanceof OperationError) || error.code in commandsRun.errors || error.code === 'invalid-args') throw error;
       throw new OperationError('failed', error.message, { cause: error });
     });
     return { ...(value === undefined ? {} : { result: value as never }), ...(stoppedBy ? { stoppedBy } : {}) };

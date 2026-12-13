@@ -58,6 +58,14 @@ describe('registerBrowserOperations', () => {
     const { commands, operations } = setUp();
     commands.register({ id: 'outside.allow', title: 'Allow the change a program asked for', person: true, run: () => {} });
     await expect(operations.call(commandsRun.name, { id: 'outside.allow' }, outside)).rejects.toMatchObject({ code: 'not-allowed' });
+    commands.register({
+      id: 'acme.change',
+      title: 'Change the model',
+      run: () => {
+        throw new OperationError('refused', 'The person refused the change.');
+      },
+    });
+    await expect(operations.call(commandsRun.name, { id: 'acme.change' }, outside)).rejects.toMatchObject({ code: 'refused' });
   });
 
   describe('packages.dev', () => {

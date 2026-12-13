@@ -1773,7 +1773,14 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [mate, { edit: 'joint', settings: { type: 'revolute', rotation: { axis: 'z', angle: 30 } } }], changing)).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('turns freely about its z axis') } });
     expect(await step(page, [mate, { edit: 'joint', parameters: { mateOffsetEnabled: true } }], changing)).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('joint is a mate: give its settings') } });
     expect(await step(page, [{ connector: { on: refs.a!, ref: 'c' } }, { edit: 'c', settings: { limits: null } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'c is a mate connector, which has no limits setting.' } });
+    // Checked as the edit leaves the mate, on top of what it was made with.
+    const turned = { mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }], rotation: { axis: 'z', angle: 30 }, ref: 'joint' } };
+    expect(await step(page, [turned, { edit: 'joint', settings: { type: 'revolute' } }], changing)).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('turns freely about its z axis') } });
+    const rail = { mate: { type: 'slider', between: [{ origin: refs.b! }, { origin: refs.a! }], limits: { z: { max: 10 } }, ref: 'rail' } };
+    expect(await step(page, [rail, { edit: 'rail', settings: { limits: { z: { min: 20 } } } }], changing)).toEqual({ error: { code: 'invalid-args', message: "rail's z limit would run from 20 mm to 10 mm: its min is more than its max." } });
     expect(page.writes().slice(before)).toEqual([]);
+    // Limits taken away by an earlier edit do not hold a later one back.
+    expect(await step(page, [rail, { edit: 'rail', settings: { limits: null } }, { edit: 'rail', settings: { limits: { z: { min: 20 } } } }], changing)).toMatchObject({ value: expect.any(Object) });
   });
 
   it('claims no undo for a step that made nothing', async () => {
@@ -2313,6 +2320,25 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ edit: refs.w!, settings: { flip: true } }])).toEqual({ error: { code: 'invalid-args', message: 'Width 3 is a width mate, which has no settings to edit: delete it and make it again with other sides.' } });
     expect(await step(page, [{ edit: refs.w!, parameters: { flipped: true } }])).toEqual({ error: { code: 'invalid-args', message: 'Width 3 is a width mate, which has no settings to edit: delete it and make it again with other sides.' } });
     expect(await step(page, [{ edit: refs.t!, parameters: { autoExtend: false } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('such as { settings: { flip: true } }') } });
+  });
+
+  it('hides and shows tangent and width mates, by a ref in the same step and by id', async () => {
+    const page = assembly();
+    const answer = await step(page, [
+      ...pair.slice(0, 2),
+      { connector: { on: 'a', ref: 'c' } },
+      { mate: { type: 'tangent', between: [{ instance: 'b', id: 'JHC' }, { instance: 'a', id: 'JKC' }], name: 'Cam', ref: 't' } },
+      { mate: { type: 'width', tab: [{ instance: 'b', id: 'JTG', at: 'centroid' }, { instance: 'b', id: 'JTK', at: 'centroid' }], width: [{ connector: 'c' }, { origin: 'a' }], ref: 'w' } },
+      { hide: 't' },
+      { hide: 'w' },
+    ]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    const { refs } = answer.value;
+    expect(page.tree().slice(2)).toEqual(['Mate connector 1', 'Cam (hidden)', 'Width 3 (hidden)']);
+    expect(await step(page, [{ show: refs.t! }, { show: refs.w! }])).toMatchObject({ value: {} });
+    expect(page.tree().slice(2)).toEqual(['Mate connector 1', 'Cam', 'Width 3']);
+    expect(await step(page, [{ hide: refs.t! }, { hide: refs.w! }])).toMatchObject({ value: {} });
+    expect(page.tree().slice(2)).toEqual(['Mate connector 1', 'Cam (hidden)', 'Width 3 (hidden)']);
   });
 
   it('starts limits it turns on from none, and checks an end given alone against the one it keeps', async () => {

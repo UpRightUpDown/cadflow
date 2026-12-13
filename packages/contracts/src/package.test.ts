@@ -133,6 +133,27 @@ describe('the settings a manifest declares', () => {
     expect(problems([standard, waiting('din', 'acme.standard')])).toEqual([]);
   });
 
+  it('refuses a setting shown when another has a value outside its limits, or a secret', () => {
+    const waiting = (is: unknown) => ({ id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.other', is } });
+    const colour = { id: 'acme.other', title: 'Colour', type: 'colour', default: '#e0792f' };
+    const number = { id: 'acme.other', title: 'Clearance', type: 'number', default: 1, min: 0, max: 5 };
+    const list = { id: 'acme.other', title: 'Prefixes', type: 'list', default: [] };
+    const secret = { id: 'acme.other', title: 'Key', type: 'secret' };
+    expect(problems([colour, waiting('orange')])).toEqual(['settings.1.when.is: acme.other never has the value "orange"']);
+    expect(problems([colour, waiting('#00ff88')])).toEqual([]);
+    expect(problems([number, waiting(6)])).toEqual(['settings.1.when.is: acme.other never has the value 6']);
+    expect(problems([number, waiting(5)])).toEqual([]);
+    expect(problems([list, waiting('')])).toEqual(['settings.1.when.is: acme.other never has the value ""']);
+    expect(problems([list, waiting('BP-')])).toEqual([]);
+    expect(problems([secret, waiting('abc')])).toEqual(['settings.1.when.is: acme.other never has the value "abc"']);
+  });
+
+  it('lets a setting wait on keys however long their spelling, as the keys are written short before they are compared', () => {
+    const key = { id: 'acme.other', title: 'Insert', type: 'key', default: 'Alt+Shift+I' };
+    const long = Array.from({ length: 3 }, () => 'control+option+shift+command+backspace').join(' ');
+    expect(problems([key, { id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.other', is: long } }])).toEqual([]);
+  });
+
   it('refuses a setting shown when a setting the package lacks, or itself, has a value', () => {
     expect(problems([{ id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.export', is: true } }])).toEqual([
       'settings.0.when.setting: acme.export is not a setting of this package',
