@@ -361,7 +361,7 @@ export class Hosts {
           const path = this.#pickedFile(running, message.picked).path;
           return await named(path, 'read', async () => {
             if ((await stat(path)).size > largestHostFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
-            return { value: await readFile(path, 'utf8') };
+            return { value: await readFile(path, message.as) };
           });
         });
       case 'writePicked':
@@ -369,7 +369,7 @@ export class Hosts {
           const file = this.#pickedFile(running, message.picked);
           if (!file.save) throw new OperationError('not-allowed', 'The person picked that file to open, so it can only be read. Pick it with { save: true } to change it.');
           return await named(file.path, 'write', async () => {
-            await writeFile(file.path, message.text);
+            await writeFile(file.path, Buffer.from(message.text, message.as));
             return { value: null };
           });
         });

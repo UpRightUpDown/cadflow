@@ -77,7 +77,8 @@ export const hostMessage = z.discriminatedUnion('type', [
   // A progress note the host's code shows, or changes, until it ends it.
   z.object({ type: z.literal('progress'), task: z.number().int(), text: text(300), done: z.number().min(0).max(1).optional(), cancellable: z.boolean() }),
   z.object({ type: z.literal('progressEnd'), task: z.number().int() }),
-  z.object({ type: z.literal('readPicked'), call: z.number().int(), picked: z.number().int() }),
-  z.object({ type: z.literal('writePicked'), call: z.number().int(), picked: z.number().int(), text: z.string().max(largestHostFile) }),
+  // The text is the file's bytes as base64 when `as` says so.
+  z.object({ type: z.literal('readPicked'), call: z.number().int(), picked: z.number().int(), as: z.enum(['utf8', 'base64']) }),
+  z.object({ type: z.literal('writePicked'), call: z.number().int(), picked: z.number().int(), text: z.string().max(Math.ceil(largestHostFile / 3) * 4), as: z.enum(['utf8', 'base64']) }),
 ]);
 export type HostMessage = z.infer<typeof hostMessage>;

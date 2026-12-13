@@ -204,6 +204,15 @@ describe('files', () => {
     expect(readFileSync(join(data, 'lists', 'parts.csv'), 'utf8')).toBe('bolt,2');
   });
 
+  it('writes and reads bytes as base64, and refuses text that is not base64 or an encoding it does not know', async () => {
+    const data = folder();
+    const h = host(go("await cadflow.files.write('bolt.bin', 'AAH/', { as: 'base64' }); const bad = await cadflow.files.write('bolt.bin', 'not base64!', { as: 'base64' }).catch((e) => e.code); const odd = await cadflow.files.read('bolt.bin', { as: 'hex' }).catch((e) => e.code); return [await cadflow.files.read('bolt.bin', { as: 'base64' }), bad, odd];"), {
+      grants: { data, folders: [], network: [], programs: [] },
+    });
+    expect(await h.call()).toEqual({ value: ['AAH/', 'invalid-args', 'invalid-args'] });
+    expect([...readFileSync(join(data, 'bolt.bin'))]).toEqual([0, 1, 255]);
+  });
+
   it('reads in a chosen folder, but changes it only when the setting allows', async () => {
     const chosen = folder();
     writeFileSync(join(chosen, 'parts.csv'), 'nut,4');

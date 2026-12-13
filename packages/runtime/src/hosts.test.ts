@@ -216,6 +216,14 @@ describe('Hosts', () => {
       expect(readFileSync(other, 'utf8')).toBe('nut,1');
     });
 
+    it('writes and reads the bytes of a file picked to save as base64, and refuses text that is not base64', async () => {
+      const { other } = files();
+      const { h } = hosts({}, { pick: async () => other });
+      h.sync([spec(tryIt("const file = await cadflow.files.pick({ save: true }); await cadflow.files.write(file, 'AAH/', { as: 'base64' }); const bad = await cadflow.files.write(file, 'not base64!', { as: 'base64' }).catch((e) => e.code); return [await cadflow.files.read(file, { as: 'base64' }), bad];"))]);
+      expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ value: ['AAH/', 'invalid-args'] });
+      expect([...readFileSync(other)]).toEqual([0, 1, 255]);
+    });
+
     it('reaches only the file picked: not another by path, nor a handle it made up', async () => {
       const { part, other } = files();
       writeFileSync(other, 'secret');

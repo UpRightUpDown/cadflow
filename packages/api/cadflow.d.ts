@@ -103,7 +103,7 @@ export interface PickedFile {
 }
 
 /** What `files.pick` asks for. */
-export interface PickOptions {
+export interface FilePickOptions {
   /** Ask where to save a file, which you may then write and read, in place of which file to open, which you may only read. */
   save?: boolean;
   /** The dialog's title, after your package's name. */
@@ -709,6 +709,11 @@ export interface ExportedFile {
  *   `onto` a connector, which fastens the new instance's origin to it. `from` can also be a tab in a
  *   version of another document, by the ids in its address, as Onshape's Insert dialog inserts from
  *   other documents, or a component of Onshape's standard content, inserted whole.
+ * - `replace` puts what `with` names in an instance's place, as Onshape's Replace instance does:
+ *   `with` takes what `insert` takes. The instance keeps its id, where it is and the mates on it, so
+ *   a longer bolt or another motor stays mated. With `all`, every instance of the same part in the
+ *   same configuration is replaced too. A mate on a face or edge the new part does not have is left
+ *   failing, so the step is taken back.
  * - `mate` joins two connectors with a mate of a kind, and Onshape moves instances to solve it: a
  *   fastened mate between two origins brings them together, whatever their `at`. To keep a gap,
  *   mate onto a connector placed there, or give the mate an offset with `edit`.
@@ -765,9 +770,15 @@ export interface ExportedFile {
  * parameters, such as `{ Size: 'M8', Finish: 'Zinc' }`. cadflow sets the lists and text; the rest,
  * such as material, keep the component's defaults. A name Onshape does not offer at any level is
  * refused before anything is made, with the names it does offer.
+ *
+ * A step reads what it inserts or replaces with from Onshape once, however many times it uses it, so
+ * forty bolts of one size cost the reads of one. Onshape limits how often an account reads standard
+ * content. When it answers that this account has asked too much, cadflow waits as long as Onshape
+ * asks and asks again, a few times at most, and answers `busy` when Onshape asks for a long wait.
  */
 export type AssemblyChange =
   | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; at?: Point; onto?: Connector; configuration?: { [input: string]: string }; ref?: string } }
+  | { replace: string; with: { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: { [input: string]: string } }; all?: boolean }
   | { suppress: string }
   | { unsuppress: string }
   | { group: { holds: string[]; name?: string; ref?: string } }
@@ -1330,14 +1341,15 @@ export interface Files {
    * const file = await cadflow.files.pick({ title: 'Choose a parts list', filters: [{ name: 'Lists', extensions: ['csv'] }] });
    * if (file) cadflow.log(`${file.name} has ${(await cadflow.files.read(file)).split('\n').length} lines.`);
    */
-  pick(options?: PickOptions): Promise<PickedFile | null>;
+  pick(options?: FilePickOptions): Promise<PickedFile | null>;
   /**
-   * Reads a text file, by path or as the person picked it, and answers its text.
+   * Reads a file, by path or as the person picked it, and answers its text, or its bytes as base64
+   * when you give `{ as: 'base64' }`.
    * @places app
    * @throws not-allowed The file is outside your data folder and the folders the person chose.
    * @throws file-not-found There is no such file, or it was picked before your host last stopped.
    * @throws too-large The file is larger than 50 MB.
-   * @throws invalid-args The path is not text.
+   * @throws invalid-args The path is not text, or `as` is not `text` or `base64`.
    * @throws not-available Page code called it: files exist only in host code.
    * @example
    * const folder = cadflow.settings.get('acme.folder');
@@ -1346,20 +1358,21 @@ export interface Files {
    *   cadflow.log(`parts.csv has ${text.split('\n').length} lines.`);
    * }
    */
-  read(path: string | PickedFile): Promise<string>;
+  read(path: string | PickedFile, options?: { as?: 'text' | 'base64' }): Promise<string>;
   /**
-   * Writes a text file, by path or as the person picked it to save, replacing one that is there and
-   * making the folders a path needs.
+   * Writes a file, by path or as the person picked it to save, replacing one that is there and
+   * making the folders a path needs. Give `{ as: 'base64' }` to write bytes, such as a .glb or .stl,
+   * from base64.
    * @places app
    * @throws not-allowed The file is outside your data folder and the folders the person chose, or in a folder you may only read, or the person picked it to open.
    * @throws file-not-found It was picked before your host last stopped.
-   * @throws too-large The text is larger than 50 MB.
-   * @throws invalid-args The path is not text.
+   * @throws too-large The file would be larger than 50 MB.
+   * @throws invalid-args The path is not text, `as` is not `text` or `base64`, or the text is not base64 when you said it is.
    * @throws not-available Page code called it: files exist only in host code.
    * @example
    * await cadflow.files.write('counts/today.json', JSON.stringify({ parts: 12 }));
    */
-  write(path: string | PickedFile, text: string): Promise<void>;
+  write(path: string | PickedFile, text: string, options?: { as?: 'text' | 'base64' }): Promise<void>;
   /**
    * Lists the files and folders in a folder: your data folder, without a path.
    * @places app
@@ -2096,7 +2109,7 @@ export interface AssemblyTools {
    * @places onshape
    * @throws invalid-args A change is not in a shape this function takes, a tab, part, instance, mate or connector is not there, a parameter does not exist or a value does not fit it, or `elementId` is no Assembly of the document. The message names it.
    * @throws cancelled A package's `model.changing` handler stopped the step. The message names it.
-   * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, or Onshape has not yet checked an instance's versions. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
+   * @throws busy A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `elementId`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment.
    * @throws cannot-edit The person can only view this document.
    * @throws rejected Onshape refused a change, such as a move that mates hold or a mate value it cannot reach, or the step left a mate or relation failing. Nothing of the step is left. The message is Onshape's own.
    * @throws wrong-place Without `elementId`, the tab on screen is not an Assembly. No workspace was open when you asked, or the tab on screen changed during the step and nothing of it is left.

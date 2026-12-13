@@ -133,10 +133,107 @@ const bootstrap = `'use strict';
       map.set(id, fn);
     };
     globalThis.cadflow = freeze({
-      commands: freeze({ handle: handle(commands, 'command', start.commands) }),
+      assembly: freeze({
+        billOfMaterials: pageOnlyAsync('assembly.billOfMaterials'),
+        change: pageOnlyAsync('assembly.change'),
+        configuration: pageOnlyAsync('assembly.configuration'),
+        export: pageOnlyAsync('assembly.export'),
+        massProperties: pageOnlyAsync('assembly.massProperties'),
+        mateValues: pageOnlyAsync('assembly.mateValues'),
+        measure: pageOnlyAsync('assembly.measure'),
+        setPartNumber: pageOnlyAsync('assembly.setPartNumber'),
+        tree: pageOnlyAsync('assembly.tree'),
+      }),
+      commands: freeze({
+        handle: handle(commands, 'command', start.commands),
+      }),
+      document: freeze({
+        addVariableStudio: pageOnlyAsync('document.addVariableStudio'),
+        featureStudios: pageOnlyAsync('document.featureStudios'),
+        info: pageOnlyAsync('document.info'),
+        name: pageOnlyAsync('document.name'),
+        setUnits: pageOnlyAsync('document.setUnits'),
+        switchWorkspace: pageOnlyAsync('document.switchWorkspace'),
+        units: pageOnlyAsync('document.units'),
+      }),
+      documents: freeze({
+        contents: pageOnlyAsync('documents.contents'),
+        find: pageOnlyAsync('documents.find'),
+        versions: pageOnlyAsync('documents.versions'),
+      }),
+      events: freeze({
+        emit: pageOnlyAsync('events.emit'),
+        on: pageOnly('events.on'),
+      }),
+      files: freeze({
+        dataFolder: () => start.grants.data,
+        list: (path) => ask('files.list', { path: path === undefined ? '' : path }),
+        pick: (options) => {
+          const { save, title, filters } = options || {};
+          return ask('files.pick', { save: save === true, title: title === undefined ? '' : S(title), filters: filters === undefined ? [] : filters });
+        },
+        read: (path, options) => {
+          const as = options && options.as !== undefined ? { as: S(options.as) } : {};
+          return picked(path) ? ask('files.readPicked', { picked: path.picked, ...as }) : ask('files.read', { path, ...as });
+        },
+        remove: (path) => ask('files.remove', { path }),
+        write: (path, text, options) => {
+          const as = options && options.as !== undefined ? { as: S(options.as) } : {};
+          return picked(path) ? ask('files.writePicked', { picked: path.picked, text: S(text), ...as }) : ask('files.write', { path, text: S(text), ...as });
+        },
+      }),
       functions: freeze({
-        handle: handle(functions, 'function', start.functions),
         call: (id, args) => ask('call', { function: S(id), args: args === undefined ? {} : args }),
+        handle: handle(functions, 'function', start.functions),
+      }),
+      log: log('info'),
+      net: freeze({
+        fetch: (url, init) => {
+          const { method, headers, body } = init || {};
+          return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }) });
+        },
+      }),
+      notify: (text) => { send({ op: 'notice', text: S(text) }); },
+      onshape: freeze({
+        closeDialog: pageOnlyAsync('onshape.closeDialog'),
+        commands: pageOnlyAsync('onshape.commands'),
+        commit: pageOnlyAsync('onshape.commit'),
+        redo: pageOnlyAsync('onshape.redo'),
+        run: pageOnlyAsync('onshape.run'),
+        undo: pageOnlyAsync('onshape.undo'),
+      }),
+      partStudio: freeze({
+        change: pageOnlyAsync('partStudio.change'),
+        configuration: pageOnlyAsync('partStudio.configuration'),
+        export: pageOnlyAsync('partStudio.export'),
+        feature: pageOnlyAsync('partStudio.feature'),
+        featureTypes: pageOnlyAsync('partStudio.featureTypes'),
+        features: pageOnlyAsync('partStudio.features'),
+        folders: pageOnlyAsync('partStudio.folders'),
+        geometry: pageOnlyAsync('partStudio.geometry'),
+        massProperties: pageOnlyAsync('partStudio.massProperties'),
+        measure: pageOnlyAsync('partStudio.measure'),
+        parts: pageOnlyAsync('partStudio.parts'),
+        sketch: pageOnlyAsync('partStudio.sketch'),
+        variables: pageOnlyAsync('partStudio.variables'),
+      }),
+      programs: freeze({
+        run: (name, args, options) => ask('run', { name: S(name), args: args === undefined ? [] : args, ...(options && options.input !== undefined ? { input: S(options.input) } : {}) }),
+      }),
+      screen: freeze({
+        ask: pageOnlyAsync('screen.ask'),
+        menu: pageOnly('screen.menu'),
+        pick: pageOnlyAsync('screen.pick'),
+        progress,
+        show: pageOnly('screen.show'),
+        takeInput: pageOnly('screen.takeInput'),
+        toolbar: pageOnly('screen.toolbar'),
+        topRow: pageOnly('screen.topRow'),
+      }),
+      selection: freeze({
+        items: pageOnlyAsync('selection.items'),
+        pointer: pageOnlyAsync('selection.pointer'),
+        set: pageOnlyAsync('selection.set'),
       }),
       settings: freeze({
         get: (id) => {
@@ -144,38 +241,29 @@ const bootstrap = `'use strict';
           return settings[id];
         },
       }),
-      files: freeze({
-        dataFolder: () => start.grants.data,
-        pick: (options) => {
-          const { save, title, filters } = options || {};
-          return ask('files.pick', { save: save === true, title: title === undefined ? '' : S(title), filters: filters === undefined ? [] : filters });
-        },
-        read: (path) => (picked(path) ? ask('files.readPicked', { picked: path.picked }) : ask('files.read', { path })),
-        write: (path, text) => (picked(path) ? ask('files.writePicked', { picked: path.picked, text: S(text) }) : ask('files.write', { path, text: S(text) })),
-        list: (path) => ask('files.list', { path: path === undefined ? '' : path }),
-        remove: (path) => ask('files.remove', { path }),
+      variableStudio: freeze({
+        addVariable: pageOnlyAsync('variableStudio.addVariable'),
+        deleteVariable: pageOnlyAsync('variableStudio.deleteVariable'),
+        setVariable: pageOnlyAsync('variableStudio.setVariable'),
+        variables: pageOnlyAsync('variableStudio.variables'),
       }),
-      net: freeze({
-        fetch: (url, init) => {
-          const { method, headers, body } = init || {};
-          return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }) });
-        },
+      view: freeze({
+        camera: pageOnlyAsync('view.camera'),
+        fit: pageOnlyAsync('view.fit'),
+        graphics: pageOnlyAsync('view.graphics'),
+        highlight: pageOnlyAsync('view.highlight'),
+        isolate: pageOnlyAsync('view.isolate'),
+        namedViews: pageOnlyAsync('view.namedViews'),
+        renderMode: pageOnlyAsync('view.renderMode'),
+        section: pageOnlyAsync('view.section'),
+        setCamera: pageOnlyAsync('view.setCamera'),
+        setGraphics: pageOnlyAsync('view.setGraphics'),
+        setPartLook: pageOnlyAsync('view.setPartLook'),
+        setRenderMode: pageOnlyAsync('view.setRenderMode'),
+        setSection: pageOnlyAsync('view.setSection'),
+        showNamedView: pageOnlyAsync('view.showNamedView'),
+        turnTo: pageOnlyAsync('view.turnTo'),
       }),
-      programs: freeze({
-        run: (name, args, options) => ask('run', { name: S(name), args: args === undefined ? [] : args, ...(options && options.input !== undefined ? { input: S(options.input) } : {}) }),
-      }),
-      events: freeze({ on: pageOnly('events.on'), emit: pageOnlyAsync('events.emit') }),
-      document: freeze({ info: pageOnlyAsync('document.info'), name: pageOnlyAsync('document.name'), units: pageOnlyAsync('document.units'), setUnits: pageOnlyAsync('document.setUnits'), switchWorkspace: pageOnlyAsync('document.switchWorkspace'), addVariableStudio: pageOnlyAsync('document.addVariableStudio'), featureStudios: pageOnlyAsync('document.featureStudios') }),
-      documents: freeze({ find: pageOnlyAsync('documents.find'), versions: pageOnlyAsync('documents.versions'), contents: pageOnlyAsync('documents.contents') }),
-      variableStudio: freeze({ variables: pageOnlyAsync('variableStudio.variables'), setVariable: pageOnlyAsync('variableStudio.setVariable'), addVariable: pageOnlyAsync('variableStudio.addVariable'), deleteVariable: pageOnlyAsync('variableStudio.deleteVariable') }),
-      partStudio: freeze({ features: pageOnlyAsync('partStudio.features'), feature: pageOnlyAsync('partStudio.feature'), sketch: pageOnlyAsync('partStudio.sketch'), parts: pageOnlyAsync('partStudio.parts'), geometry: pageOnlyAsync('partStudio.geometry'), folders: pageOnlyAsync('partStudio.folders'), variables: pageOnlyAsync('partStudio.variables'), configuration: pageOnlyAsync('partStudio.configuration'), featureTypes: pageOnlyAsync('partStudio.featureTypes'), measure: pageOnlyAsync('partStudio.measure'), massProperties: pageOnlyAsync('partStudio.massProperties'), change: pageOnlyAsync('partStudio.change'), export: pageOnlyAsync('partStudio.export') }),
-      assembly: freeze({ tree: pageOnlyAsync('assembly.tree'), configuration: pageOnlyAsync('assembly.configuration'), mateValues: pageOnlyAsync('assembly.mateValues'), billOfMaterials: pageOnlyAsync('assembly.billOfMaterials'), setPartNumber: pageOnlyAsync('assembly.setPartNumber'), measure: pageOnlyAsync('assembly.measure'), massProperties: pageOnlyAsync('assembly.massProperties'), change: pageOnlyAsync('assembly.change'), export: pageOnlyAsync('assembly.export') }),
-      view: freeze({ turnTo: pageOnlyAsync('view.turnTo'), fit: pageOnlyAsync('view.fit'), camera: pageOnlyAsync('view.camera'), setCamera: pageOnlyAsync('view.setCamera'), namedViews: pageOnlyAsync('view.namedViews'), showNamedView: pageOnlyAsync('view.showNamedView'), renderMode: pageOnlyAsync('view.renderMode'), setRenderMode: pageOnlyAsync('view.setRenderMode'), section: pageOnlyAsync('view.section'), setSection: pageOnlyAsync('view.setSection'), graphics: pageOnlyAsync('view.graphics'), setGraphics: pageOnlyAsync('view.setGraphics'), setPartLook: pageOnlyAsync('view.setPartLook'), highlight: pageOnlyAsync('view.highlight'), isolate: pageOnlyAsync('view.isolate') }),
-      selection: freeze({ items: pageOnlyAsync('selection.items'), pointer: pageOnlyAsync('selection.pointer'), set: pageOnlyAsync('selection.set') }),
-      onshape: freeze({ commands: pageOnlyAsync('onshape.commands'), run: pageOnlyAsync('onshape.run'), commit: pageOnlyAsync('onshape.commit'), closeDialog: pageOnlyAsync('onshape.closeDialog'), undo: pageOnlyAsync('onshape.undo'), redo: pageOnlyAsync('onshape.redo') }),
-      screen: freeze({ show: pageOnly('screen.show'), progress, ask: pageOnlyAsync('screen.ask'), pick: pageOnlyAsync('screen.pick'), takeInput: pageOnly('screen.takeInput'), topRow: pageOnly('screen.topRow'), toolbar: pageOnly('screen.toolbar'), menu: pageOnly('screen.menu') }),
-      notify: (text) => { send({ op: 'notice', text: S(text) }); },
-      log: log('info'),
     });
     globalThis.console = freeze({ log: log('info'), info: log('info'), debug: log('info'), warn: log('warn'), error: log('error') });
     globalThis.setTimeout = timer(false);
@@ -238,20 +326,21 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('progress'), task: id, text: z.string(), done: z.number().optional(), cancellable: z.boolean() }),
   z.object({ op: z.literal('progressEnd'), task: id }),
   z.object({ op: z.literal('call'), id, function: z.string(), args: z.unknown() }),
-  z.object({ op: z.literal('files.read'), id, path: z.unknown() }),
+  z.object({ op: z.literal('files.read'), id, path: z.unknown(), as: z.string().optional() }),
   z.object({ op: z.literal('files.list'), id, path: z.unknown() }),
   z.object({ op: z.literal('files.remove'), id, path: z.unknown() }),
-  z.object({ op: z.literal('files.write'), id, path: z.unknown(), text: z.string() }),
+  z.object({ op: z.literal('files.write'), id, path: z.unknown(), text: z.string(), as: z.string().optional() }),
   z.object({ op: z.literal('files.pick'), id, save: z.boolean(), title: z.string(), filters: z.unknown() }),
-  z.object({ op: z.literal('files.readPicked'), id, picked: z.number() }),
-  z.object({ op: z.literal('files.writePicked'), id, picked: z.number(), text: z.string() }),
+  z.object({ op: z.literal('files.readPicked'), id, picked: z.number(), as: z.string().optional() }),
+  z.object({ op: z.literal('files.writePicked'), id, picked: z.number(), text: z.string(), as: z.string().optional() }),
   z.object({ op: z.literal('fetch'), id, url: z.string(), method: z.string(), headers: z.unknown(), body: z.string().optional() }),
   z.object({ op: z.literal('run'), id, name: z.string(), args: z.unknown(), input: z.string().optional() }),
 ]);
 type FromContext = z.infer<typeof fromContext>;
 
-// A message from the context larger than this is dropped: a file or request body of up to 50 MB fits.
-const largestMessage = 64 * 1024 * 1024;
+// A message from the context larger than this is dropped: a file or request body of up to 50 MB
+// fits, and so does an answer of up to 50 MB as base64.
+const largestMessage = 80 * 1024 * 1024;
 const largestOutput = 10 * 1024 * 1024;
 const requestLimit = 60_000;
 const programLimit = 10 * 60_000;
@@ -343,15 +432,24 @@ export function startHost(port: HostPort): void {
         return toMain(m.id, (call) => ({ type: 'pick', call, save: m.save, title: m.title.slice(0, 200), filters: filters.data }));
       }
       case 'files.readPicked':
-        return toMain(m.id, (call) => ({ type: 'readPicked', call, picked: Math.trunc(m.picked) }));
-      case 'files.writePicked':
-        if (m.text.length > largestHostFile) return reply(m.id, () => Promise.reject(new OperationError('too-large', 'The text is larger than 50 MB.')));
-        return toMain(m.id, (call) => ({ type: 'writePicked', call, picked: Math.trunc(m.picked), text: m.text }));
+      case 'files.writePicked': {
+        let as: 'utf8' | 'base64';
+        try {
+          as = encodingOf(m.as, 'as');
+          if (m.op === 'files.writePicked' && bytesOf(m.text, as).length > largestHostFile) throw new OperationError('too-large', 'The file would be larger than 50 MB.');
+        } catch (error) {
+          return reply(m.id, () => Promise.reject(error));
+        }
+        return m.op === 'files.readPicked'
+          ? toMain(m.id, (call) => ({ type: 'readPicked', call, picked: Math.trunc(m.picked), as }))
+          : toMain(m.id, (call) => ({ type: 'writePicked', call, picked: Math.trunc(m.picked), text: m.text, as }));
+      }
       case 'files.read':
         return reply(m.id, () => {
           const path = place(roots, grants, m.path, false);
+          const as = encodingOf(m.as, 'as');
           if (statSync(path).size > largestHostFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
-          return readFileSync(path, 'utf8');
+          return readFileSync(path, as);
         });
       case 'files.list':
         return reply(m.id, () =>
@@ -361,9 +459,10 @@ export function startHost(port: HostPort): void {
         );
       case 'files.write':
         return reply(m.id, () => {
+          const bytes = bytesOf(m.text, encodingOf(m.as, 'as'));
           const path = place(roots, grants, m.path, true);
           mkdirSync(dirname(path), { recursive: true });
-          writeFileSync(path, m.text);
+          writeFileSync(path, bytes);
         });
       case 'files.remove':
         return reply(m.id, () => {
@@ -507,6 +606,19 @@ function place(roots: Root[], grants: HostGrants, path: unknown, write: boolean)
 }
 
 const headersOf = z.record(z.string(), z.string());
+
+// Every string that may hold bytes takes an option of 'text', the default, or 'base64'.
+function encodingOf(as: string | undefined, name: string): 'utf8' | 'base64' {
+  if (as === undefined || as === 'text') return 'utf8';
+  if (as === 'base64') return 'base64';
+  throw new OperationError('invalid-args', `Give ${name} as 'text' or 'base64'.`);
+}
+
+// Node skips what is not base64 and keeps going, which would send or write other bytes than meant.
+function bytesOf(text: string, encoding: 'utf8' | 'base64'): Buffer {
+  if (encoding === 'base64' && (text.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(text))) throw new OperationError('invalid-args', 'That is not base64.');
+  return Buffer.from(text, encoding);
+}
 
 /** Sends a request to a host the manifest named, and follows redirects only to hosts it named. */
 async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }>): Promise<{ status: number; ok: boolean; headers: Record<string, string>; text: string }> {
