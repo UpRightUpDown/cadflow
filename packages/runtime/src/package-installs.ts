@@ -256,7 +256,7 @@ export class PackageInstalls {
         });
       } catch (error) {
         if (!cleared || !(error instanceof Error) || /secrets are cleared/i.test(error.message)) throw error;
-        throw new OperationError(error instanceof OperationError ? error.code : 'not-saved', `${error.message} Its secrets are cleared.`);
+        throw new OperationError(error instanceof OperationError ? error.code : 'not-saved', `${error.message} ${name} is not removed, but its secrets are cleared.`, { cause: error });
       } finally {
         this.#onChange();
       }

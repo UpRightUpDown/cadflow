@@ -430,7 +430,7 @@ describe('removing packages', () => {
     await installs.agree('acme.notes');
     settings.set('acme.notes.token', 'tk-1');
     writeFileSync(join(folder, 'packages.json'), '{ "on": [ }');
-    await expect(installs.remove('acme.notes', false)).rejects.toMatchObject({ code: 'not-saved', message: expect.stringContaining('Its secrets are cleared') });
+    await expect(installs.remove('acme.notes', false)).rejects.toMatchObject({ code: 'not-saved', message: expect.stringContaining('Acme notes is not removed, but its secrets are cleared') });
     expect([...secrets.kept.keys()]).toEqual([]);
   });
 
