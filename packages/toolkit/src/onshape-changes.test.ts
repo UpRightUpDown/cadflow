@@ -1530,6 +1530,17 @@ describe('onshapeChanges', () => {
       expect(page.lists.undoStrings).toEqual([]);
     });
 
+    it('takes back a variable a later part set, to where it was before an earlier part moved it', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const seed = [{ addVariable: { name: 'height', expression: '10 mm' } }, { addVariable: { name: 'width', expression: '40 mm' } }];
+      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(seed) })).toHaveProperty('value');
+      const { more } = parts(plan([{ setVariable: 'width', expression: '60 mm +' }]));
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ deleteVariable: 'height' }]), more });
+      expect(answer).toMatchObject({ error: { code: 'rejected' } });
+      expect(page.features()).toEqual(['Variable 1', 'Variable 2']);
+    });
+
     it('stops at once when asked while it waits for the next part', async () => {
       const page = studio();
       const changes = onshapeChanges({ fail: [] }, page.root);
