@@ -2044,7 +2044,7 @@ describe('onshapeChanges in an Assembly', () => {
     if (!('value' in made)) throw new Error(made.error.message);
     const g = made.value.refs.g!;
     expect(await step(page, [{ configure: g, values: { Threaded: true } }], changing)).toHaveProperty('value');
-    const length = page.state().instances[g]!.configuration.Length!;
+    const length = String(page.state().instances[g]!.configuration?.Length);
     expect(length).not.toBe('12.3456789012 mm');
     expect(Math.abs(Number.parseFloat(length) - 12.345678901234567)).toBeLessThan(1e-12);
   });
