@@ -1,6 +1,6 @@
 # Installers for Windows (NSIS), macOS (DMG and zip) and Linux (AppImage), unsigned.
-# The release workflow runs this on a version tag and publishes to a draft GitHub Release, with the
-# latest*.yml files the updater reads. Publishing the draft is a person's choice. See docs/operations/releasing.md.
+# The release workflow runs this on a version tag and uploads to a draft GitHub Release, with the
+# latest*.yml files the updater reads, then publishes it. See docs/operations/releasing.md.
 appId: com.upright.cadflow
 productName: cadflow
 directories:

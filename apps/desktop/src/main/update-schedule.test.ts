@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UpdateSchedule } from './update-schedule.ts';
+import type { CheckResult } from './updates.ts';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-function schedule(mode: Parameters<UpdateSchedule['setMode']>[0]) {
-  const check = vi.fn<() => Promise<void>>(async () => {});
+function schedule(mode: Parameters<UpdateSchedule['setMode']>[0], result: CheckResult = 'current') {
+  const check = vi.fn<() => Promise<CheckResult>>(async () => result);
   const updates = new UpdateSchedule(check);
   updates.setMode(mode);
   return { check, updates };
@@ -47,6 +48,27 @@ describe('UpdateSchedule', () => {
     expect(check).toHaveBeenCalledTimes(1);
     updates.setMode('automatic');
     vi.advanceTimersByTime(3_600_000);
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+
+  it('checks 15 seconds after the computer wakes when automatic, and not otherwise', () => {
+    const { check, updates } = schedule('automatic');
+    vi.advanceTimersByTime(30_000);
+    updates.woke();
+    vi.advanceTimersByTime(15_000);
+    expect(check).toHaveBeenCalledTimes(2);
+    updates.setMode('start');
+    updates.woke();
+    vi.advanceTimersByTime(3_600_000);
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+
+  it('tries a failed check once more two minutes later', async () => {
+    const { check } = schedule('automatic', 'failed');
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(check).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(120_000);
     expect(check).toHaveBeenCalledTimes(2);
   });
 });
