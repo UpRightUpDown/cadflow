@@ -44,15 +44,15 @@ try {
   );
   const added = (await read()).inputs.filter((i) => i.type !== 'list');
   assert.deepEqual(added, [
-    { id: 'Shaft_length', name: 'Shaft length', type: 'quantity', units: 'inch', min: 0.5, max: 48, default: '4 in' },
-    { id: 'Count', name: 'Count', type: 'quantity', units: '', min: 1, max: 10, default: '2' },
+    { id: 'Shaft_length', name: 'Shaft length', type: 'length', units: 'inch', min: 0.5, max: 48, default: '4 in' },
+    { id: 'Count', name: 'Count', type: 'integer', units: '', min: 1, max: 10, default: '2' },
     { id: 'Chamfered', name: 'Chamfered', type: 'checkbox', default: false },
     { id: 'Label', name: 'Label', type: 'text', default: 'A' },
   ]);
   console.log(`  added ${added.map((i) => `${i.name} (${i.type}${i.units ? `, ${i.units}` : ''})`).join(', ')}`);
 
-  // The Part Studio shown in values of each, a length in other units and then as a plain number.
-  done(await change([{ configuration: { Shaft_length: '150 mm', Count: 3, Chamfered: true, Label: 'B' } }]));
+  // The Part Studio shown in values of each, a length in other units and then as a plain number, by name and by id.
+  done(await change([{ configuration: { 'Shaft length': '150 mm', Count: 3, Chamfered: true, Label: 'B' } }]));
   assert.deepEqual((await read()).values, { List_cadflowSize: 'Default', Shaft_length: '150 mm', Count: '3', Chamfered: true, Label: 'B' });
   done(await change([{ configuration: { Shaft_length: 6 } }]));
   const shown = (await read()).values;

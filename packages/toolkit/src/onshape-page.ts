@@ -484,7 +484,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const elementId = String(get(use('activeElement'), 'elementId'));
         const found = service.getElementConfiguration(elementId)?.configurationParameters ?? [];
         if (!Array.isArray(found)) throw new Missing('Found the configuration, but not in the shape cadflow expects.');
-        type Input = { getMessageName(): string; parameterId: string; parameterName: string; defaultValue?: unknown; options?: { option: string; optionName: string }[]; rangeAndDefault?: { units?: string; minValue?: number; maxValue?: number; defaultValue?: number } };
+        type Input = { getMessageName(): string; parameterId: string; parameterName: string; defaultValue?: unknown; quantityType?: number; options?: { option: string; optionName: string }[]; rangeAndDefault?: { units?: string; minValue?: number; maxValue?: number; defaultValue?: number } };
         const types: Record<string, string> = { Enum: 'list', Boolean: 'checkbox', Quantity: 'quantity', String: 'text' };
         // Onshape's units, as an expression writes them.
         const unitWords: Record<string, string> = { millimeter: 'mm', centimeter: 'cm', meter: 'm', inch: 'in', foot: 'ft', yard: 'yd', degree: 'deg', radian: 'rad' };
@@ -502,7 +502,9 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
                 : type === 'checkbox'
                   ? { default: input.defaultValue === true }
                   : { default: String(input.defaultValue ?? '') };
-          return { id: input.parameterId, name: input.parameterName, type, ...about };
+          // A number input by its kind, in the words a new input takes.
+          const shownType = type === 'quantity' ? ({ 1: 'integer', 2: 'real', 3: 'length', 4: 'angle' } as Record<number, string>)[input.quantityType ?? 0] ?? (units === '' ? 'real' : units === 'degree' || units === 'radian' ? 'angle' : 'length') : type;
+          return { id: input.parameterId, name: input.parameterName, type: shownType, ...about };
         });
         // The plain configuration gives each value as text, and leaves out an input at its default.
         const set = service.getElementConfigurationPlainObject(elementId) ?? {};

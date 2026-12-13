@@ -183,6 +183,12 @@ try {
   assert.deepEqual(await entries(derived), { failing: false, entries: [['value', length, short, null], ['value', 'Width', '20 mm', null], set[2]!, set[3]!] });
   console.log('  set to Short, 20 mm, Hollow and B again, which takes the pass-through off');
 
+  // A number out of the other Part Studio's range is refused as Onshape builds it, and taken back.
+  const far = (await attempt([{ edit: derived, parameters: { partStudio: { Width: '500 mm' } } }])) as { code: string; message: string };
+  assert.equal(far.code, 'rejected', JSON.stringify(far));
+  assert.deepEqual((await entries(derived)).entries[1], ['value', 'Width', '20 mm', null]);
+  console.log(`  refused out of range: ${far.message}`);
+
   // A value of the wrong kind is refused before anything is sent.
   const wrong = (await attempt([{ edit: derived, parameters: { partStudio: { Hollow: 'yes' } } }])) as { code: string; message: string };
   assert.equal(wrong.code, 'invalid-args', JSON.stringify(wrong));

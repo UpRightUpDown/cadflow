@@ -948,17 +948,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     };
     const inputNow = (id: string) => inputs().find((i) => i.getParameterId() === id);
     const optionsNow = (id: string) => inputNow(id)?.gbtConfigurationParameter.options ?? [];
-    // An input by its id, or by the ref an earlier change in the step gave the input it added.
+    // An input by its id or name, or by the ref an earlier change in the step gave the input it added.
     const input = (given: string, list = false): string => {
       const ref = known.get(given);
       if (ref?.type === 'input') {
         if (list && notLists.has(ref.featureId)) throw new RangeError(`${given} is not a list input, so it has no options.`);
         return ref.featureId;
       }
-      const found = inputNow(given);
+      const found = inputNow(given) ?? inputs().find((i) => i.getDisplayName() === given);
       if (ref || !found) throw new RangeError(`${given} is not a configuration input of this Part Studio, nor a ref an earlier change in this step gave to one. Read the inputs with partStudio.configuration().`);
       if (list && !Array.isArray(found.gbtConfigurationParameter.options)) throw new RangeError(`${found.getDisplayName()} is not a list input, so it has no options.`);
-      return given;
+      return found.getParameterId();
     };
     // The option names each input gains from the step's earlier changes, by the input's id, so a
     // later change can name them before Onshape has made them.
@@ -1851,6 +1851,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   type Spec = Msg & { parameterId: string; parameterName: string; enumName?: string; defaultValue?: unknown; options?: { option: string; optionName: string }[]; quantityType?: number; rangeAndDefault?: { units?: string; minValue?: number; maxValue?: number; defaultValue?: number } };
   type Given = string | number | boolean;
   const inputTypes: Record<string, string> = { Enum: 'list', Boolean: 'checkbox', Quantity: 'quantity', String: 'text' };
+  const quantityWords: Record<number, string> = { 1: 'integer', 2: 'real', 3: 'length', 4: 'angle' };
   // Onshape's units, as an expression writes them.
   const unitWords: Record<string, string> = { millimeter: 'mm', centimeter: 'cm', meter: 'm', inch: 'in', foot: 'ft', yard: 'yd', degree: 'deg', radian: 'rad' };
   const expressionOf = (n: number, units: string) => (units ? `${n} ${unitWords[units] ?? units}` : String(n));
@@ -1923,7 +1924,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const [x, y] = [valueIn(a, units), valueIn(b, units)];
         return x !== null && y !== null ? Math.abs(x - y) <= 1e-9 * Math.max(1, Math.abs(x)) : a.trim() === b.trim();
       };
-      return { id, name, type, ...about, spec, fallback, set, choose, same };
+      // A number input is read by its kind, in the words `addInput` takes.
+      const shownType = type === 'quantity' ? (quantityWords[spec.quantityType ?? 0] ?? (units === '' ? 'real' : units === 'degree' || units === 'radian' ? 'angle' : 'length')) : type;
+      return { id, name, type: shownType, ...about, spec, fallback, set, choose, same };
     });
   // A configuration's value as a parameter, or an instance's definition, holds it, read as `set`
   // answers it. A definition holds a length or an angle in metres or radians, given here in the

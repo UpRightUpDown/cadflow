@@ -212,8 +212,8 @@ export type FeatureReference = { feature: string };
  *   takes its parts in: the value of each input of that Part Studio, by their ids, as a
  *   `ConfigurationValue`, such as `{ List_abc: 'Large', Length: '12.5 in' }`. A list takes an
  *   option's id here. Inputs left out keep their values. An input passed through from this Part
- *   Studio's configuration takes the value and follows it no more. A number is not checked against
- *   that input's range here, so keep it in range. cadflow sets only a reference that points at a
+ *   Studio's configuration takes the value and follows it no more. A number out of that input's
+ *   range is refused as Onshape builds the step. cadflow sets only a reference that points at a
  *   Part Studio already, as Onshape's dialog makes one.
  */
 export type ParameterValue = ItemValue | { [id: string]: ItemValue }[];
@@ -315,11 +315,14 @@ export interface ConfigurationInput {
   id: string;
   /** The name shown in the configuration panel, such as `Size`. */
   name: string;
-  /** What kind of input it is. */
-  type: 'list' | 'checkbox' | 'quantity' | 'text';
+  /**
+   * What kind of input it is, in the words a new input takes: a number is an `integer`, a `real`
+   * number, a `length` or an `angle`.
+   */
+  type: 'list' | 'checkbox' | 'text' | 'integer' | 'real' | 'length' | 'angle';
   /** A list's options, by the id that sets it and the name shown. */
   options?: { id: string; name: string }[];
-  /** A quantity's units, as Onshape names them, such as `inch`, or `''` for a count or a plain number. */
+  /** A number's units, as Onshape names them, such as `inch`, or `''` for an integer or a real number. */
   units?: string;
   /** The smallest value a quantity takes, in its units. */
   min?: number;
@@ -484,7 +487,8 @@ export interface NewFolder {
  * A Part Studio's configuration: `addInput` adds an input, as `NewInput` says; `addOption` adds an
  * option to a list input; `renameInput` and `deleteInput` rename and delete one; `configuration`
  * shows the Part Studio with each input named set to a `ConfigurationValue`. An input is named by
- * its id, as `partStudio.configuration` gives it, or by the `ref` of the `addInput` that made it.
+ * its id or name, as `partStudio.configuration` gives them, or by the `ref` of the `addInput` that
+ * made it.
  * Onshape makes an option's id from its name, such as `Extra_large`.
  *
  * `passThrough` makes a feature's reference to another Part Studio, such as a Derived feature's,

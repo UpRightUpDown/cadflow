@@ -79,7 +79,7 @@ function page(elementType = 0) {
     inputs: [
       { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_size', parameterName: 'Size', defaultValue: 'Small', options: [{ option: 'Small', optionName: 'Small' }, { option: 'Large_1', optionName: 'Large' }] }) },
       { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterBoolean', { parameterId: 'holes', parameterName: 'Holes', defaultValue: false }) },
-      { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterQuantity', { parameterId: 'Length', parameterName: 'Length', rangeAndDefault: { units: 'inch', minValue: 0.5, maxValue: 48, defaultValue: 4 } }) },
+      { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterQuantity', { parameterId: 'Length', parameterName: 'Length', quantityType: 3, rangeAndDefault: { units: 'inch', minValue: 0.5, maxValue: 48, defaultValue: 4 } }) },
       { gbtConfigurationParameter: message('bsedit.GBTMConfigurationParameterString', { parameterId: 'Note', parameterName: 'Note', defaultValue: 'A' }) },
     ],
     // As Onshape's plain configuration gives it: each value as text, none for an input at its default.
@@ -181,7 +181,7 @@ describe('onshapePage', () => {
         inputs: [
           { id: 'List_size', name: 'Size', type: 'list', options: [{ id: 'Small', name: 'Small' }, { id: 'Large_1', name: 'Large' }], default: 'Small' },
           { id: 'holes', name: 'Holes', type: 'checkbox', default: false },
-          { id: 'Length', name: 'Length', type: 'quantity', units: 'inch', min: 0.5, max: 48, default: '4 in' },
+          { id: 'Length', name: 'Length', type: 'length', units: 'inch', min: 0.5, max: 48, default: '4 in' },
           { id: 'Note', name: 'Note', type: 'text', default: 'A' },
         ],
         values: { List_size: 'Large_1', holes: true, Length: '150 mm', Note: 'A' },

@@ -1019,6 +1019,9 @@ describe('onshapeChanges', () => {
     const size = made.value.refs.s!;
     expect(await run([{ addOption: size, name: 'Huge' }, { configuration: { [size]: 'Huge' } }])).toHaveProperty('value');
     expect(page.configuration().current).toEqual({ [size]: 'Huge' });
+    // By its name, as the panel shows it.
+    expect(await run([{ configuration: { Size: 'Large' } }])).toHaveProperty('value');
+    expect(page.configuration().current).toEqual({ [size]: 'Large' });
     page.sent.length = 0;
     expect(await run([{ addInput: { name: 'Finish', options: ['Matte'], ref: 'f' } }, { configuration: { f: 'Matte', [size]: 'Nope' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Size has no option Nope') } });
     expect(page.sent).toEqual([]);

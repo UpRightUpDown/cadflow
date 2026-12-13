@@ -1573,8 +1573,8 @@ describe('onshapeChanges in an Assembly', () => {
     expect((await read()).values).toEqual({ List_size: 'Small', Length: '50.8 mm', Count: '3', Threaded: true, Note: 'cut' });
     expect((await read()).inputs).toEqual([
       { id: 'List_size', name: 'Size', type: 'list', options: [{ id: 'Small', name: 'Small' }, { id: 'Large', name: 'Large' }], default: 'Small' },
-      { id: 'Length', name: 'Length', type: 'quantity', units: 'millimeter', min: 10, max: 500, default: '100 mm' },
-      { id: 'Count', name: 'Count', type: 'quantity', units: '', min: 1, max: 10, default: '2' },
+      { id: 'Length', name: 'Length', type: 'length', units: 'millimeter', min: 10, max: 500, default: '100 mm' },
+      { id: 'Count', name: 'Count', type: 'integer', units: '', min: 1, max: 10, default: '2' },
       { id: 'Threaded', name: 'Threaded', type: 'checkbox', default: false },
       { id: 'Note', name: 'Note', type: 'text', default: '' },
     ]);
