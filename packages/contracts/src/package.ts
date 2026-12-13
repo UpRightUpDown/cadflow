@@ -29,6 +29,7 @@ export const eventKinds = {
   'pointer.moved': 'after',
   'model.changing': 'before',
   'model.changed': 'after',
+  'dialog.opened': 'after',
 } as const;
 export const packageId = z
   .string()

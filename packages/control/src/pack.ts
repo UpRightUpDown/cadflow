@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, posix, relative, resolve, sep } from 'node:path';
+import { problemText } from '@cadflow/contracts/operations';
 import { releaseFile } from '@cadflow/runtime/github';
 import { readPackage, releaseRecord } from '@cadflow/runtime/package-folder';
 import { writeZip, type ZipFile } from '@cadflow/runtime/zip';
@@ -17,7 +18,7 @@ export function pack(folder: string, out: string): { archive: string; release: s
   const root = resolve(folder);
   const entry = readPackage(root, basename(root), root);
   if (!entry.manifest) {
-    const lines = entry.problems.map((p) => `${p.file}${p.line ? `, line ${p.line}` : ''}: ${p.message}`);
+    const lines = entry.problems.map(problemText);
     throw new PackError(`The package cannot be released until this is fixed:\n${lines.join('\n')}`);
   }
   const target = resolve(out);
