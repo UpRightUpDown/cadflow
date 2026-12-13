@@ -818,14 +818,14 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       watching = null;
     }
     if (viewer && !watching) {
-      // A callback inside Onshape's drawing: one that throws turns looks off for this tab.
+      // A callback inside Onshape's drawing: one that throws turns looks off for this kind of tab,
+      // and the watch goes on for the other.
       const fn = () => {
         if (picturing) return;
         try {
           applyLooks();
         } catch {
           off.set(place() === 'assembly' ? 'assemblyLooks' : 'partLooks', 'Putting a look back failed.');
-          watch(false);
         }
       };
       viewer.getEventDispatcher().on('VIEW_WILL_DRAW', fn);

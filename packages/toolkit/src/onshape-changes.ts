@@ -2497,6 +2497,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (ref?.kind === 'parametric' || (!ref && isParametric(given))) throw new RangeError(`${given} is a pattern or mirror. Hide the instances it makes.`);
         const origin = !ref && given === 'origin';
         if (!origin && !ref && !featureNode(given)) throw new RangeError(`${given} is not an instance, mate or mate connector in this Assembly, nor its origin or a ref an earlier change in this step gave.`);
+        if (ref ? !(ref.kind === 'connector' || ref.joint) : !origin && !['mate', 'mateConnector'].includes(String(featureNode(given)!.featureType))) {
+          throw new RangeError(`${given} is a group, relation or replicate, which has no eye to hide it. Hide a mate, a mate connector or the origin.`);
+        }
         // The origin's tree node is Onshape's own, by the feature id its eye sends.
         const id = origin ? () => 'Origin' : feature(given);
         const is = () => {

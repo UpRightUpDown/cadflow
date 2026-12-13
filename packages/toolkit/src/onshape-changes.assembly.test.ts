@@ -1335,11 +1335,17 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree()).toEqual(['Origin (hidden)', 'Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair (hidden)', 'Mate connector 2 (hidden)']);
   });
 
-  it('refuses to hide a folder, and what is not in the Assembly', async () => {
+  it('refuses to hide a folder, a group, and what is not in the Assembly', async () => {
     const page = assembly();
     const made = await step(page, [...pair.slice(0, 2), { folder: { name: 'Pair', holds: ['a', 'b'], ref: 'f' } }]);
     if (!('value' in made)) throw new Error(made.error.message);
     expect(await step(page, [{ hide: made.value.refs.f! }])).toEqual({ error: { code: 'invalid-args', message: `${made.value.refs.f!} is a folder. Hide the instances in it.` } });
+    // Onshape's mate list has no eye on a group, relation or replicate.
+    const grouped = await step(page, [{ group: { holds: [made.value.refs.a!, made.value.refs.b!], ref: 'g' } }]);
+    if (!('value' in grouped)) throw new Error(grouped.error.message);
+    const refused = { error: { code: 'invalid-args', message: expect.stringContaining('has no eye to hide it') } };
+    expect(await step(page, [{ hide: grouped.value.refs.g! }])).toEqual(refused);
+    expect(await step(page, [{ group: { holds: [made.value.refs.a!, made.value.refs.b!], ref: 'h' } }, { hide: 'h' }])).toEqual(refused);
     expect(await step(page, [{ hide: 'nothing' }])).toEqual({ error: { code: 'invalid-args', message: 'nothing is not an instance, mate or mate connector in this Assembly, nor its origin or a ref an earlier change in this step gave.' } });
   });
 
