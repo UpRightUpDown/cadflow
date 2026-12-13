@@ -606,6 +606,120 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       vertices: ids.vertex.map(item).filter(Boolean),
     };
   };
+  // A line through the model, and a rod of `radius` around it, in metres in the tab's frame.
+  type Line = { through: Vec; direction: Vec; radius: number };
+  const lineOf = (given: unknown): Line => {
+    const { through, direction, radius = 0 } = (given ?? {}) as { through?: unknown; direction?: unknown; radius?: unknown };
+    const point = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+    if (!point(through) || !point(direction) || Math.hypot(...(direction as Vec)) === 0 || typeof radius !== 'number' || !(radius >= 0) || !Number.isFinite(radius)) {
+      throw new RangeError('line must be { through, direction, radius }: a point in millimetres, a direction that is not zero, and a radius of 0 or more in millimetres, or none.');
+    }
+    const size = Math.hypot(...(direction as Vec));
+    return { through: (through as Vec).map((n) => n / 1000), direction: (direction as Vec).map((n) => n / size), radius: radius / 1000 };
+  };
+  // The line in a part's own frame, from the tab's: a part moves without stretching, so distances
+  // along the line and from it are the same in both.
+  const lineIn = (t: Record<string, number> | undefined, line: Line): Line => {
+    if (!t) return line;
+    const back = (d: Vec) => [0, 1, 2].map((j) => t[`m0${j}`]! * d[0]! + t[`m1${j}`]! * d[1]! + t[`m2${j}`]! * d[2]!);
+    return { ...line, through: back(sub(line.through, [0, 1, 2].map((i) => t[`m${i}3`]!))), direction: back(line.direction) };
+  };
+  // Whether the rod around a line passes through a part's box.
+  const meetsBox = (line: Line, box: Body['bounds']) => {
+    if (!box || !Array.isArray(box.min) || !Array.isArray(box.max)) return true;
+    let [low, high] = [-Infinity, Infinity];
+    for (let i = 0; i < 3; i++) {
+      const [min, max, o, d] = [box.min[i]! - line.radius, box.max[i]! + line.radius, line.through[i]!, line.direction[i]!];
+      if (Math.abs(d) < 1e-12) {
+        if (o < min || o > max) return false;
+        continue;
+      }
+      const [a, b] = [(min - o) / d, (max - o) / d];
+      [low, high] = [Math.max(low, Math.min(a, b)), Math.min(high, Math.max(a, b))];
+    }
+    return low <= high;
+  };
+  // Where along a line the rod around it meets each face drawn, as runs from and to, in metres
+  // from the line's point. A face is drawn as triangles: the points of one within the rod are
+  // either its corners, where its sides cross the rod, or where its plane reaches furthest along
+  // the rod. With no radius, where the line passes through each triangle.
+  const runsAlong = (line: Line, faces: string[], meta: Record<string, Meta | undefined>) => {
+    const d = line.direction;
+    const u = unitOf(cross(d, Math.abs(d[0]!) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+    const v = cross(d, u);
+    const r = line.radius;
+    // Whether (x, y) is in the triangle a, b, c seen down the line, and its point there.
+    const inside = (a: Vec, b: Vec, c: Vec, x: number, y: number) => {
+      const area = (b[0]! - a[0]!) * (c[1]! - a[1]!) - (c[0]! - a[0]!) * (b[1]! - a[1]!);
+      if (Math.abs(area) < 1e-18) return null;
+      const s = ((x - a[0]!) * (c[1]! - a[1]!) - (c[0]! - a[0]!) * (y - a[1]!)) / area;
+      const t = ((b[0]! - a[0]!) * (y - a[1]!) - (x - a[0]!) * (b[1]! - a[1]!)) / area;
+      const slack = -1e-9;
+      return s >= slack && t >= slack && s + t <= 1 - slack ? a[2]! + s * (b[2]! - a[2]!) + t * (c[2]! - a[2]!) : null;
+    };
+    const along = (a: Vec, b: Vec, c: Vec): number[] => {
+      if (r === 0) {
+        const z = inside(a, b, c, 0, 0);
+        return z === null ? [] : [z];
+      }
+      const found: number[] = [];
+      for (const p of [a, b, c]) if (p[0]! ** 2 + p[1]! ** 2 <= r * r) found.push(p[2]!);
+      for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
+        const [dx, dy] = [q[0]! - p[0]!, q[1]! - p[1]!];
+        const [A, B, C] = [dx * dx + dy * dy, 2 * (p[0]! * dx + p[1]! * dy), p[0]! ** 2 + p[1]! ** 2 - r * r];
+        if (A < 1e-18 || B * B - 4 * A * C < 0) continue;
+        for (const sign of [-1, 1]) {
+          const s = (-B + sign * Math.sqrt(B * B - 4 * A * C)) / (2 * A);
+          if (s >= 0 && s <= 1) found.push(p[2]! + s * (q[2]! - p[2]!));
+        }
+      }
+      const normal = cross(sub(b, a), sub(c, a));
+      const flat = Math.hypot(normal[0]!, normal[1]!);
+      const reach = flat < 1e-18 ? [[0, 0]] : [[0, 0], [(r * normal[0]!) / flat, (r * normal[1]!) / flat], [(-r * normal[0]!) / flat, (-r * normal[1]!) / flat]];
+      for (const [x, y] of reach) {
+        const z = inside(a, b, c, x!, y!);
+        if (z !== null) found.push(z);
+      }
+      return found;
+    };
+    const runs: { face: string; from: number; to: number }[] = [];
+    for (const face of faces) {
+      const mesh = meta[face]?.meshIncrement;
+      const points = pointsOf(meta[face]!).map((p) => {
+        const off = sub(p, line.through);
+        return [dot(off, u), dot(off, v), dot(off, d)];
+      });
+      const order = mesh?.indices ? Array.from(mesh.indices, Number) : points.map((_, i) => i);
+      // A list of triangles, or a strip in which each point makes a triangle with the two before it.
+      const corners = mesh?.primitiveType === 3 ? Array.from({ length: Math.floor(order.length / 3) }, (_, i) => order.slice(i * 3, i * 3 + 3)) : order.slice(2).map((_, i) => order.slice(i, i + 3));
+      const spans: number[][] = [];
+      for (const [i, j, k] of corners) {
+        if (i === j || j === k || i === k || !points[i!] || !points[j!] || !points[k!]) continue;
+        const found = along(points[i!]!, points[j!]!, points[k!]!);
+        if (found.length > 0) spans.push([Math.min(...found), Math.max(...found)]);
+      }
+      // Triangles that meet or overlap make one run, to a micrometre.
+      spans.sort((a, b) => a[0]! - b[0]!);
+      for (const [from, to] of spans) {
+        const last = runs.at(-1);
+        if (last && last.face === face && from! <= last.to + 1e-6) last.to = Math.max(last.to, to!);
+        else runs.push({ face, from: from!, to: to! });
+      }
+    }
+    return runs;
+  };
+  // The faces of the bodies of a Part Studio's parts a line can cross, by body: not a sketch's or
+  // what Onshape draws of sheet metal flat, and only once Onshape has drawn the part.
+  const facesByBody = (meta: Record<string, Meta | undefined>) => {
+    const faces = new Map<string, string[]>();
+    for (const [id, entity] of Object.entries(meta)) {
+      if (entity?.bodyId != null && kindOf(entity) === 'face') faces.set(String(entity.bodyId), [...(faces.get(String(entity.bodyId)) ?? []), id]);
+    }
+    return faces;
+  };
+  const crossable = (body: Body | undefined) => body && body.isSketchBody !== true && body.isFlattenedSheetMetalBody !== true && body.isBendCenterLineBody !== true;
+  const runsOrder = (a: { from: number; to: number }, b: { from: number; to: number }) => a.from - b.from || a.to - b.to;
+  const inMmAlong = <T extends { from: number; to: number }>(run: T) => ({ ...run, from: roundTo(run.from * 1000, 1e4), to: roundTo(run.to * 1000, 1e4) });
   const notDrawn = (where: string[]) =>
     new Refused(`Onshape has not drawn ${where.join(', ')} yet, so cadflow cannot read ${where.length === 1 ? 'its' : 'their'} geometry. Try again once the 3D view has loaded ${where.length === 1 ? 'it' : 'them'}.`);
 
@@ -881,6 +995,67 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           const { faces, edges, vertices } = partOf(part.meta, part.bodies, part.frame);
           const placed = (item: Record<string, unknown> | null) => ({ ...item, part: String(part.meta[String(item!.id)]!.bodyId), path });
           return { faces: faces.map(placed), edges: edges.map(placed), vertices: vertices.map(placed) };
+        });
+      },
+    },
+    'partStudio.alongLine': {
+      places: ['partStudio'],
+      needs: ['activeElement', 'viewer', 'partGeometry'],
+      run: (args) => {
+        const line = lineOf(args.line);
+        return drawnStudio().then(({ meta, bodies }) => {
+          const hits: { face: string; part: string; from: number; to: number }[] = [];
+          const unread: string[] = [];
+          const faces = facesByBody(meta);
+          const seen = new Set<string>();
+          for (const [id, body] of Object.entries(bodies)) {
+            if (!crossable(body)) continue;
+            if (body!.isTessellationLoaded === false) {
+              unread.push(id);
+              continue;
+            }
+            // A composite part's faces are on the bodies it is made of.
+            for (const part of madeOf([id], [body!])) {
+              if (seen.has(part)) continue;
+              seen.add(part);
+              if (meetsBox(line, (bodies[part] ?? body)!.bounds)) hits.push(...runsAlong(line, faces.get(part) ?? [], meta).map((run) => ({ ...run, part })));
+            }
+          }
+          return { hits: hits.sort(runsOrder).map(inMmAlong), unread };
+        });
+      },
+    },
+    // Every instance of a part the Assembly shows, each where its transform puts it. Instances of
+    // the same part share its Part Studio, so its faces are sorted by body once.
+    'assembly.alongLine': {
+      places: ['assembly'],
+      needs: ['activeElement', 'viewer', 'occurrences', 'assemblyGeometry'],
+      run: (args) => {
+        const line = lineOf(args.line);
+        return drawnAssembly().then((drawn) => {
+          const hits: { face: string; part: string; path: string[]; from: number; to: number }[] = [];
+          const unread: string[][] = [];
+          const sorted = new Map<unknown, Map<string, string[]>>();
+          for (const occurrence of Object.values(drawn.occurrences)) {
+            const parts = Array.isArray(occurrence?.partIds) ? (occurrence.partIds as unknown[]).map(String) : [];
+            const path = (occurrence?.occurrenceData?.occurrence as { path?: unknown } | undefined)?.path;
+            if (parts.length === 0 || !Array.isArray(path)) continue;
+            const studio = drawn.manager.getPartStudioDataFromOccurrence(occurrence!.occurrenceData!.occurrence);
+            const meta = studio?.bodyComponent?.idToMetaData;
+            const bodies = studio?.bodyComponent?.bodyMetaData ?? {};
+            if (!meta || parts.some((part) => !bodies[part] || bodies[part].isTessellationLoaded === false)) {
+              unread.push(path.map(String));
+              continue;
+            }
+            if (!sorted.has(meta)) sorted.set(meta, facesByBody(meta));
+            const there = lineIn(occurrence!.occurrenceData!.transform, line);
+            for (const part of madeOf(parts, parts.map((id) => bodies[id]!))) {
+              const body = bodies[part] ?? bodies[parts[0]!];
+              if (!crossable(body) || !meetsBox(there, body!.bounds)) continue;
+              hits.push(...runsAlong(there, sorted.get(meta)!.get(part) ?? [], meta).map((run) => ({ face: run.face, part, path: path.map(String), from: run.from, to: run.to })));
+            }
+          }
+          return { hits: hits.sort(runsOrder).map(inMmAlong), unread };
         });
       },
     },

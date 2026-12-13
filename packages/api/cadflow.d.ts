@@ -1161,6 +1161,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.partStudio.geometry': { args: { ids: string[] }; result: (Item | null)[] };
   /** The same as `cadflow.partStudio.partGeometry(part)`. */
   'cadflow.partStudio.partGeometry': { args: { part: string }; result: PartGeometry };
+  /** The same as `cadflow.partStudio.alongLine(line)`. */
+  'cadflow.partStudio.alongLine': { args: { line: Line }; result: { hits: LineHit[]; unread: string[] } };
   /** The same as `cadflow.partStudio.folders()`. */
   'cadflow.partStudio.folders': { args: Record<string, never>; result: Folder[] };
   /** The same as `cadflow.partStudio.variables()`. */
@@ -1193,6 +1195,8 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.assembly.geometry': { args: { items: (InstanceEntity | InstanceItem)[] }; result: (Item | null)[] };
   /** The same as `cadflow.assembly.partGeometry(instance)`. */
   'cadflow.assembly.partGeometry': { args: { instance: string } | { path: string[] }; result: PartGeometry };
+  /** The same as `cadflow.assembly.alongLine(line)`. */
+  'cadflow.assembly.alongLine': { args: { line: Line }; result: { hits: (LineHit & { path: string[] })[]; unread: string[][] } };
   /** The same as `cadflow.assembly.massProperties(instances)`. */
   'cadflow.assembly.massProperties': { args: { instances?: string[] }; result: MassProperties };
   /** The same as `cadflow.assembly.change(changes, { elementId })`. */
@@ -1836,6 +1840,24 @@ export interface PartStudioTools {
    */
   partGeometry(part: string): Promise<PartGeometry>;
   /**
+   * Answers where a line through the model crosses the faces of the parts of the Part Studio on
+   * screen, or with a `radius`, where the rod around it passes through them, in order along the
+   * line. Hidden parts count; sketches do not. `unread` lists the parts Onshape has not drawn yet,
+   * which the line may cross too. cadflow works it out from the 3D view's drawing of each face, true
+   * to within what Onshape draws, and waits for the view to show the model as it is now.
+   * @places partStudio
+   * @throws invalid-args `line` has no point or direction, its direction is zero, or its radius is less than 0.
+   * @throws wrong-place The tab on screen is not a Part Studio.
+   * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+   * @throws failed The 3D view did not catch up with the model in time. The message says so.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * // Straight down through the model at x 10 mm, y 10 mm: the faces in order, the top first.
+   * const { hits } = await cadflow.partStudio.alongLine({ through: [10, 10, 1000], direction: [0, 0, -1] });
+   * for (const hit of hits) cadflow.log(`Face ${hit.face} of part ${hit.part}, at a height of ${1000 - hit.from} mm.`);
+   */
+  alongLine(line: Line): Promise<{ hits: LineHit[]; unread: string[] }>;
+  /**
    * Answers the folders of the feature list of the Part Studio on screen, in its order, with what
    * each holds.
    * @places partStudio
@@ -2142,6 +2164,40 @@ export interface AssemblyTools {
    * }
    */
   partGeometry(instance: { instance: string } | { path: string[] }): Promise<PartGeometry>;
+  /**
+   * Answers where a line through the Assembly on screen crosses the faces of every instance of a
+   * part, those inside sub-assemblies too, or with a `radius`, where the rod around it passes
+   * through them, in order along the line, as `partStudio.alongLine` does. Each hit has the
+   * instance's `path`. Hidden instances count; suppressed ones do not. `unread` lists the paths of
+   * the instances Onshape has not drawn yet, which the line may cross too.
+   * @places assembly
+   * @throws invalid-args `line` has no point or direction, its direction is zero, or its radius is less than 0.
+   * @throws wrong-place The tab on screen is not an Assembly.
+   * @throws not-available Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+   * @throws failed The 3D view did not catch up with the model in time. The message says so.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * // Along a hex shaft drawn on its own z axis: a rod wider than the shaft across its flats meets
+   * // the bore of each bearing and spacer on it, and the gaps between them are bare shaft.
+   * const { instances } = await cadflow.assembly.tree();
+   * const shaft = instances.find((instance) => instance.name.startsWith('Hex shaft'));
+   * if (shaft) {
+   *   const { hits } = await cadflow.assembly.alongLine({ through: shaft.position, direction: shaft.axes.z, radius: 7 });
+   *   const spans = new Map();
+   *   for (const hit of hits) {
+   *     const on = hit.path.join(' > ');
+   *     if (on === shaft.path.join(' > ')) continue;
+   *     const span = spans.get(on) ?? { from: hit.from, to: hit.to };
+   *     spans.set(on, { from: Math.min(span.from, hit.from), to: Math.max(span.to, hit.to) });
+   *   }
+   *   let end = null;
+   *   for (const [on, span] of [...spans].sort((a, b) => a[1].from - b[1].from)) {
+   *     cadflow.log(`${on} from ${span.from} to ${span.to} mm${end === null ? '' : `, ${span.from - end} mm after the last`}.`);
+   *     end = Math.max(end ?? span.to, span.to);
+   *   }
+   * }
+   */
+  alongLine(line: Line): Promise<{ hits: (LineHit & { path: string[] })[]; unread: string[][] }>;
   /**
    * Answers the mass properties of instances at the top of the Assembly on screen together, by
    * their ids as `tree` gives them, or of the whole Assembly when you give none, as Onshape's Mass
@@ -2827,6 +2883,36 @@ export interface Loop {
   edges: string[];
   /** The vertex each edge starts at, in the same order. */
   vertices: string[];
+}
+
+/**
+ * A line through the model: the point it passes `through` and its `direction`, which need not be a
+ * unit vector, in millimetres. With a `radius`, a rod of that radius around the line.
+ */
+export interface Line {
+  /** A point the line passes through. */
+  through: Point;
+  /** The way the line runs. */
+  direction: Point;
+  /** The rod's radius, in millimetres. None, or 0, for the line alone. */
+  radius?: number;
+}
+
+/**
+ * Where a line, or the rod around it, meets a face of a part: Onshape's id of the face, the `part`
+ * it is on, and how far along the line the meeting starts and stops, in millimetres from the line's
+ * point in its direction. A line that crosses a face meets it at one point, so `from` and `to` are
+ * the same. A line that crosses a face twice, as across a hole, meets it twice.
+ */
+export interface LineHit {
+  /** Onshape's id of the face. */
+  face: string;
+  /** The part the face is on. */
+  part: string;
+  /** Where along the line the meeting starts. */
+  from: number;
+  /** Where along the line the meeting stops. */
+  to: number;
 }
 
 /** How many items `screen.pick` asks for: exactly a number, or at least `min` and at most `max`. */

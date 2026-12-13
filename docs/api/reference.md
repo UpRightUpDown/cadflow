@@ -612,6 +612,32 @@ for (const part of await cadflow.partStudio.parts()) {
 }
 ```
 
+### cadflow.partStudio.alongLine
+
+```ts
+alongLine(line: Line): Promise<{ hits: LineHit[]; unread: string[] }>;
+```
+
+Answers where a line through the model crosses the faces of the parts of the Part Studio on screen, or with a `radius`, where the rod around it passes through them, in order along the line. Hidden parts count; sketches do not. `unread` lists the parts Onshape has not drawn yet, which the line may cross too. cadflow works it out from the 3D view's drawing of each face, true to within what Onshape draws, and waits for the view to show the model as it is now.
+
+**Works in:** a Part Studio.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `line` has no point or direction, its direction is zero, or its radius is less than 0.
+- `wrong-place`: The tab on screen is not a Part Studio.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+- `failed`: The 3D view did not catch up with the model in time. The message says so.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+// Straight down through the model at x 10 mm, y 10 mm: the faces in order, the top first.
+const { hits } = await cadflow.partStudio.alongLine({ through: [10, 10, 1000], direction: [0, 0, -1] });
+for (const hit of hits) cadflow.log(`Face ${hit.face} of part ${hit.part}, at a height of ${1000 - hit.from} mm.`);
+```
+
 ### cadflow.partStudio.folders
 
 ```ts
@@ -1059,6 +1085,48 @@ if (plate) {
   const [face] = faces.filter((f) => f.surface === 'plane').sort((a, b) => b.loops.length - a.loops.length);
   const at = new Map(vertices.map((vertex) => [vertex.id, vertex.point]));
   if (face?.loops[0]) cadflow.log(`Corners: ${face.loops[0].vertices.map((id) => at.get(id)?.join(', ')).join(' / ')}. Holes: ${face.loops.length - 1}.`);
+}
+```
+
+### cadflow.assembly.alongLine
+
+```ts
+alongLine(line: Line): Promise<{ hits: (LineHit & { path: string[] })[]; unread: string[][] }>;
+```
+
+Answers where a line through the Assembly on screen crosses the faces of every instance of a part, those inside sub-assemblies too, or with a `radius`, where the rod around it passes through them, in order along the line, as `partStudio.alongLine` does. Each hit has the instance's `path`. Hidden instances count; suppressed ones do not. `unread` lists the paths of the instances Onshape has not drawn yet, which the line may cross too.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `line` has no point or direction, its direction is zero, or its radius is less than 0.
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+- `failed`: The 3D view did not catch up with the model in time. The message says so.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+// Along a hex shaft drawn on its own z axis: a rod wider than the shaft across its flats meets
+// the bore of each bearing and spacer on it, and the gaps between them are bare shaft.
+const { instances } = await cadflow.assembly.tree();
+const shaft = instances.find((instance) => instance.name.startsWith('Hex shaft'));
+if (shaft) {
+  const { hits } = await cadflow.assembly.alongLine({ through: shaft.position, direction: shaft.axes.z, radius: 7 });
+  const spans = new Map();
+  for (const hit of hits) {
+    const on = hit.path.join(' > ');
+    if (on === shaft.path.join(' > ')) continue;
+    const span = spans.get(on) ?? { from: hit.from, to: hit.to };
+    spans.set(on, { from: Math.min(span.from, hit.from), to: Math.max(span.to, hit.to) });
+  }
+  let end = null;
+  for (const [on, span] of [...spans].sort((a, b) => a[1].from - b[1].from)) {
+    cadflow.log(`${on} from ${span.from} to ${span.to} mm${end === null ? '' : `, ${span.from - end} mm after the last`}.`);
+    end = Math.max(end ?? span.to, span.to);
+  }
 }
 ```
 
@@ -3139,6 +3207,7 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.partStudio.parts` | `{ args: Record<string, never>; result: Part[] }` | The same as `cadflow.partStudio.parts()`. |
 | `cadflow.partStudio.geometry` | `{ args: { ids: string[] }; result: (Item \| null)[] }` | The same as `cadflow.partStudio.geometry(ids)`. |
 | `cadflow.partStudio.partGeometry` | `{ args: { part: string }; result: PartGeometry }` | The same as `cadflow.partStudio.partGeometry(part)`. |
+| `cadflow.partStudio.alongLine` | `{ args: { line: Line }; result: { hits: LineHit[]; unread: string[] } }` | The same as `cadflow.partStudio.alongLine(line)`. |
 | `cadflow.partStudio.folders` | `{ args: Record<string, never>; result: Folder[] }` | The same as `cadflow.partStudio.folders()`. |
 | `cadflow.partStudio.variables` | `{ args: Record<string, never>; result: Variable[] }` | The same as `cadflow.partStudio.variables()`. |
 | `cadflow.partStudio.configuration` | `{ args: Record<string, never>; result: Configuration }` | The same as `cadflow.partStudio.configuration()`. |
@@ -3155,6 +3224,7 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.assembly.measure` | `{ args: { entities: InstanceEntity[] }; result: Measurement[] }` | The same as `cadflow.assembly.measure(entities)`. |
 | `cadflow.assembly.geometry` | `{ args: { items: (InstanceEntity \| InstanceItem)[] }; result: (Item \| null)[] }` | The same as `cadflow.assembly.geometry(items)`. |
 | `cadflow.assembly.partGeometry` | `{ args: { instance: string } \| { path: string[] }; result: PartGeometry }` | The same as `cadflow.assembly.partGeometry(instance)`. |
+| `cadflow.assembly.alongLine` | `{ args: { line: Line }; result: { hits: (LineHit & { path: string[] })[]; unread: string[][] } }` | The same as `cadflow.assembly.alongLine(line)`. |
 | `cadflow.assembly.massProperties` | `{ args: { instances?: string[] }; result: MassProperties }` | The same as `cadflow.assembly.massProperties(instances)`. |
 | `cadflow.assembly.change` | `{ args: { changes: AssemblyChange[]; elementId?: string }; result: ChangeResult }` | The same as `cadflow.assembly.change(changes, { elementId })`. |
 | `cadflow.assembly.export` | `{ args: ExportOptions; result: ExportedFile }` | The same as `cadflow.assembly.export(options)`. |
@@ -3490,6 +3560,27 @@ A run of a face's edges joined end to end, by their ids, with the vertex each ed
 |---|---|---|
 | `edges` | `string[]` | The edges in order around the loop. |
 | `vertices` | `string[]` | The vertex each edge starts at, in the same order. |
+
+### Line
+
+A line through the model: the point it passes `through` and its `direction`, which need not be a unit vector, in millimetres. With a `radius`, a rod of that radius around the line.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `through` | `Point` | A point the line passes through. |
+| `direction` | `Point` | The way the line runs. |
+| `radius` | `number` | The rod's radius, in millimetres. None, or 0, for the line alone. |
+
+### LineHit
+
+Where a line, or the rod around it, meets a face of a part: Onshape's id of the face, the `part` it is on, and how far along the line the meeting starts and stops, in millimetres from the line's point in its direction. A line that crosses a face meets it at one point, so `from` and `to` are the same. A line that crosses a face twice, as across a hole, meets it twice.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `face` | `string` | Onshape's id of the face. |
+| `part` | `string` | The part the face is on. |
+| `from` | `number` | Where along the line the meeting starts. |
+| `to` | `number` | Where along the line the meeting stops. |
 
 ### PickCount
 

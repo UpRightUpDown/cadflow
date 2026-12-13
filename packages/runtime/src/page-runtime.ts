@@ -251,7 +251,7 @@ const bootstrap = `(() => {
       addVariable: (name, expression, type) => toolkit('variableStudio.addVariable', type === undefined ? { name, expression } : { name, expression, type }),
       deleteVariable: (name) => toolkit('variableStudio.deleteVariable', { name }),
     }),
-    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), feature: (id) => toolkit('partStudio.feature', { id }), sketch: (id) => toolkit('partStudio.sketch', { id }), parts: () => toolkit('partStudio.parts'), geometry: (ids) => toolkit('partStudio.geometry', { ids }), partGeometry: (part) => toolkit('partStudio.partGeometry', { part }), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), measure: (ids) => toolkit('partStudio.measure', { ids }), massProperties: (parts) => toolkit('partStudio.massProperties', parts === undefined ? {} : { parts }), change: (changes, options) => step('partStudio.change', changes, options), export: (options) => toolkit('partStudio.export', options) }),
+    partStudio: Object.freeze({ features: () => toolkit('partStudio.features'), feature: (id) => toolkit('partStudio.feature', { id }), sketch: (id) => toolkit('partStudio.sketch', { id }), parts: () => toolkit('partStudio.parts'), geometry: (ids) => toolkit('partStudio.geometry', { ids }), partGeometry: (part) => toolkit('partStudio.partGeometry', { part }), alongLine: (line) => toolkit('partStudio.alongLine', { line }), folders: () => toolkit('partStudio.folders'), variables: () => toolkit('partStudio.variables'), configuration: () => toolkit('partStudio.configuration'), featureTypes: () => toolkit('partStudio.featureTypes'), measure: (ids) => toolkit('partStudio.measure', { ids }), massProperties: (parts) => toolkit('partStudio.massProperties', parts === undefined ? {} : { parts }), change: (changes, options) => step('partStudio.change', changes, options), export: (options) => toolkit('partStudio.export', options) }),
     assembly: Object.freeze({
       tree: () => toolkit('assembly.tree'),
       configuration: (instance) => toolkit('assembly.configuration', { instance }),
@@ -261,6 +261,7 @@ const bootstrap = `(() => {
       measure: (entities) => toolkit('assembly.measure', { entities }),
       geometry: (items) => toolkit('assembly.geometry', { items }),
       partGeometry: (instance) => toolkit('assembly.partGeometry', instance),
+      alongLine: (line) => toolkit('assembly.alongLine', { line }),
       massProperties: (instances) => toolkit('assembly.massProperties', instances === undefined ? {} : { instances }),
       change: (changes, options) => step('assembly.change', changes, options),
       export: (options) => toolkit('assembly.export', options),
