@@ -31,15 +31,7 @@ A package with only tabs needs neither page code nor host code. A tab that reads
 
 ## Write the page
 
-The page and everything it loads come from your package folder, at an address of your package's own, such as `cadflow-package://acme/tabs/browser.html`. Link your scripts and styles by paths relative to the page:
-
-```html
-<!doctype html>
-<title>Parts browser</title>
-<link rel="stylesheet" href="browser.css" />
-<ul id="parts"></ul>
-<script src="browser.js"></script>
-```
+The page and everything it loads come from your package folder, at an address of your package's own, such as `cadflow-package://acme/tabs/browser.html`. Load your scripts and styles by paths relative to the page, such as `<script src="browser.js" defer></script>` and `<link rel="stylesheet" href="browser.css">`.
 
 What the page may do is narrower than a web page:
 
