@@ -711,7 +711,7 @@ describe("a Variable Studio's variables", () => {
 // A stand-in for the services Onshape's Insert dialog finds other documents with: the document list,
 // a document's versions, what a version offers to insert, and its encoding of a configuration. Their
 // answers have the shapes Onshape's own services give, as the documents scenario checks.
-function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefuses?: number | Error } = {}) {
+function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefuses?: number | Error; colour?: boolean } = {}) {
   const asked: { name: string; args: unknown[] }[] = [];
   const answer = (name: string, args: unknown[], value: unknown) => {
     asked.push({ name, args });
@@ -748,6 +748,11 @@ function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefus
       return 'bsedit.GBTMParameterBoolean';
     }
   }
+  class ParameterString {
+    getMessageName() {
+      return 'bsedit.GBTMParameterString';
+    }
+  }
   const element = (elementId: string, name: string) => ({ elementId, name });
   const part = (studio: string, id: string, name: string) => message('ui.document.GBTUiInsertablePart', { element: element(studio, 'Bracket'), deterministicId: id, partName: name, children: [] });
   const size = { parameterId: 'List_size', parameterName: 'Size', enumName: 'List_size_conf', defaultValue: 'Small', getMessageName: () => 'bsedit.GBTMConfigurationParameterEnum' };
@@ -761,12 +766,13 @@ function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefus
       configurationParameters: [
         { parameterId: 'Length', parameterName: 'Length', rangeAndDefault: { units: 'millimeter', defaultValue: 50 }, getMessageName: () => 'bsedit.GBTMConfigurationParameterQuantity' },
         { parameterId: 'Closed', parameterName: 'Closed', defaultValue: true, getMessageName: () => 'bsedit.GBTMConfigurationParameterBoolean' },
+        ...(options.colour ? [{ parameterId: 'Tint', parameterName: 'Tint', getMessageName: () => 'bsedit.GBTMConfigurationParameterColor' }] : []),
       ],
       children: [],
     }),
     message('ui.document.GBTUiInsertableVariableStudio', { element: element('v1', 'Sizes'), children: [] }),
   ];
-  const require = Object.assign((id: string) => ({ m1: { a: AddFeature, b: ParameterEnum, c: ParameterQuantity, d: ParameterBoolean } })[id]!, {
+  const require = Object.assign((id: string) => ({ m1: { a: AddFeature, b: ParameterEnum, c: ParameterQuantity, d: ParameterBoolean, e: ParameterString } })[id]!, {
     m: { m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') },
   });
   const root = {
@@ -878,6 +884,12 @@ describe('documents.contents', () => {
     expect(asked[2]!.args.slice(0, 6)).toEqual([d, 'v', v, expect.anything(), 'p2', 'List_size=Small']);
     // A length at its default, with its units, and a checkbox.
     expect(asked[4]!.args.slice(0, 6)).toEqual([d, 'v', v, expect.anything(), 'p3', 'Length=50 mm;Closed=true']);
+  });
+
+  it('reads nothing rather than encode a kind of input it does not know', async () => {
+    const { root, asked } = otherDocuments({ colour: true });
+    expect(await otherCall(root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-available' } });
+    expect(asked.filter((a) => a.name === 'encode').map((a) => a.args[1])).not.toContain('p3');
   });
 
   it('refuses ids that are not ids before asking Onshape', async () => {

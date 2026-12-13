@@ -745,7 +745,9 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
           const units = range.units ?? '';
           return make('bsedit.GBTMParameterQuantity', { parameterId, units, isInteger: input.quantityType === 1, expression: `${String(range.defaultValue)} ${unitWords[units] ?? units}`.trim() });
         }
-        return make(kind === 'Boolean' ? 'bsedit.GBTMParameterBoolean' : 'bsedit.GBTMParameterString', { parameterId, value: input.defaultValue });
+        if (kind === 'Boolean' || kind === 'String') return make(`bsedit.GBTMParameter${kind}`, { parameterId, value: input.defaultValue });
+        // A kind of input cadflow does not know could be encoded wrong.
+        throw shapeless();
       });
       const encoded = () => Promise.resolve(call(encoding, 'encodeElementBTMConfiguration', args.document, elementId, values, true)).catch((error: unknown) => Promise.reject(refusal(error, what)));
       const configuration = await bounded(encoded, `It read nothing of ${what}.`);

@@ -1237,6 +1237,28 @@ describe('onshapeChanges', () => {
     expect(await run([{ add: { type: 'importDerived', parameters: { partStudio: { List_src: 'Large' } } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('points at no Part Studio') } });
   });
 
+  it('checks a number before anything is sent: as given, against an input the step adds, and never takes a small change for none', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ addInput: { name: 'Count', type: 'integer', default: 1, min: 1, max: 10 } }, { configuration: { Count: 1.5 } }])).toMatchObject({ error: { code: 'invalid-args', message: 'Count takes a whole number, and 1.5 is not one.' } });
+    expect(page.sent).toEqual([]);
+    expect(await run([{ addInput: { name: 'Count', type: 'integer', default: 1, min: 1, max: 10 } }, { addInput: { name: 'Ratio', type: 'real', default: 0, min: 0, max: 1 } }])).toHaveProperty('value');
+    expect(await run([{ configuration: { Count: 1e-7 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('takes') } });
+    expect(await run([{ configuration: { Count: 1e21 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('takes') } });
+    page.sent.length = 0;
+    expect(await run([{ configuration: { Ratio: '0.0000000005' } }])).toHaveProperty('value');
+    expect(page.sent).toContain('ui.configuration.GBTUiChangeCurrentConfiguration');
+  });
+
+  it("closes a reference's edit when Onshape refuses to open it", async () => {
+    const page = studio({ derived: true, beforeSend: (name) => { if (name === 'ui.GBTUiBeginEdit') throw new Error('Onshape refused it.'); } });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }]) });
+    expect(answer).toHaveProperty('error');
+    expect(page.sent).toContain('ui.GBTUiCancel');
+  });
+
   it('sets a reference to a Part Studio it cannot read by its inputs\' ids, and refuses names there', async () => {
     const page = studio({ derived: true, derivedFrom: `d${elsewhere.documentId}::v${'9'.repeat(24)}::e${elsewhere.studio}::mM1` });
     const changes = onshapeChanges({ fail: [] }, page.root);

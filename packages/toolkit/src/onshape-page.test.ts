@@ -195,6 +195,12 @@ describe('onshapePage', () => {
         values: { List_size: 'Large_1', holes: true, Length: '150 mm', Note: 'A' },
       },
     });
+    // A number with no default, or a kind cadflow does not know, would be read wrong.
+    const length = configuration.inputs[2]!.gbtConfigurationParameter as unknown as { rangeAndDefault: { defaultValue?: number } };
+    delete length.rangeAndDefault.defaultValue;
+    expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
+    configuration.inputs.splice(2, 1, { gbtConfigurationParameter: { getMessageName: () => 'bsedit.GBTMConfigurationParameterColor' } });
+    expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
     configuration.inputs.length = 0;
     expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toEqual({ value: { inputs: [], values: {} } });
     expect(onshapePage({ fail: [] }, { ...root, angular: undefined }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });

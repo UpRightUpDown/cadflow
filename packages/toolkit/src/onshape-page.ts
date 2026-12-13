@@ -491,9 +491,11 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const inputs = found.map((wrapper) => {
           const input = (wrapper as { gbtConfigurationParameter: Input }).gbtConfigurationParameter;
           const kind = input.getMessageName().replace('bsedit.GBTMConfigurationParameter', '');
-          const type = types[kind] ?? kind.toLowerCase();
+          const type = types[kind];
           const range = input.rangeAndDefault ?? {};
           const units = String(range.units ?? '');
+          // A kind cadflow does not know, or a number without its range, would be read wrong.
+          if (!type || (type === 'quantity' && ![range.minValue, range.maxValue, range.defaultValue].every(Number.isFinite))) throw new Missing('Found the configuration, but not in the shape cadflow expects.');
           const about =
             type === 'list'
               ? { options: (input.options ?? []).map((o) => ({ id: o.option, name: o.optionName })), default: String(input.defaultValue) }

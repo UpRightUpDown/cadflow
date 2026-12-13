@@ -147,9 +147,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       'ui.configuration.GBTUiDeleteConfigurationParameters',
       'ui.configuration.GBTUiChangeCurrentConfiguration',
     ],
-    references: [
-      'ui.GBTUiBeginEdit',
-      'ui.GBTUiSpecifyFeature',
+    references: ['ui.GBTUiBeginEdit', 'ui.GBTUiSpecifyFeature'],
+    passThrough: [
       'ui.configuration.GBTUiGetConfigurationInputReferences',
       'ui.configuration.GBTUiConfigurePassThroughParameters',
       'ui.configuration.GBTUiConfigurePassThroughParameter',
@@ -257,9 +256,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return (materialBuilder = builder);
     },
     featureFolders: () => classesFor('featureFolders'),
-    // A Part Studio reference's inputs, set as a Derived feature's dialog sets them and passed
+    // A Part Studio reference's inputs, set as a Derived feature's dialog sets them, and passed
     // through as Onshape's Input propagation dialog does.
     references: () => classesFor('references'),
+    passThrough: () => classesFor('passThrough'),
     // The Variable Studios a Part Studio uses, as its variable table lists and adds them.
     variableStudios: () => {
       classesFor('variableStudios');
@@ -943,12 +943,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
                 return (w.configuration as Msg[]).filter((c) => !before.some(([nodeId, held]) => nodeId === c.nodeId && held === holds(c))).map(change);
               });
               const featureNodeId = node(featureId).get('nodeId');
-              await send(make('ui.GBTUiBeginEdit', { elementId, nodeId: featureNodeId, rollbackState: 1 }));
               try {
+                await send(make('ui.GBTUiBeginEdit', { elementId, nodeId: featureNodeId, rollbackState: 1 }));
                 await send(make('ui.GBTUiSpecifyFeature', { elementId, featureNodeId, featureChange: make('diff.GBTTreeEditList', { edits }), editDescription: 'Change configuration : Part Studio' }));
                 await send(make('ui.GBTUiCommit', { elementId, featureNodeId, editDescription: this.description }));
               } catch (error) {
-                // Without its commit the feature's edit stays open on the server: close it.
+                // Without its commit the feature's edit stays open on the server, even one whose
+                // opening Onshape did not answer in time: close it.
                 await send(make('ui.GBTUiCancel', { elementId, featureNodeId })).catch(() => {});
                 throw error;
               }
@@ -991,8 +992,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const plannedOptions = new Map<string, string[]>();
     // The names the step's earlier changes give inputs, to the inputs' ids.
     const plannedNames = new Map<string, string>();
-    // The inputs the step's earlier changes add that are not lists, checked as each is sent.
-    const notLists = new Set<string>();
+    // The inputs the step's earlier changes add that are not lists, by their specs, which check the
+    // values a later change gives them before anything is sent.
+    const notLists = new Map<string, Msg>();
     const addsTo = (id: string, names: string[]) => plannedOptions.set(id, [...(plannedOptions.get(id) ?? []), ...names]);
     const configuring = (change: Extract<PlannedChange, { addInput: unknown } | { addOption: string } | { renameInput: string } | { deleteInput: string } | { configuration: unknown }>): Prepared[] => {
       const service = use('configurations');
@@ -1023,23 +1025,23 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         known.set(id, { featureId: id, type: 'input' });
         if (ref) known.set(ref, { featureId: id, type: 'input', ref: true });
         plannedNames.set(name, id);
-        notLists.add(id);
         const quantityTypes = { integer: 1, real: 2, length: 3, angle: 4 } as const;
+        const parameter =
+          asked.type === 'checkbox'
+            ? make('bsedit.GBTMConfigurationParameterBoolean', { parameterId: id, parameterName: name, defaultValue: asked.default })
+            : asked.type === 'text'
+              ? make('bsedit.GBTMConfigurationParameterString', { parameterId: id, parameterName: name, defaultValue: asked.default })
+              : make('bsedit.GBTMConfigurationParameterQuantity', {
+                  parameterId: id,
+                  parameterName: name,
+                  quantityType: quantityTypes[asked.type],
+                  rangeAndDefault: make('bsedit.GBTQuantityRange', { units: asked.units, minValue: asked.min, maxValue: asked.max, defaultValue: asked.default }),
+                });
+        notLists.set(id, parameter);
         return [
           {
             showsFirst: true,
             start() {
-              const parameter =
-                asked.type === 'checkbox'
-                  ? make('bsedit.GBTMConfigurationParameterBoolean', { parameterId: id, parameterName: name, defaultValue: asked.default })
-                  : asked.type === 'text'
-                    ? make('bsedit.GBTMConfigurationParameterString', { parameterId: id, parameterName: name, defaultValue: asked.default })
-                    : make('bsedit.GBTMConfigurationParameterQuantity', {
-                        parameterId: id,
-                        parameterName: name,
-                        quantityType: quantityTypes[asked.type],
-                        rangeAndDefault: make('bsedit.GBTQuantityRange', { units: asked.units, minValue: asked.min, maxValue: asked.max, defaultValue: asked.default }),
-                      });
               const message = make('ui.configuration.GBTUiAddConfigurationParameter', { elementId, parameter });
               message.editDescription = label(`Add configuration parameter : ${name}`);
               return sends(message);
@@ -1151,10 +1153,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       };
       // Each value is checked now, before anything is sent, against the input and the options the
       // step's earlier changes add to it. Onshape makes an option's id when it adds it, so a new one
-      // is named by its name. An input the step adds is a list.
+      // is named by its name. An input the step adds is checked against the spec it is added with.
       for (const [id, value] of asked) {
         const added = plannedOptions.get(id) ?? [];
-        if (notLists.has(id)) continue;
+        const planned = notLists.get(id);
+        if (planned) {
+          described([planned])[0]!.set(value);
+          continue;
+        }
         if (known.get(id)?.type === 'input') {
           if (typeof value === 'string' && added.includes(value)) continue;
           throw new RangeError(`${id} has no option ${String(value)}. Its options are ${added.join(', ')}.`);
@@ -1928,7 +1934,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           if (typeof given !== 'number' && (typeof given !== 'string' || given.trim() === '')) throw wrong(units ? `an expression with its units, such as '${expressionOf(Number(range.defaultValue ?? 1), units)}', or a number in ${units}` : 'a number');
           const expression = typeof given === 'number' ? expressionOf(given, units) : given;
           // Onshape keeps a value out of range without showing it, so one cadflow can work out is checked here.
-          const n = valueIn(expression, units);
+          const n = typeof given === 'number' ? given : valueIn(expression, units);
           const [min, max] = [Number(range.minValue), Number(range.maxValue)];
           if (n !== null && (n < min - 1e-9 || n > max + 1e-9)) throw new RangeError(`${name} takes ${expressionOf(min, units)} to ${expressionOf(max, units)}, and ${expression} is not between them.`);
           if (n !== null && spec.quantityType === 1 && !Number.isInteger(n)) throw new RangeError(`${name} takes a whole number, and ${expression} is not one.`);
@@ -1957,7 +1963,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const same = (a: Given | undefined, b: Given | undefined) => {
         if (type !== 'quantity' || typeof a !== 'string' || typeof b !== 'string') return String(a) === String(b);
         const [x, y] = [valueIn(a, units), valueIn(b, units)];
-        return x !== null && y !== null ? Math.abs(x - y) <= 1e-9 * Math.max(1, Math.abs(x)) : a.trim() === b.trim();
+        return x !== null && y !== null ? Math.abs(x - y) <= 1e-9 * Math.max(Math.abs(x), Math.abs(y)) : a.trim() === b.trim();
       };
       // A number input is read by its kind, in the words `addInput` takes.
       const shownType = type === 'quantity' ? (quantityWords[spec.quantityType ?? 0] ?? (units === '' ? 'real' : units === 'degree' || units === 'radian' ? 'angle' : 'length')) : type;
@@ -3435,7 +3441,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'references', 'variableStudios', 'tabSwitch'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'tabSwitch', 'standardContent', 'mateRelations', 'replicates', 'mateValues', 'instanceUpdates', 'instanceReplace'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'references', 'passThrough', 'variableStudios', 'tabSwitch'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'tabSwitch', 'standardContent', 'mateRelations', 'replicates', 'mateValues', 'instanceUpdates', 'instanceReplace'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
@@ -3465,7 +3471,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const passes = changes.some((c) => 'passThrough' in c);
     const configured = passes || changes.some((c) => ['addInput', 'addOption', 'renameInput', 'deleteInput', 'configuration'].some((k) => k in c));
     const studios = changes.some((c) => 'useVariableStudio' in c);
-    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(folders ? ['featureFolders'] : []), ...(configured ? ['configurations'] : []), ...(passes ? ['references'] : []), ...(studios ? ['variableStudios'] : [])];
+    return [...(parts.length > 0 ? ['partProperties'] : []), ...(custom ? ['materialBuilder'] : []), ...(folders ? ['featureFolders'] : []), ...(configured ? ['configurations'] : []), ...(passes ? ['passThrough'] : []), ...(studios ? ['variableStudios'] : [])];
   };
   const functions: Record<string, Kind> = { 'partStudio.change': 'partStudio', 'assembly.change': 'assembly' };
   const answerOf = (name: string, run: Promise<unknown>): Promise<ToolkitAnswer> =>
