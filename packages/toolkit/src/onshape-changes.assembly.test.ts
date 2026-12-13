@@ -216,7 +216,6 @@ const names = [
   'bsedit.GBTMConfigurationParameterQuantity',
   'ui.assembly.GBTUiAssemblyInsertOccurrence',
   'ui.assembly.GBTUiCreateInferencedMate',
-  'ui.assembly.GBTUiCreateMateConnectorAtInstanceOrigin',
   'ui.assembly.GBTUiAssemblyAddNode',
   'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest',
   'ui.assembly.GBTUiChangeOccurrenceFixedStatus',
@@ -483,12 +482,6 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         record(String(message.editDescription));
         return { error: '', newMate: { featureId: id } };
       }
-      case 'ui.assembly.GBTUiCreateMateConnectorAtInstanceOrigin': {
-        const owner = ((message.occurrence as Fields).path as string[])[0]!;
-        const id = `F${++ids}`;
-        const parameters = [make('bsedit.GBTMParameterBoolean', { parameterId: 'transform', value: false }), ...['X', 'Y', 'Z'].map((axis) => make('bsedit.GBTMParameterQuantity', { parameterId: `translation${axis}`, expression: '0 mm' }))];
-        return { newFeatureId: id, newMateConnector: make('bsedit.GBTMParameterString', { featureId: id, nodeId: id, name: 'Mate connector', featureType: 'mateConnector', parameters, owner }) };
-      }
       case 'ui.assembly.GBTUiAssemblyAddNode':
         pending = { node: message.node as Message, owner: String((message.node as Fields).owner) };
         return undefined;
@@ -521,7 +514,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
           // A mate between two places on one instance holds nothing.
           const owners = queries.map((q) => (q.featureId ? s.features[String(q.featureId)]?.owner : (q.path as string[])[0]));
           const type = String(named('mateType')!.value);
-          const turned = named('mateOffsetEnabled')!.value === true && named('rotationType')!.value === 'ABOUT_Z' && ['REVOLUTE', 'PLANAR', 'PIN_SLOT'].includes(type);
+          const turned = named('mateOffsetEnabled')!.value === true && named('rotationType')!.value === 'ABOUT_Z' && Number.parseFloat(String(named('rotation')!.expression)) !== 0 && ['REVOLUTE', 'PLANAR', 'PIN_SLOT'].includes(type);
           const failing = typeof first === 'string' ? first : typeof second === 'string' ? second : owners[0] === owners[1] ? 'Mate cannot resolve mate connectors.' : turned ? 'Invalid rotation type.' : '';
           // A fastened mate brings the first side's instance to the second side.
           if (!failing && type === 'FASTENED' && owners[0]) s.instances[owners[0]]!.at = second as [number, number, number];
@@ -899,7 +892,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
     ...Object.values(state.features).map((f) => `${f.name}${f.failing ? ' (failing)' : ''}${f.suppressed ? ' (suppressed)' : ''}`),
     ...Object.values(state.parametric).map((f) => `${f.name}${parametricFailing(f) ? ' (failing)' : ''}${f.suppressed ? ' (suppressed)' : ''}`),
   ];
-  const writes = () => sent.filter((name) => !name.endsWith('Request') && !name.endsWith('QueryInsertablesForConfiguration') && !name.endsWith('AtInstanceOrigin'));
+  const writes = () => sent.filter((name) => !name.endsWith('Request') && !name.endsWith('QueryInsertablesForConfiguration'));
   // A call from the tab, such as the person's own edit, that Onshape answers after `ms`.
   const callPending = (ms: number, description = '') => {
     if (description) tell({ editDescription: description });
@@ -1808,6 +1801,19 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await changing.call('assembly.connector', { connector: refs.pair! })).toEqual({ error: { code: 'invalid-args', message: `${refs.pair} is not a mate connector in this Assembly.` } });
   });
 
+  it('checks an edit against the kind of mate earlier edits in the step leave, and against a turn about z it would leave on', async () => {
+    const page = assembly();
+    const made = await step(page, pair);
+    const refs = 'value' in made ? made.value.refs : {};
+    expect(await step(page, [{ edit: refs.pair!, settings: { type: 'slider' } }, { edit: refs.pair!, settings: { limits: { z: { max: 3 } } } }])).toMatchObject({ value: expect.any(Object) });
+    expect(await step(page, [{ edit: refs.pair!, settings: { type: 'fastened', rotation: { axis: 'z', angle: 30 } } }])).toMatchObject({ value: expect.any(Object) });
+    page.sent.length = 0;
+    expect(await step(page, [{ edit: refs.pair!, settings: { type: 'revolute' } }])).toEqual({
+      error: { code: 'invalid-args', message: 'Pair is a revolute mate, which turns freely about its z axis, and Onshape leaves one turned about that axis failing. Turn it about x or y.' },
+    });
+    expect(page.writes()).toEqual([]);
+  });
+
   it('makes a folder of mates, moves mates into and out of it, renames and unpacks it, and checks a mate inside it as one at the top', async () => {
     const page = assembly();
     const made = await step(page, [...pair, { mate: { type: 'revolute', between: [{ origin: 'a' }, { origin: 'b' }], ref: 'turn' } }, { connector: { on: 'a', ref: 'c' } }]);
@@ -1819,6 +1825,11 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.state().folders[folder]).toMatchObject({ name: 'Hinges', mates: true });
     expect([page.state().features[refs.pair!]!.folder, page.state().features[refs.turn!]!.folder]).toEqual([folder, folder]);
     expect(page.writes().filter((name) => /ReorderMates|AssemblyFolder|Rename/.test(name)).slice(-3)).toEqual(['ui.assembly.GBTUiCreateAssemblyFolder', 'ui.assembly.GBTUiAssemblyReorderMates', 'ui.GBTUiRenameFeature']);
+    // Into a folder is last in it, for a mate already in it too.
+    page.sent.length = 0;
+    await step(page, [{ move: refs.pair!, into: folder }]);
+    expect(page.writes()).toEqual(['ui.assembly.GBTUiAssemblyReorderMates']);
+    expect(page.state().features[refs.pair!]!.order).toBeGreaterThan(page.state().features[refs.turn!]!.order!);
     // A mate in a folder fails a step as one at the top does.
     expect(await step(page, [{ edit: refs.turn!, settings: { rotation: { axis: 'z', angle: 10 } } }])).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await step(page, [{ folder: { name: 'Mixed', holds: [refs.c!, refs.a!] } }])).toEqual({ error: { code: 'invalid-args', message: `A folder holds things of one list, and ${refs.a} is not in the mate list: make one folder of instances and another of mates.` } });

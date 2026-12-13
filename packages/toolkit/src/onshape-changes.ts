@@ -1588,7 +1588,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const above = matePathOf(id)?.split('.').at(-2);
     return above === undefined ? undefined : above === 'mateList' ? null : above;
   };
-  const mateFolders = () => [...assembly().tree.keys()].map((path) => path.split('.').at(-1)!).filter((id) => id !== 'mateList' && isMateFolder(id));
+  // What the mate list holds, at the top and in its folders, by path and kind: not a mate's hidden connectors.
+  const mateListItems = () => {
+    const { tree } = assembly();
+    return [...tree.keys()]
+      .filter((path) => path.startsWith('mateList.') && path.split('.').slice(1, -1).every((_, i, steps) => kindIn(tree, ['mateList', ...steps.slice(0, i + 1)].join('.')) === 'Folder'))
+      .map((path) => ({ id: path.split('.').at(-1)!, kind: kindIn(tree, path) }));
+  };
+  const mateFolders = () => mateListItems().filter((item) => item.kind === 'Folder').map((item) => item.id);
   const featureNode = (featureId: string) =>
     matePathOf(featureId) !== undefined && !isMateFolder(featureId) ? ((call(assembly().element, 'getNodeModelFromFeatureId', featureId) as TreeNode | null) ?? undefined) : undefined;
   const occurrence = (id: string) => (use('assemblyView') as { occurrences: Record<string, { occurrenceData?: { transform: Record<string, number>; isFixed: boolean; isHidden: boolean } }> }).occurrences[id]?.occurrenceData;
@@ -1596,11 +1603,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   const isParametric = (id: string) => kindIn(assembly().tree, id) === 'ParametricInstance';
   const failingInAssembly = () =>
     new Set([
-      ...[...assembly().tree.keys()]
-        .filter((path) => path.startsWith('mateList.'))
-        .map((path) => path.split('.').at(-1)!)
+      ...mateListItems()
+        .filter((item) => item.kind !== 'Folder')
+        .map((item) => item.id)
         .filter((featureId) => {
-          const found = featureNode(featureId);
+          const found = call(assembly().element, 'getNodeModelFromFeatureId', featureId) as TreeNode | null;
           return found?.hasRegenError === 3 && found.suppressed !== true;
         }),
       ...[...assembly().tree.entries()]
@@ -1675,6 +1682,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // The mates that turn freely about their z axis: Onshape leaves one turned about z failing with
   // "Invalid rotation type.", as seen live.
   const turnsAboutZ = ['REVOLUTE', 'PLANAR', 'PIN_SLOT'];
+  const turnedAboutZ = (what: string, type: string) => new RangeError(`${what} is a ${typeWord(type)} mate, which turns freely about its z axis, and Onshape leaves one turned about that axis failing. Turn it about x or y.`);
   const limitIds = { x: 'limitX', y: 'limitY', z: 'limitZ', angle: 'limitAxialZ' } as const;
   // The settings each kind of feature takes, by its feature type.
   const settingsOf: Record<string, (keyof PlannedSettings)[]> = {
@@ -1696,9 +1704,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (s.offset && !offers[`offset${axis}`]!.includes(type) && literal(s.offset[i]!, 'An offset').value !== 0) throw refuse(`offset along ${axis.toLowerCase()}`);
     });
     if (s.rotation && !offers.rotation!.includes(type)) throw refuse('rotation');
-    if (s.rotation?.axis === 'ABOUT_Z' && turnsAboutZ.includes(type)) {
-      throw new RangeError(`${what} is a ${typeWord(type)} mate, which turns freely about its z axis, and Onshape leaves one turned about that axis failing. Turn it about x or y.`);
-    }
+    if (s.rotation?.axis === 'ABOUT_Z' && turnsAboutZ.includes(type) && literal(s.rotation.angle, 'A rotation').value !== 0) throw turnedAboutZ(what, type);
     if (s.limits && !offers.limits!.includes(type)) throw refuse('limits');
     for (const axis of ['x', 'y', 'z', 'angle', 'cone'] as const) {
       if (s.limits?.[axis] !== undefined && !offers[axis]!.includes(type)) throw refuse(axis === 'angle' ? 'limit on its turn' : axis === 'cone' ? 'cone limit' : `limit along ${axis}`);
@@ -1746,6 +1752,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const box = mate ? 'mateOffsetEnabled' : 'transform';
       if (Boolean(now(box)?.value) !== moved) set(box, { value: moved });
     }
+    // Checked on what the mate is left as, since a new type or offset can leave an old turn about z on.
+    if (mate && turnsAboutZ.includes(type!) && now('mateOffsetEnabled')?.value === true && now('rotationType')?.value === 'ABOUT_Z' && amountOf(now('rotation')) !== 0) {
+      throw turnedAboutZ(what, type!);
+    }
     if (s.limits === null) set('limitsEnabled', { value: false });
     else if (s.limits) {
       set('limitsEnabled', { value: true });
@@ -1762,8 +1772,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (s.align === null) set('realign', { value: false });
     else if (s.align) {
       set('realign', { value: true });
-      set('primaryAxisQuery', { queries: queries.primary ? [queries.primary()] : [] });
-      set('secondaryAxisQuery', { queries: queries.secondary ? [queries.secondary()] : [] });
+      if (queries.primary) set('primaryAxisQuery', { queries: [queries.primary()] });
+      if (queries.secondary) set('secondaryAxisQuery', { queries: [queries.secondary()] });
     }
     if (s.between === null) {
       set('originType', { value: 'ON_ENTITY' });
@@ -2299,6 +2309,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
 
     // Every change is checked, and what it inserts looked up, before the first is sent.
     const prepared: Prepared[] = [];
+    // The kind of mate an earlier edit in the step leaves each mate as, which a later edit is checked against.
+    const typesLeft = new Map<string, NonNullable<PlannedSettings['type']>>();
     for (const change of plan) {
       if ('insert' in change) {
         const { from, part, ref, at, onto } = change.insert;
@@ -2530,10 +2542,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const id = feature(change.edit);
         const settings = 'settings' in change ? change.settings : undefined;
         const queries = settings ? settingQueries(settings) : {};
-        const wantedOf = (node: Msg) =>
-          settings ? applySettings(String(node.featureType), node.parameters as Msg[], settings, String(featureOf(id()).name_), queries) : filled(node, (change as { parameters: Record<string, PlannedValue> }).parameters);
-        // Checked now against the feature as it is, when it is already there.
-        if (!known.has(change.edit)) wantedOf(await definition(id()));
+        const wantedOf = (node: Msg, as = settings) =>
+          as ? applySettings(String(node.featureType), node.parameters as Msg[], as, String(featureOf(id()).name_), queries) : filled(node, (change as { parameters: Record<string, PlannedValue> }).parameters);
+        // Checked now against the feature as it is, when it is already there, as the kind of mate
+        // earlier edits in the step leave it.
+        const leftAs = typesLeft.get(change.edit);
+        if (!known.has(change.edit)) wantedOf(await definition(id()), settings && leftAs && !settings.type ? { ...settings, type: leftAs } : settings);
+        if (settings?.type) typesLeft.set(change.edit, settings.type);
         let wanted: Msg[] = [];
         // Before the write, a parameter is already as asked only if it holds exactly that, so a
         // formula is replaced by the number even when they agree. After it, a quantity reads back
@@ -2596,7 +2611,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const target = into ? mateFolder(change.into) : (mateListed(change.after) ?? (() => { throw new RangeError(`${change.after} is not a mate, mate connector, relation or folder of the mate list, nor a ref an earlier change in this step gave.`); })());
         const parent = () => (into ? target() : mateParentOf(target()));
         const position = (of: string) => Number(assembly().tree.get(matePathOf(of) ?? '')?.indexInParent);
-        const there = () => mateParentOf(id()) === parent() && (into || position(id()) === position(target()) + 1);
+        // Into a folder is last in it, as Onshape's mate list puts it; after another is right after it.
+        const last = () => {
+          const folder = `${matePathOf(target()) ?? ''}.`;
+          const depth = folder.split('.').length;
+          return Math.max(...[...assembly().tree].filter(([path]) => path.startsWith(folder) && path.split('.').length === depth).map(([, node]) => Number(node.indexInParent)));
+        };
+        const there = () => mateParentOf(id()) === parent() && position(id()) === (into ? last() : position(target()) + 1);
         prepared.push({
           start() {
             if (there()) return null;

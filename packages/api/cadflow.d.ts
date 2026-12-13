@@ -632,7 +632,11 @@ export interface ConnectorSettings {
   between?: InstanceEntity | null;
 }
 
-/** The least and most a mate may move along or about one axis, in millimetres or degrees. `null` or left out is no limit that way. */
+/**
+ * The least and most a mate may move along or about one axis, in millimetres or degrees. On a new
+ * mate, an end left out or `null` is no limit that way. In an edit, an end left out stays as it is
+ * and `null` takes it away.
+ */
 export interface MateLimit {
   /** The least, or `null` for none. */
   min?: number | null;

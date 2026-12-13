@@ -153,6 +153,9 @@ try {
     { mate: { type: 'revolute', between: [{ instance: 'bearing', id: bossFace.id, at: 'axisMiddle' }, { instance: plate, id: boreFace.id, at: 'axisMiddle' }], ref: 'inBore', name: 'Bearing in bore' } },
   ]);
   assert.equal((await mate(seated.refs.inBore!)).state, 'ok');
+  // An offset along the axis it turns on, which leaves Onshape's own turn type, about z, with no turn.
+  await change([{ edit: seated.refs.inBore, settings: { offset: [0, 0, 5] } }]);
+  assert.equal((await mate(seated.refs.inBore!)).state, 'ok');
   console.log(`  bearing in the side bore: ${JSON.stringify(await mate(seated.refs.inBore!))}`);
   await picture('bearing-in-bore');
 
