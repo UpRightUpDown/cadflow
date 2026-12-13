@@ -259,6 +259,7 @@ const bootstrap = `(() => {
       billOfMaterials: () => toolkit('assembly.billOfMaterials'),
       setPartNumber: (row, partNumber) => toolkit('assembly.setPartNumber', { row, partNumber }),
       measure: (entities) => toolkit('assembly.measure', { entities }),
+      geometry: (items) => toolkit('assembly.geometry', { items }),
       massProperties: (instances) => toolkit('assembly.massProperties', instances === undefined ? {} : { instances }),
       change: (changes, options) => step('assembly.change', changes, options),
       export: (options) => toolkit('assembly.export', options),

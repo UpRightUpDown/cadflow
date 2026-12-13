@@ -973,6 +973,34 @@ if (a && b && a.source.partId === b.source.partId) {
 }
 ```
 
+### cadflow.assembly.geometry
+
+```ts
+geometry(items: (InstanceEntity | InstanceItem)[]): Promise<(Item | null)[]>;
+```
+
+Answers what each face, edge and vertex is, as `partStudio.geometry` does, on any instance of a part in the Assembly on screen, those inside sub-assemblies too, in the order of `items`. Name each by its instance's id at the top, `{ instance, id }`, or by its instance's path from the top, `{ path, id }`, as an `Item` from the selection or a pick gives it. Positions and directions are the Assembly's, where the instance puts them, and each item has the `part` it is on and its `path`. An id that is not a face, edge or vertex of that instance's part answers null. cadflow reads them as the 3D view drew them, and waits for the view to show the model as it is now.
+
+**Works in:** an Assembly.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: `items` is not a list of `{ instance, id }` or `{ path, id }`, an instance is not in the Assembly or is suppressed, or it is an instance of an Assembly.
+- `wrong-place`: The tab on screen is not an Assembly.
+- `not-available`: Onshape's page has changed and cadflow cannot find the 3D view's geometry.
+- `failed`: The 3D view did not catch up with the model in time, or Onshape has not drawn an instance's part yet. The message names the instances.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const items = await cadflow.selection.items();
+const edges = items.flatMap((item) => (item.kind === 'edge' && item.path ? [{ path: item.path, id: item.id }] : []));
+for (const edge of await cadflow.assembly.geometry(edges)) {
+  if (edge?.kind === 'edge' && edge.curve === 'circle') cadflow.log(`A circle ${(edge.radius ?? 0) * 2} mm across, centred at ${edge.center?.join(', ')}.`);
+}
+```
+
 ### cadflow.assembly.massProperties
 
 ```ts
@@ -2711,6 +2739,15 @@ Where a mate attaches: an instance's own origin, by the instance's id or ref, or
 export type Connector = { origin: string } | { connector: string };
 ```
 
+### InstanceItem
+
+A face, edge or vertex of any instance of a part, by the instance's path from the top of the Assembly, as an `Item`'s `path` gives it, and Onshape's id of the face, edge or vertex on the part.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `path` | `string[]` | The ids of the instances from the top of the Assembly down to the part's. |
+| `id` | `string` | Onshape's id of the face, edge or vertex on the part. |
+
 ### InstanceEntity
 
 A face or edge of an instance, by the instance's id or ref and Onshape's id of the face or edge, as `selection.changed` gives it.
@@ -3054,6 +3091,7 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.assembly.billOfMaterials` | `{ args: Record<string, never>; result: BillOfMaterialsRow[] }` | The same as `cadflow.assembly.billOfMaterials()`. |
 | `cadflow.assembly.setPartNumber` | `{ args: { row: string; partNumber: string }; result: BillOfMaterialsRow }` | The same as `cadflow.assembly.setPartNumber(row, partNumber)`. |
 | `cadflow.assembly.measure` | `{ args: { entities: InstanceEntity[] }; result: Measurement[] }` | The same as `cadflow.assembly.measure(entities)`. |
+| `cadflow.assembly.geometry` | `{ args: { items: (InstanceEntity \| InstanceItem)[] }; result: (Item \| null)[] }` | The same as `cadflow.assembly.geometry(items)`. |
 | `cadflow.assembly.massProperties` | `{ args: { instances?: string[] }; result: MassProperties }` | The same as `cadflow.assembly.massProperties(instances)`. |
 | `cadflow.assembly.change` | `{ args: { changes: AssemblyChange[]; elementId?: string }; result: ChangeResult }` | The same as `cadflow.assembly.change(changes, { elementId })`. |
 | `cadflow.assembly.export` | `{ args: ExportOptions; result: ExportedFile }` | The same as `cadflow.assembly.export(options)`. |

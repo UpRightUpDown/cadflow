@@ -341,6 +341,74 @@ describe('onshapePage', () => {
     await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['hole'] })).resolves.toMatchObject({ error: { code: 'not-available' } });
   });
 
+  // An Assembly of the same part three times: at the origin, turned a quarter about z and moved
+  // 100 mm along x inside a sub-assembly, and once more that Onshape has not drawn.
+  function assembly() {
+    const { root, element } = page(1);
+    const { idToMetaData } = geometry(element, root);
+    const occurrence = (path: string[], rows: number[][], at: number[], partIds = ['JID']) => ({
+      partIds,
+      occurrenceData: {
+        occurrence: { path },
+        transform: Object.fromEntries(rows.flatMap((row, i) => [...row.map((n, j) => [`m${i}${j}`, n]), [`m${i}3`, at[i]]])),
+      },
+    });
+    const flat = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const occurrences: Record<string, unknown> = {
+      A: occurrence(['A'], flat, [0, 0, 0]),
+      S: occurrence(['S'], flat, [0, 0, 0], []),
+      'S.B': occurrence(['S', 'B'], [[0, -1, 0], [1, 0, 0], [0, 0, 1]], [0.1, 0, 0]),
+      C: occurrence(['C'], flat, [0, 0.2, 0]),
+    };
+    const bodyMetaData = { JID: { isTessellationLoaded: true } };
+    const drawn = { id: 'p1', microversionIdAndConfiguration: { microversion: { theId: 'm9' } }, bodyComponent: { idToMetaData, bodyMetaData } };
+    const unloaded = { ...drawn, bodyComponent: { idToMetaData, bodyMetaData: { JID: { isTessellationLoaded: false } } } };
+    const shown = { occurrences, microversionIdAndConfiguration: { microversion: { theId: 'm1' } } };
+    const manager = {
+      assemblies: { e1: shown },
+      getPartStudioDataFromOccurrence: (o: { path: string[] }) => (o.path.at(-1) === 'C' ? unloaded : drawn),
+    };
+    Object.assign(root.btTs.graphics.viewer.getActiveViewer(), { getModelViewManagers: () => ({ getManager: () => manager }) });
+    return { root, element, shown, idToMetaData };
+  }
+
+  it("reads any instance's faces, edges and vertices by id, where the instance puts them, sub-assemblies included", async () => {
+    const { root } = assembly();
+    const answer = await onshapePage({ fail: [] }, root).call('assembly.geometry', {
+      items: [{ instance: 'A', id: 'hole' }, { path: ['S', 'B'], id: 'hole' }, { path: ['S', 'B'], id: 'rim' }, { path: ['S', 'B'], id: 'side' }, { path: ['S', 'B'], id: 'corner' }, { instance: 'A', id: 'planeFace' }, { instance: 'A', id: 'JZZ' }],
+    });
+    expect(answer).toEqual({
+      value: [
+        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [12.7, 6.3, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[12.7, 6.3, 25], [12.7, 6.3, 0]], part: 'JID', path: ['A'] },
+        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [93.7, 12.7, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[93.7, 12.7, 25], [93.7, 12.7, 0]], part: 'JID', path: ['S', 'B'] },
+        { kind: 'edge', id: 'rim', curve: 'circle', center: [93.7, 12.7, 25], axis: [0, 0, 1], radius: 6.35, part: 'JID', path: ['S', 'B'] },
+        { kind: 'edge', id: 'side', curve: 'line', from: [100, 0, 0], to: [100, 40, 0], length: 40, part: 'JID', path: ['S', 'B'] },
+        { kind: 'vertex', id: 'corner', point: [80, 40, 25], part: 'JID', path: ['S', 'B'] },
+        null,
+        null,
+      ],
+    });
+  });
+
+  it('says which instance it cannot read: one not there, one of an Assembly, and one Onshape has not drawn', async () => {
+    const { root } = assembly();
+    const read = (items: unknown) => onshapePage({ fail: [] }, root).call('assembly.geometry', { items });
+    await expect(read([{ path: ['S', 'Z'], id: 'hole' }])).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('S > Z') } });
+    await expect(read([{ instance: 'S', id: 'hole' }])).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('instance of an Assembly') } });
+    await expect(read([{ instance: 'C', id: 'hole' }])).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('not drawn') } });
+    expect(read([{ id: 'hole' }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(read('hole')).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it('reads an Assembly only once the 3D view shows it as it is now', async () => {
+    const { root, shown, idToMetaData } = assembly();
+    setTimeout(() => (shown.microversionIdAndConfiguration = { microversion: { theId: 'm2' } }), 100);
+    setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
+    const { element } = { element: root.btTs.ui.model.document.Model.getOpenDocumentModel().getActiveElement() };
+    Object.assign(element.attributes, { microversionId: { theId: 'm2' } });
+    await expect(onshapePage({ fail: [] }, root).call('assembly.geometry', { items: [{ instance: 'A', id: 'later' }] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID', path: ['A'] }] });
+  });
+
   it("reads a feature's parameters in the shapes a change takes, with each quantity's expression", () => {
     const { root, element } = page();
     const message = (name: string, fields: Record<string, unknown>) => ({ ...fields, getMessageName: () => name });
@@ -601,7 +669,7 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'standardViews', 'zoomFit']);
+    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit']);
   });
 
   describe('watch', () => {
