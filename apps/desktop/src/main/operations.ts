@@ -1,3 +1,4 @@
+import { allows } from '@cadflow/contracts/operation';
 import {
   appQuit,
   logsRead,
@@ -121,6 +122,9 @@ export function registerBrowserOperations(
 
   operations.handle(commandsList, () => ({ commands: commands.list(keymap.bindings) }));
   operations.handle(commandsRun, async ({ id, args }, caller) => {
+    // A command that does what an operation does needs that operation's access, however it is asked.
+    const needed = commands.access(id);
+    if (!allows(caller.access, needed)) throw new OperationError('not-allowed', `${id} needs ${needed} access.`);
     const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller) }).catch((error: unknown) => {
       // A command's own error, such as a folder that holds no package, is its failure, not a bug in cadflow.
       if (!(error instanceof OperationError) || error.code === 'command-not-found' || error.code === 'not-available') throw error;
@@ -141,7 +145,6 @@ export function registerBrowserOperations(
     if (stoppedBy) return { stoppedBy };
     return value === undefined ? {} : { package: value as PackageInfo };
   });
-  operations.handle(packagesAgree, async ({ id, review }) => ({ package: await installs.agree(id, review) }));
   operations.handle(packagesDecline, ({ id }) => {
     installs.decline(id);
     return {};
@@ -152,10 +155,11 @@ export function registerBrowserOperations(
   });
   operations.handle(packagesSearch, async ({ words }) => ({ results: await installs.search(words) }));
   operations.handle(packagesCheckUpdates, () => installs.checkUpdates());
-  operations.handle(packagesTurnOn, ({ id }) => ({ package: packages.turnOn(id) }));
-  operations.handle(packagesTurnOff, ({ id }) => ({ package: packages.turnOff(id) }));
-  operations.handle(packagesReload, ({ id }) => ({ package: packages.reload(id) }));
-  operations.handle(packagesMove, ({ id, index }) => ({ packages: packages.move(id, index) }));
+  // Each runs the command of its name, so a package's key, the Packages screen and outside control
+  // all reach the same one.
+  for (const definition of [packagesTurnOn, packagesTurnOff, packagesReload, packagesMove, packagesAgree]) {
+    operations.handle(definition, async (args, caller) => (await commands.run(definition.name, { args, source: sourceOf(caller) })).value as never);
+  }
   operations.handle(packagesAllowOutside, ({ id, allowed }, caller) => {
     // The person's own choice: a program may take it back, never give it to itself.
     if (caller.via === 'outside' && allowed) throw new OperationError('not-allowed', 'Only you can let outside programs call a package, on the Packages screen.');

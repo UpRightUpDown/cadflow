@@ -1,9 +1,14 @@
-import { reservedIds } from '@cadflow/contracts/package';
+import type { JsonObject } from '@cadflow/contracts/page';
+import type { Access, OperationDefinition } from '@cadflow/contracts/operation';
+import { packagesMove, packagesReload, packagesTurnOff, packagesTurnOn, reservedIds } from '@cadflow/contracts/package';
+import { packagesAgree } from '@cadflow/contracts/package-install';
 import type { Approvals } from '@cadflow/control/approvals';
 import type { Programs } from '@cadflow/control/programs';
+import type { z } from 'zod';
 import type { Commands } from '@cadflow/runtime/commands';
 import { documentIdOf } from '@cadflow/runtime/package-pages';
 import type { PackageInstalls } from '@cadflow/runtime/package-installs';
+import type { Packages } from '@cadflow/runtime/packages';
 import { OperationError } from '@cadflow/runtime/operations';
 import type { Settings } from '@cadflow/runtime/settings';
 import type { SignBackIn } from '@cadflow/runtime/sign-back-in';
@@ -24,6 +29,7 @@ export interface Browser {
   warn: (text: string) => void;
   chooseFolder: () => Promise<string | null>;
   installs: PackageInstalls;
+  packages: Packages;
   tour: Tour;
   signBackIn: Pick<SignBackIn, 'saved' | 'forget'>;
   /** Puts the bookmarklet that sends a page from another browser to cadflow on the clipboard. */
@@ -105,6 +111,31 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
       return await browser.installs.install(path);
     },
   });
+  // What the Packages screen does to one package, named so outside control, a package's own key and
+  // the screen all run the same command. Each takes the arguments of the operation of its name, and
+  // answers what that operation answers.
+  const { packages, installs } = browser;
+  const forPackage = <D extends OperationDefinition>(definition: D, title: string, takes: string, access: Access, run: (args: z.output<D['args']>) => unknown) =>
+    add({
+      id: definition.name,
+      title,
+      takes,
+      access,
+      unchained: true,
+      run: (args: JsonObject) => {
+        const parsed = definition.args.safeParse(args);
+        if (!parsed.success) throw new OperationError('invalid-args', `${title} needs ${takes}.`);
+        return run(parsed.data);
+      },
+    });
+  const id = "the package's id as id";
+  forPackage(packagesTurnOn, 'Turn a package on', id, 'full', (args) => ({ package: packages.turnOn(args.id) }));
+  forPackage(packagesTurnOff, 'Turn a package off', id, 'act', (args) => ({ package: packages.turnOff(args.id) }));
+  forPackage(packagesReload, 'Reload a package from its folder', id, 'full', (args) => ({ package: packages.reload(args.id) }));
+  forPackage(packagesMove, 'Move a package in the order packages run in', `${id}, and its new place, counted from 0, as index`, 'act', (args) => ({ packages: packages.move(args.id, args.index) }));
+  forPackage(packagesAgree, 'Install or update a package that waits for you', `${id}, and the review you saw as review`, 'full', async (args) => ({
+    package: await installs.agree(args.id, args.review),
+  }));
   add({ id: 'bars.hide', title: 'Hide the tabs and address bar', available: () => !shell().hidden, run: () => settings.set('shell.hidden', true) });
   add({ id: 'bars.show', title: 'Show the tabs and address bar', available: () => shell().hidden, run: () => settings.set('shell.hidden', false) });
   const update = () => updates.state;

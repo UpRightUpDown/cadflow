@@ -165,4 +165,37 @@ describe('registerBrowserCommands', () => {
     expect(await commands.run('packages.addFolder', { source: 'shell' })).toEqual({ value: undefined });
     expect(screens).toEqual([]);
   });
+
+  it('turns a package on and off, reloads, moves and installs it as commands that name the package, and refuses one that names none', async () => {
+    const commands = new Commands();
+    const did: string[] = [];
+    registerBrowserCommands(commands, {
+      packages: {
+        turnOn: (id: string) => (did.push(`on ${id}`), { id }),
+        turnOff: (id: string) => (did.push(`off ${id}`), { id }),
+        reload: (id: string) => (did.push(`reload ${id}`), { id }),
+        move: (id: string, index: number) => (did.push(`move ${id} ${index}`), [{ id }]),
+      },
+      installs: { agree: async (id: string, review?: string) => (did.push(`agree ${id} ${review}`), { id }) },
+    } as unknown as Browser);
+    const run = async (id: string, args: Record<string, string | number>) => (await commands.run(id, { args, source: 'key' })).value;
+    expect(await run('packages.turnOn', { id: 'acme.views' })).toEqual({ package: { id: 'acme.views' } });
+    expect(await run('packages.turnOff', { id: 'acme.views' })).toEqual({ package: { id: 'acme.views' } });
+    expect(await run('packages.reload', { id: 'acme.views' })).toEqual({ package: { id: 'acme.views' } });
+    expect(await run('packages.move', { id: 'acme.views', index: 0 })).toEqual({ packages: [{ id: 'acme.views' }] });
+    expect(await run('packages.agree', { id: 'acme.views', review: 'r1' })).toEqual({ package: { id: 'acme.views' } });
+    expect(did).toEqual(['on acme.views', 'off acme.views', 'reload acme.views', 'move acme.views 0', 'agree acme.views r1']);
+    // A key bound to one has no package to name.
+    await expect(run('packages.turnOff', {})).rejects.toMatchObject({ code: 'invalid-args', message: "Turn a package off needs the package's id as id." });
+    // Each keeps its operation's access, and no package's chain can stop it.
+    const specs: { id: string; takes?: string; access?: string; unchained?: boolean }[] = [];
+    registerBrowserCommands({ register: (spec: (typeof specs)[number]) => specs.push(spec) } as unknown as Commands, {} as Browser);
+    expect(specs.filter((spec) => spec.takes).map(({ id, access, unchained }) => [id, access, unchained])).toEqual([
+      ['packages.turnOn', 'full', true],
+      ['packages.turnOff', 'act', true],
+      ['packages.reload', 'full', true],
+      ['packages.move', 'act', true],
+      ['packages.agree', 'full', true],
+    ]);
+  });
 });

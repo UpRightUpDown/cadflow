@@ -14,6 +14,7 @@ const commandInfo = z.object({
   keys: z.array(z.string()).describe('The keys that run it, as shown on screen'),
   available: z.boolean().describe('Whether it can run now. The palette hides the rest'),
   package: z.string().optional().describe('The package it came from'),
+  takes: z.string().optional().describe('What it must be given as its arguments, such as a package id as id. The palette and keys cannot give it, so they do not offer it'),
 });
 export type CommandInfo = z.infer<typeof commandInfo>;
 

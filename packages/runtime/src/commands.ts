@@ -1,4 +1,5 @@
 import type { CommandEvent, CommandSource, JsonObject } from '@cadflow/contracts/page';
+import type { Access } from '@cadflow/contracts/operation';
 import type { Binding, CommandInfo } from '@cadflow/contracts/shell';
 import type { SuggestedBinding } from './bindings.ts';
 import type { Outcome } from './chain.ts';
@@ -25,6 +26,15 @@ interface CommandSpec {
    * its own changes. Its chain may stop it but not change its arguments, so what the person chose holds.
    */
   person?: boolean;
+  /**
+   * Runs without its chain, so no package can stop it or change what it acts on: a package must not
+   * keep itself on or turn another on. Packages hear what it changed as its own event.
+   */
+  unchained?: boolean;
+  /** What it must be given, which the palette and keys cannot give, so they do not offer it. */
+  takes?: string;
+  /** The access an outside program needs to run it. Act when not given. */
+  access?: Access;
   /** Runs it with the arguments its caller gave, or a package in its chain passed on, and what `capture` took. */
   run: (args: JsonObject, captured: unknown) => unknown;
 }
@@ -89,7 +99,13 @@ export class Commands {
       keys: bindings.filter((b) => b.command === spec.id && b.runs).map((b) => b.keys),
       available: spec.available?.() ?? true,
       ...(spec.package ? { package: spec.package } : {}),
+      ...(spec.takes ? { takes: spec.takes } : {}),
     }));
+  }
+
+  /** The access an outside program needs to run a command. */
+  access(id: string): Access {
+    return this.#specs.get(id)?.access ?? 'act';
   }
 
   /** Whether a command exists and can run now. */
@@ -128,7 +144,7 @@ export class Commands {
       return await now.run(spec.person ? event.args : passed.args, captured);
     });
     try {
-      const outcome = await this.#chain(event, final);
+      const outcome = spec.unchained ? { value: await final(event) } : await this.#chain(event, final);
       this.#tell(outcome.stoppedBy ? { ...done, stoppedBy: outcome.stoppedBy } : done);
       return outcome;
     } catch (error) {
