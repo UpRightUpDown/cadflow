@@ -62,6 +62,23 @@ describe('Approvals', () => {
     expect(programs.changesFor(id, doc)).toBe('read');
   });
 
+  it("keeps a choice the person makes while a document is named, over their earlier Always allow", async () => {
+    const programs = new Programs(mkdtempSync(join(tmpdir(), 'cadflow-approvals-')));
+    const asked = programs.ask({ name: 'Program 1', access: 'act' });
+    const id = programs.approve().id;
+    await asked;
+    let name: (value: string) => void = () => {};
+    const approvals = new Approvals({ programs, documentName: () => new Promise((resolve) => (name = resolve)), onChange: () => {} });
+    void approvals.ask({ page: 1, document: doc, programs: [id], what: ['Undo'] });
+    const always = approvals.allowHere(approvals.waiting!.id);
+    // Ask first leaves the change waiting, but it is the person's later word.
+    programs.setChanges(id, 'ask', { id: doc, name: 'Robot Arm' });
+    name('Robot Arm');
+    await always;
+    expect(programs.changesFor(id, doc)).toBe('ask');
+    expect(approvals.waiting).not.toBeNull();
+  });
+
   it('lets go of a closing tab once its change is answered', async () => {
     const { approvals, ask } = await setUp('act');
     const ended = new AbortController();

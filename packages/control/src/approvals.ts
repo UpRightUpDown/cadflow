@@ -40,13 +40,18 @@ export class Approvals {
   readonly #onChange: () => void;
   #waiting: Waiting[] = [];
   #nextId = 1;
+  // Counts the person's choices, so one made while a name is read is not overwritten.
+  #choices = 0;
 
   constructor(options: { programs: Programs; documentName: (page: number) => Promise<string>; onChange: () => void }) {
     this.#programs = options.programs;
     this.#documentName = options.documentName;
     this.#onChange = options.onChange;
     // A choice the person makes meanwhile decides what waits, as it would decide a new change.
-    this.#programs.subscribe(() => this.#recheck());
+    this.#programs.subscribe(() => {
+      this.#choices++;
+      this.#recheck();
+    });
   }
 
   /** The first change waiting for the person, as the shell shows it. */
@@ -105,9 +110,11 @@ export class Approvals {
     if (!entry) return;
     const { document, programs, page } = entry.request;
     if (document === null) return this.#end(entry, { allowed: true });
+    const choices = this.#choices;
     const name = entry.name ?? (await this.#documentName(page));
-    // The change may have ended, or the person chosen otherwise, while its document's name was read.
-    if (!this.#waiting.includes(entry)) return;
+    // The change may have ended, or the person chosen otherwise, while its document's name was
+    // read: then their later choice stands, and the change, if it still waits, waits for them.
+    if (!this.#waiting.includes(entry) || this.#choices !== choices) return;
     this.#programs.setChangesIn({ id: document, name }, 'allow', programs);
   }
 

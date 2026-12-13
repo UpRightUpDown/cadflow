@@ -93,6 +93,8 @@ export class Listeners {
   /**
    * Stops every handler's clock until the answer given is called, as while a change waits for the
    * person: a handler waiting on it would otherwise be skipped, and its change made out of turn.
+   * Nothing tells which handler waits on it, so every one in the tab is held, and a handler that
+   * hangs meanwhile is skipped only once the person has answered.
    */
   hold(): () => void {
     if (this.#holds++ === 0) for (const running of this.#timing) running.hold();
