@@ -136,7 +136,7 @@ export class Tabs {
   async open(url: string, options: { background?: boolean; wait?: boolean; at?: number; shown?: string } = {}): Promise<Tab> {
     const entry = this.#add(url, options);
     const loaded = this.#createView(entry);
-    if (isPackageTab(url) && this.#places.has(pageOf(url))) this.#toWindow(entry, this.#places.get(pageOf(url)));
+    if (isPackageTab(url) && this.#places.has(this.#placeOf(entry))) this.#toWindow(entry, this.#places.get(this.#placeOf(entry)));
     else this.#place(entry, options.background);
     if (options.wait) {
       let timer: NodeJS.Timeout | undefined;
@@ -194,7 +194,7 @@ export class Tabs {
     }
     const shown = this.#order[active] ?? this.#order[0];
     if (shown !== undefined) this.#show(shown);
-    for (const entry of windowed) this.#toWindow(entry, this.#places.get(pageOf(entry.url)));
+    for (const entry of windowed) this.#toWindow(entry, this.#places.get(this.#placeOf(entry)));
   }
 
   /** The tabs in the strip, then those in windows of their own. */
@@ -224,7 +224,7 @@ export class Tabs {
     const entry = this.#target(id);
     if (!isPackageTab(this.#address(entry))) throw new OperationError('not-available', "Only a package's own tab can have a window of its own.");
     if (entry.window) this.#options.raise(entry.window);
-    else this.#toWindow(entry, this.#places.get(pageOf(this.#address(entry))));
+    else this.#toWindow(entry, this.#places.get(this.#placeOf(entry)));
     return this.#describe(entry.id);
   }
 
@@ -234,7 +234,7 @@ export class Tabs {
     const target = id ?? (last?.window ? last.id : [...this.#entries.values()].find((entry) => entry.window)?.id);
     const entry = target === undefined ? undefined : this.#entries.get(target);
     if (!entry?.window) throw new OperationError('not-available', id === undefined ? 'No tab is in a window of its own.' : 'That tab is not in a window of its own.');
-    this.#places.delete(pageOf(this.#address(entry)));
+    this.#places.delete(this.#placeOf(entry));
     const window = this.#unwindow(entry)!;
     if (entry.view) window.contentView.removeChildView(entry.view);
     window.destroy();
@@ -278,7 +278,7 @@ export class Tabs {
     if (remember) this.#remember(entry, index);
     if (entry.window) {
       // destroy() skips the window's own close, which keeps where it stood.
-      this.#places.set(pageOf(this.#address(entry)), entry.window.getContentBounds());
+      this.#places.set(this.#placeOf(entry), entry.window.getContentBounds());
       this.#entries.delete(id);
       live?.close();
       this.#unwindow(entry)!.destroy();
@@ -386,7 +386,7 @@ export class Tabs {
   takeOver(places: ReadonlyMap<string, Rectangle | undefined>): void {
     this.#places = new Map([...this.#places.keys()].map((page) => [page, places.get(page)]));
     for (const entry of this.#entries.values()) {
-      const bounds = entry.window && places.get(pageOf(this.#address(entry)));
+      const bounds = entry.window && places.get(this.#placeOf(entry));
       if (bounds) entry.window!.setContentBounds(bounds);
       else entry.window?.center();
     }
@@ -395,7 +395,7 @@ export class Tabs {
   /** What to put back next run: tabs in windows of their own come last. */
   saved(): { tabs: { url: string; title: string; window?: true; shown?: string }[]; active: number; places: { page: string; bounds?: Rectangle }[] } {
     const windowed = [...this.#entries.values()].filter((entry) => entry.window);
-    for (const entry of windowed) this.#places.set(pageOf(this.#address(entry)), entry.window!.getContentBounds());
+    for (const entry of windowed) this.#places.set(this.#placeOf(entry), entry.window!.getContentBounds());
     const tabs = [...this.#order.map((id) => this.#entries.get(id)!), ...windowed].map((entry) => ({
       url: this.#address(entry),
       title: this.#title(entry),
@@ -437,7 +437,7 @@ export class Tabs {
       this.#options.onChange();
     });
     // Closed by the person: its page closes with it, and the window's place is kept for next time.
-    window.on('close', () => this.#places.set(pageOf(this.#address(entry)), window.getContentBounds()));
+    window.on('close', () => this.#places.set(this.#placeOf(entry), window.getContentBounds()));
     window.on('closed', () => {
       if (entry.window !== window) return;
       this.#remember(entry, -1);
@@ -456,6 +456,12 @@ export class Tabs {
   }
 
   // Takes a tab's window from it, so closing that window leaves the tab and its page alone.
+  // Where a tab's window is remembered: the page its package's command showed, which stays the
+  // same as the tab follows links within its package.
+  #placeOf(entry: Entry): string {
+    return pageOf(entry.shown ?? this.#address(entry));
+  }
+
   #unwindow(entry: Entry): BrowserWindow | undefined {
     const window = entry.window;
     entry.window = undefined;

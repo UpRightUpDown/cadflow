@@ -410,6 +410,18 @@ describe('Tabs.show with more than one tab of a package', () => {
     expect(strip.count).toBe(1);
   });
 
+  it('forgets its window once moved back, even after it moved on to another page of its package', async () => {
+    const strip = tabs();
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    strip.saved();
+    made.at(-1)!.url = report;
+    strip.saved();
+    strip.toStrip(tab.id);
+    await strip.close(tab.id);
+    expect((await strip.show(parts)).window).toBeUndefined();
+  });
+
   it('finds a reopened tab that moved on to another page of its package', async () => {
     const strip = tabs();
     const tab = await strip.show(parts);
