@@ -37,6 +37,7 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.assembly.export(options)` | Exports the Assembly to STL, STEP, Parasolid or IGES, as Onshape's Export dialog does, and answers the file or saves it | An Assembly |
 | `cadflow.document.addVariableStudio()` | Adds a Variable Studio to the document | Any Onshape document |
 | `cadflow.document.featureStudios()` | Answers the text of every Feature Studio in the workspace, open or not | Any Onshape document |
+| `cadflow.document.import(file, options)` | Imports a CAD file, mesh, image or any other file into the workspace, as Onshape's Import dialog does, and answers the Part Studios and Assemblies it made | Any Onshape document |
 | `cadflow.variableStudio.variables()` | Answers the variables of the Variable Studio on screen | A Variable Studio |
 | `cadflow.variableStudio.setVariable(name, expression)` | Sets a variable of the Variable Studio on screen, as its table does | A Variable Studio |
 | `cadflow.variableStudio.addVariable(name, expression, type?)` | Adds a variable to the Variable Studio on screen, as its table does | A Variable Studio |

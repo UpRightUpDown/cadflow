@@ -112,13 +112,16 @@ const bootstrap = `'use strict';
     };
     globalThis.cadflow = freeze({
       assembly: freeze({
+        alongLine: pageOnlyAsync('assembly.alongLine'),
         billOfMaterials: pageOnlyAsync('assembly.billOfMaterials'),
         change: pageOnlyAsync('assembly.change'),
         configuration: pageOnlyAsync('assembly.configuration'),
         export: pageOnlyAsync('assembly.export'),
+        geometry: pageOnlyAsync('assembly.geometry'),
         massProperties: pageOnlyAsync('assembly.massProperties'),
         mateValues: pageOnlyAsync('assembly.mateValues'),
         measure: pageOnlyAsync('assembly.measure'),
+        partGeometry: pageOnlyAsync('assembly.partGeometry'),
         setPartNumber: pageOnlyAsync('assembly.setPartNumber'),
         tree: pageOnlyAsync('assembly.tree'),
       }),
@@ -129,6 +132,7 @@ const bootstrap = `'use strict';
       document: freeze({
         addVariableStudio: pageOnlyAsync('document.addVariableStudio'),
         featureStudios: pageOnlyAsync('document.featureStudios'),
+        import: pageOnlyAsync('document.import'),
         info: pageOnlyAsync('document.info'),
         name: pageOnlyAsync('document.name'),
         setUnits: pageOnlyAsync('document.setUnits'),
@@ -172,6 +176,7 @@ const bootstrap = `'use strict';
         undo: pageOnlyAsync('onshape.undo'),
       }),
       partStudio: freeze({
+        alongLine: pageOnlyAsync('partStudio.alongLine'),
         change: pageOnlyAsync('partStudio.change'),
         configuration: pageOnlyAsync('partStudio.configuration'),
         export: pageOnlyAsync('partStudio.export'),
@@ -182,6 +187,7 @@ const bootstrap = `'use strict';
         geometry: pageOnlyAsync('partStudio.geometry'),
         massProperties: pageOnlyAsync('partStudio.massProperties'),
         measure: pageOnlyAsync('partStudio.measure'),
+        partGeometry: pageOnlyAsync('partStudio.partGeometry'),
         parts: pageOnlyAsync('partStudio.parts'),
         sketch: pageOnlyAsync('partStudio.sketch'),
         variables: pageOnlyAsync('partStudio.variables'),
