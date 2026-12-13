@@ -21,7 +21,20 @@ type PlannedGeometry = { ids: string[] } | { sketchRegions: string } | { feature
 export type PlannedValue = { boolean: boolean } | { text: string } | { geometry: PlannedGeometry[] } | { lookup: Record<string, string> } | { items: Record<string, PlannedValue>[] };
 type PlannedEntity =
   | { line: string; x: number; y: number; dx: number; dy: number; length: number; construction: boolean }
-  | { circle: string; x: number; y: number; radius: number; construction: boolean };
+  | { circle: string; x: number; y: number; radius: number; construction: boolean }
+  // Its circle starts at the arc's start, in the direction dirX, dirY from the center, and the arc
+  // runs from there through sweep radians, clockwise for a clockwise arc.
+  | { arc: string; x: number; y: number; radius: number; dirX: number; dirY: number; sweep: number; clockwise: boolean; construction: boolean }
+  | { point: string; x: number; y: number; construction: boolean }
+  | { ellipse: string; x: number; y: number; radius: number; minorRadius: number; dirX: number; dirY: number; construction: boolean };
+/**
+ * What Onshape's own sketch tools draw, since they work out what the sketch's message needs. The
+ * tools pick their entities' ids, so these take no name.
+ */
+type PlannedTool =
+  | { spline: [number, number][]; closed: boolean; construction: boolean }
+  | { slot: string; width: number; construction: boolean }
+  | { text: string; at: [number, number]; height: number; font: string; construction: boolean };
 /** A constraint by Onshape's name for its type, between the entities or points it names. */
 interface PlannedConstraint {
   id: string;
@@ -40,8 +53,8 @@ export interface OtherDocumentTab {
 }
 export type PlannedChange =
   | { insert: { from: string | OtherDocumentTab; part: string; configuration?: Record<string, string>; name?: string; ref?: string } }
-  | { add: { type: string; name?: string; ref?: string; parameters: Record<string, PlannedValue> } }
-  | { sketch: { plane: { ids: string[] }; name?: string; ref?: string; entities: PlannedEntity[]; constraints: PlannedConstraint[] } }
+  | { add: { type: string; from?: string; name?: string; ref?: string; parameters: Record<string, PlannedValue> } }
+  | { sketch: { plane: { ids: string[] }; name?: string; ref?: string; entities: PlannedEntity[]; tools: PlannedTool[]; constraints: PlannedConstraint[] } }
   | { edit: string; parameters: Record<string, PlannedValue> }
   | { rename: string; name: string }
   | { move: string; after: string | null }
@@ -93,6 +106,12 @@ const entity = z.union([
   z.strictObject({ line: id, from: point, to: point, construction: z.boolean().optional() }),
   z.strictObject({ circle: id, center: point, radius: z.number().finite().positive(), construction: z.boolean().optional() }),
   z.strictObject({ rectangle: id, from: point, to: point }),
+  z.strictObject({ arc: id, center: point, from: point, to: point, radius: z.number().finite().positive().optional(), clockwise: z.boolean().optional(), construction: z.boolean().optional() }),
+  z.strictObject({ point: id, at: point, construction: z.boolean().optional() }),
+  z.strictObject({ ellipse: id, center: point, radius: z.number().finite().positive(), minorRadius: z.number().finite().positive(), angle: z.number().finite().optional(), construction: z.boolean().optional() }),
+  z.strictObject({ spline: z.array(point).min(2, 'A spline goes through at least 2 points.').max(100), closed: z.boolean().optional(), construction: z.boolean().optional() }),
+  z.strictObject({ slot: id, width: z.number().finite().positive(), construction: z.boolean().optional() }),
+  z.strictObject({ text: z.string().min(1).max(500), at: point, height: z.number().finite().positive(), font: z.string().min(1).optional(), construction: z.boolean().optional() }),
 ]);
 const pair = z.tuple([id, id]);
 const constraint = z.union([
@@ -113,7 +132,7 @@ const constraint = z.union([
 
 // One schema per kind of change, picked by the key the change has, so a mistake is named precisely.
 const kinds = {
-  add: z.strictObject({ add: z.strictObject({ type: name, name: name.optional(), ref: id.optional(), parameters: parameters.optional() }) }),
+  add: z.strictObject({ add: z.strictObject({ type: name, from: z.string().min(1).max(500).nullable().optional(), name: name.optional(), ref: id.optional(), parameters: parameters.optional() }) }),
   sketch: z.strictObject({
     sketch: z.strictObject({ on: geometry, name: name.optional(), ref: id.optional(), entities: z.array(entity).max(500), constraints: z.array(constraint).max(1000).optional() }),
   }),
@@ -212,10 +231,27 @@ function line(lineId: string, from: [number, number], to: [number, number], cons
 function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<PlannedChange, { sketch: unknown }>['sketch'] {
   if (!('plane' in given.on) && !('id' in given.on)) throw about('a sketch goes on a plane or a face, such as { plane: "top" } or { id: "JHK" }.');
   const entities: PlannedEntity[] = [];
+  const tools: PlannedTool[] = [];
   const constraints: PlannedConstraint[] = [];
+  const at = (p: [number, number]): [number, number] => [metres(p[0]), metres(p[1])];
   for (const e of given.entities) {
-    if ('line' in e) entities.push(line(e.line, e.from, e.to, e.construction ?? false));
-    else if ('circle' in e) entities.push({ circle: e.circle, x: metres(e.center[0]), y: metres(e.center[1]), radius: metres(e.radius), construction: e.construction ?? false });
+    const construction = 'construction' in e ? (e.construction ?? false) : false;
+    if ('line' in e) entities.push(line(e.line, e.from, e.to, construction));
+    else if ('circle' in e) entities.push({ circle: e.circle, x: metres(e.center[0]), y: metres(e.center[1]), radius: metres(e.radius), construction });
+    else if ('arc' in e) entities.push(arc(e.arc, e.center, e.from, e.to, e.radius, e.clockwise ?? false, construction));
+    else if ('point' in e) entities.push({ point: e.point, x: metres(e.at[0]), y: metres(e.at[1]), construction });
+    else if ('ellipse' in e) {
+      if (e.minorRadius > e.radius) throw about(`ellipse ${e.ellipse} has a minor radius larger than its radius. Give the larger as radius, and turn it with angle.`);
+      const angle = ((e.angle ?? 0) * Math.PI) / 180;
+      entities.push({ ellipse: e.ellipse, x: metres(e.center[0]), y: metres(e.center[1]), radius: metres(e.radius), minorRadius: metres(e.minorRadius), dirX: Math.cos(angle), dirY: Math.sin(angle), construction });
+    } else if ('spline' in e) {
+      const [first, last] = [e.spline[0]!, e.spline.at(-1)!];
+      if (e.spline.some((p, i) => i > 0 && p[0] === e.spline[i - 1]![0] && p[1] === e.spline[i - 1]![1])) throw about('A spline goes through the same point twice in a row.');
+      if ((e.closed ?? false) && first[0] === last[0] && first[1] === last[1]) throw about('A closed spline joins its last point to its first: leave out the repeated first point at its end.');
+      if ((e.closed ?? false) && e.spline.length < 3) throw about('A closed spline goes through at least 3 points.');
+      tools.push({ spline: e.spline.map(at), closed: e.closed ?? false, construction });
+    } else if ('slot' in e) tools.push({ slot: e.slot, width: metres(e.width), construction });
+    else if ('text' in e) tools.push({ text: e.text, at: at(e.at), height: metres(e.height), font: e.font ?? 'OpenSans-Regular.ttf', construction });
     else {
       // Four lines round the rectangle, joined at the corners, as Onshape's own rectangle tool draws it.
       const [x1, x2] = [Math.min(e.from[0], e.to[0]), Math.max(e.from[0], e.to[0])];
@@ -235,11 +271,18 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
   }
   // What a constraint may name: each entity, and the points Onshape gives it.
   const names = new Set<string>();
-  for (const e of entities) {
-    const entityId = 'line' in e ? e.line : e.circle;
+  const parts = (e: PlannedEntity): [string, string[]] =>
+    'line' in e ? [e.line, ['', '.start', '.end']] : 'arc' in e ? [e.arc, ['', '.start', '.end', '.center']] : 'point' in e ? [e.point, ['']] : 'circle' in e ? [e.circle, ['', '.center']] : [e.ellipse, ['', '.center']];
+  for (const entityId of entities.map((e) => parts(e)[0])) {
     if (names.has(entityId)) throw about(`two sketch entities are named ${entityId}.`);
     if (entityId.startsWith('cadflow.')) throw about(`${entityId} starts with cadflow., which cadflow keeps for the constraints it names.`);
-    for (const part of 'line' in e ? ['', '.start', '.end'] : ['', '.center']) names.add(entityId + part);
+    names.add(entityId);
+  }
+  for (const e of entities) for (const part of parts(e)[1]) names.add(parts(e)[0] + part);
+  for (const t of tools) {
+    if ('slot' in t && !entities.some((e) => ('line' in e && e.line === t.slot) || ('arc' in e && e.arc === t.slot))) {
+      throw about(`A slot goes around ${t.slot}, which is no line or arc of the sketch. Draw the slot's path as a line or arc, often a construction one, and name it.`);
+    }
   }
   (given.constraints ?? []).forEach((c, index) => {
     const key = Object.keys(c).find((k) => k in constraintTypes) as keyof typeof constraintTypes;
@@ -247,7 +290,7 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
     const [first, second] = Array.isArray(named) ? named : [named];
     for (const ref of [first, second]) {
       if (ref !== undefined && !names.has(ref)) {
-        throw about(`constraint ${index + 1} names ${ref}, which is not in the sketch. Name a line, a circle, or a point such as line.start, line.end or circle.center.`);
+        throw about(`constraint ${index + 1} names ${ref}, which is not in the sketch. Name an entity, or a point such as line.start, arc.end or circle.center.`);
       }
     }
     // An id no entity a package names is likely to have.
@@ -259,7 +302,22 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
     constraints.push(planned);
   });
   const plane = planGeometry(given.on) as { ids: string[] };
-  return { plane, ...(given.ref ? { ref: given.ref } : {}), ...(given.name ? { name: given.name } : {}), entities, constraints };
+  return { plane, ...(given.ref ? { ref: given.ref } : {}), ...(given.name ? { name: given.name } : {}), entities, tools, constraints };
+}
+
+function arc(arcId: string, center: [number, number], from: [number, number], to: [number, number], radius: number | undefined, clockwise: boolean, construction: boolean): PlannedEntity {
+  const [fx, fy, tx, ty] = [from[0] - center[0], from[1] - center[1], to[0] - center[0], to[1] - center[1]];
+  if (Math.hypot(fx, fy) === 0) throw about(`arc ${arcId} starts at its center.`);
+  if (Math.hypot(tx, ty) === 0) throw about(`arc ${arcId} ends at its center.`);
+  // The arc's circle starts at its start, so the arc runs from 0 to the angle it sweeps, counted
+  // clockwise for a clockwise one.
+  const [cross, dot] = [fx * ty - fy * tx, fx * tx + fy * ty];
+  // Rounding leaves a start and end in one direction a hair apart, which is no arc either.
+  if (Math.abs(cross) <= 1e-9 * Math.hypot(fx, fy) * Math.hypot(tx, ty) && dot > 0) throw about(`arc ${arcId} starts and ends at the same angle. Draw a circle instead.`);
+  let sweep = Math.atan2(clockwise ? -cross : cross, dot);
+  if (sweep < 0) sweep += 2 * Math.PI;
+  const length = Math.hypot(fx, fy);
+  return { arc: arcId, x: metres(center[0]), y: metres(center[1]), radius: metres(radius ?? length), dirX: fx / length, dirY: fy / length, sweep, clockwise, construction };
 }
 
 /** Checks a change against the form of the one kind it names, and answers what that form read. */
@@ -312,7 +370,8 @@ export function planStep<P>(
 
 function planOne(change: unknown): PlannedChange {
   const c = parseChange(kinds, change);
-  if ('add' in c) return { add: { type: c.add.type, ...(c.add.name ? { name: c.add.name } : {}), ...(c.add.ref ? { ref: c.add.ref } : {}), parameters: planParameters(c.add.parameters) } };
+  // A from of null is Onshape's own, as featureTypes gives it.
+  if ('add' in c) return { add: { type: c.add.type, ...(c.add.from !== undefined ? { from: c.add.from ?? '' } : {}), ...(c.add.name ? { name: c.add.name } : {}), ...(c.add.ref ? { ref: c.add.ref } : {}), parameters: planParameters(c.add.parameters) } };
   if ('sketch' in c) return { sketch: planSketch(c.sketch) };
   if ('edit' in c) return { edit: c.edit, parameters: planParameters(c.parameters) };
   if ('suppress' in c) return { suppress: c.suppress, suppressed: true };

@@ -168,7 +168,9 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello') }),
   z.object({ type: z.literal('place'), place: pagePlace }),
   // Every kit's pieces: a page that cannot tell the place reports them all at once.
-  z.object({ type: z.literal('checks'), checks: z.array(toolkitCheck).max(200) }),
+  // Bounds what a page can send, well past the toolkit's own pieces: page-runtime.test.ts checks the
+  // whole report against it.
+  z.object({ type: z.literal('checks'), checks: z.array(toolkitCheck).max(1000) }),
   z.object({ type: z.literal('started'), package: packageId, revision: z.number().int(), ms: z.number().nonnegative().optional() }),
   z.object({
     type: z.literal('failed'),
