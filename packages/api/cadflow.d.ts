@@ -1079,8 +1079,8 @@ export interface Tabs {
    * names it. An Onshape document's address opens the document, with your package's code in it.
    * @places onshape, app
    * @throws invalid-args The address cannot be read, or is not http or https.
-   * @throws not-allowed Your package opened several tabs in the last few seconds. Code that opens a
-   * document as your package starts runs again in that document's tab, so it opens another.
+   * @throws not-allowed Ten tabs your package opened are still open. Code that opens a document as
+   * your package starts runs again in that document's tab, so it would open another, and another.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const tab = await cadflow.tabs.open('https://example.com/quote');

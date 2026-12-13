@@ -103,7 +103,7 @@ Opens an http or https address in a new tab, shows it, and answers the tab's id,
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: The address cannot be read, or is not http or https.
-- `not-allowed`: Your package opened several tabs in the last few seconds. Code that opens a document as your package starts runs again in that document's tab, so it opens another.
+- `not-allowed`: Ten tabs your package opened are still open. Code that opens a document as your package starts runs again in that document's tab, so it would open another, and another.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**

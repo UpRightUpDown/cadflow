@@ -95,6 +95,8 @@ const failure = (code: string, message: string): FunctionAnswer => ({ error: { c
 export interface Desktop {
   /** Opens an http or https address in a new tab, shows it, and answers the tab's id. */
   openTab(url: string): Promise<number>;
+  /** The ids of the tabs open now. */
+  tabs(): number[];
   /** Shows the computer's own notification, unless cadflow's window is in front. */
   alert(title: string, text: string): void;
   /** Plays a short sound, given as a data address. */
@@ -104,10 +106,9 @@ export interface Desktop {
 // The sounds a package may play with a notice, by the file's extension, and how large one may be.
 const soundTypes: Record<string, string> = { '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg' };
 const largestSound = 1024 * 1024;
-// A package that opens a document as it starts starts again in that tab, and could open tabs
-// without end; past this many in the window, it is refused until the window moves on.
-const tabsInWindow = 5;
-const tabWindow = 10_000;
+// A package that opens a document as it starts starts again in that tab and opens another, one tab
+// at a time however slowly each loads; so it may have this many it opened open at once.
+const mostTabsOpen = 10;
 
 const header = `// The packages you turned on, by id, in the order they run. The packages screen writes here too.
 {
@@ -130,7 +131,8 @@ export class Packages {
   readonly #file: JsoncFile;
   readonly #commands: Commands;
   readonly #settings: Settings;
-  readonly #tabsOpened = new Map<string, number[]>();
+  // The tabs each package opened, and a mark for each it is opening now, so asking at once opens no more.
+  readonly #tabsOpened = new Map<string, Set<number | symbol>>();
   readonly #keymap: Keymap;
   readonly #log: (level: Level, source: string, message: string) => void;
   #installed: Installed[] = [];
@@ -1000,11 +1002,20 @@ ${code}
           }
           if (url.protocol !== 'https:' && url.protocol !== 'http:') return failure('invalid-args', 'A tab opens only an http or https address.');
           if (!this.#desktop) return failure('not-available', 'cadflow has no tabs here.');
-          const now = Date.now();
-          const recent = (this.#tabsOpened.get(id) ?? []).filter((at) => now - at < tabWindow);
-          if (recent.length >= tabsInWindow) return failure('not-allowed', `${id} opened ${tabsInWindow} tabs in the last ${tabWindow / 1000} seconds, so no more open for now.`);
-          this.#tabsOpened.set(id, [...recent, now]);
-          return { value: await this.#desktop.openTab(url.href) };
+          const mine = this.#tabsOpened.get(id) ?? new Set();
+          this.#tabsOpened.set(id, mine);
+          const open = new Set(this.#desktop.tabs());
+          for (const tab of mine) if (typeof tab === 'number' && !open.has(tab)) mine.delete(tab);
+          if (mine.size >= mostTabsOpen) return failure('not-allowed', `${id} has ${mostTabsOpen} tabs it opened still open. Close one to let it open another.`);
+          const opening = Symbol(url.href);
+          mine.add(opening);
+          try {
+            const tab = await this.#desktop.openTab(url.href);
+            mine.add(tab);
+            return { value: tab };
+          } finally {
+            mine.delete(opening);
+          }
         }
       }
     } catch (error) {
