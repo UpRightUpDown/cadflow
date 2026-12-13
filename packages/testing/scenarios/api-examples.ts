@@ -13,6 +13,7 @@ import { tabsClose, tabsList, tabsOpen, tabsSwitch } from '@cadflow/contracts/op
 import { acmeManifest } from '@cadflow/contracts/package';
 import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
 import { examplesOf, readSources } from '../../../scripts/api-docs.ts';
+import { waitFor } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { addDrawing } from '../src/scratch-branch.ts';
@@ -151,6 +152,14 @@ try {
       skipped += 1;
       continue;
     }
+    const inPlace = (place: string) =>
+      waitFor(`the tab on screen back in a ${place} before ${example.where}`, async () => {
+        try {
+          return (await client.call(commandsRun, { id: 'acme.place' })).result === place;
+        } catch {
+          return false;
+        }
+      }, 30_000);
     const run = async (id: string) => {
       try {
         return (await client.call(commandsRun, { id })).result;
@@ -158,6 +167,8 @@ try {
         assert.fail(`${example.where}: ${id} failed: ${(error as Error).message}`);
       }
     };
+    // An example such as switchWorkspace loads the tab again: wait until it is back in its place.
+    if (placeOf(example) !== 'app') await inPlace(placeOf(example));
     const before = (await client.call(tabsList, {})).tabs;
     await run(`acme.example${index}`);
     const handled = handledBy(example.code);

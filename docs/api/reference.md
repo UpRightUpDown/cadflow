@@ -1929,11 +1929,8 @@ Highlights items in the 3D view in Onshape's own highlight: the blue Onshape use
 const [part] = await cadflow.partStudio.parts();
 await cadflow.view.highlight([part.id], { outline: true });
 cadflow.log(`Outlined ${part.name}.`);
-const [first, second] = await cadflow.partStudio.parts();
-await cadflow.view.highlight([
-  { items: [first.id], color: '#e6a23c' },
-  { items: [second.id], color: '#9b6fe6', outline: true },
-]);
+const parts = await cadflow.partStudio.parts();
+await cadflow.view.highlight(parts.map((p, i) => ({ items: [p.id], color: i % 2 ? '#9b6fe6' : '#e6a23c', outline: i % 2 === 1 })));
 await cadflow.view.highlight([]);
 ```
 
@@ -4830,6 +4827,12 @@ The manifest of acme, the made-up package every example uses:
       "title": "Parts folder",
       "description": "The folder that holds parts.csv.",
       "type": "folder"
+    },
+    {
+      "id": "acme.token",
+      "title": "Acme token",
+      "description": "Your token for Acme's site.",
+      "type": "secret"
     }
   ],
   "functions": [
