@@ -24,8 +24,10 @@ export interface PagePackage {
   code: string;
   /** The page code's file inside the user folder, for errors: packages/views/page.js. */
   file: string;
-  /** The package's own settings and nothing else's. */
+  /** The package's own settings and nothing else's, but for its secrets. */
   settings: Record<string, SettingValue>;
+  /** The ids of its secrets, without their values, so asking settings for one can say how to read it. */
+  secrets: string[];
   /** The functions it offers, as its manifest declares them. */
   functions: Manifest['functions'];
   /** The events it sends, as its manifest declares them. */
@@ -140,6 +142,8 @@ export type NoticeOptions = z.infer<typeof noticeOptions>;
 export const packageRequest = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('settings.set'), id: z.string().max(200), value: z.union([z.boolean(), z.string().max(10_000), z.number(), z.array(z.string().max(500)).max(200)]) }),
   z.strictObject({ name: z.literal('tabs.open'), url: z.string().max(4000) }),
+  z.strictObject({ name: z.literal('secrets.get'), id: z.string().max(200) }),
+  z.strictObject({ name: z.literal('secrets.set'), id: z.string().max(200), value: z.string().max(4000).nullable() }),
 ]);
 export type PackageRequest = z.infer<typeof packageRequest>;
 const pixels = z.number().int().min(0).max(100_000);

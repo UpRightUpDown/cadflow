@@ -11,6 +11,7 @@ const pkg = (id: string): PagePackage => ({
   code: '',
   file: '',
   settings: {},
+  secrets: [],
   functions: [],
   events: [],
   needs: [],

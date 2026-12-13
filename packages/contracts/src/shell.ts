@@ -46,8 +46,10 @@ const settingInfo = z.object({
   description: z.string(),
   group: z.string(),
   type: z
-    .enum(['boolean', 'choice', 'choices', 'text', 'number', 'key', 'colour', 'list', 'folder'])
-    .describe('choices: any number of the options. key: keys as the Keys screen writes them. colour: #rrggbb. list: texts. folder: a full path the person chooses, or empty while none is chosen'),
+    .enum(['boolean', 'choice', 'choices', 'text', 'number', 'key', 'colour', 'list', 'folder', 'secret'])
+    .describe(
+      "choices: any number of the options. key: keys as the Keys screen writes them. colour: #rrggbb. list: texts. folder: a full path the person chooses, or empty while none is chosen. secret: kept in the system's key store; its value is always empty here, and changed says whether one is kept",
+    ),
   options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
   min: z.number().optional(),
   max: z.number().optional(),
@@ -174,14 +176,14 @@ const settingErrors = {
 
 export const settingsSet = defineOperation({
   name: 'settings.set',
-  description: 'Change a setting. It applies at once and is saved to settings.json.',
+  description: "Change a setting. It applies at once and is saved to settings.json, or for a secret, encrypted with the system's key store. An empty secret clears it.",
   access: 'act',
   args: z.object({ id: z.string(), value: settingValue }),
   result: z.object({ setting: settingInfo }),
   errors: {
     ...settingErrors,
     'invalid-value': 'The value does not fit the setting.',
-    'not-allowed': "A folder setting gives a package's host its files, so an outside program needs full access to set one.",
+    'not-allowed': "A folder setting gives a package's host its files, and a secret is the person's to give a package or take away, so an outside program needs full access to set either.",
   },
 });
 
@@ -197,11 +199,11 @@ export const settingsChooseFolder = defineOperation({
 
 export const settingsReset = defineOperation({
   name: 'settings.reset',
-  description: 'Put a setting back to its default.',
+  description: 'Put a setting back to its default. For a secret, clear it.',
   access: 'act',
   args: z.object({ id: z.string() }),
   result: z.object({ setting: settingInfo }),
-  errors: settingErrors,
+  errors: { ...settingErrors, 'not-allowed': 'An outside program needs full access to clear a secret.' },
 });
 
 export const keysList = defineOperation({

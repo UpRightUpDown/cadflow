@@ -83,6 +83,7 @@ const pkg = (id: string, code: string, revision = 1, more: Partial<PagePackage> 
   code,
   file: `packages/${id}/page.js`,
   settings: { [`${id}.view`]: 'top' },
+  secrets: [],
   functions: [],
   events: [],
   needs: [],
@@ -1712,6 +1713,21 @@ describe('startPage', () => {
       const second = page.of('service')[1]!;
       await page.send({ type: 'answer', call: second.call, error: { code: 'invalid-args', message: 'No.' } });
       expect(await out()).toEqual([7, 'invalid-args']);
+    });
+
+    it('clears its secret through the main process, refuses anything but text or null, and leaves reading it to host code', async () => {
+      const { page, out } = await asking("const codes = []; for (const v of [undefined, 5]) { try { await cadflow.secrets.set('acme.a.key', v); } catch (e) { codes.push(e.code); } } try { await cadflow.secrets.get('acme.a.key'); } catch (e) { codes.push(e.code); } return [await cadflow.secrets.set('acme.a.key', null), codes];");
+      const asked = await vi.waitUntil(() => page.of('service')[0]);
+      expect(asked.request).toEqual({ name: 'secrets.set', id: 'acme.a.key', value: null });
+      await page.send({ type: 'answer', call: asked.call, value: null });
+      expect(await out()).toEqual([null, ['invalid-args', 'invalid-args', 'not-available']]);
+      expect(page.of('service')).toHaveLength(1);
+    });
+
+    it('says a secret is read with cadflow.secrets.get when page code asks settings for one', async () => {
+      const page = tab();
+      await page.send(packages([pkg('acme.a', "try { cadflow.settings.get('acme.a.key'); } catch (e) { globalThis.out = [e.code, e.message]; }", 1, { secrets: ['acme.a.key'] })]));
+      expect(page.worlds.find((w) => w.name === 'acme.a')?.context.out).toEqual(['not-available', expect.stringContaining('cadflow.secrets.get')]);
     });
 
     it('refuses a value no setting can hold before it asks', async () => {

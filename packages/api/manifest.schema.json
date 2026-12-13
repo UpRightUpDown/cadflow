@@ -1088,6 +1088,82 @@
                 "type": "folder"
               }
             ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                "description": "The setting's id: your package's id, a dot, then a name of its own, such as acme.view"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "What the Settings screen shows, such as View to turn to"
+              },
+              "description": {
+                "default": "",
+                "description": "One or two sentences under the title on the Settings screen",
+                "type": "string",
+                "maxLength": 300
+              },
+              "was": {
+                "description": "The id this setting had in an earlier version, when a release renames it. cadflow moves the person's value from the old id to this one, if it fits this setting. A setting that keeps its id keeps its value with no help",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$"
+              },
+              "section": {
+                "description": "A heading the Settings screen puts it under, inside your package's settings, such as Export. Settings with the same section sit together",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "when": {
+                "description": "Show this setting only while another setting of your package has a value, such as a format shown only while exporting is on. Your code still reads its value either way",
+                "type": "object",
+                "properties": {
+                  "setting": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
+                    "description": "Another setting of your package, such as acme.export"
+                  },
+                  "is": {
+                    "description": "The value it must have. For a setting that holds several values, one of them",
+                    "type": [
+                      "boolean",
+                      "string",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "setting",
+                  "is"
+                ],
+                "additionalProperties": false
+              },
+              "type": {
+                "type": "string",
+                "const": "secret",
+                "description": "A secret, such as an API key"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "type"
+            ],
+            "additionalProperties": false,
+            "description": "A secret, such as an API key or a token, which the person types on the Settings screen or your host code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder",
+            "examples": [
+              {
+                "id": "acme.key",
+                "title": "Acme API key",
+                "type": "secret"
+              }
+            ]
           }
         ],
         "description": "A setting the person can change on the Settings screen. Its type decides the rest of its fields"

@@ -260,6 +260,14 @@ const manifestSetting = z.discriminatedUnion('type', [
         'A folder the person chooses on the Settings screen. Your code reads its full path, or an empty text while none is chosen. Your host code may read the files in it, and change them with write',
       examples: [{ id: 'acme.parts', title: 'Parts folder', type: 'folder' }],
     }),
+  z
+    .object({ ...settingCommon, type: z.literal('secret').describe('A secret, such as an API key') })
+    .strict()
+    .meta({
+      description:
+        "A secret, such as an API key or a token, which the person types on the Settings screen or your host code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder",
+      examples: [{ id: 'acme.key', title: 'Acme API key', type: 'secret' }],
+    }),
 ]).describe('A setting the person can change on the Settings screen. Its type decides the rest of its fields');
 
 // Whether a setting can ever have a value, or hold it among several, as a when condition asks.
@@ -272,6 +280,9 @@ function canHave(setting: z.infer<typeof manifestSetting>, is: boolean | string 
     case 'choice':
     case 'choices':
       return setting.options.some((o) => o.value === is);
+    // Whether a secret is kept is not something another setting can wait on.
+    case 'secret':
+      return false;
     default:
       return typeof is === 'string';
   }
@@ -538,7 +549,7 @@ export const packageInfo = z.object({
   ),
   problem: z.string().optional().describe('Why it failed or cannot be used, with the file and line'),
   commands: z.array(z.object({ id: z.string(), title: z.string(), places: z.array(place), keys: z.array(z.string()) })),
-  settings: z.array(z.object({ id: z.string(), title: z.string() })),
+  settings: z.array(z.object({ id: z.string(), title: z.string(), secret: z.boolean().describe("A secret, which removing the package clears even when its other settings stay") })),
   functions: z.array(z.object({ id: z.string(), description: z.string() })).describe('The functions it offers other packages'),
   events: z.array(z.object({ id: z.string(), kind: z.enum(['before', 'after']) })).describe('The events it sends'),
   needs: z.array(z.object({ id: z.string(), optional: z.boolean() })).describe('The packages it calls or hears'),
