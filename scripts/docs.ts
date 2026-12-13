@@ -32,8 +32,8 @@ function typeProblems(examples: Example[]): string[] {
     }
     writeFileSync(join(dir, 'examples.ts'), text);
     // Page code runs in Onshape's page, so its examples may use the DOM. Both kinds of code run on
-    // Electron's V8, which has what esnext names, such as Uint8Array.fromBase64.
-    const config = { compilerOptions: { target: 'es2024', lib: ['esnext', 'dom'], module: 'esnext', strict: true, noEmit: true, types: [], skipLibCheck: false }, files: ['cadflow.d.ts', 'acme.d.ts', 'examples.ts'] };
+    // Electron's V8, which has Uint8Array.fromBase64 and toBase64.
+    const config = { compilerOptions: { target: 'es2024', lib: ['es2024', 'esnext.typedarrays', 'dom'], module: 'esnext', strict: true, noEmit: true, types: [], skipLibCheck: false }, files: ['cadflow.d.ts', 'acme.d.ts', 'examples.ts'] };
     writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(config));
     const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
     const result = spawnSync(process.execPath, [tsc, '-p', join(dir, 'tsconfig.json'), '--pretty', 'false'], { encoding: 'utf8' });

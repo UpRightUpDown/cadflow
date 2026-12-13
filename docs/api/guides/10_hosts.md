@@ -101,11 +101,12 @@ Host code turns bytes into text and back as page code does: `Uint8Array.fromBase
 ```ts host
 const mesh = new TextEncoder().encode('solid bolt\nendsolid bolt\n');
 const answer = await cadflow.net.fetch('https://example.com/quote', { method: 'POST', body: mesh.toBase64(), as: 'base64' });
-const quote = JSON.parse(new TextDecoder().decode(Uint8Array.fromBase64(answer.data)));
-cadflow.log(`Quoted: ${JSON.stringify(quote)}`);
+const text = new TextDecoder().decode(Uint8Array.fromBase64(answer.data));
+if (answer.ok) cadflow.log(`Quoted: ${JSON.stringify(JSON.parse(text))}`);
+else cadflow.log(`No quote: example.com answered ${answer.status}.`);
 ```
 
-In host code, `TextDecoder` reads UTF-8 only, and decodes all of its bytes at once.
+In host code, `TextEncoder` and `TextDecoder` know UTF-8 only: `new TextDecoder('utf-16le')` throws a `RangeError`, and `decode` takes all of its bytes at once, with no `stream`.
 
 In host code, `cadflow` has `files`, `net` and `programs`, and the parts that need no page: commands, functions, settings, `notify` and `log`. The toolkit and events work only in page code, and throw `not-available` in the host; files, the network and programs throw it in page code. Host code calls its own page functions, and those of the packages it needs, in the tab on screen.
 

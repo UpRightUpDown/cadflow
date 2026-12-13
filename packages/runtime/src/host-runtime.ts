@@ -76,35 +76,51 @@ const bootstrap = `'use strict';
   // in the context, so no object from outside it reaches the package's code.
   const U8 = Uint8Array;
   const AB = ArrayBuffer;
+  // Writes the UTF-8 of whole characters of text into out while they fit, and answers how many
+  // code units it read and bytes it wrote. A lone surrogate becomes U+FFFD.
+  const utf8Into = (text, out) => {
+    let read = 0;
+    let n = 0;
+    while (read < text.length) {
+      let c = text.charCodeAt(read);
+      let units = 1;
+      if (c >= 0xd800 && c <= 0xdfff) {
+        const d = c <= 0xdbff && read + 1 < text.length ? text.charCodeAt(read + 1) : 0;
+        if (d >= 0xdc00 && d <= 0xdfff) { c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00); units = 2; } else c = 0xfffd;
+      }
+      const size = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+      if (n + size > out.length) break;
+      if (size === 1) out[n++] = c;
+      else if (size === 2) { out[n++] = 0xc0 | (c >> 6); out[n++] = 0x80 | (c & 63); }
+      else if (size === 3) { out[n++] = 0xe0 | (c >> 12); out[n++] = 0x80 | ((c >> 6) & 63); out[n++] = 0x80 | (c & 63); }
+      else { out[n++] = 0xf0 | (c >> 18); out[n++] = 0x80 | ((c >> 12) & 63); out[n++] = 0x80 | ((c >> 6) & 63); out[n++] = 0x80 | (c & 63); }
+      read += units;
+    }
+    return { read, written: n };
+  };
   class TextEncoder {
+    get [Symbol.toStringTag]() { return 'TextEncoder'; }
     get encoding() { return 'utf-8'; }
     encode(input = '') {
       const text = S(input);
       const out = new U8(text.length * 3);
-      let n = 0;
-      for (let i = 0; i < text.length; i++) {
-        let c = text.charCodeAt(i);
-        if (c >= 0xd800 && c <= 0xdfff) {
-          const d = c <= 0xdbff && i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
-          if (d >= 0xdc00 && d <= 0xdfff) { c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00); i++; } else c = 0xfffd;
-        }
-        if (c < 0x80) out[n++] = c;
-        else if (c < 0x800) { out[n++] = 0xc0 | (c >> 6); out[n++] = 0x80 | (c & 63); }
-        else if (c < 0x10000) { out[n++] = 0xe0 | (c >> 12); out[n++] = 0x80 | ((c >> 6) & 63); out[n++] = 0x80 | (c & 63); }
-        else { out[n++] = 0xf0 | (c >> 18); out[n++] = 0x80 | ((c >> 12) & 63); out[n++] = 0x80 | ((c >> 6) & 63); out[n++] = 0x80 | (c & 63); }
-      }
-      return out.slice(0, n);
+      return out.slice(0, utf8Into(text, out).written);
+    }
+    encodeInto(source, destination) {
+      if (!(destination instanceof U8)) throw new TypeError('Give it a Uint8Array to write into.');
+      return utf8Into(S(source), destination);
     }
   }
   const utf8 = ['unicode-1-1-utf-8', 'unicode11utf8', 'unicode20utf8', 'utf-8', 'utf8', 'x-unicode20utf8'];
   class TextDecoder {
     #fatal;
     #ignoreBOM;
-    constructor(label = 'utf-8', options = {}) {
+    constructor(label = 'utf-8', options) {
       if (!utf8.includes(S(label).trim().toLowerCase())) throw new RangeError('Host code decodes UTF-8 only.');
       this.#fatal = Boolean(options && options.fatal);
       this.#ignoreBOM = Boolean(options && options.ignoreBOM);
     }
+    get [Symbol.toStringTag]() { return 'TextDecoder'; }
     get encoding() { return 'utf-8'; }
     get fatal() { return this.#fatal; }
     get ignoreBOM() { return this.#ignoreBOM; }
@@ -116,7 +132,7 @@ const bootstrap = `'use strict';
       else if (AB.isView(input)) bytes = new U8(input.buffer, input.byteOffset, input.byteLength);
       else throw new TypeError('Give it an ArrayBuffer, a typed array or a DataView.');
       let i = !this.#ignoreBOM && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
-      const units = new Uint16Array(bytes.length + 1);
+      const units = new Uint16Array(bytes.length);
       let n = 0;
       let need = 0;
       let point = 0;
@@ -153,7 +169,7 @@ const bootstrap = `'use strict';
       }
       if (need !== 0) bad();
       let text = '';
-      for (let k = 0; k < n; k += 8192) text += S.fromCharCode(...units.subarray(k, Math.min(k + 8192, n)));
+      for (let k = 0; k < n; k += 8192) text += S.fromCharCode.apply(null, units.subarray(k, Math.min(k + 8192, n)));
       return text;
     }
   }
