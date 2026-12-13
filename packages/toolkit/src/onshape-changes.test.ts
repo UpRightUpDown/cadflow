@@ -1521,6 +1521,15 @@ describe('onshapeChanges', () => {
       expect(page.features()).toEqual([]);
     });
 
+    it('gives a part a library material in a later part, reading the library once for the whole step', async () => {
+      const page = studio({ secondPart: true });
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const { more } = parts(plan([{ part: 'JKD', material: { name: 'Polyetherimide' } }]));
+      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', material: { name: 'Aluminum - 6061' } }]), more })).toHaveProperty('value');
+      expect([page.materialOf('JID')?.name, page.materialOf('JKD')?.name]).toEqual(['Aluminum - 6061', 'Polyetherimide ']);
+      expect(page.materialReads).toEqual(['6bbab304a1f64e7d640a2d7d']);
+    });
+
     it('takes back every part when a later part is refused, or the function fails', async () => {
       const page = studio();
       const changes = onshapeChanges({ fail: [] }, page.root);

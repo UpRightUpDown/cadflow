@@ -864,14 +864,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return [...holding, ...near].slice(0, 10);
   };
   // Each library is read once a step, whatever number of parts take its materials.
-  async function libraryMaterials(plan: PlannedChange[]): Promise<Map<PlannedChange, LibraryMaterial>> {
+  async function libraryMaterials(plan: PlannedChange[], { ask }: ReturnType<typeof reads>): Promise<Map<PlannedChange, LibraryMaterial>> {
     const found = new Map<PlannedChange, LibraryMaterial>();
     const asked = plan.filter((change) => 'part' in change && change.material !== undefined && 'library' in change.material);
     if (asked.length === 0) return found;
     const resource = use('materialLibraries');
     type Library = { libraryName: string; documentId: string; elementId: string };
     type Read = { materials?: { id: string; displayName: string; description?: string; category?: string; propertyValues?: Record<string, string> }[]; propertyDefinitions?: Record<string, unknown>[]; externalElementReference?: unknown };
-    const { ask } = reads('material libraries');
     for (const change of asked) {
       const { name, library } = (change as { material: { library: { name: string; library: string | null } } }).material.library;
       // Onshape's own libraries, and the ones the account has, as the material dialog lists them.
@@ -2925,7 +2924,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const insertable = insertables(elementId, 'partStudio');
       for (const change of plan as PlannedChange[]) if ('insert' in change) inserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
     }
-    const fromLibraries = kind === 'partStudio' ? await libraryMaterials(plan as PlannedChange[]) : new Map<PlannedChange, LibraryMaterial>();
+    // Read once for the whole step, whatever number of parts it comes in.
+    const libraries = reads('material libraries');
+    const fromLibraries = kind === 'partStudio' ? await libraryMaterials(plan as PlannedChange[], libraries) : new Map<PlannedChange, LibraryMaterial>();
     // A mate or feature that fails to build, which did not before, makes the step refused.
     const failingNow = kind === 'partStudio' ? failing : failingInAssembly;
     const nameOf = (id: string) => {
@@ -3143,7 +3144,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const insertable = insertables(elementId, 'partStudio');
         for (const change of next as PlannedChange[]) if ('insert' in change) nextInserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
       }
-      const nextMaterials = kind === 'partStudio' ? await libraryMaterials(next as PlannedChange[]) : new Map<PlannedChange, LibraryMaterial>();
+      const nextMaterials = kind === 'partStudio' ? await libraryMaterials(next as PlannedChange[], libraries) : new Map<PlannedChange, LibraryMaterial>();
       await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
       editOpen();
       if (kind === 'partStudio') prepared = prepare(next as PlannedChange[], elementId, by, known, nextInserts, nextMaterials, kept);
