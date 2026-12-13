@@ -133,6 +133,10 @@ const bootstrap = `'use strict';
         set: (id, value) => ask('service', { request: { name: 'settings.set', id: S(id), value } }),
       }),
       tabs: freeze({ open: (url) => ask('service', { request: { name: 'tabs.open', url: S(url) } }) }),
+      secrets: freeze({
+        get: (id) => ask('service', { request: { name: 'secrets.get', id: S(id) } }),
+        set: (id, value) => ask('service', { request: { name: 'secrets.set', id: S(id), value } }),
+      }),
       files: freeze({
         dataFolder: () => start.grants.data,
         read: (path) => ask('files.read', { path }),

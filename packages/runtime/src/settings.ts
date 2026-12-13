@@ -37,7 +37,17 @@ export type SettingDefinition =
   | (Common & { type: 'colour'; default: string })
   | (Common & { type: 'list'; default: string[] })
   /** A folder the person chooses, as its full path, or empty while none is chosen. */
-  | (Common & { type: 'folder'; default: ''; write: boolean; check?: (value: string) => boolean });
+  | (Common & { type: 'folder'; default: ''; write: boolean; check?: (value: string) => boolean })
+  /** A secret, such as an API key: kept in the system's key store, never in settings.json, and read only with `secret`. */
+  | (Common & { type: 'secret'; default?: '' });
+
+/** Where secret settings are kept, sealed with the system's key store, apart from settings.json. */
+export interface SecretStore {
+  read(id: string): string | null;
+  has(id: string): boolean;
+  /** Keeps a value, or removes it with null. Throws, keeping nothing, when it cannot. */
+  write(id: string, value: string | null): void;
+}
 
 const header = `// cadflow's settings. Each entry is "setting id": value; a setting left out keeps its default.
 // The settings screen writes to this file too, and keeps your comments.
@@ -80,6 +90,8 @@ function fits(definition: SettingDefinition, value: unknown): value is SettingVa
     case 'folder':
       // Only a full path: a relative one would be read against whatever folder cadflow started in.
       return typeof value === 'string' && value.length <= 1000 && (value === '' || (isAbsolute(value) && (definition.check?.(value) ?? true)));
+    case 'secret':
+      return typeof value === 'string' && value.length <= 4000;
   }
 }
 
@@ -90,12 +102,14 @@ function fits(definition: SettingDefinition, value: unknown): value is SettingVa
 export class Settings {
   readonly #definitions: Map<string, SettingDefinition>;
   readonly #file: JsoncFile;
+  readonly #secrets: SecretStore | null;
   #text: string | null = null;
   #values = new Map<string, SettingValue>();
   #listeners = new Set<(ids: string[]) => void>();
   problems: Problem[] = [];
 
-  constructor(definitions: readonly SettingDefinition[], path: string) {
+  constructor(definitions: readonly SettingDefinition[], path: string, secrets?: SecretStore) {
+    this.#secrets = secrets ?? null;
     this.#definitions = new Map(definitions.map((d) => [d.id, d]));
     this.#known = new Set(this.#definitions.keys());
     this.#file = new JsoncFile(path, header);
@@ -129,6 +143,8 @@ export class Settings {
         }
         if (!definition) {
           if (this.#mistaken(id)) problems.push({ file: this.#file.name, line, message: `cadflow has no setting named ${id}.` });
+        } else if (definition.type === 'secret') {
+          problems.push({ file: this.#file.name, line, message: `${id} is a secret, which cadflow keeps in your system's key store and never reads from here. Set it on the Settings screen, and take it out of this file.` });
         } else if (!good) {
           const fallback = others.some((other) => other.fits) ? 'It is ignored.' : 'Its default is in use.';
           problems.push({ file: this.#file.name, line, message: `${JSON.stringify(value)} is not a value ${id} takes. ${fallback}` });
@@ -165,7 +181,7 @@ export class Settings {
     for (const d of definitions) if (this.#definitions.has(d.id)) throw new Error(`There is already a setting named ${d.id}.`);
     for (const d of definitions) {
       const fallback: unknown = d.default;
-      if (!fits(d, fallback)) throw new Error(`The default of ${d.id}, ${JSON.stringify(fallback)}, is not a value it takes.`);
+      if (d.type !== 'secret' && !fits(d, fallback)) throw new Error(`The default of ${d.id}, ${JSON.stringify(fallback)}, is not a value it takes.`);
     }
     for (const d of definitions) this.#definitions.set(d.id, d);
     this.load(this.#text);
@@ -213,6 +229,7 @@ export class Settings {
    * with the same words.
    */
   forget(ids: readonly string[]): void {
+    for (const id of ids) if (this.#definitions.get(id)?.type === 'secret' && this.#secrets?.has(id)) this.#seal(id, null);
     try {
       const text = this.#file.update((current) =>
         (this.#file.parse(current).root?.children ?? []).flatMap((property) => {
@@ -236,15 +253,35 @@ export class Settings {
 
   set(id: string, value: SettingValue): SettingInfo {
     const definition = this.#definition(id);
-    if (!fits(definition, value)) throw new OperationError('invalid-value', `${JSON.stringify(value)} is not a value ${id} takes.`);
-    this.#save([id], normal(definition, value));
+    // A secret's value is never written into an error, which may be shown or logged.
+    if (!fits(definition, value)) throw new OperationError('invalid-value', definition.type === 'secret' ? `A secret is a text of up to 4000 characters.` : `${JSON.stringify(value)} is not a value ${id} takes.`);
+    if (definition.type === 'secret') this.#seal(id, value === '' ? null : (value as string));
+    else this.#save([id], normal(definition, value));
     return this.#info(definition);
   }
 
   reset(id: string): SettingInfo {
     const definition = this.#definition(id);
-    this.#save([id], undefined);
+    if (definition.type === 'secret') this.#seal(id, null);
+    else this.#save([id], undefined);
     return this.#info(definition);
+  }
+
+  /** A secret setting's value, or null while none is kept. Only the main process reads it, for the package it belongs to. */
+  secret(id: string): string | null {
+    if (this.#definitions.get(id)?.type !== 'secret') throw new OperationError('setting-not-found', `There is no secret setting named ${id}.`);
+    return this.#secrets?.read(id) ?? null;
+  }
+
+  #seal(id: string, value: string | null): void {
+    if (!this.#secrets) throw new OperationError('not-saved', 'cadflow keeps no secrets here.');
+    if (value === null && !this.#secrets.has(id)) return;
+    try {
+      this.#secrets.write(id, value);
+    } catch (error) {
+      throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
+    }
+    for (const listener of this.#listeners) listener([id]);
   }
 
   onChange(listener: (ids: string[]) => void): () => void {
@@ -273,6 +310,8 @@ export class Settings {
 
   #value(id: string, values: Map<string, SettingValue>): SettingValue {
     const definition = this.#definition(id);
+    // A secret's value is read only with `secret`, so nothing that lists or sends values carries it.
+    if (definition.type === 'secret') return '';
     return normal(definition, values.get(id) ?? definition.default);
   }
 
@@ -283,6 +322,10 @@ export class Settings {
   }
 
   #info(definition: SettingDefinition): SettingInfo {
+    if (definition.type === 'secret') {
+      const { check: _check, ...shown } = definition as SettingDefinition & { check?: unknown };
+      return { ...shown, default: '', value: '', changed: this.#secrets?.has(definition.id) ?? false };
+    }
     const value = this.get(definition.id);
     const { check: _check, ...shown } = definition as SettingDefinition & { check?: unknown };
     const fallback = normal(definition, definition.default);

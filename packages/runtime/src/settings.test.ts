@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -308,6 +308,79 @@ describe('Settings', () => {
       settings.set('acme.prefixes', ['BP-', 'X']);
       expect(heard).toEqual([['acme.prefixes']]);
       expect(settings.list().find((s) => s.id === 'acme.prefixes')?.changed).toBe(true);
+    });
+  });
+
+  describe('secrets', () => {
+    // A key store that keeps values in memory, or refuses, as one with no key store would.
+    function store(works = true) {
+      const kept = new Map<string, string>();
+      return {
+        kept,
+        read: (id: string) => kept.get(id) ?? null,
+        has: (id: string) => kept.has(id),
+        write(id: string, value: string | null) {
+          if (!works) throw new Error('This system has no key store.');
+          if (value === null) kept.delete(id);
+          else kept.set(id, value);
+        },
+      };
+    }
+    const secret: SettingDefinition = { id: 'acme.key', title: 'API key', description: '', group: 'Acme', package: 'acme', type: 'secret' };
+    function withSecret(text?: string, secrets = store()) {
+      const folder = mkdtempSync(join(tmpdir(), 'cadflow-settings-'));
+      const path = join(folder, 'settings.json');
+      if (text !== undefined) writeFileSync(path, text);
+      const settings = new Settings([...definitions, secret], path, secrets);
+      settings.load();
+      return { settings, path, secrets };
+    }
+
+    it('keeps a secret in the key store, never in settings.json, and shows only that one is set', () => {
+      const { settings, path, secrets } = withSecret();
+      const heard: string[][] = [];
+      settings.onChange((ids) => heard.push(ids));
+      const info = settings.set('acme.key', 'sk-123');
+      expect(secrets.kept.get('acme.key')).toBe('sk-123');
+      expect(existsSync(path) ? readFileSync(path, 'utf8') : '').not.toContain('sk-123');
+      expect(info).toMatchObject({ type: 'secret', value: '', changed: true });
+      expect(settings.get('acme.key')).toBe('');
+      expect(settings.secret('acme.key')).toBe('sk-123');
+      expect(heard).toEqual([['acme.key']]);
+    });
+
+    it('clears a secret with an empty value or a reset', () => {
+      const { settings, secrets } = withSecret();
+      settings.set('acme.key', 'sk-123');
+      expect(settings.set('acme.key', '').changed).toBe(false);
+      settings.set('acme.key', 'sk-456');
+      expect(settings.reset('acme.key').changed).toBe(false);
+      expect(secrets.kept.size).toBe(0);
+      expect(settings.secret('acme.key')).toBeNull();
+    });
+
+    it('forgets a secret with the rest of a removed package', () => {
+      const { settings, secrets } = withSecret();
+      settings.set('acme.key', 'sk-123');
+      settings.forget(['acme.key']);
+      expect(secrets.kept.size).toBe(0);
+    });
+
+    it('ignores a secret written in settings.json, and says where it belongs', () => {
+      const { settings } = withSecret('{ "acme.key": "sk-123" }');
+      expect(settings.secret('acme.key')).toBeNull();
+      expect(settings.problems).toEqual([{ file: 'settings.json', line: 1, message: expect.stringContaining('Settings screen') }]);
+    });
+
+    it('says when the system cannot keep a secret, and keeps nothing', () => {
+      const { settings, path } = withSecret(undefined, store(false));
+      expect(() => settings.set('acme.key', 'sk-123')).toThrow(expect.objectContaining({ code: 'not-saved' }));
+      expect(existsSync(path) ? readFileSync(path, 'utf8') : '').not.toContain('sk-123');
+    });
+
+    it('reads only secrets as secrets', () => {
+      const { settings } = withSecret();
+      expect(() => settings.secret('tabs.restore')).toThrow(expect.objectContaining({ code: 'setting-not-found' }));
     });
   });
 });

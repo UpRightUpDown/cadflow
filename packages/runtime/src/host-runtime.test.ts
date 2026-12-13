@@ -116,6 +116,18 @@ describe('host code', () => {
     expect(await answer).toEqual({ value: [true, 3] });
   });
 
+  it('reads and sets its secret through cadflow, and refuses anything but text or null without asking', async () => {
+    const h = host(go("let code; try { await cadflow.secrets.set('acme.key', 5); } catch (e) { code = e.code; } return [code, await cadflow.secrets.get('acme.key'), await cadflow.secrets.set('acme.key', 'k2')];"));
+    const answer = h.call();
+    const get = await h.next((m) => m.type === 'service');
+    expect(get).toEqual({ type: 'service', call: expect.any(Number), request: { name: 'secrets.get', id: 'acme.key' } });
+    h.send({ type: 'answer', call: (get as { call: number }).call, value: 'k1' });
+    const set = await h.next((m) => m.type === 'service' && m.request.name === 'secrets.set');
+    expect((set as { request: unknown }).request).toEqual({ name: 'secrets.set', id: 'acme.key', value: 'k2' });
+    h.send({ type: 'answer', call: (set as { call: number }).call, value: null });
+    expect(await answer).toEqual({ value: ['invalid-args', 'k1', null] });
+  });
+
   it('refuses a setting value that is not one, without asking cadflow', async () => {
     const h = host(go("try { await cadflow.settings.set('acme.on', { deep: 1 }); } catch (e) { return e.code; }"));
     expect(await h.call()).toEqual({ value: 'invalid-args' });

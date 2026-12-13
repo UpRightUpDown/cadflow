@@ -236,6 +236,14 @@ const manifestSetting = z.discriminatedUnion('type', [
         'A folder the person chooses on the Settings screen. Your code reads its full path, or an empty text while none is chosen. Your host code may read the files in it, and change them with write',
       examples: [{ id: 'acme.parts', title: 'Parts folder', type: 'folder' }],
     }),
+  z
+    .object({ ...settingCommon, type: z.literal('secret').describe('A secret, such as an API key') })
+    .strict()
+    .meta({
+      description:
+        "A secret, such as an API key or a token, which the person types on the Settings screen or your code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder",
+      examples: [{ id: 'acme.key', title: 'Acme API key', type: 'secret' }],
+    }),
 ]).describe('A setting the person can change on the Settings screen. Its type decides the rest of its fields');
 
 // Whether a setting can ever have a value, or hold it among several, as a when condition asks.
@@ -248,6 +256,9 @@ function canHave(setting: z.infer<typeof manifestSetting>, is: boolean | string 
     case 'choice':
     case 'choices':
       return setting.options.some((o) => o.value === is);
+    // Whether a secret is kept is not something another setting can wait on.
+    case 'secret':
+      return false;
     default:
       return typeof is === 'string';
   }

@@ -233,6 +233,7 @@ const bootstrap = `(() => {
     commands: Object.freeze({ handle: (id, fn) => { unwrap(raw.handle(String(id), answering(fn))); } }),
     settings: Object.freeze({ get: (id) => unwrap(raw.setting(String(id))), set: (id, value) => service({ name: 'settings.set', id: String(id), value }) }),
     tabs: Object.freeze({ open: (url) => service({ name: 'tabs.open', url: String(url) }) }),
+    secrets: Object.freeze({ get: hostOnly('secrets.get'), set: (id, value) => service({ name: 'secrets.set', id: String(id), value }) }),
     functions,
     events: Object.freeze({ on, emit }),
     document: Object.freeze({

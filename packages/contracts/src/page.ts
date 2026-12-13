@@ -116,6 +116,8 @@ export type NoticeOptions = z.infer<typeof noticeOptions>;
 export const packageRequest = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('settings.set'), id: z.string().max(200), value: z.union([z.boolean(), z.string().max(10_000), z.number(), z.array(z.string().max(500)).max(200)]) }),
   z.strictObject({ name: z.literal('tabs.open'), url: z.string().max(4000) }),
+  z.strictObject({ name: z.literal('secrets.get'), id: z.string().max(200) }),
+  z.strictObject({ name: z.literal('secrets.set'), id: z.string().max(200), value: z.string().max(4000).nullable() }),
 ]);
 export type PackageRequest = z.infer<typeof packageRequest>;
 

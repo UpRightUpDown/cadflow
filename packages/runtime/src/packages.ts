@@ -205,7 +205,7 @@ export class Packages {
       hosts: () => this.#runningHosts(),
       callHost: (caller, id, args) => this.#callHost(caller, id, args),
       notify: (pkg, text, given) => this.#notify(pkg, text, given),
-      serve: (pkg, request) => this.#serve(pkg, request),
+      serve: (pkg, request) => this.#serve(pkg, request, 'page'),
       runCommand: (pkg, command) =>
         void this.#commands.run(command, { source: 'shell' }).catch((error: unknown) => {
           this.#log('warn', pkg, `${command}: ${error instanceof Error ? error.message : String(error)}`);
@@ -223,7 +223,7 @@ export class Packages {
       onChange: options.onChange,
       callOut: (from, id, args) => this.#callOut(from, id, args),
       notify: (pkg, text, given) => this.#notify(pkg, text, given),
-      serve: (pkg, request) => this.#serve(pkg, request),
+      serve: (pkg, request) => this.#serve(pkg, request, 'host'),
     });
     // Every command runs through its chain in the tab on screen.
     options.commands.setChain((event, final) => this.pages.command(event, final));
@@ -862,8 +862,9 @@ ${code}
     this.pages.sync();
   }
 
+  // A secret is read only with cadflow.secrets.get, in host code, so it goes to no tab or host with the rest.
   #settingsOf(m: Manifest): Record<string, SettingValue> {
-    return Object.fromEntries(m.settings.map((s) => [s.id, this.#settings.get(s.id)]));
+    return Object.fromEntries(m.settings.filter((s) => s.type !== 'secret').map((s) => [s.id, this.#settings.get(s.id)]));
   }
 
   // The packages whose hosts can run: those that run and have host code.
@@ -958,15 +959,28 @@ ${code}
   }
 
   /** What a package's page code or host code asks of cadflow itself, checked as its own to ask. */
-  async #serve(id: string, request: PackageRequest): Promise<FunctionAnswer> {
+  async #serve(id: string, request: PackageRequest, from: 'page' | 'host'): Promise<FunctionAnswer> {
+    const declared = (setting: string) => this.#find(id)?.entry.manifest?.settings.find((s) => s.id === setting);
     try {
       switch (request.name) {
         case 'settings.set': {
-          const declared = this.#find(id)?.entry.manifest?.settings.find((s) => s.id === request.id);
-          if (!declared) return failure('setting-not-found', `${id} has no setting named ${request.id}.`);
+          const setting = declared(request.id);
+          if (!setting) return failure('setting-not-found', `${id} has no setting named ${request.id}.`);
           // A folder setting gives the package's host that folder, so only the person chooses one.
-          if (declared.type === 'folder') return failure('not-allowed', `${request.id} is a folder setting, which only the person chooses, since it gives your host that folder.`);
+          if (setting.type === 'folder') return failure('not-allowed', `${request.id} is a folder setting, which only the person chooses, since it gives your host that folder.`);
+          if (setting.type === 'secret') return failure('not-allowed', `${request.id} is a secret: set it with cadflow.secrets.set.`);
           return { value: this.#settings.set(request.id, request.value).value };
+        }
+        case 'secrets.get':
+        case 'secrets.set': {
+          if (declared(request.id)?.type !== 'secret') return failure('setting-not-found', `${id} has no secret setting named ${request.id}.`);
+          if (request.name === 'secrets.set') {
+            this.#settings.set(request.id, request.value ?? '');
+            return { value: null };
+          }
+          // Page code runs beside Onshape's code and every other package's, and has no network to use a secret on.
+          if (from === 'page') return failure('not-available', 'cadflow.secrets.get works in host code, not in page code.');
+          return { value: this.#settings.secret(request.id) };
         }
         case 'tabs.open': {
           let url: URL;
