@@ -1,15 +1,15 @@
 // A package's secret, in light and dark: the person types it on the Settings screen, which shows
 // only that one is kept; it is encrypted in the profile and never in settings.json; the package's
-// host reads it back and another package's cannot; an outside program needs full access to set
-// one and never sees it; Clear takes it out of the profile; and so does removing the package, even
-// when its other settings stay.
+// host reads it back and another package's cannot; an outside program needs full access to set or
+// clear one and never sees it; Clear takes it out of the profile; and so does removing the
+// package, even when its other settings stay.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesList, packagesTurnOn } from '@cadflow/contracts/package';
 import { programsList } from '@cadflow/contracts/programs';
-import { commandsRun, settingsList, settingsSet, shellShow } from '@cadflow/contracts/shell';
+import { commandsRun, settingsList, settingsReset, settingsSet, shellShow } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
@@ -89,9 +89,10 @@ for (const theme of ['light', 'dark'] as const) {
     const seen = (await program.call(settingsList, {})).settings.find((s) => s.id === 'acme.keys.token');
     assert.deepEqual([seen?.value, seen?.changed], ['', true]);
     assert.equal(await refusal(program.call(settingsSet, { id: 'acme.keys.token', value: 'theirs' })), 'not-allowed');
+    assert.equal(await refusal(program.call(settingsReset, { id: 'acme.keys.token' })), 'not-allowed');
     assert.equal((await client.call(commandsRun, { id: 'acme.keys.use' })).result, typed);
     await program.close();
-    console.log('  a program paired at act sees only that it is kept, and is refused setting it');
+    console.log('  a program paired at act sees only that it is kept, and is refused setting or clearing it');
 
     await client.call(shellShow, { screen: 'settings', search: 'Acme token' });
     await pressButton(overlay, 'Clear');

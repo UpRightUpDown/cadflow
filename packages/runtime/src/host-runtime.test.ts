@@ -41,7 +41,7 @@ function host(code: string, pkg: Partial<HostPackage> = {}) {
   sloppy(listener, {
     type: 'start',
     // The main process finds the programs, as it does for a real host.
-    package: { id: 'acme', name: 'Acme', code, file: 'packages/acme/host.js', settings: {}, functions: ['acme.go'], commands: ['acme.run'], programPaths: programPathsOf(grants), ...pkg, grants },
+    package: { id: 'acme', name: 'Acme', code, file: 'packages/acme/host.js', settings: {}, secrets: [], functions: ['acme.go'], commands: ['acme.run'], programPaths: programPathsOf(grants), ...pkg, grants },
   });
   return {
     posted,

@@ -79,6 +79,7 @@ const pkg = (id: string, code: string, revision = 1, more: Partial<PagePackage> 
   code,
   file: `packages/${id}/page.js`,
   settings: { [`${id}.view`]: 'top' },
+  secrets: [],
   functions: [],
   events: [],
   needs: [],
@@ -1387,6 +1388,12 @@ describe('startPage', () => {
       await page.send({ type: 'answer', call: asked.call, value: null });
       expect(await out()).toEqual([null, ['invalid-args', 'invalid-args', 'not-available']]);
       expect(page.of('service')).toHaveLength(1);
+    });
+
+    it('says a secret is read with cadflow.secrets.get when page code asks settings for one', async () => {
+      const page = tab();
+      await page.send(packages([pkg('acme.a', "try { cadflow.settings.get('acme.a.key'); } catch (e) { globalThis.out = [e.code, e.message]; }", 1, { secrets: ['acme.a.key'] })]));
+      expect(page.worlds.find((w) => w.name === 'acme.a')?.context.out).toEqual(['not-available', expect.stringContaining('cadflow.secrets.get')]);
     });
 
     it('refuses a value no setting can hold before it asks', async () => {

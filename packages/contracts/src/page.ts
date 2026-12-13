@@ -24,8 +24,10 @@ export interface PagePackage {
   code: string;
   /** The page code's file inside the user folder, for errors: packages/views/page.js. */
   file: string;
-  /** The package's own settings and nothing else's. */
+  /** The package's own settings and nothing else's, but for its secrets. */
   settings: Record<string, SettingValue>;
+  /** The ids of its secrets, without their values, so asking settings for one can say how to read it. */
+  secrets: string[];
   /** The functions it offers, as its manifest declares them. */
   functions: Manifest['functions'];
   /** The events it sends, as its manifest declares them. */

@@ -107,7 +107,7 @@ An API key or a token goes in a setting of type `secret`. The person types it on
 const token = await cadflow.secrets.get('acme.token');
 ```
 
-Page code can set a secret but not read it, and `cadflow.settings.get` never answers one. A secret belongs to the computer it was saved on: copying the user folder to another computer leaves it behind, and the person sets it there again.
+Read it each time you use it, rather than keeping a copy: no event follows a change to a secret, and the person may have replaced or cleared it since. Page code can set a secret but not read it, and `cadflow.settings.get` never answers one. A secret belongs to the computer it was saved on: copying the user folder to another computer leaves it behind, and the person sets it there again.
 
 ## When the package stops
 

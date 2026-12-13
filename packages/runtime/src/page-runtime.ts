@@ -857,6 +857,7 @@ export function startPage(host: PageHost): void {
       },
       setting(id) {
         if (!run.alive) return off(pkg.name);
+        if (pkg.secrets.includes(id)) return { error: { code: 'not-available', message: `${id} is a secret, which only host code reads, with cadflow.secrets.get.` } };
         if (!Object.hasOwn(run.settings, id)) return { error: { code: 'setting-not-found', message: `${pkg.id} has no setting named ${id}.` } };
         return { value: run.settings[id] };
       },

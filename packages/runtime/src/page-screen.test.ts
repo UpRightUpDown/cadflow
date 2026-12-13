@@ -4,7 +4,7 @@ import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { PageScreen, type DomInput, type PageDom } from './page-screen.ts';
 import type { ScreenInput } from './screen-types.ts';
 
-const pkg = (id: string): PagePackage => ({ id, name: id, revision: 1, code: '', file: '', settings: {}, functions: [], events: [], needs: [], commands: [{ id: `${id}.go`, title: 'Go' }] });
+const pkg = (id: string): PagePackage => ({ id, name: id, revision: 1, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [{ id: `${id}.go`, title: 'Go' }] });
 
 // A page with a 3D view at (0, 0) to (800, 600), and what the screen did to it.
 function page() {

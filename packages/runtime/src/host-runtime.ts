@@ -127,6 +127,7 @@ const bootstrap = `'use strict';
       }),
       settings: freeze({
         get: (id) => {
+          if (start.secrets.includes(id)) throw fail('not-available', S(id) + ' is a secret: read it with cadflow.secrets.get.');
           if (!Object.hasOwn(settings, id)) throw fail('setting-not-found', start.id + ' has no setting named ' + S(id) + '.');
           return settings[id];
         },
@@ -375,7 +376,7 @@ export function startHost(port: HostPort): void {
         const context = createContext(constants.DONT_CONTEXTIFY, { name: pkg.id, codeGeneration: { strings: false, wasm: true } });
         try {
           const install = new Script(bootstrap, { filename: 'cadflow-host:///bootstrap.js' }).runInContext(context) as (send: unknown, start: string) => [(text: string) => void, (run: unknown) => void];
-          const [take, begin] = install(fromPackage, JSON.stringify({ id: pkg.id, settings: pkg.settings, functions: pkg.functions, commands: pkg.commands, grants: { data: pkg.grants.data } }));
+          const [take, begin] = install(fromPackage, JSON.stringify({ id: pkg.id, settings: pkg.settings, secrets: pkg.secrets, functions: pkg.functions, commands: pkg.commands, grants: { data: pkg.grants.data } }));
           // Compiling runs none of the package's code; begin runs it, from the strict bootstrap.
           const code: unknown = new Script(guardHostCode(pkg.code), { filename: pkg.file }).runInContext(context);
           deliver = take;

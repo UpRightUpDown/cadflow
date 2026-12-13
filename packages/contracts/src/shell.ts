@@ -177,7 +177,7 @@ export const settingsSet = defineOperation({
   errors: {
     ...settingErrors,
     'invalid-value': 'The value does not fit the setting.',
-    'not-allowed': "A folder setting gives a package's host its files, and a secret decides whose account a package acts as, so an outside program needs full access to set either.",
+    'not-allowed': "A folder setting gives a package's host its files, and a secret is the person's to give a package or take away, so an outside program needs full access to set either.",
   },
 });
 
@@ -193,11 +193,11 @@ export const settingsChooseFolder = defineOperation({
 
 export const settingsReset = defineOperation({
   name: 'settings.reset',
-  description: 'Put a setting back to its default.',
+  description: 'Put a setting back to its default. For a secret, clear it.',
   access: 'act',
   args: z.object({ id: z.string() }),
   result: z.object({ setting: settingInfo }),
-  errors: settingErrors,
+  errors: { ...settingErrors, 'not-allowed': 'An outside program needs full access to clear a secret.' },
 });
 
 export const keysList = defineOperation({

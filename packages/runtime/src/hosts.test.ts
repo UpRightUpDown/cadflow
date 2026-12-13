@@ -10,6 +10,7 @@ const spec = (code: string, more: Partial<HostSpec> = {}): HostSpec => ({
   code,
   file: 'packages/acme/host.js',
   settings: {},
+  secrets: [],
   functions: ['acme.go'],
   commands: ['acme.run'],
   grants: { data: null, folders: [], network: [], programs: [] },

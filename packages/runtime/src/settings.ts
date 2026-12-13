@@ -200,7 +200,19 @@ export class Settings {
   // Moves the person's value from a renamed setting's old id to its new one, once, when it fits and
   // the new one has none. A file cadflow cannot write leaves the value where it is, for next time.
   #carry(definitions: readonly SettingDefinition[]): void {
-    const moves = definitions.flatMap((d) => (d.was !== undefined && this.#raw.get(d.was) === 1 && !this.#raw.has(d.id) ? [d as SettingDefinition & { was: string }] : []));
+    // A secret moves in the key store; settings.json never holds one.
+    for (const d of definitions) {
+      if (d.type !== 'secret' || d.was === undefined || !this.#secrets?.has(d.was) || this.#secrets.has(d.id)) continue;
+      try {
+        const kept = this.#secrets.read(d.was);
+        if (kept === null) continue;
+        this.#secrets.write(d.id, kept);
+        this.#secrets.write(d.was, null);
+      } catch {
+        // Left for the next time the package is read.
+      }
+    }
+    const moves = definitions.flatMap((d) => (d.type !== 'secret' && d.was !== undefined && this.#raw.get(d.was) === 1 && !this.#raw.has(d.id) ? [d as SettingDefinition & { was: string }] : []));
     if (moves.length === 0) return;
     const value = (text: string, id: string): unknown => {
       const node = this.#file.parse(text).root?.children?.find((property) => property.children?.[0]?.value === id)?.children?.[1];

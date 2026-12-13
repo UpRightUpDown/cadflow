@@ -687,7 +687,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: m.commands.map((c) => ({ id: c.id, title: c.title })) }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), secrets: this.#secretsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: m.commands.map((c) => ({ id: c.id, title: c.title })) }];
     });
   }
 
@@ -867,6 +867,10 @@ ${code}
     return Object.fromEntries(m.settings.filter((s) => s.type !== 'secret').map((s) => [s.id, this.#settings.get(s.id)]));
   }
 
+  #secretsOf(m: Manifest): string[] {
+    return m.settings.filter((s) => s.type === 'secret').map((s) => s.id);
+  }
+
   // The packages whose hosts can run: those that run and have host code.
   #hostSpecs(): HostSpec[] {
     return this.#on.flatMap((id) => {
@@ -881,6 +885,7 @@ ${code}
           code: p.entry.hostCode,
           file: `${p.entry.where}/${m.host}`,
           settings: this.#settingsOf(m),
+          secrets: this.#secretsOf(m),
           functions: m.functions.filter((f) => f.host).map((f) => f.id),
           commands: m.commands.filter((c) => c.places.includes('app')).map((c) => c.id),
           grants: grantsOf(m, (setting) => this.#settings.get(setting), this.#guarded),

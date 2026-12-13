@@ -987,7 +987,7 @@ describe('Packages with hosts', () => {
     const { packages, settings } = withHosts();
     settings.set('acme.parts.token', 'one');
     packages.allowOutside('acme.parts', true);
-    expect(await packages.callFunction('acme.parts.key', {})).toEqual({ result: { before: 'one', after: 'tk-one', seen: 'setting-not-found' } });
+    expect(await packages.callFunction('acme.parts.key', {})).toEqual({ result: { before: 'one', after: 'tk-one', seen: 'not-available' } });
     expect(settings.secret('acme.parts.token')).toBe('tk-one');
   });
 

@@ -336,6 +336,15 @@ describe('Settings', () => {
       return { settings, path, secrets };
     }
 
+    it('moves a renamed secret to its new id in the key store, once, and never into settings.json', () => {
+      const { settings, path, secrets } = withSecret();
+      settings.set('acme.key', 'sk-old');
+      settings.define([{ ...secret, id: 'acme.token', was: 'acme.key' }]);
+      expect(settings.secret('acme.token')).toBe('sk-old');
+      expect(secrets.has('acme.key')).toBe(false);
+      expect(existsSync(path) ? readFileSync(path, 'utf8') : '').not.toContain('sk-old');
+    });
+
     it('keeps a secret in the key store, never in settings.json, and shows only that one is set', () => {
       const { settings, path, secrets } = withSecret();
       const heard: string[][] = [];

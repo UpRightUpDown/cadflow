@@ -921,6 +921,7 @@ export interface Settings {
    * only its own settings.
    * @places onshape, app
    * @throws setting-not-found Your manifest declares no setting with that id.
+   * @throws not-available The setting is a secret, which only `cadflow.secrets.get` reads, in host code.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const view = cadflow.settings.get('acme.view');
@@ -929,8 +930,9 @@ export interface Settings {
   get(id: string): SettingValue;
   /**
    * Changes one of your settings, as the person would on the **Settings** screen, and answers the
-   * value saved. It is saved to `settings.json`, the **Settings** screen shows it, and
-   * `setting.changed` follows in every tab and your host before this answers. A folder setting
+   * value saved. It is saved to `settings.json` and the **Settings** screen shows it. Before this
+   * answers, `settings.get` answers the new value in every tab and your host, and every tab hears
+   * `setting.changed`. A folder setting
    * gives your host that folder, so only the person chooses one. A secret is set with
    * `cadflow.secrets.set`.
    * @places onshape, app
@@ -951,7 +953,9 @@ export interface Settings {
  * Your package's secrets: an API key or a token the person gives it. A setting of type `secret`
  * in your manifest is one. cadflow keeps it encrypted with the system's key store, never in
  * `settings.json`, and only your host reads it back. `cadflow.settings.get` and `setting.changed`
- * never carry its value, and the **Settings** screen shows only whether one is saved.
+ * never carry it, and the **Settings** screen shows only whether one is saved. No event follows a
+ * change to a secret, so read it with `cadflow.secrets.get` each time you use it: the person may
+ * have replaced or cleared it since.
  */
 export interface Secrets {
   /**
