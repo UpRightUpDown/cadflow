@@ -1205,9 +1205,9 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ suppress: refs.slide! }], changing)).toHaveProperty('value');
     const suppressed = { error: { code: 'rejected', message: 'Slide is suppressed, so it holds nothing to read or drive. Unsuppress it first.' } };
     expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual(suppressed);
-    expect(await step(page, [{ drive: refs.slide!, to: { angle: 10 } }], changing)).toEqual(suppressed);
-    // A step that unsuppresses the mate first drives it.
-    expect(await step(page, [{ unsuppress: refs.slide! }, { drive: refs.slide!, to: { angle: 45 } }], changing)).toHaveProperty('value');
+    expect(await step(page, [{ drive: refs.slide!, to: { angle: 10 } }], changing)).toEqual({ error: { code: 'rejected', message: `Change 1: ${suppressed.error.message}` } });
+    // A step that unsuppresses the mate first drives it, whether it names the mate the same way or not.
+    expect(await step(page, [{ unsuppress: 'Slide' }, { drive: refs.slide!, to: { angle: 45 } }], changing)).toHaveProperty('value');
     expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual({ value: { angle: 45 } });
   });
 

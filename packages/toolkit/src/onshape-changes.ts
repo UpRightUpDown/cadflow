@@ -3450,19 +3450,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // A turn a whole turn more is the same turn.
         const holds = (values: Record<number, number>) =>
           asked.every(([dof, value]) => Math.abs(dof === 3 ? Math.atan2(Math.sin(values[dof]! - value), Math.cos(values[dof]! - value)) : values[dof]! - value) < 1e-7);
-        // Checked now against the mate as it is, when it is already there and no earlier edit or
-        // suppression in the step changes it; start checks it again as the step has left it.
-        const driven = idOf(change.drive, ['mate'], ['mate', 'mates']);
-        const same = (given: string) => {
-          try {
-            return mateKey(given) === driven;
-          } catch {
-            // An earlier suppress may name an instance or pattern, which is not the driven mate.
-            return false;
-          }
-        };
-        const edited = plan.slice(0, plan.indexOf(change)).some((earlier) => ('edit' in earlier && same(earlier.edit)) || ('suppress' in earlier && same(earlier.suppress)));
-        if (!known.has(change.drive) && !edited) check((await mateValuesOf(elementId, id())).type);
+        // Checked now against the mate as it is, when it is already there, not suppressed, and no
+        // earlier edit in the step changes it; start checks it again as the step has left it, so
+        // an earlier unsuppress, however it names the mate, comes first.
+        const edited = plan.slice(0, plan.indexOf(change)).some((earlier) => 'edit' in earlier && mateKey(earlier.edit) === idOf(change.drive, ['mate'], ['mate', 'mates']));
+        if (!known.has(change.drive) && !edited && featureNode(id())?.suppressed !== true) check((await mateValuesOf(elementId, id())).type);
         prepared.push({
           async start() {
             const now = await mateValuesOf(elementId, id());
