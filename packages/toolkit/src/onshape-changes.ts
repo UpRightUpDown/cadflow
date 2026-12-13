@@ -3993,7 +3993,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         changes.map(async (change) => {
           if (!('edit' in change)) return change;
           // The feature by its ref, its id, or the one name it shows, as preparing the edit finds it.
-          const byName = features().filter((n) => shownName(n) === change.edit);
+          const byName = known.has(change.edit) ? [] : features().filter((n) => shownName(n) === change.edit);
           const found = nodeOf(known.get(change.edit)?.featureId ?? change.edit) ?? (byName.length === 1 ? byName[0] : undefined);
           if (!found) return change;
           const held = (found.get('featureMsg') as Msg).parameters as Msg[];
