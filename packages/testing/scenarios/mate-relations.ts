@@ -6,7 +6,6 @@
 // neither leaves anything behind.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { commandsRun } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -14,9 +13,8 @@ const app = await launchOnshape({
   packages: ['acme.gears'],
   files: { 'packages.json': '{ "on": ["acme.gears"] }\n' },
 });
-const { client } = app;
+const { client, runCommand: run } = app;
 type Values = { x: number; y: number; z: number; angle: number };
-const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
 const tree = async () => (await run('acme.gears.tree')) as string[];
 const values = async (gears: unknown) => (await run('acme.gears.values', gears as Record<string, unknown>)) as { first: Values; second: Values };
 

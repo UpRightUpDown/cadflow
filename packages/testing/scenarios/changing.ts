@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
-import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
+import { settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -19,8 +19,7 @@ const app = await launchOnshape({
   },
 });
 const { document } = app;
-const { client } = app;
-const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
+const { client, runCommand: run } = app;
 const all = async () => (await run('acme.blocks.list')) as string[];
 // The features the run added, after those the branch starts with. A block that meets the branch's
 // own part builds with a note from Onshape, shown as info: it is built all the same.

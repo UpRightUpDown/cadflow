@@ -9,7 +9,7 @@ import { programsApprove, programsDecline, programsList, programsRevoke } from '
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
-import { overlayPage, pressButton, waitFor } from '../src/devtools.ts';
+import { findPage, pressButton, waitFor } from '../src/devtools.ts';
 import { launchApp } from '../src/launcher.ts';
 
 async function cli(...argv: string[]) {
@@ -22,9 +22,9 @@ async function cli(...argv: string[]) {
 const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknown) => (error instanceof ControlError ? error.code : String(error)));
 
 for (const theme of ['light', 'dark'] as const) {
-  const app = await launchApp({ devtools: true, env: { CADFLOW_THEME: theme } });
+  const app = await launchApp({ env: { CADFLOW_THEME: theme } });
   const { client, userFolder } = app;
-  const overlay = await overlayPage(join(app.run, 'profile'));
+  const overlay = await findPage(join(app.run, 'profile'), 'the overlay page', (url) => url.endsWith('#overlay'));
   try {
     await client.call(tabsOpen, { url: 'https://example.com/' });
     const { port } = readControlFile(userFolder)!;

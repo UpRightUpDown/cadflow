@@ -4,7 +4,6 @@
 // and gets its own back when the package lets go. Then it hides the part with Onshape's own Hide.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -16,7 +15,7 @@ const app = await launchOnshape({
 });
 const { document, client } = app;
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.views', code: `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }` })).result;
+const evaluate = (code: string) => app.evaluate('acme.views', `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }`);
 // Two frames of the page, so what the view just drew is in the picture.
 const shot = async (name: string) => {
   await evaluate('await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');

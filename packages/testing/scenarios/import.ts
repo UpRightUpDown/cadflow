@@ -5,8 +5,6 @@
 // Studio when asked. An outside program imports one file through functions.call.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { functionsCall } from '@cadflow/contracts/package';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { parseAddress } from '../src/scratch-branch.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
@@ -22,7 +20,7 @@ type Tab = { elementId: string; name: string; type: string };
 type Imported = { file: { elementId: string; name: string }; tabs: Tab[] };
 type Failed = { code: string; message: string };
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.views', code: `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }` })).result;
+const evaluate = (code: string) => app.evaluate('acme.views', `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }`);
 const importing = async (file: { name: string; data: string }, options: Record<string, unknown> = {}) => (await evaluate(`return await cadflow.document.import(${JSON.stringify(file)}, ${JSON.stringify(options)});`)) as Imported & Failed;
 const tabAddress = (elementId: string) => document.replace(/\/e\/[0-9a-f]{24}/, `/e/${elementId}`);
 const named = (tabs: Tab[]) => tabs.map((t) => `${t.name} (${t.type})`).join(', ');
@@ -69,7 +67,7 @@ try {
   const units = await importing({ name: 'bracket.step', data: step.data }, { units: 'inch' });
   assert.equal(units.code, 'invalid-args', JSON.stringify(units));
   // An outside program imports through the toolkit's function, as an agent would.
-  const image = (await client.call(functionsCall, { id: 'cadflow.document.import', args: { file: { name: 'dot.png', data: dot } } })).result as Imported;
+  const image = (await app.call('cadflow.document.import', { file: { name: 'dot.png', data: dot } })) as Imported;
   assert.equal(image.file.name, 'dot.png', JSON.stringify(image));
   assert.deepEqual(image.tabs, []);
   console.log(`  an image from outside control: ${image.file.name}, no model`);

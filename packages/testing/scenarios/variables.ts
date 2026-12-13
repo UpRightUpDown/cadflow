@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesTurnOn } from '@cadflow/contracts/package';
-import { commandsRun, settingsSet } from '@cadflow/contracts/shell';
+import { settingsSet } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -21,10 +21,9 @@ const app = await launchOnshape({
   },
 });
 const { document, assembly: assemblyUrl } = app;
-const { client } = app;
+const { client, runCommand: run } = app;
 type Variable = { name: string; type: string; expression: string; feature: string };
 type Listed = { variables: Variable[]; inputs: { id: string; type: string; options?: { id: string }[] }[]; values: Record<string, string>; features: number };
-const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
 const listed = async () => (await run('acme.variables.list')) as Listed;
 const expressions = async () => (await listed()).variables.map((v) => `#${v.name} = ${v.expression}`);
 // Waits for something Onshape shows a moment after it is asked.
