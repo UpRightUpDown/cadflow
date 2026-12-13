@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -1021,7 +1021,7 @@ describe('Packages with hosts', () => {
   });
 
   it("shows a host's progress note in each tab, named for its package, and cancels it from the tab, the palette or outside control", async () => {
-    const { packages, commands } = withHosts();
+    const { packages, commands, made } = withHosts();
     packages.allowOutside('acme.parts', true);
     const tab = page(packages, 1);
     packages.pages.receive(1, { type: 'hello' });
@@ -1044,6 +1044,14 @@ describe('Packages with hosts', () => {
       expect(await counting).toEqual({ result: 'cancelled' });
     }
     expect(commands.available('hosts.cancel')).toBe(false);
+    // A host that stops takes its note from the tab.
+    const stopping = count().catch((error: unknown) => error);
+    await vi.waitUntil(() => packages.hosts.tasks().length === 1);
+    const id = packages.hosts.tasks()[0]!.id;
+    await vi.waitUntil(() => tab.last('hostTasks')?.tasks[0]?.id === id);
+    made.at(-1)!.kill();
+    await vi.waitUntil(() => tab.last('hostTasks')?.tasks.length === 0);
+    expect(await stopping).toMatchObject({ message: expect.stringContaining('quit unexpectedly') });
   });
 
   it("refuses a file the person picked inside cadflow's own user folder, and reads one outside it", async () => {
@@ -1055,6 +1063,16 @@ describe('Packages with hosts', () => {
     await expect(packages.callFunction('acme.parts.read', { file: 'pick' })).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('your user folder') });
     pick = () => outside;
     expect(await packages.callFunction('acme.parts.read', { file: 'pick' })).toEqual({ result: 'bolt,9' });
+  });
+
+  it('refuses a new file picked to save behind a folder link into the user folder', async () => {
+    const links = mkdtempSync(join(tmpdir(), 'cadflow-links-'));
+    const { packages } = withHosts(undefined, (folder) => {
+      symlinkSync(folder, join(links, 'into'), 'junction');
+      return join(links, 'into', 'new.csv');
+    });
+    packages.allowOutside('acme.parts', true);
+    await expect(packages.callFunction('acme.parts.read', { file: 'pick' })).rejects.toMatchObject({ message: expect.stringContaining('your user folder') });
   });
 });
 

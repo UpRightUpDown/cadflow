@@ -99,12 +99,15 @@ const hostNotes = `(() => {
     for (const task of tasks) {
       if (cancelled.has(task.id)) continue;
       let note = shown.get(task.id);
-      if (!note) {
-        const onCancel = () => { shown.delete(task.id); cancelled.add(task.id); raw.cancel(task.id); };
-        note = screen.progress(task.text, task.cancellable ? { onCancel } : {});
-        shown.set(task.id, note);
-      }
-      note.update(task.text, task.done);
+      // A note that cannot show, as when the page has no screen, leaves the others alone.
+      try {
+        if (!note) {
+          const onCancel = () => { shown.delete(task.id); cancelled.add(task.id); raw.cancel(task.id); };
+          note = screen.progress(task.text, task.cancellable ? { onCancel } : {});
+          shown.set(task.id, note);
+        }
+        note.update(task.text, task.done);
+      } catch {}
     }
   });
 })()`;
@@ -427,7 +430,10 @@ export function startPage(host: PageHost): void {
         },
         cancel: (id) => host.send({ type: 'cancelHostTask', id: String(id) }),
       };
-      void host.world(nextWorld++, 'hosts', api, [{ code: host.screen.library, url: 'cadflow-package:///screen.js' }, { code: hostNotes, url: 'cadflow-package:///host-notes.js' }]);
+      // A world that could not be made is tried again with the next notes.
+      host.world(nextWorld++, 'hosts', api, [{ code: host.screen.library, url: 'cadflow-package:///screen.js' }, { code: hostNotes, url: 'cadflow-package:///host-notes.js' }]).catch(() => {
+        if (notesWorld === made) notesWorld = null;
+      });
       return;
     }
     notesWorld.tasks = tasks;

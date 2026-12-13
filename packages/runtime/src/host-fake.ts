@@ -27,6 +27,10 @@ export class FakeHostProcess implements HostProcess {
       memory: () => this.memory,
     });
   }
+  /** Hears a message as if the host had sent it, such as one still on its way when something changed. */
+  fromHost(message: HostMessage): void {
+    this.#listeners.forEach((l) => l(message));
+  }
   post(message: MainToHost): void {
     if (this.alive) this.#toHost(message);
   }

@@ -73,8 +73,10 @@ interface Running {
   picked: Map<number, { path: string; save: boolean }>;
   /** Whether its dialog shows, so it cannot stack another. */
   picking: boolean;
-  /** Its progress notes, by number, in the order they began. */
-  tasks: Map<number, Omit<HostTask, 'id' | 'package'>>;
+  /** Its progress notes, by number, with when each began among every host's notes. */
+  tasks: Map<number, Omit<HostTask, 'id' | 'package'> & { order: number }>;
+  /** The highest note number it has shown: an update to a lower one that is gone comes too late. */
+  lastTask: number;
 }
 
 interface Kept {
@@ -99,6 +101,20 @@ export interface HostLimits {
 
 export const hostLimits: HostLimits = { idle: 5 * 60_000, checkEvery: 5000, hungAfter: 30_000, memory: 512 * 1024 * 1024 };
 
+// Work on a picked file, whose failures name only the file: its folder stays with the main process.
+async function named<T>(path: string, doing: 'read' | 'write', work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof OperationError) throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    const name = basename(path);
+    if (code === 'ENOENT') throw new OperationError('file-not-found', `There is no ${name}.`, { cause: error });
+    if (code === 'EACCES' || code === 'EPERM' || code === 'EISDIR') throw new OperationError('not-allowed', `The system does not let cadflow ${doing} ${name}.`, { cause: error });
+    throw new OperationError('failed', `${name} could not be ${doing === 'read' ? 'read' : 'written'}${code ? ` (${code})` : ''}.`, { cause: error });
+  }
+}
+
 const keyOf = (spec: HostSpec) => `${spec.revision}\0${JSON.stringify(spec.grants)}`;
 
 /**
@@ -116,10 +132,14 @@ export class Hosts {
   readonly #callOut: (from: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
   readonly #limits: HostLimits;
   readonly #pick: ((request: PickRequest) => Promise<string | null>) | undefined;
+  readonly #onTasks: () => void;
   #specs = new Map<string, HostSpec>();
   #running = new Map<string, Running>();
   #kept = new Map<string, Kept>();
   #nextCall = 1;
+  // Never reused, so a number a host kept from before it stopped reaches no file picked since.
+  #nextPicked = 1;
+  #nextTaskOrder = 1;
   #checks: NodeJS.Timeout | undefined;
 
   constructor(options: {
@@ -130,6 +150,8 @@ export class Hosts {
     /** Runs a function a host's code called, as its package: checked and routed by the runtime. */
     callOut: (from: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
     limits?: Partial<HostLimits>;
+    /** Hears that a progress note changed. `onChange` hears only when one begins or goes. */
+    onTasks?: () => void;
     /** Shows the dialog a host asked for and answers the path the person picked, or null. Without it, no host can pick. */
     pick?: (request: PickRequest) => Promise<string | null>;
   }) {
@@ -140,6 +162,7 @@ export class Hosts {
     this.#callOut = options.callOut;
     this.#limits = { ...hostLimits, ...options.limits };
     this.#pick = options.pick;
+    this.#onTasks = options.onTasks ?? (() => {});
   }
 
   /**
@@ -191,9 +214,10 @@ export class Hosts {
 
   /** The progress notes of every running host, oldest first. */
   tasks(): HostTask[] {
-    return [...this.#running.values()].flatMap((running) =>
-      running.stopping ? [] : [...running.tasks].map(([n, task]) => ({ id: `${running.spec.id}/${n}`, package: running.spec.id, ...task })),
-    );
+    return [...this.#running.values()]
+      .flatMap((running) => (running.stopping ? [] : [...running.tasks].map(([n, { order, ...task }]) => ({ order, id: `${running.spec.id}/${n}`, package: running.spec.id, ...task }))))
+      .toSorted((a, b) => a.order - b.order)
+      .map(({ order: _order, ...task }) => task);
   }
 
   /**
@@ -208,6 +232,7 @@ export class Hosts {
     running.tasks.delete(n);
     running.process.post({ type: 'cancel', task: n });
     this.#idleIfQuiet(running);
+    this.#onTasks();
     this.#onChange();
     return true;
   }
@@ -260,7 +285,7 @@ export class Hosts {
     const started = new Promise<void>((resolve, reject) => (settle = { resolve, reject }));
     // A call that waits on it handles a failed start; nothing else needs to.
     started.catch(() => {});
-    const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), idle: undefined, lastPong: Date.now(), memory: undefined, stopping: null, fault: null, picked: new Map(), picking: false, tasks: new Map() };
+    const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), idle: undefined, lastPong: Date.now(), memory: undefined, stopping: null, fault: null, picked: new Map(), picking: false, tasks: new Map(), lastTask: 0 };
     this.#running.set(spec.id, running);
     process.onMessage((raw) => this.#receive(running, raw));
     process.onExit(() => this.#exited(running));
@@ -311,13 +336,21 @@ export class Hosts {
         return this.#log(message.level, id, message.message);
       case 'notice':
         return this.#say(`${name}: ${message.text}`, 'info');
-      case 'progress':
+      case 'progress': {
+        const shown = running.tasks.get(message.task);
+        if (!shown && message.task <= running.lastTask) return;
         clearTimeout(running.idle);
-        running.tasks.set(message.task, { text: message.text, ...(message.done === undefined ? {} : { done: message.done }), cancellable: message.cancellable });
-        return this.#onChange();
+        running.lastTask = Math.max(running.lastTask, message.task);
+        running.tasks.set(message.task, { text: message.text, ...(message.done === undefined ? {} : { done: message.done }), cancellable: message.cancellable, order: shown?.order ?? this.#nextTaskOrder++ });
+        this.#onTasks();
+        // Only a note that begins changes what can be cancelled.
+        if (!shown) this.#onChange();
+        return;
+      }
       case 'progressEnd':
         if (!running.tasks.delete(message.task)) return;
         this.#idleIfQuiet(running);
+        this.#onTasks();
         return this.#onChange();
       case 'call':
         return this.#answer(running, message.call, () => this.#callOut(id, message.function, message.args));
@@ -326,15 +359,19 @@ export class Hosts {
       case 'readPicked':
         return this.#answer(running, message.call, async () => {
           const path = this.#pickedFile(running, message.picked).path;
-          if ((await stat(path)).size > largestHostFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
-          return { value: await readFile(path, 'utf8') };
+          return await named(path, 'read', async () => {
+            if ((await stat(path)).size > largestHostFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
+            return { value: await readFile(path, 'utf8') };
+          });
         });
       case 'writePicked':
         return this.#answer(running, message.call, async () => {
           const file = this.#pickedFile(running, message.picked);
           if (!file.save) throw new OperationError('not-allowed', 'The person picked that file to open, so it can only be read. Pick it with { save: true } to change it.');
-          await writeFile(file.path, message.text);
-          return { value: null };
+          return await named(file.path, 'write', async () => {
+            await writeFile(file.path, message.text);
+            return { value: null };
+          });
         });
     }
   }
@@ -362,7 +399,7 @@ export class Hosts {
     try {
       const path = await this.#pick({ package: running.spec.name, save: asked.save, title: asked.title, filters: asked.filters });
       if (path === null) return { value: null };
-      const picked = running.picked.size + 1;
+      const picked = this.#nextPicked++;
       running.picked.set(picked, { path, save: asked.save });
       return { value: { picked, name: basename(path) } };
     } finally {
@@ -401,6 +438,7 @@ export class Hosts {
     running.process.kill();
     if (this.#running.get(running.spec.id) === running) this.#running.delete(running.spec.id);
     this.#watch();
+    if (running.tasks.size > 0) this.#onTasks();
     this.#onChange();
   }
 
@@ -414,6 +452,7 @@ export class Hosts {
   #exited(running: Running): void {
     if (this.#running.get(running.spec.id) === running) this.#running.delete(running.spec.id);
     this.#watch();
+    if (running.tasks.size > 0) this.#onTasks();
     if (running.stopping && !running.fault) return this.#onChange();
     const { id, name } = running.spec;
     const why = running.fault ?? 'quit unexpectedly';

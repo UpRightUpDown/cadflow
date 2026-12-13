@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { HostGrants } from '@cadflow/contracts/host';
 import type { Manifest } from '@cadflow/contracts/package';
 import type { SettingValue } from '@cadflow/contracts/shell';
@@ -15,12 +15,17 @@ export interface Guarded {
 /** A package's own folder for its host's files, apart from its code, so an update keeps it. */
 const dataFolder = (userFolder: string, id: string) => join(userFolder, 'data', id);
 
-// The real path, through any link, or the path as written when it does not exist yet.
+// The real path, through any link. For a path that does not exist yet, such as a file picked to
+// save, the nearest folder of it that does is followed, so a link in its folders cannot hide where it is.
 const real = (path: string) => {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return resolve(path);
+  const rest: string[] = [];
+  for (let at = resolve(path); ; at = dirname(at)) {
+    try {
+      return join(realpathSync.native(at), ...rest.toReversed());
+    } catch {
+      if (dirname(at) === at) return resolve(path);
+      rest.push(basename(at));
+    }
   }
 };
 
