@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eventsRead } from '@cadflow/contracts/events';
 import { appQuit, docsRead, logsRead, tabsClose, tabsList, tabsMove, tabsNavigate, tabsOpen, tabsReopen, tabsScreenshot, tabsSwitch } from '@cadflow/contracts/operations';
 import { packagesList, packagesReload, type PackageInfo } from '@cadflow/contracts/package';
