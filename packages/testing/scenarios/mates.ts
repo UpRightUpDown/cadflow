@@ -44,13 +44,14 @@ const change = async (changes: unknown[]) => (await call('cadflow.assembly.chang
 const tree = async () => (await call('cadflow.assembly.tree')) as Tree;
 // Pictures show the whole Assembly, so the parts that moved are in them. The fit turns the camera
 // over the next moment, and the 3D view places what moved after the tree shows it, so the picture
-// waits for a fit that leaves the camera where the last one did.
+// waits for a fit that leaves the camera where the last one did, to within near's tolerance.
+const numbers = (value: unknown): number[] => (typeof value === 'number' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(numbers) : []);
 const picture = async (name: string) => {
-  let last = '';
+  let last: number[] = [];
   await poll('the view to settle', async () => {
     await call('cadflow.view.fit');
-    const camera = JSON.stringify(await call('cadflow.view.camera'));
-    const settled = camera === last;
+    const camera = numbers(await call('cadflow.view.camera'));
+    const settled = camera.length > 0 && camera.length === last.length && near(camera, last);
     last = camera;
     return settled;
   }, 20_000);
