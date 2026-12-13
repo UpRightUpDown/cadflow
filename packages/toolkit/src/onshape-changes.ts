@@ -1767,7 +1767,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const adding: Prepared = {
         start: () => ({
           description: label(`Insert feature : ${String(feature.name)}`),
-          async send() {
+          async send(still) {
             const insertion = make('diff.GBTTreeEditInsertion');
             call(element(), 'locationBeforeNode', insertion.location, call(element(), 'getRollbackBarNodeId'));
             insertion.newNode = feature;
@@ -1775,12 +1775,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             add.editDescription = add.constructEditMessage('Insert feature', '');
             await send(add);
             try {
+              // The feature is drawn and committed in this tab, as the step is: one that left the screen is not.
               for (const { message, what, check } of tools) {
+                still(true);
                 const answer = await send(message);
                 const error = (answer as { sketchError?: { statusType?: unknown; statusMsg?: unknown } } | null)?.sketchError;
                 if (typeof error?.statusType === 'number' && error.statusType >= 3) throw fail('rejected', `Onshape refused the ${what}: ${String(error.statusMsg)}`);
                 check?.(answer);
               }
+              still(true);
               await send(make('ui.GBTUiCommit', { elementId, featureNodeId: feature.nodeId, editDescription: this.description }));
             } catch (error) {
               // Without its commit the feature's edit stays open on the server: close it.
@@ -2174,6 +2177,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // Onshape draws text in a font it does not have in another one, so a font is checked first
     // against the ones its text dialog offers, which it lists only for an open sketch.
     const fonts = [...new Set(planned.tools.flatMap((t) => ('text' in t ? [t.font] : [])))];
+    // Without text the list is not asked for, so a release without it turns off only text.
+    if (fonts.length === 0) return tools;
     const offered: SketchTool = {
       what: 'list of fonts',
       message: make('ui.sketch.GBTUiGetSketchFontsCall', { elementId }),
@@ -2184,7 +2189,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (missing) throw fail('invalid-args', `Onshape has no font ${missing}. Its fonts are ${(names as string[]).toSorted().join(', ')}.`);
       },
     };
-    return fonts.length > 0 ? [offered, ...tools] : tools;
+    return [offered, ...tools];
   }
   type SketchTool = { message: Msg; what: string; check?: (answer: unknown) => void };
 
@@ -2348,6 +2353,25 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const found = /^\s*(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s*(mm|cm|m|in|ft|deg|rad)\s*$/.exec(text);
     if (!found) throw new RangeError(`${what} takes a number with its unit, such as '10 mm' or '30 deg'.`);
     return { expression: text.trim(), value: Number(found[1]), units: units[found[2]!]! };
+  };
+  // A quantity's text, such as '10 mm', in millimetres or degrees.
+  const quantityOf = (text: string) => {
+    const { value, units: unit } = literal(text, 'A quantity');
+    return value * (unitSize[unit] ?? 1);
+  };
+  // What a mate made in the step holds once an edit's settings go on top. Limits it turns on start
+  // from none, as applySettings sets them; under limits already on, an end left out stays.
+  const settledWith = (was: PlannedSettings, s: PlannedSettings): PlannedSettings => {
+    const now: PlannedSettings = { ...was };
+    for (const key of Object.keys(s) as (keyof PlannedSettings)[]) if (key !== 'limits' && s[key] !== undefined) Object.assign(now, { [key]: s[key] });
+    if (s.limits === null) now.limits = null;
+    else if (s.limits) {
+      const limits = { ...was.limits };
+      for (const axis of ['x', 'y', 'z', 'angle'] as const) if (s.limits[axis]) limits[axis] = { ...was.limits?.[axis], ...s.limits[axis] };
+      if (s.limits.cone !== undefined) limits.cone = s.limits.cone;
+      now.limits = limits;
+    }
+    return now;
   };
   // A quantity parameter's value in millimetres or degrees.
   const amountOf = (parameter: Msg | undefined) => Number(parameter?.value ?? 0) * (unitSize[String(parameter?.units)] ?? 1);
@@ -2862,7 +2886,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   }
   // A mate, group or relation is a `mate`; only a mate itself is a `joint`, which relations and replicates take.
   // `feature` is the feature type of a mate or connector the step makes, `type` a mate's kind.
-  type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder' | 'mateFolder' | 'parametric'; id?: string; assembly?: true; joint?: true; feature?: string; type?: string };
+  type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder' | 'mateFolder' | 'parametric'; id?: string; assembly?: true; joint?: true; feature?: string; type?: string; settings?: PlannedSettings };
   const knownWords: Record<Known['kind'], string> = { instance: 'an instance', mate: 'a mate', connector: 'a mate connector', folder: 'a folder', mateFolder: 'a folder', parametric: 'a pattern or mirror' };
   // `insertable` is the step's, so every part of a step shares its reads of standard content.
   async function prepareAssembly(
@@ -3144,7 +3168,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       // Refused before anything is sent; an edit is checked against what it leaves, in applySettings.
       if (settings.rotation?.axis === 'ABOUT_Z' && turnsAboutZ.includes(type) && literal(settings.rotation.angle, 'A rotation').value !== 0) throw turnedAboutZ(what, type);
       const made = keep(ref, 'mate');
-      Object.assign(made, { joint: true, feature: 'mate', type });
+      Object.assign(made, { joint: true, feature: 'mate', type, settings });
       const creating: Prepared = {
         start: () => {
           const commit = make('ui.GBTUiCommit', { elementId });
@@ -3479,8 +3503,14 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           if (settings) {
             const type = settings.type ?? making.type;
             checkSettings(making.feature, type, settings, change.edit);
-            if (settings.rotation?.axis === 'ABOUT_Z' && turnsAboutZ.includes(type!) && literal(settings.rotation.angle, 'A rotation').value !== 0) throw turnedAboutZ(change.edit, type!);
-            making.type = type;
+            // A mate's settings are checked as the edit leaves them, on top of what it was made with.
+            const now = making.settings ? settledWith(making.settings, settings) : settings;
+            if (now.rotation?.axis === 'ABOUT_Z' && turnsAboutZ.includes(type!) && literal(now.rotation.angle, 'A rotation').value !== 0) throw turnedAboutZ(change.edit, type!);
+            for (const axis of ['x', 'y', 'z', 'angle'] as const) {
+              const { min, max } = now.limits?.[axis] ?? {};
+              if (settings.limits?.[axis] && min && max && quantityOf(min) > quantityOf(max)) throw new RangeError(`${change.edit}'s ${axis === 'angle' ? 'turn' : axis} limit would run from ${min} to ${max}: its min is more than its max.`);
+            }
+            Object.assign(making, { type, ...(making.settings ? { settings: now } : {}) });
           }
         } else if (!making) {
           const node = await definition(id());
@@ -3636,7 +3666,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (ref?.kind === 'parametric' || (!ref && isParametric(given))) throw new RangeError(`${change.hide} is a pattern or mirror. Hide the instances it makes.`);
         const origin = !ref && given === 'origin';
         if (!origin && !ref && !featureNode(given)) throw fail('not-found', `${change.hide} is not an instance, mate or mate connector in this Assembly, nor its origin.`);
-        if (ref ? !(ref.kind === 'connector' || ref.joint) : !origin && !['mate', 'mateConnector'].includes(String(featureNode(given)!.featureType))) {
+        // Every kind of mate, and a mate connector, has an eye in the mate list.
+        const withEye = ['mate', 'geometryMate', 'widthMate', 'mateConnector'];
+        if (ref ? !(ref.kind === 'connector' || withEye.includes(String(ref.feature))) : !origin && !withEye.includes(String(featureNode(given)!.featureType))) {
           throw new RangeError(`${change.hide} is a group, relation or replicate, which has no eye to hide it. Hide a mate, a mate connector or the origin.`);
         }
         // The origin's tree node is Onshape's own, by the feature id its eye sends.
