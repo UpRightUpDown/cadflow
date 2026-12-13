@@ -42,6 +42,31 @@ cadflow.commands.handle('acme.turn', async (args) => {
 });
 ```
 
+### cadflow.commands.run
+
+```ts
+run(id: string, args?: { [key: string]: Json }): Promise<Json>;
+```
+
+Runs one of your package's own commands from your own tab's page, as the palette would, and answers what it answered. Those are the commands your manifest declares, and the show and close commands cadflow makes for your panels and tabs.
+
+**Works in:** your package's own tab.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `command-not-found`: Your package declares no command with that id.
+- `stopped`: A package stopped the command before it ran.
+- `not-available`: You called it outside your package's own tab, or the command does not work where it would run.
+- `package-off`: Your package stopped while the tab was open.
+- `failed`: The command's code failed. The message says why.
+
+**Example:**
+
+```ts
+const answer = await cadflow.commands.run('acme.count');
+cadflow.log('acme.count answered', answer);
+```
+
 ### cadflow.settings.get
 
 ```ts
@@ -50,7 +75,7 @@ get(id: string): SettingValue;
 
 Answers a setting's value now: the person's value, or the manifest's default. A package sees only its own settings.
 
-**Works in:** any Onshape document, host code.
+**Works in:** any Onshape document, host code, your package's own tab.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -164,9 +189,9 @@ cadflow.functions.handle('acme.features', async (args, info) => {
 call<F extends string>(id: F, ...args: {} extends ArgsOf<F> ? [args?: ArgsOf<F>] : [args: ArgsOf<F>]): Promise<F extends keyof FunctionMap ? FunctionMap[F]['result'] : Json>;
 ```
 
-Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's, such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in `needs`. cadflow checks the arguments against that package's manifest before its code runs. The function runs in this tab, in that package's code.
+Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's, such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in `needs`. cadflow checks the arguments against that package's manifest before its code runs. The function runs in this tab, in that package's code. From your own tab's page, a function in page code runs in the Onshape document on screen in cadflow's main window.
 
-**Works in:** any Onshape document, host code.
+**Works in:** any Onshape document, host code, your package's own tab.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -2215,7 +2240,7 @@ notify(text: string): void;
 
 Shows the person a short notice in cadflow's shell, after your package's name. Text past 300 characters is cut.
 
-**Works in:** any Onshape document, host code.
+**Works in:** any Onshape document, host code, your package's own tab.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
@@ -2235,7 +2260,7 @@ log(...parts: unknown[]): void;
 
 Writes a line to cadflow's log under your package's id, with the parts joined by spaces. The person never sees it. A developer reads it through outside control, with `cadflow logs`.
 
-**Works in:** any Onshape document, host code.
+**Works in:** any Onshape document, host code, your package's own tab.
 
 **Errors:** none.
 
@@ -2251,10 +2276,10 @@ The types the functions take and answer. Page code seldom names them: TypeScript
 
 ### Place
 
-A place a function or command works in. `onshape` is any Onshape document. `partStudio` and `assembly` are the kind of tab the document shows. `app` is your host code, which runs in your package's host with or without a document open: a command in the app place runs there.
+A place a function or command works in. `onshape` is any Onshape document. `partStudio` and `assembly` are the kind of tab the document shows. `app` is your host code, which runs in your package's host with or without a document open: a command in the app place runs there. `tab` is a page of your package's own tab, which the manifest's `tabs` declares; a command never runs there, so a manifest does not name it.
 
 ```ts
-export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly';
+export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'tab';
 ```
 
 ### SettingValue

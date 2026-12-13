@@ -124,6 +124,7 @@ const bootstrap = `'use strict';
       }),
       commands: freeze({
         handle: handle(commands, 'command', start.commands),
+        run: () => P.reject(fail('not-available', "cadflow.commands.run works in your package's own tab, not in the host.")),
       }),
       document: freeze({
         addVariableStudio: pageOnlyAsync('document.addVariableStudio'),

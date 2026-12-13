@@ -648,6 +648,11 @@ describe('startPage', () => {
       expect(out).toEqual(['not-available', 'not-available', 'not-available', 'not-available']);
     });
 
+    it("runs no commands in page code, which only a package's own tab does", async () => {
+      const { out } = await from(`try { await cadflow.commands.run('globex.b.go'); return 'ran'; } catch (e) { return e.code + ': ' + e.message; }`);
+      expect(out).toMatch(/^not-available: .*own tab/);
+    });
+
     it("calls a host function through the main process, which checks and answers it", async () => {
       const page = tab();
       const hostFunction = { id: 'acme.a.parts', description: 'Answers the parts.', errors: {}, host: true };

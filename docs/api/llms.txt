@@ -34,6 +34,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 ### Page code
 
 - `cadflow.commands.handle`: Gives cadflow the code to run for one of your package's commands.
+- `cadflow.commands.run`: Runs one of your package's own commands from your own tab's page, as the palette would, and answers what it answered.
 - `cadflow.settings.get`: Answers a setting's value now: the person's value, or the manifest's default.
 - `cadflow.events.on`: Calls `handler` each time the event happens, while your package is on, and answers a function that stops it.
 - `cadflow.events.emit`: Sends one of your package's own events, which its manifest declares, to the packages that listen for it in this tab, with the same filters and the same chain as cadflow's events.

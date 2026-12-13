@@ -76,7 +76,8 @@ export class Tabs {
   #nextId = 1;
   #closed: { url: string; title: string; index: number }[] = [];
   // Where each package page's window was last, so it opens there again, until it moves back to the strip.
-  #places = new Map<string, Rectangle>();
+  // Package pages that open in a window of their own, and where it stood, if that is known.
+  #places = new Map<string, Rectangle | undefined>();
   #lastWindowed: number | null = null;
   // Whether the person is in that window, rather than in this one.
   #inWindow = false;
@@ -133,8 +134,7 @@ export class Tabs {
   async open(url: string, options: { background?: boolean; wait?: boolean; at?: number } = {}): Promise<Tab> {
     const entry = this.#add(url, options);
     const loaded = this.#createView(entry);
-    const place = isPackageTab(url) ? this.#places.get(pageOf(url)) : undefined;
-    if (place) this.#toWindow(entry, place);
+    if (isPackageTab(url) && this.#places.has(pageOf(url))) this.#toWindow(entry, this.#places.get(pageOf(url)));
     else this.#place(entry, options.background);
     if (options.wait) {
       let timer: NodeJS.Timeout | undefined;
@@ -178,7 +178,7 @@ export class Tabs {
    * Puts back the tabs of the last run, and the places of package windows. Only the tab on
    * screen loads now, and each tab that was in a window of its own, in its window.
    */
-  restore(tabs: readonly { url: string; title: string; window?: boolean }[], active: number, places: readonly { page: string; bounds: Rectangle }[] = []): void {
+  restore(tabs: readonly { url: string; title: string; window?: boolean }[], active: number, places: readonly { page: string; bounds?: Rectangle }[] = []): void {
     for (const { page, bounds } of places) this.#places.set(page, bounds);
     const windowed: Entry[] = [];
     for (const { url, title, window } of tabs) {
@@ -362,7 +362,7 @@ export class Tabs {
   }
 
   /** What to put back next run: tabs in windows of their own come last. */
-  saved(): { tabs: { url: string; title: string; window?: true }[]; active: number; places: { page: string; bounds: Rectangle }[] } {
+  saved(): { tabs: { url: string; title: string; window?: true }[]; active: number; places: { page: string; bounds?: Rectangle }[] } {
     const windowed = [...this.#entries.values()].filter((entry) => entry.window);
     for (const entry of windowed) this.#places.set(pageOf(this.#address(entry)), entry.window!.getContentBounds());
     const tabs = [...this.#order.map((id) => this.#entries.get(id)!), ...windowed].map((entry) => ({
@@ -370,7 +370,7 @@ export class Tabs {
       title: this.#title(entry),
       ...(entry.window ? { window: true as const } : {}),
     }));
-    const places = [...this.#places].map(([page, bounds]) => ({ page, bounds }));
+    const places = [...this.#places].map(([page, bounds]) => ({ page, ...(bounds ? { bounds } : {}) }));
     return { tabs, active: this.#active === null ? 0 : Math.max(0, this.#order.indexOf(this.#active)), places };
   }
 

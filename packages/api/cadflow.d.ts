@@ -8,9 +8,11 @@
 /**
  * A place a function or command works in. `onshape` is any Onshape document. `partStudio` and
  * `assembly` are the kind of tab the document shows. `app` is your host code, which runs in your
- * package's host with or without a document open: a command in the app place runs there.
+ * package's host with or without a document open: a command in the app place runs there. `tab` is
+ * a page of your package's own tab, which the manifest's `tabs` declares; a command never runs
+ * there, so a manifest does not name it.
  */
-export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly';
+export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'tab';
 
 /** A setting's value: `true` or `false` for an on/off setting, a number for a number, a list of texts for several choices and a list, and text for the rest. */
 export type SettingValue = boolean | string | number | string[];
@@ -954,6 +956,21 @@ export interface Commands {
    * });
    */
   handle(id: string, run: (args: { [key: string]: Json }) => unknown): void;
+  /**
+   * Runs one of your package's own commands from your own tab's page, as the palette would, and
+   * answers what it answered. Those are the commands your manifest declares, and the show and close
+   * commands cadflow makes for your panels and tabs.
+   * @places tab
+   * @throws command-not-found Your package declares no command with that id.
+   * @throws stopped A package stopped the command before it ran.
+   * @throws not-available You called it outside your package's own tab, or the command does not work where it would run.
+   * @throws package-off Your package stopped while the tab was open.
+   * @throws failed The command's code failed. The message says why.
+   * @example
+   * const answer = await cadflow.commands.run('acme.count');
+   * cadflow.log('acme.count answered', answer);
+   */
+  run(id: string, args?: { [key: string]: Json }): Promise<Json>;
 }
 
 /** Your package's settings, which the manifest declares and the person changes. */
@@ -961,7 +978,7 @@ export interface Settings {
   /**
    * Answers a setting's value now: the person's value, or the manifest's default. A package sees
    * only its own settings.
-   * @places onshape, app
+   * @places onshape, app, tab
    * @throws setting-not-found Your manifest declares no setting with that id.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
@@ -1301,8 +1318,9 @@ export interface Functions {
    * Calls a function by id, and answers what it answered. A function of `cadflow` is the toolkit's,
    * such as `cadflow.view.fit`. Any other belongs to a package, which your manifest must list in
    * `needs`. cadflow checks the arguments against that package's manifest before its code runs.
-   * The function runs in this tab, in that package's code.
-   * @places onshape, app
+   * The function runs in this tab, in that package's code. From your own tab's page, a function in
+   * page code runs in the Onshape document on screen in cadflow's main window.
+   * @places onshape, app, tab
    * @throws package-off The package is off, missing or broken, or has not started in this tab.
    * @throws not-needed Your manifest does not list the package in `needs`.
    * @throws function-not-found The package, or cadflow, offers no function with that id.
@@ -3067,7 +3085,7 @@ export interface Cadflow {
   /**
    * Shows the person a short notice in cadflow's shell, after your package's name. Text past 300
    * characters is cut.
-   * @places onshape, app
+   * @places onshape, app, tab
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * cadflow.notify('Acme is ready.');
@@ -3076,7 +3094,7 @@ export interface Cadflow {
   /**
    * Writes a line to cadflow's log under your package's id, with the parts joined by spaces. The
    * person never sees it. A developer reads it through outside control, with `cadflow logs`.
-   * @places onshape, app
+   * @places onshape, app, tab
    * @example
    * cadflow.log('acme counted', 12, 'features');
    */

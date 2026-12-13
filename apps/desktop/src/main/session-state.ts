@@ -15,8 +15,9 @@ const session = z.object({
   // Tabs in windows of their own come last, so `active` counts only tabs in the strip.
   tabs: z.array(z.object({ url: z.string(), title: z.string(), window: z.literal(true).optional() })),
   active: z.number().int().min(0),
-  // Where each package page's window was last, by its address without query or fragment.
-  places: z.array(z.object({ page: z.string(), bounds: rect })).default([]),
+  // Each package page that opens in a window of its own, by its address without query or
+  // fragment, and where that window was last.
+  places: z.array(z.object({ page: z.string(), bounds: rect.optional() })).default([]),
 });
 type Session = z.infer<typeof session>;
 
@@ -46,8 +47,8 @@ export function readSession(text: string | null, screens: readonly Rect[]): Sess
   // The tab on screen, counted among the tabs that are kept.
   const active = parsed.tabs.slice(0, parsed.active).filter(web).length;
   const window = parsed.window && onScreen(parsed.window.bounds, screens) ? parsed.window : undefined;
-  // A package window whose screen has gone opens at a new place.
-  const places = parsed.places.filter((place) => onScreen(place.bounds, screens));
+  // A package window whose screen has gone still opens in a window, at a new place.
+  const places = parsed.places.map(({ page, bounds }) => (bounds && onScreen(bounds, screens) ? { page, bounds } : { page }));
   return { ...(window ? { window } : {}), tabs, active: Math.min(active, Math.max(0, tabs.filter((tab) => !tab.window).length - 1)), places };
 }
 

@@ -236,6 +236,13 @@ describe("a package's tab in a window of its own", () => {
     expect(again.count).toBe(1);
     expect(windows.at(-1)!.bounds).toEqual({ x: 5, y: 5, width: 400, height: 300 });
   });
+
+  it('opens a page in a window of its own when its window stood on a screen that has gone', async () => {
+    const strip = tabs();
+    strip.restore([{ url: 'https://cad.onshape.com/', title: '' }], 0, [{ page: parts }]);
+    const tab = await strip.show(parts);
+    expect(strip.list().find((each) => each.id === tab.id)?.window).toBe(true);
+  });
 });
 
 describe('a tab in a window of its own, asked for by id', () => {

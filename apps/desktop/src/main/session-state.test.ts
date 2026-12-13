@@ -29,7 +29,7 @@ describe('readSession', () => {
     expect(readSession(JSON.stringify(saved), screens)?.tabs).toEqual(saved.tabs);
   });
 
-  it("keeps a package's tab in a window of its own, and drops a window place off every screen", () => {
+  it("keeps a package's tab in a window of its own, and forgets where a window off every screen stood", () => {
     const parts = 'cadflow-package://acme/tabs/parts.html';
     const saved = {
       tabs: [{ url: parts, title: 'Parts', window: true }],
@@ -39,7 +39,7 @@ describe('readSession', () => {
         { page: 'cadflow-package://acme/tabs/report.html', bounds: { x: 5000, y: 80, width: 500, height: 600 } },
       ],
     };
-    expect(readSession(JSON.stringify(saved), screens)).toEqual({ ...saved, places: [saved.places[0]] });
+    expect(readSession(JSON.stringify(saved), screens)).toEqual({ ...saved, places: [saved.places[0], { page: 'cadflow-package://acme/tabs/report.html' }] });
   });
 
   it('keeps the same tab on screen when one before it is dropped', () => {

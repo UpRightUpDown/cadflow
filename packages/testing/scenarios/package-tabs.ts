@@ -3,8 +3,9 @@
 // parts list through its host function and its folder setting. The page's network request and the
 // script written inside it are refused. Running the command again brings the same tab back on
 // screen. Moved to a window of its own, it leaves the strip, comes back in its window after a
-// restart, goes back to the strip, and its close command closes it. Started with the package off,
-// it does not come back, and turning the package off closes it, in the strip or in its window.
+// restart, goes back to the strip, and its close command closes it. Moved to a window again and
+// started with the package off, it does not come back; turned on, its command opens it in its
+// window; turning the package off closes it, in its window or in the strip.
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -100,35 +101,42 @@ try {
   await client.call(commandsRun, { id: 'acme.parts.browser.close' });
   assert.deepEqual(await browserTabs(client), []);
   console.log('  its close command closed it');
+
+  // In a window again when cadflow closes, so the next start has a windowed tab to leave out.
+  await client.call(commandsRun, { id: 'acme.parts.browser.show' });
+  await client.call(commandsRun, { id: 'tabs.toWindow' });
+  assert.equal((await browserTabs(client))[0]?.window, true);
 } finally {
   await second.quit();
 }
 
-// Started with the package off, its tab does not come back; turned on, it opens; turned off, it closes.
+// Started with the package off, its windowed tab does not come back, but its window's place does:
+// turned on, its command opens it in its window. Turned off, it closes, in its window or the strip.
 const third = await start(false, run);
 try {
   const { client } = third;
   assert.deepEqual(await browserTabs(client), []);
+  assert.ok((await tabs(client)).length > 0, 'the strip still has a tab');
   console.log('  started with Acme parts off, its tab did not come back');
   await client.call(packagesTurnOn, { id: 'acme.parts' });
   await client.call(commandsRun, { id: 'acme.parts.browser.show' });
+  assert.equal((await browserTabs(client))[0]?.window, true, 'it opens in the window it had');
+  await client.call(packagesTurnOff, { id: 'acme.parts' });
+  assert.deepEqual(await browserTabs(client), []);
+  console.log('  turned on, it opened in its window; turned off, the window closed');
+
+  // In the strip, the tab closes with the package and the other tabs stay.
+  await client.call(packagesTurnOn, { id: 'acme.parts' });
+  await client.call(commandsRun, { id: 'acme.parts.browser.show' });
+  await client.call(commandsRun, { id: 'tabs.toStrip' });
   const [browser] = await browserTabs(client);
   assert.ok(browser);
-  assert.equal(browser.window, undefined, 'moved back to the strip, it opens there again');
+  assert.equal(browser.window, undefined);
   const others = (await tabs(client)).filter((tab) => tab.id !== browser.id).map((tab) => tab.id);
   await client.call(packagesTurnOff, { id: 'acme.parts' });
   assert.deepEqual((await tabs(client)).map((tab) => tab.id), others);
   await third.windowShot('package-off');
-  console.log('  turned off, its tab closed and the other tabs stayed');
-
-  // In a window of its own, the window closes with the package.
-  await client.call(packagesTurnOn, { id: 'acme.parts' });
-  await client.call(commandsRun, { id: 'acme.parts.browser.show' });
-  await client.call(commandsRun, { id: 'tabs.toWindow' });
-  assert.equal((await browserTabs(client))[0]?.window, true);
-  await client.call(packagesTurnOff, { id: 'acme.parts' });
-  assert.deepEqual(await browserTabs(client), []);
-  console.log('  in its window, it closed when the package turned off');
+  console.log('  in the strip, its tab closed with the package and the other tabs stayed');
 } finally {
   await third.quit();
 }

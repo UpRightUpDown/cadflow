@@ -120,6 +120,11 @@ describe('host code', () => {
     const commit = host(go("try { await cadflow.onshape.commit('extrude'); } catch (e) { return e.code + ': ' + e.message; }"));
     expect(await commit.call()).toEqual({ value: expect.stringMatching(/^not-available: .*page code/) });
   });
+
+  it("says commands.run works in a package's own tab, not the host", async () => {
+    const h = host(go("try { await cadflow.commands.run('acme.run'); return 'ran'; } catch (e) { return e.code + ': ' + e.message; }"));
+    expect(await h.call()).toEqual({ value: expect.stringMatching(/^not-available: .*own tab/) });
+  });
 });
 
 describe('what host code can reach', () => {
