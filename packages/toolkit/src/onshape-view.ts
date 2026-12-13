@@ -6,7 +6,7 @@
 // It runs in the page's own world, as onshape-base.ts says. Nothing here changes the model or the
 // person's own settings, and nothing sends anything to Onshape but the named views' read.
 
-import { call, fail, has, Missing, oneNamed, shapeless, wait, type Any, type PageWorld, type Piece, type Place, type ToolkitFunction } from './onshape-base.ts';
+import { call, fail, has, Missing, oneNamed, shapeless, wait, type Any, type CallFlags, type PageWorld, type Piece, type Place, type ToolkitFunction } from './onshape-base.ts';
 
 export function viewKit(world: PageWorld): void {
   type Vector = [number, number, number];
@@ -1358,9 +1358,10 @@ export function viewKit(world: PageWorld): void {
   }
 
   // `tab`: the function shows something on the tab on screen, and waits for an item not shown yet.
-  type Fn = { needs: string[]; tab?: true; run: (args: Any, owner: string) => unknown };
+  type Fn = CallFlags & { needs: string[]; tab?: true; run: (args: Any, owner: string) => unknown };
   const own: Record<string, Fn> = {
     'view.highlight': {
+      owner: 'effect',
       needs: ['highlights'],
       tab: true,
       run: (args, owner) => {
@@ -1392,8 +1393,8 @@ export function viewKit(world: PageWorld): void {
         }
       },
     },
-    'view.isolate': { needs: ['isolate', 'highlights'], tab: true, run: (args, owner) => isolate(owner, args) },
-    'view.endEffects': { needs: [], tab: true, run: (_, owner) => endEffects(owner) },
+    'view.isolate': { owner: 'effect', needs: ['isolate', 'highlights'], tab: true, run: (args, owner) => isolate(owner, args) },
+    'view.endEffects': { own: true, needs: [], tab: true, run: (_, owner) => endEffects(owner) },
     'view.camera': { needs: ['viewCamera'], run: cameraNow },
     'view.setCamera': { needs: ['viewCamera'], run: setCamera },
     'view.namedViews': { needs: ['viewCamera', 'namedViews'], run: async () => Object.keys(await namedViews()) },
@@ -1403,9 +1404,9 @@ export function viewKit(world: PageWorld): void {
     'view.section': { needs: ['viewCamera', 'sections'], run: sectionNow },
     'view.setSection': { needs: ['viewCamera', 'sections'], run: setSection },
     'view.graphics': { needs: ['viewCamera', 'graphics'], run: graphicsNow },
-    'view.setGraphics': { needs: ['viewCamera', 'graphics'], run: setGraphics },
+    'view.setGraphics': { owner: 'held', needs: ['viewCamera', 'graphics'], run: setGraphics },
     // Its piece for the place on screen, partLooks or assemblyLooks, is used where it is needed.
-    'view.setPartLook': { needs: ['viewCamera'], run: setPartLook },
+    'view.setPartLook': { owner: 'held', needs: ['viewCamera'], run: setPartLook },
     'view.picture': { needs: ['viewCamera', 'picture'], run: picture },
   };
 
@@ -1449,13 +1450,13 @@ export function viewKit(world: PageWorld): void {
   };
   const places: Place[] = ['partStudio', 'assembly'];
   const functions: Record<string, ToolkitFunction> = Object.fromEntries(
-    Object.entries(own).map(([name, fn]) => [
+    Object.entries(own).map(([name, { tab, run, ...rest }]) => [
       name,
       {
+        ...rest,
         // Ending effects works anywhere: they end with the tab they were shown on.
         ...(name === 'view.endEffects' ? {} : { places }),
-        needs: fn.needs,
-        run: fn.tab ? onTab(name, fn) : (given: Any) => fn.run(given, typeof given.owner === 'string' ? given.owner : ''),
+        run: tab ? onTab(name, { ...rest, run }) : (given: Any) => run(given, typeof given.owner === 'string' ? given.owner : ''),
       },
     ]),
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fail, Missing, pageWorld } from './onshape-base.ts';
+import { fail, Missing, pageWorld, type CallFlags } from './onshape-base.ts';
 
 // A page whose document shows a Part Studio, and nothing else of Onshape's.
 const partStudio = () => {
@@ -53,5 +53,17 @@ describe('the shared base of the toolkit', () => {
     const world = pageWorld({ fail: ['activeElement'] }, partStudio());
     world.add({ functions: { 'lamp.on': { places: ['partStudio'], needs: [], run: () => 1 } } });
     expect(world.call('lamp.on', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('could not find the activeElement') } });
+  });
+
+  it('lists how each flagged function is sent, and takes no flag the runtime would pass over', () => {
+    const world = pageWorld({ fail: [] }, partStudio());
+    world.add({ functions: { 'a.held': { owner: 'held', needs: [], run: () => 1 }, 'a.write': { bound: 'tab', inTurn: true, needs: [], run: () => 1 }, 'a.read': { needs: [], run: () => 1 } } });
+    expect(world.calls()).toMatchObject({ 'a.held': { owner: 'held' }, 'a.write': { bound: 'tab', inTurn: true } });
+    expect(world.calls()['a.read']).toBeUndefined();
+    // @ts-expect-error: a call the caller holds does not wait its turn.
+    const held: CallFlags = { owner: 'held', inTurn: true };
+    // @ts-expect-error: only a call bound to what was open waits its turn.
+    const unbound: CallFlags = { inTurn: true };
+    expect([held, unbound]).toHaveLength(2);
   });
 });

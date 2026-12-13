@@ -5,6 +5,7 @@ import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { Evaluation } from '@cadflow/contracts/package-dev';
 import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type NoticeOptions, type OutsideAction, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
+import { documentIdOf, isOnshapeDocument } from '@cadflow/toolkit/onshape-address';
 import { fits, isJsonObject, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
 import { onBehalfOf, programsNow } from './on-behalf.ts';
@@ -85,11 +86,6 @@ export type Asker = (
   ended: AbortSignal,
 ) => Promise<{ allowed: boolean; reason?: string }>;
 
-/** Package code runs only in Onshape documents, never on the sign-in page or other sites. */
-function isOnshapeDocument(url: string): boolean {
-  return /^https:\/\/([a-z0-9-]+\.)?onshape\.com\/documents\/[0-9a-f]{24}(\/|$)/.test(url);
-}
-
 // A command that has not answered by then has failed; the page may have hung.
 const longestRun = 60_000;
 const noticeShown = 8000;
@@ -98,11 +94,6 @@ const hostTasksEvery = 100;
 // How long a page may stay silent while a chain runs in it. A running chain says it is alive
 // every few seconds, so a page that says nothing for this long is frozen or gone.
 const chainWait = 15_000;
-
-/** The document's id in an Onshape document's address, or null. */
-export function documentIdOf(url: string): string | null {
-  return isOnshapeDocument(url) ? (/\/documents\/([0-9a-f]{24})/.exec(url)?.[1] ?? null) : null;
-}
 
 const slow = 'A package in this tab did not answer in time';
 
@@ -234,6 +225,12 @@ export class PackagePages {
 
   attach(link: PageLink): void {
     this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map(), panels: new Map(), step: null });
+  }
+
+  /** The id of the Onshape document tab `page` shows, or null where it shows none or is not a tab. */
+  documentOf(page: number): string | null {
+    const shown = this.#pages.get(page);
+    return shown ? documentIdOf(shown.link.url()) : null;
   }
 
   detach(id: number): void {

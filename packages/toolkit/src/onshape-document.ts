@@ -942,19 +942,19 @@ export function documentKit(world: PageWorld): void {
     'partStudio.massProperties': { needs: ['documentModel', 'massProperties'], run: partStudioMass },
     'assembly.massProperties': { needs: ['documentModel', 'massProperties'], run: assemblyMass },
     'document.units': { needs: ['documentModel', 'units'], run: () => unitsNow() },
-    'document.setUnits': { needs: ['documentModel', 'units', 'unitsMessage', 'documentConnection'], run: setUnits },
+    'document.setUnits': { bound: 'workspace', inTurn: true, needs: ['documentModel', 'units', 'unitsMessage', 'documentConnection'], run: setUnits },
     'document.workspaces': { needs: ['documentModel', 'workspaceList'], run: () => workspacesOf((use('documentModel') as Model).get('documentId'), 'document.workspaces') },
-    'document.switchWorkspace': { needs: ['documentModel', 'workspaceList', 'navigation'], run: switchWorkspace },
+    'document.switchWorkspace': { bound: 'from', inTurn: true, needs: ['documentModel', 'workspaceList', 'navigation'], run: switchWorkspace },
     'assembly.billOfMaterials': { needs: ['documentModel', 'billOfMaterials'], run: async () => {
         const open = tabNames();
         return (await table(assemblyId())).table.tableRows.map((row) => rowOf(row, open));
       } },
-    'assembly.setPartNumber': { needs: ['documentModel', 'billOfMaterials'], run: setPartNumber },
+    'assembly.setPartNumber': { bound: 'tab', inTurn: true, needs: ['documentModel', 'billOfMaterials'], run: setPartNumber },
     'variableStudio.variables': { needs: ['documentModel', 'variableTable'], run: async () => (await pushed(variableTable, studioId().elementId)).table.tableRows.map(variableOf) },
-    'variableStudio.setVariable': { needs: ['documentModel', 'variableTable'], run: setVariable },
-    'variableStudio.addVariable': { needs: ['documentModel', 'variableTable'], run: addVariable },
-    'variableStudio.deleteVariable': { needs: ['documentModel', 'variableTable'], run: deleteVariable },
-    'document.addVariableStudio': { needs: ['documentModel', 'newTab'], run: addVariableStudio },
+    'variableStudio.setVariable': { bound: 'tab', inTurn: true, needs: ['documentModel', 'variableTable'], run: setVariable },
+    'variableStudio.addVariable': { bound: 'tab', inTurn: true, needs: ['documentModel', 'variableTable'], run: addVariable },
+    'variableStudio.deleteVariable': { bound: 'tab', inTurn: true, needs: ['documentModel', 'variableTable'], run: deleteVariable },
+    'document.addVariableStudio': { bound: 'workspace', inTurn: true, needs: ['documentModel', 'newTab'], run: addVariableStudio },
     'document.featureStudios': { needs: ['documentModel', 'featureStudioSearch'], run: featureStudios },
   };
 

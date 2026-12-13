@@ -8,7 +8,6 @@ import type { Programs } from '@cadflow/control/programs';
 import type { z } from 'zod';
 import type { Commands } from '@cadflow/runtime/commands';
 import type { GitHubCli } from '@cadflow/runtime/github-cli';
-import { documentIdOf } from '@cadflow/runtime/package-pages';
 import type { PackageInstalls } from '@cadflow/runtime/package-installs';
 import type { Packages } from '@cadflow/runtime/packages';
 import { OperationError } from '@cadflow/runtime/operations';
@@ -40,6 +39,8 @@ export interface Browser {
   approvals: Approvals;
   /** Where the person left packages' floating panels. */
   panels: { moved: () => boolean; reset: () => void };
+  /** The id of the Onshape document a tab shows, by the tab's id, or null. */
+  documentOf: (page: number) => string | null;
 }
 
 const mac = process.platform === 'darwin';
@@ -212,7 +213,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   // The person's answer to a change an outside program asked for, and what programs may do in the
   // document on screen. Only the person runs these or binds a key to them, so a program never
   // answers for itself. No key is suggested, so nothing is allowed by a stray press.
-  const { approvals, programs } = browser;
+  const { approvals, programs, documentOf } = browser;
   const waiting = () => approvals.waiting !== null;
   // The bar and the Programs screen name the change the person saw; the palette answers the first
   // as it was when they chose, which a change ending meanwhile does not pass to the next.
@@ -233,7 +234,7 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({ id: 'outside.allowAlways', title: 'Always allow the program that asked to change this document', person: true, available: waiting, capture: first, run: (args, captured) => saving(approvals.allowHere(seen(args, captured))) });
   const here = () => {
     const contents = tabs().activeContents();
-    const document = contents ? documentIdOf(contents.getURL()) : null;
+    const document = contents ? documentOf(contents.id) : null;
     return contents && document ? { page: contents.id, document } : null;
   };
   const choosable = () => here() !== null && programs.list().some((p) => p.access === 'act');

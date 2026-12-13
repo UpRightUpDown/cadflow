@@ -1006,53 +1006,47 @@ export function startPage(host: PageHost): void {
 
   function toolkitCall(pkg: ToolkitCaller, name: string, args: unknown, asking: readonly string[] = leaves(name) ? [] : askingFor(pkg)): ToolkitAnswer | Promise<ToolkitAnswer> {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
-    // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
-    // Pinning and ending effects are the page runtime's own, and stopping a step the person's, through the main process.
-    if (name === 'onshape.pin' || name === 'view.endEffects' || name === 'step.stop') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    // How the call is sent is the toolkit's to say, on each of its functions.
+    const flags = Object.hasOwn(toolkit.calls, name) ? toolkit.calls[name]! : {};
+    // Pinning, ending effects and stopping a step are cadflow's own: the page runtime's, or the person's through the main process.
+    if (flags.own) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     // A call that waits its turn would wait for the step in parts the package has open, which waits for it.
     const ownTurn = (fn: () => ToolkitAnswer | Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> =>
       inParts.has(pkg.id) ? { error: { code: 'busy', message: `A step in parts of yours is open, so ${name} would wait for it. Call it once the step has ended.` } } : inTurn(fn);
     // A change that would be busy is not asked about first; it is looked at again after the answer.
     const gatedTurn = (given: unknown, fn: () => ToolkitAnswer | Promise<ToolkitAnswer>) => (inParts.has(pkg.id) ? ownTurn(fn) : gated(asking, () => described(name, given), () => ownTurn(fn)));
-    // A view effect is its caller's, to end when the caller stops.
-    if (name === 'view.highlight' || name === 'view.isolate') {
-      withEffects.add(pkg.id);
-      return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), owner: pkg.id });
+    // What a caller holds in the view is theirs, taken back when they stop; an effect also ends with the tab.
+    // Whether the person is asked first is the runtime's own list to decide, never a flag.
+    if (flags.owner) {
+      const given = { ...(isJsonObject(args) ? args : {}), owner: pkg.id };
+      return gated(asking, () => described(name, given), () => {
+        // A caller that stopped while the person decided holds nothing.
+        if (!alive(pkg)) return off(pkg.name);
+        if (flags.owner === 'effect') withEffects.add(pkg.id);
+        return toolkit!.call(name, given);
+      });
     }
-    // A change of units or workspace waits for any step before it, and the next waits for it.
-    // Units, part numbers, variables and new tabs go to the workspace open when they were asked for, or nowhere.
-    const studioWrites = ['variableStudio.setVariable', 'variableStudio.addVariable', 'variableStudio.deleteVariable'];
-    if (['document.setUnits', 'document.switchWorkspace', 'document.addVariableStudio', 'assembly.setPartNumber', ...studioWrites].includes(name)) {
-      const given = {
-        ...(isJsonObject(args) ? args : {}),
-        // A switch is bound only by the workspace it was asked from, as it moves the tab itself.
-        ...(name === 'document.switchWorkspace' ? { from: workspaceNow() } : { workspaceId: workspaceNow() }),
-        // A part number or variable also goes only to the tab on screen when it was asked for.
-        ...(name === 'assembly.setPartNumber' || studioWrites.includes(name) ? { elementId: toolkit.element() } : {}),
-      };
-      return gatedTurn(given, () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
+    if (flags.bound) {
+      let given: JsonObject = isJsonObject(args) ? args : {};
+      if (flags.bound === 'pin') {
+        // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
+        const pinned = toolkit.call('onshape.pin', {});
+        // What cannot be pinned cannot be acted on safely later. The error names what the package called.
+        if (!(pinned instanceof Promise) && 'error' in pinned) return { error: { ...pinned.error, message: pinned.error.message.replaceAll('onshape.pin', name) } };
+        const pin = !(pinned instanceof Promise) && 'value' in pinned ? pinned.value : undefined;
+        if (pin !== undefined) given = { ...given, pin: pin as JsonObject };
+      } else {
+        given = {
+          ...given,
+          // A switch is bound only by the workspace it was asked from, as it moves the tab itself.
+          ...(flags.bound === 'from' ? { from: workspaceNow() } : { workspaceId: workspaceNow() }),
+          ...(flags.bound === 'tab' ? { elementId: toolkit.element() } : {}),
+        } as JsonObject;
+      }
+      const send = () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name));
+      // A call that does not wait its turn, as an import that can take minutes, holds up nothing after it.
+      return flags.inTurn ? gatedTurn(given, send) : gated(asking, () => described(name, given), send);
     }
-    // An import goes to the workspace open when it was asked for. It is not a step and can take
-    // minutes, so it does not wait its turn or hold up the steps after it.
-    if (name === 'document.import') {
-      const given = { ...(isJsonObject(args) ? args : {}), workspaceId: workspaceNow() };
-      return gated(asking, () => described(name, given), () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
-    }
-    if (name === 'onshape.run' || name === 'onshape.closeDialog') {
-      const pinned = toolkit.call('onshape.pin', {});
-      // What cannot be pinned cannot be acted on safely later. The error names what the package called.
-      if (!(pinned instanceof Promise) && 'error' in pinned) return { error: { ...pinned.error, message: pinned.error.message.replaceAll('onshape.pin', name) } };
-      const pin = !(pinned instanceof Promise) && 'value' in pinned ? pinned.value : undefined;
-      const given = isJsonObject(args) ? args : {};
-      return gatedTurn(given, () => (alive(pkg) ? toolkit!.call(name, pin === undefined ? given : { ...given, pin }) : off(pkg.name)));
-    }
-    // An undo or redo goes to the tab on screen now, though it waits its turn. It is not a step, so no chain.
-    if (name === 'onshape.undo' || name === 'onshape.redo') {
-      const given = { elementId: toolkit.element(), workspaceId: workspaceNow() };
-      return gatedTurn(given, () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
-    }
-    // What a caller holds in the view is theirs, and is taken back when they stop.
-    if (name === 'view.setGraphics' || name === 'view.setPartLook') return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), owner: pkg.id });
     const planner = Object.hasOwn(planners, name) ? planners[name]! : null;
     if (!planner) return gated(asking, () => described(name, args), () => toolkit!.call(name, args));
     const unknown = args && typeof args === 'object' ? Object.keys(args).filter((key) => !['changes', 'tab', 'run'].includes(key)) : [];

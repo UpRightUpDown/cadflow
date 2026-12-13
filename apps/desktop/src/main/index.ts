@@ -20,7 +20,6 @@ import { Log } from '@cadflow/runtime/log';
 import { OperationError, Operations } from '@cadflow/runtime/operations';
 import { OutsideEvents } from '@cadflow/runtime/outside-events';
 import { PackageInstalls } from '@cadflow/runtime/package-installs';
-import { documentIdOf } from '@cadflow/runtime/package-pages';
 import { Packages } from '@cadflow/runtime/packages';
 import { PanelPlaces } from '@cadflow/runtime/panel-places';
 import { Settings } from '@cadflow/runtime/settings';
@@ -240,7 +239,7 @@ const approvals = new Approvals({
   programs,
   documentName: async (page, document) => {
     // The tab may have gone to another document, before or while it answered: a name is saved only with its own document.
-    const shows = () => documentIdOf(webContents.fromId(page)?.getURL() ?? '') === document;
+    const shows = () => packages.pages.documentOf(page) === document;
     if (!shows()) return 'this document';
     const named = await packages.callFunction('cadflow.document.name', {}, page).catch(() => ({ result: undefined }));
     if (!shows()) return 'this document';
@@ -502,6 +501,7 @@ const browser = {
   approvals,
   checkAll,
   say: (text: string) => packages.pages.say(text, 'info'),
+  documentOf: (page: number) => packages.pages.documentOf(page),
   tour,
   signBackIn,
   gh,

@@ -4631,6 +4631,7 @@ export function changesKit(world: PageWorld): void {
       'partStudio.change': change('partStudio'),
       'assembly.change': change('assembly'),
       'step.stop': {
+        own: true,
         needs: [],
         run() {
           if (running) stopAsked = true;
@@ -4642,8 +4643,8 @@ export function changesKit(world: PageWorld): void {
       'assembly.mateValues': { places: inAssemblyOnly, needs: ['documentController', 'connection', 'assemblyView', 'mateValues'], run: readMateValues },
       'assembly.mate': { places: inAssemblyOnly, needs: ['documentController', 'connection'], run: (args) => readFeature('assembly.mate', args) },
       'assembly.connector': { places: inAssemblyOnly, needs: ['documentController', 'connection'], run: (args) => readFeature('assembly.connector', args) },
-      'onshape.undo': { places: kinds, needs: undoNeeds, run: (args) => undoCall('onshape.undo', args) },
-      'onshape.redo': { places: kinds, needs: undoNeeds, run: (args) => undoCall('onshape.redo', args) },
+      'onshape.undo': { bound: 'tab', inTurn: true, places: kinds, needs: undoNeeds, run: (args) => undoCall('onshape.undo', args) },
+      'onshape.redo': { bound: 'tab', inTurn: true, places: kinds, needs: undoNeeds, run: (args) => undoCall('onshape.redo', args) },
     },
   });
 }
