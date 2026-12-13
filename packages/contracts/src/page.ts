@@ -149,9 +149,10 @@ const traceEntry = z.object({
 export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello') }),
   z.object({ type: z.literal('place'), place: pagePlace }),
-  // Every kit's pieces: a page that cannot tell the place reports them all at once. The limit
-  // only bounds a broken page, well above the count of pieces, which grows with the toolkit.
-  z.object({ type: z.literal('checks'), checks: z.array(toolkitCheck).max(500) }),
+  // Every kit's pieces: a page that cannot tell the place reports them all at once.
+  // Bounds what a page can send, well past the toolkit's own pieces: page-runtime.test.ts checks the
+  // whole report against it.
+  z.object({ type: z.literal('checks'), checks: z.array(toolkitCheck).max(1000) }),
   z.object({ type: z.literal('started'), package: packageId, revision: z.number().int(), ms: z.number().nonnegative().optional() }),
   z.object({
     type: z.literal('failed'),
