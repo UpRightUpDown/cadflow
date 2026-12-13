@@ -102,6 +102,7 @@ export const problem = z.object({
   file: z.string().describe('The file in the user folder, such as settings.json or packages/acme.views/manifest.json'),
   line: z.number().int().positive().optional(),
   message: z.string(),
+  package: z.string().optional().describe('The package it is about, which shows it with its own entry; absent for a mistake in a file of cadflow\'s own, such as packages.json'),
 });
 export type Problem = z.infer<typeof problem>;
 

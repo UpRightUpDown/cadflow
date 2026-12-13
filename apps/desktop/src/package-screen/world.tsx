@@ -14,9 +14,9 @@ import { Switch } from '@cadflow/ui/components/switch';
 import tokens from '@cadflow/ui/tokens.css?raw';
 import type { FunctionAnswer } from '@cadflow/runtime/functions';
 import type { Corner, PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cadflow/runtime/screen-types';
-import { typesText } from '../preload/types-text.ts';
 import css from './screen.css?inline';
 import { propertyDefaults, shadowTokens } from './styles.ts';
+import { typesText } from './types-text.ts';
 import { describe, pickRules, same, type Item, type Kind } from './items.ts';
 
 type Node = React.ReactNode;

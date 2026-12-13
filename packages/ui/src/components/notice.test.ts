@@ -12,9 +12,10 @@ describe('Notice', () => {
     expect(html).toContain('Could not save.');
   });
 
-  it('shows a warning as a status, with its icon so colour is not the only sign', () => {
+  it('shows a warning with its icon, so colour is not the only sign, and reads it out only when asked', () => {
     const html = renderToStaticMarkup(h(Notice, { tone: 'warning' }, 'Turned off.'));
-    expect(html).toContain('role="status"');
+    expect(html).not.toContain('role=');
+    expect(renderToStaticMarkup(h(Notice, { tone: 'warning', role: 'status' }, 'Turned off.'))).toContain('role="status"');
     expect(html).toContain('text-warning');
     expect(html).toMatch(/<svg[^>]*aria-hidden/);
   });

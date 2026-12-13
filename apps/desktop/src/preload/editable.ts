@@ -1,6 +1,6 @@
 import { ipcRenderer } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
-import { typesText } from './types-text.ts';
+import { typesText } from '../package-screen/types-text.ts';
 
 // Whether typing into the focused element types text, looking inside open shadow roots. A focused
 // frame counts, because what is focused inside it cannot be seen from here, and a key typed into a

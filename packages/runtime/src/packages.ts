@@ -437,7 +437,7 @@ export class Packages {
   }
 
   get problems(): Problem[] {
-    return [...this.#fileProblems, ...this.#installed.flatMap((p) => p.entry.problems), ...this.pages.failureProblems()];
+    return [...this.#fileProblems, ...this.#installed.flatMap((p) => p.entry.problems.map((problem) => ({ ...problem, package: p.id }))), ...this.pages.failureProblems()];
   }
 
   get notice(): { text: string; tone: 'info' | 'warning' } | null {

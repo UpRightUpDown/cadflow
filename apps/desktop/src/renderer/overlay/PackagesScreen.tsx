@@ -77,12 +77,12 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
           </div>
         )}
         {item.host?.state === 'off' && (
-          <Notice tone="warning" className="mt-1">
+          <Notice tone="warning" role="status" className="mt-1">
             {item.host.problem}
           </Notice>
         )}
         {item.refused && (
-          <Notice tone="warning" className="mt-1">
+          <Notice tone="warning" role="status" className="mt-1">
             {item.refused}
           </Notice>
         )}
@@ -159,7 +159,7 @@ export function PackagesScreen({ state }: { state: ShellState }) {
   const [search, setSearch] = useState(state.search);
   const found = state.packages.filter((p) => matches(search, p.name, p.description, p.developer, p.id, ...p.commands.map((c) => c.title)));
   // A package's own problems show on its row, so the list at the top holds the rest, such as packages.json's.
-  const problems = state.problems.filter((p) => p.screen === 'packages' && !state.packages.some((pkg) => p.file.startsWith(`${pkg.folder}/`)));
+  const problems = state.problems.filter((p) => p.screen === 'packages' && !p.package);
   const on = state.packages.filter((p) => p.on);
   const sections = [
     { title: 'On', note: 'When two packages act on the same command or event, the higher one goes first.', items: found.filter((p) => p.on) },
