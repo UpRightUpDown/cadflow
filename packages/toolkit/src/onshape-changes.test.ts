@@ -1012,9 +1012,11 @@ describe('onshapeChanges', () => {
   it("draws a sketch with no text when Onshape has no font list, and turns off only text", async () => {
     const page = studio({ without: ['ui.sketch.GBTUiGetSketchFontsCall'] });
     const changes = onshapeChanges({ fail: [] }, page.root);
+    // As the app does on load: the self-test finds the class missing and turns off only text.
+    expect(changes.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['sketchText']);
     const draw = (entities: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ sketch: { on: { plane: 'top' }, entities } }]) });
     expect(await draw([{ line: 'l', from: [0, 0], to: [5, 0] }, { slot: 'l', width: 1 }])).toHaveProperty('value');
-    expect(await draw([{ text: 'cadflow', at: [0, 0], height: 5 }])).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('GBTUiGetSketchFontsCall') } });
+    expect(await draw([{ text: 'cadflow', at: [0, 0], height: 5 }])).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('sketchText') } });
   });
 
   it('changes a Part Studio that is not on screen, then goes back to the tab on screen', async () => {
