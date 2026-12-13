@@ -1,6 +1,6 @@
 /* oxlint-disable cadflow/no-wait-in-tests -- the fake Onshape page answers and fills its lists after
-   lags each test sets, and these waits sit those lags out. */
-import { describe, expect, it } from 'vitest';
+   lags each test sets, and these waits sit those lags out, on the fake clock set below. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { planAssemblyChanges } from './assembly-changes.ts';
 import { onshapeChanges } from './onshape-changes.ts';
 
@@ -823,6 +823,14 @@ type Answer = { value: { added: string[]; refs: Record<string, string> } } | { e
 const step = async (page: ReturnType<typeof assembly>, changes: unknown, changing = onshapeChanges({ fail: [] }, page.root)) =>
   (await changing.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan(changes) })) as Answer;
 
+// The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
+// whenever nothing else is left to run.
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setTimerTickMode('nextTimerAsync');
+});
+afterEach(() => vi.useRealTimers());
+
 describe('onshapeChanges in an Assembly', () => {
   it('groups, patterns and mirrors instances, and suppresses them, as one step that one undo takes back', async () => {
     const page = assembly();
@@ -1173,7 +1181,7 @@ describe('onshapeChanges in an Assembly', () => {
     // The undo goes, but the 3D view does not show it either, so the answer says to look.
     expect(step1).toEqual({ error: { code: 'failed', message: expect.stringMatching(/^Change 1: Onshape made the change, but did not show it in time\. cadflow sent Onshape's undo for the 1 change the step made, but Onshape has not shown it yet/) } });
     expect(page.lists.undoStrings).toEqual([]);
-  }, 20_000);
+  });
 
   it('reads what a mate moved only once the 3D view shows the solve', async () => {
     const page = assembly({ viewLag: 900 });
@@ -1185,7 +1193,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(answer).toMatchObject({ value: {} });
     expect(page.writes()).toContain('assembly.GBTAlignAxisTransformOccurrences');
     expect(page.state().instances[refs.b!]!.at).toEqual([0.06, 0, 0]);
-  }, 15_000);
+  });
 
   it("waits for a view of the version a write made, though the model's version is late too", async () => {
     const page = assembly({ viewLag: 900, versionLag: 250 });
@@ -1195,7 +1203,7 @@ describe('onshapeChanges in an Assembly', () => {
     const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.b!, to: [60, 0, 0] }], changing);
     expect(answer).toMatchObject({ value: {} });
     expect(page.state().instances[refs.b!]!.at).toEqual([0.06, 0, 0]);
-  }, 15_000);
+  });
 
   it('starts a step only once the 3D view shows the model after a step taken back', async () => {
     const page = assembly({ viewLag: 900 });
@@ -1206,7 +1214,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.a!, to: [5, 0, 0] }], changing)).toMatchObject({ error: { code: 'rejected' } });
     expect(await step(page, [{ move: refs.b!, to: [0, 0, 0] }], changing)).toMatchObject({ value: {} });
     expect(page.state().instances[refs.b!]!.at).toEqual([0, 0, 0]);
-  }, 20_000);
+  });
 
   it("starts after the person's undo has landed, though the model's version and the view are late", async () => {
     const page = assembly({ viewLag: 300, versionLag: 250 });
@@ -1218,7 +1226,7 @@ describe('onshapeChanges in an Assembly', () => {
     const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }, { move: refs.b!, to: [60, 0, 0] }], changing);
     expect(answer).toMatchObject({ value: {} });
     expect(page.state().instances[refs.b!]!.at).toEqual([0.06, 0, 0]);
-  }, 20_000);
+  });
 
   it('starts only when no call waits and the view is current, in the same instant', async () => {
     const page = assembly({ viewLag: 300 });
@@ -1230,7 +1238,7 @@ describe('onshapeChanges in an Assembly', () => {
     setTimeout(() => page.callPending(400), 100);
     expect(await step(page, [{ fix: id }], changing)).toMatchObject({ value: {} });
     expect(page.overlapping).toEqual([]);
-  }, 20_000);
+  });
 
   it('stops a step when another edit is sent from the tab during it, rather than guess which version shows it', async () => {
     const page = assembly({ viewLag: 300 });
@@ -1242,7 +1250,7 @@ describe('onshapeChanges in an Assembly', () => {
     // The fix was made and stays, and the answer says so, as take-back never undoes another's edit.
     expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringMatching(/^Change 1 was made\. Another edit was sent to Onshape from this tab during the step, so cadflow did not take back the 1 change it made/) } });
     expect(page.state().instances[refs.a!]!.fixed).toBe(true);
-  }, 20_000);
+  });
 
   it('answers a refused step with its own refusal once the undo shows, though a change in it put a value back', async () => {
     const page = assembly({ refuse: ['ui.assembly.GBTUiChangeOccurrenceVisibility'] });
@@ -1274,7 +1282,7 @@ describe('onshapeChanges in an Assembly', () => {
     person = () => page.callPending(5300, 'Undo : 1 steps');
     const answer = await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }], changing);
     expect(answer).toEqual({ error: { code: 'failed', message: 'Change 1: Another edit was sent from this tab during the step, so cadflow sent nothing.' } });
-  }, 20_000);
+  });
 
   it("never undoes the person's edit sent while a refused step waits to be taken back", async () => {
     let person = () => {};
@@ -1313,7 +1321,7 @@ describe('onshapeChanges in an Assembly', () => {
     const answer = await step(page, [{ mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }] } }], changing);
     expect(answer).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('Onshape has not shown it yet') } });
     expect(page.tree().filter((line) => line.startsWith('Fastened'))).toEqual([]);
-  }, 20_000);
+  });
 
   it('sends nothing for a number a mate already holds, however Onshape wrote it', async () => {
     const page = assembly();
@@ -1345,7 +1353,7 @@ describe('onshapeChanges in an Assembly', () => {
     const refused = await step(page, [{ edit: refs.pair!, parameters: { mateType: 'REVOLUTE' } }, { move: refs.a!, to: [5, 0, 0] }], changing);
     expect(refused).toMatchObject({ error: { code: 'rejected' } });
     expect(page.state().features[refs.pair!]!.parameters[0]!.value).toBe('FASTENED');
-  }, 15_000);
+  });
 
   it('answers a refused step only once the model no longer shows what was taken back', async () => {
     const page = assembly({ modelLag: 300 });
