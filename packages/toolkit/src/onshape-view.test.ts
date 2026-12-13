@@ -276,6 +276,19 @@ describe('onshapeView', () => {
     expect(p.draws.size).toBe(0);
   });
 
+  it("turns Assembly looks off and gives back the rest when an instance still in it cannot be read", () => {
+    const p = page(1);
+    const view = onshapeView({ fail: [] }, p.root);
+    for (const item of ['origin', 'Ma']) view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } });
+    p.shownAssembly.getLeafOccurrencesContainedWithinOccurrence = () => {
+      throw new Error('Onshape changed.');
+    };
+    p.redrawAssembly();
+    p.frame();
+    expect(p.assemblyShows()).toEqual(['origin', 'C1', 'F1', 'Ma', 'Mb']);
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'C1', look: { hidden: true } })).toMatchObject({ error: { code: 'not-available' } });
+  });
+
   it('gives back what a hide changed when it fails partway, and holds nothing for it', () => {
     const p = page(1);
     const view = onshapeView({ fail: [] }, p.root);

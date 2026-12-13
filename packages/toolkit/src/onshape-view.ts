@@ -754,7 +754,9 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   function leavesOf(kit: AssemblyLooks, instance: string): Leaf[] {
     try {
       return kit.shown.getLeafOccurrencesContainedWithinOccurrence(kit.occurrences.getOccurrenceFromPathString(instance)) ?? [];
-    } catch {
+    } catch (error) {
+      // An id the tree has no instance for has nothing to hide; an instance it has that cannot be read is a failure.
+      if ([...kit.tree.keys()].some((path) => !path.startsWith('mateList.') && (path === instance || path.endsWith(`.${instance}`)))) throw error;
       return [];
     }
   }
