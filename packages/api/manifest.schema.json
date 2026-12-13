@@ -1430,6 +1430,11 @@
           "id": "acme.panel",
           "title": "Acme",
           "place": "side"
+        },
+        {
+          "id": "acme.bolt",
+          "title": "Bolt",
+          "place": "side"
         }
       ],
       "settings": [
@@ -1476,6 +1481,12 @@
           "title": "Parts folder",
           "description": "The folder that holds parts.csv.",
           "type": "folder"
+        },
+        {
+          "id": "acme.token",
+          "title": "Acme token",
+          "description": "Your token for Acme's site.",
+          "type": "secret"
         }
       ],
       "functions": [
