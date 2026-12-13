@@ -35,7 +35,7 @@ async function click(page: Page, what: string, find: string): Promise<void> {
 
 for (const theme of ['light', 'dark'] as const) {
   // A mistake in keys.json puts a problem button in the toolbar.
-  const app = await launchApp({ devtools: true, env: { CADFLOW_THEME: theme }, files: { 'settings.json': quietStart, 'keys.json': '{ oops' } });
+  const app = await launchApp({ env: { CADFLOW_THEME: theme }, files: { 'settings.json': quietStart, 'keys.json': '{ oops' } });
   const { client } = app;
   const profile = join(app.run, 'profile');
   const opened: Page[] = [];
