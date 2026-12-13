@@ -783,12 +783,24 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
         continue;
       }
       // A configured Part Studio offers its parts only for a configuration, so they are asked for in
-      // its default one, built as the Insert dialog builds it. Only lists have a default to build.
-      if (!inputs.every((input) => input.getMessageName() === 'bsedit.GBTMConfigurationParameterEnum')) {
-        tabs.push({ elementId, name, type: 'partStudio', parts: null });
-        continue;
-      }
-      const values = inputs.map((input) => Object.assign(new (messageClass('bsedit.GBTMParameterEnum'))(), { parameterId: input.parameterId, enumName: input.enumName, value: input.defaultValue, namespace: '' }));
+      // its default one, built as the Insert dialog builds it.
+      const make = (name: string, fields: Record<string, unknown>) => Object.assign(new (messageClass(name))(), fields);
+      const unitWords: Record<string, string> = { millimeter: 'mm', centimeter: 'cm', meter: 'm', inch: 'in', foot: 'ft', yard: 'yd', degree: 'deg', radian: 'rad' };
+      const values = inputs.map((input) => {
+        const kind = input.getMessageName().replace('bsedit.GBTMConfigurationParameter', '');
+        const range = (input.rangeAndDefault ?? {}) as { units?: string; defaultValue?: number };
+        // A quantity as a change sets one: by its expression and units, which Onshape works out.
+        const parameterId = input.parameterId;
+        if (kind === 'Enum') return make('bsedit.GBTMParameterEnum', { parameterId, enumName: input.enumName, value: input.defaultValue, namespace: '' });
+        if (kind === 'Quantity') {
+          if (!Number.isFinite(range.defaultValue)) throw fail('not-available', `Onshape gave ${String(input.parameterName)} in ${name} without its default, so cadflow cannot ask for its parts in the default configuration.`);
+          const units = range.units ?? '';
+          return make('bsedit.GBTMParameterQuantity', { parameterId, units, isInteger: input.quantityType === 1, expression: `${String(range.defaultValue)} ${unitWords[units] ?? units}`.trim() });
+        }
+        if (kind === 'Boolean' || kind === 'String') return make(`bsedit.GBTMParameter${kind}`, { parameterId, value: input.defaultValue });
+        // A kind of input cadflow does not know could be encoded wrong.
+        throw fail('not-available', `${String(input.parameterName)} in ${name} is a kind of input cadflow does not know (${kind}), so it cannot ask for its parts.`);
+      });
       const encoded = () => Promise.resolve(call(encoding, 'encodeElementBTMConfiguration', args.document, elementId, values, true)).catch((error: unknown) => Promise.reject(refusal(error, what)));
       const configuration = await bounded(encoded, `It read nothing of ${what}.`);
       const own = (await read(elementId, configuration)).filter((o) => o.element?.elementId === elementId);

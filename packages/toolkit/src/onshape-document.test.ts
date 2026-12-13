@@ -792,7 +792,7 @@ describe("a Variable Studio's variables", () => {
 // A stand-in for the services Onshape's Insert dialog finds other documents with: the document list,
 // a document's versions, what a version offers to insert, and its encoding of a configuration. Their
 // answers have the shapes Onshape's own services give, as the documents scenario checks.
-function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefuses?: number | Error } = {}) {
+function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefuses?: number | Error; colour?: boolean; noDefault?: boolean } = {}) {
   const asked: { name: string; args: unknown[] }[] = [];
   const answer = (name: string, args: unknown[], value: unknown) => {
     asked.push({ name, args });
@@ -819,6 +819,21 @@ function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefus
     }
   }
   const message = (name: string, fields: Record<string, unknown>) => ({ getMessageName: () => name, ...fields });
+  class ParameterQuantity {
+    getMessageName() {
+      return 'bsedit.GBTMParameterQuantity';
+    }
+  }
+  class ParameterBoolean {
+    getMessageName() {
+      return 'bsedit.GBTMParameterBoolean';
+    }
+  }
+  class ParameterString {
+    getMessageName() {
+      return 'bsedit.GBTMParameterString';
+    }
+  }
   const element = (elementId: string, name: string) => ({ elementId, name });
   const part = (studio: string, id: string, name: string) => message('ui.document.GBTUiInsertablePart', { element: element(studio, 'Bracket'), deterministicId: id, partName: name, children: [] });
   const size = { parameterId: 'List_size', parameterName: 'Size', enumName: 'List_size_conf', defaultValue: 'Small', getMessageName: () => 'bsedit.GBTMConfigurationParameterEnum' };
@@ -827,10 +842,18 @@ function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefus
     message('ui.document.GBTUiInsertableAssembly', { element: element('a1', 'Frame'), children: [] }),
     message('ui.document.GBTUiInsertablePartStudio', { element: element('p1', 'Bracket'), configurationParameters: [], children: [part('p1', 'JHD', 'Plate')] }),
     message('ui.document.GBTUiInsertablePartStudio', { element: element('p2', 'Bolts'), configurationParameters: [size], children: [] }),
-    message('ui.document.GBTUiInsertablePartStudio', { element: element('p3', 'Spring'), configurationParameters: [{ parameterId: 'Length', parameterName: 'Length', getMessageName: () => 'bsedit.GBTMConfigurationParameterQuantity' }], children: [] }),
+    message('ui.document.GBTUiInsertablePartStudio', {
+      element: element('p3', 'Spring'),
+      configurationParameters: [
+        { parameterId: 'Length', parameterName: 'Length', rangeAndDefault: { units: 'millimeter', ...(options.noDefault ? {} : { defaultValue: 50 }) }, getMessageName: () => 'bsedit.GBTMConfigurationParameterQuantity' },
+        { parameterId: 'Closed', parameterName: 'Closed', defaultValue: true, getMessageName: () => 'bsedit.GBTMConfigurationParameterBoolean' },
+        ...(options.colour ? [{ parameterId: 'Tint', parameterName: 'Tint', getMessageName: () => 'bsedit.GBTMConfigurationParameterColor' }] : []),
+      ],
+      children: [],
+    }),
     message('ui.document.GBTUiInsertableVariableStudio', { element: element('v1', 'Sizes'), children: [] }),
   ];
-  const require = Object.assign((id: string) => ({ m1: { a: AddFeature, b: ParameterEnum } })[id]!, {
+  const require = Object.assign((id: string) => ({ m1: { a: AddFeature, b: ParameterEnum, c: ParameterQuantity, d: ParameterBoolean, e: ParameterString } })[id]!, {
     m: { m1: new Function('return class { getMessageName(){return"ui.GBTUiAddFeatureCall"} }') },
   });
   const root = {
@@ -854,16 +877,18 @@ function otherDocuments(options: { refuse?: number; never?: boolean; encodeRefus
           },
         },
         DocumentInsertableService: {
-          getInsertables: (...args: unknown[]) => answer('getInsertables', args, args[4] === 'p2' ? { items: ['configured'] } : { items: ['version'] }),
+          getInsertables: (...args: unknown[]) => answer('getInsertables', args, { items: [args[4] === 'p2' || args[4] === 'p3' ? args[4] : 'version'] }),
           // The configured read also answers a part of another tab, which is not the studio's.
-          restResponseToWebsocketResponse: (raw: { items: string[] }) => ({ contents: raw.items[0] === 'configured' ? [part('p2', 'JKD', 'M3 bolt'), part('p2', 'JLD', 'M3 nut'), part('p1', 'JHD', 'Plate')] : version }),
+          restResponseToWebsocketResponse: (raw: { items: string[] }) => ({
+            contents: raw.items[0] === 'p2' ? [part('p2', 'JKD', 'M3 bolt'), part('p2', 'JLD', 'M3 nut'), part('p1', 'JHD', 'Plate')] : raw.items[0] === 'p3' ? [part('p3', 'JSD', 'Spring')] : version,
+          }),
         },
         ConfigurationEncodingService: {
           encodeElementBTMConfiguration: (...args: unknown[]) => {
             asked.push({ name: 'encode', args });
             if (options.encodeRefuses instanceof Error) return Promise.reject(options.encodeRefuses);
             if (options.encodeRefuses) return Promise.reject({ status: options.encodeRefuses, error: { message: 'Too many requests.' } });
-            return Promise.resolve((args[2] as ParameterEnum[]).map((p) => `${p.parameterId}=${p.value}`).join(';'));
+            return Promise.resolve((args[2] as { parameterId: string; value: unknown; expression?: string }[]).map((p) => `${p.parameterId}=${p.expression ?? String(p.value)}`).join(';'));
           },
         },
       },
@@ -926,7 +951,7 @@ describe('documents.contents', () => {
         { elementId: 'a1', name: 'Frame', type: 'assembly' },
         { elementId: 'p1', name: 'Bracket', type: 'partStudio', parts: [{ id: 'JHD', name: 'Plate' }] },
         { elementId: 'p2', name: 'Bolts', type: 'partStudio', parts: [{ id: 'JKD', name: 'M3 bolt' }, { id: 'JLD', name: 'M3 nut' }] },
-        { elementId: 'p3', name: 'Spring', type: 'partStudio', parts: null },
+        { elementId: 'p3', name: 'Spring', type: 'partStudio', parts: [{ id: 'JSD', name: 'Spring' }] },
       ],
     });
   });
@@ -934,10 +959,20 @@ describe('documents.contents', () => {
   it("asks for a configured Part Studio's parts in its default configuration, as the Insert dialog does", async () => {
     const { root, asked } = otherDocuments();
     await otherCall(root, 'documents.contents', { document: d, version: v });
-    expect(asked.map((a) => a.name)).toEqual(['getInsertables', 'encode', 'getInsertables']);
+    expect(asked.map((a) => a.name)).toEqual(['getInsertables', 'encode', 'getInsertables', 'encode', 'getInsertables']);
     expect(asked[0]!.args.slice(0, 3)).toEqual([d, 'v', v]);
     expect(asked[1]!.args.slice(0, 2)).toEqual([d, 'p2']);
     expect(asked[2]!.args.slice(0, 6)).toEqual([d, 'v', v, expect.anything(), 'p2', 'List_size=Small']);
+    // A length at its default, with its units, and a checkbox.
+    expect(asked[4]!.args.slice(0, 6)).toEqual([d, 'v', v, expect.anything(), 'p3', 'Length=50 mm;Closed=true']);
+  });
+
+  it('reads nothing rather than encode a kind of input it does not know, or a number without its default', async () => {
+    const { root, asked } = otherDocuments({ colour: true });
+    expect(await otherCall(root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('Tint in') } });
+    expect(asked.filter((a) => a.name === 'encode').map((a) => a.args[1])).not.toContain('p3');
+    const noDefault = otherDocuments({ noDefault: true });
+    expect(await otherCall(noDefault.root, 'documents.contents', { document: d, version: v })).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('Onshape gave Length in') } });
   });
 
   it('refuses ids that are not ids before asking Onshape', async () => {
