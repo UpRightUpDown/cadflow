@@ -94,6 +94,13 @@ describe('GitHub releases', () => {
     await expect(bad.latest('acme/notes', 1)).rejects.toMatchObject({ code: 'no-archive' });
   });
 
+  it('says how to reach a private repository when the person is not signed in to GitHub', async () => {
+    const origin = await serve(() => undefined);
+    const hint = 'sign in to GitHub on the Packages screen';
+    await expect(new GitHub({ testServer: origin }).repositoryId('acme/hidden')).rejects.toMatchObject({ code: 'no-release', message: expect.stringContaining(hint) });
+    await expect(new GitHub({ testServer: origin, token: async () => 'gho_x' }).repositoryId('acme/hidden')).rejects.toMatchObject({ message: expect.not.stringContaining(hint) });
+  });
+
   it('says when a repository has no release', async () => {
     const github = new GitHub({ testServer: await serve(() => undefined) });
     await expect(github.latest('acme/none', 2)).rejects.toMatchObject({ code: 'no-release', message: expect.stringContaining('acme/none') });
@@ -134,6 +141,41 @@ describe('GitHub releases', () => {
     });
     expect(await github.search('notes')).toEqual([{ repo: 'acme/notes', description: 'Notes', stars: 3 }]);
     expect(asked).toBe('notes topic:cadflow-package');
+  });
+
+  it("sends the person's GitHub token to GitHub's API only, never on to where a file is served from", async () => {
+    const seen: Record<string, string | undefined> = {};
+    const files = await serve((url, headers) => {
+      seen.file = headers.authorization as string | undefined;
+      return url.pathname === '/archive' ? { body: archive } : undefined;
+    });
+    const api = await serve((url, headers) => {
+      seen[url.pathname] = headers.authorization as string | undefined;
+      if (url.pathname === '/repos/acme/private') return { body: JSON.stringify({ id: 1 }) };
+      if (url.pathname === '/repositories/1/releases/latest') return { body: JSON.stringify({ tag_name: 'v1', assets: [{ id: 1, name: 'cadflow-package.json' }, { id: 2, name: 'a.zip' }] }) };
+      if (url.pathname === '/repositories/1/releases/assets/1') return { body: JSON.stringify({ archive: 'a.zip', sha512 }) };
+      if (url.pathname === '/repositories/1/releases/assets/2') return { status: 302, headers: { location: `${files}/archive` } };
+      return undefined;
+    });
+    const github = new GitHub({ testServer: api, token: async () => 'gho_secret' });
+    const release = (await github.latest('acme/private', await github.repositoryId('acme/private')))!;
+    expect(await github.download(release)).toEqual(archive);
+    expect(seen['/repos/acme/private']).toBe('Bearer gho_secret');
+    expect(seen['/repositories/1/releases/assets/2']).toBe('Bearer gho_secret');
+    expect(seen.file).toBeUndefined();
+  });
+
+  it('sends no token when the person is not signed in to GitHub', async () => {
+    let sent: unknown = 'none asked';
+    const github = new GitHub({
+      testServer: await serve((_url, headers) => {
+        sent = headers.authorization;
+        return { body: JSON.stringify({ items: [] }) };
+      }),
+      token: async () => null,
+    });
+    await github.search('notes');
+    expect(sent).toBeUndefined();
   });
 
   it('says when GitHub refuses for its rate limit', async () => {

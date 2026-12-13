@@ -70,18 +70,22 @@ const loopback = /^(127\.0\.0\.1|localhost|\[::1\])$/;
 /**
  * Reads releases and searches repositories on GitHub, and downloads an archive only
  * when it matches the SHA-512 its release names. Every request goes over HTTPS to GitHub's own
- * hosts, without the person's cookies. `testServer` points a test run at a server on this computer
- * that answers like GitHub; only a loopback address is taken.
+ * hosts, without the person's cookies. `token` gives the person's GitHub token, or null, so private
+ * repositories answer too; it goes to GitHub's API alone, never on to where a file is served from.
+ * `testServer` points a test run at a server on this computer that answers like GitHub; only a
+ * loopback address is taken.
  */
 export class GitHub {
   readonly #api: string;
   readonly #test: boolean;
+  readonly #token: () => Promise<string | null>;
 
-  constructor(options: { testServer?: string }) {
+  constructor(options: { testServer?: string; token?: () => Promise<string | null> }) {
     const test = options.testServer ? URL.parse(options.testServer) : null;
     if (options.testServer && (!test || !loopback.test(test.hostname))) throw new Error(`${options.testServer} is not on this computer; a test server must be.`);
     this.#api = test ? test.origin : 'https://api.github.com';
     this.#test = test !== null;
+    this.#token = options.token ?? (async () => null);
   }
 
   /**
@@ -94,7 +98,7 @@ export class GitHub {
     const base = `${this.#api}/repositories/${repositoryId}/releases`;
     const response = await this.#get(`${base}/latest`, { api: true, etag });
     if (response.status === 304) return null;
-    if (response.status === 404) throw new OperationError('no-release', `GitHub has no release of ${repo}. The repository may have none yet, or be private.`);
+    if (response.status === 404) throw new OperationError('no-release', `GitHub has no release of ${repo}. The repository may have none yet, or be private.${await this.#privateHint()}`);
     await this.#ok(response);
     const parsed = latestAnswer.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new OperationError('github-failed', `GitHub's answer about ${repo}'s latest release could not be read.`);
@@ -124,7 +128,7 @@ export class GitHub {
    */
   async repositoryId(repo: string): Promise<number> {
     const response = await this.#get(`${this.#api}/repos/${repo}`, { api: true });
-    if (response.status === 404) throw new OperationError('no-release', `GitHub has no repository ${repo}. It may have been deleted, or be private.`);
+    if (response.status === 404) throw new OperationError('no-release', `GitHub has no repository ${repo}. It may have been deleted, or be private.${await this.#privateHint()}`);
     await this.#ok(response);
     const parsed = repositoryAnswer.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new OperationError('github-failed', `GitHub's answer about ${repo} could not be read.`);
@@ -140,7 +144,7 @@ export class GitHub {
     return data;
   }
 
-  /** Public repositories with the cadflow-package topic that match the words. */
+  /** Repositories with the cadflow-package topic that match the words: public ones, and the private ones the person's token reaches. */
   async search(words: string): Promise<Found[]> {
     const query = `${words.trim()} topic:${topic}`.trim();
     const response = await this.#get(`${this.#api}/search/repositories?${new URLSearchParams({ q: query, per_page: '30' })}`, { api: true });
@@ -148,6 +152,11 @@ export class GitHub {
     const parsed = searchAnswer.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new OperationError('github-failed', "GitHub's search answer could not be read.");
     return parsed.data.items.flatMap((item) => (repoOf(item.full_name) ? [{ repo: item.full_name, description: item.description ?? '', stars: item.stargazers_count }] : []));
+  }
+
+  // GitHub answers 404 for a private repository it is not shown the person's token for.
+  async #privateHint(): Promise<string> {
+    return (await this.#token()) ? '' : ' To get a private package, sign in to GitHub on the Packages screen.';
   }
 
   #allowed(url: URL): boolean {
@@ -158,6 +167,7 @@ export class GitHub {
   // Follows redirects by hand, so every hop is checked before anything is sent to it.
   async #get(address: string, options: { api?: boolean; file?: boolean; etag?: string | undefined; long?: boolean }): Promise<Response> {
     let url = URL.parse(address);
+    const token = await this.#token();
     for (let hop = 0; hop < 6; hop++) {
       if (!url || !this.#allowed(url)) throw new OperationError('github-failed', `cadflow downloads packages only from GitHub over HTTPS, and was sent to ${url?.origin ?? address}.`);
       const headers: Record<string, string> = { 'user-agent': 'cadflow' };
@@ -165,6 +175,7 @@ export class GitHub {
       // A release's file, asked of GitHub's API by its id, comes as a redirect to its bytes.
       if (options.file) Object.assign(headers, { accept: 'application/octet-stream', 'x-github-api-version': '2022-11-28' });
       if (options.etag) headers['if-none-match'] = options.etag;
+      if (token && url.origin === this.#api) headers.authorization = `Bearer ${token}`;
       let response: Response;
       try {
         response = await fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(options.long ? 300_000 : 30_000) });
