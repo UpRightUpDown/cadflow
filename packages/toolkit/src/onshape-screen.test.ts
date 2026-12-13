@@ -103,7 +103,7 @@ const face = (id: string, extra: Record<string, unknown> = {}) => ({
 const vertex = { selectionId: 'JII', type: 0, entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, featureIds: ['Fextrude'], geometries: [{ point: new Float32Array(0) }], meshIncrement: { getPoint: () => new Float32Array([0.04, 0, 0]) } } };
 const plane = { selectionId: 'JDC', type: 0, entityMetaData: { bodyId: 'JDD', featureIds: ['Top'], geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1], flipComputedNormals: false }] } };
 
-function onshape(elementType: number, selected: unknown[], hovered: unknown[] = []) {
+function onshape(elementType: number, selected: unknown[], hovered: unknown[] = [], known: unknown[] = []) {
   const listeners: ((event: { clientX: number; clientY: number }) => void)[] = [];
   const canvas = { getBoundingClientRect: () => ({ left: 100, top: 50, width: 800, height: 600 }) };
   // A camera looking straight down at the model from 1 m up: a pixel is a millimetre, and canvas pixel (400, 300) is over the origin.
@@ -126,11 +126,21 @@ function onshape(elementType: number, selected: unknown[], hovered: unknown[] = 
     btTs: {
       ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ getActiveElement: () => element }) } } } },
       graphics: { viewer: { getActiveViewer: () => viewer } },
-      selectionMgr: { getSelectionList: () => ({ models: selected }), getPreselectionList: () => ({ models: hovered }) },
+      selectionMgr: {
+        getSelectionList: () => ({ models: selected }),
+        getPreselectionList: () => ({ models: hovered }),
+        // Onshape makes a selection only of an id it has drawn in the tab on screen.
+        createSelectionFromDeterministicId: (id: string) => known.find((entry) => (entry as { selectionId: unknown }).selectionId === id) ?? null,
+        addSelectionsToSelectionList: (entries: unknown[]) => {
+          selected.push(...entries);
+          return entries;
+        },
+        clearSelection: () => selected.splice(0),
+      },
     },
   };
   const screen = onshapeScreen({ fail: [] }, root);
-  return { screen, depths, move: (x: number, y: number) => listeners.forEach((fn) => fn({ clientX: x, clientY: y })) };
+  return { screen, depths, selected, move: (x: number, y: number) => listeners.forEach((fn) => fn({ clientX: x, clientY: y })) };
 }
 
 describe('onshapeScreen, the selection', () => {
@@ -178,6 +188,45 @@ describe('onshapeScreen, the selection', () => {
 
   it('works only where there is a 3D view', () => {
     expect(onshape(5, []).screen.call('selection.items', {})).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('Part Studio or an Assembly') } });
+  });
+});
+
+describe('onshapeScreen, setting the selection', () => {
+  const part = { selectionId: 'JID', type: 2, name: 'Part 1' };
+
+  it('selects faces, edges, vertices and parts by id in place of what was selected, and answers what is selected', () => {
+    const { screen } = onshape(0, [plane], [], [face('JIK'), vertex, part]);
+    expect(screen.call('selection.set', { ids: ['JIK', 'JID'] })).toEqual({
+      value: [
+        { kind: 'face', id: 'JIK', surface: 'plane', origin: [20, 10, 25], normal: [0, 0, 1], part: 'JID', feature: 'Fextrude' },
+        { kind: 'part', id: 'JID', name: 'Part 1' },
+      ],
+    });
+  });
+
+  it('adds to what is selected with add, and clears the selection with no ids', () => {
+    const { screen, selected } = onshape(0, [plane], [], [vertex]);
+    expect(screen.call('selection.set', { ids: ['JII'], add: true })).toMatchObject({ value: [{ id: 'JDC' }, { id: 'JII' }] });
+    expect(screen.call('selection.set', { ids: [] })).toEqual({ value: [] });
+    expect(selected).toEqual([]);
+  });
+
+  it('changes nothing when Onshape does not know one of the ids, and names it', () => {
+    const { screen, selected } = onshape(0, [plane], [], [vertex]);
+    expect(screen.call('selection.set', { ids: ['JII', 'JXX'] })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('JXX') } });
+    expect(selected).toEqual([plane]);
+  });
+
+  it('refuses ids that are not a list of text', () => {
+    const { screen } = onshape(0, []);
+    expect(screen.call('selection.set', { ids: 'JII' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(screen.call('selection.set', { ids: [3] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(screen.call('selection.set', { ids: [''] })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('list of Onshape ids') } });
+    expect(screen.call('selection.set', { ids: ['JII'], add: 'yes' })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it('works only in a Part Studio', () => {
+    expect(onshape(1, [], [], [vertex]).screen.call('selection.set', { ids: ['JII'] })).toEqual({ error: { code: 'wrong-place', message: expect.stringContaining('only in a Part Studio') } });
   });
 });
 
