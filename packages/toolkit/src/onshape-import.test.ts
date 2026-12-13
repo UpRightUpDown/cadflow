@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { onshapeImport } from './onshape-import.ts';
+import { pageWorld } from './onshape-base.ts';
+import { importKit } from './onshape-import.ts';
+
+const onshapeImport = (options: { fail: string[] }, root: unknown) => {
+  const world = pageWorld(options, root);
+  importKit(world);
+  return world;
+};
 
 // A stand-in for the parts of Onshape's page its Import dialog uses: the upload service, the event
 // bus that tells of each upload, and the notification that says the translation ended. It tests the
@@ -27,6 +34,7 @@ function page(options: { canEdit?: boolean; translation?: 'done' | 'failed' | 'n
   const model = {
     get: (key: string) => ({ documentId: doc, workspaceId: ws, canEdit: options.canEdit ?? true })[key],
     getElements: () => tabs.map((tab) => ({ get: (key: string) => tab[key as keyof Tab] })),
+    getActiveElement: () => null,
   };
   const mesh = (name: string) => /\.(stl|obj|3mf)$/i.test(name);
   const uploadService = {

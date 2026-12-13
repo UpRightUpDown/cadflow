@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { onshapePage } from './onshape-page.ts';
+import { pageWorld } from './onshape-base.ts';
+import { pageKit } from './onshape-page.ts';
+
+const onshapePage = (options: { fail: string[] }, root: unknown) => {
+  const world = pageWorld(options, root);
+  return { ...world, ...pageKit(world) };
+};
 
 // Plain objects with the shapes the toolkit looks for. These test the toolkit's own rules: what it
 // does when a piece is there, missing or the wrong shape. Whether Onshape's page has these shapes
@@ -49,7 +55,7 @@ function page(elementType = 0, dataType = '') {
   };
   const selected = selectionList();
   const hovered = selectionList();
-  const model = { ...backbone({ documentId: 'd1', workspaceId: 'w1', canEdit: true }), getActiveElement: () => element };
+  const model = { ...backbone({ documentId: 'd1', workspaceId: 'w1', canEdit: true }), getActiveElement: () => element, getElements: () => [element] };
   let shown = 'Trimetric';
   const canvas = { getAttribute: (name: string) => (name === 'data-view-shown' ? shown : null) };
   const viewer = {
@@ -68,11 +74,13 @@ function page(elementType = 0, dataType = '') {
       ui: { model: { document: { Model: { getOpenDocumentModel: () => model } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActivePartListController: () => ({ partListModel: partList }), getActiveFeatureController: () => null }) } } } },
       graphics: { viewer: { getActiveViewer: () => viewer } },
       selectionMgr: { getSelectionList: () => selected, getPreselectionList: () => hovered },
-      elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: {} } } } },
+      elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: {}, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } },
+      // Onshape's AngularJS services, as btTs holds them, among them its configurations of each tab.
+      get injector() {
+        return services;
+      },
     },
     document: { body: {}, querySelector: (selector: string) => (selector === 'canvas#canvas' ? canvas : null) },
-    // AngularJS, whose services the page keeps, among them its configurations of each tab.
-    angular: { element: (at: unknown) => ({ injector: () => (at === root.document.body ? { get: (name: string) => services[name] } : undefined) }) },
   };
   const message = (name: string, fields: Record<string, unknown>) => ({ ...fields, getMessageName: () => name });
   const configuration = {
@@ -214,7 +222,7 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
     configuration.inputs.length = 0;
     expect(onshapePage({ fail: [] }, root).call('partStudio.configuration', {})).toEqual({ value: { inputs: [], values: {} } });
-    expect(onshapePage({ fail: [] }, { ...root, angular: undefined }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
+    expect(onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, injector: {} } }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
   it("lists Onshape's own kinds of feature, then custom ones with where each is from, each parameter's kind, an array's items and a choice's options", async () => {
@@ -241,7 +249,7 @@ describe('onshapePage', () => {
       { gbtSpec: { featureType: 'gear', featureTypeName: 'Gear', namespace: 'e3::m4', linkedLocationName: '', parameters: [spec('Quantity', { parameterId: 'teeth', parameterName: 'Teeth' })] } },
     ];
     Object.assign(root.btTs.ui.model.document.Model.getOpenDocumentModel(), { getElements: () => [backbone({ elementId: '3', elementType: 3, name: 'Gear tools' })] });
-    const withSpecs = { ...root, btTs: { ...(root as { btTs: object }).btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } } } } } } } };
+    const withSpecs = { ...root, btTs: { ...(root as { btTs: object }).btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } }, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } } } };
     expect(await onshapePage({ fail: [] }, withSpecs).call('partStudio.featureTypes', {})).toEqual({
       value: [
         {
@@ -704,7 +712,7 @@ describe('onshapePage', () => {
     element.nodes[2] = backbone({ ...element.nodes[2]!.attributes, namespace: '', featureMsg: { parameters } });
     element.nodes[3] = backbone({ ...element.nodes[3]!.attributes, namespace: 'd9::v8::e123::m456', featureMsg: { parameters: [message('bsedit.GBTMParameterQuantity', { parameterId: 'teeth', expression: '12' })] } });
     const specs = [{ gbtSpec: { featureType: 'gear', namespace: 'd9::v8::e123::m456', linkedLocationName: 'Gears / V8 / Gear tools' } }];
-    const toolkit = onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } } } } } } } });
+    const toolkit = onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } }, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } } } });
     expect(toolkit.call('partStudio.feature', { id: 'F2' })).toEqual({
       value: {
         id: 'F2',
@@ -730,7 +738,7 @@ describe('onshapePage', () => {
     // A custom feature reads the same way, with the Feature Studio it is from, once Onshape has
     // loaded the specs that name it.
     const set: Record<string, unknown> = {};
-    const loading = onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: set } } } } } });
+    const loading = onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: set, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => true } } } } } });
     const read = loading.call('partStudio.feature', { id: 'F3' });
     setTimeout(() => (set.e1 = { specs }), 50);
     expect(await read).toMatchObject({ value: { id: 'F3', from: 'Gears / V8 / Gear tools', parameters: { teeth: '12' } } });
@@ -873,6 +881,8 @@ describe('onshapePage', () => {
     expect(toolkit.selfTest()).toEqual([
       { piece: 'documentModel', ok: true },
       { piece: 'activeElement', ok: true },
+      { piece: 'featureSpecs', ok: true },
+      { piece: 'configurations', ok: true },
       { piece: 'featureList', ok: true },
       { piece: 'parts', ok: true },
       { piece: 'shownView', ok: true },
@@ -880,8 +890,6 @@ describe('onshapePage', () => {
       { piece: 'selection', ok: true },
       { piece: 'pointer', ok: true },
       { piece: 'modelVersion', ok: true },
-      { piece: 'featureSpecs', ok: true },
-      { piece: 'configurations', ok: true },
       { piece: 'partGeometry', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'sketchGeometry', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
       { piece: 'standardViews', ok: false, message: 'Not found (simulated by CADFLOW_TOOLKIT_FAIL).' },
@@ -941,7 +949,7 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'featureDialogs']);
+    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit', 'featureDialogs']);
   });
 
   describe('watch', () => {

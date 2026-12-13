@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { onshapeCommands, withCommands } from './onshape-commands.ts';
-import type { OnshapePage } from './onshape-page.ts';
+import { pageWorld } from './onshape-base.ts';
+import { commandsKit } from './onshape-commands.ts';
+
+const onshapeCommands = (options: { fail: string[] }, root: unknown) => {
+  const world = pageWorld(options, root);
+  commandsKit(world);
+  return world;
+};
 
 // A stand-in for the parts of Onshape's page that running its own commands uses: its tool search,
 // the toolbar's own call, the dialog that a command opens, and its event to close all dialogs. It
@@ -143,11 +149,11 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
   const root = {
     btTs: {
       injector: { ElementToolbarService: toolbar },
-      elements: { featureSpecs: { FeatureSpecManager: { instance: { getAreFeatureSpecsLoadedForCurrentElement: () => specsLoaded } } } },
+      elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: {}, getFeatureSpec: () => null, getAreFeatureSpecsLoadedForCurrentElement: () => specsLoaded } } } },
       ui: {
         controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } },
         // Onshape's Model is a class, with these as its static methods.
-        model: { document: { Model: Object.assign(class Model {}, { getOpenDocumentModel: () => ({ getActiveElement: () => (elementId === 'e1' ? element : other) }), getIsInEditableWorkspace: () => options.editable ?? true }) } },
+        model: { document: { Model: Object.assign(class Model {}, { getOpenDocumentModel: () => ({ get: () => undefined, getElements: () => [element], getActiveElement: () => (elementId === 'e1' ? element : other) }), getIsInEditableWorkspace: () => options.editable ?? true }) } },
       },
       getCommandDispatcher: () => ({
         trigger: (name: string, result: unknown) => {
@@ -182,23 +188,17 @@ describe('onshapeCommands', () => {
     const { root } = page();
     delete (root as { btTs?: unknown }).btTs;
     const commands = onshapeCommands({ fail: [] }, root);
-    expect(commands.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['toolbar', 'dialogs', 'connection', 'commandBus', 'featureSpecs', 'workspace']);
+    expect(commands.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'toolbar', 'dialogs', 'dialogConnection', 'commandBus', 'workspace']);
     for (const name of ['onshape.commands', 'onshape.run', 'onshape.closeDialog', 'onshape.pin']) {
       expect(await commands.call(name, { id: 'extrude' })).toMatchObject({ error: { code: 'not-available' } });
     }
   });
 
   it('turns nothing off on a tab that is no Part Studio or Assembly', () => {
-    expect(onshapeCommands({ fail: [] }, page({ place: 2 }).root).selfTest()).toEqual([]);
-  });
-
-  it('passes a function of the toolkit under it, such as onshape.undo, on to it', async () => {
-    const calls: string[] = [];
-    const under = { call: (name: string) => (calls.push(name), { value: { entries: [] } }) } as unknown as OnshapePage;
-    const page = withCommands(under, onshapeCommands({ fail: [] }, {}));
-    expect(await page.call('onshape.undo', { elementId: 'e1' })).toEqual({ value: { entries: [] } });
-    expect(await page.call('onshape.redo', { elementId: 'e1' })).toEqual({ value: { entries: [] } });
-    expect(calls).toEqual(['onshape.undo', 'onshape.redo']);
+    expect(onshapeCommands({ fail: [] }, page({ place: 2 }).root).selfTest()).toEqual([
+      { piece: 'documentModel', ok: true },
+      { piece: 'activeElement', ok: true },
+    ]);
   });
 
   it("lists the commands Onshape's own tool search offers here, each by an id that is its own", async () => {

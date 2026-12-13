@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { onshapeDocument } from './onshape-document.ts';
+import { pageWorld } from './onshape-base.ts';
+import { documentKit } from './onshape-document.ts';
+
+const onshapeDocument = (options: { fail: string[] }, root: unknown) => {
+  const world = pageWorld(options, root);
+  documentKit(world);
+  return world;
+};
 
 // A stand-in for what Onshape's Measure and Mass properties tools use: their calls over the tab's
 // connection, answered as Onshape answered them for a 40 x 20 x 25 mm box at the origin. It tests

@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { onshapeDocument } from './onshape-document.ts';
+import { pageWorld } from './onshape-base.ts';
+import { documentKit } from './onshape-document.ts';
+
+const onshapeDocument = (options: { fail: string[] }, root: unknown) => {
+  const world = pageWorld(options, root);
+  documentKit(world);
+  return world;
+};
 
 // A stand-in for the parts of Onshape's page that the document's own settings use: its units model,
 // its units message, its connection and its way to open a workspace. It tests the toolkit's own
