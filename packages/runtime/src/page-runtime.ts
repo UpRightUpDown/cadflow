@@ -266,6 +266,17 @@ const bootstrap = `(() => {
     view: Object.freeze({
       turnTo: (view) => toolkit('view.turnTo', { view }),
       fit: () => toolkit('view.fit'),
+      camera: () => toolkit('view.camera'),
+      setCamera: (camera) => toolkit('view.setCamera', { camera }),
+      namedViews: () => toolkit('view.namedViews'),
+      showNamedView: (name) => toolkit('view.showNamedView', { name }),
+      renderMode: () => toolkit('view.renderMode'),
+      setRenderMode: (mode) => toolkit('view.setRenderMode', { mode }),
+      section: () => toolkit('view.section'),
+      setSection: (planes) => toolkit('view.setSection', { planes }),
+      graphics: () => toolkit('view.graphics'),
+      setGraphics: (graphics) => toolkit('view.setGraphics', { graphics }),
+      setPartLook: (part, look) => toolkit('view.setPartLook', { part, look }),
       highlight: (items, options) => toolkit('view.highlight', { ...options, items }),
       isolate: (items, options) => toolkit('view.isolate', { ...options, items }),
     }),
@@ -601,7 +612,8 @@ export function startPage(host: PageHost): void {
     if (!run.alive) return;
     run.alive = false;
     screen.stop(run.pkg.id);
-    if (withEffects.delete(run.pkg.id)) toolkit?.call('view.endEffects', { owner: run.pkg.id });
+    withEffects.delete(run.pkg.id);
+    toolkit?.call('view.endEffects', { owner: run.pkg.id });
     run.handlers.clear();
     run.functions.clear();
     listeners.forget(run.pkg.id);
@@ -685,6 +697,8 @@ export function startPage(host: PageHost): void {
       const given = { elementId: toolkit.element(), workspaceId: workspaceNow() };
       return inTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
+    // What a caller holds in the view is theirs, and is taken back when they stop.
+    if (name === 'view.setGraphics' || name === 'view.setPartLook') return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), owner: pkg.id });
     const planner = Object.hasOwn(planners, name) ? planners[name]! : null;
     if (!planner) return toolkit.call(name, args);
     const { place: where, plan } = planner;

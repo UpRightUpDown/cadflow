@@ -1149,7 +1149,8 @@ describe('startPage', () => {
       await page.send(packages([a]));
       const out = await (page.worlds.find((w) => w.name === 'globex.b')?.context.out as Promise<unknown>);
       expect(out).toEqual({ code: 'off', message: expect.stringContaining('globex.b') });
-      expect(calls).toEqual(['partStudio.change']);
+      // Turning a package off takes back what it held in the view, and runs nothing else.
+      expect(calls).toEqual(['partStudio.change', 'view.endEffects']);
     });
 
     it('names the function the package called in any error reading the pin gives', async () => {
