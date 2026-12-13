@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { logsRead, tabsOpen, tabsSwitch } from '@cadflow/contracts/operations';
 import { toolkitChecks } from '@cadflow/contracts/package';
-import { commandsList, commandsRun } from '@cadflow/contracts/shell';
+import { commandsList } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { addDrawing } from '../src/scratch-branch.ts';
@@ -38,8 +38,7 @@ cadflow.commands.handle('acme.cancel', () => cadflow.onshape.closeDialog());
 `;
 
 const app = await launchOnshape({ files: { 'packages.json': '{ "on": ["acme"] }\n', 'packages/acme/manifest.json': JSON.stringify(manifest), 'packages/acme/page.js': page } });
-const { client, document } = app;
-const run = async (id: string) => (await client.call(commandsRun, { id })).result;
+const { client, document, runCommand: run } = app;
 // Waits for a log line, or fails saying what never came, so the run still ends and cleans up.
 const within = async (text: string, after: number, what: string) => {
   let timer: ReturnType<typeof setTimeout> | undefined;
