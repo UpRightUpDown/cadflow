@@ -1311,7 +1311,7 @@ export interface Functions {
    * @throws failed The function failed, answered something its manifest does not allow, or did not finish in time.
    * @throws host-stopped The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
    * @throws host-off The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
-   * @throws not-available The tab on screen is not an Onshape document, which page code functions and `cadflow`'s need, or host code called one of `cadflow`'s, which run only in page code.
+   * @throws not-available The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code called one of `cadflow`'s, which run only in page code.
    * @throws off The calling package was turned off or stopped while its code still ran.
    * @example
    * const { features } = await cadflow.functions.call('acme.features', { failing: true });

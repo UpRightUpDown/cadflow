@@ -286,7 +286,7 @@ export const callErrors = {
   'function-not-found': 'The package, or cadflow, offers no function with that id.',
   'invalid-args': "The arguments do not fit the function's manifest. The message names the field.",
   'no-handler': 'The package runs, but its code has not handed cadflow the function.',
-  'not-available': "The tab on screen is not an Onshape document, which page code functions and `cadflow`'s need, or host code called one of `cadflow`'s, which run only in page code.",
+  'not-available': "The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code called one of `cadflow`'s, which run only in page code.",
   failed: 'The function failed, answered something its manifest does not allow, or did not finish in time.',
 };
 /** The errors cadflow also gives a call from a package's code. */

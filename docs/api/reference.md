@@ -178,7 +178,7 @@ Calls a function by id, and answers what it answered. A function of `cadflow` is
 - `failed`: The function failed, answered something its manifest does not allow, or did not finish in time.
 - `host-stopped`: The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
 - `host-off`: The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
-- `not-available`: The tab on screen is not an Onshape document, which page code functions and `cadflow`'s need, or host code called one of `cadflow`'s, which run only in page code.
+- `not-available`: The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code called one of `cadflow`'s, which run only in page code.
 - `off`: The calling package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -4487,7 +4487,7 @@ Errors:
 - `function-not-found`: The package, or cadflow, offers no function with that id.
 - `invalid-args`: The arguments do not fit the function's manifest. The message names the field.
 - `no-handler`: The package runs, but its code has not handed cadflow the function.
-- `not-available`: The tab on screen is not an Onshape document, which page code functions and `cadflow`'s need, or host code called one of `cadflow`'s, which run only in page code.
+- `not-available`: The tab on screen is not an Onshape document or not ready, the part of Onshape's page the function needs is off, or host code called one of `cadflow`'s, which run only in page code.
 - `failed`: The function failed, answered something its manifest does not allow, or did not finish in time.
 - `host-stopped`: The package's host stopped before it answered: it stopped by itself, stopped answering, or used too much memory. The next call starts it again.
 - `host-off`: The package's host stopped twice, or its code failed as it started, so cadflow left it off until the package changes or is turned off and on.
