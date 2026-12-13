@@ -1,6 +1,6 @@
 // The screen pieces a package uses, on the scratch document. Acme blocks adds a block; Acme measure
 // shows its panel beside the document by the command its manifest's panel makes, closes it by the
-// other one as its close button does, and shows it again; then it pins a label to the block's top face, shows a progress note
+// other one and by its close button, and shows it again; then it pins a label to the block's top face, shows a progress note
 // and puts a section in Onshape's toolbar; Globex panel's component breaks, which turns off only
 // Globex's interface. Then Acme measure starts a pick, and turning it off ends the pick and takes
 // its toolbar section away. The run takes its block out again at the end. Outside control sends no
@@ -9,10 +9,12 @@
 // The shell takes CADFLOW_THEME; Onshape's page and the package pieces on it take the theme the
 // signed-in account chose in Onshape.
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { packagesEval } from '@cadflow/contracts/package-dev';
 import { commandsList, commandsRun } from '@cadflow/contracts/shell';
+import { openedPage, pressHidden } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { whileRunning } from '../src/running.ts';
@@ -73,6 +75,18 @@ try {
   assert.equal(await panelIs('acme.measure.panel'), 'shut');
   await drawn();
   await app.windowShot('panel-closed');
+  await run('acme.measure.panel.show');
+  await drawn();
+  // Its close button goes the same way, pressed as a person's mouse does.
+  const pressing = await logMark(client);
+  const tab = await openedPage(join(app.run, 'profile'), document.split('/w/')[0]!);
+  try {
+    await pressHidden(tab, 'button[aria-label="Close Measure"]');
+  } finally {
+    tab.close();
+  }
+  await logLine(client, 'The measure panel closed.', pressing);
+  assert.equal(await panelIs('acme.measure.panel'), 'shut');
   await run('acme.measure.panel.show');
   await drawn();
 
