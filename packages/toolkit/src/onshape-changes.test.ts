@@ -798,7 +798,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     webpackChunkNewton: chunks,
     btTs: {
       ui: { controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } }, model: { document: { Model: { getOpenDocumentModel: () => controller.documentModel } } } },
-      elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: specFor, getAreFeatureSpecsLoadedForCurrentElement: () => true, partStudioElementIdToFeatureSpecSet: { [own]: { specs: specSet } } } } } },
+      elements: { featureSpecs: { FeatureSpecManager: { instance: { getFeatureSpec: specFor, partStudioElementIdToFeatureSpecSet: { [own]: { specs: specSet } } } } } },
       // Onshape's configuration panel's service, which keeps the inputs as the tab shows them.
       injector: {
         // Onshape's own way to another tab; this document has no other Part Studio.

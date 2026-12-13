@@ -26,6 +26,12 @@ export function commandsKit(world: PageWorld): void {
 
   const places: Place[] = ['partStudio', 'assembly'];
   const pieces = piecesIn(places, {
+    // Whether the feature specs of the tab on screen have loaded, which a dialog is built from.
+    featureSpecsLoaded: () => {
+      const specs = use('featureSpecs');
+      if (!has(specs, 'getAreFeatureSpecsLoadedForCurrentElement')) throw shapeless();
+      return specs;
+    },
     // The service behind Onshape's toolbar and its tool search.
     toolbar: () => {
       const toolbar = (btTs()?.injector as Any | undefined)?.ElementToolbarService;
@@ -81,7 +87,7 @@ export function commandsKit(world: PageWorld): void {
   }
 
   async function loaded(): Promise<void> {
-    if (!(await until(() => (call(use('featureSpecs'), 'getAreFeatureSpecsLoadedForCurrentElement') === true ? true : null), loadsWithin))) {
+    if (!(await until(() => (call(use('featureSpecsLoaded'), 'getAreFeatureSpecsLoadedForCurrentElement') === true ? true : null), loadsWithin))) {
       throw fail('busy', 'Onshape is still loading the tab. Try again in a moment.');
     }
   }
@@ -337,13 +343,13 @@ export function commandsKit(world: PageWorld): void {
   const functions: Record<string, ToolkitFunction> = {
     'onshape.commands': {
       places,
-      needs: ['toolbar', 'featureSpecs'],
+      needs: ['toolbar', 'featureSpecsLoaded'],
       run: async () => {
         await loaded();
         return tools().map(({ tool, id, label }) => ({ id, label, ...(tool.namespace === 'CREATE_FEATURE' && !tool.commandDetails ? { feature: tool.command } : {}) }));
       },
     },
-    'onshape.run': { places, needs: ['toolbar', 'featureSpecs', 'dialogs', 'dialogConnection', 'commandBus', 'workspace'], run },
+    'onshape.run': { places, needs: ['toolbar', 'featureSpecsLoaded', 'dialogs', 'dialogConnection', 'commandBus', 'workspace'], run },
     'onshape.closeDialog': {
       places,
       needs: ['dialogs', 'dialogConnection', 'commandBus', 'workspace'],

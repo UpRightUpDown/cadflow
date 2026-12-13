@@ -914,6 +914,7 @@ describe('onshapePage', () => {
       { piece: 'activeElement', ok: true },
       { piece: 'featureSpecs', ok: true },
       { piece: 'configurations', ok: true },
+      { piece: 'featureSpecSets', ok: true },
       { piece: 'featureList', ok: true },
       { piece: 'parts', ok: true },
       { piece: 'shownView', ok: true },

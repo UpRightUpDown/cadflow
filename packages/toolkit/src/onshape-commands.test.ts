@@ -188,7 +188,7 @@ describe('onshapeCommands', () => {
     const { root } = page();
     delete (root as { btTs?: unknown }).btTs;
     const commands = onshapeCommands({ fail: [] }, root);
-    expect(commands.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'toolbar', 'dialogs', 'dialogConnection', 'commandBus', 'workspace']);
+    expect(commands.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'featureSpecs', 'configurations', 'featureSpecsLoaded', 'toolbar', 'dialogs', 'dialogConnection', 'commandBus', 'workspace']);
     for (const name of ['onshape.commands', 'onshape.run', 'onshape.closeDialog', 'onshape.pin']) {
       expect(await commands.call(name, { id: 'extrude' })).toMatchObject({ error: { code: 'not-available' } });
     }

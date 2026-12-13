@@ -188,13 +188,13 @@ export function pageWorld(options: { fail: string[] }, root: unknown = globalThi
         },
       },
       // What each kind of feature is, as the feature list's specs describe it: what a Part Studio
-      // offers to add, and what a dialog or a change is built from.
+      // offers to add, and what a dialog or a change is built from. Each kit checks the part it uses
+      // as a piece of its own, so a part gone turns off only what uses it.
       featureSpecs: {
         places: ['partStudio', 'assembly'],
         find: () => {
-          const found = (((btTs()?.elements as Any | undefined)?.featureSpecs as Any | undefined)?.FeatureSpecManager as Any | undefined)?.instance as { partStudioElementIdToFeatureSpecSet?: unknown } | undefined;
-          if (found == null) throw new Missing('Not found.');
-          if (typeof found.partStudioElementIdToFeatureSpecSet !== 'object' || found.partStudioElementIdToFeatureSpecSet === null || !has(found, 'getFeatureSpec', 'getAreFeatureSpecsLoadedForCurrentElement')) throw shapeless();
+          const found = (((btTs()?.elements as Any | undefined)?.featureSpecs as Any | undefined)?.FeatureSpecManager as Any | undefined)?.instance;
+          if (typeof found !== 'object' || found === null) throw new Missing('Not found.');
           return found;
         },
       },
@@ -311,6 +311,8 @@ export function pageWorld(options: { fail: string[] }, root: unknown = globalThi
         need(name, typeof fn.needs === 'function' ? fn.needs(given) : fn.needs);
         const here = fn.places ? place() : null;
         if (fn.places && !fn.places.includes(here!)) {
+          // The place is read through these two: with one off, it is not known, so say which.
+          need(name, ['documentModel', 'activeElement']);
           return { error: { code: 'wrong-place', message: `${name} works only in ${fn.places.map((p) => placeNames[p]).join(' or ')}, and the tab on screen is ${placeNames[here!]}.` } };
         }
         const value = fn.run(given);

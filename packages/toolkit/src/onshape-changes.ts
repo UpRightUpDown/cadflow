@@ -143,6 +143,12 @@ export function changesKit(world: PageWorld): void {
   // when the place cannot be told.
   const finds: Record<string, () => unknown> = {
     messageClasses: findClasses,
+    // Each kind of feature's spec, which a new feature and the values a change gives are built from.
+    featureSpecLookup: () => {
+      const specs = use('featureSpecs');
+      if (!has(specs, 'getFeatureSpec')) throw shapeless();
+      return specs;
+    },
     documentController: () => {
       const found = ((((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller as Any | undefined)?.getOpenDocumentController;
       const controller = typeof found === 'function' ? (found as () => unknown)() : undefined;
@@ -272,7 +278,7 @@ export function changesKit(world: PageWorld): void {
     },
     // The specs every Assembly feature is built from, which each kind's own piece reaches alone.
     assemblySpecs: () => {
-      const set = (use('featureSpecs') as { assemblyFeatureSpecSet?: { specs?: unknown } }).assemblyFeatureSpecSet;
+      const set = (use('featureSpecLookup') as { assemblyFeatureSpecSet?: { specs?: unknown } }).assemblyFeatureSpecSet;
       if (!Array.isArray(set?.specs)) throw shapeless();
       return set.specs as { gbtSpec?: { featureType: string; featureTypeName: string; parameters: { getDefaultValueWithUniqueId(): Msg }[] } }[];
     },
@@ -991,7 +997,7 @@ export function changesKit(world: PageWorld): void {
     // and an edit of their own never reads as the step's.
     const label = (text: string) => `${text} (${by})`;
     const flc = use('featureListController');
-    const specs = use('featureSpecs');
+    const specs = use('featureSpecLookup');
     // A custom feature's spec is its Feature Studio's, known by the namespace that names the studio
     // and its version. The Part Studio knows those on the person's toolbar, in this document's
     // Feature Studios, and already in its list. A package names one as Onshape names it to people,
@@ -2814,7 +2820,7 @@ export function changesKit(world: PageWorld): void {
   ): Promise<Prepared[]> {
     const label = (text: string) => `${text} (${by})`;
     const tree = use('treeController');
-    const specs = use('featureSpecs');
+    const specs = use('featureSpecLookup');
     // What a change names, by the ref an earlier change in the step gave it, its id or its name,
     // found now and read when it is sent, since an instance or mate this step makes gets its id only
     // once Onshape makes it.
@@ -3913,7 +3919,7 @@ export function changesKit(world: PageWorld): void {
     editOpen();
     if (kind === 'partStudio') {
       // Onshape loads its feature specs a while after the Part Studio shows.
-      const specs = use('featureSpecs');
+      const specs = use('featureSpecLookup');
       if (has(specs, 'getAreFeatureSpecsLoadedForCurrentElement') && !(await until(() => call(specs, 'getAreFeatureSpecsLoadedForCurrentElement') === true, 15_000))) {
         throw fail('busy', 'Onshape is still loading the Part Studio. Try again in a moment.');
       }
@@ -4427,8 +4433,8 @@ export function changesKit(world: PageWorld): void {
   // Steps never overlap: Onshape's edits must never interleave.
   let queue: Promise<unknown> = Promise.resolve();
   const needs: Record<Kind, string[]> = {
-    partStudio: ['messageClasses', 'documentController', 'featureListController', 'connection', 'featureSpecs', 'undoList'],
-    assembly: ['messageClasses', 'assemblyClasses', 'documentController', 'treeController', 'connection', 'featureSpecs', 'undoList', 'assemblyView'],
+    partStudio: ['messageClasses', 'documentController', 'featureListController', 'connection', 'featureSpecLookup', 'undoList'],
+    assembly: ['messageClasses', 'assemblyClasses', 'documentController', 'treeController', 'connection', 'featureSpecLookup', 'undoList', 'assemblyView'],
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
@@ -4544,7 +4550,10 @@ export function changesKit(world: PageWorld): void {
         const given = tabId !== undefined;
         const visiting = given && tabId !== elementId;
         if (visiting) world.need(name, ['tabSwitch']);
-        else if (!given && placeNow() !== kind) throw fail('wrong-place', `${name} works only in ${where}, and the tab on screen is not one.`);
+        else if (!given && placeNow() !== kind) {
+          world.need(name, ['documentModel', 'activeElement']);
+          throw fail('wrong-place', `${name} works only in ${where}, and the tab on screen is not one.`);
+        }
         // The step belongs to the tab on screen when it was asked for; without it, it goes nowhere.
         if (typeof elementId !== 'string') throw fail('wrong-place', `${name} works only in ${where}, and none was on screen when it was asked for.`);
         // And to the workspace open then: another workspace has its tabs by the same ids.

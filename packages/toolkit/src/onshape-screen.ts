@@ -4,7 +4,7 @@
 //
 // It runs in the page's own world, as onshape-base.ts says.
 
-import { call, drawnNow, has, inDocument, Missing, shapeless, type Any, type PageWorld, type Piece, type Place, type ToolkitAnswer, type ToolkitFunction } from './onshape-base.ts';
+import { call, drawnNow, has, Missing, shapeless, type Any, type PageWorld, type Piece, type Place, type ToolkitAnswer, type ToolkitFunction } from './onshape-base.ts';
 
 export interface Rect {
   left: number;
@@ -99,7 +99,7 @@ export function screenKit(world: PageWorld): OnshapeScreen {
   const pieces: Record<string, Piece> = {
     // The 3D view's canvas, and the area the document takes, which gives up room for cadflow's column.
     view: { places: ['partStudio', 'assembly'], find: element('canvas#canvas') },
-    documentArea: { places: inDocument, find: element('.document-and-user-splitter-container > .document-content-container') },
+    documentArea: { places: ['onshape', 'partStudio', 'assembly'], find: element('.document-and-user-splitter-container > .document-content-container') },
     // The viewer's camera, which says where a point in the model falls on the canvas.
     camera: {
       places: ['partStudio', 'assembly'],
@@ -143,7 +143,7 @@ export function screenKit(world: PageWorld): OnshapeScreen {
     },
     // Onshape says its theme on the page's body.
     theme: {
-      places: inDocument,
+      places: ['onshape', 'partStudio', 'assembly'],
       find: () => {
         const body = doc.body;
         if (!body || body.dataset.osTheme === undefined) throw new Missing('Not found.');

@@ -1002,8 +1002,6 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
             instance: {
               getFeatureSpec: (type: string) => (type === 'mate' ? { getBTFeatureSpec: () => mateSpec } : type === 'mateConnector' || type === 'mateRelation' ? { getBTFeatureSpec: () => ({ parameters: [] }) } : null),
               assemblyFeatureSpecSet: { specs: assemblySpecs },
-              partStudioElementIdToFeatureSpecSet: {},
-              getAreFeatureSpecsLoadedForCurrentElement: () => true,
             },
           },
         },

@@ -2,7 +2,7 @@
 // watched. docs/internals/02_onshape.md says what it relies on and why. It runs in the page's own
 // world, as onshape-base.ts says.
 
-import { drawnNow, fail, get, has, inDocument, Missing, oneNamed, type PageWorld, type Piece, type ToolkitFunction } from './onshape-base.ts';
+import { drawnNow, fail, get, has, inDocument, Missing, oneNamed, shapeless, type PageWorld, type Piece, type ToolkitFunction } from './onshape-base.ts';
 
 /** What can be watched in Onshape's page: the selection, what is under the pointer, the model's version, and a feature's dialog opening. */
 export type Watch = 'selection' | 'pointer' | 'model' | 'dialog';
@@ -20,6 +20,15 @@ export function pageKit(world: PageWorld): { watch: WatchPage } {
   // Each piece is one thing found in Onshape's page, with the shape it must have. A piece that is
   // not there, or not in that shape, is never guessed at.
   const pieces: Record<string, Piece> = {
+    // Each Part Studio's feature specs, by its tab.
+    featureSpecSets: {
+      places: ['partStudio'],
+      find: () => {
+        const specs = use('featureSpecs') as { partStudioElementIdToFeatureSpecSet?: unknown };
+        if (typeof specs.partStudioElementIdToFeatureSpecSet !== 'object' || specs.partStudioElementIdToFeatureSpecSet === null) throw shapeless();
+        return specs;
+      },
+    },
     featureList: {
       places: ['partStudio'],
       find: () => {
@@ -297,7 +306,7 @@ export function pageKit(world: PageWorld): { watch: WatchPage } {
   // again from this name.
   // A Part Studio's spec set, by the Part Studio a call started on, so a wait never reads another tab's.
   const specSet = (elementId: string) =>
-    (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: { gbtSpec?: { namespace?: unknown; linkedLocationName?: unknown } }[] } | undefined> }).partStudioElementIdToFeatureSpecSet[elementId]?.specs;
+    (use('featureSpecSets') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: { gbtSpec?: { namespace?: unknown; linkedLocationName?: unknown } }[] } | undefined> }).partStudioElementIdToFeatureSpecSet[elementId]?.specs;
   const studioName = (namespace: string, elementId: string, linked?: unknown) => {
     if (linked === undefined) {
       // Without Onshape's spec manager, a Feature Studio of this document is still named by its tab.
@@ -930,7 +939,7 @@ export function pageKit(world: PageWorld): { watch: WatchPage } {
     // change sets and the kind of value each takes.
     'partStudio.featureTypes': {
       places: ['partStudio'],
-      needs: ['activeElement', 'featureSpecs'],
+      needs: ['activeElement', 'featureSpecSets'],
       run: () => {
         type Spec = { getMessageName(): string; parameterId: string; parameterName?: string; options?: string[]; optionNames?: string[]; parameters?: Spec[] };
         const kinds: Record<string, string> = { Boolean: 'boolean', Enum: 'choice', Quantity: 'quantity', String: 'text', Query: 'geometry', FeatureList: 'features', LookupTablePath: 'lookup', Array: 'list', ReferencePartStudio: 'partStudio' };

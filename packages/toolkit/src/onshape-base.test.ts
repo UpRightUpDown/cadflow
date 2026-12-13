@@ -46,4 +46,12 @@ describe('the shared base of the toolkit', () => {
     expect(world.call('lamp.needs', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('could not find the lamp') } });
     expect(world.call('lamp.code', {})).toMatchObject({ error: { code: 'busy' } });
   });
+
+  // Without the tab on screen the place reads as a document with no tab, which is no reason to call
+  // a Part Studio the wrong place.
+  it('names the piece the place is read through when it is off, rather than answer wrong-place', () => {
+    const world = pageWorld({ fail: ['activeElement'] }, partStudio());
+    world.add({ functions: { 'lamp.on': { places: ['partStudio'], needs: [], run: () => 1 } } });
+    expect(world.call('lamp.on', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('could not find the activeElement') } });
+  });
 });
