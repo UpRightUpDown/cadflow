@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { functionsCall, packagesTurnOff } from '@cadflow/contracts/package';
+import { functionsCall, packagesReload } from '@cadflow/contracts/package';
 import { packagesEval } from '@cadflow/contracts/package-dev';
 import { tabAt } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
@@ -122,16 +122,17 @@ try {
   assert.equal(((await evaluate('acme.measure', 'return await cadflow.partStudio.parts();')) as unknown[]).length, parts.length);
   assert.equal(await evaluate('acme.measure', 'return (await cadflow.partStudio.features()).length;'), features);
 
-  // 6. Turning the package off takes its drawings away.
+  // 6. A package that stops takes its drawings with it. A reload stops it and starts it again in
+  // place, with the document open; turning it off would load the whole tab again.
   const off = await logMark(client);
-  await client.call(packagesTurnOff, { id: 'acme.measure' });
-  await logLine(client, 'globex.panel: Started in a tab', off);
+  await client.call(packagesReload, { id: 'acme.measure' });
+  await logLine(client, 'acme.measure: Started in a tab', off);
   const left = await poll('the drawings gone', async () => {
     const now = await scene().catch(() => undefined);
     return now && now.copies.length === 0 && now.ours === 0 ? now : undefined;
   }, 30_000);
-  console.log(`  after the package turned off: ${JSON.stringify(left)}`);
-  await app.screenshot('package-off');
+  console.log(`  after the package stopped: ${JSON.stringify(left)}`);
+  await app.screenshot('package-stopped');
 
   // 7. A drawing ends when its tab moves to the Assembly: moving it then finds nothing.
   const drawing = `for (const until = Date.now() + 30_000; ; await new Promise((r) => setTimeout(r, 250))) {
