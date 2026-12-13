@@ -36,9 +36,10 @@ describe('PanelPlaces', () => {
   });
 
   it('keeps the most recent places only, so the file stays small', () => {
+    // One write each would be slow, so the file starts past the limit and one move trims it.
     const path = file();
-    const places = new PanelPlaces(path);
-    for (let i = 0; i < 205; i++) places.set({ ...timer, title: `Panel ${i}` });
+    writeFileSync(path, JSON.stringify({ panels: Array.from({ length: 204 }, (_, i) => ({ ...timer, title: `Panel ${i}` })) }));
+    new PanelPlaces(path).set({ ...timer, title: 'Panel 204' });
     const kept = (JSON.parse(readFileSync(path, 'utf8')) as { panels: { title: string }[] }).panels;
     expect(kept).toHaveLength(200);
     expect(kept.at(-1)?.title).toBe('Panel 204');
