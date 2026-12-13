@@ -1240,7 +1240,8 @@ describe('startPage', () => {
         [8, { choice: 'Replace' }],
         [9, { picked: [{ kind: 'face', id: 'JHD', at: null }] }],
       ]);
-      expect(page.worlds.map((w) => [w.id, w.name])).toEqual([[999, 'outside control']]);
+      // Never 999: that is Electron's preload world, where cadflow's own page runtime runs.
+      expect(page.worlds.map((w) => [w.id, w.name])).toEqual([[1000, 'outside control']]);
       expect(page.worlds[0]?.context.shown).toEqual([
         ['point', 'Hole'],
         ['move', [1, 2, 3]],

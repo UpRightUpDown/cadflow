@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { outsideEventNames } from './events.ts';
 import { defineOperation } from './operation.ts';
 import { noTab, problem, tabId, tabNotFound } from './operations.ts';
 import { valueType } from './value-type.ts';
@@ -465,7 +466,7 @@ export const manifest = z
       for (const [index, f] of m.functions.entries()) if (f.host) context.addIssue({ code: 'custom', path: ['functions', index, 'host'], message: 'A host function runs in host code. Add host' });
     }
     for (const [index, { id }] of m.events.entries()) {
-      if (Object.hasOwn(eventKinds, id)) context.addIssue({ code: 'custom', path: ['events', index, 'id'], message: `${id} is one of cadflow's events` });
+      if (Object.hasOwn(eventKinds, id) || (outsideEventNames as readonly string[]).includes(id)) context.addIssue({ code: 'custom', path: ['events', index, 'id'], message: `${id} is one of cadflow's events` });
     }
     const needed = new Set<string>();
     for (const [index, { id }] of m.needs.entries()) {

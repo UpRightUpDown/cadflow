@@ -40,10 +40,10 @@ export class OutsideEvents {
     return heardOnDemand.filter((name) => this.#asked.has(name));
   }
 
-  /** Forgets what packages other than `ids` sent, once the person stops letting programs hear them. */
-  keepPackages(ids: readonly string[]): void {
-    const builtIn = outsideEventNames as readonly string[];
-    this.#events = this.#events.filter((event) => builtIn.includes(event.name) || ids.some((id) => event.name.startsWith(`${id}.`)));
+  /** Forgets packages' events other than `names`, once the person stops letting programs hear them. */
+  keepPackageEvents(names: readonly string[]): void {
+    const kept = new Set<string>([...outsideEventNames, ...names]);
+    this.#events = this.#events.filter((event) => kept.has(event.name));
   }
 
   /** Whether some program read packages' events lately. */

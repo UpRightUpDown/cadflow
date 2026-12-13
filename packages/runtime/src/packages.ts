@@ -577,6 +577,11 @@ export class Packages {
     return [...new Set(this.#outside)].filter((id) => this.#active.has(id));
   }
 
+  /** The events of the packages that run and that the person lets outside programs hear. */
+  outsideEvents(): string[] {
+    return this.outsideIds().flatMap((id) => (this.#find(id)?.entry.manifest?.events ?? []).map((e) => e.id));
+  }
+
   /** The functions of the packages that run and that the person lets outside programs call. */
   outsideFunctions(): Manifest['functions'] {
     return this.outsideIds().flatMap((id) => this.#find(id)?.entry.manifest?.functions ?? []);

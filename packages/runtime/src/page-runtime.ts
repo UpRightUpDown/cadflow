@@ -438,8 +438,6 @@ export function startPage(host: PageHost): void {
   // pile up; a new revision gets a new try.
   const failedHere = new Set<string>();
   let nextWorld = 1000;
-  // Below every package's.
-  const outsideWorldId = 999;
   let toolkit: OnshapePage | null = null;
   let screenKit: OnshapeScreen | null = null;
   // Packages' interfaces in this tab: what each placed, and who holds the keyboard and pointer.
@@ -1111,7 +1109,7 @@ export function startPage(host: PageHost): void {
         { code: library, url: 'cadflow-package:///screen.js' },
         { code: outsideBootstrap, url: 'cadflow-outside:///bootstrap.js' },
       ];
-      host.world(outsideWorldId, 'outside control', api, scripts).then(() => resolve(null), () => resolve(null));
+      host.world(nextWorld++, 'outside control', api, scripts).then(() => resolve(null), () => resolve(null));
     });
     const serve = await outsideWorld;
     if (!serve) return host.send({ type: 'error', call, code: 'not-available', message: 'cadflow could not make the world outside programs show things in, in this tab.' });

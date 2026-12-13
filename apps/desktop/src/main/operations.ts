@@ -172,7 +172,10 @@ export function registerBrowserOperations(
   programs.subscribe(() => outsideScreen.unpaired(new Set(programs.list().map((p) => p.id))));
   const pageOf = (tab: number | undefined) => {
     if (tab !== undefined && !tabs().list().some((t) => t.id === tab)) throw new OperationError('tab-not-found', 'No open tab has that id.');
-    return (tab === undefined ? tabs().activeContents() : tabs().contentsOf(tab))?.id ?? null;
+    if (tab === undefined) return tabs().activeContents()?.id ?? null;
+    const contents = tabs().contentsOf(tab);
+    if (!contents) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
+    return contents.id;
   };
   operations.handle(screenAsk, ({ tab, ...args }) => outsideScreen.ask(pageOf(tab), 'ask', args) as never);
   operations.handle(screenPick, ({ tab, ...args }) => outsideScreen.ask(pageOf(tab), 'pick', args as never) as never);
