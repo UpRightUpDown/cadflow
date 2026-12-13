@@ -1,8 +1,7 @@
 import type { WatchedOutside } from '@cadflow/contracts/events';
 import { eventKinds, panelCommands } from '@cadflow/contracts/package';
 import { noticeOptions, packageRequest, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
-import type { SettingValue } from '@cadflow/contracts/shell';
-import { sameValue } from './setting-value.ts';
+import { sameValue, type SettingValue } from '@cadflow/contracts/shell';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
 import { onshapeCommands, withCommands, type OnshapeCommands } from '@cadflow/toolkit/onshape-commands';
 import { onshapeDocument, withDocument, type OnshapeDocument } from '@cadflow/toolkit/onshape-document';

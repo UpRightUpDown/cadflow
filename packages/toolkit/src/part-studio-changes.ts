@@ -346,7 +346,13 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
     if (entityId.startsWith('cadflow.')) throw about(`${entityId} starts with cadflow., which cadflow keeps for the constraints it names.`);
     names.add(entityId);
   }
-  for (const e of entities) for (const part of parts(e)[1]) names.add(parts(e)[0] + part);
+  for (const e of entities) {
+    const [entityId, points] = parts(e);
+    for (const point of points.filter(Boolean)) {
+      if (names.has(entityId + point)) throw about(`${entityId + point} names both an entity and a point of ${entityId}. Give the entity another name.`);
+      names.add(entityId + point);
+    }
+  }
   for (const t of tools) {
     if ('slot' in t && !entities.some((e) => ('line' in e && e.line === t.slot) || ('arc' in e && e.arc === t.slot))) {
       throw about(`A slot goes around ${t.slot}, which is no line or arc of the sketch. Draw the slot's path as a line or arc, often a construction one, and name it.`);
