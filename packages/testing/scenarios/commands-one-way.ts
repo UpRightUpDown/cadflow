@@ -68,6 +68,8 @@ for (const theme of ['light', 'dark'] as const) {
 
     const review = (await client.call(packagesInstall, { from: source })).package;
     await client.call(packagesAgree, { id: review.id, review: review.review! });
+    // Agreeing to a package is a command too, which the operation runs for the program.
+    assert.deepEqual(await finished(1), [{ command: 'packages.agree', source: 'outside' }]);
     await client.call(shellShow, { screen: 'palette', search: 'Count the parts' });
     await click(overlay, 'the Count the parts command', `document.querySelector('[cmdk-item][data-value="acme.parts.count"]')`);
     assert.deepEqual(await finished(2), [
