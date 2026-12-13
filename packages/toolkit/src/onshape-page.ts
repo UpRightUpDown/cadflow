@@ -385,8 +385,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   // Onshape keeps metres in the part's own frame; the api speaks millimetres in the tab's frame.
   type Vec = number[];
   type Mesh = { points?: ArrayLike<number>; indices?: ArrayLike<number>; primitiveType?: number };
-  type Meta = { bodyId?: unknown; geometries?: Record<string, unknown>[]; meshIncrement?: Mesh };
-  type Body = { isTessellationLoaded?: unknown; isSketchBody?: unknown; isComposite?: unknown; isFlattenedSheetMetalBody?: unknown; isBendCenterLineBody?: unknown; constituentBodyIds_?: unknown; bounds?: { min?: Vec; max?: Vec } };
+  type Meta = { bodyId?: unknown; featureIds?: unknown[]; geometries?: Record<string, unknown>[]; meshIncrement?: Mesh };
+  type Body = { name?: unknown; isTessellationLoaded?: unknown; isSketchBody?: unknown; isComposite?: unknown; isFlattenedSheetMetalBody?: unknown; isBendCenterLineBody?: unknown; constituentBodyIds_?: unknown; bounds?: { min?: Vec; max?: Vec } };
   type Studio = { id?: unknown; microversionIdAndConfiguration?: { microversion?: { theId?: unknown } }; bodyComponent?: { idToMetaData?: Record<string, Meta | undefined>; bodyMetaData?: Record<string, Body | undefined> } };
   type Occurrence = { partIds?: unknown; occurrenceData?: { occurrence?: unknown; transform?: Record<string, number> } };
   // Where a part's own frame sits in the tab's: an instance's transform, row by row, or none.
@@ -414,8 +414,14 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     return Array.from({ length: Math.floor(flat.length / 3) }, (_, i) => flat.slice(i * 3, i * 3 + 3));
   };
   const furthest = (points: Vec[], from: (p: Vec) => number) => points.reduce((best, p) => (from(p) > from(best) ? p : best), points[0]!);
-  // What a face, edge or vertex of a part is, where `frame` puts it.
+  // What a face, edge or vertex of a part is, where `frame` puts it, with the part it is on and the
+  // feature that made it. Selection and pick answer their items from this too, so they read the same.
   const itemOf = (id: string, meta: Meta | undefined, frame: Frame): Record<string, unknown> | null => {
+    const shape = shapeOf(id, meta, frame);
+    const feature = meta?.featureIds?.[0];
+    return shape && { ...shape, part: String(meta!.bodyId), ...(typeof feature === 'string' ? { feature } : {}) };
+  };
+  const shapeOf = (id: string, meta: Meta | undefined, frame: Frame): Record<string, unknown> | null => {
     const geometry = meta?.geometries?.[0];
     // Only the faces, edges and vertices of parts: planes and sketches have no body.
     if (!meta || !geometry || meta.bodyId == null) return null;
@@ -1010,7 +1016,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             const meta = Object.hasOwn(part.meta, id) ? part.meta[id] : undefined;
             if (!meta || !part.bodies.has(String(meta.bodyId))) return null;
             const item = itemOf(id, meta, part.frame);
-            return item && { ...item, part: String(meta.bodyId), path };
+            return item && { ...item, path };
           });
           if (unread.size > 0) throw notDrawn([...unread]);
           return answer;
@@ -1021,17 +1027,22 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       places: ['partStudio'],
       needs: ['activeElement', 'viewer', 'partGeometry'],
       run: (args) => {
-        const part = args.part;
-        if (typeof part !== 'string' || part === '') throw new RangeError("part must be a part's id, such as partStudio.parts gives.");
+        const given = args.part;
+        if (typeof given !== 'string' || given === '') throw new RangeError("part must be a part's name or id, such as partStudio.parts gives.");
         return drawnStudio().then(({ meta, bodies }) => {
-          const body = Object.hasOwn(bodies, part) ? bodies[part] : undefined;
-          if (!body) throw new RangeError(`The Part Studio on screen has no part ${part}.`);
+          // By its id, or else by the one part with that name, as setVariable takes a variable.
+          const parts = Object.entries(bodies).filter(([, body]) => body && !body.isSketchBody && !body.isFlattenedSheetMetalBody && !body.isBendCenterLineBody);
+          const named = parts.filter(([, body]) => body!.name === given).map(([id]) => id);
+          const part = Object.hasOwn(bodies, given) ? given : named[0];
+          if (part !== given && named.length > 1) throw new RangeError(`More than one part of the Part Studio on screen is named ${given}: give its id, one of ${named.join(', ')}.`);
+          const body = part === undefined ? undefined : bodies[part];
+          if (part === undefined || !body) throw new RangeError(`The Part Studio on screen has no part named ${given}. Its parts are ${parts.map(([, b]) => String(b!.name)).join(', ') || 'none'}.`);
           if (body.isTessellationLoaded === false) throw notDrawn([part]);
           return partOf(meta, madeOf([part], [body]), frameOf(undefined));
         });
       },
     },
-    // Each item carries its part and the instance's path, as assembly.geometry's do.
+    // Each item carries the instance's path, as assembly.geometry's do.
     'assembly.partGeometry': {
       places: ['assembly'],
       needs: ['activeElement', 'viewer', 'occurrences', 'assemblyGeometry'],
@@ -1041,7 +1052,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           const { where, part } = drawnPart(drawn, path);
           if (!part) throw notDrawn([where]);
           const { faces, edges, vertices } = partOf(part.meta, part.bodies, part.frame);
-          const placed = (item: Record<string, unknown> | null) => ({ ...item, part: String(part.meta[String(item!.id)]!.bodyId), path });
+          const placed = (item: Record<string, unknown>) => ({ ...item, path });
           return { faces: faces.map(placed), edges: edges.map(placed), vertices: vertices.map(placed) };
         });
       },

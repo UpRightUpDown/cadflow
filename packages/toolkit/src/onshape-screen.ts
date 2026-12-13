@@ -38,8 +38,8 @@ export interface OnshapeScreen {
   project(points: number[][]): ({ x: number; y: number } | null)[];
   /** Onshape's id of what is under the pointer now, read at once, or null. */
   hovered(): string | null;
-  /** What the item with Onshape's id is, or null for an item that is not a face, edge or vertex of a part. Never throws. */
-  geometry(id: string): ToolkitAnswer;
+  /** What the item with Onshape's id under the pointer is, or null for an item that is not a face, edge or vertex of a part. Never throws. */
+  geometry(id: string): ToolkitAnswer | Promise<ToolkitAnswer>;
   /** The point in the model under a point of the page, in millimetres, or null over empty space. Never throws. */
   pointAt(x: number, y: number): ToolkitAnswer;
   /** Runs one of the functions a package calls by name, `selection.items`, `selection.pointer` or `selection.set`, as `OnshapePage.call` does. Never throws. */
@@ -204,8 +204,9 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
     const found = (values != null && typeof (values as ArrayLike<unknown>).length === 'number' ? Array.from(values as ArrayLike<unknown>) : []).slice(from, from + 3).map(Number);
     return found.length === 3 && found.every(Number.isFinite) ? found : undefined;
   };
-  // Onshape keeps many points as 32-bit numbers, so 40 mm reads 39.999999: rounded to a micrometre.
-  const toMillimetres = (metres: number) => Math.round(metres * 1e6) / 1e3 || 0;
+  // Onshape keeps many points as 32-bit numbers, so 40 mm reads 39.999999: rounded to a tenth of a
+  // micrometre, as the page's reader rounds.
+  const toMillimetres = (metres: number) => Math.round(metres * 1e7) / 1e4 || 0;
   const millimetres = (values: unknown, from: number) => three(values, from)?.map(toMillimetres);
   // A point in millimetres, or a direction, moved by a transform; none when the transform is unknown.
   const placed = (m: number[] | null, p: number[] | undefined) => (p && m ? [0, 1, 2].map((i) => toMillimetres((m[i]! * p[0]! + m[4 + i]! * p[1]! + m[8 + i]! * p[2]!) / 1000 + m[12 + i]!)) : undefined);
@@ -251,24 +252,19 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
         return { kind: 'other', id };
     }
   }
-  // A face, edge or vertex by its geometry. On an instance, positions and directions are the part's
-  // own, not where the instance puts them, so they are left out.
+  // A face, edge or vertex by its geometry. withScreen answers one on a part as the page's reader
+  // does; a plane or a sketch, which that reader does not have, is answered as read here, and the
+  // pointer needs a flat face's place at once. On an instance whose transform cannot be read,
+  // positions and directions are left out: they would be the part's own.
   function shape(id: string, geometry: Record<string, unknown> | undefined, mesh: unknown, m: number[] | null): Record<string, unknown> {
     if (typeof geometry?.surfaceType === 'number') {
       const surface = (['plane', 'cylinder', 'cone', 'sphere', 'torus'] as const)[geometry.surfaceType] ?? 'other';
+      if (surface !== 'plane') return { kind: 'face', id, surface };
       const values = geometry.surfaceParameters;
       const direction = three(values, 3);
-      const facing = turned(m, direction && surface === 'plane' && geometry.flipComputedNormals === true ? direction.map((n) => -n || 0) : direction);
-      const radius = Number((values as ArrayLike<unknown> | undefined)?.[9]);
+      const normal = turned(m, direction && geometry.flipComputedNormals === true ? direction.map((n) => -n || 0) : direction);
       const origin = placed(m, millimetres(values, 0));
-      return {
-        kind: 'face',
-        id,
-        surface,
-        ...(surface !== 'other' && origin ? { origin } : {}),
-        ...(facing && surface !== 'other' ? (surface === 'plane' ? { normal: facing } : { axis: facing }) : {}),
-        ...(surface !== 'plane' && surface !== 'other' && Number.isFinite(radius) && radius > 0 ? { radius: toMillimetres(radius) } : {}),
-      };
+      return { kind: 'face', id, surface, ...(origin ? { origin } : {}), ...(normal ? { normal } : {}) };
     }
     if (typeof geometry?.edgeType === 'number') return { kind: 'edge', id, curve: geometry.edgeType === 1 ? 'line' : geometry.edgeType === 3 ? 'circle' : 'other' };
     if (geometry && 'point' in geometry) {
@@ -638,11 +634,43 @@ export function onshapeScreen(options: { fail: string[] }, root: unknown = globa
   };
 }
 
-/** The toolkit with the screen's reads, which packages call by name, beside the page's own functions. */
-export function withScreen(page: OnshapePage, screen: OnshapeScreen): OnshapePage {
+/**
+ * The toolkit with the screen's reads, which packages call by name, beside the page's own functions,
+ * and the screen with them. The screen knows which face, edge or vertex of a part the selection,
+ * the pointer or pick is on; what it is comes from the page's one reader, `partStudio.geometry` or
+ * `assembly.geometry`, so an item reads the same however it was found.
+ */
+export function withScreen(page: OnshapePage, screen: OnshapeScreen): { toolkit: OnshapePage; screen: OnshapeScreen } {
+  type Read = { kind?: unknown; id: string; part?: unknown; path?: string[] };
+  const onPart = (item: unknown): item is Read => ['face', 'edge', 'vertex'].includes((item as Read | null)?.kind as string) && (item as Read).part !== undefined;
+  const described = async (items: unknown[]): Promise<{ value: unknown[] } | { error: { code: string; message: string } }> => {
+    const mine = items.filter(onPart);
+    if (mine.length === 0) return { value: items };
+    // In an Assembly, every item of a part is on an instance.
+    const read = await (mine[0]!.path ? page.call('assembly.geometry', { items: mine.map(({ id, path }) => ({ id, path })) }) : page.call('partStudio.geometry', { ids: mine.map(({ id }) => id) }));
+    if ('error' in read) return read;
+    const answers = read.value as unknown[];
+    return { value: items.map((item) => (onPart(item) ? answers[mine.indexOf(item)] : item)) };
+  };
+  const one = async (given: ToolkitAnswer | Promise<ToolkitAnswer>, fn: (item: unknown) => unknown) => {
+    const answer = await given;
+    if ('error' in answer) return answer;
+    const read = await described([fn(answer.value)]);
+    return 'error' in read ? read : { value: read.value[0] };
+  };
   return {
-    ...page,
-    selfTest: (commit) => [...page.selfTest(commit), ...screen.selfTest(commit)],
-    call: (name, args) => (name.startsWith('selection.') ? screen.call(name, args) : page.call(name, args)),
+    toolkit: {
+      ...page,
+      selfTest: (commit) => [...page.selfTest(commit), ...screen.selfTest(commit)],
+      call: (name, args) => {
+        if (!name.startsWith('selection.')) return page.call(name, args);
+        const answer = screen.call(name, args);
+        if ('error' in answer) return answer;
+        if (name !== 'selection.pointer') return described(answer.value as unknown[]);
+        const { at } = answer.value as { at: unknown };
+        return one(answer, (value) => (value as { item: unknown }).item).then((read) => ('error' in read ? read : { value: { item: read.value, at } }));
+      },
+    },
+    screen: { ...screen, geometry: (id) => one(screen.geometry(id), (item) => item) },
   };
 }

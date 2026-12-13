@@ -268,7 +268,8 @@ describe('onshapePage', () => {
     const face = (surfaceType: number, surfaceParameters: number[], flipComputedNormals: boolean, mesh: number[][]) => ({ bodyId: 'JID', geometries: [{ surfaceType, surfaceParameters, flipComputedNormals }], meshIncrement: { points: points(mesh) } });
     const edge = (edgeType: number, mesh: number[][]) => ({ bodyId: 'JID', geometries: [{ edgeType, isClosed: edgeType === 3 }], meshIncrement: { points: points(segments(mesh)) } });
     const idToMetaData: Record<string, unknown> = {
-      hole: face(1, [0.0127, 0.0063, 0.025, 0, 0, -1, -1, 0, 0, 0.00635], true, [...ring([0.0127, 0.0063, 0.025], 0.00635), ...ring([0.0127, 0.0063, 0], 0.00635)]),
+      // The feature that made the hole.
+      hole: { ...face(1, [0.0127, 0.0063, 0.025, 0, 0, -1, -1, 0, 0, 0.00635], true, [...ring([0.0127, 0.0063, 0.025], 0.00635), ...ring([0.0127, 0.0063, 0], 0.00635)]), featureIds: ['F2'] },
       boss: face(1, [0.1, 0, 0.03, 0, 0, -1, -1, 0, 0, 0.008], false, [...ring([0.1, 0, 0.03], 0.008), ...ring([0.1, 0, 0], 0.008)]),
       bottom: face(0, [0.1, 0, 0, 0, 0, 1, 1, 0, 0], true, ring([0.1, 0, 0], 0.008)),
       rim: edge(3, ring([0.0127, 0.0063, 0.025], 0.00635)),
@@ -306,13 +307,13 @@ describe('onshapePage', () => {
     const answer = await onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['hole', 'boss', 'bottom', 'rim', 'side', 'corner', 'bare', 'planeFace', 'JZZ'] });
     expect(answer).toEqual({
       value: [
-        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [12.7, 6.3, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[12.7, 6.3, 25], [12.7, 6.3, 0]] },
-        { kind: 'face', id: 'boss', surface: 'cylinder', origin: [100, 0, 30], axis: [0, 0, -1], radius: 8, hole: false, ends: [[100, 0, 30], [100, 0, 0]] },
-        { kind: 'face', id: 'bottom', surface: 'plane', origin: [100, 0, 0], normal: [0, 0, -1] },
-        { kind: 'edge', id: 'rim', curve: 'circle', center: [12.7, 6.3, 25], axis: [0, 0, 1], radius: 6.35 },
-        { kind: 'edge', id: 'side', curve: 'line', from: [0, 0, 0], to: [40, 0, 0], length: 40 },
-        { kind: 'vertex', id: 'corner', point: [40, 20, 25] },
-        { kind: 'face', id: 'bare', surface: 'sphere' },
+        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [12.7, 6.3, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[12.7, 6.3, 25], [12.7, 6.3, 0]], part: 'JID', feature: 'F2' },
+        { kind: 'face', id: 'boss', surface: 'cylinder', origin: [100, 0, 30], axis: [0, 0, -1], radius: 8, hole: false, ends: [[100, 0, 30], [100, 0, 0]], part: 'JID' },
+        { kind: 'face', id: 'bottom', surface: 'plane', origin: [100, 0, 0], normal: [0, 0, -1], part: 'JID' },
+        { kind: 'edge', id: 'rim', curve: 'circle', center: [12.7, 6.3, 25], axis: [0, 0, 1], radius: 6.35, part: 'JID' },
+        { kind: 'edge', id: 'side', curve: 'line', from: [0, 0, 0], to: [40, 0, 0], length: 40, part: 'JID' },
+        { kind: 'vertex', id: 'corner', point: [40, 20, 25], part: 'JID' },
+        { kind: 'face', id: 'bare', surface: 'sphere', part: 'JID' },
         null,
         null,
       ],
@@ -324,10 +325,10 @@ describe('onshapePage', () => {
     const { edit, loading, idToMetaData } = geometry(element, root);
     edit(100);
     setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
-    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25] }] });
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID' }] });
     loading(100);
     setTimeout(() => (idToMetaData.loaded = idToMetaData.corner), 50);
-    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['loaded'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'loaded', point: [40, 20, 25] }] });
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['loaded'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'loaded', point: [40, 20, 25], part: 'JID' }] });
     expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: 'later' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
@@ -338,7 +339,7 @@ describe('onshapePage', () => {
     studio.id = 'e0';
     setTimeout(() => (studio.id = 'e1'), 100);
     setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
-    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25] }] });
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['later'] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID' }] });
   });
 
   it("says the read is off when the view's geometry for the tab on screen is not in the shape cadflow expects", async () => {
@@ -386,8 +387,8 @@ describe('onshapePage', () => {
     });
     expect(answer).toEqual({
       value: [
-        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [12.7, 6.3, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[12.7, 6.3, 25], [12.7, 6.3, 0]], part: 'JID', path: ['A'] },
-        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [93.7, 12.7, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[93.7, 12.7, 25], [93.7, 12.7, 0]], part: 'JID', path: ['S', 'B'] },
+        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [12.7, 6.3, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[12.7, 6.3, 25], [12.7, 6.3, 0]], part: 'JID', feature: 'F2', path: ['A'] },
+        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [93.7, 12.7, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[93.7, 12.7, 25], [93.7, 12.7, 0]], part: 'JID', feature: 'F2', path: ['S', 'B'] },
         { kind: 'edge', id: 'rim', curve: 'circle', center: [93.7, 12.7, 25], axis: [0, 0, 1], radius: 6.35, part: 'JID', path: ['S', 'B'] },
         { kind: 'edge', id: 'side', curve: 'line', from: [100, 0, 0], to: [100, 40, 0], length: 40, part: 'JID', path: ['S', 'B'] },
         { kind: 'vertex', id: 'corner', point: [80, 40, 25], part: 'JID', path: ['S', 'B'] },
@@ -464,7 +465,7 @@ describe('onshapePage', () => {
       // Another part's face, which is not this part's.
       other: { bodyId: 'JKD', geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1, 1, 0, 0] }], meshIncrement: { points: flat([[0, 0, 0]]) } },
     };
-    return { idToMetaData, bodyMetaData: { JID: { isTessellationLoaded: true }, JKD: { isTessellationLoaded: false } } };
+    return { idToMetaData, bodyMetaData: { JID: { name: 'Block', isTessellationLoaded: true }, JKD: { name: 'Plate', isTessellationLoaded: false } } };
   }
 
   it("lists a part's faces with their loops in order, its edges with the faces they bound, and its vertices", async () => {
@@ -475,13 +476,28 @@ describe('onshapePage', () => {
     const { faces, edges, vertices } = answer.value;
     expect(faces.map((face) => face.id)).toEqual(['top', 'bottom', 'front', 'right', 'back', 'left', 'hole']);
     // The outer loop first, counter-clockwise seen from the side the face faces, then the hole.
-    expect(faces[0]).toEqual({ kind: 'face', id: 'top', surface: 'plane', origin: [0, 0, 25], normal: [0, 0, 1], loops: [{ edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] }, { edges: ['rimTop'], vertices: [] }] });
+    expect(faces[0]).toEqual({ kind: 'face', id: 'top', surface: 'plane', origin: [0, 0, 25], normal: [0, 0, 1], part: 'JID', loops: [{ edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] }, { edges: ['rimTop'], vertices: [] }] });
     expect(faces[1]!.loops).toEqual([{ edges: ['b4', 'b3', 'b2', 'b1'], vertices: ['v000', 'v010', 'v110', 'v100'] }, { edges: ['rimBottom'], vertices: [] }]);
     expect(faces[6]).toMatchObject({ surface: 'cylinder', hole: true, radius: 5, loops: [{ edges: ['rimTop'] }, { edges: ['rimBottom'] }] });
-    expect(edges.find((edge) => edge.id === 'rimTop')).toEqual({ kind: 'edge', id: 'rimTop', curve: 'circle', center: [20, 10, 25], axis: [0, 0, 1], radius: 5, faces: ['top', 'hole'], vertices: [] });
+    expect(edges.find((edge) => edge.id === 'rimTop')).toEqual({ kind: 'edge', id: 'rimTop', curve: 'circle', center: [20, 10, 25], axis: [0, 0, 1], radius: 5, part: 'JID', faces: ['top', 'hole'], vertices: [] });
     expect(edges.find((edge) => edge.id === 't1')).toMatchObject({ from: [0, 0, 25], to: [40, 0, 25], faces: ['top', 'front'], vertices: ['v001', 'v101'] });
     expect(edges).toHaveLength(14);
     expect(vertices).toHaveLength(8);
+  });
+
+  it('lists a part by the name Onshape shows, and refuses a name that is no part or more than one', async () => {
+    const { root, element } = page();
+    const { studio } = geometry(element, root);
+    const { idToMetaData, bodyMetaData } = block();
+    Object.assign(studio, { bodyComponent: { idToMetaData, bodyMetaData } });
+    const read = (part: string) => onshapePage({ fail: [] }, root).call('partStudio.partGeometry', { part });
+    expect(await read('Block')).toEqual(await read('JID'));
+    await expect(read('Nope')).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Block, Plate') } });
+    // A sketch's body has a name too, but is no part.
+    Object.assign(bodyMetaData, { JKE: { name: 'Block', isTessellationLoaded: true, isSketchBody: true } });
+    expect(await read('Block')).toEqual(await read('JID'));
+    Object.assign(bodyMetaData, { JKF: { name: 'Block', isTessellationLoaded: true } });
+    await expect(read('Block')).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('JID, JKF') } });
   });
 
   it("keeps each body of a composite part to its own loops, where two bodies touch", async () => {
