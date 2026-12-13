@@ -2537,10 +2537,10 @@ cadflow.log(`Acme keeps its files in ${cadflow.files.dataFolder()}.`);
 ### cadflow.files.read
 
 ```ts
-read(path: string): Promise<string>;
+read(path: string, options?: { as?: 'text' | 'base64' }): Promise<string>;
 ```
 
-Reads a text file and answers its text.
+Reads a file and answers its text, or its bytes as base64 when you give `{ as: 'base64' }`.
 
 **Works in:** host code.
 
@@ -2549,7 +2549,7 @@ Reads a text file and answers its text.
 - `not-allowed`: The file is outside your data folder and the folders the person chose.
 - `file-not-found`: There is no such file.
 - `too-large`: The file is larger than 50 MB.
-- `invalid-args`: The path is not text.
+- `invalid-args`: The path is not text, or `as` is not `text` or `base64`.
 - `not-available`: Page code called it: files exist only in host code.
 
 **Example:**
@@ -2565,17 +2565,17 @@ if (folder) {
 ### cadflow.files.write
 
 ```ts
-write(path: string, text: string): Promise<void>;
+write(path: string, text: string, options?: { as?: 'text' | 'base64' }): Promise<void>;
 ```
 
-Writes a text file, replacing one that is there and making the folders it needs.
+Writes a file, replacing one that is there and making the folders it needs. Give `{ as: 'base64' }` to write bytes, such as a .glb or .stl, from base64.
 
 **Works in:** host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-allowed`: The file is outside your data folder and the folders the person chose, or in a folder you may only read.
-- `invalid-args`: The path is not text.
+- `invalid-args`: The path is not text, `as` is not `text` or `base64`, or the text is not base64 when you said it is.
 - `not-available`: Page code called it: files exist only in host code.
 
 **Example:**
@@ -2635,7 +2635,9 @@ await cadflow.files.remove('old.txt');
 ### cadflow.net.fetch
 
 ```ts
-fetch(url: string, options?: FetchOptions): Promise<FetchAnswer>;
+fetch(url: string, options: FetchOptions & { as: 'base64' }): Promise<FetchBytes>;
+fetch(url: string, options?: FetchOptions & { as?: 'text' }): Promise<FetchAnswer>;
+fetch(url: string, options?: FetchOptions): Promise<FetchAnswer | FetchBytes>;
 ```
 
 Sends a request over http or https to a host your manifest names, and answers what came back. A redirect is followed only to a host your manifest names. It carries no cookies: the person's Onshape session never leaves their tabs.
@@ -2648,13 +2650,15 @@ Sends a request over http or https to a host your manifest names, and answers wh
 - `invalid-args`: The address cannot be read.
 - `too-large`: The answer is larger than 50 MB.
 - `failed`: The request could not be sent, or got no answer within a minute.
-- `not-available`: Page code called it: the network exists only in host code.
+- `not-available`: Page code called it: page code uses the web's own `fetch`, for the sites your manifest names.
 
 **Example:**
 
 ```ts
 const answer = await cadflow.net.fetch('https://example.com/');
 cadflow.log(`example.com answered ${answer.status} with ${answer.text.length} characters.`);
+const picture = await cadflow.net.fetch('https://example.com/bolt.png', { as: 'base64' });
+cadflow.log(`The picture is ${picture.data.length} characters of base64.`);
 ```
 
 ### cadflow.programs.run
@@ -2897,6 +2901,17 @@ What a request answered, as `net.fetch` gives it.
 | `headers` | `{ [name: string]: string }` | The headers, by lowercase name. |
 | `text` | `string` | The body, read as UTF-8 text. |
 
+### FetchBytes
+
+What a request answered when you asked for `as: 'base64'`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `status` | `number` | The status, such as 200. |
+| `ok` | `boolean` | Whether the status is from 200 to 299. |
+| `headers` | `{ [name: string]: string }` | The headers, by lowercase name. |
+| `data` | `string` | The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this. |
+
 ### FetchOptions
 
 What a request sends, beside its address.
@@ -2905,7 +2920,8 @@ What a request sends, beside its address.
 |---|---|---|
 | `method` | `string` | Such as `POST`. Without it, `GET`. |
 | `headers` | `{ [name: string]: string }` | The headers to send, by name. |
-| `body` | `string` | The body, as text. Send JSON with `JSON.stringify`. |
+| `body` | `string` | The body, as text, or as base64 with `as: 'base64'`. Send JSON with `JSON.stringify`. |
+| `as` | `'text' \| 'base64'` | `text`, the default, or `base64` for bytes such as a picture or an STL file: `body` is then base64, and the answer comes as base64 in `data`. |
 
 ### ProgramAnswer
 
@@ -4090,10 +4106,10 @@ A press, move or release of the pointer on one of your elements. For a drag, cal
 
 ### ElementProps
 
-What a plain element such as `div` or `span` takes. `className` takes the layout classes the guide lists. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release.
+What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows a `data:` or `blob:` address in `src`, or a picture from a site your manifest names. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release.
 
 ```ts
-export type ElementProps = { className?: string; title?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
+export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
 ```
 
 ### ReactApi
@@ -4368,7 +4384,7 @@ A package's `manifest.json` says everything the package adds, so cadflow can lis
 | `description` | `string` | no | What it does, in a sentence or two, for the Packages screen. Without it: `""`. |
 | `page` | `string` | no | The page code: a JavaScript file in the package folder that runs in each Onshape document tab while the package is on. |
 | `host` | `string` | no | The host code: a JavaScript file in the package folder that runs in your package's host, a process of its own, from when something first needs it until it has been idle a while. |
-| `asks` | `{ data?: boolean; network?: string[]; programs?: string[] }` | no | What your host code may reach: its own data folder, hosts on the network, and programs. |
+| `asks` | `{ data?: boolean; network?: string[]; onshape?: boolean; programs?: string[] }` | no | What your code may reach: its own data folder, sites on the network, Onshape as the person, and programs. |
 | `commands` | `object[]` | no | The commands it adds. Each entry is described below. Without it: `[]`. |
 | `panels` | `object[]` | no | The panels its page code draws beside the document or over the 3D view. Each entry is described below. Without it: `[]`. |
 | `settings` | `object[]` | no | The settings it adds, in the order the Settings screen shows them. Each entry is described below. Without it: `[]`. |
@@ -4856,6 +4872,14 @@ The manifest of acme, the made-up package every example uses:
       },
       "errors": {
         "no-folder": "No parts folder is chosen."
+      }
+    },
+    {
+      "id": "acme.picture",
+      "description": "Answers a bolt's picture from example.com, as base64.",
+      "host": true,
+      "result": {
+        "type": "string"
       }
     }
   ],
