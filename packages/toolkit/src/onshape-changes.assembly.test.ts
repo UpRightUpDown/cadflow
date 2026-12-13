@@ -2322,6 +2322,25 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ edit: refs.t!, parameters: { autoExtend: false } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('such as { settings: { flip: true } }') } });
   });
 
+  it('hides and shows tangent and width mates, by a ref in the same step and by id', async () => {
+    const page = assembly();
+    const answer = await step(page, [
+      ...pair.slice(0, 2),
+      { connector: { on: 'a', ref: 'c' } },
+      { mate: { type: 'tangent', between: [{ instance: 'b', id: 'JHC' }, { instance: 'a', id: 'JKC' }], name: 'Cam', ref: 't' } },
+      { mate: { type: 'width', tab: [{ instance: 'b', id: 'JTG', at: 'centroid' }, { instance: 'b', id: 'JTK', at: 'centroid' }], width: [{ connector: 'c' }, { origin: 'a' }], ref: 'w' } },
+      { hide: 't' },
+      { hide: 'w' },
+    ]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    const { refs } = answer.value;
+    expect(page.tree().slice(2)).toEqual(['Mate connector 1', 'Cam (hidden)', 'Width 3 (hidden)']);
+    expect(await step(page, [{ show: refs.t! }, { show: refs.w! }])).toMatchObject({ value: {} });
+    expect(page.tree().slice(2)).toEqual(['Mate connector 1', 'Cam', 'Width 3']);
+    expect(await step(page, [{ hide: refs.t! }, { hide: refs.w! }])).toMatchObject({ value: {} });
+    expect(page.tree().slice(2)).toEqual(['Mate connector 1', 'Cam (hidden)', 'Width 3 (hidden)']);
+  });
+
   it('starts limits it turns on from none, and checks an end given alone against the one it keeps', async () => {
     const page = assembly();
     const changing = onshapeChanges({ fail: [] }, page.root);
