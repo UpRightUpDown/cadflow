@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onshapePage } from './onshape-page.ts';
 
 // Plain objects with the shapes the toolkit looks for. These test the toolkit's own rules: what it
@@ -90,6 +90,14 @@ function page(elementType = 0) {
   };
   return { root, turned, element, model, selected, hovered, changes, configuration, partList };
 }
+
+// The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
+// whenever nothing else is left to run.
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setTimerTickMode('nextTimerAsync');
+});
+afterEach(() => vi.useRealTimers());
 
 describe('onshapePage', () => {
   it('is not ready until a document is open with its tab on screen', () => {
@@ -224,7 +232,6 @@ describe('onshapePage', () => {
   });
 
   it('waits for Onshape to load what a Part Studio offers, and says so when it never does', async () => {
-    vi.useFakeTimers();
     try {
       const { root } = page();
       const answer = onshapePage({ fail: [] }, root).call('partStudio.featureTypes', {});
@@ -339,6 +346,265 @@ describe('onshapePage', () => {
     const { studio } = geometry(element, root);
     Object.assign(studio, { bodyComponent: { idToMetaData: null } });
     await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['hole'] })).resolves.toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  // An Assembly of the same part three times: at the origin, turned a quarter about z and moved
+  // 100 mm along x inside a sub-assembly, and once more that Onshape has not drawn.
+  function assembly() {
+    const { root, element } = page(1);
+    const { idToMetaData } = geometry(element, root);
+    const occurrence = (path: string[], rows: number[][], at: number[], partIds = ['JID']) => ({
+      partIds,
+      occurrenceData: {
+        occurrence: { path },
+        transform: Object.fromEntries(rows.flatMap((row, i) => [...row.map((n, j) => [`m${i}${j}`, n]), [`m${i}3`, at[i]]])),
+      },
+    });
+    const flat = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const occurrences: Record<string, unknown> = {
+      A: occurrence(['A'], flat, [0, 0, 0]),
+      S: occurrence(['S'], flat, [0, 0, 0], []),
+      'S.B': occurrence(['S', 'B'], [[0, -1, 0], [1, 0, 0], [0, 0, 1]], [0.1, 0, 0]),
+      C: occurrence(['C'], flat, [0, 0.2, 0]),
+    };
+    const bodyMetaData = { JID: { isTessellationLoaded: true } };
+    const drawn = { id: 'p1', microversionIdAndConfiguration: { microversion: { theId: 'm9' } }, bodyComponent: { idToMetaData, bodyMetaData } };
+    const unloaded = { ...drawn, bodyComponent: { idToMetaData, bodyMetaData: { JID: { isTessellationLoaded: false } } } };
+    const shown = { occurrences, microversionIdAndConfiguration: { microversion: { theId: 'm1' } } };
+    const manager = {
+      assemblies: { e1: shown },
+      getPartStudioDataFromOccurrence: (o: { path: string[] }) => (o.path.at(-1) === 'C' ? unloaded : drawn),
+    };
+    Object.assign(root.btTs.graphics.viewer.getActiveViewer(), { getModelViewManagers: () => ({ getManager: () => manager }) });
+    return { root, element, shown, idToMetaData };
+  }
+
+  it("reads any instance's faces, edges and vertices by id, where the instance puts them, sub-assemblies included", async () => {
+    const { root } = assembly();
+    const answer = await onshapePage({ fail: [] }, root).call('assembly.geometry', {
+      items: [{ instance: 'A', id: 'hole' }, { path: ['S', 'B'], id: 'hole' }, { path: ['S', 'B'], id: 'rim' }, { path: ['S', 'B'], id: 'side' }, { path: ['S', 'B'], id: 'corner' }, { instance: 'A', id: 'planeFace' }, { instance: 'A', id: 'JZZ' }],
+    });
+    expect(answer).toEqual({
+      value: [
+        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [12.7, 6.3, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[12.7, 6.3, 25], [12.7, 6.3, 0]], part: 'JID', path: ['A'] },
+        { kind: 'face', id: 'hole', surface: 'cylinder', origin: [93.7, 12.7, 25], axis: [0, 0, -1], radius: 6.35, hole: true, ends: [[93.7, 12.7, 25], [93.7, 12.7, 0]], part: 'JID', path: ['S', 'B'] },
+        { kind: 'edge', id: 'rim', curve: 'circle', center: [93.7, 12.7, 25], axis: [0, 0, 1], radius: 6.35, part: 'JID', path: ['S', 'B'] },
+        { kind: 'edge', id: 'side', curve: 'line', from: [100, 0, 0], to: [100, 40, 0], length: 40, part: 'JID', path: ['S', 'B'] },
+        { kind: 'vertex', id: 'corner', point: [80, 40, 25], part: 'JID', path: ['S', 'B'] },
+        null,
+        null,
+      ],
+    });
+  });
+
+  it('says which instance it cannot read: one not there, one of an Assembly, and one Onshape has not drawn', async () => {
+    const { root } = assembly();
+    const read = (items: unknown) => onshapePage({ fail: [] }, root).call('assembly.geometry', { items });
+    await expect(read([{ path: ['S', 'Z'], id: 'hole' }])).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('S > Z') } });
+    await expect(read([{ instance: 'S', id: 'hole' }])).resolves.toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('instance of an Assembly') } });
+    await expect(read([{ instance: 'C', id: 'hole' }])).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('not drawn') } });
+    expect(read([{ id: 'hole' }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(read([{ instance: 'A', path: ['A'], id: 'hole' }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(read('hole')).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it("turns the Assembly's geometry reads off when the view keeps no table of its Assemblies", async () => {
+    const { root } = assembly();
+    const manager = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { assemblies: unknown } } }).getModelViewManagers().getManager();
+    manager.assemblies = null;
+    await expect(onshapePage({ fail: [] }, root).call('assembly.geometry', { items: [{ instance: 'A', id: 'hole' }] })).resolves.toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  it('reads an Assembly only once the 3D view shows it as it is now', async () => {
+    const { root, shown, idToMetaData } = assembly();
+    setTimeout(() => (shown.microversionIdAndConfiguration = { microversion: { theId: 'm2' } }), 100);
+    setTimeout(() => (idToMetaData.later = idToMetaData.corner), 50);
+    const { element } = { element: root.btTs.ui.model.document.Model.getOpenDocumentModel().getActiveElement() };
+    Object.assign(element.attributes, { microversionId: { theId: 'm2' } });
+    await expect(onshapePage({ fail: [] }, root).call('assembly.geometry', { items: [{ instance: 'A', id: 'later' }] })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'later', point: [40, 20, 25], part: 'JID', path: ['A'] }] });
+  });
+
+  // A block 40 by 20 by 25 mm with a hole 10 mm across through it at (20, 10), as the 3D view
+  // keeps it: each face drawn with the points of the edges around it, each edge as wide lines.
+  function block() {
+    const m = (v: number[]) => v.map((n) => n / 1000);
+    const corner = (x: number, y: number, z: number) => m([x * 40, y * 20, z * 25]);
+    const ring = (z: number) => Array.from({ length: 37 }, (_, i) => m([20 + 5 * Math.cos((2 * Math.PI * i) / 36), 10 + 5 * Math.sin((2 * Math.PI * i) / 36), z]));
+    const flat = (list: number[][]) => new Float32Array(list.flat());
+    const segments = (list: number[][]) => list.slice(1).flatMap((to, i) => [list[i]!, to, to, list[i]!]);
+    const v = (name: string) => corner(Number(name[1]), Number(name[2]), Number(name[3]));
+    const vertex = (name: string) => ({ bodyId: 'JID', geometries: [{ point: [] }], meshIncrement: { points: flat([v(name)]) } });
+    const line = (a: string, b: string) => ({ bodyId: 'JID', geometries: [{ edgeType: 1 }], meshIncrement: { points: flat(segments([v(a), v(b)])) } });
+    const circle = (z: number) => ({ bodyId: 'JID', geometries: [{ edgeType: 3, isClosed: true }], meshIncrement: { points: flat(segments(ring(z))) } });
+    const plane = (origin: number[], normal: number[], flip: boolean, points: number[][]) => ({ bodyId: 'JID', geometries: [{ surfaceType: 0, surfaceParameters: [...origin, ...normal, 1, 0, 0], flipComputedNormals: flip }], meshIncrement: { points: flat(points) } });
+    const corners = (...names: string[]) => names.map(v);
+    const idToMetaData: Record<string, unknown> = {
+      top: plane(m([0, 0, 25]), [0, 0, 1], false, [...corners('v001', 'v101', 'v111', 'v011'), ...ring(25)]),
+      bottom: plane(m([0, 0, 0]), [0, 0, 1], true, [...corners('v000', 'v100', 'v110', 'v010'), ...ring(0)]),
+      front: plane(m([0, 0, 0]), [0, 1, 0], true, corners('v000', 'v100', 'v101', 'v001')),
+      right: plane(m([40, 0, 0]), [1, 0, 0], false, corners('v100', 'v110', 'v111', 'v101')),
+      back: plane(m([0, 20, 0]), [0, 1, 0], false, corners('v110', 'v010', 'v011', 'v111')),
+      left: plane(m([0, 0, 0]), [1, 0, 0], true, corners('v010', 'v000', 'v001', 'v011')),
+      hole: { bodyId: 'JID', geometries: [{ surfaceType: 1, surfaceParameters: [...m([20, 10, 25]), 0, 0, -1, 1, 0, 0, 0.005], flipComputedNormals: true }], meshIncrement: { points: flat([...ring(25), ...ring(0)]) } },
+      t1: line('v001', 'v101'),
+      t2: line('v101', 'v111'),
+      t3: line('v111', 'v011'),
+      t4: line('v011', 'v001'),
+      b1: line('v000', 'v100'),
+      b2: line('v100', 'v110'),
+      b3: line('v110', 'v010'),
+      b4: line('v010', 'v000'),
+      s1: line('v000', 'v001'),
+      s2: line('v100', 'v101'),
+      s3: line('v110', 'v111'),
+      s4: line('v010', 'v011'),
+      rimTop: circle(25),
+      rimBottom: circle(0),
+      ...Object.fromEntries(['v000', 'v100', 'v110', 'v010', 'v001', 'v101', 'v111', 'v011'].map((name) => [name, vertex(name)])),
+      // Another part's face, which is not this part's.
+      other: { bodyId: 'JKD', geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1, 1, 0, 0] }], meshIncrement: { points: flat([[0, 0, 0]]) } },
+    };
+    return { idToMetaData, bodyMetaData: { JID: { isTessellationLoaded: true }, JKD: { isTessellationLoaded: false } } };
+  }
+
+  it("lists a part's faces with their loops in order, its edges with the faces they bound, and its vertices", async () => {
+    const { root, element } = page();
+    const { studio } = geometry(element, root);
+    Object.assign(studio, { bodyComponent: block() });
+    const answer = (await onshapePage({ fail: [] }, root).call('partStudio.partGeometry', { part: 'JID' })) as { value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[]; vertices: unknown[] } };
+    const { faces, edges, vertices } = answer.value;
+    expect(faces.map((face) => face.id)).toEqual(['top', 'bottom', 'front', 'right', 'back', 'left', 'hole']);
+    // The outer loop first, counter-clockwise seen from the side the face faces, then the hole.
+    expect(faces[0]).toEqual({ kind: 'face', id: 'top', surface: 'plane', origin: [0, 0, 25], normal: [0, 0, 1], loops: [{ edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] }, { edges: ['rimTop'], vertices: [] }] });
+    expect(faces[1]!.loops).toEqual([{ edges: ['b4', 'b3', 'b2', 'b1'], vertices: ['v000', 'v010', 'v110', 'v100'] }, { edges: ['rimBottom'], vertices: [] }]);
+    expect(faces[6]).toMatchObject({ surface: 'cylinder', hole: true, radius: 5, loops: [{ edges: ['rimTop'] }, { edges: ['rimBottom'] }] });
+    expect(edges.find((edge) => edge.id === 'rimTop')).toEqual({ kind: 'edge', id: 'rimTop', curve: 'circle', center: [20, 10, 25], axis: [0, 0, 1], radius: 5, faces: ['top', 'hole'], vertices: [] });
+    expect(edges.find((edge) => edge.id === 't1')).toMatchObject({ from: [0, 0, 25], to: [40, 0, 25], faces: ['top', 'front'], vertices: ['v001', 'v101'] });
+    expect(edges).toHaveLength(14);
+    expect(vertices).toHaveLength(8);
+  });
+
+  it("keeps each body of a composite part to its own loops, where two bodies touch", async () => {
+    const { root, element } = page();
+    const { idToMetaData } = block();
+    // A second block against the first, 40 mm along x, as its own body of one composite part.
+    const beside = Object.fromEntries(
+      Object.entries(idToMetaData).flatMap(([id, meta]) => {
+        const entity = meta as { bodyId: string; meshIncrement?: { points: Float32Array } };
+        if (entity.bodyId !== 'JID') return [];
+        const points = entity.meshIncrement && new Float32Array(Array.from(entity.meshIncrement.points, (n, i) => (i % 3 === 0 ? n + 0.04 : n)));
+        return [[`${id}B`, { ...entity, bodyId: 'JIE', ...(points ? { meshIncrement: { points } } : {}) }]];
+      }),
+    );
+    const bodyMetaData = { JIC: { isTessellationLoaded: true, isComposite: true, constituentBodyIds_: ['JID', 'JIE'] }, JID: { isTessellationLoaded: true }, JIE: { isTessellationLoaded: true } };
+    Object.assign(geometry(element, root).studio, { bodyComponent: { idToMetaData: { ...idToMetaData, ...beside }, bodyMetaData } });
+    const answer = (await onshapePage({ fail: [] }, root).call('partStudio.partGeometry', { part: 'JIC' })) as { value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[] } };
+    expect(answer.value.faces.find((face) => face.id === 'top')!.loops).toEqual([{ edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] }, { edges: ['rimTop'], vertices: [] }]);
+    expect(answer.value.edges.find((edge) => edge.id === 't2')).toMatchObject({ faces: ['top', 'right'], vertices: ['v101', 'v111'] });
+  });
+
+  it('lists the part of an instance where the instance puts it, and refuses a part it cannot read', async () => {
+    const { root } = assembly();
+    const drawn = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { getPartStudioDataFromOccurrence: (o: unknown) => { bodyComponent: unknown } } } }).getModelViewManagers().getManager().getPartStudioDataFromOccurrence({ path: ['A'] });
+    drawn.bodyComponent = block();
+    const answer = (await onshapePage({ fail: [] }, root).call('assembly.partGeometry', { path: ['S', 'B'] })) as { value: { faces: { id: string }[] } };
+    expect(answer.value.faces[0]).toEqual({ kind: 'face', id: 'top', surface: 'plane', origin: [100, 0, 25], normal: [0, 0, 1], part: 'JID', path: ['S', 'B'], loops: [{ edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] }, { edges: ['rimTop'], vertices: [] }] });
+    expect(answer.value.faces[6]).toMatchObject({ id: 'hole', origin: [90, 20, 25], axis: [0, 0, -1] });
+    await expect(onshapePage({ fail: [] }, root).call('assembly.partGeometry', { instance: 'C' })).resolves.toMatchObject({ error: { code: 'failed' } });
+    await expect(onshapePage({ fail: [] }, root).call('assembly.partGeometry', { instance: 'S' })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
+    // An instance mirrored across x: its outline still runs anticlockwise seen from the side the face faces.
+    const occurrences = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { assemblies: { e1: { occurrences: Record<string, unknown> } } } } }).getModelViewManagers().getManager().assemblies.e1.occurrences;
+    occurrences.R = { partIds: ['JID'], occurrenceData: { occurrence: { path: ['R'] }, transform: { m00: -1, m01: 0, m02: 0, m03: 0, m10: 0, m11: 1, m12: 0, m13: 0, m20: 0, m21: 0, m22: 1, m23: 0 } } };
+    const mirrored = (await onshapePage({ fail: [] }, root).call('assembly.partGeometry', { instance: 'R' })) as { value: { faces: { id: string }[] } };
+    expect(mirrored.value.faces[0]).toMatchObject({ id: 'top', origin: [0, 0, 25], normal: [0, 0, 1], loops: [{ edges: ['t4', 't3', 't2', 't1'], vertices: ['v001', 'v011', 'v111', 'v101'] }, { edges: ['rimTop'] }] });
+    const { root: studioRoot, element } = page();
+    Object.assign(geometry(element, studioRoot).studio, { bodyComponent: block() });
+    await expect(onshapePage({ fail: [] }, studioRoot).call('partStudio.partGeometry', { part: 'JKD' })).resolves.toMatchObject({ error: { code: 'failed' } });
+    await expect(onshapePage({ fail: [] }, studioRoot).call('partStudio.partGeometry', { part: 'JZZ' })).resolves.toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  // The same block as the 3D view draws its faces: each side two triangles, the top and bottom
+  // fanned from their corners to the hole's rim, and the hole a strip between its two rims.
+  function solid() {
+    const m = (v: number[]) => v.map((n) => n / 1000);
+    const side = (corners: number[][], indices = [0, 1, 2, 0, 2, 3]) => ({ bodyId: 'JID', geometries: [{ surfaceType: 0, surfaceParameters: [0, 0, 0, 0, 0, 1, 1, 0, 0] }], meshIncrement: { points: new Float32Array(corners.map(m).flat()), indices, primitiveType: 3 } });
+    const ring = (z: number) => Array.from({ length: 37 }, (_, i) => [20 + 5 * Math.cos((2 * Math.PI * i) / 36), 10 + 5 * Math.sin((2 * Math.PI * i) / 36), z]);
+    const strip = ring(25).flatMap((top, i) => [top, ring(0)[i]!]);
+    // Each corner fans over the quarter of the rim facing it, and each side joins two corners to the rim.
+    const fans = [2, 3, 0, 1].flatMap((corner, q) => Array.from({ length: 9 }, (_, i) => [corner, 4 + q * 9 + i, 5 + q * 9 + i]).flat());
+    const cap = (z: number) => side([[0, 0, z], [40, 0, z], [40, 20, z], [0, 20, z], ...ring(z)], [...fans, 1, 2, 4, 2, 3, 13, 3, 0, 22, 0, 1, 31]);
+    const idToMetaData: Record<string, unknown> = {
+      left: side([[0, 0, 0], [0, 20, 0], [0, 20, 25], [0, 0, 25]]),
+      right: side([[40, 0, 0], [40, 20, 0], [40, 20, 25], [40, 0, 25]]),
+      front: side([[0, 0, 0], [40, 0, 0], [40, 0, 25], [0, 0, 25]]),
+      back: side([[0, 20, 0], [40, 20, 0], [40, 20, 25], [0, 20, 25]]),
+      bottom: cap(0),
+      top: cap(25),
+      hole: { bodyId: 'JID', geometries: [{ surfaceType: 1 }], meshIncrement: { points: new Float32Array(strip.map(m).flat()), indices: strip.map((_, i) => i), primitiveType: 4 } },
+      // A sketch, which no line crosses, and a part not drawn yet.
+      sketch: { bodyId: 'JKS', geometries: [{ surfaceType: 0 }], meshIncrement: { points: new Float32Array(m([0, 0, 0, 1000, 0, 0, 0, 1000, 0])), primitiveType: 3 } },
+      later: { bodyId: 'JKD', geometries: [{ surfaceType: 0 }] },
+    };
+    const bodyMetaData = { JID: { isTessellationLoaded: true, bounds: { min: [0, 0, 0], max: [0.04, 0.02, 0.025] } }, JKS: { isTessellationLoaded: true, isSketchBody: true }, JKD: { isTessellationLoaded: false } };
+    return { idToMetaData, bodyMetaData };
+  }
+
+  it('finds the faces a line crosses and where, and the faces a rod around it passes through, in a Part Studio', async () => {
+    const { root, element } = page();
+    Object.assign(geometry(element, root).studio, { bodyComponent: solid() });
+    const along = (line: unknown) => onshapePage({ fail: [] }, root).call('partStudio.alongLine', { line });
+    // Across the block, through the hole: in at one side, in and out of the hole, out at the other.
+    await expect(along({ through: [-10, 10, 12.5], direction: [2, 0, 0] })).resolves.toEqual({
+      value: {
+        hits: [
+          { face: 'left', part: 'JID', from: 10, to: 10 },
+          { face: 'hole', part: 'JID', from: 25, to: 25 },
+          { face: 'hole', part: 'JID', from: 35, to: 35 },
+          { face: 'right', part: 'JID', from: 50, to: 50 },
+        ],
+        unread: ['JKD'],
+      },
+    });
+    // Down the hole, a rod a little wider than it: the hole's whole length, and the faces at its ends.
+    await expect(along({ through: [20, 10, -10], direction: [0, 0, 1], radius: 5.5 })).resolves.toEqual({
+      value: {
+        hits: [
+          { face: 'bottom', part: 'JID', from: 10, to: 10 },
+          { face: 'hole', part: 'JID', from: 10, to: 35 },
+          { face: 'top', part: 'JID', from: 35, to: 35 },
+        ],
+        unread: ['JKD'],
+      },
+    });
+    // A line along the top meets it all the way across, and the sides at its edges.
+    await expect(along({ through: [-10, 2, 25], direction: [1, 0, 0] })).resolves.toMatchObject({ value: { hits: [{ face: 'left', from: 10, to: 10 }, { face: 'top', from: 10, to: 50 }, { face: 'right', from: 50, to: 50 }] } });
+    // Within a tenth of a micrometre of the top counts as along it.
+    await expect(along({ through: [-10, 2, 25.00005], direction: [1, 0, 0] })).resolves.toMatchObject({ value: { hits: [{ face: 'top', from: 10, to: 50 }] } });
+    // A rod narrower than the hole passes through it touching nothing.
+    await expect(along({ through: [20, 10, 50], direction: [0, 0, -1], radius: 4 })).resolves.toEqual({ value: { hits: [], unread: ['JKD'] } });
+    // A direction as long as a number can be is the same direction.
+    const huge = await along({ through: [-10, -5, 12.5], direction: [Number.MAX_VALUE, Number.MAX_VALUE, 0] });
+    expect(huge).toEqual(await along({ through: [-10, -5, 12.5], direction: [1, 1, 0] }));
+    expect(huge).toMatchObject({ value: { hits: [{ face: 'left', from: 14.1421 }, { face: 'back', from: 35.3553 }] } });
+    expect(along({ through: [0, 0, 0], direction: [0, 0, 0] })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(along({ through: [0, 0, 0], direction: [0, 0, 1], radius: -1 })).toMatchObject({ error: { code: 'invalid-args' } });
+  });
+
+  it('finds the faces a line crosses on every instance where the instance puts it, and names the instances not drawn yet', async () => {
+    const { root } = assembly();
+    const viewer = root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { getPartStudioDataFromOccurrence: (o: unknown) => { bodyComponent: unknown } } } };
+    viewer.getModelViewManagers().getManager().getPartStudioDataFromOccurrence({ path: ['A'] }).bodyComponent = solid();
+    // Down the hole of the part turned a quarter and moved 100 mm, which misses the one at the origin.
+    await expect(onshapePage({ fail: [] }, root).call('assembly.alongLine', { line: { through: [90, 20, -10], direction: [0, 0, 1], radius: 5.5 } })).resolves.toEqual({
+      value: {
+        hits: [
+          { face: 'bottom', part: 'JID', path: ['S', 'B'], from: 10, to: 10 },
+          { face: 'hole', part: 'JID', path: ['S', 'B'], from: 10, to: 35 },
+          { face: 'top', part: 'JID', path: ['S', 'B'], from: 35, to: 35 },
+        ],
+        unread: [['C']],
+      },
+    });
   });
 
   it("reads a feature's parameters in the shapes a change takes, with each quantity's expression", () => {
@@ -601,7 +867,7 @@ describe('onshapePage', () => {
   });
 
   it('checks only the pieces that the place on screen uses', () => {
-    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'standardViews', 'zoomFit']);
+    expect(onshapePage({ fail: [] }, page(1).root).selfTest().map((check) => check.piece)).toEqual(['documentModel', 'activeElement', 'shownView', 'viewer', 'selection', 'pointer', 'modelVersion', 'assemblyTree', 'occurrences', 'assemblyGeometry', 'standardViews', 'zoomFit']);
   });
 
   describe('watch', () => {
@@ -672,7 +938,7 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, page().root).call('model.explode', {})).toMatchObject({ error: { code: 'unknown-function' } });
     expect(onshapePage({ fail: [] }, page().root).call('constructor', {})).toMatchObject({ error: { code: 'unknown-function' } });
   });
-  it('reads the instances, mates, mate connectors and relations at the top of an Assembly', () => {
+  it('reads the instances, with those inside sub-assemblies, and the mates, mate connectors and relations at the top of an Assembly', () => {
     const { root, element, model } = page(1);
     const node = (name: string, fields: Record<string, unknown>) => ({ getMessageName: () => name, status: { statusType: 0, suppressed: false }, ...fields });
     const tree = new Map<string, unknown>([
@@ -695,24 +961,59 @@ describe('onshapePage', () => {
       ['mateList.R1', node('assembly.tree.GBTAssemblyTreeMateRelation', { displayName: 'Relation 1', relationType: 'RACK_AND_PINION', mates: ['F1', 'F2'] })],
       ['P1', node('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: 'Linear pattern 1', status: { statusType: 0, suppressed: false }, commonFlags: 1 })],
       ['P1.I1', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <3>' })],
+      // An instance of an Assembly, whose own instances, lists and folders sit under its path.
+      ['S', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Drive <1>', type: 1, partOrFeatureId: '', referenceData: { documentId: '', elementId: 'a2' } })],
+      ['S.Sa', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <1>', type: 0, partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
+      ['S.G2', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Inner' })],
+      ['S.G2.Sb', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <2>', type: 0, partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' }, commonFlags: 1 })],
+      ['S.itemList', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Items' })],
+      ['S.mateList', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Mate features' })],
     ]);
     Object.assign(element, { definition: { assemblyTree: { pathToNodes: tree } } });
     Object.assign(model, { externalOutOfDateReferenceData: { versionIdAndElementIdToVersionInfo: { v1p2: { isOutOfDate: true, latestVersionId: 'v2' }, v1p3: { isOutOfDate: true, latestVersionId: 'v2' }, v1p4: { isOutOfDate: true, latestVersionId: 'v2' } } } });
-    const transform = (x: number) => ({ m03: x, m13: 0.02, m23: -0.0125 });
+    // Row by row, in metres, as Onshape keeps it: the axes are the first three columns.
+    const transform = (x: number, rows = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) => {
+      const [[m00, m01, m02], [m10, m11, m12], [m20, m21, m22]] = rows as [number[], number[], number[]];
+      return { m00, m01, m02, m03: x, m10, m11, m12, m13: 0.02, m20, m21, m22, m23: -0.0125 };
+    };
+    // A quarter turn about z, and a turn that takes z to x and x to y.
+    const quarter = [[0, -1, 0], [1, 0, 0], [0, 0, 1]];
+    const corner = [[0, 0, 1], [1, 0, 0], [0, 1, 0]];
     const occurrences = {
       Ma: { occurrenceData: { transform: transform(0), isFixed: true, isHidden: false } },
-      Mb: { occurrenceData: { transform: transform(0.06), isFixed: false, isHidden: true } },
+      Mb: { occurrenceData: { transform: transform(0.06, quarter), isFixed: false, isHidden: true } },
       Mc: { occurrenceData: { transform: transform(0), isFixed: false, isHidden: false } },
+      // Each instance in the Assembly's own frame, those in the sub-assembly too, by the instances' ids alone.
+      S: { occurrenceData: { transform: transform(0.1, quarter), isFixed: false, isHidden: false } },
+      'S.Sa': { occurrenceData: { transform: transform(0.1, quarter), isFixed: false, isHidden: false } },
+      'S.Sb': { occurrenceData: { transform: transform(0.2, corner), isFixed: false, isHidden: true } },
     };
     Object.assign(root.btTs.graphics.viewer.getActiveViewer(), { getModelViewManagers: () => ({ getManager: () => ({ assemblies: { e1: { occurrences } } }) }) });
     expect(onshapePage({ fail: [] }, root).call('assembly.tree', {})).toEqual({
       value: {
         instances: [
-          { id: 'Ma', name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], fixed: true, hidden: false, suppressed: false, folder: null },
-          { id: 'Mb', name: 'Gear <1>', source: { documentId: 'd2', elementId: 'p2', partId: 'JKD', versionId: 'v1' }, outOfDate: true, position: [60, 20, -12.5], fixed: false, hidden: true, suppressed: true, folder: null },
-          { id: 'Me', name: 'Bolt <1>', source: { documentId: 'd3', elementId: 'p3', partId: 'JBD', versionId: 'v1' }, outOfDate: false, position: [0, 0, 0], fixed: false, hidden: false, suppressed: false, folder: null },
-          { id: 'Mf', name: 'Shaft <1>', source: { documentId: 'd4', elementId: 'p4', partId: 'JCD', versionId: 'v1' }, outOfDate: false, position: [0, 0, 0], fixed: false, hidden: false, suppressed: false, folder: null },
-          { id: 'Mc', name: 'Part 1 <2>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], fixed: false, hidden: false, suppressed: false, folder: 'G1' },
+          { id: 'Ma', path: ['Ma'], name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: true, hidden: false, suppressed: false, folder: null },
+          { id: 'Mb', path: ['Mb'], name: 'Gear <1>', source: { documentId: 'd2', elementId: 'p2', partId: 'JKD', versionId: 'v1' }, outOfDate: true, position: [60, 20, -12.5], axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] }, fixed: false, hidden: true, suppressed: true, folder: null },
+          { id: 'Me', path: ['Me'], name: 'Bolt <1>', source: { documentId: 'd3', elementId: 'p3', partId: 'JBD', versionId: 'v1' }, outOfDate: false, position: [0, 0, 0], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
+          { id: 'Mf', path: ['Mf'], name: 'Shaft <1>', source: { documentId: 'd4', elementId: 'p4', partId: 'JCD', versionId: 'v1' }, outOfDate: false, position: [0, 0, 0], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
+          { id: 'Mc', path: ['Mc'], name: 'Part 1 <2>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], axes: { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: 'G1' },
+          {
+            id: 'S',
+            path: ['S'],
+            name: 'Drive <1>',
+            source: { documentId: 'd1', elementId: 'a2', partId: '', versionId: '' },
+            outOfDate: false,
+            position: [100, 20, -12.5],
+            axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] },
+            fixed: false,
+            hidden: false,
+            suppressed: false,
+            folder: null,
+            instances: [
+              { id: 'Sa', path: ['S', 'Sa'], name: 'Part 1 <1>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [100, 20, -12.5], axes: { x: [0, 1, 0], y: [-1, 0, 0], z: [0, 0, 1] }, fixed: false, hidden: false, suppressed: false, folder: null },
+              { id: 'Sb', path: ['S', 'Sb'], name: 'Part 1 <2>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [200, 20, -12.5], axes: { x: [0, 1, 0], y: [0, 0, 1], z: [1, 0, 0] }, fixed: false, hidden: true, suppressed: true, folder: 'G2' },
+            ],
+          },
         ],
         folders: [{ id: 'G1', name: 'Pair', folder: null, holds: ['Mc'] }],
         mates: [{ id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'] }],

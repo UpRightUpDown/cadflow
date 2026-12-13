@@ -3,7 +3,7 @@ import { outsideEventNames, type OutsideEvent, type OutsideEventName, type Watch
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
-import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PagePackage, type PagePlace, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
+import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type OutsideAction, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { fits, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
@@ -54,7 +54,13 @@ interface PageState {
   waiting: { name: EventName; event: object }[] | null;
   /** What each package shows in the shell's top row while this page is on screen. */
   topRow: Map<string, TopRowItem>;
+  /** How far the step of changes running in this page has got, as it last said. */
+  step: StepProgress | null;
+  /** The panels each package has open in this page, by id. */
+  panels: Map<string, Set<string>>;
 }
+
+type StepProgress = NonNullable<Extract<PageMessage, { type: 'step' }>['step']>;
 
 /** Why a package's code stopped in a tab: the place is in the developer's source when its source map says. */
 interface Failure {
@@ -115,8 +121,10 @@ export class PackagePages {
   readonly #callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
   readonly #runCommand: (pkg: string, command: string) => void;
   #active: () => number | null = () => null;
-  #outside: (name: OutsideEventName, event: OutsideEvent['data'], page?: number) => void = () => {};
+  #outside: (name: OutsideEventName | (string & {}), event: OutsideEvent['data'], page?: number) => void = () => {};
   #outsideWatch: WatchedOutside[] = [];
+  // The packages whose own events pages send, for an outside program that reads them.
+  #outsidePackages: string[] = [];
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
   #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; name: string; keepCode: boolean }>();
   #nextCall = 1;
@@ -162,18 +170,22 @@ export class PackagePages {
   }
 
   /** Where outside control hears what happened, with the page it happened in. */
-  setOutside(hear: (name: OutsideEventName, event: OutsideEvent['data'], page?: number) => void): void {
+  setOutside(hear: (name: OutsideEventName | (string & {}), event: OutsideEvent['data'], page?: number) => void): void {
     this.#outside = hear;
   }
 
-  /** Asks every page to watch for the events only it sees, while an outside program reads them. */
-  watchOutside(names: WatchedOutside[]): void {
+  /**
+   * Asks every page to watch for the events only it sees, and to send the events of `packages`,
+   * while an outside program reads them.
+   */
+  watchOutside(names: WatchedOutside[], packages: string[] = []): void {
     this.#outsideWatch = names;
-    for (const page of this.#pages.values()) if (page.ready) page.link.send({ type: 'outside', events: names });
+    this.#outsidePackages = packages;
+    for (const page of this.#pages.values()) if (page.ready) page.link.send({ type: 'outside', events: names, packages });
   }
 
   attach(link: PageLink): void {
-    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map() });
+    this.#pages.set(link.id, { link, ready: false, generation: 0, place: 'none', checks: null, given: new Set(), started: new Map(), failed: new Map(), listening: [], document: null, told: new Set(), waiting: null, topRow: new Map(), panels: new Map(), step: null });
   }
 
   detach(id: number): void {
@@ -391,6 +403,8 @@ export class PackagePages {
         page.listening = [];
         page.told.clear();
         page.topRow.clear();
+        page.step = null;
+        page.panels.clear();
         page.ready = true;
         page.given.clear();
         page.started.clear();
@@ -400,7 +414,7 @@ export class PackagePages {
         if (page.place !== 'none') this.#outside('place.changed', { place: 'none' }, id);
         page.place = 'none';
         this.#send(page);
-        if (this.#outsideWatch.length > 0) page.link.send({ type: 'outside', events: this.#outsideWatch });
+        if (this.#outsideWatch.length > 0 || this.#outsidePackages.length > 0) page.link.send({ type: 'outside', events: this.#outsideWatch, packages: this.#outsidePackages });
         break;
       case 'place':
         if (message.place !== page.place) this.#outside('place.changed', { place: message.place }, id);
@@ -455,6 +469,12 @@ export class PackagePages {
       case 'watched':
         if (this.#outsideWatch.includes(message.name)) this.#outside(message.name, message.event, id);
         break;
+      case 'packageEvent': {
+        // Only an event the package declares, from a package outside programs may hear now.
+        const declared = this.#source().find((p) => p.id === message.package)?.events.some((e) => e.id === message.name);
+        if (declared && this.#outsidePackages.includes(message.package)) this.#outside(message.name, message.event, id);
+        break;
+      }
       case 'listening':
         page.listening = message.listeners;
         break;
@@ -519,6 +539,17 @@ export class PackagePages {
         if (message.item) page.topRow.set(message.package, message.item);
         else page.topRow.delete(message.package);
         break;
+      case 'step':
+        page.step = message.step;
+        break;
+      case 'panels': {
+        // Kept by package, so a package whose manifest broke still clears what it had open.
+        const declared = this.#source().find((p) => p.id === message.package)?.panels.map((p) => p.id) ?? [];
+        const open = message.open.filter((panel) => declared.includes(panel));
+        if (open.length > 0) page.panels.set(message.package, new Set(open));
+        else page.panels.delete(message.package);
+        break;
+      }
       case 'runCommand': {
         // Only a command of the package that asked, which runs as any click in cadflow's screens does.
         const declared = this.#commandsOf(message.package);
@@ -553,6 +584,11 @@ export class PackagePages {
     return places.includes('onshape') ? page.place !== 'none' : places.includes(page.place as Place);
   }
 
+  /** Whether a package's panel is open in the tab on screen. */
+  panelOpen(pkg: string, id: string): boolean {
+    return this.#activePage()?.panels.get(pkg)?.has(id) ?? false;
+  }
+
   /** What the packages started in the tab on screen show in the shell's top row, in the person's order. */
   topRow(): { package: string; item: TopRowItem }[] {
     const page = this.#activePage();
@@ -561,6 +597,23 @@ export class PackagePages {
       const item = page.topRow.get(p.id);
       return item && page.started.get(p.id) === p.revision ? [{ package: p.id, item }] : [];
     });
+  }
+
+  /** What the step of changes running in the tab on screen has done, from 0 to 1, said for the person. */
+  step(): { text: string; done: number } | null {
+    const step = this.#activePage()?.step;
+    if (!step) return null;
+    const who = step.package === 'outside' ? 'An outside program' : this.#names(step.package);
+    const where = step.place === 'partStudio' ? 'the Part Studio' : 'the Assembly';
+    return { text: `${who} is changing ${where}: ${step.done} of ${step.of}`, done: step.of === 0 ? 0 : step.done / step.of };
+  }
+
+  /** Asks the step running in a page, the tab on screen unless named, to stop before its next change, and answers whether one runs. */
+  stopStep(pageId: number | null = this.activeId()): boolean {
+    const page = pageId === null ? undefined : this.#pages.get(pageId);
+    if (!page?.step) return false;
+    page.link.send({ type: 'stopStep' });
+    return true;
   }
 
   #commandsOf(pkg: string): string[] {
@@ -601,15 +654,30 @@ export class PackagePages {
     return this.#ask(pageId, this.#names(pkg), 'the code', true, (call) => ({ type: 'eval', call, package: pkg, code }));
   }
 
-  #ask(pageId: number | null, name: string, what: string, keepCode: boolean, message: (call: number) => MainToPage): Promise<unknown> {
+  /**
+   * Shows or changes what an outside program shows in a page, in cadflow's world for outside
+   * programs there, waiting up to `wait` for the person.
+   */
+  screen(pageId: number | null, action: OutsideAction, args: JsonObject, wait = longestRun): Promise<unknown> {
+    const page = pageId === null ? undefined : this.#pages.get(pageId);
+    if (!page || !page.ready || !isOnshapeDocument(page.link.url())) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab is not an Onshape document, or is still loading.'));
+    return this.#ask(pageId, 'outside control', `screen.${action}`, true, (call) => ({ type: 'screen', call, action, args }), wait);
+  }
+
+  /** Which load of a page this is, counting up each time it loads, or null once it closed. */
+  loadOf(pageId: number): number | null {
+    return this.#pages.get(pageId)?.generation ?? null;
+  }
+
+  #ask(pageId: number | null, name: string, what: string, keepCode: boolean, message: (call: number) => MainToPage, wait = longestRun): Promise<unknown> {
     const page = pageId === null ? undefined : this.#pages.get(pageId);
     if (!page) return Promise.reject(new OperationError('not-available', pageId === null ? 'No tab is open.' : 'The tab it was asked for in closed.'));
     const call = this.#nextCall++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#calls.delete(call);
-        reject(new OperationError('failed', `${name}: ${what} did not finish within ${longestRun / 1000} seconds.`));
-      }, longestRun);
+        reject(new OperationError('failed', `${name}: ${what} did not finish within ${wait / 1000} seconds.`));
+      }, wait);
       this.#calls.set(call, { page: page.link.id, resolve, reject, timer, name, keepCode });
       page.link.send(message(call));
     });

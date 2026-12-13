@@ -18,7 +18,7 @@ export type PlannedConnector = { origin: string } | { connector: string };
 /** A point in the Assembly, in metres. */
 type Point = [number, number, number];
 /** A face or edge of an instance at the top of the Assembly, by the instance's id and Onshape's id of the face or edge. */
-type PlannedEntity = { instance: string; id: string };
+type PlannedEntity = { instance: string; id: string } | { path: string[]; id: string };
 /** A part of Onshape's standard content, by the four choices its Insert dialog offers. */
 export interface StandardContent {
   standard: string;
@@ -28,6 +28,7 @@ export interface StandardContent {
 }
 export type PlannedAssemblyChange =
   | { insert: { from: string | OtherDocumentTab | StandardContent; part?: string; ref?: string; at: Point; onto?: PlannedConnector; configuration?: Record<string, string> } }
+  | { replace: string; with: { from: string | OtherDocumentTab | StandardContent; part?: string; configuration?: Record<string, string> }; all?: boolean }
   | { suppress: string; suppressed: boolean }
   | { group: { holds: string[]; name?: string; ref?: string } }
   | { pattern: { type: 'LINEAR'; seeds: string[]; direction: PlannedEntity; distance: string; count: number; ref?: string } }
@@ -56,7 +57,11 @@ const id = z.string().min(1).max(200);
 const name = z.string().min(1).max(200);
 const point = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
 const connector = z.union([z.strictObject({ origin: id }), z.strictObject({ connector: id })]);
-const entity = z.strictObject({ instance: id, id });
+// A face or edge of an instance, by the instance's id or ref, or by its path from the top as a
+// picked Item has it, whose other fields are let through.
+const entity = z.union([z.strictObject({ instance: id, id }), z.object({ path: z.array(id).min(1).max(50), id, instance: z.never().optional() })], {
+  error: 'give a face or edge of an instance as { instance, id }, { path, id } or an Item the selection gives',
+});
 const instances = z.array(id).min(1).max(100);
 const count = z.number().int().min(2).max(2500);
 const quantity = z.string().min(1).max(100);
@@ -70,6 +75,7 @@ const kinds = {
   insert: z.strictObject({
     insert: z.strictObject({ from, part: name.optional(), ref: id.optional(), at: point.optional(), onto: connector.optional(), configuration: z.record(id, name).optional() }),
   }),
+  replace: z.strictObject({ replace: id, with: z.strictObject({ from, part: name.optional(), configuration: z.record(id, name).optional() }), all: z.boolean().optional() }),
   suppress: z.strictObject({ suppress: id }),
   unsuppress: z.strictObject({ unsuppress: id }),
   group: z.strictObject({ group: z.strictObject({ holds: z.array(id).min(2).max(100), name: name.optional(), ref: id.optional() }) }),
@@ -125,6 +131,7 @@ function planOne(change: unknown): PlannedAssemblyChange {
     if (typeof rest.from === 'object' && 'standard' in rest.from && rest.part !== undefined) throw new Unplannable(': standard content is inserted whole, with no part.');
     return { insert: { ...rest, at: metres(at ?? [0, 0, 0]), ...(onto ? { onto } : {}) } };
   }
+  if ('replace' in c && typeof c.with.from === 'object' && 'standard' in c.with.from && c.with.part !== undefined) throw new Unplannable(': standard content is inserted whole, with no part.');
   if ('mate' in c) {
     const [first, second] = c.mate.between;
     if (JSON.stringify(first) === JSON.stringify(second)) throw new Unplannable(': a mate joins two different connectors.');

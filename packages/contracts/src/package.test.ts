@@ -45,6 +45,11 @@ describe('a manifest with host code', () => {
     ]);
   });
 
+  it("refuses an event named like one of cadflow's, so outside programs cannot mistake it for one", () => {
+    const tab = { ...acmeManifest, id: 'tab', commands: [], settings: [], functions: [], panels: [], events: [{ id: 'tab.opened', kind: 'after', description: 'A tab opened.' }] };
+    expect(problems(tab)).toEqual(["events.0.id: tab.opened is one of cadflow's events"]);
+  });
+
   it('keeps the app place on its own, since a command runs either in the host or in a tab', () => {
     const mixed = { ...hosted, commands: [{ id: 'acme.tally', title: 'Tally', places: ['app', 'partStudio'] }] };
     expect(problems(mixed)).toEqual(['commands.0.places: app runs in the host, so it cannot share a command with a place in a tab']);
@@ -122,5 +127,35 @@ describe('the settings a manifest declares', () => {
     expect(problems([{ id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.format', is: '' } }])).toEqual([
       'settings.0.when.setting: A setting cannot wait on itself',
     ]);
+  });
+});
+
+describe('a manifest with panels', () => {
+  const problems = (value: unknown) => manifest.safeParse(value).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
+  const withPanels = (panels: unknown[], more: object = {}) => ({ ...acmeManifest, panels, ...more });
+
+  it('takes side and float panels, a float in a corner of its own or none', () => {
+    const parsed = manifest.parse(
+      withPanels([
+        { id: 'acme.panel', title: 'Acme', place: 'side' },
+        { id: 'acme.keys', title: 'Keys', place: 'float', corner: 'top-left' },
+        { id: 'acme.note', title: 'Note', place: 'float' },
+      ]),
+    );
+    expect(parsed.panels.map((p) => p.corner)).toEqual([undefined, 'top-left', undefined]);
+  });
+
+  it("starts each panel's id with the package's, once, and leaves the commands it makes free", () => {
+    expect(problems(withPanels([{ id: 'globex.panel', title: 'Globex', place: 'side' }]))).toEqual(["panels.0.id: Start it with the package's id: acme."]);
+    expect(problems(withPanels([{ id: 'acme.panel', title: 'A', place: 'side' }, { id: 'acme.panel', title: 'B', place: 'side' }]))).toEqual(['panels.1.id: acme.panel is declared twice']);
+    expect(problems(withPanels([{ id: 'acme.count', title: 'A', place: 'side' }], { commands: [{ id: 'acme.count.show', title: 'Show' }] }))).toEqual([
+      'panels.0.id: acme.count.show is already one of your commands, and the panel makes a command with that id',
+    ]);
+  });
+
+  it('puts a corner only on a float panel, and needs page code to draw it', () => {
+    expect(problems(withPanels([{ id: 'acme.panel', title: 'Acme', place: 'side', corner: 'top-left' }]))).toEqual(['panels.0.corner: Only a float panel has a corner']);
+    const { page: _page, host: _host, asks: _asks, ...noPage } = acmeManifest;
+    expect(problems({ ...noPage, commands: [], functions: [{ ...acmeManifest.functions[0] }], panels: [{ id: 'acme.panel', title: 'Acme', place: 'side' }] })).toContain('panels: Page code draws a panel. Add page');
   });
 });

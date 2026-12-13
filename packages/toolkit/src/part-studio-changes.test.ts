@@ -244,6 +244,8 @@ describe('planChanges', () => {
       planChanges([
         { part: 'JID', name: 'Bracket', material: { name: 'Aluminium 6061', density: 2700 }, color: '#FF0000' },
         { part: 'JID', material: { from: 'JKD' }, opacity: 0.5 },
+        { part: 'JID', material: { name: 'Aluminum - 6061' } },
+        { part: 'JID', material: { name: 'Steel', library: 'Shop stock' } },
         { folder: { name: 'Base', holds: ['F1', 'F2'], ref: 'base' } },
         { move: 'F3', into: 'base' },
         { move: 'F3', after: 'base' },
@@ -253,6 +255,8 @@ describe('planChanges', () => {
       plan: [
         { part: 'JID', name: 'Bracket', material: { custom: { name: 'Aluminium 6061', density: 2700 } }, color: [255, 0, 0] },
         { part: 'JID', material: { from: 'JKD' }, opacity: 128 },
+        { part: 'JID', material: { library: { name: 'Aluminum - 6061', library: null } } },
+        { part: 'JID', material: { library: { name: 'Steel', library: 'Shop stock' } } },
         { folder: { name: 'Base', holds: ['F1', 'F2'], ref: 'base' } },
         { move: 'F3', into: 'base' },
         { move: 'F3', after: 'base' },

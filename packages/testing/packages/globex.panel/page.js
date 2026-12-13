@@ -22,11 +22,7 @@ function breakIt() {
   return { broken: true };
 }
 
-let panel = null;
-cadflow.commands.handle('globex.panel.show', () => {
-  panel ??= cadflow.screen.show({ place: 'float', title: 'Globex', corner: 'bottom-left', onClose: () => (panel = null) }, h(Panel));
-  return { shown: true };
-});
+cadflow.screen.panel('globex.panel.watch', () => h(Panel));
 cadflow.commands.handle('globex.panel.break', breakIt);
 cadflow.commands.handle('globex.panel.ping', () => ({ running: true }));
-cadflow.screen.toolbar([{ command: 'globex.panel.show', icon: 'panel-bottom' }]);
+cadflow.screen.toolbar([{ command: 'globex.panel.watch.show', icon: 'panel-bottom' }]);
