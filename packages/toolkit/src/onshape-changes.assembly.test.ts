@@ -1202,7 +1202,12 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual({ value: { angle: 30 } });
     // A suppressed mate holds nothing, though Onshape still answers its last values.
     expect(await step(page, [{ suppress: refs.slide! }], changing)).toHaveProperty('value');
-    expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual({ error: { code: 'rejected', message: 'Slide is suppressed, so it holds nothing. Unsuppress it to read its values.' } });
+    const suppressed = { error: { code: 'rejected', message: 'Slide is suppressed, so it holds nothing to read or drive. Unsuppress it first.' } };
+    expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual(suppressed);
+    expect(await step(page, [{ drive: refs.slide!, to: { angle: 10 } }], changing)).toEqual(suppressed);
+    // A step that unsuppresses the mate first drives it.
+    expect(await step(page, [{ unsuppress: refs.slide! }, { drive: refs.slide!, to: { angle: 45 } }], changing)).toHaveProperty('value');
+    expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual({ value: { angle: 45 } });
   });
 
   it('turns off only driving and reading mates when Onshape\'s mate values are missing', async () => {

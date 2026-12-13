@@ -1128,7 +1128,7 @@ describe('onshapePage', () => {
       ['Mb', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Gear <1>', partOrFeatureId: 'JKD', referenceData: { documentId: 'd2', elementId: 'p2', versionId: 'v1' }, commonFlags: 1 })],
       ['mateList.F1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 1', mateType: 'FASTENED', mateConnectors: ['C1', 'C2'], status: { statusType: 3, statusMsg: 'Mate cannot resolve mate connectors.', suppressed: false }, indexInParent: 1, commonFlags: 2 })],
       ['mateList.F1.C1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: ['Ma'] })],
-      ['mateList.C2', node('assembly.tree.GBTAssemblyTreeMateConnector', { displayName: 'Top', occurrences: ['Mb'], indexInParent: 3 })],
+      ['mateList.C2', node('assembly.tree.GBTAssemblyTreeMateConnector', { displayName: 'Top', occurrences: ['Mb'], indexInParent: 3, commonFlags: 1 })],
       // Standard content, which Onshape never marks out of date.
       ['Me', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Bolt <1>', partOrFeatureId: 'JBD', referenceData: { documentId: 'd3', elementId: 'p3', versionId: 'v1' }, standardContent: true })],
       // From a revision, which Onshape's instance list does not mark from versions either.
@@ -1136,7 +1136,7 @@ describe('onshapePage', () => {
       ['G1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Pair' })],
       ['G1.Mc', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <2>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
       ['Mb.Md', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Inside a subassembly' })],
-      ['mateList.R1', node('assembly.tree.GBTAssemblyTreeMateRelation', { displayName: 'Relation 1', relationType: 'RACK_AND_PINION', mates: ['F1', 'F2'], indexInParent: 2 })],
+      ['mateList.R1', node('assembly.tree.GBTAssemblyTreeMateRelation', { displayName: 'Relation 1', relationType: 'RACK_AND_PINION', mates: ['F1', 'F2'], indexInParent: 2, commonFlags: 1 })],
       // A folder of the mate list, holding a tangent mate, which names its instances itself, and a
       // mate onto a part's own connector, named by the instance and the connector's feature. It is
       // first in the mate list though later in the tree, so its mates come before F1.
@@ -1212,8 +1212,8 @@ describe('onshapePage', () => {
           { id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'], folder: null, hidden: true },
           { id: 'W1', name: 'Welded 1', type: 'other', state: 'suppressed', instances: [null, 'Mb'], folder: null, hidden: false },
         ],
-        connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok', folder: null, hidden: false }],
-        relations: [{ id: 'R1', name: 'Relation 1', type: 'rackAndPinion', mates: ['F1', 'F2'], state: 'ok', folder: null }],
+        connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'suppressed', folder: null, hidden: false }],
+        relations: [{ id: 'R1', name: 'Relation 1', type: 'rackAndPinion', mates: ['F1', 'F2'], state: 'suppressed', folder: null }],
         mateFolders: [{ id: 'K1', name: 'Joints', folder: null, holds: ['F2', 'T1'] }],
         patterns: [{ id: 'P1', name: 'Linear pattern 1', state: 'suppressed' }],
       },
