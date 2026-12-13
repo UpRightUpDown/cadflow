@@ -10,7 +10,7 @@ import { eventsRead } from '@cadflow/contracts/events';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesAgree, packagesInstall } from '@cadflow/contracts/package-install';
 import { commandsRun, shellShow } from '@cadflow/contracts/shell';
-import { findPage, overlayPage, waitFor, type Page } from '../src/devtools.ts';
+import { findPage, waitFor, type Page } from '../src/devtools.ts';
 import { examplePackages, launchApp } from '../src/launcher.ts';
 import { quietStart } from '../src/onshape-session.ts';
 
@@ -51,7 +51,7 @@ for (const theme of ['light', 'dark'] as const) {
     return seen;
   };
   try {
-    const overlay = await overlayPage(profile);
+    const overlay = await findPage(profile, 'the overlay page', (url) => url.endsWith('#overlay'));
     opened.push(overlay);
     // The shell's own page is the one the overlay's address ends differently from.
     const shell = await findPage(profile, 'the shell page', (url) => url.startsWith('file:') && !url.endsWith('#overlay'));
