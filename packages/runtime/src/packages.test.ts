@@ -881,6 +881,10 @@ describe('Packages with hosts', () => {
     cadflow.functions.handle('acme.parts.read', async (args) => {
       if (args.file === 'number') return 5;
       if (args.file === 'pick') return cadflow.files.read(await cadflow.files.pick());
+      if (args.file === 'count') return new Promise((resolve) => {
+        const note = cadflow.screen.progress('Counting', { onCancel: () => resolve('cancelled') });
+        note.update('Counting 1 of 3', 1 / 3);
+      });
       if (args.file === 'none' || args.file === 'odd') { const e = new Error('Not there.'); e.code = args.file === 'none' ? 'no-file' : 'odd'; throw e; }
       return cadflow.files.read(folder() + '/' + args.file);
     });
@@ -1014,6 +1018,32 @@ describe('Packages with hosts', () => {
       expect(() => settings.set('acme.parts.folder', path)).toThrow(expect.objectContaining({ code: 'invalid-value' }));
     }
     settings.set('acme.parts.folder', join(folder, 'parts'));
+  });
+
+  it("shows a host's progress note in each tab, named for its package, and cancels it from the tab, the palette or outside control", async () => {
+    const { packages, commands } = withHosts();
+    packages.allowOutside('acme.parts', true);
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    expect(commands.available('hosts.cancel')).toBe(false);
+    await expect(commands.run('hosts.cancel', { source: 'outside' })).rejects.toMatchObject({ code: 'not-available' });
+    const count = () => packages.callFunction('acme.parts.read', { file: 'count' });
+    let counting = count();
+    await vi.waitUntil(() => tab.last('hostTasks')?.tasks[0]?.done !== undefined);
+    expect(tab.last('hostTasks')).toEqual({ type: 'hostTasks', tasks: [{ id: 'acme.parts/1', text: 'Acme parts: Counting 1 of 3', done: 1 / 3, cancellable: true }] });
+    expect(commands.available('hosts.cancel')).toBe(true);
+    // The note's own Cancel, in the tab.
+    packages.pages.receive(1, { type: 'cancelHostTask', id: 'acme.parts/1' });
+    expect(await counting).toEqual({ result: 'cancelled' });
+    await vi.waitUntil(() => tab.last('hostTasks')?.tasks.length === 0);
+    // The palette, a key and outside control all run the command.
+    for (const source of ['shell', 'key', 'outside'] as const) {
+      counting = count();
+      await vi.waitUntil(() => commands.available('hosts.cancel'));
+      await commands.run('hosts.cancel', { source });
+      expect(await counting).toEqual({ result: 'cancelled' });
+    }
+    expect(commands.available('hosts.cancel')).toBe(false);
   });
 
   it("refuses a file the person picked inside cadflow's own user folder, and reads one outside it", async () => {

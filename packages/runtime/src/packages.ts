@@ -190,6 +190,7 @@ export class Packages {
         void this.#commands.run(command, { source: 'shell' }).catch((error: unknown) => {
           this.#log('warn', pkg, `${command}: ${error instanceof Error ? error.message : String(error)}`);
         }),
+      cancelHostTask: (id) => this.hosts.cancel(id),
     });
     this.hosts = new Hosts({
       spawn:
@@ -200,9 +201,22 @@ export class Packages {
       ...(options.hosts?.limits ? { limits: options.hosts.limits } : {}),
       log: options.log,
       say: (text, tone) => this.pages.say(text, tone),
-      onChange: options.onChange,
+      onChange: () => {
+        // A note names its package, since it is not tied to the tab it shows in.
+        this.pages.hostTasks(this.hosts.tasks().map(({ id, package: pkg, text, done, cancellable }) => ({ id, text: `${this.#find(pkg)?.entry.manifest?.name ?? pkg}: ${text}`, ...(done === undefined ? {} : { done }), cancellable })));
+        options.onChange();
+      },
       callOut: (from, id, args) => this.#callOut(from, id, args),
       ...(options.hosts?.pick ? { pick: this.#guardPick(options.hosts.pick) } : {}),
+    });
+    // Cancelling acts on whatever the newest note is about, so it has no default key.
+    options.commands.register({
+      id: 'hosts.cancel',
+      title: 'Cancel what a package is doing',
+      available: () => this.hosts.tasks().some((task) => task.cancellable),
+      run: () => {
+        if (!this.hosts.cancel()) throw new OperationError('not-available', 'No package is doing anything that can be cancelled.');
+      },
     });
     // Every command runs through its chain in the tab on screen.
     options.commands.setChain((event, final) => this.pages.command(event, final));

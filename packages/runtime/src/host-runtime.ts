@@ -95,6 +95,26 @@ const bootstrap = `'use strict';
     const functions = new M();
     const timers = new M();
     let nextTimer = 1;
+    // The progress notes shown, by number, with what their Cancel calls.
+    const notes = new M();
+    let nextNote = 1;
+    const progress = (text, options) => {
+      const { onCancel } = options || {};
+      if (typeof text !== 'string') throw fail('invalid-args', 'Give progress the text to show.');
+      if (onCancel !== undefined && typeof onCancel !== 'function') throw fail('invalid-args', 'onCancel must be a function.');
+      const task = nextNote++;
+      notes.set(task, onCancel);
+      const cancellable = onCancel !== undefined;
+      send({ op: 'progress', task, text, cancellable });
+      return freeze({
+        update: (next, done) => {
+          if (typeof next !== 'string') throw fail('invalid-args', 'Give update the text to show.');
+          if (done !== undefined && (typeof done !== 'number' || !Number.isFinite(done))) throw fail('invalid-args', 'done is a number from 0 to 1.');
+          if (notes.has(task)) send({ op: 'progress', task, text: next, cancellable, ...(done === undefined ? {} : { done: Math.min(1, Math.max(0, done)) }) });
+        },
+        end: () => { if (notes.delete(task)) send({ op: 'progressEnd', task }); },
+      });
+    };
     const timer = (repeat) => (fn, ms, ...args) => {
       if (typeof fn !== 'function') return 0;
       const id = nextTimer++;
@@ -153,7 +173,7 @@ const bootstrap = `'use strict';
       view: freeze({ turnTo: pageOnlyAsync('view.turnTo'), fit: pageOnlyAsync('view.fit'), camera: pageOnlyAsync('view.camera'), setCamera: pageOnlyAsync('view.setCamera'), namedViews: pageOnlyAsync('view.namedViews'), showNamedView: pageOnlyAsync('view.showNamedView'), renderMode: pageOnlyAsync('view.renderMode'), setRenderMode: pageOnlyAsync('view.setRenderMode'), section: pageOnlyAsync('view.section'), setSection: pageOnlyAsync('view.setSection'), graphics: pageOnlyAsync('view.graphics'), setGraphics: pageOnlyAsync('view.setGraphics'), setPartLook: pageOnlyAsync('view.setPartLook'), highlight: pageOnlyAsync('view.highlight'), isolate: pageOnlyAsync('view.isolate') }),
       selection: freeze({ items: pageOnlyAsync('selection.items'), pointer: pageOnlyAsync('selection.pointer'), set: pageOnlyAsync('selection.set') }),
       onshape: freeze({ commands: pageOnlyAsync('onshape.commands'), run: pageOnlyAsync('onshape.run'), commit: pageOnlyAsync('onshape.commit'), closeDialog: pageOnlyAsync('onshape.closeDialog'), undo: pageOnlyAsync('onshape.undo'), redo: pageOnlyAsync('onshape.redo') }),
-      screen: freeze({ show: pageOnly('screen.show'), progress: pageOnly('screen.progress'), ask: pageOnlyAsync('screen.ask'), pick: pageOnlyAsync('screen.pick'), takeInput: pageOnly('screen.takeInput'), topRow: pageOnly('screen.topRow'), toolbar: pageOnly('screen.toolbar'), menu: pageOnly('screen.menu') }),
+      screen: freeze({ show: pageOnly('screen.show'), progress, ask: pageOnlyAsync('screen.ask'), pick: pageOnlyAsync('screen.pick'), takeInput: pageOnly('screen.takeInput'), topRow: pageOnly('screen.topRow'), toolbar: pageOnly('screen.toolbar'), menu: pageOnly('screen.menu') }),
       notify: (text) => { send({ op: 'notice', text: S(text) }); },
       log: log('info'),
     });
@@ -187,6 +207,11 @@ const bootstrap = `'use strict';
         if (!t) return;
         if (!t.repeat) timers.delete(m.id);
         try { t.fn(...t.args); } catch (error) { send({ op: 'log', level: 'error', message: 'A timer failed: ' + describe(error) }); }
+      } else if (m.kind === 'cancel') {
+        if (!notes.has(m.task)) return;
+        const onCancel = notes.get(m.task);
+        notes.delete(m.task);
+        try { onCancel(); } catch (error) { send({ op: 'log', level: 'error', message: 'The onCancel of a progress note failed: ' + describe(error) }); }
       } else if (m.kind === 'settings') {
         settings = m.values;
       } else if (m.kind === 'call' || m.kind === 'run') {
@@ -210,6 +235,8 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('notice'), text: z.string() }),
   z.object({ op: z.literal('timer'), id, ms: z.number(), repeat: z.boolean() }),
   z.object({ op: z.literal('untimer'), id }),
+  z.object({ op: z.literal('progress'), task: id, text: z.string(), done: z.number().optional(), cancellable: z.boolean() }),
+  z.object({ op: z.literal('progressEnd'), task: id }),
   z.object({ op: z.literal('call'), id, function: z.string(), args: z.unknown() }),
   z.object({ op: z.literal('files.read'), id, path: z.unknown() }),
   z.object({ op: z.literal('files.list'), id, path: z.unknown() }),
@@ -296,6 +323,10 @@ export function startHost(port: HostPort): void {
         timers.set(m.id, m.repeat ? setInterval(fire, Math.max(m.ms, 1)) : setTimeout(fire, m.ms));
         return;
       }
+      case 'progress':
+        return port.post({ type: 'progress', task: m.task, text: m.text.slice(0, 300), ...(m.done === undefined ? {} : { done: m.done }), cancellable: m.cancellable });
+      case 'progressEnd':
+        return port.post({ type: 'progressEnd', task: m.task });
       case 'untimer':
         clearTimeout(timers.get(m.id));
         timers.delete(m.id);
@@ -392,6 +423,8 @@ export function startHost(port: HostPort): void {
         return toContext({ kind: 'run', call: message.call, name: message.command, args: message.args });
       case 'settings':
         return toContext({ kind: 'settings', values: message.values });
+      case 'cancel':
+        return toContext({ kind: 'cancel', task: message.task });
       case 'ping':
         return port.post({ type: 'pong', ...(port.memory ? { memory: port.memory() } : {}) });
       case 'answer': {

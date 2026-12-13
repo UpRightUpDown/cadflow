@@ -239,4 +239,70 @@ describe('Hosts', () => {
       expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ value: expect.stringMatching(/^not-available: /) });
     });
   });
+
+  describe('progress', () => {
+    // A command that counts in steps the test lets through, with a note it updates and ends.
+    const counting = `
+      const waiting = [];
+      cadflow.functions.handle('acme.step', () => { waiting.splice(0).forEach((wake) => wake()); });
+      cadflow.functions.handle('acme.note', () => { cadflow.screen.progress('Waiting'); });
+      cadflow.functions.handle('acme.go', async (args) => {
+        let stopped = false;
+        let wake;
+        const note = cadflow.screen.progress('Counting', args.cancel ? { onCancel: () => { stopped = true; wake(); } } : {});
+        for (let n = 1; n <= 3; n++) {
+          await new Promise((resolve) => waiting.push((wake = resolve)));
+          if (stopped) return 'stopped at ' + n;
+          note.update('Counting ' + n + ' of 3', n / 3);
+        }
+        note.end();
+        return 'counted';
+      });`;
+    const counter = (limits: Partial<HostLimits> = {}) => {
+      const made = hosts(limits);
+      made.h.sync([spec(counting, { functions: ['acme.go', 'acme.step', 'acme.note'] })]);
+      return made;
+    };
+
+    it('lists the note as the host code updates it, and drops it when it ends', async () => {
+      const { h, until } = counter();
+      const going = h.call('acme', 'acme.go', {}, 'globex');
+      await until(() => h.tasks().length === 1);
+      expect(h.tasks()).toEqual([{ id: 'acme/1', package: 'acme', text: 'Counting', cancellable: false }]);
+      await h.call('acme', 'acme.step', {}, 'globex');
+      await until(() => h.tasks()[0]?.done !== undefined);
+      expect(h.tasks()).toEqual([{ id: 'acme/1', package: 'acme', text: 'Counting 1 of 3', done: 1 / 3, cancellable: false }]);
+      await h.call('acme', 'acme.step', {}, 'globex');
+      await h.call('acme', 'acme.step', {}, 'globex');
+      expect(await going).toEqual({ value: 'counted' });
+      await until(() => h.tasks().length === 0);
+    });
+
+    it('cancels the newest note it can, which calls its onCancel and takes it away', async () => {
+      const { h, until } = counter();
+      const plain = h.call('acme', 'acme.go', {}, 'globex');
+      await until(() => h.tasks().length === 1);
+      const going = h.call('acme', 'acme.go', { cancel: true }, 'globex');
+      await until(() => h.tasks().length === 2);
+      expect(h.tasks().map((t) => [t.id, t.cancellable])).toEqual([['acme/1', false], ['acme/2', true]]);
+      expect(h.cancel()).toBe(true);
+      expect(h.tasks().map((t) => t.id)).toEqual(['acme/1']);
+      expect(await going).toEqual({ value: 'stopped at 1' });
+      // The note without onCancel cannot be cancelled, by name or as the newest.
+      expect(h.cancel('acme/1')).toBe(false);
+      expect(h.cancel()).toBe(false);
+      for (let n = 0; n < 3; n++) await h.call('acme', 'acme.step', {}, 'globex');
+      expect(await plain).toEqual({ value: 'counted' });
+    });
+
+    it('keeps the host running while a note shows, and drops its notes when it stops', async () => {
+      const { h, made, until } = counter({ idle: 20 });
+      await h.call('acme', 'acme.note', {}, 'globex');
+      await until(() => h.tasks().length === 1);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(made[0]!.alive).toBe(true);
+      made[0]!.kill();
+      await until(() => h.tasks().length === 0);
+    });
+  });
 });

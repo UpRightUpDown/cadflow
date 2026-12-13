@@ -1,6 +1,6 @@
 import type { WatchedOutside } from '@cadflow/contracts/events';
 import { eventKinds } from '@cadflow/contracts/package';
-import { type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
+import { type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PageMessage, type PagePackage, type PagePlace, type RunningHost, type TraceEntry } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { sameValue } from './setting-value.ts';
 import { onshapeChanges, withChanges, type OnshapeChanges } from '@cadflow/toolkit/onshape-changes';
@@ -33,7 +33,7 @@ export interface PageHost {
   toolkit(make: typeof onshapeDocument, fail: string[]): OnshapeDocument;
   toolkit(make: typeof onshapeExport, fail: string[]): OnshapeExport;
   /** Makes a new isolated world, gives it `api` as `__cadflowRaw`, and runs the scripts in it in order. */
-  world(id: number, name: string, api: RawApi, scripts: { code: string; url: string }[]): Promise<void>;
+  world(id: number, name: string, api: RawApi | HostNotesApi, scripts: { code: string; url: string }[]): Promise<void>;
   /** Runs one more script in a world `world` made. */
   run(id: number, script: { code: string; url: string }): Promise<void>;
   /**
@@ -73,6 +73,41 @@ interface RawApi {
   /** The package's interface: what the screen library in its world calls. */
   screen: ScreenRaw;
 }
+
+/** What the world that shows the progress notes of packages' hosts gets, as `__cadflowRaw`. */
+interface HostNotesApi {
+  screen: ScreenRaw;
+  /** Hands over what shows the notes; it hears them at once, and each time they change. */
+  onTasks(fn: (tasks: HostTaskNote[]) => void): void;
+  /** The person pressed a note's Cancel. */
+  cancel(id: string): void;
+}
+
+// The progress notes of packages' hosts, which have no world in a page, show from a world of
+// cadflow's own through the same screen library, so they look as a package's own notes do. It
+// shows each note it is given, keeps it up to date, and ends a note that went.
+const hostNotes = `(() => {
+  const raw = globalThis.__cadflowRaw;
+  const screen = globalThis.__cadflowScreen(raw.screen);
+  delete globalThis.__cadflowScreen;
+  const shown = new Map();
+  const cancelled = new Set();
+  raw.onTasks((tasks) => {
+    const now = new Set(tasks.map((task) => task.id));
+    for (const [id, note] of shown) if (!now.has(id)) { shown.delete(id); note.end(); }
+    for (const id of cancelled) if (!now.has(id)) cancelled.delete(id);
+    for (const task of tasks) {
+      if (cancelled.has(task.id)) continue;
+      let note = shown.get(task.id);
+      if (!note) {
+        const onCancel = () => { shown.delete(task.id); cancelled.add(task.id); raw.cancel(task.id); };
+        note = screen.progress(task.text, task.cancellable ? { onCancel } : {});
+        shown.set(task.id, note);
+      }
+      note.update(task.text, task.done);
+    }
+  });
+})()`;
 
 /**
  * What the bootstrap's wrapper of a package's handler answers. It never throws: an error copied
@@ -374,6 +409,30 @@ const settleFor = 10_000;
  */
 export function startPage(host: PageHost): void {
   const running = new Map<string, Running>();
+  // The world that shows hosts' progress notes, made when the first note comes.
+  let notesWorld: { tasks: HostTaskNote[]; show: ((tasks: HostTaskNote[]) => void) | null } | null = null;
+  function showHostTasks(tasks: HostTaskNote[]): void {
+    if (!host.screen) return;
+    if (!notesWorld) {
+      if (tasks.length === 0) return;
+      const made = { tasks, show: null as ((tasks: HostTaskNote[]) => void) | null };
+      notesWorld = made;
+      // Its interface is cadflow's, under an id no package can have.
+      const owner: PagePackage = { id: ':hosts', name: 'cadflow', revision: 0, code: '', file: '', settings: {}, functions: [], events: [], needs: [], commands: [] };
+      const api: HostNotesApi = {
+        screen: screen.raw(owner, () => true),
+        onTasks: (fn) => {
+          made.show = fn;
+          fn(made.tasks);
+        },
+        cancel: (id) => host.send({ type: 'cancelHostTask', id: String(id) }),
+      };
+      void host.world(nextWorld++, 'hosts', api, [{ code: host.screen.library, url: 'cadflow-package:///screen.js' }, { code: hostNotes, url: 'cadflow-package:///host-notes.js' }]);
+      return;
+    }
+    notesWorld.tasks = tasks;
+    notesWorld.show?.(tasks);
+  }
   // Code that failed as it started is not run again in this page, so what it left behind does not
   // pile up; a new revision gets a new try.
   const failedHere = new Set<string>();
@@ -1154,6 +1213,9 @@ export function startPage(host: PageHost): void {
         break;
       case 'eval':
         void evaluate(message.call, message.package, message.code);
+        break;
+      case 'hostTasks':
+        showHostTasks(message.tasks);
         break;
       case 'chain':
         void runChain(message.chain, message.name, message.event);

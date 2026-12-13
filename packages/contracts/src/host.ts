@@ -47,6 +47,8 @@ export type MainToHost =
   | { type: 'settings'; values: Record<string, SettingValue> }
   /** Asks whether the host still answers. It answers `pong`. */
   | { type: 'ping' }
+  /** The person cancelled a progress note the host showed with a way to cancel. */
+  | { type: 'cancel'; task: number }
   /** The answer to a function the host's code called, or to its pick, readPicked or writePicked. */
   | { type: 'answer'; call: number; value?: unknown; error?: { code: string; message: string } };
 
@@ -72,6 +74,9 @@ export const hostMessage = z.discriminatedUnion('type', [
   // The host's code asks the person to pick a file in a dialog; the main process keeps its path and
   // answers a number for it, which only this host's readPicked and writePicked take.
   z.object({ type: z.literal('pick'), call: z.number().int(), save: z.boolean(), title: text(200), filters: pickFilters }),
+  // A progress note the host's code shows, or changes, until it ends it.
+  z.object({ type: z.literal('progress'), task: z.number().int(), text: text(300), done: z.number().min(0).max(1).optional(), cancellable: z.boolean() }),
+  z.object({ type: z.literal('progressEnd'), task: z.number().int() }),
   z.object({ type: z.literal('readPicked'), call: z.number().int(), picked: z.number().int() }),
   z.object({ type: z.literal('writePicked'), call: z.number().int(), picked: z.number().int(), text: z.string().max(largestHostFile) }),
 ]);

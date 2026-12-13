@@ -86,7 +86,19 @@ export type MainToPage =
   /** The events an outside program reads that only the page sees: it watches for them and answers `watched`. */
   | { type: 'outside'; events: WatchedOutside[] }
   /** Runs code in a package's world, for an outside program. The page answers `result` or `error`, as for `run`. */
-  | { type: 'eval'; call: number; package: string; code: string };
+  | { type: 'eval'; call: number; package: string; code: string }
+  /** The progress notes packages' hosts show, which the page shows at the bottom of the 3D view. */
+  | { type: 'hostTasks'; tasks: HostTaskNote[] };
+
+/** A progress note of a package's host, as a page shows it: its text names the package. */
+export interface HostTaskNote {
+  id: string;
+  text: string;
+  /** How much is done, from 0 to 1, when the host's code says. */
+  done?: number;
+  /** Whether it has a Cancel. */
+  cancellable: boolean;
+}
 
 const packageId = z.string().max(60);
 /** A text cut to `max` characters, for what a page or a host sends. */
@@ -176,6 +188,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('topRow'), package: packageId, item: topRowItem.nullable() }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.
   z.object({ type: z.literal('runCommand'), package: packageId, command: z.string().max(200) }),
+  // The person pressed Cancel on a progress note of a package's host.
+  z.object({ type: z.literal('cancelHostTask'), id: z.string().max(100) }),
 ]);
 export type TraceEntry = z.input<typeof traceEntry>;
 export type PageMessage = z.infer<typeof pageMessage>;

@@ -3,7 +3,7 @@ import { outsideEventNames, type OutsideEvent, type OutsideEventName, type Watch
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
-import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PagePackage, type PagePlace, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
+import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type PagePackage, type PagePlace, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { fits, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
@@ -84,6 +84,8 @@ function isOnshapeDocument(url: string): boolean {
 // A command that has not answered by then has failed; the page may have hung.
 const longestRun = 60_000;
 const noticeShown = 8000;
+// Host progress notes reach the pages at most this often, in milliseconds.
+const hostTasksEvery = 100;
 // How long a page may stay silent while a chain runs in it. A running chain says it is alive
 // every few seconds, so a page that says nothing for this long is frozen or gone.
 const chainWait = 15_000;
@@ -114,6 +116,9 @@ export class PackagePages {
   readonly #hosts: () => RunningHost[];
   readonly #callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
   readonly #runCommand: (pkg: string, command: string) => void;
+  readonly #cancelHostTask: (id: string) => void;
+  #hostTasks: HostTaskNote[] = [];
+  #hostTasksTimer: NodeJS.Timeout | undefined;
   #active: () => number | null = () => null;
   #outside: (name: OutsideEventName, event: OutsideEvent['data'], page?: number) => void = () => {};
   #outsideWatch: WatchedOutside[] = [];
@@ -142,8 +147,11 @@ export class PackagePages {
     callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
     /** Runs a package's own command, as the person asked for it from its entry in Onshape's toolbar or menu. */
     runCommand: (pkg: string, command: string) => void;
+    /** Cancels a progress note of a package's host, as the person pressed its Cancel. */
+    cancelHostTask?: (id: string) => void;
   }) {
     this.#runCommand = options.runCommand;
+    this.#cancelHostTask = options.cancelHostTask ?? (() => {});
     this.#locate = options.locate;
     this.packageLog = options.packageLog;
     this.#hosts = options.hosts;
@@ -401,6 +409,7 @@ export class PackagePages {
         page.place = 'none';
         this.#send(page);
         if (this.#outsideWatch.length > 0) page.link.send({ type: 'outside', events: this.#outsideWatch });
+        if (this.#hostTasks.length > 0) page.link.send({ type: 'hostTasks', tasks: this.#hostTasks });
         break;
       case 'place':
         if (message.place !== page.place) this.#outside('place.changed', { place: message.place }, id);
@@ -526,6 +535,8 @@ export class PackagePages {
         this.#runCommand(message.package, message.command);
         return;
       }
+      case 'cancelHostTask':
+        return this.#cancelHostTask(message.id);
       case 'trace':
         for (const each of message.entries) {
           if (each.revision !== current(each.package)) continue;
@@ -683,6 +694,21 @@ export class PackagePages {
     this.#announced.add(key);
     this.#log('warn', 'toolkit', `Onshape's page has changed; these are off: ${failed.map((c) => `${c.piece} (${c.message ?? 'not found'})`).join('; ')}`);
     this.say(`Part of the toolkit is off because Onshape's page has changed (${key}). Packages that use it will say so. Onshape itself is fine.`, 'warning');
+  }
+
+  /**
+   * The progress notes packages' hosts show, for every page to show. A host's code may update a
+   * note many times a second, so the pages hear at most a few times a second.
+   */
+  hostTasks(tasks: HostTaskNote[]): void {
+    const changed = JSON.stringify(tasks) !== JSON.stringify(this.#hostTasks);
+    this.#hostTasks = tasks;
+    if (!changed || this.#hostTasksTimer) return;
+    this.#hostTasksTimer = setTimeout(() => {
+      this.#hostTasksTimer = undefined;
+      for (const page of this.#pages.values()) if (page.ready) page.link.send({ type: 'hostTasks', tasks: this.#hostTasks });
+    }, hostTasksEvery);
+    this.#hostTasksTimer.unref?.();
   }
 
   /** Shows one quiet message in the shell for a few seconds. */

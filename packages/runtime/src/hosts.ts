@@ -33,6 +33,18 @@ export interface PickRequest {
   filters: { name: string; extensions: string[] }[];
 }
 
+/** A progress note a host's code shows, for the tab on screen and the command that cancels it. */
+export interface HostTask {
+  /** The package's id and the note's number: `acme/2`. */
+  id: string;
+  package: string;
+  text: string;
+  /** How much is done, from 0 to 1, when the host's code says. */
+  done?: number;
+  /** Whether it has a Cancel. */
+  cancellable: boolean;
+}
+
 /** What a package's host is doing, as packages.list shows it. */
 interface HostState {
   state: 'stopped' | 'starting' | 'running' | 'off';
@@ -61,6 +73,8 @@ interface Running {
   picked: Map<number, { path: string; save: boolean }>;
   /** Whether its dialog shows, so it cannot stack another. */
   picking: boolean;
+  /** Its progress notes, by number, in the order they began. */
+  tasks: Map<number, Omit<HostTask, 'id' | 'package'>>;
 }
 
 interface Kept {
@@ -175,6 +189,29 @@ export class Hosts {
     return answer.value;
   }
 
+  /** The progress notes of every running host, oldest first. */
+  tasks(): HostTask[] {
+    return [...this.#running.values()].flatMap((running) =>
+      running.stopping ? [] : [...running.tasks].map(([n, task]) => ({ id: `${running.spec.id}/${n}`, package: running.spec.id, ...task })),
+    );
+  }
+
+  /**
+   * Cancels a progress note that has a Cancel, the newest unless named: its host's code hears it
+   * and the note goes. Answers whether there was one.
+   */
+  cancel(id?: string): boolean {
+    const task = id === undefined ? this.tasks().findLast((t) => t.cancellable) : this.tasks().find((t) => t.id === id && t.cancellable);
+    const running = task && this.#running.get(task.package);
+    if (!task || !running) return false;
+    const n = Number(task.id.slice(task.package.length + 1));
+    running.tasks.delete(n);
+    running.process.post({ type: 'cancel', task: n });
+    this.#idleIfQuiet(running);
+    this.#onChange();
+    return true;
+  }
+
   /** Stops every host, as cadflow closes. */
   stopAll(): void {
     for (const running of this.#running.values()) this.#stop(running, 'cadflow is closing');
@@ -223,7 +260,7 @@ export class Hosts {
     const started = new Promise<void>((resolve, reject) => (settle = { resolve, reject }));
     // A call that waits on it handles a failed start; nothing else needs to.
     started.catch(() => {});
-    const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), idle: undefined, lastPong: Date.now(), memory: undefined, stopping: null, fault: null, picked: new Map(), picking: false };
+    const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), idle: undefined, lastPong: Date.now(), memory: undefined, stopping: null, fault: null, picked: new Map(), picking: false, tasks: new Map() };
     this.#running.set(spec.id, running);
     process.onMessage((raw) => this.#receive(running, raw));
     process.onExit(() => this.#exited(running));
@@ -274,6 +311,14 @@ export class Hosts {
         return this.#log(message.level, id, message.message);
       case 'notice':
         return this.#say(`${name}: ${message.text}`, 'info');
+      case 'progress':
+        clearTimeout(running.idle);
+        running.tasks.set(message.task, { text: message.text, ...(message.done === undefined ? {} : { done: message.done }), cancellable: message.cancellable });
+        return this.#onChange();
+      case 'progressEnd':
+        if (!running.tasks.delete(message.task)) return;
+        this.#idleIfQuiet(running);
+        return this.#onChange();
       case 'call':
         return this.#answer(running, message.call, () => this.#callOut(id, message.function, message.args));
       case 'pick':
@@ -334,9 +379,10 @@ export class Hosts {
   // With nothing to do, a host stops after a while; it uses no processor time meanwhile.
   #idleIfQuiet(running: Running): void {
     clearTimeout(running.idle);
-    if (running.calls.size > 0 || running.stopping) return;
+    // A note that shows is work too: the host's code is still at it.
+    if (running.calls.size > 0 || running.tasks.size > 0 || running.stopping) return;
     running.idle = setTimeout(() => {
-      if (running.calls.size === 0) this.#stop(running, 'it had nothing to do');
+      if (running.calls.size === 0 && running.tasks.size === 0) this.#stop(running, 'it had nothing to do');
     }, this.#limits.idle);
     running.idle.unref?.();
   }

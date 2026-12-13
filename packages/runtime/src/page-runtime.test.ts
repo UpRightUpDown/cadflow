@@ -29,7 +29,8 @@ const screenKit = (more: Partial<OnshapeScreen> = {}): OnshapeScreen => ({
 
 // Each package's world is a vm context of its own: separate globals, as an isolated world has.
 // `worldsWait`: each world's code runs only once the promise it gives settles, as an isolated world is made in its own time.
-function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, awake?: (on: boolean) => void) {
+// `library`: a stand-in for cadflow's screen library, which each world runs first.
+function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void>, awake?: (on: boolean) => void, library?: string) {
   const sent: PageMessage[] = [];
   let listener: (message: MainToPage) => void = () => {};
   const worlds: { id: number; name: string; context: Record<string, unknown> }[] = [];
@@ -52,6 +53,7 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
       runInContext(code, worlds.find((w) => w.id === id)!.context, { filename: url });
     },
     ...(awake ? { awake } : {}),
+    ...(library === undefined ? {} : { screen: { library, icon: () => null, dom: undefined as never } }),
   };
   startPage(host);
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -1352,5 +1354,40 @@ describe('startPage', () => {
         { type: 'error', call: 4, code: 'package-off', message: 'acme.b is not running in this tab.' },
       ]);
     });
+  });
+});
+
+describe("the progress notes of packages' hosts", () => {
+  // Records each note the library shows: its text and done as they change, and whether it ended.
+  const library = `globalThis.__cadflowScreen = () => ({ progress: (text, options) => {
+    const note = { text, done: undefined, ended: false, cancel: options && options.onCancel };
+    (globalThis.notes ??= []).push(note);
+    return { update: (t, d) => { note.text = t; note.done = d; }, end: () => { note.ended = true; } };
+  } });`;
+  type Note = { text: string; done?: number; ended: boolean; cancel?: () => void };
+  const task = (id: string, text: string, more: { done?: number; cancellable?: boolean } = {}) => ({ id, text, cancellable: false, ...more });
+
+  it('shows each note in a world of its own, keeps it up to date, ends it when it goes, and sends its Cancel', async () => {
+    const page = tab({}, undefined, undefined, library);
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting', { cancellable: true }), task('globex/1', 'Globex: Reading')] });
+    const notes = () => page.worlds[0]!.context.notes as Note[];
+    expect(page.worlds.map((w) => w.name)).toEqual(['hosts']);
+    expect(notes().map((n) => [n.text, n.ended, typeof n.cancel])).toEqual([['Acme: Counting', false, 'function'], ['Globex: Reading', false, 'undefined']]);
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting 2 of 3', { done: 2 / 3, cancellable: true })] });
+    expect(notes().map((n) => [n.text, n.done, n.ended])).toEqual([['Acme: Counting 2 of 3', 2 / 3, false], ['Globex: Reading', undefined, true]]);
+    notes()[0]!.cancel!();
+    expect(page.of('cancelHostTask')).toEqual([{ type: 'cancelHostTask', id: 'acme/1' }]);
+    // A note cancelled here that the main process still lists is not shown again.
+    await page.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting 2 of 3', { done: 2 / 3, cancellable: true })] });
+    expect(notes()).toHaveLength(2);
+  });
+
+  it('makes no world until a host shows a note, and none in a page without a screen', async () => {
+    const page = tab({}, undefined, undefined, library);
+    await page.send({ type: 'hostTasks', tasks: [] });
+    expect(page.worlds).toEqual([]);
+    const plain = tab();
+    await plain.send({ type: 'hostTasks', tasks: [task('acme/1', 'Acme: Counting')] });
+    expect(plain.worlds).toEqual([]);
   });
 });

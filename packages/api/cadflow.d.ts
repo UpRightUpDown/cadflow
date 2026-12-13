@@ -2840,8 +2840,10 @@ export interface ScreenTools {
   /**
    * Shows a progress note at the bottom of the 3D view, with a Cancel button when you give
    * `onCancel`, and answers the note. Cancel takes the note away and calls `onCancel`, where your
-   * code stops its task.
-   * @places onshape
+   * code stops its task. In host code, the note shows in the tab on screen, after your package's
+   * name, and your host keeps running until you end it; the person can also cancel the newest such
+   * note with the command Cancel what a package is doing.
+   * @places onshape, app
    * @throws invalid-args `text` is not text, or `onCancel` is not a function.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
    * @throws off Your package was turned off or stopped while its code still ran.
