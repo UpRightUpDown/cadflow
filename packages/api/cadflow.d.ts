@@ -141,14 +141,28 @@ export interface FetchAnswer {
   text: string;
 }
 
+/** What a request answered when you asked for `as: 'base64'`. */
+export interface FetchBytes {
+  /** The status, such as 200. */
+  status: number;
+  /** Whether the status is from 200 to 299. */
+  ok: boolean;
+  /** The headers, by lowercase name. */
+  headers: { [name: string]: string };
+  /** The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this. */
+  data: string;
+}
+
 /** What a request sends, beside its address. */
 export interface FetchOptions {
   /** Such as `POST`. Without it, `GET`. */
   method?: string;
   /** The headers to send, by name. */
   headers?: { [name: string]: string };
-  /** The body, as text. Send JSON with `JSON.stringify`. */
+  /** The body, as text, or as base64 with `as: 'base64'`. Send JSON with `JSON.stringify`. */
   body?: string;
+  /** `text`, the default, or `base64` for bytes such as a picture or an STL file: `body` is then base64, and the answer comes as base64 in `data`. */
+  as?: 'text' | 'base64';
 }
 
 /** What a program did, as `programs.run` answers it. */
@@ -1899,12 +1913,12 @@ export interface Files {
    */
   dataFolder(): string | null;
   /**
-   * Reads a text file and answers its text.
+   * Reads a file and answers its text, or its bytes as base64 when you give `{ as: 'base64' }`.
    * @places app
    * @throws not-allowed The file is outside your data folder and the folders the person chose.
    * @throws file-not-found There is no such file.
    * @throws too-large The file is larger than 50 MB.
-   * @throws invalid-args The path is not text.
+   * @throws invalid-args The path is not text, or `as` is not `text` or `base64`.
    * @throws not-available Page code called it: files exist only in host code.
    * @example
    * const folder = cadflow.settings.get('acme.folder');
@@ -1913,17 +1927,18 @@ export interface Files {
    *   cadflow.log(`parts.csv has ${text.split('\n').length} lines.`);
    * }
    */
-  read(path: string): Promise<string>;
+  read(path: string, options?: { as?: 'text' | 'base64' }): Promise<string>;
   /**
-   * Writes a text file, replacing one that is there and making the folders it needs.
+   * Writes a file, replacing one that is there and making the folders it needs. Give `{ as: 'base64' }`
+   * to write bytes, such as a .glb or .stl, from base64.
    * @places app
    * @throws not-allowed The file is outside your data folder and the folders the person chose, or in a folder you may only read.
-   * @throws invalid-args The path is not text.
+   * @throws invalid-args The path is not text, `as` is not `text` or `base64`, or the text is not base64 when you said it is.
    * @throws not-available Page code called it: files exist only in host code.
    * @example
    * await cadflow.files.write('counts/today.json', JSON.stringify({ parts: 12 }));
    */
-  write(path: string, text: string): Promise<void>;
+  write(path: string, text: string, options?: { as?: 'text' | 'base64' }): Promise<void>;
   /**
    * Lists the files and folders in a folder: your data folder, without a path.
    * @places app
@@ -1962,12 +1977,16 @@ export interface Network {
    * @throws invalid-args The address cannot be read.
    * @throws too-large The answer is larger than 50 MB.
    * @throws failed The request could not be sent, or got no answer within a minute.
-   * @throws not-available Page code called it: the network exists only in host code.
+   * @throws not-available Page code called it: page code uses the web's own `fetch`, for the sites your manifest names.
    * @example
    * const answer = await cadflow.net.fetch('https://example.com/');
    * cadflow.log(`example.com answered ${answer.status} with ${answer.text.length} characters.`);
+   * const picture = await cadflow.net.fetch('https://example.com/bolt.png', { as: 'base64' });
+   * cadflow.log(`The picture is ${picture.data.length} characters of base64.`);
    */
-  fetch(url: string, options?: FetchOptions): Promise<FetchAnswer>;
+  fetch(url: string, options: FetchOptions & { as: 'base64' }): Promise<FetchBytes>;
+  fetch(url: string, options?: FetchOptions & { as?: 'text' }): Promise<FetchAnswer>;
+  fetch(url: string, options?: FetchOptions): Promise<FetchAnswer | FetchBytes>;
 }
 
 /** Programs, in host code. Your host code runs only the programs your manifest's `asks` names in `programs`. */
@@ -3499,8 +3518,8 @@ export interface ElementPointerEvent {
   readonly preventDefault: () => void;
 }
 
-/** What a plain element such as `div` or `span` takes. `className` takes the layout classes the guide lists. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release. */
-export type ElementProps = { className?: string; title?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
+/** What a plain element such as `div`, `span` or `img` takes. `className` takes the layout classes the guide lists. An `img` shows a `data:` or `blob:` address in `src`, or a picture from a site your manifest names. `onPointerCancel` comes when the pointer is lost mid-drag, as when the window loses it: end the drag there as on a release. */
+export type ElementProps = { className?: string; title?: string; src?: string; alt?: string; key?: string | number; style?: { [name: string]: string | number }; onClick?: () => void; onPointerDown?: (event: ElementPointerEvent) => void; onPointerMove?: (event: ElementPointerEvent) => void; onPointerUp?: (event: ElementPointerEvent) => void; onPointerCancel?: (event: ElementPointerEvent) => void; [attribute: `aria-${string}`]: string | boolean | undefined };
 
 /**
  * React 19, as `cadflow.screen.React`. Your package's page code gets its own copy, apart from every

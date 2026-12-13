@@ -36,10 +36,10 @@ describe('a manifest with host code', () => {
     expect(manifest.parse(hosted).settings.at(-1)).toMatchObject({ type: 'folder', write: false });
   });
 
-  it('refuses asks, host functions and app commands without host code', () => {
+  it('refuses data, programs, host functions and app commands without host code', () => {
     const { host: _host, ...pageOnly } = hosted;
     expect(problems(pageOnly)).toEqual([
-      'asks: Only host code can use what asks names. Add host',
+      'asks: Only host code can use data and programs. Add host',
       'commands.1.places: A command in the app place runs in host code. Add host',
       'functions.1.host: A host function runs in host code. Add host',
     ]);
@@ -53,6 +53,19 @@ describe('a manifest with host code', () => {
   it('keeps the app place on its own, since a command runs either in the host or in a tab', () => {
     const mixed = { ...hosted, commands: [{ id: 'acme.tally', title: 'Tally', places: ['app', 'partStudio'] }] };
     expect(problems(mixed)).toEqual(['commands.0.places: app runs in the host, so it cannot share a command with a place in a tab']);
+  });
+
+  it('lets page code alone ask for sites, any site and Onshape', () => {
+    const { host: _host, functions: _functions, commands: _commands, ...pageOnly } = hosted;
+    expect(problems({ ...pageOnly, asks: { network: ['api.acme.example'] } })).toEqual([]);
+    expect(problems({ ...pageOnly, asks: { network: ['*'], onshape: true } })).toEqual([]);
+  });
+
+  it("refuses Onshape's own sites by name, and Onshape without page code", () => {
+    expect(problems({ ...hosted, asks: { network: ['cad.onshape.com'] } })).toEqual(['asks.network.0: Ask for onshape instead of naming its sites']);
+    expect(problems({ ...hosted, asks: { network: ['acme.onshape.com'] } })).toEqual(['asks.network.0: Ask for onshape instead of naming its sites']);
+    const { page: _page, functions: _functions, commands: _commands, ...hostOnly } = hosted;
+    expect(problems({ ...hostOnly, asks: { onshape: true } })).toEqual(['asks.onshape: Only page code reaches Onshape as the person. Add page']);
   });
 
   it('takes network hosts and programs only by name, never an address or a path', () => {
@@ -118,6 +131,27 @@ describe('the settings a manifest declares', () => {
     expect(problems([exported, waiting('true')])).toEqual(['settings.1.when.is: acme.export never has the value "true"']);
     expect(problems([standard, waiting('ansi', 'acme.standard')])).toEqual(['settings.1.when.is: acme.standard never has the value "ansi"']);
     expect(problems([standard, waiting('din', 'acme.standard')])).toEqual([]);
+  });
+
+  it('refuses a setting shown when another has a value outside its limits, or a secret', () => {
+    const waiting = (is: unknown) => ({ id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.other', is } });
+    const colour = { id: 'acme.other', title: 'Colour', type: 'colour', default: '#e0792f' };
+    const number = { id: 'acme.other', title: 'Clearance', type: 'number', default: 1, min: 0, max: 5 };
+    const list = { id: 'acme.other', title: 'Prefixes', type: 'list', default: [] };
+    const secret = { id: 'acme.other', title: 'Key', type: 'secret' };
+    expect(problems([colour, waiting('orange')])).toEqual(['settings.1.when.is: acme.other never has the value "orange"']);
+    expect(problems([colour, waiting('#00ff88')])).toEqual([]);
+    expect(problems([number, waiting(6)])).toEqual(['settings.1.when.is: acme.other never has the value 6']);
+    expect(problems([number, waiting(5)])).toEqual([]);
+    expect(problems([list, waiting('')])).toEqual(['settings.1.when.is: acme.other never has the value ""']);
+    expect(problems([list, waiting('BP-')])).toEqual([]);
+    expect(problems([secret, waiting('abc')])).toEqual(['settings.1.when.is: acme.other never has the value "abc"']);
+  });
+
+  it('lets a setting wait on keys however long their spelling, as the keys are written short before they are compared', () => {
+    const key = { id: 'acme.other', title: 'Insert', type: 'key', default: 'Alt+Shift+I' };
+    const long = Array.from({ length: 3 }, () => 'control+option+shift+command+backspace').join(' ');
+    expect(problems([key, { id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.other', is: long } }])).toEqual([]);
   });
 
   it('refuses a setting shown when a setting the package lacks, or itself, has a value', () => {
