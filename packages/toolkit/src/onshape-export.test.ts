@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { onshapeExport } from './onshape-export.ts';
+import { pageWorld } from './onshape-base.ts';
+import { exportKit } from './onshape-export.ts';
+
+const onshapeExport = (options: { fail: string[] }, root: unknown) => {
+  const world = pageWorld(options, root);
+  exportKit(world);
+  return world;
+};
 
 // A stand-in for the parts of Onshape's page its Export dialog uses: the export service and its
 // request, the translation it asks for, and the notification that says the file is ready. It tests
@@ -57,7 +64,7 @@ function page(options: { elementType?: number; secure?: boolean; refuse?: string
   const root = {
     location: { protocol: 'https:', hostname: 'cad.onshape.com', port: '' },
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: (key: string) => ({ documentId: doc, workspaceId: ws, microversionId: 'mv1' })[key], getActiveElement: () => element }) } } } },
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: (key: string) => ({ documentId: doc, workspaceId: ws, microversionId: 'mv1' })[key], getActiveElement: () => element, getElements: () => [element] }) } } } },
       injector: {
         ...(options.noExport ? {} : { ExportService: exportService }),
         ConfigurationEncodingService: { getCurrentConfigurationEncoding: (id: string) => (id === 'e1' ? 'List_1=Default' : '') },

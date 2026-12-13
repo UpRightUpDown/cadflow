@@ -1,37 +1,19 @@
 // Changing the Part Studio or Assembly on screen: the toolkit's code that sends changes, so it
 // names Onshape's internals. docs/internals/02_onshape.md says what it relies on.
 //
-// Like `onshapePage`, `onshapeChanges` runs in the page's own world, copied there as text: it must
-// use nothing from outside its own body, which is why both places' changes share this one function
-// and its one way of sending a step. It takes a plan from part-studio-changes.ts or
-// assembly-changes.ts, which was checked before it got here.
+// It runs in the page's own world, as onshape-base.ts says, and takes a plan from
+// part-studio-changes.ts or assembly-changes.ts, which was checked before it got here.
 
 import type { PlannedAssemblyChange, PlannedConnector, PlannedSettings, StandardContent } from './assembly-changes.ts';
-import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
+import { call, fail, Failure, has, Missing, oneNamed, shapeless, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
 import type { OtherDocumentTab, PlannedChange, PlannedValue } from './part-studio-changes.ts';
 
-export interface OnshapeChanges {
-  /** Looks for every piece changing the place on screen needs, as `OnshapePage.selfTest` does. */
-  selfTest(commit?: boolean): ToolkitCheck[];
-  /**
-   * Runs `partStudio.change` or `assembly.change` with `{ plan, elementId, by, tab? }`: the step goes
-   * only to the tab with that id, the one on screen when it was asked for, and its undo entries
-   * name `by`. With `tab`, the step goes to that tab instead: Onshape opens it for the step and
-   * then goes back to `elementId`. Any other name answers `unknown-function`. Never throws.
-   */
-  call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
-}
-
-export function onshapeChanges(options: { fail: string[] }, root: unknown = globalThis): OnshapeChanges {
+export function changesKit(world: PageWorld): void {
   type Any = Record<string, unknown> & ((...args: unknown[]) => unknown);
   type Msg = Record<string, unknown> & { getMessageName(): string; constructEditMessage(what: string, detail: string): string; clone(): Msg };
   type Node = { get(key: string): unknown };
-  const any = root as Any;
-  class Missing extends Error {}
-  // A failure with the code the caller gets. No class fields: a bundler may move their set-up out
-  // of this function's body.
-  class Failure extends Error {}
-  const fail = (code: string, message: string) => Object.assign(new Failure(message), { code });
+  const { use, btTs, messageClasses, modulesWith, findRequire } = world;
+  const any = world.root as Any;
   // Onshape's answer that this account has asked too much, with the wait its Retry-After names in
   // milliseconds: a number of seconds or a date.
   class Limited extends Error {
@@ -45,26 +27,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   }
   const limitedTries = 4;
   const longestLimitedWait = 30_000;
-  const codeOf = (failure: Failure) => (failure as Failure & { code: string }).code;
-  const has = (value: unknown, ...names: string[]) =>
-    (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
-  const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
-  const btTs = () => any.btTs as Any | undefined;
-  const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
-  // One item a package names: Onshape's id, or else the one item whose name Onshape shows is the one
-  // given. A ref of the step's own is the caller's to look up first. None or several is `not-found`,
-  // and the message says what is there. Each toolkit function that takes names holds this same
-  // copy, as it runs on its own in the page, and onshape-names.test.ts holds them alike.
-  const oneNamed = (given: string, items: { id: string; name: string }[], [what, plural]: [string, string], where: string): string => {
-    if (items.some((item) => item.id === given)) return given;
-    const named = items.filter((item) => item.name === given);
-    if (named.length === 1) return named[0]!.id;
-    if (named.length > 1) throw fail('not-found', `${where} has ${named.length} ${plural} named ${given}: give its id, one of ${named.map((item) => item.id).join(', ')}, or rename one.`);
-    const names = items.map((item) => item.name);
-    const listed = names.length > 40 ? `${names.slice(0, 40).join(', ')} and ${names.length - 40} more` : names.join(', ') || 'none';
-    throw fail('not-found', `${where} has no ${what} named ${given}. Its ${plural} are ${listed}.`);
-  };
-
+  const codeOf = (failure: Failure) => failure.code;
   // Onshape's message classes, by their names, such as ui.GBTUiAddFeatureCall. Every one sits in
   // one module of Onshape's code, found by its text through webpack's own require, since its
   // export names change with every build and its names do not.
@@ -93,41 +56,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     'bsedit.GBTMParameterEnum',
     'bsedit.GBTMParameterQuantity',
   ];
-  type Require = ((id: string) => Record<string, unknown>) & { m: Record<string, unknown> };
-  let webpackRequire: Require | undefined;
-  function findRequire(): Require {
-    if (webpackRequire) return webpackRequire;
-    const chunks = any.webpackChunkNewton as unknown[] | undefined;
-    if (!Array.isArray(chunks)) throw new Missing('Not found.');
-    let require: Require | undefined;
-    chunks.push([[Symbol('cadflow')], {}, (r: Require) => (require = r)]);
-    if (!require || typeof require.m !== 'object') throw shapeless();
-    return (webpackRequire = require);
-  }
-  // The modules whose source holds `needle`, read before any is required.
-  const modulesWith = (needle: string) => {
-    const require = findRequire();
-    return Object.keys(require.m).filter((key) => Function.prototype.toString.call(require.m[key]).includes(needle));
-  };
-  // Every message class in that module, found once; findClasses also checks the ones changing needs.
-  let classes: Map<string, new () => Msg> | undefined;
-  function allClasses(): Map<string, new () => Msg> {
-    if (classes) return classes;
-    const require = findRequire();
-    const id = modulesWith('getMessageName(){return"ui.GBTUiAddFeatureCall"}')[0];
-    if (id === undefined) throw new Missing('Not found.');
-    const found = new Map<string, new () => Msg>();
-    for (const value of Object.values(require(id))) {
-      const proto = (value as { prototype?: { getMessageName?: unknown } } | null)?.prototype;
-      if (typeof value !== 'function' || typeof proto?.getMessageName !== 'function') continue;
-      try {
-        found.set((proto.getMessageName as () => string).call(Object.create(proto as object)), value as new () => Msg);
-      } catch {
-        // Not a message class.
-      }
-    }
-    return (classes = found);
-  }
+  const allClasses = () => messageClasses() as Map<string, new () => Msg>;
   function findClasses(): Map<string, new () => Msg> {
     const found = allClasses();
     if (!needed.every((name) => found.has(name))) throw shapeless();
@@ -210,8 +139,16 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return Object.assign(new found(), fields);
   };
 
-  const pieces: Record<string, () => unknown> = {
+  // Looked for in the places whose changes need them (`needs` and `extras` below), and everywhere
+  // when the place cannot be told.
+  const finds: Record<string, () => unknown> = {
     messageClasses: findClasses,
+    // Each kind of feature's spec, which a new feature and the values a change gives are built from.
+    featureSpecLookup: () => {
+      const specs = use('featureSpecs');
+      if (!has(specs, 'getFeatureSpec')) throw shapeless();
+      return specs;
+    },
     documentController: () => {
       const found = ((((btTs()?.ui as Any | undefined)?.controller as Any | undefined)?.documentcontroller as Any | undefined)?.Controller as Any | undefined)?.getOpenDocumentController;
       const controller = typeof found === 'function' ? (found as () => unknown)() : undefined;
@@ -253,12 +190,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const found = assemblies[String(active().get('elementId'))];
       if (typeof found?.occurrences !== 'object' || found.occurrences === null || typeof found.microversionIdAndConfiguration !== 'object') throw shapeless();
       return found;
-    },
-    featureSpecs: () => {
-      const specs = (((btTs()?.elements as Any | undefined)?.featureSpecs as Any | undefined)?.FeatureSpecManager as Any | undefined)?.instance;
-      if (specs == null) throw new Missing('Not found.');
-      if (!has(specs, 'getFeatureSpec')) throw shapeless();
-      return specs;
     },
     // A part's properties: Onshape's part list builds a rename, and its dialogs' messages carry a
     // material or a colour.
@@ -314,12 +245,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       classesFor('variableStudios');
       if (!has(use('connection'), 'getObservableForMessageType')) throw shapeless();
     },
-    // The Part Studio's configuration inputs, as Onshape's configuration panel keeps and builds them.
-    configurations: () => {
+    // The Part Studio's configuration inputs, as Onshape's configuration panel keeps and builds
+    // them: the same service the configurations are read through.
+    configurationChanges: () => {
       classesFor('configurations');
-      const service = (btTs()?.injector as Any | undefined)?.ConfigurationsService;
-      if (service == null) throw new Missing('Not found.');
-      if (!has(service, 'getElementConfiguration', 'getElementConfigurationPlainObject', 'createEnumGbtConfigurationParameter', 'getCurrentConfigurationParameter')) throw shapeless();
+      const service = use('configurations');
+      if (!has(service, 'createEnumGbtConfigurationParameter', 'getCurrentConfigurationParameter')) throw shapeless();
       return service;
     },
     // Suppression in an Assembly, built by the Assembly itself as its tree builds it. Its message
@@ -347,7 +278,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     },
     // The specs every Assembly feature is built from, which each kind's own piece reaches alone.
     assemblySpecs: () => {
-      const set = (use('featureSpecs') as { assemblyFeatureSpecSet?: { specs?: unknown } }).assemblyFeatureSpecSet;
+      const set = (use('featureSpecLookup') as { assemblyFeatureSpecSet?: { specs?: unknown } }).assemblyFeatureSpecSet;
       if (!Array.isArray(set?.specs)) throw shapeless();
       return set.specs as { gbtSpec?: { featureType: string; featureTypeName: string; parameters: { getDefaultValueWithUniqueId(): Msg }[] } }[];
     },
@@ -454,12 +385,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   let standardContent: { service: unknown; Reader: new (bytes: Uint8Array) => { readMessage(): unknown }; parser: unknown } | undefined;
   type MateData = { createFromComputedData(node: unknown, nodes: unknown, computedData: unknown, a?: undefined, b?: undefined, owner?: string): { isValidData(): boolean; getMateType(): string; getFirstTransform(): ArrayLike<number>; getSecondTransform(): ArrayLike<number> } };
   let mateData: MateData | undefined;
-  const off = new Map<string, string>();
-  function use(piece: string): unknown {
-    if (off.has(piece)) throw new Missing(off.get(piece));
-    if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
-    return pieces[piece]!();
-  }
   const documentModel = () => (use('documentController') as { documentModel: Any & Node }).documentModel;
   // The tab on screen, whichever kind it is.
   const active = () => {
@@ -487,12 +412,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   type Kind = 'partStudio' | 'assembly';
   const placeNow = (): Kind | null => {
-    try {
-      const type = active().get('elementType');
-      return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : null;
-    } catch {
-      return null;
-    }
+    const here = world.place();
+    return here === 'partStudio' || here === 'assembly' ? here : null;
   };
   const tabName: Record<Kind, string> = { partStudio: 'Part Studio', assembly: 'Assembly' };
   // Letters and digits, as the ids Onshape's own panels make.
@@ -1076,7 +997,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // and an edit of their own never reads as the step's.
     const label = (text: string) => `${text} (${by})`;
     const flc = use('featureListController');
-    const specs = use('featureSpecs');
+    const specs = use('featureSpecLookup');
     // A custom feature's spec is its Feature Studio's, known by the namespace that names the studio
     // and its version. The Part Studio knows those on the person's toolbar, in this document's
     // Feature Studios, and already in its list. A package names one as Onshape names it to people,
@@ -1173,7 +1094,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         'ids' in g ? make('bsedit.GBTMIndividualQuery', { deterministicIds: g.ids }) : make('bsedit.GBTMIndividualSketchRegionQuery', { featureId: target(g.sketchRegions).featureId }),
       );
     const ownKind = (inputId: string) =>
-      ((call(use('configurations'), 'getElementConfiguration', elementId) as { getConfigurationParameters?: () => { gbtConfigurationParameter: Msg }[] } | undefined)?.getConfigurationParameters?.() ?? [])
+      ((call(use('configurationChanges'), 'getElementConfiguration', elementId) as { getConfigurationParameters?: () => { gbtConfigurationParameter: Msg }[] } | undefined)?.getConfigurationParameters?.() ?? [])
         .map((w) => w.gbtConfigurationParameter)
         .find((p) => p.parameterId === inputId)
         ?.getMessageName();
@@ -1286,7 +1207,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // sends. Onshape names most of their undo entries in its own words, whatever the message says.
     type Input = { getParameterId(): string; getDisplayName(): string; gbtConfigurationParameter: { options?: { option: string; optionName: string }[]; defaultValue?: unknown } };
     const inputs = () => {
-      const found = (call(use('configurations'), 'getElementConfiguration', elementId) as { getConfigurationParameters?: () => Input[] } | undefined)?.getConfigurationParameters?.() ?? [];
+      const found = (call(use('configurationChanges'), 'getElementConfiguration', elementId) as { getConfigurationParameters?: () => Input[] } | undefined)?.getConfigurationParameters?.() ?? [];
       return Array.isArray(found) ? found : [];
     };
     const inputNow = (id: string) => inputs().find((i) => i.getParameterId() === id);
@@ -1324,7 +1245,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const notLists = new Map<string, Msg>();
     const addsTo = (id: string, names: string[]) => plannedOptions.set(id, [...(plannedOptions.get(id) ?? []), ...names]);
     const configuring = (change: Extract<PlannedChange, { addInput: unknown } | { addOption: string } | { renameInput: string } | { deleteInput: string } | { configuration: unknown }>): Prepared[] => {
-      const service = use('configurations');
+      const service = use('configurationChanges');
       const gone = (id: string) => fail('rejected', `${id} is no longer a configuration input of this Part Studio.`);
       // Adds options by name; Onshape makes each option's id from its name.
       const adding = (id: string, names: string[]): Prepared => {
@@ -1456,7 +1377,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       // The configuration the Part Studio shows: a list's option by its id or name, a checkbox's
       // true or false, a quantity's expression and a text's text.
       type Wrapper = { getParameterId(): string; gbtConfigurationParameter: Msg };
-      const specsNow = () => (call(use('configurations'), 'getElementConfiguration', elementId) as { getConfigurationParameters?: () => Wrapper[] } | undefined)?.getConfigurationParameters?.()?.map((w) => w.gbtConfigurationParameter) ?? [];
+      const specsNow = () => (call(use('configurationChanges'), 'getElementConfiguration', elementId) as { getConfigurationParameters?: () => Wrapper[] } | undefined)?.getConfigurationParameters?.()?.map((w) => w.gbtConfigurationParameter) ?? [];
       const asked = Object.entries(change.configuration).map(([given, value]) => [input(given), value] as const);
       const twice = asked.find(([id], i) => asked.findIndex(([other]) => other === id) !== i);
       if (twice) throw new RangeError(`${inputNow(twice[0])?.getDisplayName() ?? twice[0]} is given twice, by its id and its name.`);
@@ -2902,7 +2823,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   ): Promise<Prepared[]> {
     const label = (text: string) => `${text} (${by})`;
     const tree = use('treeController');
-    const specs = use('featureSpecs');
+    const specs = use('featureSpecLookup');
     // What a change names, by the ref an earlier change in the step gave it, its id or its name,
     // found now and read when it is sent, since an instance or mate this step makes gets its id only
     // once Onshape makes it.
@@ -4011,7 +3932,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     editOpen();
     if (kind === 'partStudio') {
       // Onshape loads its feature specs a while after the Part Studio shows.
-      const specs = use('featureSpecs');
+      const specs = use('featureSpecLookup');
       if (has(specs, 'getAreFeatureSpecsLoadedForCurrentElement') && !(await until(() => call(specs, 'getAreFeatureSpecsLoadedForCurrentElement') === true, 15_000))) {
         throw fail('busy', 'Onshape is still loading the Part Studio. Try again in a moment.');
       }
@@ -4305,8 +4226,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (typeof ref === 'string' && Object.hasOwn(whole.refs, ref)) throw fail('invalid-args', `Change ${at + 1} of this part gives the ref ${ref}, which an earlier part gave already.`);
       }
       // The next part is planned as the first was, from the model as the step and the reads left it.
-      const missing = broken(`${kind}.change`, extrasFor(kind, next));
-      if (missing && 'error' in missing) throw fail(missing.error.code, missing.error.message);
+      world.need(`${kind}.change`, extrasFor(kind, next));
       if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
       if (kind === 'assembly') prepared = await prepareAssembly(next as PlannedAssemblyChange[], elementId, by, knownInAssembly, added, inAssembly);
       const nextInserts = new Map<PlannedChange, Insertable>();
@@ -4379,65 +4299,33 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return result();
   }
 
-  function lookFor(piece: string): boolean {
-    try {
-      use(piece);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  // The answer for `name` when one of `pieces` is off, or null when all are there.
-  function broken(name: string, pieces: string[]): ToolkitAnswer | null {
-    const missing = pieces.find((piece) => off.has(piece) || options.fail.includes(piece));
-    return missing ? { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } } : null;
-  }
-
   // An instance's configuration, read with the same message an Assembly step reads it with.
-  async function readConfiguration(args: unknown): Promise<ToolkitAnswer> {
-    const name = 'assembly.configuration';
-    const missing = broken(name, ['documentController', 'connection']);
-    if (missing) return missing;
-    if (placeNow() !== 'assembly') return { error: { code: 'wrong-place', message: `${name} works only in an Assembly, and the tab on screen is not one.` } };
-    const instanceId = (args as { instance?: unknown } | null)?.instance;
-    return answerOf(
-      name,
-      (async () => {
-        try {
-          allClasses();
-        } catch {
-          throw new Missing("Onshape's message classes were not found.");
-        }
-        if (typeof instanceId !== 'string') throw new RangeError("Give assembly.configuration an instance's name or id, as assembly.tree gives them.");
-        const id = inAssembly(instanceId, ['instance'], ['instance', 'instances']);
-        if (!isInstance(id)) throw new RangeError(`${instanceId} is not an instance at the top of this Assembly or in one of its folders.`);
-        const { inputs, values } = await configurationOf(String(active().get('elementId')), id);
-        return { inputs, values };
-      })(),
-    );
+  async function readConfiguration(args: Record<string, unknown>): Promise<unknown> {
+    try {
+      allClasses();
+    } catch {
+      throw new Missing("Onshape's message classes were not found.");
+    }
+    const instanceId = args.instance;
+    if (typeof instanceId !== 'string') throw new RangeError("Give assembly.configuration an instance's name or id, as assembly.tree gives them.");
+    const id = inAssembly(instanceId, ['instance'], ['instance', 'instances']);
+    if (!isInstance(id)) throw new RangeError(`${instanceId} is not an instance at the top of this Assembly or in one of its folders.`);
+    const { inputs, values } = await configurationOf(String(active().get('elementId')), id);
+    return { inputs, values };
   }
 
   // A mate's values, in millimetres and degrees, read as a step reads them once the 3D view shows the
   // model as it is.
-  async function readMateValues(args: unknown): Promise<ToolkitAnswer> {
-    const name = 'assembly.mateValues';
-    const missing = broken(name, ['documentController', 'connection', 'assemblyView', 'mateValues']);
-    if (missing) return missing;
-    if (placeNow() !== 'assembly') return { error: { code: 'wrong-place', message: `${name} works only in an Assembly, and the tab on screen is not one.` } };
-    const mate = (args as { mate?: unknown } | null)?.mate;
-    return answerOf(
-      name,
-      (async () => {
-        if (typeof mate !== 'string') throw new RangeError("Give assembly.mateValues a mate's name or id, as assembly.tree gives them.");
-        const id = inAssembly(mate, ['mate'], ['mate', 'mates']);
-        mateNamed(id);
-        await quiet(() => idle() && viewCurrent());
-        const { values } = await mateValuesOf(String(active().get('elementId')), id);
-        const words = ['x', 'y', 'z', 'angle'];
-        // Rounded to a nanometre and a billionth of a degree, so 90 degrees reads as 90.
-        return Object.fromEntries(Object.entries(values).map(([dof, value]) => [words[Number(dof)]!, dof === '3' ? Number(((value * 180) / Math.PI).toFixed(9)) : Math.round(value * 1e6) / 1e3]));
-      })(),
-    );
+  async function readMateValues(args: Record<string, unknown>): Promise<unknown> {
+    const mate = args.mate;
+    if (typeof mate !== 'string') throw new RangeError("Give assembly.mateValues a mate's name or id, as assembly.tree gives them.");
+    const id = inAssembly(mate, ['mate'], ['mate', 'mates']);
+    mateNamed(id);
+    await quiet(() => idle() && viewCurrent());
+    const { values } = await mateValuesOf(String(active().get('elementId')), id);
+    const words = ['x', 'y', 'z', 'angle'];
+    // Rounded to a nanometre and a billionth of a degree, so 90 degrees reads as 90.
+    return Object.fromEntries(Object.entries(values).map(([dof, value]) => [words[Number(dof)]!, dof === '3' ? Number(((value * 180) / Math.PI).toFixed(9)) : Math.round(value * 1e6) / 1e3]));
   }
 
   // A mate's or mate connector's definition, which the tab does not keep.
@@ -4542,36 +4430,28 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     };
   }
   // A mate's or mate connector's sides and settings, in the shapes `assembly.change` takes them.
-  async function readFeature(name: 'assembly.mate' | 'assembly.connector', args: unknown): Promise<ToolkitAnswer> {
-    const missing = broken(name, ['documentController', 'connection']);
-    if (missing) return missing;
-    if (placeNow() !== 'assembly') return { error: { code: 'wrong-place', message: `${name} works only in an Assembly, and the tab on screen is not one.` } };
+  async function readFeature(name: 'assembly.mate' | 'assembly.connector', args: Record<string, unknown>): Promise<unknown> {
     const mates = name === 'assembly.mate';
-    const given = (args as Record<string, unknown> | null)?.[mates ? 'mate' : 'connector'];
-    return answerOf(
-      name,
-      (async () => {
-        const what = mates ? 'mate' : 'mate connector';
-        if (typeof given !== 'string') throw new RangeError(`Give ${name} a ${what}'s name or id, as assembly.tree gives them.`);
-        const id = inAssembly(given, [mates ? 'mate' : 'connector'], [what, `${what}s`]);
-        const node = featureNode(id);
-        const types = mates ? ['mate', 'geometryMate', 'widthMate'] : ['mateConnector'];
-        if (!node || !types.includes(String(node.featureType))) throw new RangeError(`${given} is not a ${what}.`);
-        const definition = await definitionOf(String(active().get('elementId')), id);
-        return mates ? mateDetails(definition, id, String(node.name_)) : connectorDetails(definition, id, String(node.name_));
-      })(),
-    );
+    const given = args[mates ? 'mate' : 'connector'];
+    const what = mates ? 'mate' : 'mate connector';
+    if (typeof given !== 'string') throw new RangeError(`Give ${name} a ${what}'s name or id, as assembly.tree gives them.`);
+    const id = inAssembly(given, [mates ? 'mate' : 'connector'], [what, `${what}s`]);
+    const node = featureNode(id);
+    const types = mates ? ['mate', 'geometryMate', 'widthMate'] : ['mateConnector'];
+    if (!node || !types.includes(String(node.featureType))) throw new RangeError(`${given} is not a ${what}.`);
+    const definition = await definitionOf(String(active().get('elementId')), id);
+    return mates ? mateDetails(definition, id, String(node.name_)) : connectorDetails(definition, id, String(node.name_));
   }
 
   // Steps never overlap: Onshape's edits must never interleave.
   let queue: Promise<unknown> = Promise.resolve();
   const needs: Record<Kind, string[]> = {
-    partStudio: ['messageClasses', 'documentController', 'featureListController', 'connection', 'featureSpecs', 'undoList'],
-    assembly: ['messageClasses', 'assemblyClasses', 'documentController', 'treeController', 'connection', 'featureSpecs', 'undoList', 'assemblyView'],
+    partStudio: ['messageClasses', 'documentController', 'featureListController', 'connection', 'featureSpecLookup', 'undoList'],
+    assembly: ['messageClasses', 'assemblyClasses', 'documentController', 'treeController', 'connection', 'featureSpecLookup', 'undoList', 'assemblyView'],
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'materialLibraries', 'featureFolders', 'configurations', 'references', 'passThrough', 'variableStudios', 'tabSwitch', 'sketchShapes', 'sketchSlots', 'sketchText', 'splineFit'], assembly: [
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'materialLibraries', 'featureFolders', 'configurationChanges', 'references', 'passThrough', 'variableStudios', 'tabSwitch', 'sketchShapes', 'sketchSlots', 'sketchText', 'splineFit'], assembly: [
       'assemblyFolders',
       'assemblyFeatures',
       'assemblySuppression',
@@ -4638,7 +4518,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       ...(custom ? ['materialBuilder'] : []),
       ...(library ? ['materialLibraries'] : []),
       ...(folders ? ['featureFolders'] : []),
-      ...(configured ? ['configurations'] : []),
+      ...(configured ? ['configurationChanges'] : []),
       ...(passes ? ['passThrough'] : []),
       ...(studios ? ['variableStudios'] : []),
       ...(draws('point', 'ellipse') ? ['sketchShapes'] : []),
@@ -4647,31 +4527,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       ...(draws('spline') ? ['splineFit'] : []),
     ];
   };
-  const functions: Record<string, Kind> = { 'partStudio.change': 'partStudio', 'assembly.change': 'assembly' };
-  const answerOf = (name: string, run: Promise<unknown>): Promise<ToolkitAnswer> =>
-    run.then(
-      (value) => ({ value }),
-      (error: unknown): ToolkitAnswer => {
-        if (error instanceof Failure) return { error: { code: codeOf(error), message: error.message } };
-        if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
-        if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: ${error.message} Onshape itself is fine.` } };
-        return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
-      },
-    );
   // An undo or redo waits its turn after any step, and is not one: a step on top is widened as Ctrl+Z's is.
-  function undoCall(name: 'onshape.undo' | 'onshape.redo', args: unknown): ToolkitAnswer | Promise<ToolkitAnswer> {
-    // Only the pieces an undo uses: a broken one elsewhere leaves it working. The shared ones come
-    // first, since finding the place needs the document controller.
-    const shared = broken(name, ['messageClasses', 'documentController', 'connection', 'undoList']);
-    if (shared) return shared;
-    const kind = placeNow();
-    if (!kind) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and the tab on screen is not one.` } };
-    const own = broken(name, [kind === 'partStudio' ? 'featureListController' : 'assemblyView']);
-    if (own) return own;
-    const { elementId, workspaceId } = (args ?? {}) as { elementId?: unknown; workspaceId?: unknown };
-    if (typeof elementId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly, and none was on screen when it was asked for.` } };
+  function undoCall(name: 'onshape.undo' | 'onshape.redo', args: Record<string, unknown>): Promise<unknown> {
+    const kind = placeNow()!;
+    const { elementId, workspaceId } = args;
+    if (typeof elementId !== 'string') throw fail('wrong-place', `${name} works only in a Part Studio or an Assembly, and none was on screen when it was asked for.`);
     // As a step: another workspace has its tabs by the same ids.
-    if (typeof workspaceId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in an open workspace, and none was open when it was asked for.` } };
+    if (typeof workspaceId !== 'string') throw fail('wrong-place', `${name} works only in an open workspace, and none was open when it was asked for.`);
     const run = queue.then(async () => {
       stepWorkspace = workspaceId;
       try {
@@ -4681,120 +4543,107 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       }
     });
     queue = run.catch(() => {});
-    return answerOf(name, run);
+    return run;
   }
 
-  return {
-    selfTest(commit = true) {
-      const here = placeNow();
-      // The place is read through the document controller. Without it this tab cannot be told from
-      // one that is no Part Studio or Assembly, so every piece is looked for, as onshapePage does.
-      const lost = !here && !lookFor('documentController');
-      return (here ? [...needs[here], ...extras[here]] : lost ? Object.keys(pieces) : []).map((piece) => {
-        try {
-          use(piece);
-          return { piece, ok: true };
-        } catch (error) {
-          const message = error instanceof Missing ? error.message : 'Looking for it failed.';
-          if (commit) off.set(piece, message);
-          return { piece, ok: false, message };
-        }
-      });
-    },
-    call(name, args) {
-      if (name === 'step.stop') {
-        if (running) stopAsked = true;
-        wake?.();
-        return { value: { stopped: running } };
-      }
-      if (name === 'assembly.configuration') return readConfiguration(args);
-      if (name === 'assembly.mateValues') return readMateValues(args);
-      if (name === 'assembly.mate' || name === 'assembly.connector') return readFeature(name, args);
-      if (name === 'onshape.undo' || name === 'onshape.redo') return undoCall(name, args);
-      const kind = Object.hasOwn(functions, name) ? functions[name]! : null;
-      if (!kind) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
-      const missing = broken(name, [...needs[kind], ...extrasFor(kind, (args as { plan?: unknown } | null)?.plan)]);
-      if (missing) return missing;
-      const where = kind === 'partStudio' ? 'a Part Studio' : 'an Assembly';
-      const { plan, elementId, by, workspaceId, tab, progress, more } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown; tab?: unknown; progress?: unknown; more?: unknown };
-      if (tab !== undefined && typeof tab !== 'string') return { error: { code: 'invalid-args', message: `Give ${name} the name or id of ${where} as its tab, or no tab for the one on screen.` } };
-      // The tab by its name or id. A step to another tab opens it for the step, and the tab on screen can be any.
-      let tabId: string | undefined;
-      if (typeof tab === 'string') {
-        try {
+  function change(kind: Kind): ToolkitFunction {
+    const name = `${kind}.change`;
+    const where = kind === 'partStudio' ? 'a Part Studio' : 'an Assembly';
+    return {
+      needs: (args) => [...needs[kind], ...extrasFor(kind, args.plan)],
+      run(args) {
+        const { plan, elementId, by, workspaceId, tab, progress, more } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown; tab?: unknown; progress?: unknown; more?: unknown };
+        if (tab !== undefined && typeof tab !== 'string') throw fail('invalid-args', `Give ${name} the name or id of ${where} as its tab, or no tab for the one on screen.`);
+        // The tab by its name or id. A step to another tab opens it for the step, and the tab on screen can be any.
+        let tabId: string | undefined;
+        if (typeof tab === 'string') {
           const tabs = (call(documentModel(), 'getElements') as Node[]).filter((t) => t.get('elementType') === (kind === 'partStudio' ? 0 : 1));
           tabId = oneNamed(tab, tabs.map((t) => ({ id: String(t.get('elementId')), name: String(t.get('name')) })), [tabName[kind], `${tabName[kind]}s`], 'This document');
-        } catch (error) {
-          return answerOf(name, Promise.reject(error));
         }
-      }
-      const given = tabId !== undefined;
-      const visiting = given && tabId !== elementId;
-      if (visiting) {
-        const missingSwitch = broken(name, ['tabSwitch']);
-        if (missingSwitch) return missingSwitch;
-      } else if (!given && placeNow() !== kind) return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and the tab on screen is not one.` } };
-      // The step belongs to the tab on screen when it was asked for; without it, it goes nowhere.
-      if (typeof elementId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and none was on screen when it was asked for.` } };
-      // And to the workspace open then: another workspace has its tabs by the same ids.
-      if (typeof workspaceId !== 'string') return { error: { code: 'wrong-place', message: `${name} works only in an open workspace, and none was open when it was asked for.` } };
-      const target = tabId ?? elementId;
-      const run = queue.then(async () => {
-        running = true;
-        stopAsked = false;
-        stepWorkspace = workspaceId;
-        let went = false;
-        // How far the step has got goes to whoever asked, and a fault there never stops the step.
-        const report = (done: number, of: number) => {
-          try {
-            if (typeof progress === 'function') progress(done, of);
-          } catch {
-            // Only the report is lost.
-          }
-        };
-        try {
-          if (visiting) {
-            if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed before the step was sent, so nothing was changed.');
-            if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
-            // Leaving a tab would close a dialog open in it, and with it what the person was doing.
-            const shown = placeNow();
-            if (shown) refuseOpenEdit(shown, active());
-            went = true;
-            await open(target, kind);
-          }
-          return await runStep(kind, plan, target, typeof by === 'string' ? by : 'cadflow', report, typeof more === 'function' ? (more as StepMore) : undefined);
-        } finally {
-          // Back to the tab the person was on, unless they went to another meanwhile. The step's
-          // answer stands whatever happens on the way back.
-          const none = () => {
+        const given = tabId !== undefined;
+        const visiting = given && tabId !== elementId;
+        if (visiting) world.need(name, ['tabSwitch']);
+        else if (!given && placeNow() !== kind) {
+          world.need(name, ['documentModel', 'activeElement']);
+          throw fail('wrong-place', `${name} works only in ${where}, and the tab on screen is not one.`);
+        }
+        // The step belongs to the tab on screen when it was asked for; without it, it goes nowhere.
+        if (typeof elementId !== 'string') throw fail('wrong-place', `${name} works only in ${where}, and none was on screen when it was asked for.`);
+        // And to the workspace open then: another workspace has its tabs by the same ids.
+        if (typeof workspaceId !== 'string') throw fail('wrong-place', `${name} works only in an open workspace, and none was open when it was asked for.`);
+        const target = tabId ?? elementId;
+        const run = queue.then(async () => {
+          running = true;
+          stopAsked = false;
+          stepWorkspace = workspaceId;
+          let went = false;
+          // How far the step has got goes to whoever asked, and a fault there never stops the step.
+          const report = (done: number, of: number) => {
             try {
-              return shownId() == null;
+              if (typeof progress === 'function') progress(done, of);
             } catch {
-              return false;
+              // Only the report is lost.
             }
           };
-          if (went && (onTab(target) || none())) await open(elementId, null).catch(() => {});
-          running = false;
-          stopAsked = false;
-          stepWorkspace = undefined;
-        }
-      });
-      queue = run.catch(() => {});
-      return answerOf(name, run);
-    },
-  };
-}
+          try {
+            if (visiting) {
+              if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed before the step was sent, so nothing was changed.');
+              if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
+              // Leaving a tab would close a dialog open in it, and with it what the person was doing.
+              const shown = placeNow();
+              if (shown) refuseOpenEdit(shown, active());
+              went = true;
+              await open(target, kind);
+            }
+            return await runStep(kind, plan, target, typeof by === 'string' ? by : 'cadflow', report, typeof more === 'function' ? (more as StepMore) : undefined);
+          } finally {
+            // Back to the tab the person was on, unless they went to another meanwhile. The step's
+            // answer stands whatever happens on the way back.
+            const none = () => {
+              try {
+                return shownId() == null;
+              } catch {
+                return false;
+              }
+            };
+            if (went && (onTab(target) || none())) await open(elementId, null).catch(() => {});
+            running = false;
+            stopAsked = false;
+            stepWorkspace = undefined;
+          }
+        });
+        queue = run.catch(() => {});
+        return run;
+      },
+    };
+  }
 
-/** The toolkit as the page runtime uses it: reading and the view, and changing a Part Studio or an Assembly. */
-export function withChanges(page: OnshapePage, changes: OnshapeChanges): OnshapePage {
-  return {
-    ready: () => page.ready(),
-    place: () => page.place(),
-    element: () => page.element(),
-    workspace: () => page.workspace(),
-    watch: (kind, fn) => page.watch(kind, fn),
-    selfTest: (commit) => [...page.selfTest(commit), ...changes.selfTest(commit)],
-    call: (name, args) =>
-      ['partStudio.change', 'assembly.change', 'assembly.configuration', 'assembly.mateValues', 'assembly.mate', 'assembly.connector', 'onshape.undo', 'onshape.redo', 'step.stop'].includes(name) ? changes.call(name, args) : page.call(name, args),
+  const kinds: Kind[] = ['partStudio', 'assembly'];
+  const inAssemblyOnly: Place[] = ['assembly'];
+  // Only the pieces an undo uses, by the place on screen: a broken one elsewhere leaves it working.
+  const undoNeeds = () => {
+    const kind = placeNow();
+    return ['messageClasses', 'documentController', 'connection', 'undoList', ...(kind === 'partStudio' ? ['featureListController'] : kind === 'assembly' ? ['assemblyView'] : [])];
   };
+  world.add({
+    pieces: Object.fromEntries(Object.entries(finds).map(([piece, find]) => [piece, { places: kinds.filter((kind) => needs[kind].includes(piece) || extras[kind].includes(piece)), find }])),
+    functions: {
+      'partStudio.change': change('partStudio'),
+      'assembly.change': change('assembly'),
+      'step.stop': {
+        needs: [],
+        run() {
+          if (running) stopAsked = true;
+          wake?.();
+          return { stopped: running };
+        },
+      },
+      'assembly.configuration': { places: inAssemblyOnly, needs: ['documentController', 'connection'], run: readConfiguration },
+      'assembly.mateValues': { places: inAssemblyOnly, needs: ['documentController', 'connection', 'assemblyView', 'mateValues'], run: readMateValues },
+      'assembly.mate': { places: inAssemblyOnly, needs: ['documentController', 'connection'], run: (args) => readFeature('assembly.mate', args) },
+      'assembly.connector': { places: inAssemblyOnly, needs: ['documentController', 'connection'], run: (args) => readFeature('assembly.connector', args) },
+      'onshape.undo': { places: kinds, needs: undoNeeds, run: (args) => undoCall('onshape.undo', args) },
+      'onshape.redo': { places: kinds, needs: undoNeeds, run: (args) => undoCall('onshape.redo', args) },
+    },
+  });
 }

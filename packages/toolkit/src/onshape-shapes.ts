@@ -2,29 +2,17 @@
 // Onshape's own renderer in the model's camera and depth. The toolkit's code for it, so it names
 // Onshape's internals. docs/internals/02_onshape.md says what it relies on.
 //
-// Like `onshapePage`, `onshapeShapes` runs in the page's own world, copied there as text: it must
-// use nothing from outside its own body. It is a function of its own so that a piece only it needs
-// turns off only shapes. Nothing here sends anything to Onshape or touches the model: shapes
-// live in this page's renderer alone, and clicks pass through them.
+// It runs in the page's own world, as onshape-base.ts says. Its pieces are its own, so one missing
+// turns off only shapes. Nothing here sends anything to Onshape or touches the model: shapes live
+// in this page's renderer alone, and clicks pass through them.
 
-import type { OnshapePage, ToolkitAnswer, ToolkitCheck } from './onshape-page.ts';
+import { call, fail, has, Missing, shapeless, type Any, type PageWorld, type Place, type ToolkitFunction } from './onshape-base.ts';
 
-export interface OnshapeShapes {
-  /** Looks for every piece shapes need in the place on screen, as `OnshapePage.selfTest` does. */
-  selfTest(commit?: boolean): ToolkitCheck[];
-  /**
-   * Runs `view.addShapes`, `view.updateShapes`, `view.moveShapes` or `view.removeShapes` for the caller `owner`, or
-   * `view.endEffects`, which takes away what `owner` drew, or with no owner every caller's, as when
-   * another tab shows. Any other name answers `unknown-function`. Never throws.
-   */
-  call(name: string, args: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
-}
-
-/** The functions `onshapeShapes` runs. Each takes `owner`, the caller, from the page runtime. */
+/** The functions the shapes kit runs. Each takes `owner`, the caller, from the page runtime. */
 export const shapeFunctions = ['view.addShapes', 'view.updateShapes', 'view.moveShapes', 'view.removeShapes'];
 
-export function onshapeShapes(options: { fail: string[] }, root: unknown = globalThis): OnshapeShapes {
-  type Any = Record<string, unknown>;
+/** Adds shapes to the toolkit, and answers how to end a caller's shapes, or every caller's with none named. */
+export function shapesKit(world: PageWorld): { endEffects(owner: string): void } {
   type Vector = [number, number, number];
   type Mesh = { normals: Float32Array | null; colors: Uint8Array | null; primitiveSizes: Float32Array | null; vertexCount(): number };
   type UIElement = { updateMeshIncrement(name: string, selection: string, mesh: Mesh, properties: unknown): void; removeMeshIncrements(): void; setTransform(transform: Float64Array | null): void; remove(): void };
@@ -49,40 +37,7 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
     getModelViewManagers(): { getManager(): Manager | null };
   };
   type Scene = { viewer: Viewer; names: Any & { UIElement: new (viewer: Viewer) => UIElement; MeshIncrement: new (type: number, points: Float32Array, indices: Int32Array) => Mesh; NodeProperties: new (properties: Any) => Properties; PrimitiveType: Record<string, number> } };
-  const any = root as Any;
-  class Missing extends Error {}
-  class Failure extends Error {}
-  const fail = (code: string, message: string) => Object.assign(new Failure(message), { code });
-  const has = (value: unknown, ...names: string[]) =>
-    (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
-  const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
-  const btTs = () => any.btTs as Any | undefined;
-  const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
-
-  function documentModel(): { getActiveElement(): { get(key: string): unknown } | null } {
-    const found = (((btTs()?.ui as Any | undefined)?.model as Any | undefined)?.document as Any | undefined)?.Model;
-    const model = has(found, 'getOpenDocumentModel') ? call(found, 'getOpenDocumentModel') : undefined;
-    if (!has(model, 'getActiveElement')) throw new Missing('Not found.');
-    return model as ReturnType<typeof documentModel>;
-  }
-  // `unknown` when what the place is read through, Onshape's document model, is missing.
-  type Place = 'partStudio' | 'assembly' | 'other' | 'unknown';
-  function place(): Place {
-    try {
-      const type = documentModel().getActiveElement()?.get('elementType');
-      return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : 'other';
-    } catch (error) {
-      return error instanceof Missing ? 'unknown' : 'other';
-    }
-  }
-  const elementNow = (): unknown => {
-    try {
-      return documentModel().getActiveElement()?.get('elementId') ?? null;
-    } catch {
-      return null;
-    }
-  };
-
+  const { use, btTs, off } = world;
   const viewerNow = (): unknown => {
     try {
       const viewers = (btTs()?.graphics as Any | undefined)?.viewer as Any | undefined;
@@ -92,11 +47,12 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
     }
   };
 
-  const pieces: Record<string, { places: Place[]; find: () => unknown }> = {
+  const places: Place[] = ['partStudio', 'assembly'];
+  const pieces = {
     // The renderer's interface elements: meshes of the page's own, drawn in the model's camera and
     // depth, which picks and depth reads do not see.
     scene: {
-      places: ['partStudio', 'assembly'],
+      places,
       find: () => {
         const graphics = btTs()?.graphics as Any | undefined;
         const viewers = graphics?.viewer as Any | undefined;
@@ -120,7 +76,7 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
     // How the view draws the model: a leaf per way it draws, holding each part's ranges of Onshape's
     // GPU buffers. A copy draws the same ranges again at an occurrence of cadflow's own.
     copies: {
-      places: ['partStudio', 'assembly'],
+      places,
       find: () => {
         const { viewer, names } = use('scene') as Scene;
         const manager = viewer.getModelViewManagers().getManager();
@@ -138,19 +94,6 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
       },
     },
   };
-  const off = new Map<string, string>();
-  let lastMissing = '';
-  function use(piece: string): unknown {
-    try {
-      if (off.has(piece)) throw new Missing(off.get(piece));
-      if (options.fail.includes(piece)) throw new Missing('Not found (simulated by CADFLOW_TOOLKIT_FAIL).');
-      return pieces[piece]!.find();
-    } catch (error) {
-      if (error instanceof Missing) lastMissing = piece;
-      throw error;
-    }
-  }
-
   // Shapes as a package gives them, checked one field at a time. Points are in millimetres.
   const pointOf = (given: unknown, what: string): Vector => {
     if (!Array.isArray(given) || given.length !== 3 || !given.every((n) => typeof n === 'number' && Number.isFinite(n))) throw new RangeError(`${what} is a point, three numbers in millimetres, such as [0, 0, 10].`);
@@ -427,26 +370,27 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
   // Takes a group's copies after the first `keep` off the view, and keeps their occurrences spare.
   function dropCopies(group: Group, keep = 0): void {
     const dropped = group.copies.splice(keep);
-    // Off the view first, each by itself, so one that fails leaves the rest none drawn.
-    const off = dropped.filter((copy) => {
+    // Each copy by itself, so one that fails leaves the rest cleared; the first failure is still
+    // thrown, so the caller turns copies off. A copy that could not be cleared is not used again.
+    let failed: unknown = null;
+    const attempt = (step: () => void) => {
       try {
-        copy.node.remove();
-        empty(copy.node);
+        step();
         return true;
-      } catch {
+      } catch (error) {
+        failed ??= error;
         return false;
       }
-    });
-    for (const copy of off) {
-      try {
-        // Only while its number is still its own: since another tab showed, it may be Onshape's.
-        const { viewer } = copy;
-        if (viewer.getOccurrenceIdManager().getNameForId(copy.id) === copy.name) viewer.getOccurrenceDataManager().destroyOccurrenceData(copy.id);
-        spare.push(copy);
-      } catch {
-        // A copy that could not be cleared is not used again.
-      }
+    };
+    // Off the view first, so a failure after leaves none drawn. Off the view, it counts as gone.
+    const gone = dropped.filter((copy) => attempt(() => copy.node.remove()));
+    for (const copy of gone) {
+      attempt(() => empty(copy.node));
+      // Only while its number is still its own: since another tab showed, it may be Onshape's.
+      const { viewer } = copy;
+      if (attempt(() => viewer.getOccurrenceIdManager().getNameForId(copy.id) === copy.name && viewer.getOccurrenceDataManager().destroyOccurrenceData(copy.id))) spare.push(copy);
     }
+    if (failed !== null) throw failed;
   }
 
   // Puts a copy where the occurrence it copies is, moved by the group's frame.
@@ -589,7 +533,7 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
   function sameTab(): void {
     // A tab is its element in its workspace, drawn by one viewer: another workspace or a new viewer
     // holds other elements and occurrences under the same ids.
-    const now = { element: elementNow(), workspace: (globalThis as { location?: { pathname?: string } }).location?.pathname?.split('/e/')[0] ?? '', viewer: viewerNow() };
+    const now = { element: world.element(), workspace: world.workspace(), viewer: viewerNow() };
     if (shownIn && now.element === shownIn.element && now.workspace === shownIn.workspace && now.viewer === shownIn.viewer) return;
     shownIn = now;
     for (const id of groups.keys()) erase(id);
@@ -701,72 +645,32 @@ export function onshapeShapes(options: { fail: string[] }, root: unknown = globa
     },
   };
 
-  function endEffects(owner: string): ToolkitAnswer {
+  function endEffects(owner: string): void {
     for (const [id, group] of groups) if (owner === '' || group.owner === owner) erase(id);
     try {
       (use('scene') as Scene).viewer.requestDraw();
     } catch {
       // No view to draw again.
     }
-    return { value: {} };
   }
 
-  return {
-    selfTest(commit = true) {
-      const here = place();
-      return Object.entries(pieces)
-        // A tab whose place cannot be told is not called the wrong place: every piece is looked for.
-        .filter(([, piece]) => here === 'unknown' || piece.places.includes(here))
-        .map(([name]) => {
-          try {
-            use(name);
-            return { piece: name, ok: true };
-          } catch (error) {
-            const message = error instanceof Missing ? error.message : 'Looking for it failed.';
-            if (commit) off.set(name, message);
-            return { piece: name, ok: false, message };
-          }
-        });
-    },
-    call(name, args) {
-      const given = typeof args === 'object' && args !== null ? (args as Any) : {};
-      const owner = typeof given.owner === 'string' ? given.owner : '';
-      if (name === 'view.endEffects') return endEffects(owner);
-      const fn = Object.hasOwn(functions, name) ? functions[name]! : null;
-      if (!fn) return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
-      if (owner === '') return { error: { code: 'invalid-args', message: 'The caller was not given.' } };
-      const here = place();
-      // Before the self-test finds btTs gone, a tab whose place cannot be told is still loading.
-      if (name !== 'view.removeShapes' && (here === 'other' || (here === 'unknown' && off.size === 0))) return { error: { code: 'wrong-place', message: `${name} works only in a Part Studio or an Assembly.` } };
-      const missing = fn.needs.find((piece) => off.has(piece) || options.fail.includes(piece));
-      if (missing) return { error: { code: 'not-available', message: `${name} is off: Onshape's page has changed and cadflow could not find the ${missing}. Onshape itself is fine.` } };
-      try {
-        sameTab();
-        return { value: fn.run(given, owner) };
-      } catch (error) {
-        if (error instanceof Failure) return { error: { code: (error as Failure & { code: string }).code, message: error.message } };
-        if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
-        if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: cadflow could not find the ${lastMissing}. ${error.message} Onshape itself is fine.` } };
-        return { error: { code: 'failed', message: `Onshape refused ${name}: ${error instanceof Error ? error.message : String(error)}` } };
-      }
-    },
-  };
-}
-
-/** The toolkit as the page runtime uses it, with shapes in the 3D view. */
-export function withShapes(page: OnshapePage, shapes: OnshapeShapes): OnshapePage {
-  return {
-    ready: () => page.ready(),
-    place: () => page.place(),
-    element: () => page.element(),
-    workspace: () => page.workspace(),
-    watch: (kind, fn) => page.watch(kind, fn),
-    selfTest: (commit) => [...page.selfTest(commit), ...shapes.selfTest(commit)],
-    call: (name, args) => {
-      if (shapeFunctions.includes(name)) return shapes.call(name, args);
-      // Ending effects ends shapes too: both are what a caller shows in the view.
-      if (name === 'view.endEffects') shapes.call(name, args);
-      return page.call(name, args);
-    },
-  };
+  world.add({
+    pieces,
+    functions: Object.fromEntries(
+      Object.entries(functions).map(([name, fn]): [string, ToolkitFunction] => [
+        name,
+        {
+          // Gone already is as good as removed, wherever it is asked for.
+          ...(name === 'view.removeShapes' ? {} : { places }),
+          needs: fn.needs,
+          run: (args) => {
+            if (typeof args.owner !== 'string' || args.owner === '') throw new RangeError('The caller was not given.');
+            sameTab();
+            return fn.run(args, args.owner);
+          },
+        },
+      ]),
+    ),
+  });
+  return { endEffects };
 }

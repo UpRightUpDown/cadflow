@@ -1,7 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { onshapeShapes } from './onshape-shapes.ts';
+import { pageWorld } from './onshape-base.ts';
+import { shapesKit } from './onshape-shapes.ts';
 
-// Plain objects with the shapes `onshapeShapes` looks for in Onshape's renderer. They test cadflow's own
+// The shapes kit on a base of its own, ending shapes as the toolkit does with the view's effects.
+const onshapeShapes = (options: { fail: string[] }, root: unknown) => {
+  const world = pageWorld(options, root);
+  const { endEffects } = shapesKit(world);
+  return {
+    selfTest: () => world.selfTest().filter((check) => check.piece === 'scene' || check.piece === 'copies'),
+    call: (name: string, args: { owner?: string } & Record<string, unknown>) => {
+      if (name !== 'view.endEffects') return world.call(name, args);
+      endEffects(args.owner ?? '');
+      return { value: {} };
+    },
+  };
+};
+
+// Plain objects with the shapes the shapes kit looks for in Onshape's renderer. They test cadflow's own
 // rules: what is drawn where, who owns it, and that it all goes. Whether Onshape's page has these
 // shapes is checked against the real page by the shapes scenario.
 function page(elementType = 0) {
@@ -129,10 +144,11 @@ function page(elementType = 0) {
     getDisplayedPartStudio: () => (elementType === 0 ? { bodyComponent: { partStudioBodyIdToOccurrenceId: { JID: 16 } } } : null),
   };
   let elementId = 'e1';
+  let workspaceId = 'w1';
   const element = { get: (key: string) => ({ elementId, elementType })[key] };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => undefined, getActiveElement: () => element }) } } } },
+      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: (key: string) => (key === 'workspaceId' ? workspaceId : undefined), getActiveElement: () => element }) } } } },
       graphics: {
         viewer: { getActiveViewer: () => viewer },
         camera: { UIElement, MeshIncrement, NodeProperties, Node: class {}, PrimitiveType: P },
@@ -144,7 +160,7 @@ function page(elementType = 0) {
     return node(id);
   } as unknown as typeof root.btTs.graphics.camera.Node;
   const fire = (name: string) => [...listeners].filter(([n]) => n === name).forEach(([, fn]) => fn());
-  return { root, elements, occurrences, names, shared, bodies, leaf, P, colour, fire, listeners, showTab: (id: string) => (elementId = id), draws: () => draws };
+  return { root, elements, occurrences, names, shared, bodies, leaf, P, colour, fire, listeners, showTab: (id: string) => (elementId = id), showWorkspace: (id: string) => (workspaceId = id), draws: () => draws };
 }
 
 const first = <T>(set: Set<T>) => [...set][0]!;
@@ -230,14 +246,9 @@ describe('onshapeShapes', () => {
     expect(p.elements.size).toBe(0);
     // Another workspace of the same tab holds other things under the same ids.
     const kept = (kit.call('view.addShapes', { owner: 'acme.one', shapes: shape }) as { value: { id: string } }).value.id;
-    const was = (globalThis as { location?: unknown }).location;
-    (globalThis as { location?: unknown }).location = { pathname: '/documents/d1/w/w2/e/e2' };
-    try {
-      expect(kit.call('view.moveShapes', { owner: 'acme.one', id: kept, frame: { origin: [0, 0, 0] } })).toMatchObject({ error: { code: 'not-found' } });
-      expect(p.elements.size).toBe(0);
-    } finally {
-      (globalThis as { location?: unknown }).location = was;
-    }
+    p.showWorkspace('w2');
+    expect(kit.call('view.moveShapes', { owner: 'acme.one', id: kept, frame: { origin: [0, 0, 0] } })).toMatchObject({ error: { code: 'not-found' } });
+    expect(p.elements.size).toBe(0);
   });
 
   it('draws a copy of a part from its own ranges at an occurrence of its own, see-through in a colour, and fills it again after a rebuild', () => {
