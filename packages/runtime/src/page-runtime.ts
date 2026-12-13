@@ -305,13 +305,16 @@ const bootstrap = `(() => {
     ].map((name) => [name, noScreen(name)])));
   globalThis.cadflow = Object.freeze({
     assembly: Object.freeze({
+      alongLine: (line) => toolkit('assembly.alongLine', { line }),
       billOfMaterials: () => toolkit('assembly.billOfMaterials'),
       change: (changes, options) => step('assembly.change', changes, options),
       configuration: (instance) => toolkit('assembly.configuration', { instance }),
       export: (options) => toolkit('assembly.export', options),
+      geometry: (items) => toolkit('assembly.geometry', { items }),
       massProperties: (instances) => toolkit('assembly.massProperties', instances === undefined ? {} : { instances }),
       mateValues: (mate) => toolkit('assembly.mateValues', { mate }),
       measure: (entities) => toolkit('assembly.measure', { entities }),
+      partGeometry: (instance) => toolkit('assembly.partGeometry', instance),
       setPartNumber: (row, partNumber) => toolkit('assembly.setPartNumber', { row, partNumber }),
       tree: () => toolkit('assembly.tree'),
     }),
@@ -359,6 +362,7 @@ const bootstrap = `(() => {
       undo: () => toolkit('onshape.undo'),
     }),
     partStudio: Object.freeze({
+      alongLine: (line) => toolkit('partStudio.alongLine', { line }),
       change: (changes, options) => step('partStudio.change', changes, options),
       configuration: () => toolkit('partStudio.configuration'),
       export: (options) => toolkit('partStudio.export', options),
@@ -369,6 +373,7 @@ const bootstrap = `(() => {
       geometry: (ids) => toolkit('partStudio.geometry', { ids }),
       massProperties: (parts) => toolkit('partStudio.massProperties', parts === undefined ? {} : { parts }),
       measure: (ids) => toolkit('partStudio.measure', { ids }),
+      partGeometry: (part) => toolkit('partStudio.partGeometry', { part }),
       parts: () => toolkit('partStudio.parts'),
       sketch: (id) => toolkit('partStudio.sketch', { id }),
       variables: () => toolkit('partStudio.variables'),
