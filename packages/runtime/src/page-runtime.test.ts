@@ -131,6 +131,13 @@ describe('startPage', () => {
     expect(page.of('result')).toEqual([{ type: 'result', call: 2 }]);
   });
 
+  it("refuses a handler for a panel's show or close command, which cadflow runs itself", async () => {
+    const page = tab();
+    const code = `try { cadflow.commands.handle('acme.a.side.show', () => 1); } catch (e) { globalThis.handled = e.message; }`;
+    await page.send(packages([pkg('acme.a', code, 1, { panels: [{ id: 'acme.a.side', title: 'Side', place: 'side' }] })]));
+    expect(page.worlds[0]?.context.handled).toBe('acme.a.side.show shows a panel, so cadflow runs it: draw the panel with cadflow.screen.panel.');
+  });
+
   it("refuses a command that is not the package's own, and a setting that is not its own", async () => {
     const page = tab();
     await page.send(

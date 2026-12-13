@@ -23,6 +23,7 @@ Gives cadflow the code to run for one of your package's commands. cadflow runs i
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `not-yours`: The id does not start with your package's id.
+- `invalid-args`: The id is a panel's show or close command, which cadflow runs itself: draw the panel with `screen.panel`.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**

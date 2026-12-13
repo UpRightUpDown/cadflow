@@ -144,6 +144,7 @@ export class PageScreen {
         const stopped = gone();
         if (stopped) return stopped;
         if (spec?.place === 'panel' && !pkg.panels.some((p) => p.id === spec.id)) return notPanel(pkg, spec.id);
+        if (spec?.place === 'panel' && [...this.#hosts.values()].some((host) => host.panel === spec.id)) return fail('invalid-args', `${spec.id} is already open.`);
         return { value: this.#place(pkg, spec, typeof close === 'function' ? close : undefined) };
       },
       panel: (id, show) => {
@@ -215,8 +216,9 @@ export class PageScreen {
       if (!open) return ok;
       try {
         open[1].close?.();
-      } catch {
-        // The package's world is gone; the panel still goes.
+      } catch (error) {
+        // The package's onClose threw, or its world is gone; the panel still goes.
+        this.#send({ type: 'log', package: pkg.id, level: 'error', message: `${declared.title} closed, but what ${pkg.name} runs as it closes failed: ${String((error as Error)?.message ?? error)}`.slice(0, 10_000) });
       }
       this.#remove(open[0]);
       return ok;

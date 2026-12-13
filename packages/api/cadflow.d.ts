@@ -897,6 +897,7 @@ export interface Commands {
    * manifest never runs.
    * @places onshape, app
    * @throws not-yours The id does not start with your package's id.
+   * @throws invalid-args The id is a panel's show or close command, which cadflow runs itself: draw the panel with `screen.panel`.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * cadflow.commands.handle('acme.count', async () => {
@@ -2648,7 +2649,10 @@ export type Where = { place: 'point'; at: Point } | { place: 'pointer' };
  * close button, work on it too.
  */
 export interface Panel {
-  /** Shows it, drawing what your function answers. Showing it while it shows does nothing. */
+  /**
+   * Shows it, drawing what your function answers. Showing it while it shows does nothing.
+   * @throws invalid-args The panel already shows from another answer of `screen.panel` for the same id.
+   */
   readonly show: () => void;
   /** Takes it away, without calling `onClose`. Closing it twice does nothing. */
   readonly close: () => void;

@@ -119,14 +119,23 @@ describe('PageScreen', () => {
     });
   });
 
-  it("still takes a panel away by its command when the package's world no longer answers", () => {
-    const { screen, hosts } = page();
+  it("still takes a panel away by its command when what runs as it closes throws, and logs the error", () => {
+    const { screen, hosts, sent } = page();
     const raw = screen.raw(pkg('acme.a'), () => true);
     raw.place({ place: 'panel', id: 'acme.a.side' }, () => {
       throw new Error('gone');
     });
     expect(screen.panelCommand(pkg('acme.a'), 'acme.a.side.close')).toEqual({ value: undefined });
     expect(hosts.size).toBe(0);
+    expect(sent.filter((m) => m.type === 'log').at(-1)).toMatchObject({ package: 'acme.a', level: 'error', message: expect.stringContaining('gone') });
+  });
+
+  it('refuses a second copy of a panel that is already open', () => {
+    const { screen, hosts } = page();
+    const raw = screen.raw(pkg('acme.a'), () => true);
+    raw.place({ place: 'panel', id: 'acme.a.side' });
+    expect(raw.place({ place: 'panel', id: 'acme.a.side' })).toMatchObject({ error: { code: 'invalid-args', message: 'acme.a.side is already open.' } });
+    expect(hosts.size).toBe(1);
   });
 
   it('lets one package hold the keyboard and pointer at a time, and Esc gives them back', () => {

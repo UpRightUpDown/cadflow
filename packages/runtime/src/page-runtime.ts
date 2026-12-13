@@ -840,6 +840,9 @@ export function startPage(host: PageHost): void {
       handle(command, fn) {
         if (!run.alive) return off(pkg.name);
         if (!command.startsWith(`${pkg.id}.`)) return { error: { code: 'not-yours', message: `${command} is not one of ${pkg.id}'s commands.` } };
+        if (pkg.panels.some((p) => panelCommands(p.id).includes(command as never))) {
+          return { error: { code: 'invalid-args', message: `${command} shows a panel, so cadflow runs it: draw the panel with cadflow.screen.panel.` } };
+        }
         run.handlers.set(command, fn);
         return { value: undefined };
       },
