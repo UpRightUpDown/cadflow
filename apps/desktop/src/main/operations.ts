@@ -1,3 +1,6 @@
+import { resolve } from 'node:path';
+import { allows } from '@cadflow/contracts/operation';
+import type { JsonObject } from '@cadflow/contracts/page';
 import {
   appQuit,
   logsRead,
@@ -41,12 +44,12 @@ import {
   packagesAgree,
   packagesCheckUpdates,
   packagesChooseFolder,
+  packagesDev,
   packagesDecline,
   packagesInstall,
   packagesRemove,
   packagesSearch,
 } from '@cadflow/contracts/package-install';
-import { allows } from '@cadflow/contracts/operation';
 import { packagesEval, packagesLog } from '@cadflow/contracts/package-dev';
 import { screenAsk, screenLabel, screenPick, screenProgress, screenRemove, screenUpdate } from '@cadflow/contracts/outside-screen';
 import { programsApprove, programsDecline, programsList, programsRevoke, programsSetChanges } from '@cadflow/contracts/programs';
@@ -134,6 +137,9 @@ export function registerBrowserOperations(
 
   operations.handle(commandsList, () => ({ commands: commands.list(keymap.bindings) }));
   operations.handle(commandsRun, async ({ id, args }, caller) => {
+    // A command that does what an operation does needs that operation's access, however it is asked.
+    const needed = commands.access(id);
+    if (!allows(caller.access, needed)) throw new OperationError('not-allowed', `${id} needs ${needed} access.`);
     const { value, stoppedBy } = await commands.run(id, { args, source: sourceOf(caller) }).catch((error: unknown) => {
       // A command's own error, such as a folder that holds no package, is its failure, not a bug in
       // cadflow. The errors commands.run promises, such as the person's refusal, and bad arguments stay as they are.
@@ -155,7 +161,19 @@ export function registerBrowserOperations(
     if (stoppedBy) return { stoppedBy };
     return value === undefined ? {} : { package: value as PackageInfo };
   });
-  operations.handle(packagesAgree, async ({ id, review }) => ({ package: await installs.agree(id, review) }));
+  // A developer's folder, loaded where it is: read again, turned on, or installed and turned on.
+  operations.handle(packagesDev, async ({ folder }, caller) => {
+    const path = resolve(folder);
+    const run = async (id: string, args: JsonObject) => (await commands.run(id, { args, source: sourceOf(caller) })).value as { package: PackageInfo };
+    const loaded = packages.list().find((p) => p.source.type === 'folder' && resolve(p.source.path) === path);
+    if (loaded) {
+      const { next } = await packages.log(loaded.id, { limit: 1, wait: false });
+      return { ...(await run(loaded.on ? 'packages.reload' : 'packages.turnOn', { id: loaded.id })), logAfter: next };
+    }
+    const waiting = await installs.install(path);
+    // Not installed until agreed, so its log starts with it.
+    return { ...(await run('packages.agree', { id: waiting.id, ...(waiting.review ? { review: waiting.review } : {}) })), logAfter: -1 };
+  });
   operations.handle(packagesDecline, ({ id }) => {
     installs.decline(id);
     return {};
@@ -168,10 +186,10 @@ export function registerBrowserOperations(
   // program the person allowed to read sees public ones, as it did before cadflow could see private ones.
   operations.handle(packagesSearch, async ({ words }, caller) => ({ results: await installs.search(words, { private: allows(caller.access, 'full') }) }));
   operations.handle(packagesCheckUpdates, () => installs.checkUpdates());
-  operations.handle(packagesTurnOn, ({ id }) => ({ package: packages.turnOn(id) }));
-  operations.handle(packagesTurnOff, ({ id }) => ({ package: packages.turnOff(id) }));
-  operations.handle(packagesReload, ({ id }) => ({ package: packages.reload(id) }));
-  operations.handle(packagesMove, ({ id, index }) => ({ packages: packages.move(id, index) }));
+  // Each runs the command of its name, so the Packages screen and outside control reach the same one.
+  for (const definition of [packagesTurnOn, packagesTurnOff, packagesReload, packagesMove, packagesAgree]) {
+    operations.handle(definition, async (args, caller) => (await commands.run(definition.name, { args, source: sourceOf(caller) })).value as never);
+  }
   operations.handle(packagesAllowOutside, ({ id, allowed }, caller) => {
     // The person's own choice: a program may take it back, never give it to itself.
     if (caller.via === 'outside' && allowed) throw new OperationError('not-allowed', 'Only you can let outside programs call a package, on the Packages screen.');
