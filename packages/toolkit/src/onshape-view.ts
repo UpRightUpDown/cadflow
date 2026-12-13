@@ -878,7 +878,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     }
     applyLooks();
   }
-  function setAssemblyLook(by: string, args: Any): unknown {
+  function setAssemblyLook(by: string, args: Any): void {
     if (typeof args.part !== 'string') throw new RangeError("Give setPartLook an instance's, mate's or mate connector's id, as assembly.tree() lists them, or 'origin'.");
     const key = lookKey(args.part);
     const look = args.look;
@@ -903,7 +903,6 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       held.get(by)?.looks.delete(key);
       throw error;
     }
-    return {};
   }
 
   // An item a package names: an id in a Part Studio; in an Assembly an instance's id, or a face or

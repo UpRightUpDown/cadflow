@@ -188,7 +188,7 @@ describe('onshapeView', () => {
   it("hides an Assembly's origin, a mate connector, a mate and an instance in the view alone, through Onshape's redraws, and gives each back", () => {
     const p = page(1);
     const view = onshapeView({ fail: [] }, p.root);
-    for (const item of ['origin', 'C1', 'F1', 'Ma']) expect(view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } })).toEqual({ value: {} });
+    for (const item of ['origin', 'C1', 'F1', 'Ma']) expect(view.call('view.setPartLook', { owner: 'acme.look', part: item, look: { hidden: true } })).toEqual({ value: undefined });
     expect(p.assemblyShows()).toEqual(['Mb']);
     p.redrawAssembly();
     p.frame();
@@ -250,7 +250,7 @@ describe('onshapeView', () => {
     p.redrawAssembly();
     p.frame();
     expect(p.assemblyShows()).toEqual(['origin', 'C1', 'F1', 'Ma', 'Mb']);
-    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: null })).toEqual({ value: {} });
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: null })).toEqual({ value: undefined });
     expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'Ma', look: { hidden: true } })).toMatchObject({ error: { code: 'not-available' } });
   });
 
@@ -322,7 +322,7 @@ describe('onshapeView', () => {
     p.redrawAssembly();
     p.frame();
     expect(p.assemblyShows()).toContain('origin');
-    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: null })).toEqual({ value: {} });
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'origin', look: null })).toEqual({ value: undefined });
     p.showWorkspace('w1');
     p.frame();
     expect(p.assemblyShows()).not.toContain('origin');

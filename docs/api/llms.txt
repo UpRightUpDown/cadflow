@@ -52,7 +52,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - `cadflow.documents.versions`: Answers a document's versions, oldest first.
 - `cadflow.documents.contents`: Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's parts.
 - `cadflow.partStudio.features`: Answers the features of the Part Studio on screen, in the order of its feature list.
-- `cadflow.partStudio.feature`: Answers one of Onshape's own features of the Part Studio on screen with its parameters, by the values a change sets them to.
+- `cadflow.partStudio.feature`: Answers a feature of the Part Studio on screen, Onshape's own or a custom one, with its parameters, by the values a change sets them to.
 - `cadflow.partStudio.sketch`: Answers a sketch of the Part Studio on screen: its lines, circles, arcs and points where Onshape solved them to, and its constraints and dimensions.
 - `cadflow.partStudio.parts`: Answers the parts of the Part Studio on screen, hidden ones too, with each one's name, material, colour, opacity and whether it is hidden, in the order of its parts list.
 - `cadflow.partStudio.geometry`: Answers what each face, edge and vertex is, by Onshape's id for it, in the order of `ids`: a face's surface, position, normal or axis and radius, whether a cylinder is a hole and where it starts and stops, a straight edge's ends and length, a circle's centre, axis and radius, and a vertex's point.
@@ -61,7 +61,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - `cadflow.partStudio.folders`: Answers the folders of the feature list of the Part Studio on screen, in its order, with what each holds.
 - `cadflow.partStudio.variables`: Answers the variables the Variable features of the Part Studio on screen set with an expression, in the order of the feature list.
 - `cadflow.partStudio.configuration`: Answers the configuration inputs of the Part Studio on screen, and the option each list is set to in the configuration it shows.
-- `cadflow.partStudio.featureTypes`: Answers the kinds of feature the Part Studio on screen offers, Onshape's own, with each one's parameters and the kind of value each takes in a change.
+- `cadflow.partStudio.featureTypes`: Answers the kinds of feature the Part Studio on screen offers, with each one's parameters and the kind of value each takes in a change.
 - `cadflow.partStudio.measure`: Measures faces, edges and points of the Part Studio on screen, by Onshape's ids for them, as Onshape's Measure tool does for what is selected, and answers each of its measurements.
 - `cadflow.partStudio.massProperties`: Answers the mass properties of parts of the Part Studio on screen together, by their ids as `parts` gives them, or of every part when you give none, as Onshape's Mass properties tool works them out.
 - `cadflow.partStudio.change`: Changes the Part Studio on screen with one step: the changes, in order.
