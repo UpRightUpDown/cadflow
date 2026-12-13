@@ -209,8 +209,8 @@ export class Settings {
   #carry(definitions: readonly SettingDefinition[]): void {
     // A secret moves in the key store; settings.json never holds one.
     for (const d of definitions) {
-      // Only its own: another package's id can start with this one's.
-      if (d.type !== 'secret' || d.was === undefined || !this.#secrets?.ownedBy(d.package ?? null).includes(d.was) || this.#secrets.has(d.id)) continue;
+      // Only its own: another package's id can start with this one's, and its leftover is no value.
+      if (d.type !== 'secret' || d.was === undefined || !this.#secrets?.ownedBy(d.package ?? null).includes(d.was) || this.#keeps(d.id)) continue;
       try {
         this.#secrets.move(d.was, d.id);
       } catch {
@@ -232,16 +232,19 @@ export class Settings {
           const old = value(current, d.was);
           // A token kept as plain text before is sealed, unless one is kept already, and its text goes.
           if (d.type === 'secret') {
-            if (!this.#secrets || !fits(d, old)) return [];
+            if (!this.#secrets) return [];
+            const token = fits(d, old) && old !== '' ? (old as string) : null;
             try {
-              if (old !== '' && (!this.#secrets.has(d.id) || sealedHere.has(d.id))) {
-                this.#secrets.write(d.id, old as string, d.package ?? null);
+              // A token taken out in that save takes back what this attempt sealed.
+              if (token === null && sealedHere.has(d.id)) this.#secrets.write(d.id, null, d.package ?? null);
+              if (token !== null && (!this.#keeps(d.id) || sealedHere.has(d.id))) {
+                this.#secrets.write(d.id, token, d.package ?? null);
                 sealedHere.add(d.id);
               }
             } catch {
               return [];
             }
-            return [{ path: [d.was], value: undefined }];
+            return fits(d, old) ? [{ path: [d.was], value: undefined }] : [];
           }
           if (!fits(d, old) || value(current, d.id) !== undefined) return [];
           return [

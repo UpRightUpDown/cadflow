@@ -423,6 +423,17 @@ describe('removing packages', () => {
     expect([...secrets.kept.keys()]).toEqual([]);
   });
 
+  it('says its secrets are cleared when packages.json then cannot be saved', async () => {
+    const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: [{ id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) } };
+    const { folder, settings, secrets, installs } = await setUp(new Map([['acme/notes', vault]]));
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    settings.set('acme.notes.token', 'tk-1');
+    writeFileSync(join(folder, 'packages.json'), '{ "on": [ }');
+    await expect(installs.remove('acme.notes', false)).rejects.toMatchObject({ code: 'not-saved', message: expect.stringContaining('Its secrets are cleared') });
+    expect([...secrets.kept.keys()]).toEqual([]);
+  });
+
   it('clears a secret its folder no longer declares', async () => {
     const { packages, settings, secrets, installs } = await setUp();
     const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));

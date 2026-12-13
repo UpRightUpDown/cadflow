@@ -231,8 +231,9 @@ export class PackageInstalls {
         throw new OperationError('not-saved', `${name} was not removed, since its secrets could not be cleared: ${(error as Error).message} Removing it again tries again.`);
       }
       // packages.json next, in one save: off, forgotten, and the ids of its settings kept. If that
-      // fails, nothing else has moved; if the folder then cannot move, the package goes back on. Tabs and
-      // packages hear of it only once it stands, so a removal that is undone changes nothing.
+      // fails, nothing but its secrets has moved; if the folder then cannot move, the package goes
+      // back on. Tabs and packages hear of it only once it stands, so a removal undone changes nothing
+      // else. Whatever fails, the person hears that its secrets are gone.
       try {
         this.#packages.hold(() => {
           const was = this.#packages.forget(id, entry && !ours ? entry.path : undefined, owned);
@@ -253,6 +254,9 @@ export class PackageInstalls {
           }
           this.#clear(aside);
         });
+      } catch (error) {
+        if (!cleared || !(error instanceof Error) || /secrets are cleared/i.test(error.message)) throw error;
+        throw new OperationError(error instanceof OperationError ? error.code : 'not-saved', `${error.message} Its secrets are cleared.`);
       } finally {
         this.#onChange();
       }
