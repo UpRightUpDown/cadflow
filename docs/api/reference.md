@@ -152,7 +152,7 @@ Opens an http or https address in a new tab, shows it, and answers the tab's id,
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: The address cannot be read, or is not http or https.
-- `not-allowed`: Your package opened several tabs in the last few seconds. Code that opens a document as your package starts runs again in that document's tab, so it opens another.
+- `not-allowed`: Ten tabs your package opened are still open. Code that opens a document as your package starts runs again in that document's tab, so it would open another, and another.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -457,6 +457,35 @@ Answers the text of every Feature Studio in the workspace, open or not, from any
 ```ts
 const studios = await cadflow.document.featureStudios();
 cadflow.log(studios.map((s) => `${s.name}: ${s.text.split('\n').length} lines`).join(', ') || 'No Feature Studios.');
+```
+
+### cadflow.document.import
+
+```ts
+import(file: FileToImport, options?: ImportOptions): Promise<ImportResult>;
+```
+
+Imports a file into the open workspace, as Onshape's Import dialog does: a STEP, Parasolid, IGES, SOLIDWORKS or other CAD file, a mesh such as STL or OBJ, an image, a PDF or any other file. Onshape keeps the file in a tab of its own, and translates a model into new Part Studios and, for an assembly, an Assembly; an assembly of one instance comes in as a Part Studio alone. The tab on screen stays, and Onshape's own notification shows the import. It answers once Onshape has made the tabs, naming them, so your next step can insert or mate what it made. The file can come from your host, or from a file the person dropped on the page, which your page code hears and reads. Adding tabs has no entry in Onshape's undo list. Imports run one at a time, so each answers only the tabs its own file made; a tab someone else adds while one runs is counted with them. After an import that did not finish in time, the next waits for Onshape to finish it, up to 10 minutes more; tabs it adds after that are counted with the import running then. An outside program's call is one message of at most 1 MB, so it can send a file of about 750 KB; a larger file comes through a package.
+
+**Works in:** any Onshape document.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `invalid-args`: The file has no name or its data is not base64, a choice is not one this function takes, units were given for a file that is not a mesh, or `composite` or `joinSurfaces` came with `singlePartStudio`.
+- `too-large`: The file is larger than 50 MB.
+- `cannot-edit`: The person can only view this document.
+- `wrong-place`: No workspace was open when you asked, or another workspace opened in the tab before the file was sent. Nothing was imported.
+- `rejected`: Onshape refused the file or could not translate it. The message is Onshape's own. A file it could not translate keeps its tab, as Onshape leaves it.
+- `failed`: Onshape did not finish in time, its new tabs did not reach the page in time, or it took longer than 60 seconds and you called from an outside program, a command or your host code, which stop waiting then. Onshape may still finish: its notifications say when.
+- `not-available`: Onshape's page has changed and cadflow cannot import. Onshape's own Import may still work.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const step = await cadflow.partStudio.export({ format: 'step' });
+const made = await cadflow.document.import({ name: step.name, data: step.data ?? '' });
+cadflow.log(`${made.file.name} made ${made.tabs.map((tab) => tab.name).join(', ')}.`);
 ```
 
 ### cadflow.documents.find
@@ -3148,6 +3177,49 @@ An exported file.
 | `name` | `string` | The file's name, as Onshape named it. |
 | `data` | `string` | The file's contents in base64. Left out when the file was saved. |
 
+### FileToImport
+
+A file to import: its name, whose extension tells Onshape what kind of file it is, and its contents.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | `string` | The file's name, such as `bracket.step`. Onshape names the new tabs after it. |
+| `data` | `string` | The file's contents in base64, as an export gives them, at most 50 MB. |
+
+### ImportOptions
+
+The choices Onshape's Import dialog offers for a file imported into a document. Each is left as the dialog first shows it when left out.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `singlePartStudio` | `boolean` | Combine an assembly's parts into a single Part Studio, with no Assembly, as the dialog's "Combine to a single Part Studio" does. |
+| `units` | `Units['length']` | A mesh file's units, such as an STL file's, which the file does not say. Millimetres if left out, or metres for OBJ, as the dialog first offers. Only a mesh file takes units. |
+| `yAxisUp` | `boolean` | Orient the model with its Y axis up, for a file from a program that works that way. |
+| `appearances` | `boolean` | Import the appearances the file gives its parts. On if left out. |
+| `materialDensity` | `boolean` | Import the material density the file gives its parts, where its kind of file can say it. |
+| `composite` | `boolean` | Make a composite part of the bodies in each Part Studio. Not with `singlePartStudio`. |
+| `joinSurfaces` | `boolean` | Join surfaces whose edges meet into one. Not with `singlePartStudio`. |
+| `igesPostprocessing` | `boolean` | Clean up an IGES file's shapes, which can take longer. |
+
+### ImportedTab
+
+A Part Studio or Assembly an import made.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `elementId` | `string` | The tab's id, as in its address after `/e/`, which an Assembly's `insert` takes as `from`. |
+| `name` | `string` | The tab's name. |
+| `type` | `'partStudio' \| 'assembly'` | The kind of tab. |
+
+### ImportResult
+
+What an import made.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `file` | `{ elementId: string; name: string }` | The tab that holds the file itself, which Onshape makes for every file it imports. |
+| `tabs` | `ImportedTab[]` | The Part Studios and Assemblies Onshape made from the file. Empty for a file it does not translate into a model, such as an image or a PDF. |
+
 ### AssemblyChange
 
 One change to the Assembly. An instance, mate or mate connector is named by its id, as `assembly.tree` gives it, or by the `ref` an earlier change in the same step gave it.
@@ -3381,6 +3453,7 @@ The functions you can call with `cadflow.functions.call`, by id, with the argume
 | `cadflow.documents.versions` | `{ args: { document: string }; result: DocumentVersion[] }` | The same as `cadflow.documents.versions(document)`. |
 | `cadflow.documents.contents` | `{ args: { document: string; version: string }; result: VersionTab[] }` | The same as `cadflow.documents.contents(document, version)`. |
 | `cadflow.document.featureStudios` | `{ args: Record<string, never>; result: FeatureStudio[] }` | The same as `cadflow.document.featureStudios()`. |
+| `cadflow.document.import` | `{ args: ImportOptions & { file: FileToImport }; result: ImportResult }` | The same as `cadflow.document.import(file, options)`. |
 | `cadflow.variableStudio.variables` | `{ args: Record<string, never>; result: StudioVariable[] }` | The same as `cadflow.variableStudio.variables()`. |
 | `cadflow.variableStudio.setVariable` | `{ args: { name: string; expression: string }; result: StudioVariable }` | The same as `cadflow.variableStudio.setVariable(name, expression)`. |
 | `cadflow.variableStudio.addVariable` | `{ args: { name: string; expression: string; type?: VariableType }; result: StudioVariable }` | The same as `cadflow.variableStudio.addVariable(name, expression, type)`. |
