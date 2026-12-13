@@ -48,7 +48,7 @@ Constraints hold entities and points: `coincident`, `parallel`, `perpendicular`,
 
 ## Features and their parameters
 
-`add` takes Onshape's name for a kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, and the parameters to set, by the ids Onshape's FeatureScript gives them. `cadflow.partStudio.featureTypes()` lists the kinds of feature the Part Studio offers, with each parameter's id and kind. Parameters you leave out keep the defaults Onshape's own dialog starts with.
+`add` takes Onshape's name for a kind of feature, such as `extrude`, `revolve`, `fillet` or `cPlane`, and the parameters to set, by the ids Onshape's FeatureScript gives them. `cadflow.partStudio.featureTypes()` lists the kinds of feature the Part Studio offers, with each parameter's id and kind. Parameters you leave out keep the defaults Onshape's own dialog starts with. A custom feature from a Feature Studio adds the same way, by its type, once the Part Studio knows it: `featureTypes()` lists those too, each with where it is from, as Onshape's toolbar names it: `FRC tools / V17 / Belt` for a Feature Studio in another document, with its document and version, or the Feature Studio's own name in this one. If it lists the same type from two places, such as two versions, give that `from` as well.
 
 A parameter's value depends on its kind:
 
@@ -164,7 +164,7 @@ cadflow.commands.handle('acme.pair', async () => {
 
 `insert` takes a part from a Part Studio of this document, by the tab's name and the part's name, or a whole Assembly of this document, by the tab's name. It goes `at` a point in millimetres, or `onto` a connector: `{ insert: { from: 'Part Studio 1', part: 'Part 1', onto: { connector: 'top' } } }` fastens the new instance's origin to the connector, which takes it there.
 
-A mate joins two connectors: an instance's own origin, `{ origin: '<instance>' }`, or a mate connector, `{ connector: '<connector>' }`. Onshape moves instances to solve a mate, so the fastened mate above brings the second part down onto the first, whatever its `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset. `{ connector: { on: '<instance>', offset: [0, 0, 25], ref: 'top' } }` makes one at an instance's origin, 25 mm up. The kinds of mate are `fastened`, `revolute`, `slider`, `cylindrical`, `planar` and `parallel`. `edit` sets a mate's parameters by Onshape's ids, such as `{ edit: '<mate>', parameters: { mateType: 'REVOLUTE' } }`. In an Assembly a number is a number with its unit, such as `'25 mm'` or `'30 deg'`, not an expression with variables.
+A mate joins two connectors: an instance's own origin, `{ origin: '<instance>' }`, a mate connector, `{ connector: '<connector>' }`, or anywhere else Onshape's mate dialog attaches one, such as the centre of a hole's rim, `{ instance: '<instance>', id: '<edge>', at: 'center' }`, or a connector of the part's own, `{ instance: '<instance>', partConnector: '<feature id>' }`, by the id `cadflow.partStudio.features()` gives it in the part's Part Studio. Onshape moves instances to solve a mate, so the fastened mate above brings the second part down onto the first, whatever its `at`. To keep a gap, mate onto a connector placed there, or give the mate an offset. `{ connector: { on: '<instance>', offset: [0, 0, 25], ref: 'top' } }` makes one at an instance's origin, 25 mm up. The kinds of mate are `fastened`, `revolute`, `slider`, `cylindrical`, `pinSlot`, `planar`, `ball` and `parallel`, with `tangent` and `width` mates taking other sides. `edit` sets a mate's or connector's settings in plain words, such as `{ edit: '<mate>', settings: { type: 'revolute', offset: [0, 0, 10] } }`: offsets are millimetres and turns degrees, as `drive` takes them. `cadflow.assembly.mate('<mate>')` reads every setting back.
 
 An instance can `move` `to` a point, keeping how it is turned, and be fixed, unfixed, hidden and shown: `{ fix: '<instance>' }`, `{ unfix }`, `{ hide }`, `{ show }`. An instance of an Assembly cannot be fixed or unfixed, as Onshape offers no fix for one. `delete` takes out an instance, mate or connector: delete a mate and the connectors on an instance before the instance. A move that mates or fixing hold is refused, with Onshape's message. `cadflow.assembly.tree()` reads the instances, mates and connectors at the top of the Assembly, with their ids.
 
@@ -290,12 +290,12 @@ cadflow.commands.handle('acme.circleAtHome', async () => {
 
 ## Change or stop another package's step
 
-Every step goes through the `model.changing` before-event before anything is sent. Its handlers run as a chain, as `command.running`'s do, and get the step's `changes`, the `package` that asked and the `place` it goes to, `partStudio` or `assembly`. A handler can pass on changed `changes`, or stop the step, which then throws `cancelled` naming your package. This handler makes every extrude Initech parts adds 10 mm deep:
+Every step goes through the `model.changing` before-event before anything is sent. Its handlers run as a chain, as `command.running`'s do, and get the step's `changes`, the `package` that asked and the `place` it goes to, `partStudio` or `assembly`. A handler can pass on changed `changes`, or stop the step, which then throws `cancelled` naming your package. This handler makes every extrude Initech parts adds 10 mm deep. An add whose `from` names a Feature Studio is a custom feature, which can share a type with one of Onshape's own, so the handler leaves those alone:
 
 ```ts
 cadflow.events.on('model.changing', { package: 'initech.parts' }, (event, next) => {
   if (event.place !== 'partStudio') return next();
-  const changes = event.changes.map((change) => ('add' in change && change.add.type === 'extrude' ? { add: { ...change.add, parameters: { ...change.add.parameters, depth: '10 mm' } } } : change));
+  const changes = event.changes.map((change) => ('add' in change && change.add.type === 'extrude' && !change.add.from ? { add: { ...change.add, parameters: { ...change.add.parameters, depth: '10 mm' } } } : change));
   return next({ ...event, changes });
 });
 ```

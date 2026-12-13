@@ -156,6 +156,9 @@ describe('onshapePage', () => {
       });
     element.nodes.splice(1, 0, variable('V1', 'ASSIGNED', 'LENGTH', 'width', '40 mm'), variable('V2', 'MEASURED', 'LENGTH', 'gap', ''));
     element.nodes.splice(4, 0, variable('V3', 'ASSIGNED', 'NUMBER', 'count', '#width / 10 mm'));
+    // A custom feature can share the type, and is no Variable.
+    const custom = variable('C1', 'ASSIGNED', 'LENGTH', 'size', '1 in');
+    element.nodes.push(backbone({ ...custom.attributes, namespace: 'd1::v2::e5::m4' }));
     expect(onshapePage({ fail: [] }, root).call('partStudio.variables', {})).toEqual({
       value: [
         { name: 'width', type: 'length', expression: '40 mm', feature: 'V1' },
@@ -206,10 +209,12 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, { ...root, angular: undefined }).call('partStudio.configuration', {})).toMatchObject({ error: { code: 'not-available' } });
   });
 
-  it("lists Onshape's own kinds of feature with each parameter's kind, an array's items and a choice's options", async () => {
+  it("lists Onshape's own kinds of feature, then custom ones with where each is from, each parameter's kind, an array's items and a choice's options", async () => {
     const { root } = page();
     const spec = (kind: string, fields: Record<string, unknown>) => ({ getMessageName: () => `bsedit.GBTParameterSpec${kind}`, ...fields });
+    // Onshape lists a custom feature among its own; one can share a type with one of Onshape's.
     const specs = [
+      { gbtSpec: { featureType: 'fillet', featureTypeName: 'Soft fillet', namespace: 'd1::v2::e5::m4', linkedLocationName: 'Fillets / V2 / Soft fillets', parameters: [] } },
       {
         gbtSpec: {
           featureType: 'fillet',
@@ -224,22 +229,27 @@ describe('onshapePage', () => {
       },
       { gbtSpec: { featureType: 'linearPattern', featureTypeName: 'Linear pattern', namespace: '', parameters: [spec('FeatureList', { parameterId: 'instanceFunction', parameterName: 'Features to pattern' })] } },
       { gbtSpec: { featureType: 'importDerived', featureTypeName: 'Derived', namespace: '', parameters: [spec('ReferencePartStudio', { parameterId: 'partStudio', parameterName: 'Part Studio' })] } },
-      { gbtSpec: { featureType: 'gear', featureTypeName: 'Gear', namespace: 'd1::v2::e3::m4', parameters: [] } },
+      // A Feature Studio of this document has no linked name: Onshape names it by its tab.
+      { gbtSpec: { featureType: 'gear', featureTypeName: 'Gear', namespace: 'e3::m4', linkedLocationName: '', parameters: [spec('Quantity', { parameterId: 'teeth', parameterName: 'Teeth' })] } },
     ];
+    Object.assign(root.btTs.ui.model.document.Model.getOpenDocumentModel(), { getElements: () => [backbone({ elementId: '3', elementType: 3, name: 'Gear tools' })] });
     const withSpecs = { ...root, btTs: { ...(root as { btTs: object }).btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } } } } } } } };
     expect(await onshapePage({ fail: [] }, withSpecs).call('partStudio.featureTypes', {})).toEqual({
       value: [
         {
           type: 'fillet',
           name: 'Fillet',
+          from: null,
           parameters: [
             { id: 'filletType', name: 'Fillet type', kind: 'choice', options: [{ id: 'EDGE', name: 'Edge' }, { id: 'FULL_ROUND', name: 'Full round' }] },
             { id: 'pointOnEdgeSettings', name: 'Points on edges', kind: 'list', items: [{ id: 'edge', name: 'Edge', kind: 'geometry' }] },
             { id: 'image', name: 'Image', kind: 'other' },
           ],
         },
-        { type: 'linearPattern', name: 'Linear pattern', parameters: [{ id: 'instanceFunction', name: 'Features to pattern', kind: 'features' }] },
-        { type: 'importDerived', name: 'Derived', parameters: [{ id: 'partStudio', name: 'Part Studio', kind: 'partStudio' }] },
+        { type: 'linearPattern', name: 'Linear pattern', from: null, parameters: [{ id: 'instanceFunction', name: 'Features to pattern', kind: 'features' }] },
+        { type: 'importDerived', name: 'Derived', from: null, parameters: [{ id: 'partStudio', name: 'Part Studio', kind: 'partStudio' }] },
+        { type: 'fillet', name: 'Soft fillet', from: 'Fillets / V2 / Soft fillets', parameters: [] },
+        { type: 'gear', name: 'Gear', from: 'Gear tools', parameters: [{ id: 'teeth', name: 'Teeth', kind: 'quantity' }] },
       ],
     });
   });
@@ -620,7 +630,7 @@ describe('onshapePage', () => {
     });
   });
 
-  it("reads a feature's parameters in the shapes a change takes, with each quantity's expression", () => {
+  it("reads a feature's parameters in the shapes a change takes, with each quantity's expression", async () => {
     const { root, element } = page();
     const message = (name: string, fields: Record<string, unknown>) => ({ ...fields, getMessageName: () => name });
     const parameters = [
@@ -655,14 +665,16 @@ describe('onshapePage', () => {
       message('bsedit.GBTMParameterQueryList', { parameterId: 'noSketch', queries: [message('bsedit.GBTMIndividualSketchRegionQuery', { deterministicIds: [] })] }),
     ];
     element.nodes[2] = backbone({ ...element.nodes[2]!.attributes, namespace: '', featureMsg: { parameters } });
-    element.nodes[3] = backbone({ ...element.nodes[3]!.attributes, namespace: 'e123::m456', featureMsg: { parameters: [] } });
-    const toolkit = onshapePage({ fail: [] }, root);
+    element.nodes[3] = backbone({ ...element.nodes[3]!.attributes, namespace: 'd9::v8::e123::m456', featureMsg: { parameters: [message('bsedit.GBTMParameterQuantity', { parameterId: 'teeth', expression: '12' })] } });
+    const specs = [{ gbtSpec: { featureType: 'gear', namespace: 'd9::v8::e123::m456', linkedLocationName: 'Gears / V8 / Gear tools' } }];
+    const toolkit = onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } } } } } } } });
     expect(toolkit.call('partStudio.feature', { id: 'F2' })).toEqual({
       value: {
         id: 'F2',
         name: 'Extrude 1',
         type: 'extrude',
         state: 'error',
+        from: null,
         parameters: {
           midplane: false,
           endBound: 'BLIND',
@@ -676,7 +688,16 @@ describe('onshapePage', () => {
       },
     });
     expect(toolkit.call('partStudio.feature', { id: 'F9' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('F9') } });
-    expect(toolkit.call('partStudio.feature', { id: 'F3' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('custom feature') } });
+    // A custom feature reads the same way, with the Feature Studio it is from, once Onshape has
+    // loaded the specs that name it.
+    const set: Record<string, unknown> = {};
+    const loading = onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: set } } } } } });
+    const read = loading.call('partStudio.feature', { id: 'F3' });
+    setTimeout(() => (set.e1 = { specs }), 50);
+    expect(await read).toMatchObject({ value: { id: 'F3', from: 'Gears / V8 / Gear tools', parameters: { teeth: '12' } } });
+    // Without Onshape's spec manager it still reads its parameters.
+    const { elements: _elements, ...noSpecs } = root.btTs;
+    expect(await onshapePage({ fail: [] }, { ...root, btTs: noSpecs }).call('partStudio.feature', { id: 'F3' })).toMatchObject({ value: { id: 'F3', parameters: { teeth: '12' } } });
   });
 
   it("reads a sketch's entities where the 3D view draws them, in millimetres in the sketch's plane, with its constraints and dimensions", () => {
@@ -1023,7 +1044,7 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, page().root).call('model.explode', {})).toMatchObject({ error: { code: 'unknown-function' } });
     expect(onshapePage({ fail: [] }, page().root).call('constructor', {})).toMatchObject({ error: { code: 'unknown-function' } });
   });
-  it('reads the instances, with those inside sub-assemblies, and the mates, mate connectors and relations at the top of an Assembly', () => {
+  it('reads the instances, with those inside sub-assemblies, and the mates, mate connectors and relations of an Assembly, at the top and in folders', () => {
     const { root, element, model } = page(1);
     const node = (name: string, fields: Record<string, unknown>) => ({ getMessageName: () => name, status: { statusType: 0, suppressed: false }, ...fields });
     const tree = new Map<string, unknown>([
@@ -1033,9 +1054,9 @@ describe('onshapePage', () => {
       // A suppressed instance, as Onshape's tree has it: in its common flags, not its status.
       // From a version of another document that has a newer version, as Onshape marks it.
       ['Mb', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Gear <1>', partOrFeatureId: 'JKD', referenceData: { documentId: 'd2', elementId: 'p2', versionId: 'v1' }, commonFlags: 1 })],
-      ['mateList.F1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 1', mateType: 'FASTENED', mateConnectors: ['C1', 'C2'], status: { statusType: 3, statusMsg: 'Mate cannot resolve mate connectors.', suppressed: false } })],
+      ['mateList.F1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 1', mateType: 'FASTENED', mateConnectors: ['C1', 'C2'], status: { statusType: 3, statusMsg: 'Mate cannot resolve mate connectors.', suppressed: false }, indexInParent: 1 })],
       ['mateList.F1.C1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: ['Ma'] })],
-      ['mateList.C2', node('assembly.tree.GBTAssemblyTreeMateConnector', { displayName: 'Top', occurrences: ['Mb'] })],
+      ['mateList.C2', node('assembly.tree.GBTAssemblyTreeMateConnector', { displayName: 'Top', occurrences: ['Mb'], indexInParent: 3 })],
       // Standard content, which Onshape never marks out of date.
       ['Me', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Bolt <1>', partOrFeatureId: 'JBD', referenceData: { documentId: 'd3', elementId: 'p3', versionId: 'v1' }, standardContent: true })],
       // From a revision, which Onshape's instance list does not mark from versions either.
@@ -1043,7 +1064,16 @@ describe('onshapePage', () => {
       ['G1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Pair' })],
       ['G1.Mc', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <2>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
       ['Mb.Md', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Inside a subassembly' })],
-      ['mateList.R1', node('assembly.tree.GBTAssemblyTreeMateRelation', { displayName: 'Relation 1', relationType: 'RACK_AND_PINION', mates: ['F1', 'F2'] })],
+      ['mateList.R1', node('assembly.tree.GBTAssemblyTreeMateRelation', { displayName: 'Relation 1', relationType: 'RACK_AND_PINION', mates: ['F1', 'F2'], indexInParent: 2 })],
+      // A folder of the mate list, holding a tangent mate, which names its instances itself, and a
+      // mate onto a part's own connector, named by the instance and the connector's feature. It is
+      // first in the mate list though later in the tree, so its mates come before F1.
+      ['mateList.K1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Joints', indexInParent: 0 })],
+      // A kind of mate the api does not name.
+      ['mateList.W1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Welded 1', mateType: 'WELDED', mateConnectors: ['C1', 'C2'], indexInParent: 4 })],
+      ['mateList.K1.T1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Tangent 1', mateType: 'geometryMate', occurrences: ['Ma', 'Mb'], mateConnectors: [], indexInParent: 1 })],
+      ['mateList.K1.F2', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 2', mateType: 'PIN_SLOT', mateConnectors: ['Mb.Fpc', 'H1'], indexInParent: 0 })],
+      ['mateList.K1.F2.H1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: [] })],
       ['P1', node('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: 'Linear pattern 1', status: { statusType: 0, suppressed: false }, commonFlags: 1 })],
       ['P1.I1', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <3>' })],
       // An instance of an Assembly, whose own instances, lists and folders sit under its path.
@@ -1101,9 +1131,15 @@ describe('onshapePage', () => {
           },
         ],
         folders: [{ id: 'G1', name: 'Pair', folder: null, holds: ['Mc'] }],
-        mates: [{ id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'] }],
-        connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok' }],
-        relations: [{ id: 'R1', name: 'Relation 1', type: 'rackAndPinion', mates: ['F1', 'F2'], state: 'ok' }],
+        mates: [
+          { id: 'F2', name: 'Fastened 2', type: 'pinSlot', state: 'ok', instances: ['Mb', null], folder: 'K1' },
+          { id: 'T1', name: 'Tangent 1', type: 'tangent', state: 'ok', instances: ['Ma', 'Mb'], folder: 'K1' },
+          { id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'], folder: null },
+          { id: 'W1', name: 'Welded 1', type: 'other', state: 'ok', instances: [null, 'Mb'], folder: null },
+        ],
+        connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok', folder: null }],
+        relations: [{ id: 'R1', name: 'Relation 1', type: 'rackAndPinion', mates: ['F1', 'F2'], state: 'ok', folder: null }],
+        mateFolders: [{ id: 'K1', name: 'Joints', folder: null, holds: ['F2', 'T1'] }],
         patterns: [{ id: 'P1', name: 'Linear pattern 1', state: 'suppressed' }],
       },
     });
