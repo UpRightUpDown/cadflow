@@ -7,12 +7,13 @@ import { ColorField } from '@cadflow/ui/components/color-field';
 import { Input } from '@cadflow/ui/components/input';
 import { ListField } from '@cadflow/ui/components/list-field';
 import { NativeSelect } from '@cadflow/ui/components/native-select';
+import { Notice } from '@cadflow/ui/components/notice';
 import { NumberField } from '@cadflow/ui/components/number-field';
 import { Switch } from '@cadflow/ui/components/switch';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, failureMessage } from '../bridge.ts';
 import { KeyRecorder } from './KeyRecorder.tsx';
-import { matches, Screen } from './Screen.tsx';
+import { matches, NoMatch, Screen } from './Screen.tsx';
 
 type OnError = (message: string | null) => void;
 
@@ -82,6 +83,41 @@ function FolderSetting({ setting, onError }: { setting: SettingInfo; onError: On
         Choose…
       </Button>
     </div>
+  );
+}
+
+// A secret is typed but never shown again: the screen gets no value back, only whether one is kept.
+function SecretSetting({ setting, onError }: { setting: SettingInfo; onError: OnError }) {
+  const [draft, setDraft] = useState('');
+  const save = () => {
+    if (draft === '') return;
+    const sent = draft;
+    call(settingsSet, { id: setting.id, value: sent }).then(
+      // What was typed while it saved stays, to save in its turn.
+      () => (setDraft((now) => (now === sent ? '' : now)), onError(null)),
+      (error: unknown) => onError(failureMessage(error)),
+    );
+  };
+  return (
+    <Input
+      id={setting.id}
+      type="password"
+      maxLength={4000}
+      autoComplete="off"
+      spellCheck={false}
+      className="w-72"
+      placeholder={setting.changed ? 'Saved. Type a new one to replace it' : 'Not set'}
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') save();
+        if (event.key === 'Escape' && draft !== '') {
+          event.preventDefault();
+          setDraft('');
+        }
+      }}
+    />
   );
 }
 
@@ -256,21 +292,21 @@ function SettingRow({ setting, platform }: { setting: SettingInfo; platform: str
         <p className="mt-0.5 max-w-[60ch] text-xs text-muted-foreground">{setting.description}</p>
         {setting.changed && (
           <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-            Changed. The default is {shown(setting, setting.default)}.
+            {setting.type === 'secret' ? "Kept encrypted by your system's key store." : `Changed. The default is ${shown(setting, setting.default)}.`}
             <Button variant="quiet" size="sm" className="-my-1" onClick={() =>
                 call(settingsReset, { id: setting.id }).then(
                   () => setError(null),
                   (failure: unknown) => setError(failureMessage(failure)),
                 )
               }>
-              Reset
+              {setting.type === 'secret' ? 'Clear' : 'Reset'}
             </Button>
           </p>
         )}
         {error && (
-          <p role="alert" className="mt-1 text-xs text-destructive">
+          <Notice tone="error" className="mt-1">
             {error}
-          </p>
+          </Notice>
         )}
       </div>
       <div className="flex min-h-7 shrink-0 items-center">
@@ -290,6 +326,7 @@ function SettingRow({ setting, platform }: { setting: SettingInfo; platform: str
         {setting.type === 'choices' && <ChoicesSetting setting={setting} set={(value) => void set(value)} />}
         {setting.type === 'key' && <KeySetting setting={setting} platform={platform} onError={setError} />}
         {setting.type === 'colour' && <ColourSetting setting={setting} onError={setError} />}
+        {setting.type === 'secret' && <SecretSetting setting={setting} onError={setError} />}
         {setting.type === 'list' && <ListSetting setting={setting} set={(value) => void set(value)} onError={setError} />}
       </div>
     </div>
@@ -304,8 +341,8 @@ export function SettingsScreen({ state }: { state: ShellState }) {
   const found = state.settings.filter((s) => (!s.package || on.has(s.package)) && showing(s, state.settings) && matches(search, s.title, s.description, s.group, s.section ?? '', s.id));
   const groups = [...new Set(found.map((s) => s.group))];
   return (
-    <Screen title="Settings" search={search} onSearch={setSearch} problems={state.problems.filter((p) => p.file === 'settings.json')}>
-      {groups.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No setting matches "{search}".</p>}
+    <Screen title="Settings" search={search} onSearch={setSearch} problems={state.problems.filter((p) => p.screen === 'settings')}>
+      {groups.length === 0 && <NoMatch what="setting" search={search} looksAt="each setting's name, description and group" onClear={() => setSearch('')} />}
       {groups.map((group) => {
         const inGroup = found.filter((s) => s.group === group);
         // Settings without a section come first, then each section in the order it first appears.
