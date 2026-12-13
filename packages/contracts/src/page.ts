@@ -24,8 +24,10 @@ export interface PagePackage {
   code: string;
   /** The page code's file inside the user folder, for errors: packages/views/page.js. */
   file: string;
-  /** The package's own settings and nothing else's. */
+  /** The package's own settings and nothing else's, but for its secrets. */
   settings: Record<string, SettingValue>;
+  /** The ids of its secrets, without their values, so asking settings for one can say how to read it. */
+  secrets: string[];
   /** The functions it offers, as its manifest declares them. */
   functions: Manifest['functions'];
   /** The events it sends, as its manifest declares them. */
@@ -33,6 +35,10 @@ export interface PagePackage {
   needs: Manifest['needs'];
   /** Its commands, with their titles, for what it puts in Onshape's toolbar and menu. */
   commands: { id: string; title: string }[];
+  /** The panels its page code draws. */
+  panels: Manifest['panels'];
+  /** Its world's content security policy, made from what its manifest asks for. */
+  policy: string;
 }
 
 /** A place in a package's page file that an error's stack names, counted from 1. */
@@ -68,17 +74,19 @@ export type MainToPage =
    */
   | { type: 'packages'; packages: PagePackage[]; hosts: RunningHost[]; onshape: boolean; toolkit: { fail: string[] } }
   | { type: 'settings'; package: string; values: Record<string, SettingValue> }
-  | { type: 'run'; call: number; package: string; command: string; args: JsonObject }
+  | { type: 'run'; call: number; package: string; command: string; args: JsonObject; outside?: string[] }
   /**
    * Calls a package's function for an outside program, or for a package's host code, named as
    * `caller` once the main process checked it may. The page answers `result` or `error`, as for `run`.
+   * `outside` on `run`, `call` and `eval` names the paired programs the work is for, by id: what the
+   * model is changed with while it runs waits for the person's answer to `ask`.
    */
-  | { type: 'call'; call: number; function: string; args: JsonObject; caller?: string }
-  /** The answer to a page's `hostCall`. */
-  | { type: 'hostAnswer'; call: number; value?: unknown; error?: { code: string; message: string } }
+  | { type: 'call'; call: number; function: string; args: JsonObject; caller?: string; outside?: string[] }
+  /** The answer to a page's `hostCall` or `service`. */
+  | { type: 'answer'; call: number; value?: unknown; error?: { code: string; message: string } }
   | { type: 'navigated' }
   /** Runs a before-event's chain in this page. The page answers `proceed` when the chain reaches its end, and `chained` when it is done. */
-  | { type: 'chain'; chain: number; name: BeforeEvent; event: object }
+  | { type: 'chain'; chain: number; name: BeforeEvent; event: object; outside?: string[] }
   /** What the end of a chain gave: the command's result or its failure. */
   | { type: 'proceeded'; chain: number; value?: unknown; error?: { code: string; message: string } }
   /** An after-event that happened outside this page. */
@@ -89,13 +97,22 @@ export type MainToPage =
    */
   | { type: 'outside'; events: WatchedOutside[]; packages: string[] }
   /** Runs code in a package's world, for an outside program. The page answers `result` or `error`, as for `run`. */
-  | { type: 'eval'; call: number; package: string; code: string }
+  | { type: 'eval'; call: number; package: string; code: string; outside?: string[] }
+  /** Stops the step of changes running in this page before its next change. */
+  | { type: 'stopStep' }
   /**
    * Shows or changes what an outside program shows in the page, in cadflow's world for outside
    * programs. A progress note or label is known by the `id` the main process gave it. The page
    * answers `result` or `error`, as for `run`.
    */
-  | { type: 'screen'; call: number; action: OutsideAction; args: JsonObject };
+  | { type: 'screen'; call: number; action: OutsideAction; args: JsonObject }
+  /** The person's answer to the page's `ask`, or cadflow's for them. */
+  | { type: 'answered'; ask: number; allowed: boolean; reason?: string }
+  /** The main process stopped waiting on a call or chain: what its code goes on doing is no longer the programs'. */
+  | { type: 'gaveUp'; call: number }
+  | { type: 'gaveUp'; chain: number }
+  /** Where the person left packages' floating panels, sent when the page says hello and when it changes. */
+  | { type: 'panelPlaces'; panels: PlacedPanel[] };
 
 export type OutsideAction = 'ask' | 'pick' | 'progress' | 'label' | 'update' | 'remove';
 
@@ -113,6 +130,41 @@ export const topRowItem = z.object({
 });
 export type TopRowItem = z.infer<typeof topRowItem>;
 
+/** How a package's notice reaches the person besides the shell: the computer's own notification, and a sound file in its folder. */
+export const noticeOptions = z.strictObject({
+  system: z.boolean().optional(),
+  sound: z.string().min(1).max(200).optional(),
+});
+export type NoticeOptions = z.infer<typeof noticeOptions>;
+
+/**
+ * What a package's code asks of cadflow itself, from page code or host code. The main process
+ * checks that it is the package's own to ask, such as one of its own settings.
+ */
+export const packageRequest = z.discriminatedUnion('name', [
+  z.strictObject({ name: z.literal('settings.set'), id: z.string().max(200), value: z.union([z.boolean(), z.string().max(10_000), z.number(), z.array(z.string().max(500)).max(200)]) }),
+  z.strictObject({ name: z.literal('tabs.open'), url: z.string().max(4000) }),
+  z.strictObject({ name: z.literal('secrets.get'), id: z.string().max(200) }),
+  z.strictObject({ name: z.literal('secrets.set'), id: z.string().max(200), value: z.string().max(4000).nullable() }),
+]);
+export type PackageRequest = z.infer<typeof packageRequest>;
+const pixels = z.number().int().min(0).max(100_000);
+/**
+ * Where the person left a floating panel: its distance in CSS pixels from the nearest corner of the
+ * 3D view, and the size they gave it, if they did.
+ */
+const panelPlace = z.object({
+  corner: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']),
+  x: pixels,
+  y: pixels,
+  width: pixels.optional(),
+  height: pixels.optional(),
+});
+export type PanelPlace = z.infer<typeof panelPlace>;
+/** A float panel, known by its id, and where the person left it. */
+export const placedPanel = z.object({ panel: z.string().min(1).max(200), place: panelPlace });
+export type PlacedPanel = z.infer<typeof placedPanel>;
+
 // One thing a package did in a page, for its log: a handler that ran, a call it made, and what failed.
 const traceEntry = z.object({
   package: packageId,
@@ -129,7 +181,9 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello') }),
   z.object({ type: z.literal('place'), place: pagePlace }),
   // Every kit's pieces: a page that cannot tell the place reports them all at once.
-  z.object({ type: z.literal('checks'), checks: z.array(toolkitCheck).max(100) }),
+  // Bounds what a page can send, well past the toolkit's own pieces: page-runtime.test.ts checks the
+  // whole report against it.
+  z.object({ type: z.literal('checks'), checks: z.array(toolkitCheck).max(1000) }),
   z.object({ type: z.literal('started'), package: packageId, revision: z.number().int(), ms: z.number().nonnegative().optional() }),
   z.object({
     type: z.literal('failed'),
@@ -142,7 +196,9 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('result'), call: z.number().int(), value: z.json().optional() }),
   z.object({ type: z.literal('error'), call: z.number().int(), code: text(40), message: text(2000) }),
   z.object({ type: z.literal('log'), package: packageId, level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
-  z.object({ type: z.literal('notice'), package: packageId, text: text(300) }),
+  z.object({ type: z.literal('notice'), package: packageId, text: text(300), ...noticeOptions.shape }),
+  z.object({ type: z.literal('copy'), package: packageId, text: z.string().max(1_000_000) }),
+  z.object({ type: z.literal('panelPlaced'), package: packageId, panel: z.string().min(1).max(200), place: panelPlace }),
   // The events some package in the page listens for, with their filters, so the main process sends
   // only the events that some handler would run for.
   z.object({
@@ -181,14 +237,25 @@ export const pageMessage = z.discriminatedUnion('type', [
   }),
   // Entries of the package log, a few at a time.
   z.object({ type: z.literal('trace'), entries: z.array(traceEntry).max(200) }),
-  // A package's page code calls a host function. The main process checks the call and answers `hostAnswer`.
+  // A package's page code calls a host function. The main process checks the call and answers `answer`.
   z.object({ type: z.literal('hostCall'), call: z.number().int(), package: packageId, function: z.string().max(200), args: z.record(z.string(), z.json()) }),
+  // A package's page code asks cadflow for something. The main process checks it and answers `answer`.
+  z.object({ type: z.literal('service'), call: z.number().int(), package: packageId, revision: z.number().int(), request: packageRequest }),
   // A package's component threw: its interface is off in this tab, and the rest of it runs on.
   z.object({ type: z.literal('screenFailed'), package: packageId, revision: z.number().int(), message: text(2000), frames: frames.optional() }),
   // What a package shows in the shell's top row for this tab, or null to take it away.
   z.object({ type: z.literal('topRow'), package: packageId, item: topRowItem.nullable() }),
+  // A change to the model for outside programs, which waits for the person: what it does, in a few lines.
+  // The document's name, when the tab can say it.
+  z.object({ type: z.literal('ask'), ask: z.number().int(), programs: z.array(z.string().max(100)).min(1).max(20), what: z.array(text(300)).min(1).max(20), name: text(200).optional() }),
+  // A change asked about that can no longer happen, as when its step ended: the person is not asked.
+  z.object({ type: z.literal('unask'), ask: z.number().int() }),
+  // The panels of a package open in this tab, after each one opens or closes.
+  z.object({ type: z.literal('panels'), package: packageId, open: z.array(z.string().max(200)).max(20) }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.
   z.object({ type: z.literal('runCommand'), package: packageId, command: z.string().max(200) }),
+  // How far the step of changes running in this page has got, or null once it ends.
+  z.object({ type: z.literal('step'), step: z.object({ package: packageId, place: z.enum(['partStudio', 'assembly']), done: z.number().int().nonnegative(), of: z.number().int().nonnegative() }).nullable() }),
 ]);
 export type TraceEntry = z.input<typeof traceEntry>;
 export type PageMessage = z.infer<typeof pageMessage>;

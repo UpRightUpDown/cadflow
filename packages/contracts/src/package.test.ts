@@ -36,23 +36,36 @@ describe('a manifest with host code', () => {
     expect(manifest.parse(hosted).settings.at(-1)).toMatchObject({ type: 'folder', write: false });
   });
 
-  it('refuses asks, host functions and app commands without host code', () => {
+  it('refuses data, programs, host functions and app commands without host code', () => {
     const { host: _host, ...pageOnly } = hosted;
     expect(problems(pageOnly)).toEqual([
-      'asks: Only host code can use what asks names. Add host',
+      'asks: Only host code can use data and programs. Add host',
       'commands.1.places: A command in the app place runs in host code. Add host',
       'functions.1.host: A host function runs in host code. Add host',
     ]);
   });
 
   it("refuses an event named like one of cadflow's, so outside programs cannot mistake it for one", () => {
-    const tab = { ...acmeManifest, id: 'tab', commands: [], settings: [], functions: [], events: [{ id: 'tab.opened', kind: 'after', description: 'A tab opened.' }] };
+    const tab = { ...acmeManifest, id: 'tab', commands: [], settings: [], functions: [], panels: [], events: [{ id: 'tab.opened', kind: 'after', description: 'A tab opened.' }] };
     expect(problems(tab)).toEqual(["events.0.id: tab.opened is one of cadflow's events"]);
   });
 
   it('keeps the app place on its own, since a command runs either in the host or in a tab', () => {
     const mixed = { ...hosted, commands: [{ id: 'acme.tally', title: 'Tally', places: ['app', 'partStudio'] }] };
     expect(problems(mixed)).toEqual(['commands.0.places: app runs in the host, so it cannot share a command with a place in a tab']);
+  });
+
+  it('lets page code alone ask for sites, any site and Onshape', () => {
+    const { host: _host, functions: _functions, commands: _commands, ...pageOnly } = hosted;
+    expect(problems({ ...pageOnly, asks: { network: ['api.acme.example'] } })).toEqual([]);
+    expect(problems({ ...pageOnly, asks: { network: ['*'], onshape: true } })).toEqual([]);
+  });
+
+  it("refuses Onshape's own sites by name, and Onshape without page code", () => {
+    expect(problems({ ...hosted, asks: { network: ['cad.onshape.com'] } })).toEqual(['asks.network.0: Ask for onshape instead of naming its sites']);
+    expect(problems({ ...hosted, asks: { network: ['acme.onshape.com'] } })).toEqual(['asks.network.0: Ask for onshape instead of naming its sites']);
+    const { page: _page, functions: _functions, commands: _commands, ...hostOnly } = hosted;
+    expect(problems({ ...hostOnly, asks: { onshape: true } })).toEqual(['asks.onshape: Only page code reaches Onshape as the person. Add page']);
   });
 
   it('takes network hosts and programs only by name, never an address or a path', () => {
@@ -120,6 +133,27 @@ describe('the settings a manifest declares', () => {
     expect(problems([standard, waiting('din', 'acme.standard')])).toEqual([]);
   });
 
+  it('refuses a setting shown when another has a value outside its limits, or a secret', () => {
+    const waiting = (is: unknown) => ({ id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.other', is } });
+    const colour = { id: 'acme.other', title: 'Colour', type: 'colour', default: '#e0792f' };
+    const number = { id: 'acme.other', title: 'Clearance', type: 'number', default: 1, min: 0, max: 5 };
+    const list = { id: 'acme.other', title: 'Prefixes', type: 'list', default: [] };
+    const secret = { id: 'acme.other', title: 'Key', type: 'secret' };
+    expect(problems([colour, waiting('orange')])).toEqual(['settings.1.when.is: acme.other never has the value "orange"']);
+    expect(problems([colour, waiting('#00ff88')])).toEqual([]);
+    expect(problems([number, waiting(6)])).toEqual(['settings.1.when.is: acme.other never has the value 6']);
+    expect(problems([number, waiting(5)])).toEqual([]);
+    expect(problems([list, waiting('')])).toEqual(['settings.1.when.is: acme.other never has the value ""']);
+    expect(problems([list, waiting('BP-')])).toEqual([]);
+    expect(problems([secret, waiting('abc')])).toEqual(['settings.1.when.is: acme.other never has the value "abc"']);
+  });
+
+  it('lets a setting wait on keys however long their spelling, as the keys are written short before they are compared', () => {
+    const key = { id: 'acme.other', title: 'Insert', type: 'key', default: 'Alt+Shift+I' };
+    const long = Array.from({ length: 3 }, () => 'control+option+shift+command+backspace').join(' ');
+    expect(problems([key, { id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.other', is: long } }])).toEqual([]);
+  });
+
   it('refuses a setting shown when a setting the package lacks, or itself, has a value', () => {
     expect(problems([{ id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.export', is: true } }])).toEqual([
       'settings.0.when.setting: acme.export is not a setting of this package',
@@ -127,5 +161,35 @@ describe('the settings a manifest declares', () => {
     expect(problems([{ id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.format', is: '' } }])).toEqual([
       'settings.0.when.setting: A setting cannot wait on itself',
     ]);
+  });
+});
+
+describe('a manifest with panels', () => {
+  const problems = (value: unknown) => manifest.safeParse(value).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
+  const withPanels = (panels: unknown[], more: object = {}) => ({ ...acmeManifest, panels, ...more });
+
+  it('takes side and float panels, a float in a corner of its own or none', () => {
+    const parsed = manifest.parse(
+      withPanels([
+        { id: 'acme.panel', title: 'Acme', place: 'side' },
+        { id: 'acme.keys', title: 'Keys', place: 'float', corner: 'top-left' },
+        { id: 'acme.note', title: 'Note', place: 'float' },
+      ]),
+    );
+    expect(parsed.panels.map((p) => p.corner)).toEqual([undefined, 'top-left', undefined]);
+  });
+
+  it("starts each panel's id with the package's, once, and leaves the commands it makes free", () => {
+    expect(problems(withPanels([{ id: 'globex.panel', title: 'Globex', place: 'side' }]))).toEqual(["panels.0.id: Start it with the package's id: acme."]);
+    expect(problems(withPanels([{ id: 'acme.panel', title: 'A', place: 'side' }, { id: 'acme.panel', title: 'B', place: 'side' }]))).toEqual(['panels.1.id: acme.panel is declared twice']);
+    expect(problems(withPanels([{ id: 'acme.count', title: 'A', place: 'side' }], { commands: [{ id: 'acme.count.show', title: 'Show' }] }))).toEqual([
+      'panels.0.id: acme.count.show is already one of your commands, and the panel makes a command with that id',
+    ]);
+  });
+
+  it('puts a corner only on a float panel, and needs page code to draw it', () => {
+    expect(problems(withPanels([{ id: 'acme.panel', title: 'Acme', place: 'side', corner: 'top-left' }]))).toEqual(['panels.0.corner: Only a float panel has a corner']);
+    const { page: _page, host: _host, asks: _asks, ...noPage } = acmeManifest;
+    expect(problems({ ...noPage, commands: [], functions: [{ ...acmeManifest.functions[0] }], panels: [{ id: 'acme.panel', title: 'Acme', place: 'side' }] })).toContain('panels: Page code draws a panel. Add page');
   });
 });

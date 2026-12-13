@@ -5,6 +5,7 @@ import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep }
 import { createContext, constants, Script } from 'node:vm';
 import { z } from 'zod';
 import type { HostGrants, HostMessage, HostPackage, MainToHost } from '@cadflow/contracts/host';
+import { noticeOptions, packageRequest } from '@cadflow/contracts/page';
 import { OperationError } from './operations.ts';
 
 // The part of cadflow in a package's host. It runs the package's host
@@ -89,6 +90,14 @@ const bootstrap = `'use strict';
       if (!send({ ...fields, op, id })) { asked.delete(id); reject(fail('invalid-args', 'Give it values that can be written as JSON.')); }
     });
     const own = (id) => typeof id === 'string' && id.startsWith(start.id + '.');
+    const noticeOf = (options) => {
+      if (options === undefined) return {};
+      const wrong = () => fail('invalid-args', 'notify takes { system, sound }: system is true or false, and sound is the path of a sound file in your package.');
+      if (typeof options !== 'object' || options === null) throw wrong();
+      const { system, sound, ...rest } = options;
+      if (Object.keys(rest).length > 0 || (system !== undefined && typeof system !== 'boolean') || (sound !== undefined && (typeof sound !== 'string' || sound.length === 0 || sound.length > 200))) throw wrong();
+      return { ...(system === undefined ? {} : { system }), ...(sound === undefined ? {} : { sound }) };
+    };
     const commands = new M();
     const functions = new M();
     const timers = new M();
@@ -112,15 +121,23 @@ const bootstrap = `'use strict';
     };
     globalThis.cadflow = freeze({
       assembly: freeze({
+        alongLine: pageOnlyAsync('assembly.alongLine'),
         billOfMaterials: pageOnlyAsync('assembly.billOfMaterials'),
         change: pageOnlyAsync('assembly.change'),
         configuration: pageOnlyAsync('assembly.configuration'),
+        connector: pageOnlyAsync('assembly.connector'),
         export: pageOnlyAsync('assembly.export'),
+        geometry: pageOnlyAsync('assembly.geometry'),
         massProperties: pageOnlyAsync('assembly.massProperties'),
+        mate: pageOnlyAsync('assembly.mate'),
         mateValues: pageOnlyAsync('assembly.mateValues'),
         measure: pageOnlyAsync('assembly.measure'),
+        partGeometry: pageOnlyAsync('assembly.partGeometry'),
         setPartNumber: pageOnlyAsync('assembly.setPartNumber'),
         tree: pageOnlyAsync('assembly.tree'),
+      }),
+      clipboard: freeze({
+        writeText: pageOnlyAsync('clipboard.writeText'),
       }),
       commands: freeze({
         handle: handle(commands, 'command', start.commands),
@@ -128,16 +145,23 @@ const bootstrap = `'use strict';
       document: freeze({
         addVariableStudio: pageOnlyAsync('document.addVariableStudio'),
         featureStudios: pageOnlyAsync('document.featureStudios'),
+        import: pageOnlyAsync('document.import'),
         info: pageOnlyAsync('document.info'),
         name: pageOnlyAsync('document.name'),
         setUnits: pageOnlyAsync('document.setUnits'),
         switchWorkspace: pageOnlyAsync('document.switchWorkspace'),
+        tabs: pageOnlyAsync('document.tabs'),
         units: pageOnlyAsync('document.units'),
+        workspaces: pageOnlyAsync('document.workspaces'),
       }),
       documents: freeze({
         contents: pageOnlyAsync('documents.contents'),
         find: pageOnlyAsync('documents.find'),
         versions: pageOnlyAsync('documents.versions'),
+      }),
+      drawing: freeze({
+        entities: pageOnlyAsync('drawing.entities'),
+        selection: pageOnlyAsync('drawing.selection'),
       }),
       events: freeze({
         emit: pageOnlyAsync('events.emit'),
@@ -146,9 +170,9 @@ const bootstrap = `'use strict';
       files: freeze({
         dataFolder: () => start.grants.data,
         list: (path) => ask('files.list', { path: path === undefined ? '' : path }),
-        read: (path) => ask('files.read', { path }),
+        read: (path, options) => ask('files.read', { path, ...(options && options.as !== undefined ? { as: S(options.as) } : {}) }),
         remove: (path) => ask('files.remove', { path }),
-        write: (path, text) => ask('files.write', { path, text: S(text) }),
+        write: (path, text, options) => ask('files.write', { path, text: S(text), ...(options && options.as !== undefined ? { as: S(options.as) } : {}) }),
       }),
       functions: freeze({
         call: (id, args) => ask('call', { function: S(id), args: args === undefined ? {} : args }),
@@ -157,20 +181,20 @@ const bootstrap = `'use strict';
       log: log('info'),
       net: freeze({
         fetch: (url, init) => {
-          const { method, headers, body } = init || {};
-          return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }) });
+          const { method, headers, body, as } = init || {};
+          return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }), ...(as === undefined ? {} : { as: S(as) }) });
         },
       }),
-      notify: (text) => { send({ op: 'notice', text: S(text) }); },
+      notify: (text, options) => { send({ op: 'notice', text: S(text), ...noticeOf(options) }); },
       onshape: freeze({
         closeDialog: pageOnlyAsync('onshape.closeDialog'),
         commands: pageOnlyAsync('onshape.commands'),
-        commit: pageOnlyAsync('onshape.commit'),
         redo: pageOnlyAsync('onshape.redo'),
         run: pageOnlyAsync('onshape.run'),
         undo: pageOnlyAsync('onshape.undo'),
       }),
       partStudio: freeze({
+        alongLine: pageOnlyAsync('partStudio.alongLine'),
         change: pageOnlyAsync('partStudio.change'),
         configuration: pageOnlyAsync('partStudio.configuration'),
         export: pageOnlyAsync('partStudio.export'),
@@ -181,6 +205,7 @@ const bootstrap = `'use strict';
         geometry: pageOnlyAsync('partStudio.geometry'),
         massProperties: pageOnlyAsync('partStudio.massProperties'),
         measure: pageOnlyAsync('partStudio.measure'),
+        partGeometry: pageOnlyAsync('partStudio.partGeometry'),
         parts: pageOnlyAsync('partStudio.parts'),
         sketch: pageOnlyAsync('partStudio.sketch'),
         variables: pageOnlyAsync('partStudio.variables'),
@@ -190,13 +215,19 @@ const bootstrap = `'use strict';
       }),
       screen: freeze({
         ask: pageOnlyAsync('screen.ask'),
+        css: pageOnly('screen.css'),
         menu: pageOnly('screen.menu'),
+        panel: pageOnly('screen.panel'),
         pick: pageOnlyAsync('screen.pick'),
         progress: pageOnly('screen.progress'),
         show: pageOnly('screen.show'),
         takeInput: pageOnly('screen.takeInput'),
         toolbar: pageOnly('screen.toolbar'),
         topRow: pageOnly('screen.topRow'),
+      }),
+      secrets: freeze({
+        get: (id) => ask('service', { request: { name: 'secrets.get', id: S(id) } }),
+        set: (id, value) => ask('service', { request: { name: 'secrets.set', id: S(id), value } }),
       }),
       selection: freeze({
         items: pageOnlyAsync('selection.items'),
@@ -205,9 +236,14 @@ const bootstrap = `'use strict';
       }),
       settings: freeze({
         get: (id) => {
+          if (start.secrets.includes(id)) throw fail('not-available', S(id) + ' is a secret: read it with cadflow.secrets.get.');
           if (!Object.hasOwn(settings, id)) throw fail('setting-not-found', start.id + ' has no setting named ' + S(id) + '.');
           return settings[id];
         },
+        set: (id, value) => ask('service', { request: { name: 'settings.set', id: S(id), value } }),
+      }),
+      tabs: freeze({
+        open: (url) => ask('service', { request: { name: 'tabs.open', url: S(url) } }),
       }),
       variableStudio: freeze({
         addVariable: pageOnlyAsync('variableStudio.addVariable'),
@@ -222,6 +258,7 @@ const bootstrap = `'use strict';
         highlight: pageOnlyAsync('view.highlight'),
         isolate: pageOnlyAsync('view.isolate'),
         namedViews: pageOnlyAsync('view.namedViews'),
+        picture: pageOnlyAsync('view.picture'),
         renderMode: pageOnlyAsync('view.renderMode'),
         section: pageOnlyAsync('view.section'),
         setCamera: pageOnlyAsync('view.setCamera'),
@@ -283,21 +320,23 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('result'), call: z.number().int(), value: z.json().optional() }),
   z.object({ op: z.literal('error'), call: z.number().int(), code: z.string(), message: z.string() }),
   z.object({ op: z.literal('log'), level: z.enum(['info', 'warn', 'error']), message: z.string() }),
-  z.object({ op: z.literal('notice'), text: z.string() }),
+  z.object({ op: z.literal('notice'), text: z.string(), ...noticeOptions.shape }),
+  z.object({ op: z.literal('service'), id, request: z.unknown() }),
   z.object({ op: z.literal('timer'), id, ms: z.number(), repeat: z.boolean() }),
   z.object({ op: z.literal('untimer'), id }),
   z.object({ op: z.literal('call'), id, function: z.string(), args: z.unknown() }),
-  z.object({ op: z.literal('files.read'), id, path: z.unknown() }),
+  z.object({ op: z.literal('files.read'), id, path: z.unknown(), as: z.string().optional() }),
   z.object({ op: z.literal('files.list'), id, path: z.unknown() }),
   z.object({ op: z.literal('files.remove'), id, path: z.unknown() }),
-  z.object({ op: z.literal('files.write'), id, path: z.unknown(), text: z.string() }),
-  z.object({ op: z.literal('fetch'), id, url: z.string(), method: z.string(), headers: z.unknown(), body: z.string().optional() }),
+  z.object({ op: z.literal('files.write'), id, path: z.unknown(), text: z.string(), as: z.string().optional() }),
+  z.object({ op: z.literal('fetch'), id, url: z.string(), method: z.string(), headers: z.unknown(), body: z.string().optional(), as: z.string().optional() }),
   z.object({ op: z.literal('run'), id, name: z.string(), args: z.unknown(), input: z.string().optional() }),
 ]);
 type FromContext = z.infer<typeof fromContext>;
 
-// A message from the context larger than this is dropped: a file or request body of up to 50 MB fits.
-const largestMessage = 64 * 1024 * 1024;
+// A message from the context larger than this is dropped: a file or request body of up to 50 MB
+// fits, and so does an answer of up to 50 MB as base64.
+const largestMessage = 80 * 1024 * 1024;
 const largestFile = 50 * 1024 * 1024;
 const largestOutput = 10 * 1024 * 1024;
 const requestLimit = 60_000;
@@ -354,7 +393,14 @@ export function startHost(port: HostPort): void {
       case 'log':
         return port.post({ type: 'log', level: m.level, message: m.message });
       case 'notice':
-        return port.post({ type: 'notice', text: m.text });
+        return port.post({ type: 'notice', text: m.text, ...(m.system === undefined ? {} : { system: m.system }), ...(m.sound === undefined ? {} : { sound: m.sound }) });
+      case 'service': {
+        const asked = packageRequest.safeParse(m.request);
+        if (!asked.success) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', `It cannot take these arguments: ${asked.error.issues[0]?.message ?? 'they do not fit'}.`)));
+        const call = nextCall++;
+        calls.set(call, m.id);
+        return port.post({ type: 'service', call, request: asked.data });
+      }
       case 'timer': {
         const fire = () => {
           if (!m.repeat) timers.delete(m.id);
@@ -377,8 +423,9 @@ export function startHost(port: HostPort): void {
       case 'files.read':
         return reply(m.id, () => {
           const path = place(roots, grants, m.path, false);
+          const as = encodingOf(m.as, 'as');
           if (statSync(path).size > largestFile) throw new OperationError('too-large', 'The file is larger than 50 MB.');
-          return readFileSync(path, 'utf8');
+          return readFileSync(path, as);
         });
       case 'files.list':
         return reply(m.id, () =>
@@ -388,9 +435,10 @@ export function startHost(port: HostPort): void {
         );
       case 'files.write':
         return reply(m.id, () => {
+          const bytes = bytesOf(m.text, encodingOf(m.as, 'as'));
           const path = place(roots, grants, m.path, true);
           mkdirSync(dirname(path), { recursive: true });
-          writeFileSync(path, m.text);
+          writeFileSync(path, bytes);
         });
       case 'files.remove':
         return reply(m.id, () => {
@@ -434,7 +482,7 @@ export function startHost(port: HostPort): void {
         const context = createContext(constants.DONT_CONTEXTIFY, { name: pkg.id, codeGeneration: { strings: false, wasm: true } });
         try {
           const install = new Script(bootstrap, { filename: 'cadflow-host:///bootstrap.js' }).runInContext(context) as (send: unknown, start: string) => [(text: string) => void, (run: unknown) => void];
-          const [take, begin] = install(fromPackage, JSON.stringify({ id: pkg.id, settings: pkg.settings, functions: pkg.functions, commands: pkg.commands, grants: { data: pkg.grants.data } }));
+          const [take, begin] = install(fromPackage, JSON.stringify({ id: pkg.id, settings: pkg.settings, secrets: pkg.secrets, functions: pkg.functions, commands: pkg.commands, grants: { data: pkg.grants.data } }));
           // Compiling runs none of the package's code; begin runs it, from the strict bootstrap.
           const code: unknown = new Script(guardHostCode(pkg.code), { filename: pkg.file }).runInContext(context);
           deliver = take;
@@ -533,10 +581,27 @@ function place(roots: Root[], grants: HostGrants, path: unknown, write: boolean)
 
 const headersOf = z.record(z.string(), z.string());
 
+// Every string that may hold bytes takes an option of 'text', the default, or 'base64'.
+function encodingOf(as: string | undefined, name: string): 'utf8' | 'base64' {
+  if (as === undefined || as === 'text') return 'utf8';
+  if (as === 'base64') return 'base64';
+  throw new OperationError('invalid-args', `Give ${name} as 'text' or 'base64'.`);
+}
+
+// Node skips what is not base64 and keeps going, which would send or write other bytes than meant.
+function bytesOf(text: string, encoding: 'utf8' | 'base64'): Buffer {
+  if (encoding === 'base64' && (text.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(text))) throw new OperationError('invalid-args', 'That is not base64.');
+  return Buffer.from(text, encoding);
+}
+
 /** Sends a request to a host the manifest named, and follows redirects only to hosts it named. */
-async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }>): Promise<{ status: number; ok: boolean; headers: Record<string, string>; text: string }> {
+async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }>): Promise<{ status: number; ok: boolean; headers: Record<string, string> } & ({ text: string } | { data: string })> {
   const headers = headersOf.safeParse(m.headers);
   if (!headers.success) throw new OperationError('invalid-args', 'Give headers as an object of texts.');
+  // One option says both the body and the answer are base64. A text body stays a string, so fetch
+  // still marks it text/plain when no header says otherwise.
+  const as = encodingOf(m.as, 'as');
+  const sent = m.body === undefined || as === 'utf8' ? m.body : bytesOf(m.body, as);
   let url: URL;
   try {
     url = new URL(m.url);
@@ -544,9 +609,9 @@ async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }
     throw new OperationError('invalid-args', `${m.url} is not an address.`);
   }
   let method = m.method.toUpperCase();
-  let body = m.body;
+  let body = sent;
   for (let hop = 0; hop <= mostRedirects; hop++) {
-    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !pkg.grants.network.includes(url.hostname)) {
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !(pkg.grants.network.includes('*') || pkg.grants.network.includes(url.hostname))) {
       throw refuse(`${pkg.name} did not name ${url.protocol === 'https:' || url.protocol === 'http:' ? url.hostname : url.protocol} in its manifest, so it cannot reach it.`);
     }
     const response = await fetch(url, { method, headers: headers.data, ...(body === undefined ? {} : { body }), redirect: 'manual', signal: AbortSignal.timeout(requestLimit) });
@@ -560,15 +625,15 @@ async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }
       }
       continue;
     }
-    const text = await capped(response);
-    return { status: response.status, ok: response.ok, headers: Object.fromEntries(response.headers), text };
+    const bytes = await capped(response);
+    return { status: response.status, ok: response.ok, headers: Object.fromEntries(response.headers), ...(as === 'utf8' ? { text: bytes.toString('utf8') } : { data: bytes.toString('base64') }) };
   }
   throw new OperationError('failed', `${m.url} redirected more than ${mostRedirects} times.`);
 }
 
-async function capped(response: Response): Promise<string> {
+async function capped(response: Response): Promise<Buffer> {
   const reader = response.body?.getReader();
-  if (!reader) return '';
+  if (!reader) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
@@ -581,7 +646,7 @@ async function capped(response: Response): Promise<string> {
     }
     chunks.push(value);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
 }
 
 /**

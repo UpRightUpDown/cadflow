@@ -1,51 +1,43 @@
 import { isAbsolute } from 'node:path';
 import { getNodeValue } from 'jsonc-parser';
 import type { Problem } from '@cadflow/contracts/operations';
-import { reservedIds } from '@cadflow/contracts/package';
-import type { SettingInfo, SettingValue } from '@cadflow/contracts/shell';
+import { reservedIds, settingValueOf, type ManifestSetting } from '@cadflow/contracts/package';
+import { sameValue, type SettingInfo, type SettingValue } from '@cadflow/contracts/shell';
 import { JsoncFile } from './jsonc-file.ts';
 import { formatKeys, parseKeys } from './keys.ts';
-import { sameValue } from './setting-value.ts';
 import { OperationError } from './operations.ts';
 
-interface Common {
-  id: string;
-  title: string;
-  description: string;
+/** A setting someone can change: cadflow's own, and the ones a package's manifest declares. */
+export type SettingDefinition = ManifestSetting & {
   group: string;
   /** The package it belongs to; none for cadflow's own. */
   package?: string;
-  /** Its id in an earlier version of its package, whose value it takes once. */
-  was?: string;
-  /** A heading inside its group. */
-  section?: string;
-  /** Shown on the Settings screen only while another setting has this value, or holds it. */
-  when?: { setting: string; is: boolean | string | number };
+  /** cadflow's own rule for a text or a folder, on top of what its type takes. */
+  check?: (value: string) => boolean;
+};
+
+/** Where secret settings are kept, sealed with the system's key store, apart from settings.json. */
+export interface SecretStore {
+  read(id: string): string | null;
+  has(id: string): boolean;
+  /** The ids of the secrets kept for this package, or for cadflow itself with null. */
+  ownedBy(owner: string | null): string[];
+  /**
+   * Keeps a value for the package it was given to, or for cadflow itself with null, or removes it
+   * with a null value. Throws, keeping nothing, when it cannot.
+   */
+  write(id: string, value: string | null, owner: string | null): void;
+  /** Gives a kept value a new id, in one save, so the old id and the new never both hold it. */
+  move(from: string, to: string): void;
+  /** Removes every value kept for this package, in one save, and answers their ids. Throws, removing none, when it cannot. */
+  forget(owner: string): string[];
 }
-
-type Option = { value: string; label: string };
-
-/** A setting someone can change: cadflow's own, and the types a package's manifest declares. */
-export type SettingDefinition =
-  | (Common & { type: 'boolean'; default: boolean })
-  | (Common & { type: 'choice'; options: Option[]; default: string })
-  | (Common & { type: 'choices'; options: Option[]; default: string[] })
-  | (Common & { type: 'text'; default: string; check?: (value: string) => boolean })
-  | (Common & { type: 'number'; default: number; min?: number; max?: number; step?: number; unit?: string })
-  /** Keys as the Keys screen writes them, or empty for none. */
-  | (Common & { type: 'key'; default: string })
-  | (Common & { type: 'colour'; default: string })
-  | (Common & { type: 'list'; default: string[] })
-  /** A folder the person chooses, as its full path, or empty while none is chosen. */
-  | (Common & { type: 'folder'; default: ''; write: boolean; check?: (value: string) => boolean });
 
 const header = `// cadflow's settings. Each entry is "setting id": value; a setting left out keeps its default.
 // The settings screen writes to this file too, and keeps your comments.
 {
 }
 `;
-
-const texts = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === 'string');
 
 // The one way to write a value that has several: keys as the Keys screen writes them, and choices
 // in the order of the options, so the same keys or ticks are always the same value.
@@ -59,27 +51,19 @@ function normal(definition: SettingDefinition, value: SettingValue): SettingValu
 }
 
 function fits(definition: SettingDefinition, value: unknown): value is SettingValue {
+  if (!settingValueOf(definition).safeParse(value).success) return false;
+  // What only cadflow itself can check, on top of what the type takes.
   switch (definition.type) {
-    case 'boolean':
-      return typeof value === 'boolean';
-    case 'choice':
-      return typeof value === 'string' && definition.options.some((option) => option.value === value);
-    case 'choices':
-      return texts(value) && new Set(value).size === value.length && value.every((v) => definition.options.some((option) => option.value === v));
-    case 'number':
-      return typeof value === 'number' && Number.isFinite(value) && value >= (definition.min ?? -Infinity) && value <= (definition.max ?? Infinity);
     case 'key':
       // parseKeys holds a value to three presses.
-      return typeof value === 'string' && (value === '' || parseKeys(value, process.platform) !== null);
-    case 'colour':
-      return typeof value === 'string' && /^#[0-9a-f]{6}$/.test(value);
-    case 'list':
-      return texts(value) && value.length <= 200 && value.every((v) => v.length > 0 && v.length <= 500);
+      return value === '' || parseKeys(String(value), process.platform) !== null;
     case 'text':
-      return typeof value === 'string' && value.length <= 2000 && (definition.check?.(value) ?? true);
+      return definition.check?.(String(value)) ?? true;
     case 'folder':
       // Only a full path: a relative one would be read against whatever folder cadflow started in.
-      return typeof value === 'string' && value.length <= 1000 && (value === '' || (isAbsolute(value) && (definition.check?.(value) ?? true)));
+      return value === '' || (isAbsolute(String(value)) && (definition.check?.(String(value)) ?? true));
+    default:
+      return true;
   }
 }
 
@@ -90,12 +74,14 @@ function fits(definition: SettingDefinition, value: unknown): value is SettingVa
 export class Settings {
   readonly #definitions: Map<string, SettingDefinition>;
   readonly #file: JsoncFile;
+  readonly #secrets: SecretStore | null;
   #text: string | null = null;
   #values = new Map<string, SettingValue>();
   #listeners = new Set<(ids: string[]) => void>();
   problems: Problem[] = [];
 
-  constructor(definitions: readonly SettingDefinition[], path: string) {
+  constructor(definitions: readonly SettingDefinition[], path: string, secrets?: SecretStore) {
+    this.#secrets = secrets ?? null;
     this.#definitions = new Map(definitions.map((d) => [d.id, d]));
     this.#known = new Set(this.#definitions.keys());
     this.#file = new JsoncFile(path, header);
@@ -127,8 +113,14 @@ export class Settings {
           const inUse = good || others.some((other) => other.fits) ? ' The last one that fits is in use.' : '';
           problems.push({ file: this.#file.name, line, message: `${id} is set more than once.${inUse}` });
         }
-        if (!definition) {
+        const renamed = definition ? undefined : [...this.#definitions.values()].find((d) => d.type === 'secret' && d.was === id);
+        if (renamed) {
+          // Its token is sealed when the package is read; one a failed save leaves behind is named here.
+          problems.push({ file: this.#file.name, line, message: `${id} is the old name of the secret ${renamed.id}, which cadflow keeps in your system's key store. Make sure it is set on the Settings screen, then take it out of this file.` });
+        } else if (!definition) {
           if (this.#mistaken(id)) problems.push({ file: this.#file.name, line, message: `cadflow has no setting named ${id}.` });
+        } else if (definition.type === 'secret') {
+          problems.push({ file: this.#file.name, line, message: `${id} is a secret, which cadflow keeps in your system's key store and never reads from here. Set it on the Settings screen, and take it out of this file.` });
         } else if (!good) {
           const fallback = others.some((other) => other.fits) ? 'It is ignored.' : 'Its default is in use.';
           problems.push({ file: this.#file.name, line, message: `${JSON.stringify(value)} is not a value ${id} takes. ${fallback}` });
@@ -164,6 +156,7 @@ export class Settings {
   define(definitions: readonly SettingDefinition[], carry = true): () => void {
     for (const d of definitions) if (this.#definitions.has(d.id)) throw new Error(`There is already a setting named ${d.id}.`);
     for (const d of definitions) {
+      if (d.type === 'secret') continue;
       const fallback: unknown = d.default;
       if (!fits(d, fallback)) throw new Error(`The default of ${d.id}, ${JSON.stringify(fallback)}, is not a value it takes.`);
     }
@@ -184,16 +177,45 @@ export class Settings {
   // Moves the person's value from a renamed setting's old id to its new one, once, when it fits and
   // the new one has none. A file cadflow cannot write leaves the value where it is, for next time.
   #carry(definitions: readonly SettingDefinition[]): void {
+    // A secret moves in the key store; settings.json never holds one.
+    for (const d of definitions) {
+      // Only its own: another package's id can start with this one's, and its leftover is no value.
+      if (d.type !== 'secret' || d.was === undefined || !this.#secrets?.ownedBy(d.package ?? null).includes(d.was) || this.#keeps(d.id)) continue;
+      try {
+        this.#secrets.move(d.was, d.id);
+      } catch {
+        // Left for the next time the package is read.
+      }
+    }
     const moves = definitions.flatMap((d) => (d.was !== undefined && this.#raw.get(d.was) === 1 && !this.#raw.has(d.id) ? [d as SettingDefinition & { was: string }] : []));
     if (moves.length === 0) return;
     const value = (text: string, id: string): unknown => {
       const node = this.#file.parse(text).root?.children?.find((property) => property.children?.[0]?.value === id)?.children?.[1];
       return node ? getNodeValue(node) : undefined;
     };
+    // An editor's save in between has this worked out again: what this attempt sealed is no reason
+    // to leave the newer token unsealed.
+    const sealedHere = new Set<string>();
     try {
       const text = this.#file.update((current) =>
         moves.flatMap((d) => {
           const old = value(current, d.was);
+          // A token kept as plain text before is sealed, unless one is kept already, and its text goes.
+          if (d.type === 'secret') {
+            if (!this.#secrets) return [];
+            const token = fits(d, old) && old !== '' ? (old as string) : null;
+            try {
+              // A token taken out in that save takes back what this attempt sealed.
+              if (token === null && sealedHere.has(d.id)) this.#secrets.write(d.id, null, d.package ?? null);
+              if (token !== null && (!this.#keeps(d.id) || sealedHere.has(d.id))) {
+                this.#secrets.write(d.id, token, d.package ?? null);
+                sealedHere.add(d.id);
+              }
+            } catch {
+              return [];
+            }
+            return fits(d, old) ? [{ path: [d.was], value: undefined }] : [];
+          }
           if (!fits(d, old) || value(current, d.id) !== undefined) return [];
           return [
             { path: [d.id], value: old },
@@ -236,15 +258,60 @@ export class Settings {
 
   set(id: string, value: SettingValue): SettingInfo {
     const definition = this.#definition(id);
-    if (!fits(definition, value)) throw new OperationError('invalid-value', `${JSON.stringify(value)} is not a value ${id} takes.`);
-    this.#save([id], normal(definition, value));
+    // A secret's value is never written into an error, which may be shown or logged.
+    if (!fits(definition, value)) throw new OperationError('invalid-value', definition.type === 'secret' ? `A secret is a text of up to 4000 characters.` : `${JSON.stringify(value)} is not a value ${id} takes.`);
+    if (definition.type === 'secret') this.#seal(id, value === '' ? null : (value as string));
+    else this.#save([id], normal(definition, value));
     return this.#info(definition);
   }
 
   reset(id: string): SettingInfo {
     const definition = this.#definition(id);
-    this.#save([id], undefined);
+    if (definition.type === 'secret') this.#seal(id, null);
+    else this.#save([id], undefined);
     return this.#info(definition);
+  }
+
+  /**
+   * Clears every secret kept for this package, declared still or not: a removed package's
+   * definitions are gone by then, and a folder's manifest may have dropped one. Answers whether
+   * there were any. Throws not-saved, clearing none, when they cannot be cleared.
+   */
+  forgetSecretsOf(pkg: string): boolean {
+    if (!this.#secrets) return false;
+    let ids: string[];
+    try {
+      ids = this.#secrets.forget(pkg);
+    } catch (error) {
+      throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
+    }
+    const heard = ids.filter((id) => this.#definitions.has(id));
+    if (heard.length > 0) for (const listener of this.#listeners) listener(heard);
+    return ids.length > 0;
+  }
+
+  /** A secret setting's value, or null while none is kept. Only the main process reads it, for the package it belongs to. */
+  secret(id: string): string | null {
+    if (this.#definitions.get(id)?.type !== 'secret') throw new OperationError('setting-not-found', `There is no secret setting named ${id}.`);
+    return this.#keeps(id) ? (this.#secrets?.read(id) ?? null) : null;
+  }
+
+  // A secret is kept for its setting only when the package that declares it is the one it was given
+  // to: another package's id can start with that one's and declare it, such as after a removal.
+  #keeps(id: string): boolean {
+    return this.#secrets?.ownedBy(this.#definitions.get(id)?.package ?? null).includes(id) ?? false;
+  }
+
+  #seal(id: string, value: string | null): void {
+    if (!this.#secrets) throw new OperationError('not-saved', 'cadflow keeps no secrets here.');
+    if (value === null && !this.#secrets.has(id)) return;
+    try {
+      this.#secrets.write(id, value, this.#definitions.get(id)?.package ?? null);
+    } catch (error) {
+      throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
+    }
+    // Listeners hear of settings that are defined; a removed package's are not.
+    if (this.#definitions.has(id)) for (const listener of this.#listeners) listener([id]);
   }
 
   onChange(listener: (ids: string[]) => void): () => void {
@@ -273,6 +340,8 @@ export class Settings {
 
   #value(id: string, values: Map<string, SettingValue>): SettingValue {
     const definition = this.#definition(id);
+    // A secret's value is read only with `secret`, so nothing that lists or sends values carries it.
+    if (definition.type === 'secret') return '';
     return normal(definition, values.get(id) ?? definition.default);
   }
 
@@ -283,12 +352,13 @@ export class Settings {
   }
 
   #info(definition: SettingDefinition): SettingInfo {
-    const value = this.get(definition.id);
-    const { check: _check, ...shown } = definition as SettingDefinition & { check?: unknown };
-    const fallback = normal(definition, definition.default);
+    const { check: _check, ...shown } = definition;
     // Keys waited on are compared with keys as they are answered, in the same spelling.
     const target = definition.when && this.#definitions.get(definition.when.setting);
     const when = definition.when && target?.type === 'key' && typeof definition.when.is === 'string' ? { ...definition.when, is: normal(target, definition.when.is) as string } : definition.when;
+    if (definition.type === 'secret') return { ...shown, ...(when ? { when } : {}), default: '', value: '', changed: this.#keeps(definition.id) };
+    const value = this.get(definition.id);
+    const fallback = normal(definition, definition.default);
     return { ...shown, ...(when ? { when } : {}), default: fallback, value, changed: !sameValue(value, fallback) };
   }
 }

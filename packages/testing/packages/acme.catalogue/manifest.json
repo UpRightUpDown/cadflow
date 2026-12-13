@@ -1,0 +1,24 @@
+{
+  // An example package that shows a picture from a site outside Onshape. Its host fetches the
+  // picture as base64 from a site its manifest names, and its page code shows it in the document
+  // on screen. Its page code reaches the sites it names too, by https, and nothing else.
+  "id": "acme.catalogue",
+  "name": "Acme catalogue",
+  "version": "1.0.0",
+  "developer": "Acme",
+  "description": "Shows a part's picture from Acme's catalogue in the document on screen.",
+  "page": "page.js",
+  "host": "host.js",
+  "asks": { "network": ["localhost", "example.com"] },
+  "commands": [{ "id": "acme.catalogue.show", "title": "Show a part from the Acme catalogue", "places": ["onshape"] }],
+  "panels": [{ "id": "acme.catalogue.panel", "title": "Acme catalogue", "place": "float", "corner": "bottom-left" }],
+  "functions": [
+    {
+      "id": "acme.catalogue.picture",
+      "description": "Answers the picture at an address, as base64.",
+      "host": true,
+      "args": { "type": "object", "properties": { "url": { "type": "string" } }, "required": ["url"] },
+      "result": { "type": "string" }
+    }
+  ]
+}

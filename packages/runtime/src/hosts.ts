@@ -1,5 +1,5 @@
 import { hostMessage, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
-import type { JsonObject } from '@cadflow/contracts/page';
+import type { JsonObject, NoticeOptions, PackageRequest } from '@cadflow/contracts/page';
 import type { FunctionAnswer } from './functions.ts';
 import { programPathsOf } from './host-runtime.ts';
 import { OperationError } from './operations.ts';
@@ -85,6 +85,8 @@ export class Hosts {
   readonly #onChange: () => void;
   readonly #callOut: (from: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
   readonly #limits: HostLimits;
+  readonly #notify: (from: string, text: string, options: NoticeOptions) => void;
+  readonly #serve: (from: string, request: PackageRequest) => Promise<FunctionAnswer>;
   #specs = new Map<string, HostSpec>();
   #running = new Map<string, Running>();
   #kept = new Map<string, Kept>();
@@ -98,8 +100,14 @@ export class Hosts {
     onChange: () => void;
     /** Runs a function a host's code called, as its package: checked and routed by the runtime. */
     callOut: (from: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
+    /** A package's notice, with what it asked for besides the shell. */
+    notify: (from: string, text: string, options: NoticeOptions) => void;
+    /** What a host's code asks of cadflow itself, as its package. */
+    serve: (from: string, request: PackageRequest) => Promise<FunctionAnswer>;
     limits?: Partial<HostLimits>;
   }) {
+    this.#notify = options.notify;
+    this.#serve = options.serve;
     this.#spawn = options.spawn;
     this.#log = options.log;
     this.#say = options.say;
@@ -151,7 +159,7 @@ export class Hosts {
   /** Runs one of a package's commands in the app place in its host. */
   async run(id: string, command: string, args: JsonObject): Promise<unknown> {
     const answer = await this.#ask(id, (call) => ({ type: 'run', call, command, args }));
-    if ('error' in answer) throw new OperationError('failed', answer.error.message);
+    if ('error' in answer) throw new OperationError(answer.error.code === 'refused' ? 'refused' : 'failed', answer.error.message);
     return answer.value;
   }
 
@@ -207,7 +215,7 @@ export class Hosts {
     this.#running.set(spec.id, running);
     process.onMessage((raw) => this.#receive(running, raw));
     process.onExit(() => this.#exited(running));
-    process.post({ type: 'start', package: { id: spec.id, name: spec.name, code: spec.code, file: spec.file, settings: spec.settings, functions: spec.functions, commands: spec.commands, programPaths: programPathsOf(spec.grants), grants: spec.grants } });
+    process.post({ type: 'start', package: { id: spec.id, name: spec.name, code: spec.code, file: spec.file, settings: spec.settings, secrets: spec.secrets, functions: spec.functions, commands: spec.commands, programPaths: programPathsOf(spec.grants), grants: spec.grants } });
     this.#log('info', spec.id, 'Its host started.');
     this.#watch();
     this.#onChange();
@@ -252,15 +260,19 @@ export class Hosts {
         return;
       case 'log':
         return this.#log(message.level, id, message.message);
-      case 'notice':
-        return this.#say(`${name}: ${message.text}`, 'info');
-      case 'call': {
+      case 'notice': {
+        const { text, system, sound } = message;
+        return this.#notify(id, text, { ...(system === undefined ? {} : { system }), ...(sound === undefined ? {} : { sound }) });
+      }
+      case 'call':
+      case 'service': {
         clearTimeout(running.idle);
         const call = message.call;
         // Counted as work, so the host does not stop while it waits for the answer.
         const placeholder = -call;
         running.calls.set(placeholder, () => {});
-        void this.#callOut(id, message.function, message.args).then((answer) => {
+        const asked = message.type === 'call' ? this.#callOut(id, message.function, message.args) : this.#serve(id, message.request);
+        void asked.then((answer) => {
           running.calls.delete(placeholder);
           if (this.#running.get(id) !== running || running.stopping) return;
           running.process.post({ type: 'answer', call, ...('error' in answer ? { error: answer.error } : { value: answer.value }) });

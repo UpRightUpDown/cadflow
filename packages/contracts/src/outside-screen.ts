@@ -34,7 +34,7 @@ export const screenAsk = defineOperation({
 export const screenPick = defineOperation({
   name: 'screen.pick',
   description:
-    "Let the person pick faces, edges or vertices in the 3D view of a tab, with the prompt shown, and answer what they picked, each as cadflow.d.ts's Item with the point they clicked. Enter finishes a pick of several. Fails as cancelled when they press Esc or nobody finishes within five minutes.",
+    "Let the person pick faces, edges or vertices in the 3D view of a tab, with the prompt shown, and answer what they picked, each as cadflow.d.ts's Item with the point they clicked, or null when they pressed Esc or nobody finished within five minutes. Enter finishes a pick of several.",
   access: 'act',
   args: z.object({
     kind: z.union([z.enum(['face', 'edge', 'vertex']), z.array(z.enum(['face', 'edge', 'vertex'])).min(1)]).describe('What can be picked'),
@@ -45,12 +45,11 @@ export const screenPick = defineOperation({
       .describe('How many: exactly a number, or { min, max }. Without it, one'),
     tab: inTab,
   }),
-  result: z.object({ picked: z.array(z.record(z.string(), z.json())).describe('What was picked, in order') }),
+  result: z.object({ picked: z.array(z.record(z.string(), z.json())).nullable().describe('What was picked, in order, or null') }),
   errors: {
     ...noPage,
     ...holding,
     'wrong-place': 'The tab is not a Part Studio or an Assembly, where there is a 3D view to pick in.',
-    cancelled: 'The person pressed Esc, or nobody finished within five minutes.',
   },
 });
 

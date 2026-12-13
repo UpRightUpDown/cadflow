@@ -1,8 +1,10 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { acmeManifest, manifest } from '@cadflow/contracts/package';
 import { Settings, type SettingDefinition } from './settings.ts';
+import { memorySecrets } from './secrets-fake.ts';
 
 const definitions: SettingDefinition[] = [
   { id: 'tabs.restore', title: 'Reopen tabs', description: '', group: 'Tabs', type: 'boolean', default: true },
@@ -269,6 +271,48 @@ describe('Settings', () => {
       }
     });
 
+    it("takes as the person's value just what a manifest takes as a default", () => {
+      const options = [{ value: 'iso', label: 'ISO' }, { value: 'din', label: 'DIN' }];
+      const cases: [object, unknown][] = [
+        [{ type: 'boolean' }, true],
+        [{ type: 'boolean' }, 'yes'],
+        [{ type: 'choice', options }, 'iso'],
+        [{ type: 'choice', options }, 'ansi'],
+        [{ type: 'choices', options }, ['din', 'iso']],
+        [{ type: 'choices', options }, ['iso', 'iso']],
+        [{ type: 'choices', options }, ['ansi']],
+        [{ type: 'number', min: 0, max: 5 }, 5],
+        [{ type: 'number', min: 0, max: 5 }, 5.01],
+        [{ type: 'number' }, Infinity],
+        [{ type: 'number' }, Number.NaN],
+        [{ type: 'text' }, 'x'.repeat(2000)],
+        [{ type: 'text' }, 'x'.repeat(2001)],
+        [{ type: 'key' }, ''],
+        [{ type: 'key' }, 'Alt+Shift+I'],
+        [{ type: 'colour' }, '#e0792f'],
+        [{ type: 'colour' }, '#E0792F'],
+        [{ type: 'list' }, Array.from({ length: 200 }, () => 'x'.repeat(500))],
+        [{ type: 'list' }, Array.from({ length: 201 }, () => 'x')],
+        [{ type: 'list' }, ['x'.repeat(501)]],
+        [{ type: 'list' }, ['']],
+      ];
+      const fine: Record<string, unknown> = { boolean: false, choice: 'iso', choices: [], number: 0, text: '', key: '', colour: '#000000', list: [] };
+      for (const [shape, value] of cases) {
+        const declared = { id: 'acme.s', title: 'S', ...shape };
+        const asDefault = manifest.safeParse({ ...acmeManifest, settings: [{ ...declared, default: value }] }).success;
+        const { settings } = settingsIn();
+        const setting = manifest.parse({ ...acmeManifest, settings: [{ ...declared, default: fine[(shape as { type: string }).type] }] }).settings[0]!;
+        settings.define([{ ...setting, group: 'Acme', package: 'acme' }]);
+        let asValue = true;
+        try {
+          settings.set('acme.s', value as never);
+        } catch {
+          asValue = false;
+        }
+        expect(asValue, `${JSON.stringify(shape)} ${JSON.stringify(value)?.slice(0, 40)}`).toBe(asDefault);
+      }
+    });
+
     it('answers keys as the Keys screen writes them, and several choices in the order of the options', () => {
       const settings = defined();
       settings.set('acme.insert', '  alt+shift+i ');
@@ -281,14 +325,18 @@ describe('Settings', () => {
 
     it('writes the keys a setting waits on as it writes the keys themselves', () => {
       const { settings } = settingsIn();
-      settings.define([...kinds, { ...common, id: 'acme.panel', title: 'Panel', type: 'text', default: '', when: { setting: 'acme.insert', is: 'mod+k' } }]);
+      const when = { setting: 'acme.insert', is: 'mod+k' };
+      settings.define([...kinds, { ...common, id: 'acme.panel', title: 'Panel', type: 'text', default: '', when }, { ...common, id: 'acme.panelkey', title: 'Panel key', type: 'secret', when }]);
       settings.set('acme.insert', 'Mod+K');
       expect(settings.list().find((s) => s.id === 'acme.panel')?.when?.is).toBe(settings.get('acme.insert'));
+      expect(settings.list().find((s) => s.id === 'acme.panelkey')?.when?.is).toBe(settings.get('acme.insert'));
     });
 
     it('takes keys three presses long, however long their text', () => {
       const settings = defined();
       settings.set('acme.insert', 'Ctrl+Alt+Shift+PageDown Ctrl+Alt+Shift+PageDown Ctrl+Alt+Shift+PageDown');
+      expect(String(settings.get('acme.insert')).split(' ')).toHaveLength(3);
+      settings.set('acme.insert', Array.from({ length: 3 }, () => 'control+option+shift+command+backspace').join(' '));
       expect(String(settings.get('acme.insert')).split(' ')).toHaveLength(3);
     });
 
@@ -308,6 +356,153 @@ describe('Settings', () => {
       settings.set('acme.prefixes', ['BP-', 'X']);
       expect(heard).toEqual([['acme.prefixes']]);
       expect(settings.list().find((s) => s.id === 'acme.prefixes')?.changed).toBe(true);
+    });
+  });
+
+  describe('secrets', () => {
+    const store = memorySecrets;
+    const secret: SettingDefinition = { id: 'acme.key', title: 'API key', description: '', group: 'Acme', package: 'acme', type: 'secret' };
+    function withSecret(text?: string, secrets = store()) {
+      const folder = mkdtempSync(join(tmpdir(), 'cadflow-settings-'));
+      const path = join(folder, 'settings.json');
+      if (text !== undefined) writeFileSync(path, text);
+      const settings = new Settings([...definitions, secret], path, secrets);
+      settings.load();
+      return { settings, path, secrets };
+    }
+
+    it('seals a token kept as plain text under its old id, and takes it out of settings.json', () => {
+      const { settings, path } = withSecret('{ "acme.oldkey": "sk-plain" }');
+      settings.define([{ ...secret, id: 'acme.token', was: 'acme.oldkey' }]);
+      expect(settings.secret('acme.token')).toBe('sk-plain');
+      expect(readFileSync(path, 'utf8')).not.toContain('sk-plain');
+      expect(settings.problems).toEqual([]);
+    });
+
+    it('seals the newer token when settings.json changes while it is sealed', () => {
+      const secrets = store();
+      const { write } = secrets;
+      let saved = false;
+      const { settings, path } = withSecret('{ "acme.oldkey": "sk-A" }', secrets);
+      // As an editor saving in between: the file changes after the first token is sealed.
+      secrets.write = (id, value, owner) => {
+        write(id, value, owner);
+        if (!saved) writeFileSync(path, '{ "acme.oldkey": "sk-B" }');
+        saved = true;
+      };
+      settings.define([{ ...secret, id: 'acme.token', was: 'acme.oldkey' }]);
+      expect(settings.secret('acme.token')).toBe('sk-B');
+      expect(readFileSync(path, 'utf8')).not.toContain('sk-');
+    });
+
+    it('moves a renamed secret whole, even where the store cannot take one out', () => {
+      const { settings, secrets } = withSecret();
+      settings.set('acme.key', 'sk-old');
+      const { write } = secrets;
+      secrets.write = (id, value, owner) => {
+        if (value === null) throw new Error('Cannot remove.');
+        write(id, value, owner);
+      };
+      settings.define([{ ...secret, id: 'acme.token', was: 'acme.key' }]);
+      expect(settings.secret('acme.token')).toBe('sk-old');
+      expect(secrets.has('acme.key')).toBe(false);
+    });
+
+    it('names a token left as plain text under its old id when settings.json cannot be saved after sealing it', () => {
+      const secrets = store();
+      let saves = 0;
+      const { settings, path } = withSecret('{ "acme.oldkey": "sk-plain" }', {
+        ...secrets,
+        // An editor saving the file each time the token is sealed, so cadflow's save never lands.
+        write(id, value, owner) {
+          secrets.write(id, value, owner);
+          writeFileSync(path, `{ "acme.oldkey": "sk-plain", "elsewhere.n": ${++saves} }`);
+        },
+      });
+      settings.define([{ ...secret, id: 'acme.token', was: 'acme.oldkey' }]);
+      expect(settings.secret('acme.token')).toBe('sk-plain');
+      expect(readFileSync(path, 'utf8')).toContain('sk-plain');
+      expect(settings.problems.map((p) => p.message)).toContainEqual(expect.stringMatching(/^acme\.oldkey is the old name of the secret acme\.token\b.*take it out of this file/));
+    });
+
+    it("reads a secret only for the package it was given to, after a restart too", () => {
+      // What a removal whose clear failed leaves behind: acme.x's token, still in the store.
+      const secrets = store();
+      secrets.write('acme.x.token', 'sk-x', 'acme.x');
+      const other = withSecret(undefined, secrets).settings;
+      other.define([{ ...secret, id: 'acme.x.token', package: 'acme' }]);
+      expect(other.secret('acme.x.token')).toBeNull();
+      expect(other.list().find((s) => s.id === 'acme.x.token')).toMatchObject({ changed: false });
+      const owner = withSecret(undefined, secrets).settings;
+      owner.define([{ ...secret, id: 'acme.x.token', package: 'acme.x' }]);
+      expect(owner.secret('acme.x.token')).toBe('sk-x');
+    });
+
+    it('moves a renamed secret to its new id in the key store, once, and never into settings.json', () => {
+      const { settings, path, secrets } = withSecret();
+      settings.set('acme.key', 'sk-old');
+      settings.define([{ ...secret, id: 'acme.token', was: 'acme.key' }]);
+      expect(settings.secret('acme.token')).toBe('sk-old');
+      expect(secrets.has('acme.key')).toBe(false);
+      expect(existsSync(path) ? readFileSync(path, 'utf8') : '').not.toContain('sk-old');
+    });
+
+    it('keeps a secret in the key store, never in settings.json, and shows only that one is set', () => {
+      const { settings, path, secrets } = withSecret();
+      const heard: string[][] = [];
+      settings.onChange((ids) => heard.push(ids));
+      const info = settings.set('acme.key', 'sk-123');
+      expect(secrets.kept.get('acme.key')).toEqual({ value: 'sk-123', owner: 'acme' });
+      expect(existsSync(path) ? readFileSync(path, 'utf8') : '').not.toContain('sk-123');
+      expect(info).toMatchObject({ type: 'secret', value: '', changed: true });
+      expect(settings.get('acme.key')).toBe('');
+      expect(settings.secret('acme.key')).toBe('sk-123');
+      expect(heard).toEqual([['acme.key']]);
+    });
+
+    it('clears a secret with an empty value or a reset', () => {
+      const { settings, secrets } = withSecret();
+      settings.set('acme.key', 'sk-123');
+      expect(settings.set('acme.key', '').changed).toBe(false);
+      settings.set('acme.key', 'sk-456');
+      expect(settings.reset('acme.key').changed).toBe(false);
+      expect(secrets.kept.size).toBe(0);
+      expect(settings.secret('acme.key')).toBeNull();
+    });
+
+    it("forgets every secret kept for a package, and none of a package whose id starts with its", () => {
+      const { settings, secrets } = withSecret();
+      settings.define([{ ...secret, id: 'acme.notes.key', package: 'acme.notes' }]);
+      settings.set('acme.key', 'sk-123');
+      settings.set('acme.notes.key', 'sk-notes');
+      settings.forgetSecretsOf('acme');
+      expect([...secrets.kept.keys()]).toEqual(['acme.notes.key']);
+    });
+
+    it("never moves another package's secret to a renamed one", () => {
+      const { settings, secrets } = withSecret();
+      settings.define([{ ...secret, id: 'acme.parts.token', package: 'acme.parts' }]);
+      settings.set('acme.parts.token', 'sk-parts');
+      settings.define([{ ...secret, id: 'acme.x', was: 'acme.parts.token' }]);
+      expect(settings.secret('acme.x')).toBeNull();
+      expect(secrets.kept.get('acme.parts.token')?.value).toBe('sk-parts');
+    });
+
+    it('ignores a secret written in settings.json, and says where it belongs', () => {
+      const { settings } = withSecret('{ "acme.key": "sk-123" }');
+      expect(settings.secret('acme.key')).toBeNull();
+      expect(settings.problems).toEqual([{ file: 'settings.json', line: 1, message: expect.stringContaining('Settings screen') }]);
+    });
+
+    it('says when the system cannot keep a secret, and keeps nothing', () => {
+      const { settings, path } = withSecret(undefined, store(false));
+      expect(() => settings.set('acme.key', 'sk-123')).toThrow(expect.objectContaining({ code: 'not-saved' }));
+      expect(existsSync(path) ? readFileSync(path, 'utf8') : '').not.toContain('sk-123');
+    });
+
+    it('reads only secrets as secrets', () => {
+      const { settings } = withSecret();
+      expect(() => settings.secret('tabs.restore')).toThrow(expect.objectContaining({ code: 'setting-not-found' }));
     });
   });
 });

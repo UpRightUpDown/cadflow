@@ -15,6 +15,7 @@ import { PackageInstalls } from './package-installs.ts';
 import { Packages } from './packages.ts';
 import { Settings } from './settings.ts';
 import { writeZip } from './zip.ts';
+import { memorySecrets } from './secrets-fake.ts';
 
 // A release on the test server: the package's files, or a broken release to refuse.
 interface Served {
@@ -125,7 +126,8 @@ const v2: Served = {
 async function setUp(repos = new Map<string, Served>([['acme/notes', v1]])) {
   const folder = mkdtempSync(join(tmpdir(), 'cadflow-installs-'));
   const commands = new Commands();
-  const settings = new Settings([], join(folder, 'settings.json'));
+  const secrets = memorySecrets();
+  const settings = new Settings([], join(folder, 'settings.json'), secrets);
   settings.load();
   const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
   keymap.load();
@@ -149,7 +151,7 @@ async function setUp(repos = new Map<string, Served>([['acme/notes', v1]])) {
       renameSync(from, to);
     },
   });
-  return { folder, packages, settings, installs, repos, server, logged, options, renames: () => renames, changes: () => changes };
+  return { folder, packages, settings, secrets, installs, repos, server, logged, options, renames: () => renames, changes: () => changes };
 }
 
 // Every file under a folder with its bytes' hash, to show a folder is exactly as it was.
@@ -184,7 +186,7 @@ describe('installing a package from GitHub', () => {
       on: false,
       source: { type: 'github', repo: 'acme/notes', tag: 'v2.0.0' },
       commands: [{ id: 'acme.notes.add', title: 'Add a note', keys: ['Alt+N'] }],
-      settings: [{ id: 'acme.notes.side', title: 'Side' }],
+      settings: [{ id: 'acme.notes.side', title: 'Side', secret: false }],
       reaches: [expect.stringContaining('Onshape document tabs')],
     });
     expect(installs.waiting.map((p) => p.id)).toEqual(['acme.notes']);
@@ -382,6 +384,68 @@ describe('removing packages', () => {
     expect(settings.get('acme.notes.side')).toBe('right');
     await installs.remove('acme.notes', true);
     expect(readFileSync(join(folder, 'settings.json'), 'utf8')).not.toContain('acme.notes');
+  });
+
+  it("clears every one of its secrets on either removal, since a package installed later can take its id", async () => {
+    const two = [
+      { id: 'acme.notes.token', title: 'Token', type: 'secret' },
+      { id: 'acme.notes.key', title: 'Key', type: 'secret' },
+    ];
+    const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: two }) } };
+    const { settings, secrets, installs } = await setUp(new Map([['acme/notes', vault]]));
+    // As the desktop's listener does: a change is read back as it is heard.
+    settings.onChange((ids) => ids.forEach((id) => settings.get(id)));
+    for (const withSettings of [false, true]) {
+      await installs.install('acme/notes');
+      await installs.agree('acme.notes');
+      settings.set('acme.notes.token', 'tk-1');
+      settings.set('acme.notes.key', 'k-1');
+      await installs.remove('acme.notes', withSettings);
+      expect([...secrets.kept.keys()]).toEqual([]);
+    }
+  });
+
+  it('removes nothing when its secrets cannot be cleared, so removing it again clears them', async () => {
+    const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: [{ id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) } };
+    const { packages, settings, secrets, installs } = await setUp(new Map([['acme/notes', vault]]));
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    settings.set('acme.notes.token', 'tk-1');
+    const { forget } = secrets;
+    secrets.forget = () => {
+      throw new Error('The key store is locked.');
+    };
+    await expect(installs.remove('acme.notes', false)).rejects.toMatchObject({ code: 'not-saved', message: expect.stringContaining('was not removed') });
+    expect(packages.entry('acme.notes')).toBeDefined();
+    secrets.forget = forget;
+    await installs.remove('acme.notes', false);
+    expect(packages.entry('acme.notes')).toBeUndefined();
+    expect([...secrets.kept.keys()]).toEqual([]);
+  });
+
+  it('says its secrets are cleared when packages.json then cannot be saved', async () => {
+    const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: [{ id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) } };
+    const { folder, settings, secrets, installs } = await setUp(new Map([['acme/notes', vault]]));
+    await installs.install('acme/notes');
+    await installs.agree('acme.notes');
+    settings.set('acme.notes.token', 'tk-1');
+    writeFileSync(join(folder, 'packages.json'), '{ "on": [ }');
+    await expect(installs.remove('acme.notes', false)).rejects.toMatchObject({ code: 'not-saved', message: expect.stringContaining('Acme notes is not removed, but its secrets are cleared') });
+    expect([...secrets.kept.keys()]).toEqual([]);
+  });
+
+  it('clears a secret its folder no longer declares', async () => {
+    const { packages, settings, secrets, installs } = await setUp();
+    const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
+    const token = { id: 'acme.notes.token', title: 'Token', type: 'secret' };
+    writeFileSync(join(mine, 'manifest.json'), notes('0.1.0', { settings: [token, { id: 'acme.notes.old', title: 'Old', type: 'secret' }] }));
+    await installs.install(mine);
+    await installs.agree('acme.notes');
+    settings.set('acme.notes.old', 'tk-old');
+    writeFileSync(join(mine, 'manifest.json'), notes('0.1.1', { settings: [token] }));
+    packages.load();
+    await installs.remove('acme.notes', false);
+    expect([...secrets.kept.keys()]).toEqual([]);
   });
 
   it('forgets a folder loaded in place without deleting it', async () => {

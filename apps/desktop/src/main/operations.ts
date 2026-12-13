@@ -47,7 +47,7 @@ import {
 } from '@cadflow/contracts/package-install';
 import { packagesEval, packagesLog } from '@cadflow/contracts/package-dev';
 import { screenAsk, screenLabel, screenPick, screenProgress, screenRemove, screenUpdate } from '@cadflow/contracts/outside-screen';
-import { programsApprove, programsDecline, programsList, programsRevoke } from '@cadflow/contracts/programs';
+import { programsApprove, programsDecline, programsList, programsRevoke, programsSetChanges } from '@cadflow/contracts/programs';
 import type { Programs } from '@cadflow/control/programs';
 import type { Commands } from '@cadflow/runtime/commands';
 import type { Keymap } from '@cadflow/runtime/keymap';
@@ -64,6 +64,8 @@ import type { ShellWindow } from './shell-window.ts';
 // The browser's operations. The shell's screens call these same ones over IPC.
 // Who asked a command to run: the shell's own buttons, or an outside program.
 const sourceOf = (caller: { via: string }) => (caller.via === 'shell' ? 'shell' : 'outside');
+
+const secretNeedsFull = "A secret is the person's to give a package or take away, so changing one needs full access.";
 
 export function registerBrowserOperations(
   operations: Operations,
@@ -175,10 +177,11 @@ export function registerBrowserOperations(
   });
   operations.handle(settingsList, () => ({ settings: settings.list(), problems: settings.problems }));
   operations.handle(settingsSet, ({ id, value }, caller) => {
-    // A folder setting gives a package's host the files in it.
-    if (caller.access !== 'full' && settings.list().find((s) => s.id === id)?.type === 'folder') {
-      throw new OperationError('not-allowed', 'Setting a folder gives a package its files, so it needs full access.');
-    }
+    // A folder setting gives a package's host the files in it, and a secret is the person's to
+    // give a package or take away.
+    const type = caller.access === 'full' ? undefined : settings.list().find((s) => s.id === id)?.type;
+    if (type === 'folder') throw new OperationError('not-allowed', 'Setting a folder gives a package its files, so it needs full access.');
+    if (type === 'secret') throw new OperationError('not-allowed', secretNeedsFull);
     return { setting: settings.set(id, value) };
   });
   operations.handle(settingsChooseFolder, async ({ id }) => {
@@ -194,13 +197,22 @@ export function registerBrowserOperations(
       throw new OperationError('invalid-value', `cadflow cannot give ${path} to a package: it holds your user folder or cadflow's profile, or lies inside cadflow's own packages.`);
     }
   });
-  operations.handle(settingsReset, ({ id }) => ({ setting: settings.reset(id) }));
+  operations.handle(settingsReset, ({ id }, caller) => {
+    if (caller.access !== 'full' && settings.list().find((s) => s.id === id)?.type === 'secret') throw new OperationError('not-allowed', secretNeedsFull);
+    return { setting: settings.reset(id) };
+  });
   operations.handle(keysList, () => ({ bindings: keymap.bindings, problems: keymap.problems }));
-  operations.handle(keysAdd, ({ keys, command, inText }) => {
+  // A key runs its command as the person, so a program binding one to their answers would answer for them.
+  const bindable = (command: string, caller: { via: string }) => {
+    if (caller.via === 'outside' && commands.forPerson(command)) throw new OperationError('not-allowed', 'Only you can bind a key to this command, on the Keys screen.');
+  };
+  operations.handle(keysAdd, ({ keys, command, inText }, caller) => {
+    bindable(command, caller);
     keymap.add(keys, command, inText);
     return {};
   });
-  operations.handle(keysChange, ({ command, from, to, source, row }) => {
+  operations.handle(keysChange, ({ command, from, to, source, row }, caller) => {
+    bindable(command, caller);
     keymap.change(command, from, to, source, row);
     return {};
   });
@@ -214,6 +226,13 @@ export function registerBrowserOperations(
     if (caller.via === 'outside') throw new OperationError('not-allowed', 'Only you can approve a program, on the Programs screen.');
     const program = programs.approve(access);
     log.write('info', 'control', `Paired ${program.name} with ${program.access} access.`);
+    return { program };
+  });
+  operations.handle(programsSetChanges, ({ id, changes, document }, caller) => {
+    // A program that could choose would choose to change freely.
+    if (caller.via === 'outside') throw new OperationError('not-allowed', 'Only you can choose what a program may do to your models, on the Programs screen.');
+    const program = programs.setChanges(id, changes, document);
+    log.write('info', 'control', `${program.name} ${changes === null ? 'forgets its choice' : `may ${changes === 'allow' ? 'change' : changes === 'ask' ? 'ask to change' : 'only read'} models`}${document ? ` in ${document.name}` : ''}.`);
     return { program };
   });
   operations.handle(programsDecline, () => {
