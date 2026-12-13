@@ -49,9 +49,9 @@ describe('registerBrowserCommands', () => {
         approvals,
         programs: { list: () => [{ access: 'act' }] },
         shell: () => ({ tabs: { activeContents: () => active } }),
-        warn: (text: string) => warned.push(text),
       } as unknown as Browser;
       registerBrowserCommands(commands, browser);
+      sayFailures(commands, { log: () => {}, warn: (text) => warned.push(text) });
       return { commands, approvals, warned, queue, answered, set };
     }
 

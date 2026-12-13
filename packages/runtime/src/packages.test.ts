@@ -1084,6 +1084,11 @@ describe('Packages with hosts', () => {
     const folder = () => cadflow.settings.get('acme.parts.folder');
     cadflow.functions.handle('acme.parts.read', async (args) => {
       if (args.file === 'number') return 5;
+      if (args.file === 'pick') return cadflow.files.read(await cadflow.files.pick());
+      if (args.file === 'count') return new Promise((resolve) => {
+        const note = cadflow.screen.progress('Counting', { onCancel: () => resolve('cancelled') });
+        note.update('Counting 1 of 3', 1 / 3);
+      });
       if (args.file === 'none' || args.file === 'odd') { const e = new Error('Not there.'); e.code = args.file === 'none' ? 'no-file' : 'odd'; throw e; }
       return cadflow.files.read(folder() + '/' + args.file);
     });
@@ -1101,7 +1106,7 @@ describe('Packages with hosts', () => {
   const stock = { id: 'acme.stock', name: 'Acme stock', version: '1.0.0', developer: 'Acme', page: 'page.js', host: 'host.js', functions: [{ id: 'acme.stock.count', description: 'Counts.', host: true }] };
   const reader = { id: 'initech.reader', name: 'Initech reader', version: '1.0.0', developer: 'Initech', page: 'page.js', needs: [{ id: 'acme.parts' }] };
 
-  function withHosts(packagesJson = '{ "on": ["acme.stock", "acme.parts", "initech.reader"] }') {
+  function withHosts(packagesJson = '{ "on": ["acme.stock", "acme.parts", "initech.reader"] }', picks: (folder: string) => string = () => '') {
     const folder = mkdtempSync(join(tmpdir(), 'cadflow-user-'));
     for (const [name, manifest, host] of [['parts', parts, partsHost], ['stock', stock, "cadflow.functions.handle('acme.stock.count', () => 12);"], ['reader', reader, '']] as const) {
       mkdirSync(join(folder, 'packages', name), { recursive: true });
@@ -1132,6 +1137,7 @@ describe('Packages with hosts', () => {
           made.push(fake);
           return fake;
         },
+        pick: async () => picks(folder),
       },
     });
     packages.load();
@@ -1288,6 +1294,103 @@ describe('Packages with hosts', () => {
       expect(() => settings.set('acme.parts.folder', path)).toThrow(expect.objectContaining({ code: 'invalid-value' }));
     }
     settings.set('acme.parts.folder', join(folder, 'parts'));
+  });
+
+  it("shows a host's progress note in each tab, named for its package, and cancels it from the tab, the palette or outside control", async () => {
+    const { packages, commands, made } = withHosts();
+    packages.allowOutside('acme.parts', true);
+    const tab = page(packages, 1);
+    packages.pages.receive(1, { type: 'hello' });
+    expect(commands.available('app.stop')).toBe(false);
+    await expect(commands.run('app.stop', { source: 'outside' })).rejects.toMatchObject({ code: 'not-available' });
+    const count = () => packages.callFunction('acme.parts.read', { file: 'count' });
+    let counting = count();
+    await vi.waitUntil(() => tab.last('hostTasks')?.tasks[0]?.done !== undefined);
+    expect(tab.last('hostTasks')).toEqual({ type: 'hostTasks', tasks: [{ id: 'acme.parts/1', text: 'Acme parts: Counting 1 of 3', done: 1 / 3, cancellable: true }] });
+    expect(commands.available('app.stop')).toBe(true);
+    // The note's own Cancel, in the tab.
+    packages.pages.receive(1, { type: 'cancelHostTask', id: 'acme.parts/1' });
+    expect(await counting).toEqual({ result: 'cancelled' });
+    await vi.waitUntil(() => tab.last('hostTasks')?.tasks.length === 0);
+    // The palette, a key and outside control all run the command.
+    for (const source of ['shell', 'key', 'outside'] as const) {
+      counting = count();
+      await vi.waitUntil(() => commands.available('app.stop'));
+      await commands.run('app.stop', { source });
+      expect(await counting).toEqual({ result: 'cancelled' });
+    }
+    expect(commands.available('app.stop')).toBe(false);
+    // A host that stops takes its note from the tab.
+    const stopping = count().catch((error: unknown) => error);
+    await vi.waitUntil(() => packages.hosts.tasks().length === 1);
+    const id = packages.hosts.tasks()[0]!.id;
+    await vi.waitUntil(() => tab.last('hostTasks')?.tasks[0]?.id === id);
+    made.at(-1)!.kill();
+    await vi.waitUntil(() => tab.last('hostTasks')?.tasks.length === 0);
+    expect(await stopping).toMatchObject({ message: expect.stringContaining('quit unexpectedly') });
+  });
+
+  it('stops the step in the tab on screen before a host task, and the host task once no step runs, as settled when asked', async () => {
+    const { packages, commands } = withHosts();
+    packages.allowOutside('acme.parts', true);
+    const tab = page(packages, 1);
+    packages.pages.setActive(() => 1);
+    packages.pages.receive(1, { type: 'hello' });
+    const counting = packages.callFunction('acme.parts.read', { file: 'count' });
+    await vi.waitUntil(() => commands.available('app.stop'));
+    packages.pages.receive(1, { type: 'step', step: { package: 'acme.parts', place: 'partStudio', done: 1, of: 3 } });
+    await commands.run('app.stop', { source: 'shell' });
+    expect(tab.last('stopStep')).toEqual({ type: 'stopStep' });
+    expect(packages.hosts.tasks()).toHaveLength(1);
+    // A step that ends between asking and running leaves the host task alone.
+    commands.setChain((event, final) => {
+      packages.pages.receive(1, { type: 'step', step: null });
+      return packages.pages.command(event, final);
+    });
+    await expect(commands.run('app.stop', { source: 'shell' })).rejects.toMatchObject({ code: 'not-available' });
+    commands.setChain((event, final) => packages.pages.command(event, final));
+    expect(packages.hosts.tasks()).toHaveLength(1);
+    await commands.run('app.stop', { source: 'shell' });
+    expect(await counting).toEqual({ result: 'cancelled' });
+  });
+
+  it("refuses a file the person picked inside cadflow's own user folder, and reads one outside it", async () => {
+    const outside = join(mkdtempSync(join(tmpdir(), 'cadflow-picked-')), 'bolts.csv');
+    writeFileSync(outside, 'bolt,9');
+    let pick = (folder: string) => join(folder, 'packages.json');
+    const { packages } = withHosts(undefined, (folder) => pick(folder));
+    packages.allowOutside('acme.parts', true);
+    await expect(packages.callFunction('acme.parts.read', { file: 'pick' })).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('your user folder') });
+    pick = () => outside;
+    expect(await packages.callFunction('acme.parts.read', { file: 'pick' })).toEqual({ result: 'bolt,9' });
+  });
+
+  it('refuses a new file picked to save behind a folder link into the user folder', async () => {
+    const links = mkdtempSync(join(tmpdir(), 'cadflow-links-'));
+    try {
+      const { packages } = withHosts(undefined, (folder) => {
+        symlinkSync(folder, join(links, 'into'), 'junction');
+        return join(links, 'into', 'new.csv');
+      });
+      packages.allowOutside('acme.parts', true);
+      await expect(packages.callFunction('acme.parts.read', { file: 'pick' })).rejects.toMatchObject({ message: expect.stringContaining('your user folder') });
+    } finally {
+      rmSync(links, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a file picked to save that is a link to what is not yet in the user folder', async () => {
+    const links = mkdtempSync(join(tmpdir(), 'cadflow-links-'));
+    try {
+      const { packages } = withHosts(undefined, (folder) => {
+        symlinkSync(join(folder, 'not-yet'), join(links, 'into'), 'junction');
+        return join(links, 'into');
+      });
+      packages.allowOutside('acme.parts', true);
+      await expect(packages.callFunction('acme.parts.read', { file: 'pick' })).rejects.toMatchObject({ message: expect.stringContaining('your user folder') });
+    } finally {
+      rmSync(links, { recursive: true, force: true });
+    }
   });
 });
 

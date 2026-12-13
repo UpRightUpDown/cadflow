@@ -50,10 +50,18 @@ export type MainToHost =
   | { type: 'settings'; values: Record<string, SettingValue> }
   /** Asks whether the host still answers. It answers `pong`. */
   | { type: 'ping' }
-  /** The answer to a function the host's code called. */
+  /** The person cancelled a progress note the host showed with a way to cancel. */
+  | { type: 'cancel'; task: number }
+  /** The answer to a function the host's code called, or to its pick, readPicked or writePicked. */
   | { type: 'answer'; call: number; value?: unknown; error?: { code: string; message: string } };
 
 const failure = { code: text(40), message: text(2000) };
+
+/** The kinds of file a dialog offers, as Electron takes them: `{ name: 'Lists', extensions: ['csv'] }`. */
+export const pickFilters = z.array(z.object({ name: z.string().max(100), extensions: z.array(z.string().regex(/^(?:\*|[\w-]{1,20})$/)).max(20) })).max(20);
+
+/** The largest file a host reads or writes, in bytes or characters. */
+export const largestHostFile = 50 * 1024 * 1024;
 
 export const hostMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('started') }),
@@ -68,5 +76,14 @@ export const hostMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('service'), call: z.number().int(), request: packageRequest }),
   // The host's code calls a function, of its own package or of a package it needs.
   z.object({ type: z.literal('call'), call: z.number().int(), function: z.string().max(200), args: z.record(z.string(), z.json()) }),
+  // The host's code asks the person to pick a file in a dialog; the main process keeps its path and
+  // answers a number for it, which only this host's readPicked and writePicked take.
+  z.object({ type: z.literal('pick'), call: z.number().int(), save: z.boolean(), title: text(200), filters: pickFilters }),
+  // A progress note the host's code shows, or changes, until it ends it.
+  z.object({ type: z.literal('progress'), task: z.number().int(), text: text(300), done: z.number().min(0).max(1).optional(), cancellable: z.boolean() }),
+  z.object({ type: z.literal('progressEnd'), task: z.number().int() }),
+  // The text is the file's bytes as base64 when `as` says so.
+  z.object({ type: z.literal('readPicked'), call: z.number().int(), picked: z.number().int(), as: z.enum(['utf8', 'base64']) }),
+  z.object({ type: z.literal('writePicked'), call: z.number().int(), picked: z.number().int(), text: z.string().max(Math.ceil(largestHostFile / 3) * 4), as: z.enum(['utf8', 'base64']) }),
 ]);
 export type HostMessage = z.infer<typeof hostMessage>;

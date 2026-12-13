@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import type { MainToHost } from '@cadflow/contracts/host';
 import type { JsonObject } from '@cadflow/contracts/page';
 import { FakeHostProcess as Fake } from './host-fake.ts';
 import { Hosts, type HostLimits, type HostSpec } from './hosts.ts';
@@ -19,7 +23,9 @@ const spec = (code: string, more: Partial<HostSpec> = {}): HostSpec => ({
 
 const answers = "cadflow.functions.handle('acme.go', (args) => args.n * 2); cadflow.commands.handle('acme.run', () => 'ran');";
 
-function hosts(limits: Partial<HostLimits> = {}, options: { memory?: number; callOut?: (from: string, id: string, args: JsonObject) => Promise<never> } = {}) {
+type Pick = (asked: { package: string; save: boolean; title: string; filters: { name: string; extensions: string[] }[] }) => Promise<string | null>;
+
+function hosts(limits: Partial<HostLimits> = {}, options: { memory?: number; callOut?: (from: string, id: string, args: JsonObject) => Promise<never>; pick?: Pick } = {}) {
   const made: Fake[] = [];
   const said: string[] = [];
   const watchers: (() => void)[] = [];
@@ -34,6 +40,7 @@ function hosts(limits: Partial<HostLimits> = {}, options: { memory?: number; cal
     say: (text) => said.push(text),
     onChange: () => watchers.splice(0).forEach((w) => w()),
     callOut: options.callOut ?? (async () => ({ value: null }) as never),
+    ...(options.pick ? { pick: options.pick } : {}),
     notify: (from, text) => said.push(`${from}: ${text}`),
     serve: async () => ({ value: null }),
     limits: { idle: 60_000, checkEvery: 60_000, hungAfter: 60_000, ...limits },
@@ -179,5 +186,204 @@ describe('Hosts', () => {
     h.sync([spec("cadflow.functions.handle('acme.go', () => cadflow.functions.call('globex.parts', { n: 1 }));")]);
     expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ value: 'bolt' });
     expect(asked).toEqual([['acme', 'globex.parts', { n: 1 }]]);
+  });
+
+  describe('a file the person picked', () => {
+    const files = () => {
+      const dir = mkdtempSync(join(tmpdir(), 'cadflow-picked-'));
+      const part = join(dir, 'bracket.csv');
+      writeFileSync(part, 'bolt,2');
+      return { dir, part, other: join(dir, 'other.csv') };
+    };
+    const tryIt = (body: string) => `cadflow.functions.handle('acme.go', async (args) => { try { ${body} } catch (e) { return e.code + ': ' + e.message; } });`;
+
+    it('reads a file the person picked to open, named in a dialog of the package', async () => {
+      const { part } = files();
+      const asked: unknown[] = [];
+      const { h } = hosts({}, { pick: async (request) => (asked.push(request), part) });
+      h.sync([spec(tryIt("const file = await cadflow.files.pick({ title: 'Choose a parts list', filters: [{ name: 'Lists', extensions: ['csv'] }] }); return [file.name, await cadflow.files.read(file)];"))]);
+      expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ value: ['bracket.csv', 'bolt,2'] });
+      expect(asked).toEqual([{ package: 'Acme', save: false, title: 'Choose a parts list', filters: [{ name: 'Lists', extensions: ['csv'] }] }]);
+    });
+
+    it('answers null when the person cancels the dialog', async () => {
+      const { h } = hosts({}, { pick: async () => null });
+      h.sync([spec(tryIt('return await cadflow.files.pick();'))]);
+      expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ value: null });
+    });
+
+    it('holds a write to a picked file to 50 MB and to real base64 in the main process too, whatever the host sends', async () => {
+      const { other } = files();
+      const { h, made } = hosts({}, { pick: async () => other });
+      h.sync([spec(tryIt('return (await cadflow.files.pick({ save: true })).picked;'))]);
+      const { value: picked } = (await h.call('acme', 'acme.go', {}, 'globex')) as { value: number };
+      const answers: MainToHost[] = [];
+      const post = made[0]!.post.bind(made[0]);
+      made[0]!.post = (message) => (answers.push(message), post(message));
+      // Three bytes each: past 50 MB, though under the most characters a message may carry.
+      made[0]!.fromHost({ type: 'writePicked', call: 901, picked, text: '€'.repeat(17_500_000), as: 'utf8' });
+      made[0]!.fromHost({ type: 'writePicked', call: 902, picked, text: 'not base64!', as: 'base64' });
+      await vi.waitUntil(() => answers.filter((m) => m.type === 'answer').length === 2, { timeout: 10_000 });
+      expect(answers.filter((m) => m.type === 'answer').map((m) => [m.call, 'error' in m ? m.error?.code : 'written'])).toEqual([[901, 'too-large'], [902, 'invalid-args']]);
+      expect(existsSync(other)).toBe(false);
+    });
+
+    it('refuses to read or write a picked item that is not a file, such as a pipe, before opening it', async () => {
+      const { dir } = files();
+      for (const save of [false, true]) {
+        const { h } = hosts({}, { pick: async () => dir });
+        h.sync([spec(tryIt(`const file = await cadflow.files.pick({ save: ${save} }); return ${save} ? await cadflow.files.write(file, 'x') : await cadflow.files.read(file);`))]);
+        expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ value: expect.stringMatching(/^not-allowed: The picked item is not a file/) });
+      }
+    });
+
+    it('refuses to change a file picked to open', async () => {
+      const { part } = files();
+      const { h } = hosts({}, { pick: async () => part });
+      h.sync([spec(tryIt("await cadflow.files.write(await cadflow.files.pick(), 'nut,1'); return 'written';"))]);
+      expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ value: expect.stringMatching(/^not-allowed: /) });
+      expect(readFileSync(part, 'utf8')).toBe('bolt,2');
+    });
+
+    it('writes and reads a file picked to save', async () => {
+      const { other } = files();
+      const { h } = hosts({}, { pick: async () => other });
+      h.sync([spec(tryIt("const file = await cadflow.files.pick({ save: true }); await cadflow.files.write(file, 'nut,1'); return await cadflow.files.read(file);"))]);
+      expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ value: 'nut,1' });
+      expect(readFileSync(other, 'utf8')).toBe('nut,1');
+    });
+
+    it('writes and reads the bytes of a file picked to save as base64, and refuses text that is not base64', async () => {
+      const { other } = files();
+      const { h } = hosts({}, { pick: async () => other });
+      h.sync([spec(tryIt("const file = await cadflow.files.pick({ save: true }); await cadflow.files.write(file, 'AAH/', { as: 'base64' }); const bad = await cadflow.files.write(file, 'not base64!', { as: 'base64' }).catch((e) => e.code); return [await cadflow.files.read(file, { as: 'base64' }), bad];"))]);
+      expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ value: ['AAH/', 'invalid-args'] });
+      expect([...readFileSync(other)]).toEqual([0, 1, 255]);
+    });
+
+    it('reaches only the file picked: not another by path, nor a handle it made up', async () => {
+      const { part, other } = files();
+      writeFileSync(other, 'secret');
+      const { h } = hosts({}, { pick: async () => part });
+      h.sync([spec(tryIt(`await cadflow.files.pick(); const a = await cadflow.files.read(${JSON.stringify(other)}).catch((e) => e.code); const b = await cadflow.files.read({ picked: 2, name: 'other.csv' }).catch((e) => e.code); return [a, b];`))]);
+      expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ value: ['not-allowed', 'file-not-found'] });
+    });
+
+    it('forgets what was picked when the host stops, so its number reaches no file picked later', async () => {
+      const { part, other } = files();
+      writeFileSync(other, 'picked later');
+      const picks = [part, other];
+      const { h, until } = hosts({ idle: 20 }, { pick: async () => picks.shift()! });
+      h.sync([spec("cadflow.functions.handle('acme.go', async (args) => { if (args.pick) return (await cadflow.files.pick()).picked; return cadflow.files.read({ picked: args.n, name: 'x' }).catch((e) => e.code); });")]);
+      const n = (await h.call('acme', 'acme.go', { pick: true }, 'globex')) as { value: number };
+      await until(() => h.state('acme')?.state === 'stopped');
+      await h.call('acme', 'acme.go', { pick: true }, 'globex');
+      expect(await h.call('acme', 'acme.go', { n: n.value }, 'globex')).toEqual({ value: 'file-not-found' });
+    });
+
+    it('says a picked file is missing by its name alone, not its folder', async () => {
+      const { dir } = files();
+      const { h } = hosts({}, { pick: async () => join(dir, 'unwritten.csv') });
+      h.sync([spec(tryIt('await cadflow.files.read(await cadflow.files.pick({ save: true }));'))]);
+      const answer = (await h.call('acme', 'acme.go', {}, 'globex')) as { value: string };
+      expect(answer.value).toMatch(/^file-not-found: .*unwritten\.csv/);
+      expect(answer.value).not.toContain(dir);
+    });
+
+    it('cannot pick when cadflow has no dialog to show', async () => {
+      const { h } = hosts();
+      h.sync([spec(tryIt('return await cadflow.files.pick();'))]);
+      expect(await h.call('acme', 'acme.go', {}, 'globex')).toEqual({ value: expect.stringMatching(/^not-available: /) });
+    });
+  });
+
+  describe('progress', () => {
+    // A command that counts in steps the test lets through, with a note it updates and ends.
+    const counting = `
+      const waiting = [];
+      cadflow.functions.handle('acme.step', () => { waiting.splice(0).forEach((wake) => wake()); });
+      cadflow.functions.handle('acme.note', () => { cadflow.screen.progress('Waiting'); });
+      cadflow.functions.handle('acme.go', async (args) => {
+        let stopped = false;
+        let wake;
+        const note = cadflow.screen.progress('Counting', args.cancel ? { onCancel: () => { stopped = true; wake(); } } : {});
+        for (let n = 1; n <= 3; n++) {
+          await new Promise((resolve) => waiting.push((wake = resolve)));
+          if (stopped) return 'stopped at ' + n;
+          note.update('Counting ' + n + ' of 3', n / 3);
+        }
+        note.end();
+        return 'counted';
+      });`;
+    const counter = (limits: Partial<HostLimits> = {}) => {
+      const made = hosts(limits);
+      made.h.sync([spec(counting, { functions: ['acme.go', 'acme.step', 'acme.note'] })]);
+      return made;
+    };
+
+    it('lists the note as the host code updates it, and drops it when it ends', async () => {
+      const { h, until } = counter();
+      const going = h.call('acme', 'acme.go', {}, 'globex');
+      await until(() => h.tasks().length === 1);
+      expect(h.tasks()).toEqual([{ id: 'acme/1', package: 'acme', text: 'Counting', cancellable: false }]);
+      await h.call('acme', 'acme.step', {}, 'globex');
+      await until(() => h.tasks()[0]?.done !== undefined);
+      expect(h.tasks()).toEqual([{ id: 'acme/1', package: 'acme', text: 'Counting 1 of 3', done: 1 / 3, cancellable: false }]);
+      await h.call('acme', 'acme.step', {}, 'globex');
+      await h.call('acme', 'acme.step', {}, 'globex');
+      expect(await going).toEqual({ value: 'counted' });
+      await until(() => h.tasks().length === 0);
+    });
+
+    it('cancels the newest note it can, which calls its onCancel and takes it away', async () => {
+      const { h, until } = counter();
+      const plain = h.call('acme', 'acme.go', {}, 'globex');
+      await until(() => h.tasks().length === 1);
+      const going = h.call('acme', 'acme.go', { cancel: true }, 'globex');
+      await until(() => h.tasks().length === 2);
+      expect(h.tasks().map((t) => [t.id, t.cancellable])).toEqual([['acme/1', false], ['acme/2', true]]);
+      expect(h.cancel()).toBe(true);
+      expect(h.tasks().map((t) => t.id)).toEqual(['acme/1']);
+      expect(await going).toEqual({ value: 'stopped at 1' });
+      // The note without onCancel cannot be cancelled, by name or as the newest.
+      expect(h.cancel('acme/1')).toBe(false);
+      expect(h.cancel()).toBe(false);
+      for (let n = 0; n < 3; n++) await h.call('acme', 'acme.step', {}, 'globex');
+      expect(await plain).toEqual({ value: 'counted' });
+    });
+
+    it('cancels the newest note of all the hosts, whichever host started first', async () => {
+      const made = hosts();
+      const notes = (id: string) => spec(`cadflow.functions.handle('${id}.note', () => { cadflow.screen.progress('Waiting', { onCancel: () => {} }); });`, { id, name: id, functions: [`${id}.note`] });
+      made.h.sync([notes('alpha'), notes('beta')]);
+      for (const id of ['alpha', 'beta', 'alpha']) await made.h.call(id, `${id}.note`, {}, 'globex');
+      await made.until(() => made.h.tasks().length === 3);
+      expect(made.h.cancel()).toBe(true);
+      expect(made.h.tasks().map((t) => t.id).toSorted()).toEqual(['alpha/1', 'beta/1']);
+    });
+
+    it('keeps a cancelled note away when an update to it was already on its way', async () => {
+      const { h, made, until } = counter();
+      void h.call('acme', 'acme.go', { cancel: true }, 'globex');
+      await until(() => h.tasks().length === 1);
+      expect(h.cancel()).toBe(true);
+      made[0]!.fromHost({ type: 'progress', task: 1, text: 'Counting 1 of 3', done: 1 / 3, cancellable: true });
+      expect(h.tasks()).toEqual([]);
+    });
+
+    it('keeps the host running while a note shows, and drops its notes when it stops', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const { h, made, until } = counter({ idle: 20 });
+        await h.call('acme', 'acme.note', {}, 'globex');
+        await until(() => h.tasks().length === 1);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(made[0]!.alive).toBe(true);
+        made[0]!.kill();
+        await until(() => h.tasks().length === 0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

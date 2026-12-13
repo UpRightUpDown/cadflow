@@ -123,6 +123,27 @@ export interface CadflowError extends Error {
   code: string;
 }
 
+/**
+ * A file the person picked in a dialog, as `files.pick` answers it. Give it to `files.read` or
+ * `files.write` in place of a path. It reaches only that file, and only until your host stops.
+ */
+export interface PickedFile {
+  /** cadflow's number for it, in your host. */
+  readonly picked: number;
+  /** The file's name, without its folder, such as `parts.csv`. */
+  readonly name: string;
+}
+
+/** What `files.pick` asks for. */
+export interface FilePickOptions {
+  /** Ask where to save a file, which you may then write and read, in place of which file to open, which you may only read. */
+  save?: boolean;
+  /** The dialog's title, after your package's name. */
+  title?: string;
+  /** The kinds of file it offers, such as `{ name: 'Lists', extensions: ['csv'] }`; `*` is any. */
+  filters?: { name: string; extensions: string[] }[];
+}
+
 /** A file or folder inside a folder, as `files.list` answers it. */
 export interface FileEntry {
   /** Its name, such as `parts.csv`. */
@@ -1921,6 +1942,7 @@ export interface Functions {
  * manifest's `asks` has `data`, and the folders the person chose in your folder settings, with
  * changes only where the setting has `write`. A full path reaches those folders; any other path is
  * read inside the data folder. A link that leads out of them is refused as if it were outside.
+ * Any other file it reaches only when the person picks it, with `files.pick`.
  */
 export interface Files {
   /**
@@ -1933,10 +1955,25 @@ export interface Files {
    */
   dataFolder(): string | null;
   /**
-   * Reads a file and answers its text, or its bytes as base64 when you give `{ as: 'base64' }`.
+   * Asks the person to pick a file in a dialog, titled with your package's name, and answers it, or
+   * null when they cancel. A file picked to open you may only read; one picked to save you may write
+   * and read. Files in cadflow's own user folder and browser profile are refused.
+   * @places app
+   * @throws not-allowed The person picked a file in cadflow's own folders. The message says which.
+   * @throws busy A dialog of your package already shows.
+   * @throws invalid-args A filter is not `{ name, extensions }`.
+   * @throws not-available Page code called it: files exist only in host code.
+   * @example
+   * const file = await cadflow.files.pick({ title: 'Choose a parts list', filters: [{ name: 'Lists', extensions: ['csv'] }] });
+   * if (file) cadflow.log(`${file.name} has ${(await cadflow.files.read(file)).split('\n').length} lines.`);
+   */
+  pick(options?: FilePickOptions): Promise<PickedFile | null>;
+  /**
+   * Reads a file, by path or as the person picked it, and answers its text, or its bytes as base64
+   * when you give `{ as: 'base64' }`.
    * @places app
    * @throws not-allowed The file is outside your data folder and the folders the person chose.
-   * @throws file-not-found There is no such file.
+   * @throws file-not-found There is no such file, or it was picked before your host last stopped.
    * @throws too-large The file is larger than 50 MB.
    * @throws invalid-args The path is not text, or `as` is not `text` or `base64`.
    * @throws not-available Page code called it: files exist only in host code.
@@ -1947,18 +1984,21 @@ export interface Files {
    *   cadflow.log(`parts.csv has ${text.split('\n').length} lines.`);
    * }
    */
-  read(path: string, options?: { as?: 'text' | 'base64' }): Promise<string>;
+  read(path: string | PickedFile, options?: { as?: 'text' | 'base64' }): Promise<string>;
   /**
-   * Writes a file, replacing one that is there and making the folders it needs. Give `{ as: 'base64' }`
-   * to write bytes, such as a .glb or .stl, from base64.
+   * Writes a file, by path or as the person picked it to save, replacing one that is there and
+   * making the folders a path needs. Give `{ as: 'base64' }` to write bytes, such as a .glb or .stl,
+   * from base64.
    * @places app
-   * @throws not-allowed The file is outside your data folder and the folders the person chose, or in a folder you may only read.
+   * @throws not-allowed The file is outside your data folder and the folders the person chose, or in a folder you may only read, or the person picked it to open.
+   * @throws file-not-found It was picked before your host last stopped.
+   * @throws too-large The file would be larger than 50 MB.
    * @throws invalid-args The path is not text, `as` is not `text` or `base64`, or the text is not base64 when you said it is.
    * @throws not-available Page code called it: files exist only in host code.
    * @example
    * await cadflow.files.write('counts/today.json', JSON.stringify({ parts: 12 }));
    */
-  write(path: string, text: string, options?: { as?: 'text' | 'base64' }): Promise<void>;
+  write(path: string | PickedFile, text: string, options?: { as?: 'text' | 'base64' }): Promise<void>;
   /**
    * Lists the files and folders in a folder: your data folder, without a path.
    * @places app
@@ -3910,8 +3950,10 @@ export interface ScreenTools {
   /**
    * Shows a progress note at the bottom of the 3D view, with a Cancel button when you give
    * `onCancel`, and answers the note. Cancel takes the note away and calls `onCancel`, where your
-   * code stops its task.
-   * @places onshape
+   * code stops its task. In host code, the note shows at the bottom of every tab, after your package's
+   * name, and your host keeps running until you end it; the person can also cancel the newest such
+   * note with the command Stop what is running, when no change of the model is running in the tab on screen.
+   * @places onshape, app
    * @throws invalid-args `text` is not text, or `onCancel` is not a function.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
    * @throws off Your package was turned off or stopped while its code still ran.

@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { z } from 'zod';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, screen, session, shell as desktop, webContents, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
@@ -132,6 +133,14 @@ const signBackIn = new SignBackIn(loginStore(app.getPath('userData'), (message) 
 });
 const keymap = new Keymap(commands, join(folder, 'keys.json'), process.platform);
 const operations = new Operations();
+// A test run answers hosts' file dialogs with these paths, in turn; a value that is not a list of paths is ignored.
+const testPicks = (() => {
+  try {
+    return z.array(z.string()).parse(JSON.parse(process.env.CADFLOW_PICK ?? ''));
+  } catch {
+    return null;
+  }
+})();
 const packages = new Packages({
   userFolder: folder,
   commands,
@@ -150,6 +159,19 @@ const packages = new Packages({
     // runs the host runtime in host.js under Node's permission model.
     spawn: (spec) => forkHost(spec.grants, { entry: join(import.meta.dirname, 'host.js'), execPath: process.execPath }),
     profileFolder: app.getPath('userData'),
+    // The dialog names the package that asks, since the person decides what it may reach.
+    pick: async ({ package: name, save, title, filters }) => {
+      // A test run answers each dialog with the next of these paths, since nothing outside can click in one.
+      if (testPicks) return testPicks.shift() ?? null;
+      const window = (shell ?? openWindow()).window;
+      const shown = `${name}: ${title || (save ? 'Save a file' : 'Open a file')}`;
+      if (save) {
+        const picked = await dialog.showSaveDialog(window, { title: shown, filters });
+        return picked.canceled ? null : (picked.filePath ?? null);
+      }
+      const picked = await dialog.showOpenDialog(window, { title: shown, filters, properties: ['openFile'] });
+      return picked.canceled ? null : (picked.filePaths[0] ?? null);
+    },
     // A test run can make hosts stop sooner when idle, in seconds.
     ...(Number(process.env.CADFLOW_HOST_IDLE) > 0 ? { limits: { idle: Number(process.env.CADFLOW_HOST_IDLE) * 1000 } } : {}),
   },
@@ -469,7 +491,6 @@ const browser = {
   approvals,
   checkAll,
   say: (text: string) => packages.pages.say(text, 'info'),
-  warn: (text: string) => packages.pages.say(text, 'warning'),
   tour,
   signBackIn,
   copyBookmarklet: () => {
@@ -506,18 +527,6 @@ packages.ownTabs = {
   },
   isOpen: (url) => shell?.tabs.find(url) !== undefined,
 };
-// Stops what is running in a tab: a step of changes stops before its next change and takes back
-// what it made, so it has no default key.
-commands.register({
-  id: 'app.stop',
-  title: 'Stop what is running',
-  available: () => packages.pages.step() !== null,
-  // The tab it was asked in, though its chain may run while the person switches tabs.
-  capture: () => packages.pages.activeId(),
-  run: (_args, tab) => {
-    if (!packages.pages.stopStep(tab as number | null)) throw new OperationError('not-available', 'Nothing is running in that tab.');
-  },
-});
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));
