@@ -123,7 +123,7 @@ try {
       inAssemblyTab = true;
       keepInAssembly = (await client.call(commandsRun, { id: 'acme.assemblyItems' })).result as string[];
       // A command for Variable Studios is not offered in an Assembly.
-      await assert.rejects(client.call(commandsRun, { id: 'acme.studioVariables' }));
+      await assert.rejects(client.call(commandsRun, { id: 'acme.studioVariables' }), { code: 'not-available', message: /cannot run now/ });
     }
     if (/screen\.(pick|ask|takeInput)\(/.test(example.code)) {
       console.log(`  skipped ${example.where}: it waits on the person`);
