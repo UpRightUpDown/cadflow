@@ -243,7 +243,8 @@ export type FeatureReference = { feature: string };
  * - `partStudio`: the configuration a reference to another Part Studio, such as a Derived feature's,
  *   takes its parts in: a `ConfigurationValue` for each input of that Part Studio, by its id or
  *   name, such as `{ Size: 'Large', Length: '12.5 in' }`. cadflow reads that Part Studio's inputs
- *   to check each value before anything is sent; one it cannot read takes its inputs by id.
+ *   to check each value before anything is sent; one it cannot read takes its inputs by id, and
+ *   so does a feature an earlier change in the same part of a step adds, which is not there yet.
  *   Inputs left out keep their values. An input passed through from this Part Studio's
  *   configuration takes the value and follows it no more. cadflow sets only a reference that
  *   points at a Part Studio already, as Onshape's dialog makes one.
@@ -577,7 +578,9 @@ export interface NewFolder {
  * follow an input of this Part Studio's configuration: the input of the same name in the Part
  * Studio it points at takes this input's value, as Onshape's Input propagation dialog sets it.
  * Onshape matches two lists only when every option of this one is an option of that one, and says
- * why when it cannot. Setting the reference's value with `edit` makes it follow no more.
+ * why when it cannot. Setting the reference's value with `edit` makes it follow no more. Onshape
+ * matches nothing for a reference `insert` made, which it builds whole rather than as its dialog
+ * does, so `passThrough` takes a reference made in Onshape's dialog.
  *
  * `useVariableStudio` makes the Part Studio use every variable of a Variable Studio of this document,
  * by the tab's name or id, as the variable table's Insert Variable Studio does. Two Variable Studios

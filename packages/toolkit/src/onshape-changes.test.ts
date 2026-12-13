@@ -248,7 +248,7 @@ const specSet = [
   { gbtSpec: { featureType: 'originCube', namespace: shafts, linkedLocationName: studioNames[shafts] } },
 ];
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; constructorInput?: boolean } = {}) {
   const sent: string[] = [];
   // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are
   // Small and Large, at a Width of 20 mm, not Hollow, with Mark A.
@@ -260,6 +260,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     make('bsedit.GBTMConfigurationParameterQuantity', { parameterId: 'Width', parameterName: 'Width', quantityType: 3, rangeAndDefault: make('bsedit.GBTQuantityRange', { units: 'millimeter', minValue: 5, maxValue: 100, defaultValue: 20 }) }),
     make('bsedit.GBTMConfigurationParameterBoolean', { parameterId: 'Hollow', parameterName: 'Hollow', defaultValue: false }),
     make('bsedit.GBTMConfigurationParameterString', { parameterId: 'Mark', parameterName: 'Mark', defaultValue: 'A' }),
+    // Onshape makes a text input's id from its name, which can be one every object has.
+    ...(options.constructorInput ? [make('bsedit.GBTMConfigurationParameterString', { parameterId: 'constructor', parameterName: 'constructor', defaultValue: 'C' })] : []),
   ];
   const derived: Feature = {
     featureId: 'FD',
@@ -277,6 +279,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
           make('bsedit.GBTMParameterQuantity', { parameterId: 'Width', nodeId: 'NW', units: 'millimeter', value: 0, expression: '20 mm', isInteger: false }),
           make('bsedit.GBTMParameterBoolean', { parameterId: 'Hollow', nodeId: 'NH', value: false }),
           make('bsedit.GBTMParameterString', { parameterId: 'Mark', nodeId: 'NM', value: 'A' }),
+          ...(options.constructorInput ? [make('bsedit.GBTMParameterString', { parameterId: 'constructor', nodeId: 'NK', value: 'C' })] : []),
         ],
         partQuery: make('bsedit.GBTMParameterQueryList', { queries: [make('bsedit.GBTMIndividualQuery', { queryString: 'query=qTransient("JSRC");' })] }),
       }),
@@ -1448,6 +1451,13 @@ describe('onshapeChanges', () => {
     expect(await run([{ add: { type: 'importDerived', parameters: { partStudio: { List_src: 'Large' } } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('points at no Part Studio') } });
   });
 
+  it("leaves a reference's input that is not given as it is, whatever its id", async () => {
+    const page = studio({ derived: true, constructorInput: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: 'FD', parameters: { partStudio: { Width: '30 mm' } } }]) })).toHaveProperty('value');
+    expect((page.now()[0]!.parameters[0]!.configuration as Fields[]).find((c) => c.parameterId === 'constructor')).toMatchObject({ value: 'C' });
+  });
+
   it('checks a number before anything is sent: as given, against an input the step adds, and never takes a small change for none', async () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
@@ -1457,6 +1467,7 @@ describe('onshapeChanges', () => {
     expect(await run([{ addInput: { name: 'Count', type: 'integer', default: 1, min: 1, max: 10 } }, { addInput: { name: 'Ratio', type: 'real', default: 0, min: 0, max: 1 } }])).toHaveProperty('value');
     expect(await run([{ configuration: { Count: 1e-7 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('takes') } });
     expect(await run([{ configuration: { Count: 1e21 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('takes') } });
+    expect(await run([{ configuration: { Ratio: -0.0000000005 } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Ratio takes') } });
     page.sent.length = 0;
     expect(await run([{ configuration: { Ratio: '0.0000000005' } }])).toHaveProperty('value');
     expect(page.sent).toContain('ui.configuration.GBTUiChangeCurrentConfiguration');
@@ -1554,6 +1565,9 @@ describe('onshapeChanges', () => {
     page.sent.length = 0;
     expect(await run([{ passThrough: 'Width', to: 'FD' }, { passThrough: 'Mark', to: 'FD' }])).toHaveProperty('value');
     expect(page.sent).toEqual([]);
+    // Text that is the same as the expression a passed-through input is held by takes the pass-through off.
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { Mark: '#Mark' } } }])).toHaveProperty('value');
+    expect(entries().at(-1)).toEqual(['String', 'Mark', '#Mark']);
     // Text held as an expression is set as text again, even text that reads as a number.
     expect(await run([{ edit: 'FD', parameters: { partStudio: { Width: 25, Hollow: true, Mark: '1234' } } }])).toHaveProperty('value');
     expect(entries()).toEqual([['Enum', 'List_src', 'Small'], ['Quantity', 'Width', '25 mm'], ['Boolean', 'Hollow', true], ['String', 'Mark', '1234']]);

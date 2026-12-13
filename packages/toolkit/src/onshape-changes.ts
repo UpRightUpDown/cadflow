@@ -831,8 +831,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const value = typeof parameter.value === 'object' && parameter.value !== null ? Object.entries(parameter.value).toSorted() : parameter.value;
     const items = Array.isArray(parameter.items) ? (parameter.items as Msg[]).map((item) => (item.parameters as Msg[]).map((p) => [p.parameterId, holds(p)])) : undefined;
     // A Part Studio reference's inputs: each a value, a quantity's by its expression, or passed
-    // through from an input of this Part Studio.
-    const configuration = Array.isArray(parameter.configuration) ? (parameter.configuration as Msg[]).map((c) => [c.parameterId, c.getMessageName() === 'bsedit.GBTMParameterQuantity' ? c.expression : c.value, c.configurationParameterId]) : undefined;
+    // through from an input of this Part Studio, by its kind too, as text passed through is held as
+    // a quantity's expression the same text could be.
+    const configuration = Array.isArray(parameter.configuration) ? (parameter.configuration as Msg[]).map((c) => [c.parameterId, c.getMessageName(), c.getMessageName() === 'bsedit.GBTMParameterQuantity' ? c.expression : c.value, c.configurationParameterId]) : undefined;
     return JSON.stringify([value, parameter.expression, queries, parameter.featureIds, items, configuration]);
   }
 
@@ -935,8 +936,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const unknown = Object.keys(value.lookup).find((input) => !known.includes(input));
       if (unknown !== undefined) throw new RangeError(`${type}'s ${id} has no input ${unknown}. Its inputs are ${known.join(', ') || 'none'}.`);
       parameter.configuration = entries.map((entry) => {
-        const given = value.lookup[String(entry.parameterId)];
-        if (given === undefined) return entry;
+        if (!Object.hasOwn(value.lookup, String(entry.parameterId))) return entry;
+        const given = value.lookup[String(entry.parameterId)]!;
         // An input passed through keeps the value it would hold among its values.
         const held = entry.getMessageName() === 'bsedit.GBTMParameterConfigured' ? ((entry.values as Msg[] | undefined)?.[0]?.value as Msg | undefined) : entry;
         // Text passed through is held as a quantity's expression naming this Part Studio's input, as
@@ -2518,7 +2519,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           // Onshape keeps a value out of range without showing it, so one cadflow can work out is checked here.
           const n = typeof given === 'number' ? given : valueIn(expression, units);
           const [min, max] = [Number(range.minValue), Number(range.maxValue)];
-          if (n !== null && (n < min - 1e-9 || n > max + 1e-9)) throw new RangeError(`${name} takes ${expressionOf(min, units)} to ${expressionOf(max, units)}, and ${expression} is not between them.`);
+          // A converted expression may round past a bound by a hair; a plain number is taken as given.
+          const slack = typeof given === 'number' ? 0 : 1e-9;
+          if (n !== null && (n < min - slack || n > max + slack)) throw new RangeError(`${name} takes ${expressionOf(min, units)} to ${expressionOf(max, units)}, and ${expression} is not between them.`);
           if (n !== null && spec.quantityType === 1 && !Number.isInteger(n)) throw new RangeError(`${name} takes a whole number, and ${expression} is not one.`);
           return expression;
         }
@@ -2585,7 +2588,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   const configurationFor = (owner: string, specs: unknown, asked: Record<string, Given>, current: Record<string, Given> = {}) => {
     const inputs = described(specs);
     const given = valuesFor(owner, inputs, asked);
-    const values = Object.fromEntries(inputs.map((input) => [input.id, given.get(input.id) ?? current[input.id] ?? input.fallback] as const));
+    const values = Object.fromEntries(inputs.map((input) => [input.id, given.get(input.id) ?? (Object.hasOwn(current, input.id) ? current[input.id] : undefined) ?? input.fallback] as const));
     return { inputs, values, parameters: inputs.map((input) => input.choose(values[input.id]!)) };
   };
   // An instance's configuration, as its definition carries it: its source's inputs, and the value
