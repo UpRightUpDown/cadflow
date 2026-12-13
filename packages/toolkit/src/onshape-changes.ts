@@ -156,7 +156,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     replicates: ['assembly.GBTAssemblyReplicate', 'assembly.GBTMAssemblyReplicateFeature'],
     mateValues: ['assembly.GBTUiAssemblySetMateValuesRequest', 'assembly.GBTAssemblyMateValue', 'ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest'],
     sketchShapes: ['bsedit.GBTMSketchPoint', 'bsedit.GBTCurveGeometryEllipse'],
-    sketchTools: ['ui.sketch.GBTUiSketchSlotCurvesCall', 'ui.sketch.GBTUiSketchSlotData', 'ui.sketch.GBTUiSketchAddTextRectangleCall', 'ui.sketch.GBTUiGetSketchFontsCall'],
+    sketchSlots: ['ui.sketch.GBTUiSketchSlotCurvesCall', 'ui.sketch.GBTUiSketchSlotData'],
+    sketchText: ['ui.sketch.GBTUiSketchAddTextRectangleCall', 'ui.sketch.GBTUiGetSketchFontsCall'],
   };
   const classesFor = (piece: string) => {
     const found = findClasses();
@@ -239,7 +240,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     },
     featureFolders: () => classesFor('featureFolders'),
     sketchShapes: () => classesFor('sketchShapes'),
-    sketchTools: () => classesFor('sketchTools'),
+    sketchSlots: () => classesFor('sketchSlots'),
+    sketchText: () => classesFor('sketchText'),
     // Onshape's spline tool sends the slopes at a spline's ends that its own fit through the points
     // gives, and refuses a spline without them. cadflow takes the fit the tool calls, by the call.
     splineFit: () => {
@@ -1524,10 +1526,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           startPointId: `${e.arc}.start`,
           endPointId: `${e.arc}.end`,
           centerId: `${e.arc}.center`,
-          startParam: e.start,
-          endParam: e.end,
+          startParam: 0,
+          endParam: e.sweep,
           isConstruction: e.construction,
-          geometry: make('bsedit.GBTCurveGeometryCircle', { radius: e.radius, xCenter: e.x, yCenter: e.y, xDir: 1, yDir: 0, clockwise: e.clockwise }),
+          geometry: make('bsedit.GBTCurveGeometryCircle', { radius: e.radius, xCenter: e.x, yCenter: e.y, xDir: e.dirX, yDir: e.dirY, clockwise: e.clockwise }),
         });
       }
       if ('point' in e) return make('bsedit.GBTMSketchPoint', { entityId: e.point, x: e.x, y: e.y, isConstruction: e.construction, isUserPoint: true });
@@ -1574,7 +1576,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if ('slot' in t) {
         // Its width dimension sits beside the start of its path, as a click there would put it.
         const path = planned.entities.find((e): e is Extract<typeof e, { line: string } | { arc: string }> => ('line' in e && e.line === t.slot) || ('arc' in e && e.arc === t.slot))!;
-        const [x, y] = 'line' in path ? [path.x - path.dy * t.width, path.y + path.dx * t.width] : [path.x + (path.radius + t.width) * Math.cos(path.start), path.y + (path.clockwise ? -1 : 1) * (path.radius + t.width) * Math.sin(path.start)];
+        const [x, y] = 'line' in path ? [path.x - path.dy * t.width, path.y + path.dx * t.width] : [path.x + (path.radius + t.width) * path.dirX, path.y + (path.radius + t.width) * path.dirY];
         const slots = [make('ui.sketch.GBTUiSketchSlotData', { curveId: t.slot, deterministicId: '' })];
         return { what: `slot around ${t.slot}`, message: make('ui.sketch.GBTUiSketchSlotCurvesCall', { elementId, slots, diameter: t.width, isConstruction: t.construction, labelX: x, labelY: y }) };
       }
@@ -1610,7 +1612,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           ...(c.value === undefined ? [] : [make('bsedit.GBTMParameterQuantity', { parameterId: 'length', expression: c.value })]),
         ],
       }),
-    );    // Onshape draws text in a font it does not have in another one, so a font is checked first
+    );
+    // Onshape draws text in a font it does not have in another one, so a font is checked first
     // against the ones its text dialog offers, which it lists only for an open sketch.
     const fonts = [...new Set(planned.tools.flatMap((t) => ('text' in t ? [t.font] : [])))];
     const offered: SketchTool = {
@@ -3083,7 +3086,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   };
   // Pieces only some changes need: the self-test looks for them too, and a missing one turns off
   // only the changes that need it.
-  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios', 'tabSwitch', 'sketchShapes', 'sketchTools', 'splineFit'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'tabSwitch', 'standardContent', 'mateRelations', 'replicates', 'mateValues', 'instanceUpdates'] };
+  const extras: Record<Kind, string[]> = { partStudio: ['partProperties', 'materialBuilder', 'featureFolders', 'configurations', 'variableStudios', 'tabSwitch', 'sketchShapes', 'sketchSlots', 'sketchText', 'splineFit'], assembly: ['assemblyFolders', 'assemblyFeatures', 'assemblySuppression', 'tabSwitch', 'standardContent', 'mateRelations', 'replicates', 'mateValues', 'instanceUpdates'] };
   const extrasFor = (kind: Kind, plan: unknown): string[] => {
     const changes = Array.isArray(plan) ? (plan as Record<string, unknown>[]) : [];
     const folders = changes.some((c) => 'folder' in c || 'unpack' in c || 'into' in c || (kind === 'assembly' && 'after' in c));
@@ -3120,7 +3123,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       ...(configured ? ['configurations'] : []),
       ...(studios ? ['variableStudios'] : []),
       ...(draws('point', 'ellipse') ? ['sketchShapes'] : []),
-      ...(draws('slot', 'text') ? ['sketchTools'] : []),
+      ...(draws('slot') ? ['sketchSlots'] : []),
+      ...(draws('text') ? ['sketchText'] : []),
       ...(draws('spline') ? ['splineFit'] : []),
     ];
   };

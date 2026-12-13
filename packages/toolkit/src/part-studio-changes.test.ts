@@ -134,9 +134,9 @@ describe('planChanges', () => {
     const sketch = (planned.plan[0] as { sketch: { entities: unknown[]; tools: unknown[]; constraints: unknown[] } }).sketch;
     const quarter = Math.PI / 2;
     expect(sketch.entities).toEqual([
-      { arc: 'a', x: 0, y: 0, radius: 0.01, start: 0, end: quarter, clockwise: false, construction: false },
-      // A clockwise arc runs the circle the other way, from its start's angle measured clockwise.
-      { arc: 'b', x: 0, y: 0, radius: 0.01, start: 3 * quarter, end: 2 * Math.PI, clockwise: true, construction: true },
+      { arc: 'a', x: 0, y: 0, radius: 0.01, dirX: 1, dirY: 0, sweep: quarter, clockwise: false, construction: false },
+      // A clockwise arc sweeps its circle the other way, from its start.
+      { arc: 'b', x: 0, y: 0, radius: 0.01, dirX: 0, dirY: 1, sweep: quarter, clockwise: true, construction: true },
       { point: 'p', x: 0.005, y: 0.005, construction: false },
       { ellipse: 'e', x: 0.02, y: 0, radius: 0.008, minorRadius: 0.004, dirX: expect.closeTo(0, 12), dirY: 1, construction: false },
       { line: 'path', x: 0, y: 0.02, dx: 1, dy: 0, length: 0.03, construction: true },
@@ -158,10 +158,13 @@ describe('planChanges', () => {
       return 'error' in planned ? planned.error.message : 'planned';
     };
     expect(failure([{ arc: 'a', center: [0, 0], from: [0, 0], to: [1, 1] }])).toContain('arc a starts at its center');
+    expect(failure([{ arc: 'a', center: [0, 0], from: [10, 0], to: [20, 0] }])).toContain('arc a starts and ends at the same angle');
     expect(failure([{ ellipse: 'e', center: [0, 0], radius: 2, minorRadius: 3 }])).toContain('ellipse e has a minor radius larger than its radius');
     expect(failure([{ point: 'p', at: [0, 0] }, { slot: 'p', width: 2 }])).toContain('A slot goes around p, which is no line or arc of the sketch');
     expect(failure([{ spline: [[0, 0]] }])).toContain('A spline goes through at least 2 points');
     expect(failure([{ spline: [[0, 0], [1, 1]], closed: true }])).toContain('A closed spline goes through at least 3 points');
+    expect(failure([{ spline: [[0, 0], [1, 1], [1, 1]] }])).toContain('the same point twice in a row');
+    expect(failure([{ spline: [[0, 0], [1, 1], [2, 0], [0, 0]], closed: true }])).toContain('leave out the repeated first point');
     expect(failure([{ text: 'cadflow', at: [0, 0], height: 0 }])).toMatch(/height/);
   });
 

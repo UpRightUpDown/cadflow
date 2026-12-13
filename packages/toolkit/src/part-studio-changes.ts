@@ -24,7 +24,7 @@ type PlannedEntity =
   | { circle: string; x: number; y: number; radius: number; construction: boolean }
   // Its start and end are angles round the circle, counterclockwise from the sketch's x, or
   // clockwise for a clockwise arc, with the end past the start.
-  | { arc: string; x: number; y: number; radius: number; start: number; end: number; clockwise: boolean; construction: boolean }
+  | { arc: string; x: number; y: number; radius: number; dirX: number; dirY: number; sweep: number; clockwise: boolean; construction: boolean }
   | { point: string; x: number; y: number; construction: boolean }
   | { ellipse: string; x: number; y: number; radius: number; minorRadius: number; dirX: number; dirY: number; construction: boolean };
 /**
@@ -108,7 +108,7 @@ const entity = z.union([
   z.strictObject({ ellipse: id, center: point, radius: z.number().finite().positive(), minorRadius: z.number().finite().positive(), angle: z.number().finite().optional(), construction: z.boolean().optional() }),
   z.strictObject({ spline: z.array(point).min(2, 'A spline goes through at least 2 points.').max(100), closed: z.boolean().optional(), construction: z.boolean().optional() }),
   z.strictObject({ slot: id, width: z.number().finite().positive(), construction: z.boolean().optional() }),
-  z.strictObject({ text: z.string().min(1).max(500), at: point, height: z.number().finite().positive(), font: z.string().regex(/^[\w -]+\.(ttf|otf)$/, 'a font file name Onshape offers, such as OpenSans-Regular.ttf').optional(), construction: z.boolean().optional() }),
+  z.strictObject({ text: z.string().min(1).max(500), at: point, height: z.number().finite().positive(), font: z.string().min(1).optional(), construction: z.boolean().optional() }),
 ]);
 const pair = z.tuple([id, id]);
 const constraint = z.union([
@@ -242,10 +242,14 @@ function planSketch(given: z.infer<typeof kinds.sketch>['sketch']): Extract<Plan
       const angle = ((e.angle ?? 0) * Math.PI) / 180;
       entities.push({ ellipse: e.ellipse, x: metres(e.center[0]), y: metres(e.center[1]), radius: metres(e.radius), minorRadius: metres(e.minorRadius), dirX: Math.cos(angle), dirY: Math.sin(angle), construction });
     } else if ('spline' in e) {
+      const [first, last] = [e.spline[0]!, e.spline.at(-1)!];
+      if (e.spline.some((p, i) => i > 0 && p[0] === e.spline[i - 1]![0] && p[1] === e.spline[i - 1]![1])) throw about('A spline goes through the same point twice in a row.');
+      if ((e.closed ?? false) && first[0] === last[0] && first[1] === last[1]) throw about('A closed spline joins its last point to its first: leave out the repeated first point at its end.');
       if ((e.closed ?? false) && e.spline.length < 3) throw about('A closed spline goes through at least 3 points.');
       tools.push({ spline: e.spline.map(at), closed: e.closed ?? false, construction });
     } else if ('slot' in e) tools.push({ slot: e.slot, width: metres(e.width), construction });
-    else if ('text' in e) tools.push({ text: e.text, at: at(e.at), height: metres(e.height), font: e.font ?? 'OpenSans-Regular.ttf', construction }); else {
+    else if ('text' in e) tools.push({ text: e.text, at: at(e.at), height: metres(e.height), font: e.font ?? 'OpenSans-Regular.ttf', construction });
+    else {
       // Four lines round the rectangle, joined at the corners, as Onshape's own rectangle tool draws it.
       const [x1, x2] = [Math.min(e.from[0], e.to[0]), Math.max(e.from[0], e.to[0])];
       const [y1, y2] = [Math.min(e.from[1], e.to[1]), Math.max(e.from[1], e.to[1])];
@@ -302,15 +306,13 @@ function arc(arcId: string, center: [number, number], from: [number, number], to
   const [fx, fy, tx, ty] = [from[0] - center[0], from[1] - center[1], to[0] - center[0], to[1] - center[1]];
   if (Math.hypot(fx, fy) === 0) throw about(`arc ${arcId} starts at its center.`);
   if (Math.hypot(tx, ty) === 0) throw about(`arc ${arcId} ends at its center.`);
-  // A clockwise circle counts its angles clockwise, so the arc runs from its start's angle onwards.
-  const angle = (x: number, y: number) => {
-    const a = Math.atan2(clockwise ? -y : y, x);
-    return a < 0 ? a + 2 * Math.PI : a;
-  };
-  const start = angle(fx, fy);
-  let end = angle(tx, ty);
-  if (end <= start) end += 2 * Math.PI;
-  return { arc: arcId, x: metres(center[0]), y: metres(center[1]), radius: metres(radius ?? Math.hypot(fx, fy)), start, end, clockwise, construction };
+  // The arc's circle starts at its start, so the arc runs from 0 to the angle it sweeps, counted
+  // clockwise for a clockwise one.
+  let sweep = Math.atan2(clockwise ? fy * tx - fx * ty : fx * ty - fy * tx, fx * tx + fy * ty);
+  if (sweep < 0) sweep += 2 * Math.PI;
+  if (sweep === 0) throw about(`arc ${arcId} starts and ends at the same angle. Draw a circle instead.`);
+  const length = Math.hypot(fx, fy);
+  return { arc: arcId, x: metres(center[0]), y: metres(center[1]), radius: metres(radius ?? length), dirX: fx / length, dirY: fy / length, sweep, clockwise, construction };
 }
 
 /** Checks a change against the form of the one kind it names, and answers what that form read. */
