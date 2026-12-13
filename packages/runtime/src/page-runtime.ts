@@ -406,6 +406,10 @@ const bootstrap = `(() => {
       run: hostOnly('programs.run'),
     }),
     screen,
+    secrets: Object.freeze({
+      get: hostOnly('secrets.get'),
+      set: (id, value) => service({ name: 'secrets.set', id: String(id), value }),
+    }),
     selection: Object.freeze({
       items: () => toolkit('selection.items'),
       pointer: () => toolkit('selection.pointer'),
@@ -1293,6 +1297,7 @@ export function startPage(host: PageHost): void {
       },
       setting(id) {
         if (!run.alive) return off(pkg.name);
+        if (pkg.secrets.includes(id)) return { error: { code: 'not-available', message: `${id} is a secret, which only host code reads, with cadflow.secrets.get.` } };
         if (!Object.hasOwn(run.settings, id)) return { error: { code: 'setting-not-found', message: `${pkg.id} has no setting named ${id}.` } };
         return { value: run.settings[id] };
       },
@@ -1499,7 +1504,7 @@ export function startPage(host: PageHost): void {
   const evaluating = new Map<number, { pkg: string; done: (answer: { json?: string } | { error: { message: string; stack: string } }) => void }>();
   // What outside programs show in this tab runs in a world of cadflow's own, made when one first
   // shows something, as a package named outside, an id no package may take.
-  const outsideScreen: PagePackage = { id: 'outside', name: 'Outside control', revision: 0, code: '', file: '', settings: {}, functions: [], events: [], needs: [], commands: [], panels: [] };
+  const outsideScreen: PagePackage = { id: 'outside', name: 'Outside control', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [], panels: [] };
   let outsideWorld: Promise<((action: string, args: JsonObject) => Promise<FunctionAnswer>) | null> | null = null;
   // A question or a pick nobody answers ends after five minutes, as Esc ends it.
   const outsideWait = 5 * 60_000;

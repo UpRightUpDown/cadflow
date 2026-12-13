@@ -55,6 +55,7 @@ Answers a setting's value now: the person's value, or the manifest's default. A 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `setting-not-found`: Your manifest declares no setting with that id.
+- `not-available`: The setting is a secret, which only `cadflow.secrets.get` reads, in host code.
 - `off`: Your package was turned off or stopped while its code still ran.
 
 **Example:**
@@ -70,7 +71,7 @@ cadflow.log(`The view to turn to is ${view}.`);
 set(id: string, value: SettingValue): Promise<SettingValue>;
 ```
 
-Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved. It is saved to `settings.json`, the **Settings** screen shows it, and `setting.changed` is sent to every tab and your host before this answers. A folder setting gives your host that folder, so only the person chooses one.
+Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved. It is saved to `settings.json` and the **Settings** screen shows it. The change is sent to every tab and your host before this answers, so the code that asked reads the new value with `settings.get` as soon as this answers, and every tab hears `setting.changed`. A folder setting gives your host that folder, so only the person chooses one. A secret is set with `cadflow.secrets.set`.
 
 **Works in:** any Onshape document, host code.
 
@@ -78,7 +79,7 @@ Changes one of your settings, as the person would on the **Settings** screen, an
 
 - `setting-not-found`: Your manifest declares no setting with that id.
 - `invalid-value`: The value is not one the setting takes.
-- `not-allowed`: The setting is a folder setting.
+- `not-allowed`: The setting is a folder setting or a secret.
 - `not-saved`: `settings.json` could not be written. The message says why.
 - `invalid-args`: The value is not true or false, a number, a text or a list of texts.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -88,6 +89,54 @@ Changes one of your settings, as the person would on the **Settings** screen, an
 ```ts
 const on = await cadflow.settings.set('acme.announce', !cadflow.settings.get('acme.announce'));
 cadflow.notify(on ? 'Acme announces again.' : 'Acme stays quiet.');
+```
+
+### cadflow.secrets.get
+
+```ts
+get(id: string): Promise<string | null>;
+```
+
+Answers your secret, or null while none is saved.
+
+**Works in:** host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `setting-not-found`: Your manifest declares no secret with that id.
+- `not-available`: Page code called it: only your host reads a secret.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+const token = await cadflow.secrets.get('acme.token');
+if (!token) cadflow.notify('Acme needs its token: add it on the Settings screen.');
+```
+
+### cadflow.secrets.set
+
+```ts
+set(id: string, value: string | null): Promise<null>;
+```
+
+Saves your secret, as host code does with a token it gets from signing in, or clears it with null. Page code can only clear one, say from a "Sign out" button in your panel: anything typed in a tab, Onshape's code and every other package's can hear, so the person types a secret on the **Settings** screen instead.
+
+**Works in:** any Onshape document, host code.
+
+**Errors:** each is a `CadflowError` with this `code`.
+
+- `setting-not-found`: Your manifest declares no secret with that id.
+- `not-allowed`: Page code gave a value rather than null.
+- `invalid-args`: The value is not a text of at most 4000 characters, or null.
+- `not-saved`: The system has no key store, or it would not save the secret. The message says why.
+- `off`: Your package was turned off or stopped while its code still ran.
+
+**Example:**
+
+```ts
+await cadflow.secrets.set('acme.token', null);
+cadflow.notify('Acme forgot its token.');
 ```
 
 ### cadflow.tabs.open
@@ -4459,6 +4508,22 @@ A folder the person chooses on the Settings screen. Your code reads its full pat
 }
 ```
 
+#### secret
+
+A secret, such as an API key or a token, which the person types on the Settings screen or your host code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `settings[].type` | `"secret"` | yes | A secret, such as an API key. |
+
+```json
+{
+  "id": "acme.key",
+  "title": "Acme API key",
+  "type": "secret"
+}
+```
+
 ### Functions
 
 A function other packages can call with cadflow.functions.call. Your page code, or your host code for a host function, hands cadflow its code with cadflow.functions.handle.
@@ -5107,7 +5172,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ setting?: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+Answers: `{ setting?: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 
@@ -5122,40 +5187,41 @@ List cadflow's settings with their values and defaults, and any mistakes in sett
 
 Arguments: none.
 
-Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string; package?: string }[] }`
+Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string; package?: string }[] }`
 
 ### settings.reset
 
-Put a setting back to its default. Access: act.
+Put a setting back to its default. For a secret, clear it. Access: act.
 
 Arguments:
 
 - `id`: `string`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 
 - `setting-not-found`: There is no setting with that id.
 - `not-saved`: settings.json could not be written.
+- `not-allowed`: An outside program needs full access to clear a secret.
 
 ### settings.set
 
-Change a setting. It applies at once and is saved to settings.json. Access: act.
+Change a setting. It applies at once and is saved to settings.json, or for a secret, encrypted with the system's key store. An empty secret clears it. Access: act.
 
 Arguments:
 
 - `id`: `string`.
 - `value`: `boolean | string | number | string[]`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 
 - `setting-not-found`: There is no setting with that id.
 - `not-saved`: settings.json could not be written.
 - `invalid-value`: The value does not fit the setting.
-- `not-allowed`: A folder setting gives a package's host its files, so an outside program needs full access to set one.
+- `not-allowed`: A folder setting gives a package's host its files, and a secret is the person's to give a package or take away, so an outside program needs full access to set either.
 
 ### shell.notify
 
@@ -5227,7 +5293,7 @@ Arguments:
 - `id`: `string`.
 - `allowed`: `boolean`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -5256,7 +5322,7 @@ List the packages in the user folder's packages folder, with what each adds and 
 
 Arguments: none.
 
-Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; installs: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; problems: { file: string; line?: number; message: string; package?: string }[] }`
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; installs: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[]; problems: { file: string; line?: number; message: string; package?: string }[] }`
 
 ### packages.move
 
@@ -5267,7 +5333,7 @@ Arguments:
 - `id`: `string`.
 - `index`: `number`. Its new place. Past the end means last.
 
-Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[] }`
+Answers: `{ packages: ({ id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string })[] }`
 
 Errors:
 
@@ -5283,7 +5349,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -5297,7 +5363,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -5312,7 +5378,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -5346,7 +5412,7 @@ Arguments:
 - `id`: `string`. The waiting package's id.
 - `review` (optional): `string`. The review value of what the person saw: the package's review, or its update's. If something else waits now, nothing is installed.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -5374,7 +5440,7 @@ Ask the person to pick a package folder in a dialog, then get it ready to instal
 
 Arguments: none.
 
-Answers: `{ package?: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package?: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -5410,7 +5476,7 @@ Arguments:
 
 - `from`: `string`. A GitHub repository, as owner/repo or its address such as https://github.com/acme/notes, or a folder's full path.
 
-Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
+Answers: `{ package: { id: string; name: string; version: string; developer: string; description: string; folder: string; on: boolean; state: "off" | "on" | "failed" | "waiting" | "invalid"; problem?: string; commands: ({ id: string; title: string; places: ("app" | "onshape" | "partStudio" | "assembly" | "variableStudio" | "drawing")[]; keys: string[] })[]; settings: { id: string; title: string; secret: boolean }[]; functions: { id: string; description: string }[]; events: ({ id: string; kind: "before" | "after" })[]; needs: { id: string; optional: boolean }[]; outside: boolean; reaches: string[]; host?: { state: "stopped" | "starting" | "running" | "off"; pid?: number; problem?: string }; source: { type: "github"; repo: string; tag: string } | { type: "folder"; path: string } | { type: "copied" }; review?: string; update?: { version: string; tag: string; review: string; reaches: string[] }; refused?: string } }`
 
 Errors:
 
@@ -5426,7 +5492,7 @@ Errors:
 
 ### packages.remove
 
-Remove a package: turn it off and delete its folder from the packages folder. A package loaded from a folder the person picked is only forgotten; its folder stays. The person's values for its settings stay in settings.json, ready for when it comes back, unless settings is true. Access: full.
+Remove a package: turn it off and delete its folder from the packages folder. A package loaded from a folder the person picked is only forgotten; its folder stays. The person's values for its settings stay in settings.json, ready for when it comes back, unless settings is true. Its secrets are cleared either way. Access: full.
 
 Arguments:
 
@@ -5438,7 +5504,7 @@ Answers: `{}`
 Errors:
 
 - `package-not-found`: No package in the user folder has that id.
-- `not-saved`: The package or packages.json could not be changed. Nothing changed.
+- `not-saved`: The package, its secrets, its settings or packages.json could not be changed. The message says whether the package is still installed, and whether its secrets are cleared.
 
 ### packages.search
 

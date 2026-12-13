@@ -39,6 +39,7 @@ import { offScreenBounds, readSessionFile } from './session-state.ts';
 import { ShellWindow } from './shell-window.ts';
 import { tabEvents } from './tab-events.ts';
 import { loginStore, signInTab } from './sign-in.ts';
+import { secretStore } from './secrets.ts';
 import { Tour } from './tour.ts';
 import { UpdateSchedule, type UpdateMode } from './update-schedule.ts';
 import { Updates } from './updates.ts';
@@ -119,7 +120,7 @@ const idle = new IdleWatch({ idleSeconds: () => powerMonitor.getSystemIdleTime()
 // Looked for while a package listens or an outside program reads it.
 const watchIdle = () =>
   idle.update(packages.pages.listens('person.idle') || packages.pages.listens('person.active') || outsideEvents.watching().some((name) => name === 'person.idle' || name === 'person.active'));
-const settings = new Settings(browserSettings, join(folder, 'settings.json'));
+const settings = new Settings(browserSettings, join(folder, 'settings.json'), secretStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)));
 // Signs a tab back in to Onshape with the login the person last signed in with, when a session ends.
 const signBackIn = new SignBackIn(loginStore(app.getPath('userData'), (message) => log.write('warn', 'cadflow', message)), {
   warn: (message) => log.write('warn', 'cadflow', message),

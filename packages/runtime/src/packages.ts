@@ -219,7 +219,7 @@ export class Packages {
       callHost: (caller, id, args) => this.#callHost(caller, id, args),
       ...(options.ask ? { ask: options.ask } : {}),
       notify: (pkg, text, given) => this.#notify(pkg, text, given),
-      serve: (pkg, request) => this.#serve(pkg, request),
+      serve: (pkg, request) => this.#serve(pkg, request, 'page'),
       // Run for the programs whose call runs in its tab, it is theirs, as its package's code clicked it.
       runCommand: (pkg, command) =>
         void this.#commands.run(command, { source: programsNow().length > 0 ? 'outside' : 'shell' }).catch((error: unknown) => {
@@ -238,7 +238,7 @@ export class Packages {
       onChange: options.onChange,
       callOut: (from, id, args) => this.#callOut(from, id, args),
       notify: (pkg, text, given) => this.#notify(pkg, text, given),
-      serve: (pkg, request) => this.#serve(pkg, request),
+      serve: (pkg, request) => this.#serve(pkg, request, 'host'),
     });
     // Every command runs through its chain in the tab on screen.
     options.commands.setChain((event, final) => this.pages.command(event, final));
@@ -717,7 +717,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: [...m.commands, ...panelCommandsOf(m)].map((c) => ({ id: c.id, title: c.title })), panels: m.panels }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), secrets: this.#secretsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: [...m.commands, ...panelCommandsOf(m)].map((c) => ({ id: c.id, title: c.title })), panels: m.panels }];
     });
   }
 
@@ -892,8 +892,13 @@ ${code}
     this.pages.sync();
   }
 
+  // A secret is read only with cadflow.secrets.get, in host code, so it goes to no tab or host with the rest.
   #settingsOf(m: Manifest): Record<string, SettingValue> {
-    return Object.fromEntries(m.settings.map((s) => [s.id, this.#settings.get(s.id)]));
+    return Object.fromEntries(m.settings.filter((s) => s.type !== 'secret').map((s) => [s.id, this.#settings.get(s.id)]));
+  }
+
+  #secretsOf(m: Manifest): string[] {
+    return m.settings.filter((s) => s.type === 'secret').map((s) => s.id);
   }
 
   // The packages whose hosts can run: those that run and have host code.
@@ -910,6 +915,7 @@ ${code}
           code: p.entry.hostCode,
           file: `${p.entry.where}/${m.host}`,
           settings: this.#settingsOf(m),
+          secrets: this.#secretsOf(m),
           functions: m.functions.filter((f) => f.host).map((f) => f.id),
           commands: m.commands.filter((c) => c.places.includes('app')).map((c) => c.id),
           grants: grantsOf(m, (setting) => this.#settings.get(setting), this.#guarded),
@@ -1014,15 +1020,30 @@ ${code}
   }
 
   /** What a package's page code or host code asks of cadflow itself, checked as its own to ask. */
-  async #serve(id: string, request: PackageRequest): Promise<FunctionAnswer> {
+  async #serve(id: string, request: PackageRequest, from: 'page' | 'host'): Promise<FunctionAnswer> {
+    const declared = (setting: string) => this.#find(id)?.entry.manifest?.settings.find((s) => s.id === setting);
     try {
       switch (request.name) {
         case 'settings.set': {
-          const declared = this.#find(id)?.entry.manifest?.settings.find((s) => s.id === request.id);
-          if (!declared) return failure('setting-not-found', `${id} has no setting named ${request.id}.`);
+          const setting = declared(request.id);
+          if (!setting) return failure('setting-not-found', `${id} has no setting named ${request.id}.`);
           // A folder setting gives the package's host that folder, so only the person chooses one.
-          if (declared.type === 'folder') return failure('not-allowed', `${request.id} is a folder setting, which only the person chooses, since it gives your host that folder.`);
+          if (setting.type === 'folder') return failure('not-allowed', `${request.id} is a folder setting, which only the person chooses, since it gives your host that folder.`);
+          if (setting.type === 'secret') return failure('not-allowed', `${request.id} is a secret: set it with cadflow.secrets.set.`);
           return { value: this.#settings.set(request.id, request.value).value };
+        }
+        case 'secrets.get':
+        case 'secrets.set': {
+          if (declared(request.id)?.type !== 'secret') return failure('setting-not-found', `${id} has no secret setting named ${request.id}.`);
+          if (request.name === 'secrets.set') {
+            // Anything typed in a tab, Onshape's code and every other package's can hear, so page code only clears one.
+            if (from === 'page' && request.value !== null) return failure('not-allowed', `Page code can only clear ${request.id}: the person sets a secret on the Settings screen, or your host code does.`);
+            this.#settings.set(request.id, request.value ?? '');
+            return { value: null };
+          }
+          // Page code runs beside Onshape's code and every other package's, and has no network to use a secret on.
+          if (from === 'page') return failure('not-available', 'cadflow.secrets.get works in host code, not in page code.');
+          return { value: this.#settings.secret(request.id) };
         }
         case 'tabs.open': {
           let url: URL;
@@ -1195,7 +1216,7 @@ ${code}
       // Waiting is about other packages, not a file of this one.
       ...(waiting && !p.problem ? { problem: waiting } : problem ? { problem: problemText(problem) } : {}),
       commands: (m?.commands ?? []).map((c) => ({ id: c.id, title: c.title, places: c.places, keys: on ? keysOf(c.id) : (c.keys ?? []) })),
-      settings: (m?.settings ?? []).map((s) => ({ id: s.id, title: s.title })),
+      settings: (m?.settings ?? []).map((s) => ({ id: s.id, title: s.title, secret: s.type === 'secret' })),
       functions: (m?.functions ?? []).map((f) => ({ id: f.id, description: f.description })),
       events: (m?.events ?? []).map((e) => ({ id: e.id, kind: e.kind })),
       needs: (m?.needs ?? []).map((n) => ({ id: n.id, optional: n.optional })),

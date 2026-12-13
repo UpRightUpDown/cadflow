@@ -99,6 +99,16 @@ cadflow.commands.handle('acme.quiet', async () => {
 
 A folder setting gives your host that folder, so only the person chooses one.
 
+## Keep a secret
+
+An API key or a token goes in a setting of type `secret`. The person types it on the **Settings** screen, or your host code sets it with `cadflow.secrets.set`. cadflow keeps it encrypted with the system's key store, never in `settings.json`, and only your host reads it back:
+
+```ts
+const token = await cadflow.secrets.get('acme.token');
+```
+
+Read it each time you use it, rather than keeping a copy: no event follows a change to a secret, and the person may have replaced or cleared it since. Page code can only clear a secret, since anything typed in a tab, Onshape's code and every other package's can hear. `cadflow.settings.get` never answers one. A secret belongs to the computer it was saved on: copying the user folder to another computer leaves it behind, and the person sets it there again.
+
 ## When the package stops
 
 When the person turns the package off, its commands, bindings and settings go at once, and every tab its code ran in loads again to stop that code. When the package's files change, as after a rebuild, its code stops and starts again in each tab, and the document stays open. cadflow ends the timers, animation frames, event listeners and mutation observers your page code started when it stops, so you need not clean them up.
