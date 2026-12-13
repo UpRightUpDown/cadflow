@@ -411,13 +411,13 @@ describe('removing packages', () => {
     await installs.install('acme/notes');
     await installs.agree('acme.notes');
     settings.set('acme.notes.token', 'tk-1');
-    const { write } = secrets;
-    secrets.write = () => {
+    const { forget } = secrets;
+    secrets.forget = () => {
       throw new Error('The key store is locked.');
     };
     await expect(installs.remove('acme.notes', false)).rejects.toMatchObject({ code: 'not-saved', message: expect.stringContaining('was not removed') });
     expect(packages.entry('acme.notes')).toBeDefined();
-    secrets.write = write;
+    secrets.forget = forget;
     await installs.remove('acme.notes', false);
     expect(packages.entry('acme.notes')).toBeUndefined();
     expect([...secrets.kept.keys()]).toEqual([]);

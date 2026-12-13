@@ -54,6 +54,8 @@ export interface SecretStore {
   write(id: string, value: string | null, owner: string | null): void;
   /** Gives a kept value a new id, in one save, so the old id and the new never both hold it. */
   move(from: string, to: string): void;
+  /** Removes every value kept for this package, in one save, and answers their ids. Throws, removing none, when it cannot. */
+  forget(owner: string): string[];
 }
 
 const header = `// cadflow's settings. Each entry is "setting id": value; a setting left out keeps its default.
@@ -312,8 +314,15 @@ export class Settings {
    * there were any.
    */
   forgetSecretsOf(pkg: string): boolean {
-    const ids = this.#secrets?.ownedBy(pkg) ?? [];
-    for (const id of ids) this.#seal(id, null);
+    if (!this.#secrets) return false;
+    let ids: string[];
+    try {
+      ids = this.#secrets.forget(pkg);
+    } catch (error) {
+      throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
+    }
+    const heard = ids.filter((id) => this.#definitions.has(id));
+    if (heard.length > 0) for (const listener of this.#listeners) listener(heard);
     return ids.length > 0;
   }
 

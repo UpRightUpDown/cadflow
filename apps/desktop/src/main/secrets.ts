@@ -77,6 +77,17 @@ export function secretStore(profile: string, warn: (message: string) => void): S
       writeWhole(path, JSON.stringify(next));
       kept = next;
     },
+    // Refused while the file cannot be opened: what it holds for the package cannot be known.
+    forget: (owner) => {
+      writable();
+      const ids = Object.keys(kept).filter((id) => kept[id]?.owner === owner);
+      if (ids.length === 0) return [];
+      const next = { ...kept };
+      for (const id of ids) delete next[id];
+      writeWhole(path, JSON.stringify(next));
+      kept = next;
+      return ids;
+    },
     // Still sealed: the value is never opened to give it its new id.
     move: (from, to) => {
       writable();
