@@ -21,4 +21,8 @@ export const channels = {
   signIn: 'cadflow:sign-in',
   /** Between main and the page runtime in a tab, both ways: packages, commands and the toolkit's findings. */
   page: 'cadflow:page',
+  /** A package's own tab to main, invoked: what its page asks of cadflow, as its package. */
+  packageTab: 'cadflow:package-tab',
+  /** A package's own tab to main, answered at once: one of its package's settings. */
+  packageTabSetting: 'cadflow:package-tab-setting',
 } as const;

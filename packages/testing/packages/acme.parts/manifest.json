@@ -1,7 +1,8 @@
 {
   // An example package with host code. Its host reads a parts list from a folder you choose and
   // keeps the last count in its own data folder; its page code shows the list in a document tab.
-  // It also asks for one address and one program, so a scenario can show what it is refused.
+  // It also asks for one address and one program, so a scenario can show what it is refused. Its
+  // own tab, the parts browser, shows the same list apart from Onshape.
   "id": "acme.parts",
   "name": "Acme parts",
   "version": "1.0.0",
@@ -34,5 +35,6 @@
       "host": true,
       "args": { "type": "object", "properties": { "file": { "type": "string" }, "url": { "type": "string" }, "program": { "type": "string" } } }
     }
-  ]
+  ],
+  "tabs": [{ "id": "acme.parts.browser", "title": "Parts browser", "page": "tabs/browser.html" }]
 }

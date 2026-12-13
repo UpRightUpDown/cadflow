@@ -1,10 +1,11 @@
 import { mkdirSync, readFileSync, realpathSync, statSync, unwatchFile, watch, watchFile, type FSWatcher } from 'node:fs';
-import { extname, isAbsolute, join, resolve } from 'node:path';
+import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Script } from 'node:vm';
 import { problemText, type Problem } from '@cadflow/contracts/operations';
 import { getNodeValue, parse } from 'jsonc-parser';
 import { z } from 'zod';
 import { manifest as manifestSchema, panelCommands, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
+import { packageTabUrl, type PackageTabAnswer, type PackageTabCall } from '@cadflow/contracts/package-tab';
 import type { Frame, JsonObject, NoticeOptions, PackageRequest, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import type { Commands } from './commands.ts';
@@ -93,6 +94,10 @@ const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', '
 const hostErrors = ['host-stopped', 'host-off', 'package-off', 'no-handler'];
 const failure = (code: string, message: string): FunctionAnswer => ({ error: { code, message } });
 
+// A package's commands with its panels' and tabs' show and close commands, which its page code and its tabs may run.
+const ownCommands = (m: Manifest): { id: string; title: string }[] =>
+  [...m.commands, ...panelCommandsOf(m), ...tabCommandsOf(m)].map((c) => ({ id: c.id, title: c.title }));
+
 /** What packages reach of the computer through cadflow. The desktop app gives it; without it, packages reach none of it. */
 export interface Desktop {
   /** Opens an http or https address in a new tab, shows it, and answers the tab's id. */
@@ -180,6 +185,13 @@ export class Packages {
 
   /** A newer release of a package that waits for the person to agree, as packages.list shows it. */
   waitingUpdate: (id: string) => PackageInfo['update'] = () => undefined;
+
+  /** Where packages' own tabs open and close, by the address of their page. The desktop app sets it. */
+  ownTabs: { show: (url: string) => Promise<unknown>; close: (url: string) => Promise<void>; isOpen: (url: string) => boolean } = {
+    show: () => Promise.reject(new OperationError('not-available', 'Tabs cannot open here.')),
+    close: async () => {},
+    isOpen: () => false,
+  };
 
   /** Why the last update check refused a package's update, as packages.list shows it. */
   refusedUpdate: (id: string) => string | undefined = () => undefined;
@@ -636,6 +648,61 @@ export class Packages {
     }
   }
 
+  /** Whether a package's code and tabs run now: on, usable, and every package it requires runs. */
+  runs(id: string): boolean {
+    return this.#active.has(id);
+  }
+
+  /**
+   * The file a package's tab asks for, by its path in the package folder, or null. Only a package
+   * that runs serves files, and only from inside its own folder, a link out of it included.
+   */
+  tabFile(id: string, path: string): string | null {
+    const p = this.#find(id);
+    if (!p?.entry.manifest || !this.#active.has(id)) return null;
+    const file = resolve(p.entry.path, path);
+    try {
+      const inside = relative(realpathSync(p.entry.path), realpathSync(file));
+      if (inside === '' || inside.startsWith('..') || isAbsolute(inside) || !statSync(file).isFile()) return null;
+    } catch {
+      return null;
+    }
+    return file;
+  }
+
+  /**
+   * Answers what a package's tab asks, as that package, with the checks its page code gets. Only
+   * calling a function waits; the rest answers at once, so a tab can read a setting as page code does.
+   */
+  tabCall(id: string, call: PackageTabCall): PackageTabAnswer | Promise<PackageTabAnswer> {
+    const m = this.#find(id)?.entry.manifest;
+    if (!m || !this.#active.has(id)) return failure('package-off', `${m?.name ?? id} is not running.`);
+    switch (call.type) {
+      case 'setting': {
+        const setting = m.settings.find((s) => s.id === call.id);
+        if (!setting) return failure('setting-not-found', `${m.name} declares no setting ${call.id}.`);
+        // A tab's page is no place for a secret, as page code is not: only host code reads one.
+        if (setting.type === 'secret') return failure('not-available', `${call.id} is a secret, which only cadflow.secrets.get reads, in host code.`);
+        return { value: this.#settings.get(call.id) };
+      }
+      case 'call':
+        return this.#callOut(id, call.function, call.args as JsonObject);
+      case 'command':
+        // Its own commands only, as its page code runs them from its screen pieces.
+        if (!ownCommands(m).some((c) => c.id === call.id)) return failure('command-not-found', `${m.name} declares no command ${call.id}.`);
+        return this.#commands.run(call.id, { args: call.args as JsonObject, source: 'shell' }).then(
+          ({ value, stoppedBy }) => (stoppedBy ? failure('stopped', `${call.id} was stopped by ${stoppedBy}.`) : { value }),
+          (error: unknown) => failure(error instanceof OperationError ? error.code : 'failed', error instanceof Error ? error.message : String(error)),
+        );
+      case 'notify':
+        this.pages.say(`${m.name}: ${call.text.slice(0, 300)}`, 'info');
+        return {};
+      case 'log':
+        this.#log(call.level, id, call.text);
+        return {};
+    }
+  }
+
   /** Works for any id in packages.json, even one whose folder is gone or broken, so a package can always be turned off. */
   turnOff(id: string): PackageInfo {
     const p = this.#find(id);
@@ -718,7 +785,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), secrets: this.#secretsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: [...m.commands, ...panelCommandsOf(m)].map((c) => ({ id: c.id, title: c.title })), panels: m.panels, policy: worldPolicy(m.asks ?? { network: [], onshape: false }) }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), secrets: this.#secretsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: ownCommands(m), panels: m.panels, policy: worldPolicy(m.asks ?? { network: [], onshape: false }) }];
     });
   }
 
@@ -1112,6 +1179,16 @@ ${code}
           }),
         );
       }
+      // Each tab of its own gets a show and a close command, as a panel does.
+      const on = () => this.#active.has(p.id);
+      for (const { id, title, keys, page, open } of tabCommandsOf(m)) {
+        const url = packageTabUrl(p.id, page);
+        removes.push(
+          open
+            ? this.#commands.register({ id, title, package: p.id, available: () => on() && this.ownTabs.isOpen(url), run: () => this.ownTabs.close(url) })
+            : this.#commands.register({ id, title, package: p.id, ...(keys ? { keys } : {}), available: on, run: () => this.ownTabs.show(url) }),
+        );
+      }
       p.removeCommands = removes;
     } catch (error) {
       for (const remove of removes) remove();
@@ -1216,7 +1293,11 @@ ${code}
       state: !m || p.problem ? 'invalid' : !on ? 'off' : waiting ? 'waiting' : failed ? 'failed' : 'on',
       // Waiting is about other packages, not a file of this one.
       ...(waiting && !p.problem ? { problem: waiting } : problem ? { problem: problemText(problem) } : {}),
-      commands: (m?.commands ?? []).map((c) => ({ id: c.id, title: c.title, places: c.places, keys: on ? keysOf(c.id) : (c.keys ?? []) })),
+      commands: [
+        ...(m?.commands ?? []).map((c) => ({ id: c.id, title: c.title, places: c.places, keys: on ? keysOf(c.id) : (c.keys ?? []) })),
+        // A tab opens from anywhere.
+        ...(m ? tabCommandsOf(m) : []).map((c) => ({ id: c.id, title: c.title, places: ['app' as const], keys: on ? keysOf(c.id) : (c.keys ?? []) })),
+      ],
       settings: (m?.settings ?? []).map((s) => ({ id: s.id, title: s.title, secret: s.type === 'secret' })),
       functions: (m?.functions ?? []).map((f) => ({ id: f.id, description: f.description })),
       events: (m?.events ?? []).map((e) => ({ id: e.id, kind: e.kind })),
@@ -1233,6 +1314,17 @@ ${code}
       ...(this.refusedUpdate(p.id) ? { refused: this.refusedUpdate(p.id) } : {}),
     };
   }
+}
+
+/** The command that shows each of the package's own tabs and the one that closes it, which runs only while it is open. */
+function tabCommandsOf(m: Manifest): { id: string; title: string; page: string; open: boolean; keys?: string[] }[] {
+  return m.tabs.flatMap((tab) => {
+    const [show, close] = panelCommands(tab.id);
+    return [
+      { id: show, title: `Show ${tab.title}`, page: tab.page, open: false, ...(tab.keys ? { keys: tab.keys } : {}) },
+      { id: close, title: `Close ${tab.title}`, page: tab.page, open: true },
+    ];
+  });
 }
 
 /** The command that shows each panel and the one that closes it, which run only while it is shut or open. */

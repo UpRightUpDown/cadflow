@@ -21,7 +21,7 @@ export default defineConfig({
     build: {
       isolatedEntries: true,
       rollupOptions: {
-        input: { shell: 'src/preload/shell.ts', page: 'src/preload/page.ts' },
+        input: { shell: 'src/preload/shell.ts', page: 'src/preload/page.ts', 'package-tab': 'src/preload/package-tab.ts' },
         output: { format: 'cjs', entryFileNames: '[name].cjs' },
       },
     },
