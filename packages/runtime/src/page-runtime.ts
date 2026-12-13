@@ -754,13 +754,15 @@ export function startPage(host: PageHost): void {
   const asks = new Map<number, (answer: { allowed: boolean; reason?: string }) => void>();
   let nextAsk = 1;
   async function refusal(programs: readonly string[], what: string[]): Promise<ToolkitAnswer | null> {
+    // An ask names at most this many programs; leaving one out could skip its read only, so refuse.
+    if (programs.length > 20) return { error: { code: 'refused', message: 'Too many programs are at work in this tab at once for cadflow to ask about this change.' } };
     const ask = nextAsk++;
     // The person is asked about the document, by its own name rather than the tab's title.
     const named = toolkit ? await toolkit.call('document.name', {}) : null;
     const name = named && 'value' in named && typeof named.value === 'string' && named.value ? named.value.slice(0, 200) : undefined;
     const answer = await new Promise<{ allowed: boolean; reason?: string }>((resolve) => {
       asks.set(ask, resolve);
-      host.send({ type: 'ask', ask, programs: programs.slice(0, 20), what, ...(name ? { name } : {}) });
+      host.send({ type: 'ask', ask, programs: [...programs], what, ...(name ? { name } : {}) });
     });
     return answer.allowed ? null : { error: { code: 'refused', message: answer.reason ?? 'You refused this change.' } };
   }

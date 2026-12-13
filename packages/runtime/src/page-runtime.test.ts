@@ -1448,6 +1448,16 @@ describe('changes for outside programs', () => {
     expect(names()).toEqual([]);
   });
 
+  it('refuses a change for more programs than one ask can name, rather than leave one out', async () => {
+    const { page, names } = recording();
+    await page.send(packages([]));
+    const many = Array.from({ length: 21 }, (_, i) => `p${i}`);
+    await page.send({ type: 'call', call: 1, function: 'cadflow.onshape.undo', args: {}, outside: many });
+    await vi.waitFor(() => expect(page.of('error')).toEqual([expect.objectContaining({ call: 1, code: 'refused' })]));
+    expect(page.of('ask')).toEqual([]);
+    expect(names()).toEqual([]);
+  });
+
   it("asks about every toolkit function it does not know to leave the model alone, so a new one cannot slip through", async () => {
     const { page } = recording();
     await page.send(packages([]));
