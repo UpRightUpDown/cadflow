@@ -3428,8 +3428,8 @@ export type PickKind = 'face' | 'edge' | 'vertex';
 /**
  * A face, edge or vertex, as `screen.pick`, `cadflow.selection` and `partStudio.geometry` answer it,
  * with Onshape's id for it, such as `selection.changed` gives. cadflow reads a face, edge or vertex of
- * a part the same way however it was found, so the same face picked and read by `partGeometry` is
- * equal. Positions are points in the model,
+ * a part the same way however it was found: the same face picked and listed by `partGeometry` has
+ * the same fields, beside pick's `at` and `partGeometry`'s `loops`. Positions are points in the model,
  * directions are unit vectors, and a radius or length is in millimetres. A field cadflow does not
  * know for the item is left out. `part` is the part it is on, by the id `partStudio.parts` gives; a
  * plane or a sketch is on no part. `feature` is the feature that made it.
