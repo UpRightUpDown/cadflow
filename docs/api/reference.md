@@ -5534,7 +5534,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ setting?: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+Answers: `{ setting?: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "number" | "choices" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 
@@ -5549,7 +5549,7 @@ List cadflow's settings with their values and defaults, and any mistakes in sett
 
 Arguments: none.
 
-Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string; package?: string }[] }`
+Answers: `{ settings: ({ id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "number" | "choices" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string })[]; problems: { file: string; line?: number; message: string; package?: string }[] }`
 
 ### settings.reset
 
@@ -5559,7 +5559,7 @@ Arguments:
 
 - `id`: `string`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "number" | "choices" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 
@@ -5576,7 +5576,7 @@ Arguments:
 - `id`: `string`.
 - `value`: `boolean | string | number | string[]`.
 
-Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "choices" | "text" | "number" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
+Answers: `{ setting: { id: string; title: string; description: string; group: string; type: "boolean" | "choice" | "text" | "number" | "choices" | "key" | "colour" | "list" | "folder" | "secret"; options?: { value: string; label: string }[]; min?: number; max?: number; step?: number; unit?: string; section?: string; when?: { setting: string; is: boolean | string | number }; default: boolean | string | number | string[]; value: boolean | string | number | string[]; changed: boolean; package?: string } }`
 
 Errors:
 
