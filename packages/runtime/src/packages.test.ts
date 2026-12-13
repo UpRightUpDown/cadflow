@@ -1252,6 +1252,22 @@ describe("packages asking cadflow for its services", () => {
     expect(desktop.opened).toEqual(['https://example.com/quote']);
   });
 
+  // A package that opens a document as it starts would start again in that tab, and open another.
+  it('refuses a package more tabs once it opened several in a few seconds', async () => {
+    const { desktop, ask } = running();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      for (let call = 1; call <= 5; call++) expect(await ask(call, 'acme.switches', { name: 'tabs.open', url: 'https://example.com/' })).toMatchObject({ value: expect.any(Number) });
+      expect(await ask(6, 'acme.switches', { name: 'tabs.open', url: 'https://example.com/' })).toMatchObject({ error: { code: 'not-allowed' } });
+      expect(await ask(7, 'acme.views', { name: 'tabs.open', url: 'https://example.com/' })).toMatchObject({ value: expect.any(Number) });
+      vi.setSystemTime(Date.now() + 10_000);
+      expect(await ask(8, 'acme.switches', { name: 'tabs.open', url: 'https://example.com/' })).toMatchObject({ value: expect.any(Number) });
+      expect(desktop.opened).toHaveLength(7);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows a notice in the shell, the computer's notification when asked, and plays a sound file from the package's folder", () => {
     const { folder, packages, desktop } = running();
     writeFileSync(join(folder, 'packages', 'switches', 'chime.wav'), Buffer.from('RIFF0000WAVE'));

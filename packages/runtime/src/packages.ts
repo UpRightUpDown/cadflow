@@ -104,6 +104,10 @@ export interface Desktop {
 // The sounds a package may play with a notice, by the file's extension, and how large one may be.
 const soundTypes: Record<string, string> = { '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg' };
 const largestSound = 1024 * 1024;
+// A package that opens a document as it starts starts again in that tab, and could open tabs
+// without end; past this many in the window, it is refused until the window moves on.
+const tabsInWindow = 5;
+const tabWindow = 10_000;
 
 const header = `// The packages you turned on, by id, in the order they run. The packages screen writes here too.
 {
@@ -126,6 +130,7 @@ export class Packages {
   readonly #file: JsoncFile;
   readonly #commands: Commands;
   readonly #settings: Settings;
+  readonly #tabsOpened = new Map<string, number[]>();
   readonly #keymap: Keymap;
   readonly #log: (level: Level, source: string, message: string) => void;
   #installed: Installed[] = [];
@@ -995,6 +1000,10 @@ ${code}
           }
           if (url.protocol !== 'https:' && url.protocol !== 'http:') return failure('invalid-args', 'A tab opens only an http or https address.');
           if (!this.#desktop) return failure('not-available', 'cadflow has no tabs here.');
+          const now = Date.now();
+          const recent = (this.#tabsOpened.get(id) ?? []).filter((at) => now - at < tabWindow);
+          if (recent.length >= tabsInWindow) return failure('not-allowed', `${id} opened ${tabsInWindow} tabs in the last ${tabWindow / 1000} seconds, so no more open for now.`);
+          this.#tabsOpened.set(id, [...recent, now]);
           return { value: await this.#desktop.openTab(url.href) };
         }
       }
