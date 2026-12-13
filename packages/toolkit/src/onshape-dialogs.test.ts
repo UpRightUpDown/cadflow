@@ -131,6 +131,18 @@ function page() {
       dialog!.children = [];
       this.draw(parameters);
     },
+    /** Onshape's active feature becomes another, while the dialog in the page stays as it was. */
+    switchTo(type: string, id: string) {
+      feature = { getFeatureType: () => type, getFeatureId: () => id, getIsNewFeature: () => true, parameters: [] };
+      change();
+    },
+    /** cadflow takes one of its hosts away, as the page's DOM does. */
+    drop(id: string) {
+      const found = all(body).find((n) => n.attributes['data-cadflow-screen'] === id)!;
+      found.parent!.children.splice(found.parent!.children.indexOf(found), 1);
+      found.parent = null;
+      change();
+    },
     /** The feature is accepted: its dialog goes, and Onshape lets go of the feature later. */
     accept() {
       dialog?.parent?.children.splice(dialog.parent.children.indexOf(dialog), 1);
@@ -238,6 +250,25 @@ describe('dialogsKit', () => {
     expect(dialogs.place('dialog-1', 'a', 'depth')).toBe(true);
     shown.rebuild(['depth', 'thickness']);
     expect(shown.order()).toEqual(['depth', 'host a', 'thickness']);
+    // A host cadflow took away stays away.
+    dialogs.forget('a');
+    shown.drop('a');
+    shown.rebuild(['depth']);
+    expect(shown.order()).toEqual(['depth']);
+  });
+
+  it("checks a feature whose own dialog never showed, though another's was in the page", () => {
+    const shown = page();
+    const world = pageWorld({ fail: [] }, shown.root);
+    const lost: ToolkitCheck[] = [];
+    world.lost((check) => lost.push(check));
+    dialogsKit(world).watch(() => {});
+    shown.open('extrude', 'F9', ['depth']);
+    shown.draw(['depth']);
+    shown.switchTo('fillet', 'F10');
+    shown.accept();
+    vi.advanceTimersByTime(3000);
+    expect(lost.map((check) => check.message)).toEqual(['The fillet feature opened, but its dialog was not found.']);
   });
 
   it("turns the dialogs off when a feature's parameters cannot be read", () => {

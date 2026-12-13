@@ -84,6 +84,7 @@ function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
       dialogs.placed.push({ dialog, id, after });
       return true;
     },
+    dialogForget: (id) => void (dialogs.placed = dialogs.placed.filter((placed) => placed.id !== id)),
   };
   const screen = new PageScreen({ dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message) });
   const event = (kind: DomInput['kind'], more: Partial<DomInput> = {}) =>
@@ -347,6 +348,8 @@ describe("PageScreen, a package's stylesheet", () => {
     dialogs.watcher!({ type: 'closed', dialog: 'dialog-1' });
     expect(closed).toEqual(['dialog-1']);
     expect(hosts.size).toBe(0);
+    // The toolkit no longer puts back a host that went.
+    expect(dialogs.placed).toEqual([]);
     // A row asked for while its dialog is open goes in it too.
     const b = screen.raw(pkg('acme.b'), () => true);
     const late: string[] = [];

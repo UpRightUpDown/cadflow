@@ -33,6 +33,8 @@ export interface Dialogs {
    * False when the dialog has gone.
    */
   place(dialog: string, id: string, after: string | null): boolean;
+  /** Stops putting `id` back in its dialog when Onshape makes the rows anew: cadflow took it away. */
+  forget(id: string): void;
   /** `checkedNames`, for the screen's stylesheets. */
   names: typeof checkedNames;
 }
@@ -154,9 +156,11 @@ export function dialogsKit(world: PageWorld): Dialogs {
     try {
       use('dialogShape');
       const model = feature();
-      if (model && doc.querySelector(dialogSelector)) shown.add(model);
+      const wrong = model ? misshapen(model) : null;
+      // Its own dialog was whole once.
+      if (model && !wrong && doc.querySelector(dialogSelector)) shown.add(model);
       // The shape check: each dialog that opens must take the shape cadflow relies on, in time.
-      if (!model || misshapen(model) === null) {
+      if (!model || wrong === null) {
         if (checking) clearTimeout(checking.timer);
         checking = null;
       } else if (checking?.model !== model) {
@@ -242,6 +246,7 @@ export function dialogsKit(world: PageWorld): Dialogs {
       placed.set(host, { element: made, after });
       return true;
     },
+    forget: (host) => void placed.delete(host),
     names: checkedNames,
   };
 }

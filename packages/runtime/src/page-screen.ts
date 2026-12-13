@@ -448,6 +448,7 @@ export class PageScreen {
     const host = this.#hosts.get(id);
     if (!host) return;
     this.#hosts.delete(id);
+    if (host.slot === 'dialog') this.#kit()?.dialogForget(id);
     this.#dom?.remove(id);
     if (host.slot === 'side') this.#makeRoom();
     if (host.panel) this.#tellPanels(host.pkg);

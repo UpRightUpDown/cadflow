@@ -58,6 +58,8 @@ export interface OnshapeScreen {
   dialog(): Extract<DialogEvent, { type: 'opened' }> | null;
   /** Moves cadflow's host element into a dialog `dialogs` told, after the row `after` or its last row; false when the dialog has gone. */
   dialogPlace(dialog: string, id: string, after: string | null): boolean;
+  /** The host `dialogPlace` moved is gone: it is not put back. */
+  dialogForget(id: string): void;
 }
 
 export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
@@ -642,6 +644,7 @@ export function screenKit(world: PageWorld, dialogs: Dialogs): OnshapeScreen {
     dialogs: (fn) => dialogs.watch(fn),
     dialog: () => dialogs.current(),
     dialogPlace: (dialog, id, after) => dialogs.place(dialog, id, after),
+    dialogForget: (id) => dialogs.forget(id),
   };
 }
 
