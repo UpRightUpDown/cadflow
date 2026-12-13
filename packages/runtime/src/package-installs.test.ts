@@ -15,6 +15,7 @@ import { PackageInstalls } from './package-installs.ts';
 import { Packages } from './packages.ts';
 import { Settings } from './settings.ts';
 import { writeZip } from './zip.ts';
+import { memorySecrets } from './secrets-fake.ts';
 
 // A release on the test server: the package's files, or a broken release to refuse.
 interface Served {
@@ -122,16 +123,11 @@ const v2: Served = {
   },
 };
 
-// A key store that keeps secrets in memory.
-function memoryStore() {
-  const kept = new Map<string, string>();
-  return { read: (id: string) => kept.get(id) ?? null, has: (id: string) => kept.has(id), write: (id: string, value: string | null) => void (value === null ? kept.delete(id) : kept.set(id, value)) };
-}
-
 async function setUp(repos = new Map<string, Served>([['acme/notes', v1]])) {
   const folder = mkdtempSync(join(tmpdir(), 'cadflow-installs-'));
   const commands = new Commands();
-  const settings = new Settings([], join(folder, 'settings.json'), memoryStore());
+  const secrets = memorySecrets();
+  const settings = new Settings([], join(folder, 'settings.json'), secrets);
   settings.load();
   const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
   keymap.load();
@@ -155,7 +151,7 @@ async function setUp(repos = new Map<string, Served>([['acme/notes', v1]])) {
       renameSync(from, to);
     },
   });
-  return { folder, packages, settings, installs, repos, server, logged, options, renames: () => renames, changes: () => changes };
+  return { folder, packages, settings, secrets, installs, repos, server, logged, options, renames: () => renames, changes: () => changes };
 }
 
 // Every file under a folder with its bytes' hash, to show a folder is exactly as it was.
@@ -390,19 +386,37 @@ describe('removing packages', () => {
     expect(readFileSync(join(folder, 'settings.json'), 'utf8')).not.toContain('acme.notes');
   });
 
-  it("clears its secrets on either removal, since a package installed later can take its id", async () => {
-    const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: [{ id: 'acme.notes.token', title: 'Token', type: 'secret' }] }) } };
-    const { settings, installs } = await setUp(new Map([['acme/notes', vault]]));
+  it("clears every one of its secrets on either removal, since a package installed later can take its id", async () => {
+    const two = [
+      { id: 'acme.notes.token', title: 'Token', type: 'secret' },
+      { id: 'acme.notes.key', title: 'Key', type: 'secret' },
+    ];
+    const vault: Served = { tag: 'v1.0.0', files: { 'manifest.json': notes('1.0.0', { settings: two }) } };
+    const { settings, secrets, installs } = await setUp(new Map([['acme/notes', vault]]));
+    // As the desktop's listener does: a change is read back as it is heard.
+    settings.onChange((ids) => ids.forEach((id) => settings.get(id)));
     for (const withSettings of [false, true]) {
       await installs.install('acme/notes');
       await installs.agree('acme.notes');
       settings.set('acme.notes.token', 'tk-1');
+      settings.set('acme.notes.key', 'k-1');
       await installs.remove('acme.notes', withSettings);
-      await installs.install('acme/notes');
-      await installs.agree('acme.notes');
-      expect(settings.secret('acme.notes.token')).toBeNull();
-      await installs.remove('acme.notes', true);
+      expect([...secrets.kept.keys()]).toEqual([]);
     }
+  });
+
+  it('clears a secret its folder no longer declares', async () => {
+    const { packages, settings, secrets, installs } = await setUp();
+    const mine = mkdtempSync(join(tmpdir(), 'cadflow-mine-'));
+    const token = { id: 'acme.notes.token', title: 'Token', type: 'secret' };
+    writeFileSync(join(mine, 'manifest.json'), notes('0.1.0', { settings: [token, { id: 'acme.notes.old', title: 'Old', type: 'secret' }] }));
+    await installs.install(mine);
+    await installs.agree('acme.notes');
+    settings.set('acme.notes.old', 'tk-old');
+    writeFileSync(join(mine, 'manifest.json'), notes('0.1.1', { settings: [token] }));
+    packages.load();
+    await installs.remove('acme.notes', false);
+    expect([...secrets.kept.keys()]).toEqual([]);
   });
 
   it('forgets a folder loaded in place without deleting it', async () => {

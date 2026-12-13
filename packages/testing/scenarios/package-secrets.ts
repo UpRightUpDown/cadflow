@@ -23,7 +23,10 @@ const keys = {
   developer: 'Acme',
   host: 'host.js',
   commands: [{ id: 'acme.keys.use', title: 'Use the Acme token', places: ['app'] }],
-  settings: [{ id: 'acme.keys.token', title: 'Acme token', description: 'The token Acme signs in to its parts service with.', type: 'secret' }],
+  settings: [
+    { id: 'acme.keys.token', title: 'Acme token', description: 'The token Acme signs in to its parts service with.', type: 'secret' },
+    { id: 'acme.keys.refresh', title: 'Acme refresh token', type: 'secret' },
+  ],
 };
 const keysHost = `cadflow.commands.handle('acme.keys.use', () => cadflow.secrets.get('acme.keys.token'));`;
 const peek = {
@@ -101,8 +104,9 @@ for (const theme of ['light', 'dark'] as const) {
     assert.deepEqual(JSON.parse(readFileSync(join(profile, 'secrets.json'), 'utf8')), {});
     console.log('  Clear takes it out of the profile, and the host reads null');
 
-    // Removed with its settings kept, it still takes its secret with it.
+    // Removed with its settings kept, it still takes every secret with it.
     await client.call(settingsSet, { id: 'acme.keys.token', value: typed });
+    await client.call(settingsSet, { id: 'acme.keys.refresh', value: 'refresh-77' });
     await client.call(shellShow, { screen: 'packages' });
     const bin = await waitFor('the bin beside Acme keys', () =>
       overlay.read<{ x: number; y: number } | null>(`(() => {
@@ -116,7 +120,7 @@ for (const theme of ['light', 'dark'] as const) {
     await pressButton(overlay, 'Remove');
     await waitFor('Acme keys to be removed', async () => !(await client.call(packagesList, {})).packages.some((p) => p.id === 'acme.keys'));
     assert.deepEqual(JSON.parse(readFileSync(join(profile, 'secrets.json'), 'utf8')), {});
-    console.log('  removing the package, keeping its settings, clears its secret too');
+    console.log('  removing the package, keeping its settings, clears both its secrets too');
   } finally {
     overlay.close();
     await app.quit();

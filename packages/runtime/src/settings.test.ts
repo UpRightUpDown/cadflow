@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Settings, type SettingDefinition } from './settings.ts';
+import { memorySecrets } from './secrets-fake.ts';
 
 const definitions: SettingDefinition[] = [
   { id: 'tabs.restore', title: 'Reopen tabs', description: '', group: 'Tabs', type: 'boolean', default: true },
@@ -312,20 +313,7 @@ describe('Settings', () => {
   });
 
   describe('secrets', () => {
-    // A key store that keeps values in memory, or refuses, as one with no key store would.
-    function store(works = true) {
-      const kept = new Map<string, string>();
-      return {
-        kept,
-        read: (id: string) => kept.get(id) ?? null,
-        has: (id: string) => kept.has(id),
-        write(id: string, value: string | null) {
-          if (!works) throw new Error('This system has no key store.');
-          if (value === null) kept.delete(id);
-          else kept.set(id, value);
-        },
-      };
-    }
+    const store = memorySecrets;
     const secret: SettingDefinition = { id: 'acme.key', title: 'API key', description: '', group: 'Acme', package: 'acme', type: 'secret' };
     function withSecret(text?: string, secrets = store()) {
       const folder = mkdtempSync(join(tmpdir(), 'cadflow-settings-'));
@@ -358,7 +346,7 @@ describe('Settings', () => {
       const heard: string[][] = [];
       settings.onChange((ids) => heard.push(ids));
       const info = settings.set('acme.key', 'sk-123');
-      expect(secrets.kept.get('acme.key')).toBe('sk-123');
+      expect(secrets.kept.get('acme.key')).toEqual({ value: 'sk-123', owner: 'acme' });
       expect(existsSync(path) ? readFileSync(path, 'utf8') : '').not.toContain('sk-123');
       expect(info).toMatchObject({ type: 'secret', value: '', changed: true });
       expect(settings.get('acme.key')).toBe('');
@@ -376,11 +364,22 @@ describe('Settings', () => {
       expect(settings.secret('acme.key')).toBeNull();
     });
 
-    it('forgets a secret with the rest of a removed package', () => {
+    it("forgets every secret kept for a package, and none of a package whose id starts with its", () => {
       const { settings, secrets } = withSecret();
+      settings.define([{ ...secret, id: 'acme.notes.key', package: 'acme.notes' }]);
       settings.set('acme.key', 'sk-123');
-      settings.forget(['acme.key']);
-      expect(secrets.kept.size).toBe(0);
+      settings.set('acme.notes.key', 'sk-notes');
+      settings.forgetSecretsOf('acme');
+      expect([...secrets.kept.keys()]).toEqual(['acme.notes.key']);
+    });
+
+    it("never moves another package's secret to a renamed one", () => {
+      const { settings, secrets } = withSecret();
+      settings.define([{ ...secret, id: 'acme.parts.token', package: 'acme.parts' }]);
+      settings.set('acme.parts.token', 'sk-parts');
+      settings.define([{ ...secret, id: 'acme.x', was: 'acme.parts.token' }]);
+      expect(settings.secret('acme.x')).toBeNull();
+      expect(secrets.kept.get('acme.parts.token')?.value).toBe('sk-parts');
     });
 
     it('ignores a secret written in settings.json, and says where it belongs', () => {

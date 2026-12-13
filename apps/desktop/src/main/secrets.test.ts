@@ -20,10 +20,13 @@ describe('secretStore', () => {
     keyStore.on = true;
     const profile = mkdtempSync(join(tmpdir(), 'cadflow-secrets-'));
     const store = secretStore(profile, () => {});
-    store.write('acme.key', 'sk-12345');
+    store.write('acme.key', 'sk-12345', 'acme');
     expect(readFileSync(join(profile, 'secrets.json'), 'utf8')).not.toContain('sk-12345');
-    expect(secretStore(profile, () => {}).read('acme.key')).toBe('sk-12345');
-    store.write('acme.key', null);
+    const again = secretStore(profile, () => {});
+    expect(again.read('acme.key')).toBe('sk-12345');
+    expect(again.ownedBy('acme')).toEqual(['acme.key']);
+    expect(again.ownedBy('acme.notes')).toEqual([]);
+    store.write('acme.key', null, 'acme');
     expect(store.has('acme.key')).toBe(false);
     expect(JSON.parse(readFileSync(join(profile, 'secrets.json'), 'utf8'))).toEqual({});
   });
@@ -31,7 +34,7 @@ describe('secretStore', () => {
   it('refuses to save a secret where the system has no key store', () => {
     keyStore.on = false;
     const profile = mkdtempSync(join(tmpdir(), 'cadflow-secrets-'));
-    expect(() => secretStore(profile, () => {}).write('acme.key', 'sk-1')).toThrow(/no key store/);
+    expect(() => secretStore(profile, () => {}).write('acme.key', 'sk-1', 'acme')).toThrow(/no key store/);
     keyStore.on = true;
   });
 

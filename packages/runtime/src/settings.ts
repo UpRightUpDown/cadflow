@@ -45,8 +45,13 @@ export type SettingDefinition =
 export interface SecretStore {
   read(id: string): string | null;
   has(id: string): boolean;
-  /** Keeps a value, or removes it with null. Throws, keeping nothing, when it cannot. */
-  write(id: string, value: string | null): void;
+  /** The ids of the secrets kept for this package, or for cadflow itself with null. */
+  ownedBy(owner: string | null): string[];
+  /**
+   * Keeps a value for the package it was given to, or for cadflow itself with null, or removes it
+   * with a null value. Throws, keeping nothing, when it cannot.
+   */
+  write(id: string, value: string | null, owner: string | null): void;
 }
 
 const header = `// cadflow's settings. Each entry is "setting id": value; a setting left out keeps its default.
@@ -202,12 +207,13 @@ export class Settings {
   #carry(definitions: readonly SettingDefinition[]): void {
     // A secret moves in the key store; settings.json never holds one.
     for (const d of definitions) {
-      if (d.type !== 'secret' || d.was === undefined || !this.#secrets?.has(d.was) || this.#secrets.has(d.id)) continue;
+      // Only its own: another package's id can start with this one's.
+      if (d.type !== 'secret' || d.was === undefined || !this.#secrets?.ownedBy(d.package ?? null).includes(d.was) || this.#secrets.has(d.id)) continue;
       try {
         const kept = this.#secrets.read(d.was);
         if (kept === null) continue;
-        this.#secrets.write(d.id, kept);
-        this.#secrets.write(d.was, null);
+        this.#secrets.write(d.id, kept, d.package ?? null);
+        this.#secrets.write(d.was, null, d.package ?? null);
       } catch {
         // Left for the next time the package is read.
       }
@@ -226,7 +232,7 @@ export class Settings {
           if (d.type === 'secret') {
             if (!this.#secrets || !fits(d, old)) return [];
             try {
-              if (old !== '' && !this.#secrets.has(d.id)) this.#secrets.write(d.id, old as string);
+              if (old !== '' && !this.#secrets.has(d.id)) this.#secrets.write(d.id, old as string, d.package ?? null);
             } catch {
               return [];
             }
@@ -251,7 +257,6 @@ export class Settings {
    * with the same words.
    */
   forget(ids: readonly string[]): void {
-    this.forgetSecrets(ids);
     try {
       const text = this.#file.update((current) =>
         (this.#file.parse(current).root?.children ?? []).flatMap((property) => {
@@ -290,11 +295,11 @@ export class Settings {
   }
 
   /**
-   * Clears whichever of these ids the key store holds, declared still or not: a removed package's
-   * definitions are gone by then.
+   * Clears every secret kept for this package, declared still or not: a removed package's
+   * definitions are gone by then, and a folder's manifest may have dropped one.
    */
-  forgetSecrets(ids: readonly string[]): void {
-    for (const id of ids) if (this.#secrets?.has(id)) this.#seal(id, null);
+  forgetSecretsOf(pkg: string): void {
+    for (const id of this.#secrets?.ownedBy(pkg) ?? []) this.#seal(id, null);
   }
 
   /** A secret setting's value, or null while none is kept. Only the main process reads it, for the package it belongs to. */
@@ -307,11 +312,12 @@ export class Settings {
     if (!this.#secrets) throw new OperationError('not-saved', 'cadflow keeps no secrets here.');
     if (value === null && !this.#secrets.has(id)) return;
     try {
-      this.#secrets.write(id, value);
+      this.#secrets.write(id, value, this.#definitions.get(id)?.package ?? null);
     } catch (error) {
       throw new OperationError('not-saved', error instanceof Error ? error.message : String(error));
     }
-    for (const listener of this.#listeners) listener([id]);
+    // Listeners hear of settings that are defined; a removed package's are not.
+    if (this.#definitions.has(id)) for (const listener of this.#listeners) listener([id]);
   }
 
   onChange(listener: (ids: string[]) => void): () => void {

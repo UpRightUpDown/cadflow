@@ -8,12 +8,7 @@ import { FakeHostProcess } from './host-fake.ts';
 import { Keymap } from './keymap.ts';
 import { Packages } from './packages.ts';
 import { Settings } from './settings.ts';
-
-// A key store that keeps secrets in memory.
-function memoryStore() {
-  const kept = new Map<string, string>();
-  return { read: (id: string) => kept.get(id) ?? null, has: (id: string) => kept.has(id), write: (id: string, value: string | null) => void (value === null ? kept.delete(id) : kept.set(id, value)) };
-}
+import { memorySecrets } from './secrets-fake.ts';
 
 const doc = 'https://cad.onshape.com/documents/0123456789abcdef01234567/w/0123456789abcdef01234567/e/0123456789abcdef01234567';
 
@@ -42,7 +37,7 @@ function setUp(files: { packagesJson?: string; more?: Record<string, object> } =
   writeFileSync(join(folder, 'packages', 'broken', 'manifest.json'), '{ "id": "acme.broken" }');
   if (files.packagesJson !== undefined) writeFileSync(join(folder, 'packages.json'), files.packagesJson);
   const commands = new Commands();
-  const settings = new Settings([], join(folder, 'settings.json'), memoryStore());
+  const settings = new Settings([], join(folder, 'settings.json'), memorySecrets());
   settings.load();
   const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
   keymap.load();
@@ -924,7 +919,7 @@ describe('Packages with hosts', () => {
     const chosen = mkdtempSync(join(tmpdir(), 'cadflow-parts-'));
     writeFileSync(join(chosen, 'bolts.csv'), 'bolt,4');
     const commands = new Commands();
-    const settings = new Settings([], join(folder, 'settings.json'), memoryStore());
+    const settings = new Settings([], join(folder, 'settings.json'), memorySecrets());
     settings.load();
     const keymap = new Keymap(commands, join(folder, 'keys.json'), 'win32');
     keymap.load();

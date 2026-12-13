@@ -8,7 +8,8 @@ import type { SecretStore } from '@cadflow/runtime/settings';
 // Where Linux has no secret store, safeStorage falls back to a fixed key, which hides nothing.
 export const encrypts = () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
 
-const file = z.record(z.string(), z.string());
+// Each secret, sealed, with the package it was given to, or null for cadflow's own.
+const file = z.record(z.string(), z.object({ owner: z.string().nullable(), sealed: z.string() }));
 
 /**
  * Keeps secret settings in the profile, each encrypted with the system's key store. In the
@@ -16,7 +17,7 @@ const file = z.record(z.string(), z.string());
  */
 export function secretStore(profile: string, warn: (message: string) => void): SecretStore {
   const path = join(profile, 'secrets.json');
-  let kept: Record<string, string> = {};
+  let kept: z.infer<typeof file> = {};
   try {
     if (existsSync(path)) kept = file.parse(JSON.parse(readFileSync(path, 'utf8')));
   } catch (error) {
@@ -24,8 +25,9 @@ export function secretStore(profile: string, warn: (message: string) => void): S
   }
   return {
     has: (id) => Object.hasOwn(kept, id),
+    ownedBy: (owner) => Object.entries(kept).flatMap(([id, entry]) => (entry.owner === owner ? [id] : [])),
     read: (id) => {
-      const sealed = Object.hasOwn(kept, id) ? kept[id] : undefined;
+      const sealed = Object.hasOwn(kept, id) ? kept[id]?.sealed : undefined;
       if (sealed === undefined || !encrypts()) return null;
       try {
         return safeStorage.decryptString(Buffer.from(sealed, 'base64'));
@@ -35,10 +37,10 @@ export function secretStore(profile: string, warn: (message: string) => void): S
       }
     },
     // The whole file is written anew, so no copy of a cleared secret stays in it.
-    write: (id, value) => {
+    write: (id, value, owner) => {
       const next = { ...kept };
       if (value === null) delete next[id];
-      else if (encrypts()) next[id] = safeStorage.encryptString(value).toString('base64');
+      else if (encrypts()) next[id] = { owner, sealed: safeStorage.encryptString(value).toString('base64') };
       else throw new Error('This system has no key store to encrypt it with.');
       writeWhole(path, JSON.stringify(next));
       kept = next;
