@@ -2626,9 +2626,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (kind === 'fsvalue.GBTFSValueWithUnits' && typeof p.value === 'number') {
       const size = unitSizes[unitWords[units] ?? units] ?? 1;
       // Metres back in inches or degrees carry noise in the last digits: rounded to 12 figures to
-      // read, and written back with the fewest figures that give the same metres again.
-      const figures = exact ? [12, 13, 14, 15, 16, 17].find((n) => Number((p.value / size).toPrecision(n)) * size === p.value) : 12;
-      return expressionOf(figures ? Number((p.value / size).toPrecision(figures)) : p.value / size, units);
+      // read. Written back, the fewest figures up to 15 within one step of a double of the metres,
+      // however Onshape turned the typed value into them, or else all that give them exactly.
+      const v = p.value;
+      const at = (n: number) => Number((v / size).toPrecision(n));
+      const figures = exact ? ([12, 13, 14, 15].find((n) => Math.abs(at(n) * size - v) <= Number.EPSILON * Math.abs(v)) ?? [16, 17].find((n) => at(n) * size === v)) : 12;
+      return expressionOf(figures ? at(figures) : v / size, units);
     }
     if (typeof p.value === 'number') return String(p.value);
     return typeof p.value === 'string' || typeof p.value === 'boolean' ? p.value : undefined;

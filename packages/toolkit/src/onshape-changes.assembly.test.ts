@@ -312,12 +312,14 @@ const inputs: Record<string, () => Message[]> = {
 // What an instance's configuration keeps of each value, as text: a quantity's expression.
 const kept = (parameters: Fields[]) =>
   Object.fromEntries(parameters.filter((p) => p.value !== 'Small').map((p) => [String(p.parameterId), String((p as { getMessageName?: () => string }).getMessageName?.() === 'bsedit.GBTMParameterQuantity' ? p.expression : p.value)]));
-// An instance's definition holds each value as FeatureScript does: a length in metres.
-const held = (input: Message | undefined, value: string) => {
+// An instance's definition holds each value as FeatureScript does: a length in metres, made by
+// multiplying, or by dividing when `divide` says so, as Onshape may.
+const held = (input: Message | undefined, value: string, divide = false) => {
   const kind = input?.getMessageName();
   if (kind === 'bsedit.GBTMConfigurationParameterQuantity' && (input!.rangeAndDefault as Fields).units) {
     const [n, unit] = value.split(' ');
-    return make('fsvalue.GBTFSValueWithUnits', { value: Number(n) * ({ mm: 0.001, in: 0.0254 } as Record<string, number>)[unit!]! });
+    const size = ({ mm: 0.001, in: 0.0254 } as Record<string, number>)[unit!]!;
+    return make('fsvalue.GBTFSValueWithUnits', { value: divide ? Number(n) / (1 / size) : Number(n) * size });
   }
   if (kind === 'bsedit.GBTMConfigurationParameterQuantity') return { value: Number(value) };
   if (kind === 'bsedit.GBTMConfigurationParameterBoolean') return { value: value === 'true' };
@@ -391,7 +393,7 @@ function sourceOf(insertables: Message[], message: Fields, number: number): Omit
   return { name, ...(whole ? { assembly: true } : {}), source: String((offer as Fields).source ?? 'p1'), configuration, ...(message.standardContentParametersId ? { standard: String(message.standardContentParametersId) } : {}) };
 }
 
-function assembly(options: { without?: string[]; refuseConfiguration?: boolean; refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; onSend?: (name: string) => void; listLag?: number; rateLimited?: number; retryAfter?: string; refuseReplace?: boolean } = {}) {
+function assembly(options: { without?: string[]; refuseConfiguration?: boolean; refuse?: string[]; modelLag?: number; viewLag?: number; versionLag?: number; viewGoneAfter?: string; unreadable?: boolean; onRead?: (count: number) => void; onRefuse?: () => void; onSend?: (name: string) => void; listLag?: number; rateLimited?: number; retryAfter?: string; refuseReplace?: boolean; divide?: boolean } = {}) {
   const sent: string[] = [];
   let state: State = { instances: {}, features: {}, folders: {}, parametric: {} };
   const entries: { description: string; after: State }[] = [];
@@ -651,7 +653,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         // An instance's definition carries its source's inputs and the options its configuration sets.
         const instance = s.instances[String(message.nodeId)];
         if (instance) {
-          const values = Object.fromEntries(Object.entries(instance.configuration ?? {}).map(([id, value]) => [id, held(inputs[instance.source ?? '']?.().find((i) => i.parameterId === id), value)]));
+          const values = Object.fromEntries(Object.entries(instance.configuration ?? {}).map(([id, value]) => [id, held(inputs[instance.source ?? '']?.().find((i) => i.parameterId === id), value, options.divide)]));
           return { node: {}, computedData: { configurationParameters: inputs[instance.source ?? '']?.() ?? [], elementReference: { fullElementId: { microversionIdAndConfiguration: { configurationParameterIdToValue: values } } } } };
         }
         const f = s.features[String(message.nodeId)]!;
@@ -2074,6 +2076,13 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ configure: g, values: { Length: '15.7 mm' } }], changing)).toHaveProperty('value');
     expect(await step(page, [{ configure: g, values: { Threaded: false } }], changing)).toHaveProperty('value');
     expect(page.state().instances[g]!.configuration?.Length).toBe('15.7 mm');
+    // Metres made by dividing differ by a hair, and the length still goes back as it was typed.
+    const dividing = assembly({ divide: true });
+    const dividingChanges = onshapeChanges({ fail: [] }, dividing.root);
+    const typed = await step(dividing, [{ insert: { from: 'Gauges', part: 'Part 1', ref: 'g', configuration: { Length: '10.05 mm' } } }], dividingChanges);
+    if (!('value' in typed)) throw new Error(typed.error.message);
+    expect(await step(dividing, [{ configure: typed.value.refs.g!, values: { Threaded: true } }], dividingChanges)).toHaveProperty('value');
+    expect(dividing.state().instances[typed.value.refs.g!]!.configuration?.Length).toBe('10.05 mm');
   });
 
   it('updates an instance from an older version of another document to its newest version, as one step that one undo takes back', async () => {
