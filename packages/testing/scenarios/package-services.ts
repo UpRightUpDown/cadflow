@@ -56,6 +56,8 @@ function chime(): Buffer {
   return Buffer.concat([head, samples]);
 }
 
+// A run someone watches shows the computer's notification instead of logging it.
+const unseen = !process.env.CADFLOW_APP && process.env.CADFLOW_SHOW_WINDOW !== '1';
 const app = await launchApp({ devtools: true, files: { 'packages/acme.breaks/manifest.json': JSON.stringify(manifest), 'packages/acme.breaks/host.js': host } });
 const { client } = app;
 try {
@@ -94,7 +96,7 @@ try {
   assert.equal(settings.find((s) => s.id === 'acme.breaks.log')?.value, '');
   console.log('  the host turned its own switch on; its folder setting was refused and stays unchosen');
 
-  console.log(`  ${await logLine(client, 'Acme breaks: Time for a break.', mark)}`);
+  if (unseen) console.log(`  ${await logLine(client, 'Acme breaks: Time for a break.', mark)}`);
   const played = await poll('the shell to play the sound', async () => {
     const got = await shellPage.read<string[]>('window.__played');
     return got.length > 0 && got;
@@ -104,7 +106,7 @@ try {
   await app.windowShot('package-services-notice');
 
   await client.call(shellNotify, { text: 'The agent needs you.', system: true });
-  console.log(`  ${await logLine(client, 'cadflow: The agent needs you.', mark)}`);
+  if (unseen) console.log(`  ${await logLine(client, 'cadflow: The agent needs you.', mark)}`);
   await app.windowShot('package-services-outside-notice');
 
   await client.call(shellShow, { screen: 'settings', search: 'Acme breaks' });

@@ -971,7 +971,10 @@ ${code}
     try {
       const file = realpathSync.native(resolve(folder, path));
       if (!within(realpathSync.native(folder), file)) return { problem: `${path} is outside the package's folder.` };
-      if (statSync(file).size > largestSound) return { problem: `${path} is larger than 1 MB.` };
+      const found = statSync(file);
+      // A pipe or a device would hold the main process until something writes to it.
+      if (!found.isFile()) return { problem: `${path} is not a file.` };
+      if (found.size > largestSound) return { problem: `${path} is larger than 1 MB.` };
       return `data:${type};base64,${readFileSync(file).toString('base64')}`;
     } catch {
       return { problem: `${path} cannot be read in the package's folder.` };

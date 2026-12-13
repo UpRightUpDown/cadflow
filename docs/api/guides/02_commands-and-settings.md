@@ -89,7 +89,7 @@ A change on the **Settings** screen or a saved edit to `settings.json` reaches t
 
 ## Change a setting
 
-Your code can change its own settings with `cadflow.settings.set`, as for a switch in your own panel that the **Settings** screen also shows. It checks the value as the screen does, saves it to `settings.json`, and answers once every tab and your host have it:
+Your code can change its own settings with `cadflow.settings.set`, as for a switch in your own panel that the **Settings** screen also shows. It checks the value as the screen does, saves it to `settings.json`, and answers once it has sent the change to every tab and your host:
 
 ```ts
 cadflow.commands.handle('acme.quiet', async () => {
