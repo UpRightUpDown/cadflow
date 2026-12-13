@@ -18,11 +18,30 @@ const file = z.record(z.string(), z.object({ owner: z.string().nullable(), seale
 export function secretStore(profile: string, warn: (message: string) => void): SecretStore {
   const path = join(profile, 'secrets.json');
   let kept: z.infer<typeof file> = {};
-  try {
-    if (existsSync(path)) kept = file.parse(JSON.parse(readFileSync(path, 'utf8')));
-  } catch (error) {
-    warn(`The saved secrets could not be read, so each one needs setting again: ${String(error)}`);
-  }
+  // A file that cannot be opened, unlike one that cannot be read, may open later with every secret
+  // in it: until it does, nothing is written over it.
+  let unopened: unknown = null;
+  const open = () => {
+    let text: string;
+    try {
+      text = existsSync(path) ? readFileSync(path, 'utf8') : '{}';
+      unopened = null;
+    } catch (error) {
+      unopened = error;
+      return;
+    }
+    try {
+      kept = file.parse(JSON.parse(text));
+    } catch (error) {
+      warn(`The saved secrets could not be read, so each one needs setting again: ${String(error)}`);
+    }
+  };
+  open();
+  if (unopened) warn(`The saved secrets could not be opened, so cadflow changes none of them until it can: ${String(unopened)}`);
+  const writable = () => {
+    if (unopened) open();
+    if (unopened) throw new Error(`The saved secrets could not be opened, so cadflow changes none of them until it can: ${String(unopened)}`);
+  };
   return {
     has: (id) => Object.hasOwn(kept, id),
     ownedBy: (owner) => Object.entries(kept).flatMap(([id, entry]) => (entry.owner === owner ? [id] : [])),
@@ -38,6 +57,7 @@ export function secretStore(profile: string, warn: (message: string) => void): S
     },
     // The whole file is written anew, so no copy of a cleared secret stays in it.
     write: (id, value, owner) => {
+      writable();
       const next = { ...kept };
       if (value === null) delete next[id];
       else if (encrypts()) next[id] = { owner, sealed: safeStorage.encryptString(value).toString('base64') };
@@ -47,6 +67,7 @@ export function secretStore(profile: string, warn: (message: string) => void): S
     },
     // Still sealed: the value is never opened to give it its new id.
     move: (from, to) => {
+      writable();
       const entry = Object.hasOwn(kept, from) ? kept[from] : undefined;
       if (!entry) return;
       const next = { ...kept, [to]: entry };

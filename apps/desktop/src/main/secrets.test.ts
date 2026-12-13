@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -36,6 +36,22 @@ describe('secretStore', () => {
     const profile = mkdtempSync(join(tmpdir(), 'cadflow-secrets-'));
     expect(() => secretStore(profile, () => {}).write('acme.key', 'sk-1', 'acme')).toThrow(/no key store/);
     keyStore.on = true;
+  });
+
+  it('changes no secret while the file cannot be opened, and keeps every one once it can', () => {
+    const profile = mkdtempSync(join(tmpdir(), 'cadflow-secrets-'));
+    const path = join(profile, 'secrets.json');
+    // A folder in its place fails to open, as a file locked or refused by the system does.
+    mkdirSync(path);
+    const warnings: string[] = [];
+    const store = secretStore(profile, (message) => warnings.push(message));
+    expect(warnings).toEqual([expect.stringContaining('changes none of them until it can')]);
+    expect(() => store.write('acme.key', 'sk-1', 'acme')).toThrow(/could not be opened/);
+    rmSync(path, { recursive: true });
+    secretStore(profile, () => {}).write('acme.old', 'sk-old', 'acme');
+    store.write('acme.key', 'sk-1', 'acme');
+    expect(store.read('acme.old')).toBe('sk-old');
+    expect(secretStore(profile, () => {}).ownedBy('acme')).toEqual(['acme.old', 'acme.key']);
   });
 
   it('says so in the log when the saved secrets cannot be read, and starts with none', () => {
