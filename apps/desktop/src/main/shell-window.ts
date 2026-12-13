@@ -22,6 +22,19 @@ interface ShellWindowOptions {
 
 const preloads = join(import.meta.dirname, '../preload');
 
+// Tries a picture again for a short while when it fails, as a page that has not drawn yet makes it.
+async function firstFrame(capture: () => Promise<Electron.NativeImage>): Promise<Electron.NativeImage> {
+  const end = Date.now() + 2000;
+  for (;;) {
+    try {
+      return await capture();
+    } catch (error) {
+      if (Date.now() >= end) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
+
 /**
  * The window: the shell's two rows drawn by the window's own page, the tabs below them, and an
  * overlay page above everything for the palette, the keys and settings screens and the tour. The overlay
@@ -236,7 +249,8 @@ export class ShellWindow {
       ]);
     const overlayShown = this.#overlayShowing();
     await Promise.all([drawn(this.window.webContents), ...(overlayShown ? [drawn(this.#overlay.webContents)] : [])]);
-    const shell = await this.window.webContents.capturePage();
+    // Just after cadflow starts, the shell's page may have no frame to give yet: it gets a moment, as a tab does.
+    const shell = await firstFrame(() => this.window.webContents.capturePage());
     // A tab that cannot be pictured fails the whole picture: a window with an empty page in it
     // would look like Onshape had drawn nothing.
     const tab = this.tabs.activeId !== null ? await this.tabs.captureImage() : null;
