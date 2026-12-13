@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { eventsRead, outsideEventName, type OutsideEvent } from '@cadflow/contracts/events';
 import { appQuit, docsRead, logsRead, tabsClose, tabsList, tabsMove, tabsNavigate, tabsOpen, tabsReopen, tabsScreenshot, tabsSwitch, type LogLine, type Tab } from '@cadflow/contracts/operations';
 import { packagesList, packagesReload, packagesTurnOn, type PackageInfo } from '@cadflow/contracts/package';
 import { packagesLog, type PackageLogEntry } from '@cadflow/contracts/package-dev';
@@ -32,6 +33,9 @@ const usage = `Usage: cadflow <command> [--user-folder <dir>] [--json]
   screenshot --out <file> [--tab <id>]    Take a picture of a tab,
   screenshot --out <file> --window        or of the whole window
   logs [--follow] [--grep <text>]         Read cadflow's log
+  events [--follow] [--name <a,b>]        Read what happened: tabs, commands, documents,
+                                          packages, settings, the model and the selection.
+                                          --name keeps only the events named
   quit                                    Close cadflow by its windows
   docs [file]                             Print the running cadflow's developer docs: llms.txt,
                                           or a file it names
@@ -61,6 +65,7 @@ const options = {
   show: { type: 'boolean', default: false },
   follow: { type: 'boolean', default: false },
   grep: { type: 'string' },
+  name: { type: 'string' },
   help: { type: 'boolean', short: 'h', default: false },
 } as const;
 
@@ -70,6 +75,20 @@ function tabLine(tab: Tab): string {
 
 function logLine(line: LogLine): string {
   return `${line.time} ${line.level} ${line.source}: ${line.message}\n`;
+}
+
+function eventLine(event: OutsideEvent): string {
+  const data = Object.keys(event.data).length > 0 ? ` ${JSON.stringify(event.data)}` : '';
+  return `${event.time} ${event.name}${event.tab === undefined ? '' : ` tab ${event.tab}`}${data}\n`;
+}
+
+function eventNames(text: string | undefined) {
+  if (text === undefined) return undefined;
+  return text.split(',').map((name) => {
+    const parsed = outsideEventName.safeParse(name.trim());
+    if (!parsed.success) throw new UsageError(`"${name}" is not an event. The events are ${outsideEventName.options.join(', ')}.`);
+    return parsed.data;
+  });
 }
 
 // What a person reads before agreeing to install a package.
@@ -187,6 +206,16 @@ export async function main(argv: string[], io: Output, home = homedir()): Promis
       while (values.follow) {
         answer = await connected.call(logsRead, { after: answer.next, grep: values.grep, wait: true });
         for (const line of answer.lines) print(line, logLine(line));
+      }
+    } else if (command === 'events') {
+      const names = eventNames(values.name);
+      const connected = await connect();
+      let answer = await connected.call(eventsRead, { names });
+      for (const event of answer.events) print(event, eventLine(event));
+      // As logs --follow: the server waits for the next events, so nothing here sleeps.
+      while (values.follow) {
+        answer = await connected.call(eventsRead, { after: answer.next, names, wait: true });
+        for (const event of answer.events) print(event, eventLine(event));
       }
     } else if (command === 'quit') {
       const connected = await connect();
