@@ -122,7 +122,8 @@ describe('the settings a manifest declares', () => {
     expect(problems([{ id: 'acme.format', title: 'Format', type: 'text', default: '', when: { setting: 'acme.format', is: '' } }])).toEqual([
       'settings.0.when.setting: A setting cannot wait on itself',
     ]);
-||||||| parent of 484729c7 (feat(runtime): a package declares its panels, and each gets a command to show it and one to close it)
+  });
+});
 
 describe('a manifest with panels', () => {
   const problems = (value: unknown) => manifest.safeParse(value).error?.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) ?? [];
