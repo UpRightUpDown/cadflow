@@ -200,7 +200,7 @@ describe('onshapePage', () => {
     const spec = (kind: string, fields: Record<string, unknown>) => ({ getMessageName: () => `bsedit.GBTParameterSpec${kind}`, ...fields });
     // Onshape lists a custom feature among its own; one can share a type with one of Onshape's.
     const specs = [
-      { gbtSpec: { featureType: 'fillet', featureTypeName: 'Soft fillet', namespace: 'd1::v2::e5::m4', parameters: [] } },
+      { gbtSpec: { featureType: 'fillet', featureTypeName: 'Soft fillet', namespace: 'd1::v2::e5::m4', linkedLocationName: 'Fillets / V2 / Soft fillets', parameters: [] } },
       {
         gbtSpec: {
           featureType: 'fillet',
@@ -214,8 +214,10 @@ describe('onshapePage', () => {
         },
       },
       { gbtSpec: { featureType: 'linearPattern', featureTypeName: 'Linear pattern', namespace: '', parameters: [spec('FeatureList', { parameterId: 'instanceFunction', parameterName: 'Features to pattern' })] } },
-      { gbtSpec: { featureType: 'gear', featureTypeName: 'Gear', namespace: 'd1::v2::e3::m4', parameters: [spec('Quantity', { parameterId: 'teeth', parameterName: 'Teeth' })] } },
+      // A Feature Studio of this document has no linked name: Onshape names it by its tab.
+      { gbtSpec: { featureType: 'gear', featureTypeName: 'Gear', namespace: 'e3::m4', linkedLocationName: '', parameters: [spec('Quantity', { parameterId: 'teeth', parameterName: 'Teeth' })] } },
     ];
+    Object.assign(root.btTs.ui.model.document.Model.getOpenDocumentModel(), { getElements: () => [backbone({ elementId: '3', elementType: 3, name: 'Gear tools' })] });
     const withSpecs = { ...root, btTs: { ...(root as { btTs: object }).btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } } } } } } } };
     expect(await onshapePage({ fail: [] }, withSpecs).call('partStudio.featureTypes', {})).toEqual({
       value: [
@@ -230,8 +232,8 @@ describe('onshapePage', () => {
           ],
         },
         { type: 'linearPattern', name: 'Linear pattern', from: null, parameters: [{ id: 'instanceFunction', name: 'Features to pattern', kind: 'features' }] },
-        { type: 'fillet', name: 'Soft fillet', from: 'd1::v2::e5::m4', parameters: [] },
-        { type: 'gear', name: 'Gear', from: 'd1::v2::e3::m4', parameters: [{ id: 'teeth', name: 'Teeth', kind: 'quantity' }] },
+        { type: 'fillet', name: 'Soft fillet', from: 'Fillets / V2 / Soft fillets', parameters: [] },
+        { type: 'gear', name: 'Gear', from: 'Gear tools', parameters: [{ id: 'teeth', name: 'Teeth', kind: 'quantity' }] },
       ],
     });
   });
@@ -388,8 +390,9 @@ describe('onshapePage', () => {
       message('bsedit.GBTMParameterQueryList', { parameterId: 'noSketch', queries: [message('bsedit.GBTMIndividualSketchRegionQuery', { deterministicIds: [] })] }),
     ];
     element.nodes[2] = backbone({ ...element.nodes[2]!.attributes, namespace: '', featureMsg: { parameters } });
-    element.nodes[3] = backbone({ ...element.nodes[3]!.attributes, namespace: 'e123::m456', featureMsg: { parameters: [message('bsedit.GBTMParameterQuantity', { parameterId: 'teeth', expression: '12' })] } });
-    const toolkit = onshapePage({ fail: [] }, root);
+    element.nodes[3] = backbone({ ...element.nodes[3]!.attributes, namespace: 'd9::v8::e123::m456', featureMsg: { parameters: [message('bsedit.GBTMParameterQuantity', { parameterId: 'teeth', expression: '12' })] } });
+    const specs = [{ gbtSpec: { featureType: 'gear', namespace: 'd9::v8::e123::m456', linkedLocationName: 'Gears / V8 / Gear tools' } }];
+    const toolkit = onshapePage({ fail: [] }, { ...root, btTs: { ...root.btTs, elements: { featureSpecs: { FeatureSpecManager: { instance: { partStudioElementIdToFeatureSpecSet: { e1: { specs } } } } } } } });
     expect(toolkit.call('partStudio.feature', { id: 'F2' })).toEqual({
       value: {
         id: 'F2',
@@ -411,7 +414,7 @@ describe('onshapePage', () => {
     });
     expect(toolkit.call('partStudio.feature', { id: 'F9' })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('F9') } });
     // A custom feature reads the same way, with the Feature Studio it is from.
-    expect(toolkit.call('partStudio.feature', { id: 'F3' })).toMatchObject({ value: { id: 'F3', from: 'e123::m456', parameters: { teeth: '12' } } });
+    expect(toolkit.call('partStudio.feature', { id: 'F3' })).toMatchObject({ value: { id: 'F3', from: 'Gears / V8 / Gear tools', parameters: { teeth: '12' } } });
   });
 
   it("reads a sketch's entities where the 3D view draws them, in millimetres in the sketch's plane, with its constraints and dimensions", () => {

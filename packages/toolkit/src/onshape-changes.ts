@@ -759,20 +759,36 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const specs = use('featureSpecs');
     // A custom feature's spec is its Feature Studio's, known by the namespace that names the studio
     // and its version. The Part Studio knows those on the person's toolbar, in this document's
-    // Feature Studios, and already in its list.
+    // Feature Studios, and already in its list. A package names one as Onshape names it to people,
+    // as onshape-page.ts reads it.
+    // Onshape's name for where a custom feature is from, as its toolbar's "Feature from" says: the
+    // document, version and Feature Studio of one from another document, and in this document the
+    // Feature Studio's own name.
+    const studioName = (namespace: string, linked: unknown) => {
+      if (typeof linked === 'string' && linked.trim()) return linked.trim();
+      const studio = /(?:^|::)e(\w+)::/.exec(namespace)?.[1];
+      const tab = (call(documentModel(), 'getElements') as Node[]).find((e) => e.get('elementId') === studio);
+      return tab ? String(tab.get('name')) : namespace;
+    };
     const knownFrom = (type: string) => {
-      const set = (specs as { partStudioElementIdToFeatureSpecSet?: Record<string, { specs?: { gbtSpec?: { featureType?: unknown; namespace?: unknown } }[] } | undefined> }).partStudioElementIdToFeatureSpecSet?.[elementId]?.specs;
-      const namespaces = (Array.isArray(set) ? set : []).map((s) => s.gbtSpec).filter((g) => g?.featureType === type && typeof g.namespace === 'string' && g.namespace !== '').map((g) => String(g!.namespace));
-      return [...new Set(namespaces)];
+      const set = (specs as { partStudioElementIdToFeatureSpecSet?: Record<string, { specs?: { gbtSpec?: { featureType?: unknown; namespace?: unknown; linkedLocationName?: unknown } }[] } | undefined> }).partStudioElementIdToFeatureSpecSet?.[elementId]?.specs;
+      const found = new Map<string, string>();
+      for (const { gbtSpec: g } of Array.isArray(set) ? set : []) {
+        if (g?.featureType !== type || typeof g.namespace !== 'string' || g.namespace === '') continue;
+        found.set(g.namespace, studioName(g.namespace, g.linkedLocationName));
+      }
+      return [...found].map(([namespace, name]) => ({ namespace, name }));
     };
     const specFor = (type: string, from?: string) => {
       const found = (namespace: string) => call(specs, 'getFeatureSpec', type, namespace) as Any | null;
       // Onshape's spec manager also holds other Part Studios' specs, which this one's server refuses.
-      let spec = from && !knownFrom(type).includes(from) ? null : found(from ?? '');
+      const places = from === undefined || from === '' ? [] : knownFrom(type).filter((place) => place.name === from);
+      if (places.length > 1) throw new RangeError(`This Part Studio knows ${type} from ${places.length} Feature Studios named ${from}. Rename one in Onshape, then try again.`);
+      let spec = from ? (places[0] ? found(places[0].namespace) : null) : found('');
       if (!spec && from === undefined) {
-        const places = knownFrom(type);
-        if (places.length > 1) throw new RangeError(`This Part Studio knows ${type} from ${places.length} Feature Studios: ${places.join(', ')}. Say which with from.`);
-        if (places.length === 1) spec = found(places[0]!);
+        const all = knownFrom(type);
+        if (all.length > 1) throw new RangeError(`This Part Studio knows ${type} from ${all.length} Feature Studios: ${all.map((place) => place.name).join(', ')}. Say which with from.`);
+        if (all.length === 1) spec = found(all[0]!.namespace);
       }
       if (spec && has(spec, 'getBTFeatureSpec')) return spec;
       if (from) throw new RangeError(`This Part Studio knows no feature of type ${type} from ${from}. partStudio.featureTypes lists the features it knows and where each is from.`);
@@ -839,8 +855,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     };
 
     // Onshape's own quick edit of a feature's parameters.
-    const editing = (featureId: string, type: string, parameters: Record<string, PlannedValue>, from = ''): Prepared => {
-      const spec = specFor(type, from);
+    // A feature in the list names its Feature Studio by Onshape's namespace.
+    const editing = (featureId: string, type: string, parameters: Record<string, PlannedValue>, namespace = ''): Prepared => {
+      const custom = namespace ? (call(specs, 'getFeatureSpec', type, namespace) as Any | null) : null;
+      if (namespace && !has(custom, 'getBTFeatureSpec')) throw new RangeError(`This Part Studio does not know the Feature Studio ${featureId} is from, so cadflow cannot check its parameters.`);
+      const spec = custom ?? specFor(type, '');
       // Checked now against a default feature of the type; sent against the feature as it is.
       fillAll((call(flc, 'createBelScriptFeature', spec) as Msg).parameters as Msg[], type, spec, parameters);
       const current = () => (node(featureId).get('featureMsg') as Msg).parameters as Msg[];

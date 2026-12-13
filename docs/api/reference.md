@@ -2438,7 +2438,7 @@ A kind of feature a Part Studio offers, as its toolbar and dialogs know it.
 |---|---|---|
 | `type` | `string` | The type a change adds it by, such as `extrude`. |
 | `name` | `string` | The name Onshape shows, such as `Extrude`. |
-| `from` | `string \| null` | For a custom feature, the Feature Studio and version it is from, in Onshape's own form, such as `d<document>::v<version>::e<element>::m<microversion>`. `null` for one of Onshape's own. |
+| `from` | `string \| null` | For a custom feature, where it is from, as Onshape's toolbar names it: the document, version and Feature Studio of one from another document, such as `FRC tools / V17 / Belt`, or the Feature Studio's own name, such as `Feature Studio 1`, in this document. `null` for one of Onshape's own. |
 | `parameters` | `FeatureTypeParameter[]` | Its parameters, in the order of its dialog. |
 
 ### Parameters

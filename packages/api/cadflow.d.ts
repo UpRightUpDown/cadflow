@@ -237,8 +237,9 @@ export interface FeatureType {
   /** The name Onshape shows, such as `Extrude`. */
   name: string;
   /**
-   * For a custom feature, the Feature Studio and version it is from, in Onshape's own form, such as
-   * `d<document>::v<version>::e<element>::m<microversion>`. `null` for one of Onshape's own.
+   * For a custom feature, where it is from, as Onshape's toolbar names it: the document, version and
+   * Feature Studio of one from another document, such as `FRC tools / V17 / Belt`, or the Feature
+   * Studio's own name, such as `Feature Studio 1`, in this document. `null` for one of Onshape's own.
    */
   from: string | null;
   /** Its parameters, in the order of its dialog. */

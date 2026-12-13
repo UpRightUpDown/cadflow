@@ -354,6 +354,22 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   // Onshape's kinds of sketch constraint, by the number its messages carry.
   const constraintNames = ['none', 'coincident', 'parallel', 'vertical', 'horizontal', 'perpendicular', 'concentric', 'mirror', 'midpoint', 'tangent', 'equal', 'length', 'distance', 'angle', 'radius', 'normal', 'fix', 'projected', 'offset', 'circularPattern', 'pierce', 'linearPattern', 'majorDiameter', 'minorDiameter', 'quadrant', 'diameter', 'silhouetted', 'centerlineDimension', 'intersected', 'rho', 'equalCurvature', 'bezierDegree', 'freeze', 'equalCurvatureG3'];
 
+  // Onshape's name for where a custom feature is from, as its toolbar's "Feature from" says: the
+  // document, version and Feature Studio of one from another document, and in this document the
+  // Feature Studio's own name. Its namespace stays inside the toolkit; onshape-changes.ts finds it
+  // again from this name.
+  const studioName = (namespace: string, linked?: unknown) => {
+    if (linked === undefined) {
+      const set = (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: { gbtSpec?: { namespace?: unknown; linkedLocationName?: unknown } }[] } | undefined> }).partStudioElementIdToFeatureSpecSet[String(get(use('activeElement'), 'elementId'))]?.specs;
+      linked = (Array.isArray(set) ? set : []).find((s) => s.gbtSpec?.namespace === namespace)?.gbtSpec?.linkedLocationName;
+    }
+    if (typeof linked === 'string' && linked.trim()) return linked.trim();
+    const studio = /(?:^|::)e(\w+)::/.exec(namespace)?.[1];
+    const document = use('documentModel') as { getElements?: () => unknown[] };
+    const tab = (typeof document.getElements === 'function' ? document.getElements() : []).find((e) => get(e, 'elementId') === studio);
+    return tab ? String(get(tab, 'name')) : namespace;
+  };
+
   const functions: Record<string, { places: ToolkitPlace[]; needs: string[]; run: (args: Record<string, unknown>) => unknown }> = {
     'document.info': {
       places: ['onshape', 'partStudio', 'assembly'],
@@ -386,7 +402,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const node = featureNode(args.id);
         const message = get(node, 'featureMsg') as { parameters?: unknown } | undefined;
         if (!Array.isArray(message?.parameters)) throw new Missing("Found the feature, but not in the shape cadflow expects.");
-        return { ...listed(node), from: String(get(node, 'namespace') ?? '') || null, parameters: valuesOf(message.parameters as Msg[]) };
+        const namespace = String(get(node, 'namespace') ?? '');
+        return { ...listed(node), from: namespace ? studioName(namespace) : null, parameters: valuesOf(message.parameters as Msg[]) };
       },
     },
     // A sketch's message keeps its entities where they were drawn, before Onshape solved them, so
@@ -518,7 +535,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             ...(kind === 'list' ? { items: (p.parameters ?? []).map(parameter) } : {}),
           };
         };
-        type Specs = { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; parameters: Spec[] } }[];
+        type Specs = { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; linkedLocationName?: string; parameters: Spec[] } }[];
         const elementId = String(get(use('activeElement'), 'elementId'));
         const specs = () => (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: Specs } | undefined> }).partStudioElementIdToFeatureSpecSet[elementId]?.specs;
         // Onshape loads the specs a while after the Part Studio shows.
@@ -526,7 +543,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           specs()!
             .map((s) => s.gbtSpec!)
             .filter(Boolean)
-            .map((g) => ({ type: g.featureType, name: g.featureTypeName, from: g.namespace || null, parameters: g.parameters.map(parameter) }))
+            .map((g) => ({ type: g.featureType, name: g.featureTypeName, from: g.namespace ? studioName(g.namespace, g.linkedLocationName ?? '') : null, parameters: g.parameters.map(parameter) }))
             // Onshape's own first, so the first of a type is the one a change adds when given no from,
             // as long as no other Feature Studio has that type without one of Onshape's.
             .toSorted((a, b) => Number(a.from !== null) - Number(b.from !== null)),
