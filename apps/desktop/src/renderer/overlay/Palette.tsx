@@ -45,7 +45,8 @@ export function Palette({ state }: { state: ShellState }) {
                 data-tour={tourCommands[command.id]}
                 onSelect={() => {
                   // The palette closes first, so a command that opens a screen or focuses a page keeps it.
-                  void close().then(() => run(command.id));
+                  // If a package stops the close, the palette stays and nothing runs behind it.
+                  void close().then((closed) => closed && run(command.id));
                 }}
               >
                 <span className="flex-1 truncate">{command.title}</span>

@@ -34,9 +34,12 @@ export async function call<D extends OperationDefinition>(definition: D, args: A
   return definition.result.parse(answer.result) as ResultOf<D>;
 }
 
-/** Runs a command by id, as its key would. The main process says why if it fails. */
-export async function run(id: string, args?: Record<string, number>): Promise<void> {
-  await call(commandsRun, args ? { id, args } : { id }).catch(() => {});
+/** Runs a command by id, as its key would, and answers whether it ran: not if it failed, which the main process says, or a package stopped it. */
+export async function run(id: string, args?: Record<string, number>): Promise<boolean> {
+  return call(commandsRun, args ? { id, args } : { id }).then(
+    (answer) => !answer.stoppedBy,
+    () => false,
+  );
 }
 
 /** The latest state from the main process, checked where it enters. */
