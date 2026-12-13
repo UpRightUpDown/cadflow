@@ -35,6 +35,7 @@ import {
   packagesTurnOff,
   packagesTurnOn,
   toolkitChecks,
+  type PackageInfo,
 } from '@cadflow/contracts/package';
 import {
   packagesAgree,
@@ -85,8 +86,8 @@ export function registerBrowserOperations(
   operations.handle(tabsList, () => ({ tabs: tabs().list() }));
   operations.handle(tabsOpen, async ({ url }) => ({ tab: await tabs().open(url, { wait: true }) }));
   operations.handle(tabsSwitch, ({ id }) => ({ tab: tabs().switch(id) }));
-  // The shell's buttons and outside control close, reopen and quit through the commands, so a
-  // package's chain hears them as it hears the keys.
+  // The shell's buttons and outside control close, reopen, quit and add a package from a folder
+  // through the commands, so a package's chain hears them as it hears the keys.
   operations.handle(tabsClose, async ({ id }, caller) => {
     // Checked first, so a wrong id is tab-not-found and no package's chain hears of it.
     if (!tabs().list().some((tab) => tab.id === id)) throw new OperationError('tab-not-found', 'No open tab has that id.');
@@ -128,9 +129,9 @@ export function registerBrowserOperations(
     if (caller.via === 'outside') shell().setScreen('packages');
     return { package: review };
   });
-  operations.handle(packagesChooseFolder, async () => {
-    const path = await browser.chooseFolder();
-    return path === null ? {} : { package: await installs.install(path) };
+  operations.handle(packagesChooseFolder, async (_args, caller) => {
+    const { value, stoppedBy } = await commands.run('packages.addFolder', { source: sourceOf(caller) });
+    return { ...(value === undefined ? {} : { package: value as PackageInfo }), ...(stoppedBy ? { stoppedBy } : {}) };
   });
   operations.handle(packagesAgree, async ({ id, review }) => ({ package: await installs.agree(id, review) }));
   operations.handle(packagesDecline, ({ id }) => {

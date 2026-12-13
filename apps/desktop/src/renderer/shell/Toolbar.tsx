@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, CircleAlert, Menu, RotateCw, X } from 'lucide-react';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { tabsNavigate, type Tab } from '@cadflow/contracts/operations';
-import { shellShow, type ShellState } from '@cadflow/contracts/shell';
+import type { ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, run, useShellEvent } from '../bridge.ts';
@@ -111,7 +111,7 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
             variant="ghost"
             size="sm"
             className="max-w-[40%] text-warning"
-            onClick={() => void call(shellShow, { screen: problem.file === 'keys.json' ? 'keys' : problem.file === 'settings.json' ? 'settings' : 'packages' })}
+            onClick={() => run(problem.file === 'keys.json' ? 'keys.open' : problem.file === 'settings.json' ? 'settings.open' : 'packages.open')}
           >
             <CircleAlert className="size-3.5" strokeWidth={1.75} />
             <span className="truncate">

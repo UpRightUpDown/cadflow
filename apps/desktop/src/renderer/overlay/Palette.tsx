@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { commandsRun, shellShow, type ShellState } from '@cadflow/contracts/shell';
+import type { ShellState } from '@cadflow/contracts/shell';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@cadflow/ui/components/command';
 import { Kbd } from '@cadflow/ui/components/kbd';
-import { call, run } from '../bridge.ts';
+import { run } from '../bridge.ts';
 
 const close = () => run('screen.close');
 
@@ -45,7 +45,7 @@ export function Palette({ state }: { state: ShellState }) {
                 data-tour={tourCommands[command.id]}
                 onSelect={() => {
                   // The palette closes first, so a command that opens a screen or focuses a page keeps it.
-                  void call(shellShow, { screen: null }).then(() => call(commandsRun, { id: command.id }));
+                  void close().then(() => run(command.id));
                 }}
               >
                 <span className="flex-1 truncate">{command.title}</span>

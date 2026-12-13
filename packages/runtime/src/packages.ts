@@ -186,10 +186,8 @@ export class Packages {
       packageLog: new PackageLog(),
       hosts: () => this.#runningHosts(),
       callHost: (caller, id, args) => this.#callHost(caller, id, args),
-      runCommand: (pkg, command) =>
-        void this.#commands.run(command, { source: 'shell' }).catch((error: unknown) => {
-          this.#log('warn', pkg, `${command}: ${error instanceof Error ? error.message : String(error)}`);
-        }),
+      // A click in a package's screen; whoever listens to Commands' onFinished says a failure.
+      runCommand: (_pkg, command) => void this.#commands.run(command, { source: 'shell' }).catch(() => {}),
     });
     this.hosts = new Hosts({
       spawn:

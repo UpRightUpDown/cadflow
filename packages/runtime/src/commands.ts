@@ -37,17 +37,20 @@ export interface CommandFinished {
   error?: { code: string; message: string };
 }
 
+/** Hears each command that finished, and what a failed one threw, for cadflow's own log only. */
+type FinishedListener = (event: CommandFinished, error?: unknown) => void;
+
 /** The one command system: the palette, keys, packages and outside control run through it. */
 export class Commands {
   readonly #specs = new Map<string, CommandSpec>();
   #chain: CommandChain = async (event, final) => ({ value: await final(event) });
-  readonly #finished = new Set<(event: CommandFinished) => void>();
+  readonly #finished = new Set<FinishedListener>();
 
   setChain(chain: CommandChain): void {
     this.#chain = chain;
   }
 
-  onFinished(listener: (event: CommandFinished) => void): () => void {
+  onFinished(listener: FinishedListener): () => void {
     this.#finished.add(listener);
     return () => this.#finished.delete(listener);
   }
@@ -108,12 +111,12 @@ export class Commands {
     } catch (error) {
       // An error nobody documented may name files or internals, as outside control's own calls hide.
       const known = error instanceof OperationError;
-      this.#tell({ ...done, error: known ? { code: error.code, message: error.message } : { code: 'failed', message: `${id} failed inside cadflow.` } });
+      this.#tell({ ...done, error: known ? { code: error.code, message: error.message } : { code: 'failed', message: `${id} failed inside cadflow.` } }, error);
       throw error;
     }
   }
 
-  #tell(event: CommandFinished): void {
-    for (const listener of this.#finished) listener(event);
+  #tell(event: CommandFinished, error?: unknown): void {
+    for (const listener of this.#finished) listener(event, error);
   }
 }

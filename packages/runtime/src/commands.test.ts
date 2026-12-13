@@ -70,6 +70,24 @@ describe('Commands', () => {
     ]);
   });
 
+  it('hands its listeners what a failed command threw, which outside events leave out', async () => {
+    const commands = new Commands();
+    const thrown: unknown[] = [];
+    commands.onFinished((_event, error) => thrown.push(error));
+    const bug = new TypeError('views is undefined');
+    commands.register({
+      id: 'acme.fail',
+      title: 'Fail',
+      run: () => {
+        throw bug;
+      },
+    });
+    commands.register({ id: 'acme.turn', title: 'Turn', run: () => {} });
+    await expect(commands.run('acme.fail', { source: 'key' })).rejects.toBe(bug);
+    await commands.run('acme.turn', { source: 'key' });
+    expect(thrown).toEqual([bug, undefined]);
+  });
+
   it('does not offer a command that cannot run now to the chain', async () => {
     const commands = new Commands();
     let chained = 0;

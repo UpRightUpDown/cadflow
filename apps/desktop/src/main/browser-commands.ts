@@ -86,11 +86,12 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({
     id: 'packages.addFolder',
     title: 'Add a package from a folder',
+    // Answers what waits for the person's review, or nothing when they cancel.
     run: async () => {
       const path = await browser.chooseFolder();
-      if (path === null) return;
+      if (path === null) return undefined;
       shell().setScreen('packages');
-      await browser.installs.install(path);
+      return await browser.installs.install(path);
     },
   });
   add({ id: 'bars.hide', title: 'Hide the tabs and address bar', available: () => !shell().hidden, run: () => settings.set('shell.hidden', true) });
@@ -128,4 +129,17 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
 
   add({ id: 'app.copyBookmarklet', title: 'Copy the Open in cadflow bookmarklet', run: () => browser.copyBookmarklet() });
   add({ id: 'app.quit', title: 'Quit cadflow', keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
+}
+
+/**
+ * Says why a command failed, whoever in cadflow asked for it: a key, a menu, a button or the
+ * palette. Nobody waits on those answers, so this is the one place a failure shows. An outside
+ * program gets the failure in its own answer.
+ */
+export function sayFailures(commands: Commands, report: { log: (text: string) => void; warn: (text: string) => void }): void {
+  commands.onFinished((event, error) => {
+    if (!event.error || event.source === 'outside') return;
+    report.log(`${event.command}: ${error instanceof OperationError ? error.message : String(error)}`);
+    report.warn(event.error.message);
+  });
 }

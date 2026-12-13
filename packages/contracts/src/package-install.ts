@@ -110,9 +110,13 @@ export const packagesCheckUpdates = defineOperation({
 
 export const packagesChooseFolder = defineOperation({
   name: 'packages.chooseFolder',
-  description: 'Ask the person to pick a package folder in a dialog, then get it ready to install as packages.install does. Answers no package when the person cancels.',
+  description:
+    'Ask the person to pick a package folder in a dialog, then get it ready to install as packages.install does, on the Packages screen. It runs the packages.addFolder command, so a package listening for command.running hears it. Answers no package when the person cancels.',
   access: 'full',
   args: z.object({}),
-  result: z.object({ package: packageInfo.optional() }),
+  result: z.object({
+    package: packageInfo.optional(),
+    stoppedBy: z.string().optional().describe('The package that stopped it before the dialog opened, if one did'),
+  }),
   errors: fetchErrors,
 });

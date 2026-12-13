@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ArgsOf, OperationDefinition, ResultOf } from '@cadflow/contracts/operation';
-import { callAnswer, shellEvent, shellState, type ShellEvent, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import { callAnswer, commandsRun, shellEvent, shellState, type ShellEvent, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 
 interface Bridge {
   call(name: string, args: unknown): Promise<unknown>;
@@ -34,9 +34,9 @@ export async function call<D extends OperationDefinition>(definition: D, args: A
   return definition.result.parse(answer.result) as ResultOf<D>;
 }
 
-/** Runs a command by id, as its key would. A failure is shown where it matters, not here. */
-export function run(id: string): void {
-  void window.cadflow.call('commands.run', { id });
+/** Runs a command by id, as its key would. The main process says why if it fails. */
+export async function run(id: string): Promise<void> {
+  await call(commandsRun, { id }).catch(() => {});
 }
 
 /** The latest state from the main process, checked where it enters. */
