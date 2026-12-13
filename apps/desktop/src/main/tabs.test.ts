@@ -299,6 +299,22 @@ describe('a tab in a window of its own, asked for by id', () => {
   });
 });
 
+describe('Tabs.find', () => {
+  const parts = 'cadflow-package://acme/tabs/parts.html';
+
+  it('finds the tab a package page shows in, in the strip or a window, and nothing once it closed', async () => {
+    const strip = tabs();
+    expect(strip.find(parts)).toBeUndefined();
+    const tab = await strip.show(parts);
+    made.at(-1)!.url = `${parts}#details`;
+    expect(strip.find(parts)).toBe(tab.id);
+    strip.toWindow(tab.id);
+    expect(strip.find(parts)).toBe(tab.id);
+    await strip.close(tab.id);
+    expect(strip.find(parts)).toBeUndefined();
+  });
+});
+
 describe('Tabs.show with more than one tab of a package', () => {
   const parts = 'cadflow-package://acme/tabs/parts.html';
   const report = 'cadflow-package://acme/tabs/report.html';

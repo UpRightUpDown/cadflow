@@ -4,7 +4,7 @@ import { Script } from 'node:vm';
 import type { Problem } from '@cadflow/contracts/operations';
 import { getNodeValue, parse } from 'jsonc-parser';
 import { z } from 'zod';
-import { manifest as manifestSchema, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
+import { manifest as manifestSchema, tabCommands, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
 import { packageTabUrl, type PackageTabAnswer, type PackageTabCall } from '@cadflow/contracts/package-tab';
 import type { Frame, JsonObject, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
@@ -91,6 +91,15 @@ const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', '
 const hostErrors = ['host-stopped', 'host-off', 'package-off', 'no-handler'];
 const failure = (code: string, message: string): FunctionAnswer => ({ error: { code, message } });
 
+// A package's commands with its tabs' show and close commands, which its page code and its tabs may run.
+const ownCommands = (m: Manifest): { id: string; title: string }[] => [
+  ...m.commands.map((c) => ({ id: c.id, title: c.title })),
+  ...m.tabs.flatMap((t) => [
+    { id: tabCommands(t.id).show, title: `Show ${t.title}` },
+    { id: tabCommands(t.id).close, title: `Close ${t.title}` },
+  ]),
+];
+
 const header = `// The packages you turned on, by id, in the order they run. The packages screen writes here too.
 {
   "on": []
@@ -154,8 +163,12 @@ export class Packages {
   /** A newer release of a package that waits for the person to agree, as packages.list shows it. */
   waitingUpdate: (id: string) => PackageInfo['update'] = () => undefined;
 
-  /** Opens a tab at a package tab's address, or switches to one showing it already. The desktop app sets it. */
-  openTab: (url: string) => Promise<unknown> = () => Promise.reject(new OperationError('not-available', 'Tabs cannot open here.'));
+  /** Where packages' own tabs open and close, by the address of their page. The desktop app sets it. */
+  ownTabs: { show: (url: string) => Promise<unknown>; close: (url: string) => Promise<void>; isOpen: (url: string) => boolean } = {
+    show: () => Promise.reject(new OperationError('not-available', 'Tabs cannot open here.')),
+    close: async () => {},
+    isOpen: () => false,
+  };
 
   /** Why the last update check refused a package's update, as packages.list shows it. */
   refusedUpdate: (id: string) => string | undefined = () => undefined;
@@ -639,7 +652,7 @@ export class Packages {
         return this.#callOut(id, call.function, call.args as JsonObject);
       case 'command':
         // Its own commands only, as its page code runs them from its screen pieces.
-        if (!m.commands.some((c) => c.id === call.id) && !m.tabs.some((t) => t.id === call.id)) return failure('command-not-found', `${m.name} declares no command ${call.id}.`);
+        if (!ownCommands(m).some((c) => c.id === call.id)) return failure('command-not-found', `${m.name} declares no command ${call.id}.`);
         return this.#commands.run(call.id, { args: call.args as JsonObject, source: 'shell' }).then(
           ({ value, stoppedBy }) => (stoppedBy ? failure('stopped', `${call.id} was stopped by ${stoppedBy}.`) : { value }),
           (error: unknown) => failure(error instanceof OperationError ? error.code : 'failed', error instanceof Error ? error.message : String(error)),
@@ -735,7 +748,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: [...m.commands, ...m.tabs].map((c) => ({ id: c.id, title: c.title })) }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: ownCommands(m) }];
     });
   }
 
@@ -1002,8 +1015,11 @@ ${code}
       }
       for (const t of m.tabs) {
         const url = packageTabUrl(p.id, t.page);
+        const { show, close } = tabCommands(t.id);
+        const on = () => this.#active.has(p.id);
         removes.push(
-          this.#commands.register({ id: t.id, title: t.title, package: p.id, ...(t.keys ? { keys: t.keys } : {}), available: () => this.#active.has(p.id), run: () => this.openTab(url) }),
+          this.#commands.register({ id: show, title: `Show ${t.title}`, package: p.id, ...(t.keys ? { keys: t.keys } : {}), available: on, run: () => this.ownTabs.show(url) }),
+          this.#commands.register({ id: close, title: `Close ${t.title}`, package: p.id, available: () => on() && this.ownTabs.isOpen(url), run: () => this.ownTabs.close(url) }),
         );
       }
       p.removeCommands = removes;
@@ -1113,7 +1129,13 @@ ${code}
       commands: [
         ...(m?.commands ?? []).map((c) => ({ id: c.id, title: c.title, places: c.places, keys: on ? keysOf(c.id) : (c.keys ?? []) })),
         // A tab opens from anywhere.
-        ...(m?.tabs ?? []).map((t) => ({ id: t.id, title: t.title, places: ['app' as const], keys: on ? keysOf(t.id) : (t.keys ?? []) })),
+        ...(m?.tabs ?? []).flatMap((t) => {
+          const { show, close } = tabCommands(t.id);
+          return [
+            { id: show, title: `Show ${t.title}`, places: ['app' as const], keys: on ? keysOf(show) : (t.keys ?? []) },
+            { id: close, title: `Close ${t.title}`, places: ['app' as const], keys: on ? keysOf(close) : [] },
+          ];
+        }),
       ],
       settings: (m?.settings ?? []).map((s) => ({ id: s.id, title: s.title })),
       functions: (m?.functions ?? []).map((f) => ({ id: f.id, description: f.description })),

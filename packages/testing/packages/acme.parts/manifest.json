@@ -36,5 +36,5 @@
       "args": { "type": "object", "properties": { "file": { "type": "string" }, "url": { "type": "string" }, "program": { "type": "string" } } }
     }
   ],
-  "tabs": [{ "id": "acme.parts.browser", "title": "Open the parts browser", "page": "tabs/browser.html" }]
+  "tabs": [{ "id": "acme.parts.browser", "title": "Parts browser", "page": "tabs/browser.html" }]
 }

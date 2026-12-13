@@ -76,7 +76,7 @@ Editing this file by hand has the same effect as the switches. cadflow applies a
 
 A package's page code runs only in Onshape document tabs, never on the sign-in page or another site. Each package runs apart from Onshape's code and from every other package's, and sees only its own settings. Page code cannot read your files or make network requests of its own.
 
-A package can open a tab of its own, such as a parts browser, from a command in the palette. That tab shows a page from the package's folder. It shares nothing with your Onshape tabs, your Onshape sign-in included, and makes no network requests. To keep it beside Onshape, such as on a second screen, run **Move tab to its own window** from the palette while it is on screen; **Move tab back to the strip** puts it back. It opens in its window, where you left it, until you move it back.
+A package can open a tab of its own, such as a parts browser, with a Show command in the palette, such as **Show Parts browser**, and its Close command closes it. That tab shows a page from the package's folder. It shares nothing with your Onshape tabs, your Onshape sign-in included, and makes no network requests. To keep it beside Onshape, such as on a second screen, run **Move tab to its own window** from the palette while it is on screen; **Move tab back to the strip** puts it back. It opens in its window, where you left it, until you move it back.
 
 A package can also have a host: a process of its own on your computer, where it does work outside the page. A host gets only what the package asks for, and the **Packages** screen lists each before you turn it on:
 

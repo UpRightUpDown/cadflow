@@ -138,9 +138,10 @@ describe('the tabs a manifest declares', () => {
     expect(problems([{ id: 'acme.parts', title: 'Parts', page: 'tabs/parts.html' }])).toEqual([]);
   });
 
-  it('starts each id with the package id, and keeps it apart from its commands, since each tab is a command', () => {
+  it("starts each id with the package id, and keeps its show and close commands apart from the package's commands", () => {
     expect(problems([{ id: 'globex.parts', title: 'Parts', page: 'parts.html' }])).toEqual(["tabs.0.id: Start it with the package's id: acme."]);
-    expect(problems([{ id: 'acme.count', title: 'Parts', page: 'parts.html' }])).toEqual(['tabs.0.id: acme.count is already a command of this package']);
+    const clash = manifest.safeParse({ ...base, commands: [{ id: 'acme.parts.close', title: 'Close' }], tabs: [{ id: 'acme.parts', title: 'Parts', page: 'parts.html' }] });
+    expect(clash.error?.issues.map((issue) => issue.message)).toEqual(['acme.parts.close is already a command of this package']);
   });
 
   it('takes only an HTML file inside the package folder', () => {

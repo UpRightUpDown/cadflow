@@ -1230,13 +1230,13 @@
           "id": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]*(\\.[a-zA-Z][a-zA-Z0-9-]*)+$",
-            "description": "The tab's id: your package's id, a dot, then a name of its own, such as acme.parts. It is also the command that opens the tab"
+            "description": "The tab's id: your package's id, a dot, then a name of its own, such as acme.parts. cadflow gives it the commands <id>.show and <id>.close"
           },
           "title": {
             "type": "string",
             "minLength": 1,
             "maxLength": 80,
-            "description": "What the palette shows for the command that opens it, such as Parts browser. The tab shows the title of its page"
+            "description": "Its name in the palette, as in Show Parts browser and Close Parts browser. The tab shows the title of its page"
           },
           "page": {
             "type": "string",
@@ -1244,7 +1244,7 @@
             "description": "The page the tab shows: an HTML file in the package folder. It and the files it loads come only from the package folder"
           },
           "keys": {
-            "description": "Suggested keys. They apply only where the person has not chosen otherwise, and the person can change them",
+            "description": "Suggested keys for its show command. They apply only where the person has not chosen otherwise, and the person can change them",
             "maxItems": 4,
             "type": "array",
             "items": {

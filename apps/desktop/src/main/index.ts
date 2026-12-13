@@ -441,7 +441,14 @@ const browser = {
   },
 };
 registerBrowserCommands(commands, browser);
-packages.openTab = (url) => browser.shell().tabs.show(url);
+packages.ownTabs = {
+  show: (url) => browser.shell().tabs.show(url),
+  close: async (url) => {
+    const id = shell?.tabs.find(url);
+    if (id !== undefined) await shell!.tabs.close(id);
+  },
+  isOpen: (url) => shell?.tabs.find(url) !== undefined,
+};
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));

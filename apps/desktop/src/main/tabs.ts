@@ -144,17 +144,27 @@ export class Tabs {
 
   /** Brings the tab showing this address on screen, or opens one: a package's tab opens once. */
   async show(url: string): Promise<Tab> {
-    const at = readPackageTabUrl(url)?.id;
-    const all = [...this.#entries.values()];
-    // The tab at this address; else the one it was shown in, while that shows a page of the same
-    // package; else one at the same page, such as a restored tab whose address had a fragment.
-    const open =
-      all.find((entry) => this.#address(entry) === url) ??
-      all.find((entry) => at !== undefined && entry.shown === url && readPackageTabUrl(this.#address(entry))?.id === at) ??
-      all.find((entry) => at !== undefined && pageOf(this.#address(entry)) === pageOf(url));
+    const open = this.#find(url);
     const tab = open === undefined ? await this.open(url) : this.switch(open.id);
     this.#entries.get(tab.id)!.shown = url;
     return tab;
+  }
+
+  /** The id of the tab `show` would bring back for this address, in the strip or a window, if one is open. */
+  find(url: string): number | undefined {
+    return this.#find(url)?.id;
+  }
+
+  // The tab at this address; else the one it was shown in, while that shows a page of the same
+  // package; else one at the same page, such as a restored tab whose address had a fragment.
+  #find(url: string): Entry | undefined {
+    const at = readPackageTabUrl(url)?.id;
+    const all = [...this.#entries.values()];
+    return (
+      all.find((entry) => this.#address(entry) === url) ??
+      all.find((entry) => at !== undefined && entry.shown === url && readPackageTabUrl(this.#address(entry))?.id === at) ??
+      all.find((entry) => at !== undefined && pageOf(this.#address(entry)) === pageOf(url))
+    );
   }
 
   /** Closes, without asking its page and past reopening, each tab whose address fails the test, as when a package stops. */

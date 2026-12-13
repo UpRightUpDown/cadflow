@@ -25,7 +25,7 @@ Name each tab in `tabs`, with the page it shows:
 }
 ```
 
-The tab's id is also a command. **Parts browser** shows in the palette, the person can give it a key on the **Keys** screen, and an outside program runs it with `cadflow call commands.run '{"id": "acme.browser"}'`. A tab can suggest keys for it in `keys`, as a command does. Running it opens the tab, or brings it on screen if it is open already. The tab shows the title your page's `<title>` gives it.
+cadflow gives each tab two commands, as it does a panel: **Show Parts browser** (`acme.browser.show`) and **Close Parts browser** (`acme.browser.close`). They show in the palette, the person can give them keys on the **Keys** screen, and an outside program runs them, as in `cadflow call commands.run '{"id": "acme.browser.show"}'`. A tab can suggest keys for its show command in `keys`, as a command does. Show opens the tab, or brings it on screen if it is open already. Close is offered only while the tab is open. The tab shows the title your page's `<title>` gives it.
 
 A package with only tabs needs neither page code nor host code. A tab that reads files, the network or programs calls your host code for it.
 

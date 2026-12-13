@@ -1,10 +1,10 @@
-// A package's own tab, with no Onshape sign-in. Acme parts opens its parts browser by its command,
-// which the palette offers: a page from its folder, in a tab beside the others, that reads the
+// A package's own tab, with no Onshape sign-in. Acme parts opens its parts browser by its show
+// command, which the palette offers: a page from its folder, in a tab beside the others, that reads the
 // parts list through its host function and its folder setting. The page's network request and the
 // script written inside it are refused. Running the command again brings the same tab back on
 // screen. Moved to a window of its own, it leaves the strip, comes back in its window after a
-// restart, and goes back to the strip. Started with the package off, it does not come back, and
-// turning the package off closes it, in the strip or in its window.
+// restart, goes back to the strip, and its close command closes it. Started with the package off,
+// it does not come back, and turning the package off closes it, in the strip or in its window.
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -42,7 +42,7 @@ try {
 
   // Its command opens the tab, which reads the parts list through the host.
   const mark = await logMark(client);
-  await client.call(commandsRun, { id: 'acme.parts.browser' });
+  await client.call(commandsRun, { id: 'acme.parts.browser.show' });
   console.log(`  ${await logLine(client, 'acme.parts browser: showed', mark)}`);
   const network = await logLine(client, 'acme.parts browser: the network', mark);
   assert.match(network, /refused/);
@@ -60,7 +60,7 @@ try {
 
   // Run again from another tab, it brings the same tab back rather than open a second.
   await client.call(tabsSwitch, { id: page.id });
-  await client.call(commandsRun, { id: 'acme.parts.browser' });
+  await client.call(commandsRun, { id: 'acme.parts.browser.show' });
   assert.equal((await browserTabs(client)).length, 1);
   assert.equal((await tabs(client)).find((tab) => tab.active)?.id, browser.id);
   await first.windowShot('parts-browser-in-the-strip');
@@ -74,7 +74,7 @@ try {
   assert.equal((await tabs(client)).find((tab) => tab.active)?.id, page.id);
   await first.screenshot('parts-browser-window', windowed.id);
   await first.windowShot('strip-without-the-window');
-  await client.call(commandsRun, { id: 'acme.parts.browser' });
+  await client.call(commandsRun, { id: 'acme.parts.browser.show' });
   assert.deepEqual((await browserTabs(client)).map((tab) => [tab.id, tab.window]), [[browser.id, true]]);
   console.log('  moved to a window of its own, it left the strip, and its command brought the window forward');
 } finally {
@@ -97,6 +97,9 @@ try {
   assert.equal(home.active, true);
   await second.windowShot('back-in-the-strip');
   console.log('  moved back, it is the tab on screen in the strip');
+  await client.call(commandsRun, { id: 'acme.parts.browser.close' });
+  assert.deepEqual(await browserTabs(client), []);
+  console.log('  its close command closed it');
 } finally {
   await second.quit();
 }
@@ -108,7 +111,7 @@ try {
   assert.deepEqual(await browserTabs(client), []);
   console.log('  started with Acme parts off, its tab did not come back');
   await client.call(packagesTurnOn, { id: 'acme.parts' });
-  await client.call(commandsRun, { id: 'acme.parts.browser' });
+  await client.call(commandsRun, { id: 'acme.parts.browser.show' });
   const [browser] = await browserTabs(client);
   assert.ok(browser);
   assert.equal(browser.window, undefined, 'moved back to the strip, it opens there again');
@@ -120,7 +123,7 @@ try {
 
   // In a window of its own, the window closes with the package.
   await client.call(packagesTurnOn, { id: 'acme.parts' });
-  await client.call(commandsRun, { id: 'acme.parts.browser' });
+  await client.call(commandsRun, { id: 'acme.parts.browser.show' });
   await client.call(commandsRun, { id: 'tabs.toWindow' });
   assert.equal((await browserTabs(client))[0]?.window, true);
   await client.call(packagesTurnOff, { id: 'acme.parts' });
