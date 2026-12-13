@@ -1757,19 +1757,22 @@ describe('startPage', () => {
       }
     });
 
-    it("runs code in a package's world and answers what it returns, or where it failed", async () => {
+    it("runs code in a package's world and answers what it returns, or what it threw and where", async () => {
       const page = tab();
       await page.send(packages([pkg('acme.a', 'globalThis.made = 41;')]));
       await page.send({ type: 'eval', call: 1, package: 'acme.a', code: 'return { made: made + 1, view: cadflow.settings.get("acme.a.view"), info: await cadflow.document.info() };' });
       await page.send({ type: 'eval', call: 2, package: 'acme.a', code: 'const a = 1;\nthrow new Error("Not here.");' });
       await page.send({ type: 'eval', call: 3, package: 'acme.a', code: 'return () => 1;' });
       await page.send({ type: 'eval', call: 4, package: 'acme.b', code: 'return 1;' });
+      await page.send({ type: 'eval', call: 5, package: 'acme.a', code: 'throw Object.assign(new Error("No Part Studio."), { code: "wrong-place" });' });
       await page.settle();
-      expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: { made: 42, view: 'top', info: 'toolkit answer' } }, { type: 'result', call: 3 }]);
-      expect(page.of('error')).toEqual([
-        { type: 'error', call: 2, code: 'failed', message: 'Not here. (line 2 of the code)' },
-        { type: 'error', call: 4, code: 'package-off', message: 'acme.b is not running in this tab.' },
+      expect(page.of('result')).toEqual([
+        { type: 'result', call: 1, value: { result: { made: 42, view: 'top', info: 'toolkit answer' } } },
+        { type: 'result', call: 2, value: { error: { code: 'failed', message: 'Not here. (line 2 of the code)' } } },
+        { type: 'result', call: 3, value: {} },
+        { type: 'result', call: 5, value: { error: { code: 'wrong-place', message: 'No Part Studio. (line 1 of the code)' } } },
       ]);
+      expect(page.of('error')).toEqual([{ type: 'error', call: 4, code: 'package-off', message: 'acme.b is not running in this tab.' }]);
     });
   });
 

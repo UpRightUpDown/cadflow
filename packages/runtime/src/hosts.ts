@@ -3,11 +3,11 @@ import { basename } from 'node:path';
 import { hostMessage, largestHostFile, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
 import type { Frame, JsonObject, NoticeOptions, PackageRequest } from '@cadflow/contracts/page';
 import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
-import type { Manifest } from '@cadflow/contracts/package';
+import { hostCallErrors, type Manifest } from '@cadflow/contracts/package';
 import { checkedAnswer, type FunctionAnswer } from './functions.ts';
 import { failureLine, isFault, loggedError, type Located, type PackageLog } from './package-log.ts';
 import { bytesOf, programPathsOf } from './package-hosts.ts';
-import { OperationError } from './operations.ts';
+import { failureOf, OperationError } from './operations.ts';
 
 type Level = 'info' | 'warn' | 'error';
 
@@ -15,7 +15,7 @@ type Level = 'info' | 'warn' | 'error';
 type HostAnswer = FunctionAnswer | { error: { code: string; message: string; frames?: Frame[] } };
 
 // The errors a host gives for itself, which reach a caller as they are.
-const hostErrors = ['host-stopped', 'host-off', 'package-off', 'no-handler'];
+const hostErrors = [...Object.keys(hostCallErrors), 'package-off', 'no-handler'];
 
 /** One host's process, as the main process reaches it: Electron run as Node, or a test's own. */
 export interface HostProcess {
@@ -316,7 +316,7 @@ export class Hosts {
       await running.started;
     } catch (error) {
       running.calls.delete(call);
-      return { answer: { error: { code: error instanceof OperationError ? error.code : 'failed', message: error instanceof Error ? error.message : String(error) } } };
+      return { answer: { error: failureOf(error, `${spec.name}'s host`) } };
     }
     // It may have stopped while it started.
     if (!running.calls.has(call)) return { answer: await answer };
@@ -460,7 +460,7 @@ export class Hosts {
     const placeholder = -call;
     running.calls.set(placeholder, () => {});
     void work()
-      .catch((error: unknown): FunctionAnswer => ({ error: { code: error instanceof OperationError ? error.code : 'failed', message: error instanceof Error ? error.message : String(error) } }))
+      .catch((error: unknown): FunctionAnswer => ({ error: failureOf(error, `${running.spec.name}'s request`) }))
       .then((answer) => {
         running.calls.delete(placeholder);
         if (this.#running.get(running.spec.id) !== running || running.stopping) return;

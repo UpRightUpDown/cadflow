@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
 import { tabId, tabNotFound } from './operations.ts';
-import { packageNotFound } from './package.ts';
+import { callFailure, packageNotFound } from './package.ts';
 
 // What a developer, or their agent, uses to see a package at work.
 
@@ -58,13 +58,18 @@ export const packagesEval = defineOperation({
     code: z.string().min(1).max(100_000),
     tab: tabId.optional(),
   }),
-  result: z.object({ result: z.json().optional().describe('What the code returned, if anything') }),
+  result: z.object({
+    result: z.json().optional().describe('What the code returned, if anything'),
+    error: callFailure.optional().describe('What the code threw, if it threw: its code, such as a toolkit error\'s, or failed when it has none, and its message'),
+  }),
   errors: {
     ...packageNotFound,
     ...tabNotFound,
     'package-off': 'The package is off, or has not started in the tab.',
     'not-available': 'No tab is open, or the tab has no page yet or is not an Onshape document.',
     'invalid-args': 'The code does not parse. The message says where.',
-    failed: 'The code threw, its answer could not be turned into JSON, or it did not finish within 60 seconds.',
+    failed: 'Its answer could not be turned into JSON, the package stopped first, or it did not finish within 60 seconds.',
   },
 });
+/** What code run by `packages.eval` gave: what it returned, or what it threw. */
+export type Evaluation = z.infer<typeof packagesEval.result>;

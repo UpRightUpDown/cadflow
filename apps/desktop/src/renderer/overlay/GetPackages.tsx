@@ -1,7 +1,8 @@
 import { FolderOpen, Star } from 'lucide-react';
 import { useState } from 'react';
 import type { PackageInfo } from '@cadflow/contracts/package';
-import { packagesAgree, packagesChooseFolder, packagesDecline, packagesInstall, packagesSearch } from '@cadflow/contracts/package-install';
+import { packagesAgree, packagesChooseFolder, packagesDecline, packagesInstall, packagesSearch, type GitHubSignIn } from '@cadflow/contracts/package-install';
+import { commandsRun } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Input } from '@cadflow/ui/components/input';
 import { Kbd } from '@cadflow/ui/components/kbd';
@@ -110,11 +111,52 @@ function ReviewShape() {
   );
 }
 
+/** How private packages are reached: through the GitHub CLI's sign-in, which the person can start from here. */
+function PrivatePackages({ github }: { github: GitHubSignIn }) {
+  // A failure shows as the toolbar's quiet message, as it does from the palette, a key or the menu.
+  const signIn = () => void call(commandsRun, { id: 'packages.signInToGitHub' }).catch(() => {});
+  return (
+    <div aria-label="Private packages" className="text-xs text-muted-foreground">
+      {github.cli === 'signed-in' && (
+        <p>
+          Private repositories you can read show too: the GitHub CLI is signed in
+          {github.login && (
+            <>
+              {' '}
+              as <span className="text-foreground">{github.login}</span>
+            </>
+          )}
+          .
+        </p>
+      )}
+      {github.cli === 'signed-out' && github.code !== null && (
+        <p className="flex items-center gap-2">
+          <span>
+            Enter <span className="font-semibold tracking-wide text-foreground select-all">{github.code}</span> on GitHub's sign-in page.
+          </span>
+          <Button size="sm" variant="ghost" onClick={signIn}>
+            Open the page again
+          </Button>
+        </p>
+      )}
+      {github.cli === 'signed-out' && github.code === null && (
+        <p className="flex items-center gap-2">
+          To get packages from private repositories, sign in to GitHub.
+          <Button size="sm" variant="ghost" onClick={signIn}>
+            Sign in to GitHub
+          </Button>
+        </p>
+      )}
+      {github.cli === 'missing' && <p>To get packages from private repositories, install the GitHub CLI from cli.github.com, then sign in.</p>}
+    </div>
+  );
+}
+
 /**
  * Getting packages: paste a GitHub address or search GitHub, or pick a folder. What
  * comes back waits below for review.
  */
-export function GetPackages({ installs }: { installs: PackageInfo[] }) {
+export function GetPackages({ installs, github }: { installs: PackageInfo[]; github: GitHubSignIn }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState<'install' | 'search' | null>(null);
   const [found, setFound] = useState<Found[] | null>(null);
@@ -193,6 +235,7 @@ export function GetPackages({ installs }: { installs: PackageInfo[] }) {
           </Button>
         </Tooltip>
       </form>
+      <PrivatePackages github={github} />
       {error && <Notice tone="error">{error}</Notice>}
       {busy === 'search' && <p className="text-xs text-muted-foreground">Searching GitHub…</p>}
       {found && busy !== 'search' && (
