@@ -55,11 +55,13 @@ try {
   const tab = (await client.call(tabsOpen, { url: drawing })).tab.id;
   await logLine(client, 'acme: Started in a tab', opened);
   // The Drawing's editor loads in its frame after the tab shows; its pieces are tested once it has,
-  // found or not. Each new log line is a moment to look again.
+  // found or not. Each new log line is a moment to look again, for as long as the page itself waits.
+  const giveUp = Date.now() + 120_000;
   let { place, checks } = await client.call(toolkitChecks, {});
-  for (let after = opened; !checks.some((c) => c.piece.startsWith('drawing')); ({ place, checks } = await client.call(toolkitChecks, {}))) {
+  for (let after = opened; !checks.some((c) => c.piece.startsWith('drawing')) && Date.now() < giveUp; ({ place, checks } = await client.call(toolkitChecks, {}))) {
     after = (await client.call(logsRead, { after, wait: true })).next;
   }
+  assert.ok(checks.some((c) => c.piece.startsWith('drawing')), `The Drawing's editor was never tested. Last checks: ${JSON.stringify(checks)}`);
   assert.equal(place, 'drawing');
   const pieces = checks.filter((c) => c.piece.startsWith('drawing'));
   assert.deepEqual(pieces.filter((c) => !c.ok), [], "Every piece of the Drawing's editor must be found.");

@@ -46,7 +46,7 @@ function editor(origin = 'https://production-drawing-usw2a-1.onshape.com') {
     getXeCommandProcessor: () => ({ getCommandStarted: () => started, getCommandCounter: () => counter }),
   };
   const app = { RequestCommandList: () => Promise.resolve(commands), IsEntitiesLoaded: () => true, getXeActiveDocument: () => doc };
-  const root = { location: { origin, search: '?documentId=d1&elementId=e1' }, getXeApplication: () => app, getXeActiveDocument: () => doc };
+  const root = { location: { origin, search: '?documentId=d1&workspaceId=w1&elementId=e1' }, getXeApplication: () => app, getXeActiveDocument: () => doc };
   return { root, ran, selected, start: () => ((started = true), counter++), end: () => ((started = false), counter++) };
 }
 
@@ -63,7 +63,7 @@ const settled = async <T>(answer: T | Promise<T>): Promise<T> => {
   return result;
 };
 
-const ask = (root: unknown, name: string, args: Record<string, unknown> = {}, fail: string[] = []) => settled(onshapeDrawing({ name, args, fail, off: {}, element: 'e1' } satisfies DrawingRequest, root));
+const ask = (root: unknown, name: string, args: Record<string, unknown> = {}, fail: string[] = []) => settled(onshapeDrawing({ name, args, fail, off: {}, element: 'e1', workspace: 'w1', sendBy: Date.now() + 15_000 } satisfies DrawingRequest, root));
 
 describe('onshapeDrawing', () => {
   it('answers nothing in a frame that is not a Drawing editor', async () => {
@@ -185,7 +185,7 @@ describe('withDrawing', () => {
     const kit = drawingKit(pageKit('drawing'), inFrame(editor().root), []);
     expect(await kit.call('onshape.commands', {})).toMatchObject({ value: [{ id: 'OSCREATEHATCH', label: 'OSCREATEHATCH' }, {}, {}] });
     // The page pins a run or close when it is asked for: in a Drawing, the pin names the Drawing.
-    expect(kit.raw.call('onshape.pin', {})).toEqual({ value: { drawing: 'e1', asked: 1 } });
+    expect(kit.raw.call('onshape.pin', {})).toEqual({ value: { drawing: 'e1', workspace: 'w1', asked: 1 } });
     expect(await kit.call('onshape.undo', {})).toMatchObject({ error: { code: 'wrong-place' } });
     expect(await drawingKit(pageKit('partStudio'), inFrame(editor().root), []).call('onshape.commands', {})).toEqual({ value: 'page onshape.commands' });
   });
@@ -205,17 +205,73 @@ describe('withDrawing', () => {
   });
 
   it("keeps off what the frame's self-test could not find, until the page loads again", async () => {
-    const kit = drawingKit(pageKit('drawing'), inFrame(editor().root), ['drawingEntities']);
+    const { root } = editor();
+    // The editor lacks its entities while the self-test looks, and has them again after.
+    let lacking = true;
+    const frame = (code: string) => inFrame({ ...root, getXeActiveDocument: () => (lacking ? { ...root.getXeActiveDocument(), getXeDatabase: undefined } : root.getXeActiveDocument()) })(code);
+    const kit = drawingKit(pageKit('drawing'), frame, []);
     const checks = await kit.drawingTest(true);
-    expect(checks.filter((c) => !c.ok).map((c) => c.piece)).toEqual(['drawingEntities']);
+    expect(checks!.filter((c) => !c.ok).map((c) => c.piece)).toEqual(['drawingEntities']);
+    lacking = false;
     expect(await kit.call('drawing.entities', {})).toMatchObject({ error: { code: 'not-available' } });
     expect(await kit.call('drawing.selection', {})).toEqual({ value: ['100000EA'] });
+    expect(await drawingKit(pageKit('drawing'), frame, []).call('drawing.entities', {})).toMatchObject({ value: [{}, {}, {}] });
   });
 
-  it("reports every piece missing when no frame holds the Drawing's editor", async () => {
-    const checks = await drawingKit(pageKit('drawing'), async () => null, []).drawingTest(false);
-    expect(checks.length).toBeGreaterThan(3);
-    expect(checks.every((c) => !c.ok)).toBe(true);
+  it('turns off only the commands when the command line is missing, and still reads the sheet', async () => {
+    const { root } = editor();
+    const frame = (code: string) => inFrame({ ...root, getXeActiveDocument: () => ({ ...root.getXeActiveDocument(), RunCmd: undefined }) })(code);
+    const kit = drawingKit(pageKit('drawing'), frame, []);
+    expect((await kit.drawingTest(true))!.filter((c) => !c.ok).map((c) => c.piece)).toEqual(['drawingCommandLine']);
+    expect(await kit.call('drawing.selection', {})).toEqual({ value: ['100000EA'] });
+    expect(await kit.call('onshape.commands', {})).toMatchObject({ value: [{}, {}, {}] });
+    expect(await kit.call('drawing.entities', {})).toMatchObject({ value: [{}, {}, {}] });
+    expect(await kit.call('onshape.run', { id: 'OSNOTE' })).toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  it('answers only in the editor of the workspace on screen', async () => {
+    const other = editor();
+    other.root.location.search = '?documentId=d1&workspaceId=w2&elementId=e1';
+    const kit = drawingKit(pageKit('drawing'), inFrame(other.root), []);
+    expect(await kit.call('drawing.selection', {})).toMatchObject({ error: { code: 'not-available' } });
+  });
+
+  it('refuses a queued run or close once the workspace on screen changed', async () => {
+    const a = editor();
+    let workspace = 'w1';
+    const kit = drawingKit({ ...pageKit('drawing'), workspace: () => workspace }, inFrame(a.root), []);
+    const pin = pinned(kit);
+    workspace = 'w2';
+    expect(await kit.call('onshape.run', { id: 'OSNOTE', pin })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(a.ran).toEqual([]);
+  });
+
+  it('checks the tab again after listing the commands, just before the run is sent', async () => {
+    const a = editor();
+    let shown = 'e1';
+    const frame = inFrame(a.root);
+    // The person opens another tab while the Drawing lists its commands.
+    const kit = drawingKit(pageKit('drawing', () => shown), async (code) => {
+      const found = await frame(code);
+      if (code.includes('"onshape.commands"')) shown = 'e2';
+      return found;
+    }, []);
+    expect(await kit.call('onshape.run', { id: 'OSNOTE', pin: pinned(kit) })).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(a.ran).toEqual([]);
+  });
+
+  it('sends nothing once it is too late, and stops waiting on a frame that never answers', async () => {
+    const a = editor();
+    expect(await settled(onshapeDrawing({ name: 'onshape.run', args: { id: 'OSNOTE' }, fail: [], off: {}, element: 'e1', workspace: 'w1', sendBy: Date.now() - 1 }, a.root))).toMatchObject({ error: { code: 'failed' } });
+    expect(a.ran).toEqual([]);
+    const stuck = drawingKit(pageKit('drawing'), () => new Promise(() => {}), []);
+    expect(await stuck.call('onshape.run', { id: 'OSNOTE' })).toMatchObject({ error: { code: 'failed', message: expect.stringContaining('in time') } });
+    // The turn is free again: a later call is not held behind it.
+    expect(await stuck.call('onshape.closeDialog', {})).toMatchObject({ error: { code: 'failed' } });
+  });
+
+  it("answers no self-test while no frame holds the Drawing's editor", async () => {
+    expect(await drawingKit(pageKit('drawing'), async () => null, []).drawingTest(false)).toBeNull();
   });
 
   it('runs one command at a time, so a second run at once is refused rather than cancel the first', async () => {
@@ -233,7 +289,7 @@ describe('withDrawing', () => {
   it('acts only on the Drawing a waiting call was asked for in, and refuses once another tab shows', async () => {
     const a = editor();
     const b = editor();
-    b.root.location.search = '?documentId=d1&elementId=e2';
+    b.root.location.search = '?documentId=d1&workspaceId=w1&elementId=e2';
     let shown = 'e1';
     let place: ReturnType<OnshapePage['place']> = 'drawing';
     // As the tab does: each Drawing's editor stays in a frame of its own, and the first answer wins.
@@ -300,7 +356,7 @@ describe('withDrawing', () => {
     const loaded = root.getXeActiveDocument;
     let opened = false;
     const kit = drawingKit(pageKit('drawing'), (code) => inFrame({ ...root, getXeActiveDocument: () => (opened ? loaded() : null) })(code), []);
-    expect((await kit.drawingTest(true)).every((c) => !c.ok)).toBe(true);
+    expect(await kit.drawingTest(true)).toBeNull();
     expect(await kit.call('drawing.selection', {})).toMatchObject({ error: { code: 'not-available', message: expect.stringContaining('has not loaded') } });
     // Once it has, it works: nothing was turned off meanwhile.
     opened = true;
@@ -311,7 +367,7 @@ describe('withDrawing', () => {
     let loaded = false;
     const frame = inFrame(editor().root);
     const kit = drawingKit(pageKit('drawing'), async (code) => (loaded ? frame(code) : null), []);
-    expect((await kit.drawingTest(true)).every((c) => !c.ok)).toBe(true);
+    expect(await kit.drawingTest(true)).toBeNull();
     loaded = true;
     expect(await kit.call('drawing.selection', {})).toEqual({ value: ['100000EA'] });
   });

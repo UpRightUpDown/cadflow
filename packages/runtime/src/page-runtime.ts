@@ -612,7 +612,7 @@ export function startPage(host: PageHost): void {
   let toolkit: OnshapePage | null = null;
   let screenKit: OnshapeScreen | null = null;
   // The self-test of a Drawing's editor, which waits on its frame, so it runs apart from the page's.
-  let drawingTest: ((commit?: boolean) => Promise<ToolkitCheck[]>) | null = null;
+  let drawingTest: ((commit?: boolean) => Promise<ToolkitCheck[] | null>) | null = null;
   // Packages' interfaces in this tab: what each placed, and who holds the keyboard and pointer.
   const screen = new PageScreen({
     dom: host.screen?.dom,
@@ -832,7 +832,9 @@ export function startPage(host: PageHost): void {
 
   // A Drawing's editor loads in its frame a while after the tab shows, and answers only through it.
   let drawingTesting = false;
-  function testDrawing(test: (commit?: boolean) => Promise<ToolkitCheck[]>, until: number): void {
+  // Whether the page's own pieces went out while the Drawing's editor had not answered yet.
+  let drawingPageSent = false;
+  function testDrawing(test: (commit?: boolean) => Promise<ToolkitCheck[] | null>, until: number): void {
     if (drawingTesting) return;
     drawingTesting = true;
     const element = toolkit?.element();
@@ -846,13 +848,20 @@ export function startPage(host: PageHost): void {
         retest = setTimeout(check, readyEvery);
         return;
       }
-      if ([...toolkit.selfTest(false), ...found].every((check) => check.ok) || Date.now() >= until) {
-        tested.add('drawing');
+      // An editor that has not answered has not loaded: past the wait, the page's pieces are reported
+      // alone, and the editor's once it answers.
+      if (found === null && Date.now() >= until) {
+        if (!drawingPageSent) host.send({ type: 'checks', checks: toolkit.selfTest(true) });
+        drawingPageSent = true;
+      } else if (found !== null && ([...toolkit.selfTest(false), ...found].every((check) => check.ok) || Date.now() >= until)) {
         // The page's pieces are committed now, while the Drawing still shows, not after the frame answers.
         const page = toolkit.selfTest(true);
         const frame = await test(true);
-        host.send({ type: 'checks', checks: [...page, ...frame] });
-        return;
+        if (frame !== null) {
+          tested.add('drawing');
+          host.send({ type: 'checks', checks: [...page, ...frame] });
+          return;
+        }
       }
       clearTimeout(retest);
       retest = setTimeout(check, readyEvery);

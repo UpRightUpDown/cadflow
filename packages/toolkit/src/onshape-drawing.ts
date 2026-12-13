@@ -17,6 +17,10 @@ export interface DrawingRequest {
   off: Record<string, string>;
   /** The Drawing on screen. A tab keeps the editor of each Drawing it has shown, each in its own frame. */
   element: string | null;
+  /** The workspace on screen, which the editor's address names with the Drawing. */
+  workspace: string | null;
+  /** When, by the clock this process shares with the frame, it is too late to send a command. */
+  sendBy: number;
 }
 type Check = { piece: string; ok: boolean; message?: string };
 export type DrawingAnswer = { value: unknown } | { error: { code: string; message: string } };
@@ -31,7 +35,8 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
   if (typeof origin !== 'string' || !/^https:\/\/[a-z0-9-]*drawing[a-z0-9-]*\.onshape\.com$/.test(origin)) return null;
   // Only the editor of the Drawing on screen, which its frame's address names.
   const search = (any.location as { search?: unknown } | undefined)?.search;
-  if (typeof search !== 'string' || new URLSearchParams(search).get('elementId') !== request.element) return null;
+  const address = typeof search === 'string' ? new URLSearchParams(search) : null;
+  if (!address || address.get('elementId') !== request.element || (request.workspace !== null && address.get('workspaceId') !== request.workspace)) return null;
   // An editor still opening its document has not loaded: it answers nothing, so nothing is turned off.
   if (typeof any.getXeActiveDocument === 'function' && (any.getXeActiveDocument as () => unknown)() == null) return null;
 
@@ -47,18 +52,24 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
   };
   // Each piece is one thing found in the editor, with the shape it must have.
   const pieces: Record<string, () => unknown> = {
-    drawingEditor: () => {
+    drawingEditor: () => document(),
+    // The command line commands are sent to, as the toolbar sends them.
+    drawingCommandLine: () => {
       const doc = document();
-      if (!fn(doc, 'RunCmd', 'getXeMainSelectionSet', 'getXeDatabase', 'getXeCommandProcessor')) throw shapeless();
+      if (!fn(doc, 'RunCmd')) throw shapeless();
       return doc;
     },
     drawingSelection: () => {
-      const set = document().getXeMainSelectionSet!();
+      const doc = document();
+      if (!fn(doc, 'getXeMainSelectionSet')) throw shapeless();
+      const set = doc.getXeMainSelectionSet!();
       if (!fn(set, 'getHandles')) throw shapeless();
       return set;
     },
     drawingEntities: () => {
-      const database = document().getXeDatabase!();
+      const doc = document();
+      if (!fn(doc, 'getXeDatabase')) throw shapeless();
+      const database = doc.getXeDatabase!();
       const entities = fn(database, 'getXeEntities') ? (database as { getXeEntities: () => unknown }).getXeEntities() : null;
       if (!fn(entities, 'getByHandle')) throw shapeless();
       return entities;
@@ -70,7 +81,9 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
       return app;
     },
     drawingCommandProcessor: () => {
-      const processor = document().getXeCommandProcessor!();
+      const doc = document();
+      if (!fn(doc, 'getXeCommandProcessor')) throw shapeless();
+      const processor = doc.getXeCommandProcessor!();
       if (!fn(processor, 'getCommandStarted', 'getCommandCounter')) throw shapeless();
       return processor;
     },
@@ -100,7 +113,7 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
 
   const functions: Record<string, { needs: string[]; run: (args: Any) => unknown }> = {
     'drawing.selection': {
-      needs: ['drawingEditor', 'drawingSelection'],
+      needs: ['drawingSelection'],
       run: () => {
         const handles = use<{ getHandles: () => unknown }>('drawingSelection').getHandles();
         if (!Array.isArray(handles) || !handles.every((h) => typeof h === 'string')) throw failed('failed', 'The Drawing answered its selection in a shape cadflow does not expect.');
@@ -109,7 +122,7 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
     },
     // The editor holds the entities of the sheet it shows, each by its handle, as a field of its own.
     'drawing.entities': {
-      needs: ['drawingEditor', 'drawingEntities'],
+      needs: ['drawingEntities'],
       run: async () => {
         const app = typeof any.getXeApplication === 'function' ? ((any.getXeApplication as () => unknown)() as Any) : null;
         // A sheet's entities come in a while after it shows.
@@ -122,20 +135,22 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
       },
     },
     // The editor names its commands by id alone, so the id is the label too.
-    'onshape.commands': { needs: ['drawingEditor', 'drawingCommands'], run: async () => (await commands()).map((id) => ({ id, label: id })) },
+    'onshape.commands': { needs: ['drawingCommands'], run: async () => (await commands()).map((id) => ({ id, label: id })) },
     // Running one is its button: the toolbar sends the same macro, which cancels nothing here
     // because a command already open is refused first.
     'onshape.run': {
-      needs: ['drawingEditor', 'drawingCommands', 'drawingCommandProcessor'],
+      needs: ['drawingCommands', 'drawingCommandProcessor', 'drawingCommandLine'],
       run: async (args) => {
         const id = args.id;
         if (typeof id !== 'string' || !/^[+-]?[A-Za-z0-9_@]+$/.test(id)) throw new RangeError('id must be one of the ids onshape.commands lists.');
         if (args.values !== undefined) throw new RangeError("A Drawing's commands take no values: give only the id.");
-        if (!(await commands()).includes(id)) throw failed('command-not-found', `The Drawing offers no command ${id}. Use onshape.commands to list them.`);
+        // The caller lists the commands first, then checks the tab again just before this.
+        if (args.listed !== true && !(await commands()).includes(id)) throw failed('command-not-found', `The Drawing offers no command ${id}. Use onshape.commands to list them.`);
         const processor = use<Processor>('drawingCommandProcessor');
         if (processor.getCommandStarted()) throw failed('busy', 'A command is open in the Drawing. Finish or close it, then try again.');
+        if (Date.now() > request.sendBy) throw failed('failed', `The Drawing was too slow to reach, so cadflow did not send ${id}. Try again.`);
         const before = processor.getCommandCounter();
-        void use<{ RunCmd: (macro: string) => unknown }>('drawingEditor').RunCmd(`^C^C_${id}`);
+        void use<{ RunCmd: (macro: string) => unknown }>('drawingCommandLine').RunCmd(`^C^C_${id}`);
         await settle(() => processor.getCommandCounter() !== before, `The Drawing did not start ${id}. It may still be busy: try again.`, 5000);
         // Most stay open for a dialog or a pick on the sheet, which closeDialog closes.
         return { dialog: processor.getCommandStarted() };
@@ -143,14 +158,14 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
     },
     // What is open now, so a close made later acts only on this command.
     'drawing.command': {
-      needs: ['drawingEditor', 'drawingCommandProcessor'],
+      needs: ['drawingCommandProcessor'],
       run: () => {
         const processor = use<Processor>('drawingCommandProcessor');
         return { open: processor.getCommandStarted(), counter: processor.getCommandCounter() };
       },
     },
     'onshape.closeDialog': {
-      needs: ['drawingEditor', 'drawingCommandProcessor'],
+      needs: ['drawingCommandProcessor', 'drawingCommandLine'],
       run: async (args) => {
         const processor = use<Processor>('drawingCommandProcessor');
         if (!processor.getCommandStarted()) return { closed: false };
@@ -158,7 +173,8 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
         const asked = args.asked as { open: boolean; counter: number } | undefined;
         if (asked && !asked.open) return { closed: false };
         if (asked && asked.counter !== processor.getCommandCounter()) throw failed('busy', 'The command open when closeDialog was asked for has ended, and another is open now. Nothing was closed.');
-        void use<{ RunCmd: (macro: string) => unknown }>('drawingEditor').RunCmd('^C^C');
+        if (Date.now() > request.sendBy) throw failed('failed', 'The Drawing was too slow to reach, so cadflow did not send the cancel. Try again.');
+        void use<{ RunCmd: (macro: string) => unknown }>('drawingCommandLine').RunCmd('^C^C');
         await settle(() => !processor.getCommandStarted(), 'The Drawing was sent the cancel but has not closed its command yet.', 3000);
         return { closed: true };
       },
@@ -205,19 +221,31 @@ const values: Record<string, z.ZodType> = {
 };
 const answer = (value: z.ZodType) => z.union([z.object({ value }).strict(), z.object({ error: z.object({ code: z.string().max(60), message: z.string().max(1000) }).strict() }).strict()]);
 const drawingCommands = ['onshape.commands', 'onshape.run', 'onshape.closeDialog'];
-const pieceNames = ['drawingEditor', 'drawingSelection', 'drawingEntities', 'drawingCommands', 'drawingCommandProcessor'];
+const pieceNames = ['drawingEditor', 'drawingCommandLine', 'drawingSelection', 'drawingEntities', 'drawingCommands', 'drawingCommandProcessor'];
+
+// How long a call may take to reach the editor and still send a command, and to answer at all:
+// the frame sends nothing after the first, so a call that has not answered by the second never will.
+const sendWithin = 15_000;
+const answerWithin = sendWithin + 10_000;
+
+/** Which editor a call is for: a tab keeps one per Drawing it has shown, in each workspace. */
+interface Target {
+  element: string | null;
+  workspace: string | null;
+}
 
 /**
  * The page's toolkit with the Drawing's functions added, and in a Drawing `onshape.commands`, `run`
  * and `closeDialog` given the Drawing's own commands: each runs `onshapeDrawing` in the frame that
- * holds the Drawing's editor, through `frame`, which answers the first frame's non-null answer, or null. `drawingTest` is the frame's self-test, which runs apart from the page's
- * because it waits on the frame.
+ * holds the Drawing's editor, through `frame`, which answers the first frame's non-null answer, or null.
+ * `drawingTest` is the frame's self-test, which runs apart from the page's because it waits on the
+ * frame. It answers null while no editor answers: one that has not loaded yet.
  */
 export function withDrawing(
   page: OnshapePage,
   frame: ((code: string) => Promise<unknown>) | undefined,
   fail: string[],
-): OnshapePage & { drawingTest(commit?: boolean): Promise<ToolkitCheck[]> } {
+): OnshapePage & { drawingTest(commit?: boolean): Promise<ToolkitCheck[] | null> } {
   // What the frame's self-test could not find stays off until the page loads again.
   const off: Record<string, string> = {};
   // Runs and closes go one at a time: two runs at once would both find no command open, and the
@@ -226,57 +254,77 @@ export function withDrawing(
   // What was open in the Drawing when a run or close was asked for, by the pin the page took then.
   const asked = new Map<number, Promise<ToolkitAnswer>>();
   let pins = 0;
-  const ask = async (name: string, args: unknown, element = page.element()): Promise<ToolkitAnswer> => {
+  const now = (): Target => ({ element: page.element(), workspace: page.workspace() });
+  const showing = (target: Target) => page.place() === 'drawing' && page.element() === target.element && page.workspace() === target.workspace;
+  const ask = async (name: string, args: unknown, target = now()): Promise<ToolkitAnswer | null> => {
     if (!frame) return { error: { code: 'not-available', message: `${name} is off: cadflow cannot reach a Drawing's editor in this tab. Onshape itself is fine.` } };
-    const request: DrawingRequest = { name, args: typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}, fail, off, element };
+    const request: DrawingRequest = { name, args: typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}, fail, off, ...target, sendBy: Date.now() + sendWithin };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), answerWithin)));
     let raw: unknown;
     try {
-      raw = await frame(`(${onshapeDrawing.toString()})(${JSON.stringify(request)})`);
+      raw = await Promise.race([frame(`(${onshapeDrawing.toString()})(${JSON.stringify(request)})`), late]);
     } catch {
       raw = null;
+    } finally {
+      clearTimeout(timer);
     }
-    if (raw == null) return { error: { code: 'not-available', message: `${name} is off: the Drawing's editor has not loaded in this tab, or cadflow cannot reach it. Onshape itself is fine.` } };
+    if (raw === 'late') return { error: { code: 'failed', message: `The Drawing did not answer ${name} in time. Look at the Drawing before trying again.` } };
+    if (raw == null) return null;
     const checked = answer(values[name] ?? z.unknown()).safeParse(raw);
     return checked.success ? (checked.data as ToolkitAnswer) : { error: { code: 'failed', message: `The Drawing answered ${name} in a shape cadflow does not expect, so cadflow did not use it.` } };
   };
+  const unloaded = (name: string): ToolkitAnswer => ({ error: { code: 'not-available', message: `${name} is off: the Drawing's editor has not loaded in this tab, or cadflow cannot reach it. Onshape itself is fine.` } });
+  const reach = async (name: string, args: unknown, target?: Target) => (await ask(name, args, target)) ?? unloaded(name);
+  const moved = (name: string): ToolkitAnswer => ({ error: { code: 'wrong-place', message: `The tab on screen changed while ${name} waited its turn. Nothing was done.` } });
   return {
     ...page,
     call: (name, args) => {
       const here = page.place();
       // The page pins a run or close when it is asked for, then waits its turn: in a Drawing the pin
-      // names the Drawing and reads what is open in it.
-      const pin = (args as { pin?: { drawing?: string; asked?: number } } | null)?.pin;
+      // names the Drawing and its workspace, and reads what is open in it.
+      const pin = (args as { pin?: { drawing?: string; workspace?: string | null; asked?: number } } | null)?.pin;
       const fromDrawing = typeof pin?.drawing === 'string';
       if (name === 'onshape.pin' && here === 'drawing') {
         const token = ++pins;
-        asked.set(token, ask('drawing.command', {}));
-        return { value: { drawing: page.element(), asked: token } };
+        asked.set(token, reach('drawing.command', {}));
+        return { value: { drawing: page.element(), workspace: page.workspace(), asked: token } };
       }
       if (name.startsWith('onshape.') && (here === 'drawing' || fromDrawing)) {
         if (!drawingCommands.includes(name)) return { error: { code: 'wrong-place', message: `${name} works in a Part Studio or an Assembly, and the tab on screen is a Drawing.` } };
       } else if (!name.startsWith('drawing.') || name === 'drawing.selfTest') return page.call(name, args);
       if (here !== 'drawing') return { error: { code: 'wrong-place', message: `${name} works only in a Drawing, and the tab on screen is not one.` } };
-      if (name !== 'onshape.run' && name !== 'onshape.closeDialog') return ask(name, args);
-      const element = pin === undefined ? page.element() : fromDrawing ? pin.drawing! : null;
+      if (name !== 'onshape.run' && name !== 'onshape.closeDialog') return reach(name, args);
+      // A Part Studio's pin names no Drawing, so it matches none.
+      const target: Target = pin === undefined ? now() : fromDrawing ? { element: pin.drawing!, workspace: pin.workspace ?? null } : { element: null, workspace: null };
       const snapshot = pin?.asked === undefined ? undefined : asked.get(pin.asked);
       if (pin?.asked !== undefined) asked.delete(pin.asked);
-      const given = name === 'onshape.run' ? { id: (args as { id?: unknown }).id, ...((args as { values?: unknown }).values === undefined ? {} : { values: (args as { values?: unknown }).values }) } : {};
-      // A call waiting its turn acts only on the Drawing it was asked for in, and only while it shows.
+      const id = (args as { id?: unknown }).id;
+      const values = (args as { values?: unknown }).values;
+      // A call waiting its turn acts only on the Drawing it was asked for in, and only while it shows:
+      // checked again after each wait, just before the frame is asked to send anything.
       const queued = acting.then(async (): Promise<ToolkitAnswer> => {
-        if (page.place() !== 'drawing' || page.element() !== element) return { error: { code: 'wrong-place', message: `The tab on screen changed while ${name} waited its turn. Nothing was done.` } };
-        if (name === 'onshape.run' || !snapshot) return ask(name, given, element);
+        if (!showing(target)) return moved(name);
+        if (name === 'onshape.run') {
+          if (typeof id !== 'string' || values !== undefined) return reach(name, values === undefined ? { id } : { id, values }, target);
+          const listed = await reach('onshape.commands', {}, target);
+          if ('error' in listed) return listed;
+          if (!(listed.value as { id: string }[]).some((c) => c.id === id)) return { error: { code: 'command-not-found', message: `The Drawing offers no command ${id}. Use onshape.commands to list them.` } };
+          return showing(target) ? reach(name, { id, listed: true }, target) : moved(name);
+        }
+        if (!snapshot) return reach(name, {}, target);
         const state = await snapshot;
         if ('error' in state) return state;
-        if (page.place() !== 'drawing' || page.element() !== element) return { error: { code: 'wrong-place', message: `The tab on screen changed while ${name} waited its turn. Nothing was done.` } };
-        return ask(name, { asked: state.value }, element);
+        return showing(target) ? reach(name, { asked: state.value }, target) : moved(name);
       });
       acting = queued;
       return queued;
     },
     async drawingTest(commit = true) {
       const found = await ask('drawing.selfTest', {});
-      const checks: ToolkitCheck[] = 'value' in found ? (found.value as ToolkitCheck[]) : pieceNames.map((piece) => ({ piece, ok: false, message: found.error.message }));
       // An editor that has not loaded yet is not a changed one: nothing is turned off for it.
+      if (found === null) return null;
+      const checks: ToolkitCheck[] = 'value' in found ? (found.value as ToolkitCheck[]) : pieceNames.map((piece) => ({ piece, ok: false, message: found.error.message }));
       if (commit && 'value' in found) for (const check of checks) if (!check.ok) off[check.piece] = check.message ?? 'Not found.';
       return checks;
     },

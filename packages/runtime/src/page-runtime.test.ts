@@ -466,19 +466,43 @@ describe('startPage', () => {
     try {
       let place: 'drawing' | 'partStudio' = 'drawing';
       const committedIn: string[] = [];
-      // The editor answers its first look only after the wait has run out, and finds a piece missing.
-      const frame = (code: string) => new Promise<unknown>((resolve) => setTimeout(() => resolve(code.includes('{"name":"drawing.selfTest"') ? { value: [{ piece: 'drawingEditor', ok: false }] } : null), 61_000));
+      // The editor finds a piece missing each time it looks. Its last look before the wait runs out
+      // answers late, after the person has opened a Part Studio that is still loading.
+      const start = Date.now();
+      const missing = { value: [{ piece: 'drawingEditor', ok: false }] };
+      const frame = (code: string) =>
+        !code.includes('{"name":"drawing.selfTest"') ? Promise.resolve(null) : Date.now() < start + 59_000 ? Promise.resolve(missing) : new Promise<unknown>((resolve) => setTimeout(() => resolve(missing), 20_000));
       const selfTest = (commit?: boolean) => {
         if (commit) committedIn.push(place);
         return [{ piece: 'documentModel', ok: false }];
       };
-      const page = tab({ place: () => place, selfTest }, undefined, undefined, undefined, frame);
+      const page = tab({ place: () => place, ready: () => place === 'drawing', selfTest }, undefined, undefined, undefined, frame);
       const sent = page.send(packages([]));
-      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(65_000);
       place = 'partStudio';
-      await vi.advanceTimersByTimeAsync(61_000);
+      await vi.advanceTimersByTimeAsync(20_000);
       await sent;
       expect(committedIn).not.toContain('partStudio');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports the page's pieces alone while the Drawing's editor has not answered, and the editor's once it does", async () => {
+    vi.useFakeTimers();
+    try {
+      let loaded = false;
+      const frame = async (code: string) => (loaded && code.includes('{"name":"drawing.selfTest"') ? { value: [{ piece: 'drawingEditor', ok: true }] } : null);
+      const page = tab({ place: () => 'drawing', selfTest: () => [{ piece: 'documentModel', ok: true }] }, undefined, undefined, undefined, frame);
+      const sent = page.send(packages([]));
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(page.of('checks')).toEqual([{ type: 'checks', checks: [{ piece: 'documentModel', ok: true }] }]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(page.of('checks')).toHaveLength(1);
+      loaded = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      await sent;
+      expect(page.of('checks').at(-1)).toEqual({ type: 'checks', checks: [{ piece: 'documentModel', ok: true }, { piece: 'drawingEditor', ok: true }] });
     } finally {
       vi.useRealTimers();
     }
