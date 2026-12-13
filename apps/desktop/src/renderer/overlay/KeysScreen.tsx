@@ -9,7 +9,7 @@ import { call, failureMessage } from '../bridge.ts';
 import { KeyRecorder } from './KeyRecorder.tsx';
 import { matches, NoMatch, Screen } from './Screen.tsx';
 
-const placeNames = { app: 'Anywhere', onshape: 'Onshape documents', partStudio: 'Part Studios', assembly: 'Assemblies', variableStudio: 'Variable Studios' } as const;
+const placeNames = { app: 'Anywhere', onshape: 'Onshape documents', partStudio: 'Part Studios', assembly: 'Assemblies', variableStudio: 'Variable Studios', drawing: 'Drawings' } as const;
 
 // Where a binding's command runs and whose binding it is. Most run anywhere and come from cadflow,
 // so those cells stay blank and the rows that differ stand out.
