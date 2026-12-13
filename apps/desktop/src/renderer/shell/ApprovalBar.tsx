@@ -1,7 +1,8 @@
-import { ShieldQuestion } from 'lucide-react';
+import { CircleAlert, ShieldQuestion } from 'lucide-react';
 import { cn } from '@cadflow/ui/cn';
 import type { ApprovalInfo } from '@cadflow/contracts/programs';
 import { Button } from '@cadflow/ui/components/button';
+import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { run } from '../bridge.ts';
 
 /**
@@ -25,6 +26,14 @@ export function ApprovalBar({ approval, besideWindowButtons }: { approval: Appro
       <p className="min-w-0 flex-1 truncate text-sm text-foreground">
         <span className="font-medium">{who}</span> wants to change <span className="font-medium">{where}</span>: <span className="text-muted-foreground">{what}</span>
       </p>
+      {approval.unsaved && (
+        <Tooltip side="bottom" label={approval.unsaved}>
+          <p role="status" className="flex max-w-[30%] items-center gap-1.5 text-xs text-warning">
+            <CircleAlert aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />
+            <span className="truncate">{approval.unsaved}</span>
+          </p>
+        </Tooltip>
+      )}
       {approval.more > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{approval.more} more waiting</span>}
       <Button size="sm" variant="ghost" onClick={() => run('programs.open')}>
         Details

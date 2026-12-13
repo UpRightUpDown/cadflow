@@ -102,6 +102,7 @@ export const approvalInfo = z.object({
   document: documentRef.nullable().describe('The document it changes, or null when its tab has none'),
   what: z.array(z.string()).describe('What it does, a line each'),
   more: z.number().int().min(0).describe('How many more wait after it'),
+  unsaved: z.string().optional().describe('Why Always allow here could not be saved for it, which leaves it waiting'),
 });
 export type ApprovalInfo = z.infer<typeof approvalInfo>;
 

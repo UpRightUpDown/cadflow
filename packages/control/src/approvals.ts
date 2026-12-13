@@ -22,6 +22,8 @@ interface Waiting {
   name?: string;
   // Takes away what ends it when its tab closes.
   forget?: () => void;
+  // Why Always allow here could not be saved for it.
+  unsaved?: string;
 }
 
 // How long a change waits for the person before cadflow refuses it for them.
@@ -61,6 +63,7 @@ export class Approvals {
       document: request.document === null ? null : { id: request.document, name: first.name ?? 'this document' },
       what: request.what,
       more: this.#waiting.length - 1,
+      ...(first.unsaved ? { unsaved: first.unsaved } : {}),
     };
   }
 
@@ -110,7 +113,14 @@ export class Approvals {
     // The change may have ended, or the person chosen otherwise, while its document's name was
     // read: then their later choice stands, and the change, if it still waits, waits for them.
     if (!this.#waiting.includes(entry) || this.#choicesIn(document) !== choices) return;
-    this.#programs.setChangesIn({ id: document, name }, 'allow', programs);
+    try {
+      this.#programs.setChangesIn({ id: document, name }, 'allow', programs);
+    } catch (error) {
+      // Said on the change itself, as its bar shows even where a notice does not.
+      entry.unsaved = `Always allow here could not be saved, so nothing changed. ${error instanceof Error ? error.message : String(error)}`;
+      this.#onChange();
+      throw error;
+    }
   }
 
   /** Chooses what programs at act access may do in the document in a tab, every one. */

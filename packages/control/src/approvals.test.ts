@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -107,6 +107,21 @@ describe('Approvals', () => {
     await always;
     expect(programs.changesFor(id, doc)).toBe('allow');
     expect(await answer).toMatchObject({ allowed: true });
+  });
+
+  // The bar shows even with the shell's rows hidden, where a notice does not.
+  it('says on the change itself when Always allow could not be saved, and leaves it waiting', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cadflow-approvals-'));
+    const programs = new Programs(dir);
+    const asked = programs.ask({ name: 'Program 1', access: 'act' });
+    const id = programs.approve().id;
+    await asked;
+    const approvals = new Approvals({ programs, documentName: async () => 'Robot Arm', onChange: () => {} });
+    void approvals.ask({ page: 1, document: doc, programs: [id], what: ['Undo'] });
+    rmSync(join(dir, 'programs.json'));
+    mkdirSync(join(dir, 'programs.json'));
+    await expect(approvals.allowHere(approvals.waiting!.id)).rejects.toMatchObject({ code: 'not-saved' });
+    expect(approvals.waiting).toMatchObject({ unsaved: expect.stringContaining('could not be saved') });
   });
 
   // The main process names the document only while its tab still shows it, so a name never goes with another's id.
