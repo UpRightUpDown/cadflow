@@ -77,7 +77,7 @@ export const tabsMove = defineOperation({
   access: 'act',
   args: z.object({ id: tabId, index: z.number().int().min(0).describe('Past the end means last') }),
   result: z.object({ tabs: z.array(tab) }),
-  errors: tabNotFound,
+  errors: { ...tabNotFound, 'not-available': 'That tab is in a window of its own: move it back to the strip first.' },
 });
 
 export const tabsReopen = defineOperation({

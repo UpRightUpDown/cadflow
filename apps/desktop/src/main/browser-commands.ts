@@ -72,7 +72,9 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
     id: 'tabs.toStrip',
     title: 'Move tab back to the strip',
     available: () => tabs().list().some((tab) => tab.window),
-    run: (args) => tabs().toStrip(args.id === undefined ? undefined : still(args.id)),
+    // The window in front when it was asked for, not one brought forward while a package's chain ran.
+    capture: () => (page()?.window ? page()!.id : null),
+    run: (args, id) => tabs().toStrip(args.id === undefined ? (typeof id === 'number' ? still(id) : undefined) : still(args.id)),
   });
   add({ id: 'tabs.reopen', title: 'Reopen closed tab', keys: ['Mod+Shift+T'], available: () => tabs().canReopen, run: () => tabs().reopen() });
   add({ id: 'tabs.next', title: 'Next tab', keys: ['Ctrl+Tab'], available: () => tabs().count > 1, run: () => tabs().step(1) });

@@ -269,6 +269,15 @@ describe('a tab in a window of its own, asked for by id', () => {
     expect(strip.focusedId).toBe(page.id);
   });
 
+  it('can be reopened once closed by the person', async () => {
+    const strip = tabs();
+    const tab = await strip.show(parts);
+    strip.toWindow(tab.id);
+    await strip.close(tab.id);
+    expect(strip.canReopen).toBe(true);
+    expect((await strip.reopen()).url).toBe(parts);
+  });
+
   it('cannot be moved in the strip', async () => {
     const strip = tabs();
     await strip.open('https://cad.onshape.com/');

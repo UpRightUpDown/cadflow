@@ -35,7 +35,8 @@ export function pack(folder: string, out: string): { archive: string; release: s
   for (const [code, what] of [
     [entry.manifest.page, 'page code'],
     [entry.manifest.host, 'host code'],
-  ] as const) {
+    ...entry.manifest.tabs.map((t) => [t.page, `${t.id} tab's page`] as const),
+  ]) {
     // Compared as the loader reads it, which joins the path: ./page.js and dist//page.js are fine.
     if (code !== undefined && !files.some((f) => f.path === posix.normalize(code).replace(/^\//, ''))) {
       throw new PackError(`${code}, the manifest's ${what}, would be left out: a hidden file or one in node_modules is not packed. Rename it.`);

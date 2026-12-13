@@ -85,8 +85,10 @@ export class Tabs {
     this.#window = window;
     this.#options = options;
     window.on('resize', () => this.layout());
+    // Which tab keys act on changes with the window in front, and with it what the menu offers.
     window.on('focus', () => {
       if (!this.#options.screenForWindow()) this.#inWindow = false;
+      this.#options.onChange();
     });
     window.on('closed', () => {
       for (const entry of this.#entries.values()) {
@@ -252,17 +254,18 @@ export class Tabs {
   // `remember`: whether reopen can bring it back. A page that closed itself is not remembered.
   #remove(id: number, remember: boolean): void {
     const entry = this.#entry(id);
-    if (entry.window) {
-      this.#entries.delete(id);
-      this.#live(entry)?.close();
-      this.#unwindow(entry)!.destroy();
-      return this.#options.onChange();
-    }
     const index = this.#order.indexOf(id);
     const live = this.#live(entry);
     if (remember) {
-      this.#closed.push({ url: live?.getURL() || entry.url, title: live?.getTitle() || entry.title, index });
+      // A tab in a window of its own comes back at the end of the strip, or in its window again.
+      this.#closed.push({ url: live?.getURL() || entry.url, title: live?.getTitle() || entry.title, index: index >= 0 ? index : this.#order.length });
       if (this.#closed.length > closedKept) this.#closed.shift();
+    }
+    if (entry.window) {
+      this.#entries.delete(id);
+      live?.close();
+      this.#unwindow(entry)!.destroy();
+      return this.#options.onChange();
     }
     this.#entries.delete(id);
     this.#order.splice(index, 1);
@@ -398,6 +401,7 @@ export class Tabs {
     window.on('focus', () => {
       this.#lastWindowed = entry.id;
       this.#inWindow = true;
+      this.#options.onChange();
     });
     // Closed by the person: its page closes with it, and the window's place is kept for next time.
     window.on('close', () => this.#places.set(pageOf(this.#address(entry)), window.getContentBounds()));

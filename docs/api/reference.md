@@ -3766,6 +3766,25 @@ A package whose functions your code calls or whose events it hears.
 }
 ```
 
+### Tabs
+
+A tab of your own: a page from your package folder, apart from Onshape, that opens beside the Onshape tabs.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `tabs[].id` | `string` | yes | The tab's id: your package's id, a dot, then a name of its own, such as acme.parts. cadflow gives it a command to show it and one to close it, such as acme.parts.show and acme.parts.close. |
+| `tabs[].title` | `string` | yes | Its name in the palette, as in Show Parts browser and Close Parts browser. The tab shows the title of its page. |
+| `tabs[].page` | `string` | yes | The page the tab shows: an HTML file in the package folder. It and the files it loads come only from the package folder. |
+| `tabs[].keys` | `string[]` | no | Suggested keys for its show command. They apply only where the person has not chosen otherwise, and the person can change them. |
+
+```json
+{
+  "id": "acme.parts",
+  "title": "Parts browser",
+  "page": "tabs/parts.html"
+}
+```
+
 ### Value types
 
 A function's `args` and `result`, and an event's `data`, are value types: a small part of JSON Schema that cadflow checks each value against where it crosses from one package to another. Each has a `type`: `string`, `number`, `integer`, `boolean`, `null`, `array` or `object`. A string or number can list the only values allowed in `enum`, and a number its `minimum` and `maximum`. An array gives its entries' type in `items`. An object gives its fields in `properties`, and those it must have in `required`; it takes no other fields. Any of them can have a `description`, which the package's docs and types show.
@@ -4024,6 +4043,7 @@ Answers: `{ tabs: { id: number; url: string; title: string; active: boolean; loa
 Errors:
 
 - `tab-not-found`: No open tab has that id.
+- `not-available`: That tab is in a window of its own: move it back to the strip first.
 
 ### tabs.navigate
 
