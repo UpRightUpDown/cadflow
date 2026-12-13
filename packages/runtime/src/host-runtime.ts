@@ -291,7 +291,7 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('files.list'), id, path: z.unknown() }),
   z.object({ op: z.literal('files.remove'), id, path: z.unknown() }),
   z.object({ op: z.literal('files.write'), id, path: z.unknown(), text: z.string(), as: z.string().optional() }),
-  z.object({ op: z.literal('fetch'), id, url: z.string(), method: z.string(), headers: z.unknown(), body: z.string().optional(), bodyAs: z.string().optional(), answerAs: z.string().optional() }),
+  z.object({ op: z.literal('fetch'), id, url: z.string(), method: z.string(), headers: z.unknown(), body: z.string().optional(), as: z.string().optional() }),
   z.object({ op: z.literal('run'), id, name: z.string(), args: z.unknown(), input: z.string().optional() }),
 ]);
 type FromContext = z.infer<typeof fromContext>;
@@ -550,13 +550,13 @@ function bytesOf(text: string, encoding: 'utf8' | 'base64'): Buffer {
 }
 
 /** Sends a request to a host the manifest named, and follows redirects only to hosts it named. */
-async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }>): Promise<{ status: number; ok: boolean; headers: Record<string, string>; text: string }> {
+async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }>): Promise<{ status: number; ok: boolean; headers: Record<string, string> } & ({ text: string } | { data: string })> {
   const headers = headersOf.safeParse(m.headers);
   if (!headers.success) throw new OperationError('invalid-args', 'Give headers as an object of texts.');
-  const answerAs = encodingOf(m.answerAs, 'answerAs');
-  // A text body stays a string, so fetch still marks it text/plain when no header says otherwise.
-  const bodyAs = encodingOf(m.bodyAs, 'bodyAs');
-  const sent = m.body === undefined || bodyAs === 'utf8' ? m.body : bytesOf(m.body, bodyAs);
+  // One option says both the body and the answer are base64. A text body stays a string, so fetch
+  // still marks it text/plain when no header says otherwise.
+  const as = encodingOf(m.as, 'as');
+  const sent = m.body === undefined || as === 'utf8' ? m.body : bytesOf(m.body, as);
   let url: URL;
   try {
     url = new URL(m.url);
@@ -580,8 +580,8 @@ async function request(pkg: HostPackage, m: Extract<FromContext, { op: 'fetch' }
       }
       continue;
     }
-    const text = (await capped(response)).toString(answerAs);
-    return { status: response.status, ok: response.ok, headers: Object.fromEntries(response.headers), text };
+    const bytes = await capped(response);
+    return { status: response.status, ok: response.ok, headers: Object.fromEntries(response.headers), ...(as === 'utf8' ? { text: bytes.toString('utf8') } : { data: bytes.toString('base64') }) };
   }
   throw new OperationError('failed', `${m.url} redirected more than ${mostRedirects} times.`);
 }

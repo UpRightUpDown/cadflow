@@ -2107,7 +2107,7 @@ await cadflow.files.remove('old.txt');
 ### cadflow.net.fetch
 
 ```ts
-fetch(url: string, options?: FetchOptions): Promise<FetchAnswer>;
+fetch<Options extends FetchOptions>(url: string, options?: Options): Promise<Options extends { as: 'base64' } ? FetchBytes : FetchAnswer>;
 ```
 
 Sends a request over http or https to a host your manifest names, and answers what came back. A redirect is followed only to a host your manifest names. It carries no cookies: the person's Onshape session never leaves their tabs.
@@ -2321,7 +2321,18 @@ What a request answered, as `net.fetch` gives it.
 | `status` | `number` | The status, such as 200. |
 | `ok` | `boolean` | Whether the status is from 200 to 299. |
 | `headers` | `{ [name: string]: string }` | The headers, by lowercase name. |
-| `text` | `string` | The body, read as UTF-8 text, or as base64 when you asked for `answerAs: 'base64'`. |
+| `text` | `string` | The body, read as UTF-8 text. |
+
+### FetchBytes
+
+What a request answered when you asked for `as: 'base64'`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `status` | `number` | The status, such as 200. |
+| `ok` | `boolean` | Whether the status is from 200 to 299. |
+| `headers` | `{ [name: string]: string }` | The headers, by lowercase name. |
+| `data` | `string` | The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this. |
 
 ### FetchOptions
 
@@ -2331,9 +2342,8 @@ What a request sends, beside its address.
 |---|---|---|
 | `method` | `string` | Such as `POST`. Without it, `GET`. |
 | `headers` | `{ [name: string]: string }` | The headers to send, by name. |
-| `body` | `string` | The body, as text. Send JSON with `JSON.stringify`. |
-| `bodyAs` | `'text' \| 'base64'` | How `body` holds what to send: `text`, the default, or `base64` for bytes such as an STL file. |
-| `answerAs` | `'text' \| 'base64'` | How to read the answer's body: `text`, the default, or `base64` for bytes such as a picture, which page code can show as a `data:` address. |
+| `body` | `string` | The body, as text, or as base64 with `as: 'base64'`. Send JSON with `JSON.stringify`. |
+| `as` | `'text' \| 'base64'` | `text`, the default, or `base64` for bytes such as a picture or an STL file: `body` is then base64, and the answer comes as base64 in `data`. |
 
 ### ProgramAnswer
 

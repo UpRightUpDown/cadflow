@@ -73,10 +73,10 @@ try {
 }
 ```
 
-A picture, or any other answer that is not text, comes through as base64 when host code asks for `answerAs: 'base64'`:
+A picture, or any other answer that is not text, comes through as base64 in `data` when host code asks for `as: 'base64'`:
 
 ```ts host
-cadflow.functions.handle('acme.picture', async () => (await cadflow.net.fetch('https://example.com/bolt.png', { answerAs: 'base64' })).text);
+cadflow.functions.handle('acme.picture', async () => (await cadflow.net.fetch('https://example.com/bolt.png', { as: 'base64' })).data);
 ```
 
 Page code then shows it as a `data:` address:
@@ -87,13 +87,13 @@ const { React } = cadflow.screen;
 cadflow.screen.show({ place: 'side', title: 'Bolt' }, React.createElement('img', { src: `data:image/png;base64,${picture}`, alt: 'Bolt' }));
 ```
 
-Bytes go the other way the same way. A request body takes `bodyAs: 'base64'`, and `files.read` and `files.write` take `{ as: 'base64' }`, so host code can keep a picture or upload a mesh:
+Bytes go the other way with the same option. With `as: 'base64'`, a request's body is base64 too, and so is its answer. `files.read` and `files.write` take `{ as: 'base64' }`, so host code can keep a picture or upload a mesh:
 
 ```ts host
-const picture = await cadflow.net.fetch('https://example.com/bolt.png', { answerAs: 'base64' });
-await cadflow.files.write('bolt.png', picture.text, { as: 'base64' });
+const picture = await cadflow.net.fetch('https://example.com/bolt.png', { as: 'base64' });
+await cadflow.files.write('bolt.png', picture.data, { as: 'base64' });
 const kept = await cadflow.files.read('bolt.png', { as: 'base64' });
-await cadflow.net.fetch('https://example.com/upload', { method: 'POST', headers: { 'content-type': 'image/png' }, body: kept, bodyAs: 'base64' });
+await cadflow.net.fetch('https://example.com/upload', { method: 'POST', headers: { 'content-type': 'image/png' }, body: kept, as: 'base64' });
 ```
 
 In host code, `cadflow` has `files`, `net` and `programs`, and the parts that need no page: commands, functions, settings, `notify` and `log`. The toolkit and events work only in page code, and throw `not-available` in the host; files, the network and programs throw it in page code. Host code calls its own page functions, and those of the packages it needs, in the tab on screen.

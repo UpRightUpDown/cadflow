@@ -107,8 +107,20 @@ export interface FetchAnswer {
   ok: boolean;
   /** The headers, by lowercase name. */
   headers: { [name: string]: string };
-  /** The body, read as UTF-8 text, or as base64 when you asked for `answerAs: 'base64'`. */
+  /** The body, read as UTF-8 text. */
   text: string;
+}
+
+/** What a request answered when you asked for `as: 'base64'`. */
+export interface FetchBytes {
+  /** The status, such as 200. */
+  status: number;
+  /** Whether the status is from 200 to 299. */
+  ok: boolean;
+  /** The headers, by lowercase name. */
+  headers: { [name: string]: string };
+  /** The body's bytes, as base64. Page code can show a picture as `data:image/png;base64,` and this. */
+  data: string;
 }
 
 /** What a request sends, beside its address. */
@@ -117,12 +129,10 @@ export interface FetchOptions {
   method?: string;
   /** The headers to send, by name. */
   headers?: { [name: string]: string };
-  /** The body, as text. Send JSON with `JSON.stringify`. */
+  /** The body, as text, or as base64 with `as: 'base64'`. Send JSON with `JSON.stringify`. */
   body?: string;
-  /** How `body` holds what to send: `text`, the default, or `base64` for bytes such as an STL file. */
-  bodyAs?: 'text' | 'base64';
-  /** How to read the answer's body: `text`, the default, or `base64` for bytes such as a picture, which page code can show as a `data:` address. */
-  answerAs?: 'text' | 'base64';
+  /** `text`, the default, or `base64` for bytes such as a picture or an STL file: `body` is then base64, and the answer comes as base64 in `data`. */
+  as?: 'text' | 'base64';
 }
 
 /** What a program did, as `programs.run` answers it. */
@@ -1380,7 +1390,7 @@ export interface Network {
    * const answer = await cadflow.net.fetch('https://example.com/');
    * cadflow.log(`example.com answered ${answer.status} with ${answer.text.length} characters.`);
    */
-  fetch(url: string, options?: FetchOptions): Promise<FetchAnswer>;
+  fetch<Options extends FetchOptions>(url: string, options?: Options): Promise<Options extends { as: 'base64' } ? FetchBytes : FetchAnswer>;
 }
 
 /** Programs, in host code. Your host code runs only the programs your manifest's `asks` names in `programs`. */
