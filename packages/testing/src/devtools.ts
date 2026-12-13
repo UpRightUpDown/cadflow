@@ -1,22 +1,49 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { tabsClose, tabsOpen } from '@cadflow/contracts/operations';
+import { appQuit, tabsClose, tabsOpen } from '@cadflow/contracts/operations';
 import type { ControlClient } from '@cadflow/control/client';
+import { launch } from '@cadflow/control/launch';
 
-// A test run's cadflow, read and driven through Chromium's DevTools protocol: what outside control
+// A test run's cadflow, started with DevTools on and read and driven through Chromium's DevTools protocol: what outside control
 // does not offer, such as cookies, or whether a page Onshape moved to is its sign-in page.
 
-/** What a launch needs so that DevTools can reach it: DevTools on a port Chromium picks. */
-export const devtoolsArgs = ['--remote-debugging-port=0'];
 
 const onshapeHome = 'https://cad.onshape.com/documents';
 // Signed out, Onshape loads the page and moves to /signin about a second later, so a page counts as
 // signed in only once it has stayed off /signin this long.
 const settledFor = 10_000;
 
-/** Removes the port file an earlier start left in the profile, so the next start's is the one read. */
-export function forgetDevtoolsPort(profile: string): void {
+/**
+ * Starts the built app on `userFolder` and `profile` with DevTools on a port Chromium picks, so
+ * every helper here can reach it. The window works off screen unless `show`, or
+ * CADFLOW_SHOW_WINDOW=1 in `env`, for a person who wants to watch. `quit` closes it by its windows
+ * and answers once its process has ended.
+ */
+export async function startWithDevtools(options: { userFolder: string; profile: string; detached?: boolean; show?: boolean; env?: NodeJS.ProcessEnv; args?: string[] }) {
+  const { userFolder, profile } = options;
+  const env = options.env ?? process.env;
+  // A restart on the same profile must read the port this start writes, not the last one's.
   rmSync(join(profile, 'DevToolsActivePort'), { force: true });
+  const show = options.show ?? env.CADFLOW_SHOW_WINDOW === '1';
+  const { client, child } = await launch({ userFolder, profile, detached: options.detached ?? false, show, env, args: ['--remote-debugging-port=0', ...(options.args ?? [])] });
+  if (!child) {
+    await client.close();
+    throw new Error(`cadflow already runs on ${userFolder}. Start on an empty folder.`);
+  }
+  const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
+  // An app that cannot be asked to quit, or that a package kept open, is not waited for. One that
+  // quits is waited for even when detached, which unrefs it: otherwise this process could end
+  // first, losing an error thrown after.
+  const quit = () =>
+    client.call(appQuit, {}).then(
+      ({ stoppedBy }) => {
+        if (stoppedBy) return null;
+        child.ref();
+        return exited;
+      },
+      () => null,
+    );
+  return { client, exited, quit };
 }
 
 /** What a page answers once its DevTools connection has closed: nothing more will come from it. */
@@ -41,7 +68,7 @@ export async function waitFor<T>(what: string, check: () => Promise<T | undefine
   }
 }
 
-/** The DevTools port of the cadflow started on `profile` with `devtoolsArgs`. */
+/** The DevTools port of the cadflow started on `profile` by `startWithDevtools`. */
 function devtoolsPort(profile: string): Promise<number> {
   return waitFor('DevTools to start', async () => {
     const file = join(profile, 'DevToolsActivePort');
@@ -118,31 +145,10 @@ export class Page {
   }
 }
 
-/** The page of the cadflow started on `profile` whose address passes `match`, once there is one. */
+/** The page of the cadflow started on `profile` whose address passes `match`, once there is one: a tab, or the shell's own pages. */
 export async function findPage(profile: string, what: string, match: (url: string) => boolean): Promise<Page> {
   const port = await devtoolsPort(profile);
   const target = await waitFor(what, async () => (await pages(port)).find((each) => match(each.url)));
-  return Page.open(target.webSocketDebuggerUrl);
-}
-
-/** The page of a tab already open at `url`, for input only a person gives, such as a click in the 3D view. */
-export async function tabAt(profile: string, url: string): Promise<Page> {
-  const port = await devtoolsPort(profile);
-  const target = await waitFor(`a tab at ${url}`, async () => (await pages(port)).find((t) => t.url.startsWith(url)));
-  return Page.open(target.webSocketDebuggerUrl);
-}
-
-/** The page already open at an address starting with `address`, for reading what outside control does not offer. */
-export async function openedPage(profile: string, address: string): Promise<Page> {
-  const port = await devtoolsPort(profile);
-  const target = await waitFor(`a page at ${address}`, async () => (await pages(port)).find((t) => t.url.startsWith(address)), 10_000);
-  return Page.open(target.webSocketDebuggerUrl);
-}
-
-/** The page that draws the shell's screens, of the cadflow started on `profile` with `devtoolsArgs`. */
-export async function overlayPage(profile: string): Promise<Page> {
-  const port = await devtoolsPort(profile);
-  const target = await waitFor('the overlay page', async () => (await pages(port)).find((t) => t.url.endsWith('#overlay')));
   return Page.open(target.webSocketDebuggerUrl);
 }
 

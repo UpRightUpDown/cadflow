@@ -11,26 +11,17 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { functionsCall } from '@cadflow/contracts/package';
-import { openedPage } from '../src/devtools.ts';
+import { findPage } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape();
-const { client } = app;
-const call = async (id: string, args: Record<string, unknown> = {}) => {
-  const answer = await client.call(functionsCall, { id, args: args as never });
-  if (answer.error) throw new Error(`${id}: ${answer.error.code} ${answer.error.message}`);
-  return answer.result;
-};
-const refused = async (id: string, args: Record<string, unknown>) => {
-  const error = await client.call(functionsCall, { id, args: args as never }).then(
-    (answer) => answer.error,
-    (thrown: { code: string; message: string }) => ({ code: thrown.code, message: thrown.message }),
+const { client, call } = app;
+const refused = (id: string, args: Record<string, unknown>) =>
+  call(id, args).then(
+    () => assert.fail(`${id} was meant to be refused.`),
+    (error: { code: string; message: string }) => error,
   );
-  assert.ok(error, `${id} was meant to be refused.`);
-  return error;
-};
 type Point = [number, number, number];
 type Item = { kind: string; id: string; surface?: string; curve?: string; radius?: number; axis?: Point; normal?: Point; origin?: Point; center?: Point; from?: Point; to?: Point };
 type Tree = {
@@ -62,8 +53,8 @@ const mate = async (id: string) => (await tree()).mates.find((m) => m.id === id)
 try {
   await client.call(tabsOpen, { url: app.document });
   const features = await poll('the feature list', async () => {
-    const answer = await client.call(functionsCall, { id: 'cadflow.partStudio.features' }).catch(() => null);
-    return answer && !answer.error && Array.isArray(answer.result) && answer.result.length > 0 ? (answer.result as { id: string; type: string }[]) : undefined;
+    const listed = await call('cadflow.partStudio.features').catch(() => null);
+    return Array.isArray(listed) && listed.length > 0 ? (listed as { id: string; type: string }[]) : undefined;
   }, 20_000);
   const block = features.find((f) => f.type === 'extrude');
   assert.ok(block, 'The scratch Part Studio makes its block with an extrude.');
@@ -96,7 +87,7 @@ try {
   // The faces and edges a feature made, or every one, from Onshape's own page: nothing in the api
   // lists them. The view can still show the model from before the last change, so each is waited
   // for until it is there.
-  const page = await openedPage(join(app.run, 'profile'), app.document.split('/e/')[0]!);
+  const page = await findPage(join(app.run, 'profile'), 'the document', (url) => url.startsWith(app.document.split('/e/')[0]!));
   const find = (what: string, test: (item: Item) => boolean, feature?: string) =>
     poll(`the 3D view to show ${what}`, async () => {
       const ids = await page.read<string[]>(
@@ -139,7 +130,7 @@ try {
   const partConnector = own.refs.own!;
 
   await client.call(tabsOpen, { url: app.assembly });
-  await poll('the Assembly to answer', async () => (await client.call(functionsCall, { id: 'cadflow.assembly.tree' }).catch(() => null))?.result, 20_000);
+  await poll('the Assembly to answer', async () => call('cadflow.assembly.tree').catch(() => null), 20_000);
   assert.deepEqual((await tree()).instances, [], 'The scratch Assembly must start empty.');
 
   // A bolt mated to the centre of the hole's rim, its foot on the rim.
@@ -162,9 +153,10 @@ try {
   // The feature list answers before the Part Studio's edits are ready, which say not-available until then.
   let said = '';
   await poll('the Part Studio to take the edit', async () => {
-    const answer = await client
-      .call(functionsCall, { id: 'cadflow.partStudio.change', args: { changes: [{ edit: block.id, parameters: { depth: '35 mm' } }] } as never })
-      .catch((error: { code?: string; message: string }) => ({ error: { code: error.code ?? 'failed', message: error.message } }));
+    const answer = await call('cadflow.partStudio.change', { changes: [{ edit: block.id, parameters: { depth: '35 mm' } }] }).then(
+      () => ({ error: undefined }),
+      (error: { code?: string; message: string }) => ({ error: { code: error.code ?? 'failed', message: error.message } }),
+    );
     if (answer.error && answer.error.code !== 'not-available' && answer.error.code !== 'wrong-place') throw new Error(`${answer.error.code} ${answer.error.message}`);
     if (answer.error && answer.error.message !== said) console.log(`  waiting: ${(said = answer.error.message)}`);
     return answer.error ? undefined : true;

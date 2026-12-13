@@ -8,16 +8,15 @@
 import assert from 'node:assert/strict';
 import { logsRead, tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { join } from 'node:path';
-import { tabAt } from '../src/devtools.ts';
+import { findPage } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
 const app = await launchOnshape({ packages: ['acme.measure', 'globex.panel'], files: { 'packages.json': '{ "on": ["acme.measure", "globex.panel"] }\n' } });
 const { client, document, assembly } = app;
-const evaluate = async (code: string, id = 'acme.measure') => (await client.call(packagesEval, { id, code })).result;
-const drawn = () => evaluate('await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
+const evaluate = (code: string, id = 'acme.measure') => app.evaluate(id, code);
+const drawn = () => app.drawn('acme.measure');
 // Answers what `test` finds, read in the page as each frame is drawn, or null once 5 seconds pass.
 // A frame, not the DOM, is what to wait on: a list that opens moves without changing the DOM.
 const until = (test: string) => evaluate(`
@@ -73,7 +72,7 @@ try {
 
   // The person picks Through all in the open dialog, as clicks do: Onshape redraws the rows,
   // Depth goes, and the row stays in the same dialog.
-  const tab = await tabAt(join(app.run, 'profile'), document);
+  const tab = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document));
   try {
     // Waits until the text is on top where it shows, so a list still opening is not clicked through.
     const click = async (text: string, within: string) => {

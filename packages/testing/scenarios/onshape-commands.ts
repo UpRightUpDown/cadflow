@@ -4,7 +4,6 @@
 // there; and opens a fastened mate with its offset on in the Assembly, and closes it.
 import assert from 'node:assert/strict';
 import { tabsNavigate, tabsOpen } from '@cadflow/contracts/operations';
-import { commandsRun } from '@cadflow/contracts/shell';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -15,8 +14,7 @@ const app = await launchOnshape({
   },
 });
 const { document, assembly: assemblyUrl } = app;
-const { client } = app;
-const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
+const { client, runCommand: run } = app;
 type Feature = { id: string; name: string; type: string };
 const features = async () => (await run('acme.dialogs.features')) as Feature[];
 const names = async () => (await features()).map((feature) => feature.name);
