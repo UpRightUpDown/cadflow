@@ -127,9 +127,48 @@ const option = z
   .describe('One choice');
 const options = z.array(option).min(1).max(50).describe('The choices, in the order shown');
 
+// What a value of each type may be, whatever the setting. settingValueOf narrows it to a setting's
+// options or limits.
+const valueOfType = {
+  boolean: z.boolean(),
+  choice: z.string(),
+  choices: z.array(z.string().describe("An option's value")),
+  text: z.string().max(2000),
+  number: z.number(),
+  key: z.string().max(100),
+  colour: z.string().regex(/^#[0-9a-f]{6}$/, 'Write a colour as # and six hex digits in lowercase, such as #e0792f'),
+  list: z.array(z.string().min(1).max(500).describe('One text')).max(200),
+  folder: z.string().max(1000),
+  secret: z.string().max(4000),
+};
+
+/**
+ * The values a setting takes: those of its type, inside its options or between its min and max. A
+ * manifest's default is checked with it, and so is every value the person or a program gives.
+ */
+export function settingValueOf(setting: ManifestSetting): z.ZodType<boolean | string | number | string[]> {
+  switch (setting.type) {
+    case 'choice':
+      return valueOfType.choice.refine((value) => setting.options.some((o) => o.value === value), 'It must be one of the options');
+    case 'choices':
+      return valueOfType.choices.refine((values) => values.every((value) => setting.options.some((o) => o.value === value)) && new Set(values).size === values.length, 'Each must be one of the options, once');
+    case 'number':
+      return valueOfType.number.refine((value) => value >= (setting.min ?? -Infinity) && value <= (setting.max ?? Infinity), 'It must be between min and max');
+    default:
+      return valueOfType[setting.type];
+  }
+}
+
+// Checks the default of a setting whose values depend on its other fields. It takes a plain object,
+// since the setting's own type is made from the schemas that call it.
+function defaultFits(setting: { default: unknown }, context: z.RefinementCtx): void {
+  const issues = settingValueOf(setting as ManifestSetting).safeParse(setting.default).error?.issues ?? [];
+  for (const issue of issues) context.addIssue({ code: 'custom', path: ['default', ...issue.path], message: issue.message });
+}
+
 const manifestSetting = z.discriminatedUnion('type', [
   z
-    .object({ ...settingCommon, type: z.literal('boolean').describe('An on/off switch'), default: z.boolean().describe('On or off until the person changes it') })
+    .object({ ...settingCommon, type: z.literal('boolean').describe('An on/off switch'), default: valueOfType.boolean.describe('On or off until the person changes it') })
     .strict()
     .meta({
       description: 'An on/off setting. Your code reads true or false',
@@ -140,10 +179,10 @@ const manifestSetting = z.discriminatedUnion('type', [
       ...settingCommon,
       type: z.literal('choice').describe('One of a list'),
       options,
-      default: z.string().describe('The value chosen until the person changes it. It must be one of the options'),
+      default: valueOfType.choice.describe('The value chosen until the person changes it. It must be one of the options'),
     })
     .strict()
-    .refine((s) => s.options.some((o) => o.value === s.default), { message: 'The default must be one of the options', path: ['default'] })
+    .superRefine(defaultFits)
     .meta({
       description: "A choice from a list. Your code reads the chosen option's value",
       examples: [
@@ -160,7 +199,7 @@ const manifestSetting = z.discriminatedUnion('type', [
       ],
     }),
   z
-    .object({ ...settingCommon, type: z.literal('text').describe('A line of text'), default: z.string().max(2000).describe('The text until the person changes it') })
+    .object({ ...settingCommon, type: z.literal('text').describe('A line of text'), default: valueOfType.text.describe('The text until the person changes it') })
     .strict()
     .meta({
       description: 'A line of text. Your code reads the text',
@@ -170,7 +209,7 @@ const manifestSetting = z.discriminatedUnion('type', [
     .object({
       ...settingCommon,
       type: z.literal('number').describe('A number, with a unit if it has one'),
-      default: z.number().describe('The number until the person changes it'),
+      default: valueOfType.number.describe('The number until the person changes it'),
       min: z.number().optional().describe('The least number the person can give'),
       max: z.number().optional().describe('The greatest number the person can give'),
       step: z.number().positive().optional().describe('How far the arrows on the Settings screen move it, such as 0.1. The person can still type any number'),
@@ -178,7 +217,7 @@ const manifestSetting = z.discriminatedUnion('type', [
     })
     .strict()
     .refine((s) => s.min === undefined || s.max === undefined || s.min <= s.max, { message: 'max must not be less than min', path: ['max'] })
-    .refine((s) => (s.min === undefined || s.default >= s.min) && (s.max === undefined || s.default <= s.max), { message: 'The default must be between min and max', path: ['default'] })
+    .superRefine(defaultFits)
     .meta({
       description: 'A number. Your code reads the number',
       examples: [{ id: 'acme.clearance', title: 'Hole clearance', type: 'number', default: 0.2, min: 0, step: 0.05, unit: 'mm' }],
@@ -188,13 +227,10 @@ const manifestSetting = z.discriminatedUnion('type', [
       ...settingCommon,
       type: z.literal('choices').describe('Any number of a list'),
       options,
-      default: z.array(z.string().describe("An option's value")).describe('The values chosen until the person changes them. Each must be one of the options'),
+      default: valueOfType.choices.describe('The values chosen until the person changes them. Each must be one of the options'),
     })
     .strict()
-    .refine((s) => s.default.every((value) => s.options.some((o) => o.value === value)) && new Set(s.default).size === s.default.length, {
-      message: 'Each default must be one of the options, once',
-      path: ['default'],
-    })
+    .superRefine(defaultFits)
     .meta({
       description: "Several choices from a list. Your code reads the chosen options' values",
       examples: [
@@ -214,7 +250,7 @@ const manifestSetting = z.discriminatedUnion('type', [
     .object({
       ...settingCommon,
       type: z.literal('key').describe('Keys the person presses'),
-      default: z.string().max(100).describe('The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none'),
+      default: valueOfType.key.describe('The keys until the person changes them, written as the Keys screen shows keys, such as Alt+Shift+I. Empty for none'),
     })
     .strict()
     .meta({
@@ -226,10 +262,7 @@ const manifestSetting = z.discriminatedUnion('type', [
     .object({
       ...settingCommon,
       type: z.literal('colour').describe('A colour'),
-      default: z
-        .string()
-        .regex(/^#[0-9a-f]{6}$/, 'Write a colour as # and six hex digits in lowercase, such as #e0792f')
-        .describe('The colour until the person changes it, such as #e0792f'),
+      default: valueOfType.colour.describe('The colour until the person changes it, such as #e0792f'),
     })
     .strict()
     .meta({
@@ -240,7 +273,7 @@ const manifestSetting = z.discriminatedUnion('type', [
     .object({
       ...settingCommon,
       type: z.literal('list').describe('A list of texts the person builds up'),
-      default: z.array(z.string().min(1).max(500).describe('One text')).max(200).describe('The list until the person changes it'),
+      default: valueOfType.list.describe('The list until the person changes it'),
     })
     .strict()
     .meta({
@@ -269,24 +302,15 @@ const manifestSetting = z.discriminatedUnion('type', [
       examples: [{ id: 'acme.key', title: 'Acme API key', type: 'secret' }],
     }),
 ]).describe('A setting the person can change on the Settings screen. Its type decides the rest of its fields');
+export type ManifestSetting = z.infer<typeof manifestSetting>;
+
+/** The types a setting can have. */
+export const settingType = z.enum(manifestSetting.options.map((s) => s.shape.type.value));
 
 // Whether a setting can ever have a value, or hold it among several, as a when condition asks.
-function canHave(setting: z.infer<typeof manifestSetting>, is: boolean | string | number): boolean {
-  switch (setting.type) {
-    case 'boolean':
-      return typeof is === 'boolean';
-    case 'number':
-      return typeof is === 'number';
-    case 'choice':
-    case 'choices':
-      return setting.options.some((o) => o.value === is);
-    // Whether a secret is kept is not something another setting can wait on.
-    case 'secret':
-      return false;
-    default:
-      return typeof is === 'string';
-  }
-}
+// Whether a secret is kept is not something another setting can wait on.
+const canHave = (setting: ManifestSetting, is: boolean | string | number): boolean =>
+  setting.type !== 'secret' && settingValueOf(setting).safeParse(setting.type === 'choices' || setting.type === 'list' ? [is] : is).success;
 
 const objectType = valueType.refine((type) => type.type === 'object', 'Give an object type: { "type": "object", "properties": { ... } }');
 // The codes cadflow gives a call itself, which a function's own errors cannot reuse.

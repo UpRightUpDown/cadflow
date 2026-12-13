@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineOperation } from './operation.ts';
 import { problem, screenshot, tab } from './operations.ts';
-import { packageInfo } from './package.ts';
+import { packageInfo, settingType } from './package.ts';
 import { topRowItem } from './page.ts';
 import { approvalInfo, pairingInfo, programInfo } from './programs.ts';
 
@@ -40,14 +40,16 @@ const row = z.object({
 const settingValue = z.union([z.boolean(), z.string(), z.number(), z.array(z.string())]);
 export type SettingValue = z.infer<typeof settingValue>;
 
+/** Whether two values are the same: a list arrives new each time, so it is compared by what it holds. */
+export const sameValue = (a: SettingValue | undefined, b: SettingValue | undefined): boolean =>
+  Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((v, i) => v === b[i]) : a === b;
+
 const settingInfo = z.object({
   id: z.string(),
   title: z.string(),
   description: z.string(),
   group: z.string(),
-  type: z
-    .enum(['boolean', 'choice', 'choices', 'text', 'number', 'key', 'colour', 'list', 'folder', 'secret'])
-    .describe(
+  type: settingType.describe(
       "choices: any number of the options. key: keys as the Keys screen writes them. colour: #rrggbb. list: texts. folder: a full path the person chooses, or empty while none is chosen. secret: kept in the system's key store; its value is always empty here, and changed says whether one is kept",
     ),
   options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
