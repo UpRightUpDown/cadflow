@@ -710,6 +710,13 @@ describe('onshapePage', () => {
         { feature: 'linearPattern', featureId: 'F3', isNew: false, parameters: ['distance'] },
       ]);
       expect(pageChanged.size).toBe(0);
+      // Watching starts again while a dialog is open, as after a step visits another tab: that
+      // dialog was told already.
+      const again: unknown[] = [];
+      onshapePage({ fail: [] }, root).watch('dialog', (data) => again.push(data));
+      for (const fn of pageChanged) fn();
+      await later();
+      expect(again).toEqual([]);
       expect(onshapePage({ fail: ['featureDialogs'] }, root).watch('dialog', () => {})).toBeNull();
     });
 

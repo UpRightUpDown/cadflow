@@ -1000,9 +1000,10 @@ export interface EventMap extends PackageEvents {
    * can: the dialog is `#feature-dialog`, and each row is marked with its parameter's id in
    * `data-parameter-id`. Onshape leaves what you add in place as it redraws the rows, and takes
    * the dialog and what you added out of the page as it closes. These names are Onshape's, which
-   * it may change: if cadflow cannot find what tells it which feature a dialog edits, the event
-   * stops coming and the person is told once that part of cadflow is off, but if Onshape renames
-   * the dialog or its rows, the event stops coming and nothing says so.
+   * it may change: if cadflow cannot find Onshape's controller for the dialogs, the event stops
+   * coming and the person is told once that part of cadflow is off, but if Onshape renames the
+   * dialog, its rows or what the controller says of the feature, the event stops coming and
+   * nothing says so.
    */
   'dialog.opened': { feature: string; featureId: string; isNew: boolean; parameters: string[] };
 }

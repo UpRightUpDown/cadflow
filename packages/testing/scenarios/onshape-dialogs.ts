@@ -1,13 +1,16 @@
 // A package adds to one of Onshape's dialogs and restyles it, on the scratch document. Acme measure
 // hears dialog.opened as Onshape's Extrude dialog opens, puts a row of its own after Depth, and
-// colours the dialog's labels with screen.css. Onshape redraws the rows when the end type changes
-// and the row stays; the dialog closes and the row goes with it. An Assembly's mate dialog is heard
+// colours the dialog's labels with screen.css. The person changes the end type, with real clicks in
+// the same open dialog: Onshape redraws the rows, Depth goes, and the row stays. The dialog closes
+// and the row goes with it. An Assembly's mate dialog is heard
 // the same way. Turning Acme measure off takes its stylesheet away. Every dialog is closed without
 // its feature, so the document does not change.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { packagesTurnOff } from '@cadflow/contracts/package';
 import { packagesEval } from '@cadflow/contracts/package-dev';
+import { join } from 'node:path';
+import { tabAt } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -27,9 +30,7 @@ try {
     cadflow.events.on('dialog.opened', (event) => {
       globalThis.heard.push(event);
       if (event.feature !== 'extrude') return;
-      // After Depth, or after the last row when Onshape has filled in a value that took Depth away first.
-      const rows = document.querySelectorAll('#feature-dialog .os-parameter-list-item[data-parameter-id]');
-      const depth = document.querySelector('#feature-dialog [data-parameter-id="depth"].os-parameter-list-item') ?? rows[rows.length - 1];
+      const depth = document.querySelector('#feature-dialog [data-parameter-id="depth"].os-parameter-list-item');
       const row = document.createElement('div');
       row.dataset.acme = 'supplier';
       row.textContent = 'Supplier: Misumi';
@@ -57,23 +58,50 @@ try {
   assert.equal(looks.colour, 'rgb(217, 119, 6)', "Acme's stylesheet did not colour the labels.");
   await app.screenshot('dialog');
 
-  // Onshape redraws the rows when the end type changes: Depth goes, and the row stays. Whether the
-  // row went in before the value did depends on which comes first; either way it stays in the
-  // redrawn dialog. Research with real input saw a row after Depth stay as Depth went.
-  await evaluate('await cadflow.onshape.closeDialog(); return null;');
-  await evaluate("return await cadflow.onshape.run('extrude', { endBound: 'Through all' });");
-  await drawn();
+  // The person picks Through all in the open dialog, as clicks do: Onshape redraws the rows,
+  // Depth goes, and the row stays in the same dialog.
+  const tab = await tabAt(join(app.run, 'profile'), document);
+  try {
+    // Waits until the text is on top where it shows, so a list still opening is not clicked through.
+    const click = async (text: string, within: string) => {
+      const at = (await evaluate(`
+        for (const end = Date.now() + 5000; Date.now() < end; await new Promise((done) => setTimeout(done, 100))) {
+          for (const e of document.querySelectorAll(${JSON.stringify(`${within} *`)})) {
+            if (e.childElementCount !== 0 || e.textContent.trim() !== ${JSON.stringify(text)}) continue;
+            const box = e.getBoundingClientRect();
+            const x = box.x + box.width / 2, y = box.y + box.height / 2;
+            if (box.width > 0 && e.contains(document.elementFromPoint(x, y))) return { x, y };
+          }
+        }
+        return null;`)) as { x: number; y: number } | null;
+      assert.ok(at, `${text} was not on screen.`);
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await tab.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+    };
+    await click('Blind', '#feature-dialog');
+    // Onshape's list of end types opens where it likes in the page.
+    await click('Through all', 'body');
+    await evaluate(`
+      for (const end = Date.now() + 5000; Date.now() < end && document.querySelector('#feature-dialog [data-parameter-id="depth"].os-parameter-list-item'); ) await new Promise((done) => setTimeout(done, 100));
+      return null;`);
+    await drawn();
+  } finally {
+    tab.close();
+  }
   const redrawn = (await evaluate(`return {
     rows: document.querySelectorAll('#feature-dialog [data-acme="supplier"]').length,
     depth: !!document.querySelector('#feature-dialog [data-parameter-id="depth"].os-parameter-list-item'),
-  };`)) as { rows: number; depth: boolean };
-  assert.deepEqual(redrawn, { rows: 1, depth: false }, 'The row did not stay when Onshape redrew the dialog.');
+    heard: globalThis.heard.length,
+  };`)) as { rows: number; depth: boolean; heard: number };
+  assert.deepEqual(redrawn, { rows: 1, depth: false, heard: 1 }, 'The row did not stay in the open dialog when Onshape redrew it.');
   await app.screenshot('redrawn');
 
-  // Closing the dialog takes the row with it.
+  // Closing the dialog takes the row with it, and the next dialog is heard again.
   await evaluate('await cadflow.onshape.closeDialog(); return null;');
   assert.equal(await evaluate("return document.querySelectorAll('[data-acme=\"supplier\"]').length;"), 0, 'The row outlived its dialog.');
+  await evaluate("return await cadflow.onshape.run('extrude');");
+  await drawn();
   assert.equal(await evaluate('return globalThis.heard.length;'), 2, 'The second Extrude dialog was not heard.');
+  await evaluate('await cadflow.onshape.closeDialog(); return null;');
 
   // An Assembly's mate dialog is heard the same way.
   const opening = await logMark(client);
