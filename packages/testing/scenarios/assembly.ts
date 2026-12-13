@@ -65,26 +65,26 @@ try {
     const read = (await evaluate('return await cadflow.assembly.tree();')) as Hidden;
     return [...(read.origin.hidden ? ['origin'] : []), ...[...read.mates, ...read.connectors].filter((item) => item.hidden).map((item) => item.id)];
   };
+  // Two frames of the page, so what the view just drew is in the picture.
+  const shot = async (name: string) => {
+    await evaluate('await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
+    await app.screenshot(name);
+  };
   const saved = ['origin', pair.mate, pair.connector!];
   // The mates the pairs made start hidden, so the pair's is shown first; Onshape keeps others hidden,
   // such as the connectors a mate made.
   await evaluate(`await cadflow.assembly.change([{ show: ${JSON.stringify(pair.mate)} }]); return null;`);
   const already = await hiddenNow();
   assert.ok(!already.includes(pair.mate));
-  await app.screenshot('all-shown');
+  await shot('all-shown');
   await evaluate(`await cadflow.assembly.change(${JSON.stringify(saved.map((hide) => ({ hide })))}); return null;`);
   assert.deepEqual((await hiddenNow()).toSorted(), [...already, ...saved].toSorted());
-  await app.screenshot('saved-hidden');
+  await shot('saved-hidden');
   await evaluate(`await cadflow.assembly.change(${JSON.stringify(saved.map((show) => ({ show })))}); return null;`);
   assert.deepEqual(await hiddenNow(), already);
 
   // The same and the top part hidden in the view alone: nothing is saved, the view keeps them hidden
   // through a change to the model, and letting go shows them again.
-  // Two frames of the page, so what the view just drew is in the picture.
-  const shot = async (name: string) => {
-    await evaluate('await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
-    await app.screenshot(name);
-  };
   const look = async (item: string, given: unknown) => evaluate(`return await cadflow.view.setPartLook(${JSON.stringify(item)}, ${JSON.stringify(given)});`);
   for (const item of [...saved, pair.top]) assert.deepEqual(await look(item, { hidden: true }), {});
   assert.deepEqual(await hiddenNow(), already);
