@@ -130,6 +130,8 @@ export interface HostTaskNote {
 
 // A package's id as a page names it. The main process looks the package up, so only its length is checked here.
 const packageField = z.string().max(60);
+// The paired programs whose work runs in a page, by id.
+const programIds = z.array(z.string().max(100)).max(100);
 /** What a package's listener asks of an event: plain values its fields must have, or null for every event. */
 export const listenerFilter = z.record(z.string().max(100), z.union([z.string(), z.number(), z.boolean(), z.null()])).nullable();
 /** A text cut to `max` characters, for what a page or a host sends. */
@@ -253,7 +255,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   // Entries of the package log, a few at a time.
   z.object({ type: z.literal('trace'), entries: z.array(traceEntry).max(200) }),
   // A package's page code calls a host function. The main process checks the call and answers `answer`.
-  z.object({ type: z.literal('hostCall'), call: z.number().int(), package: packageField, function: z.string().max(200), args: z.record(z.string(), z.json()) }),
+  // `outside`: the programs whose work runs in the page as it calls, so the call is theirs too.
+  z.object({ type: z.literal('hostCall'), call: z.number().int(), package: packageField, function: z.string().max(200), args: z.record(z.string(), z.json()), outside: programIds.optional() }),
   // A package's page code asks cadflow for something. The main process checks it and answers `answer`.
   z.object({ type: z.literal('service'), call: z.number().int(), package: packageField, revision: z.number().int(), request: packageRequest }),
   // A package's component threw: its interface is off in this tab, and the rest of it runs on.
@@ -268,7 +271,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   // The panels of a package open in this tab, after each one opens or closes.
   z.object({ type: z.literal('panels'), package: packageField, open: z.array(z.string().max(200)).max(20) }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.
-  z.object({ type: z.literal('runCommand'), package: packageField, command: z.string().max(200) }),
+  // `outside` as for `hostCall`, since the package's own code can click it.
+  z.object({ type: z.literal('runCommand'), package: packageField, command: z.string().max(200), outside: programIds.optional() }),
   // The person pressed Cancel on a progress note of a package's host.
   z.object({ type: z.literal('cancelHostTask'), id: z.string().max(100) }),
   // How far the step of changes running in this page has got, or null once it ends.

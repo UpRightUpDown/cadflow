@@ -141,9 +141,6 @@ export class PackagePages {
   #nextCall = 1;
   #chains = new Map<number, Chain>();
   #nextChain = 1;
-  // The programs of a call or chain cadflow stopped waiting on that its page still runs, until the
-  // page answers it or loads again: what the page's packages do meanwhile is still theirs.
-  readonly #late = new Map<string, { page: number; outside: readonly string[] }>();
   #announced = new Set<string>();
   #noticeTimer: NodeJS.Timeout | undefined;
   notice: { text: string; tone: 'info' | 'warning' } | null = null;
@@ -321,8 +318,6 @@ export class PackagePages {
     if (!state) return;
     this.#chains.delete(chain);
     clearTimeout(state.timer);
-    // A tab that loaded again or closed runs none of it any more.
-    if (state.outside.length > 0 && why === slow) this.#late.set(`chain ${chain}`, { page: state.page, outside: state.outside });
     if (state.ran === null) {
       this.#log('warn', 'cadflow', `${why}, so ${state.name} went ahead without its packages.`);
       if (why === slow) this.say(`${slow}, so cadflow carried on without it.`, 'warning');
@@ -376,7 +371,6 @@ export class PackagePages {
   }
 
   #chained(page: PageState, message: Extract<ReturnType<typeof pageMessage.parse>, { type: 'chained' }>): void {
-    if (this.#late.get(`chain ${message.chain}`)?.page === page.link.id) this.#late.delete(`chain ${message.chain}`);
     const state = this.#chains.get(message.chain);
     if (!state || state.page !== page.link.id) return;
     this.#chains.delete(message.chain);
@@ -438,9 +432,10 @@ export class PackagePages {
   // What a page's package asks for while a program's call or a chain it set off runs in the page is
   // that program's, as the page counts any package's change then, wherever it goes next. Even a call
   // straight to the toolkit runs package handlers on its model.changing chain.
-  #programsAt(page: number): string[] {
-    const running = [...this.#calls.values(), ...this.#chains.values(), ...this.#late.values()].filter((work) => work.page === page);
-    return [...new Set(running.flatMap((work) => work.outside))];
+  // The page also says whose work it still runs, which goes on after cadflow stopped waiting on it.
+  #programsAt(page: number, said: readonly string[] = []): string[] {
+    const running = [...this.#calls.values(), ...this.#chains.values()].filter((work) => work.page === page);
+    return [...new Set([...running.flatMap((work) => work.outside), ...said])];
   }
 
   // A call waits on the person while a change for a program it is for waits, in any tab, as when
@@ -466,7 +461,6 @@ export class PackagePages {
   }
 
   #endCalls(page: number, why: string): void {
-    for (const [work, late] of this.#late) if (late.page === page) this.#late.delete(work);
     for (const [call, pending] of this.#calls) {
       if (pending.page !== page) continue;
       this.#calls.delete(call);
@@ -576,7 +570,6 @@ export class PackagePages {
       }
       case 'result':
       case 'error': {
-        if (this.#late.get(`call ${message.call}`)?.page === id) this.#late.delete(`call ${message.call}`);
         const pending = this.#calls.get(message.call);
         if (!pending || pending.page !== id) return;
         this.#calls.delete(message.call);
@@ -644,7 +637,7 @@ export class PackagePages {
         // Only a package this page runs may call, as itself; the main process checks the rest.
         if (!page.given.has(message.package) || current(message.package) === undefined) return;
         const generation = page.generation;
-        void onBehalfOf(this.#programsAt(id), () => this.#callHost(message.package, message.function, message.args)).then((answer) => {
+        void onBehalfOf(this.#programsAt(id, message.outside), () => this.#callHost(message.package, message.function, message.args)).then((answer) => {
           if (this.#pages.get(id) !== page || page.generation !== generation) return;
           page.link.send({ type: 'answer', call: message.call, ...('error' in answer ? { error: answer.error } : { value: jsonCopy(answer.value) }) });
         });
@@ -721,7 +714,7 @@ export class PackagePages {
         const declared = this.#commandsOf(message.package);
         if (!page.given.has(message.package) || !declared.includes(message.command)) return;
         // The package's own page code can click it too, so it is the program's whose call runs there.
-        onBehalfOf(this.#programsAt(id), () => this.#runCommand(message.package, message.command));
+        onBehalfOf(this.#programsAt(id, message.outside), () => this.#runCommand(message.package, message.command));
         return;
       }
       case 'cancelHostTask':
@@ -857,7 +850,6 @@ export class PackagePages {
         since = performance.now();
         entry.timer = setTimeout(() => {
           this.#calls.delete(call);
-          if (outside.length > 0) this.#late.set(`call ${call}`, { page: page.link.id, outside });
           reject(new OperationError('failed', `${name}: ${what} did not finish within ${wait / 1000} seconds.`));
         }, left);
       };
