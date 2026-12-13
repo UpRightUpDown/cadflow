@@ -111,7 +111,7 @@ describe('Packages', () => {
     expect(list[2]).toMatchObject({ name: 'Acme views', folder: 'packages/views', commands: [{ id: 'acme.views.turn', keys: ['Alt+V'] }, { id: 'acme.views.count', keys: [] }] });
     expect(list[2]?.reaches.join(' ')).toContain('Onshape');
     expect(list[0]?.problem).toContain('packages/broken/manifest.json, line 1');
-    expect(packages.problems[0]).toMatchObject({ file: 'packages/broken/manifest.json', line: 1 });
+    expect(packages.problems[0]).toMatchObject({ file: 'packages/broken/manifest.json', line: 1, package: 'acme.broken' });
   });
 
   it("lists the packages that are on first, in the person's order, and moves one to another place in it", () => {
@@ -450,7 +450,7 @@ describe('Packages', () => {
     expect(tab.reloads()).toBe(0);
     const info = packages.list().find((p) => p.id === 'acme.views');
     expect(info).toMatchObject({ state: 'failed', problem: 'packages/views/page.js, line 3: x is not defined' });
-    expect(packages.problems).toContainEqual({ file: 'packages/views/page.js', line: 3, message: 'Acme views was turned off: x is not defined' });
+    expect(packages.problems).toContainEqual({ file: 'packages/views/page.js', line: 3, message: 'Acme views was turned off: x is not defined', package: 'acme.views' });
     expect(commands.list([]).find((c) => c.id === 'acme.views.turn')?.available).toBe(false);
     expect(logged.join('\n')).toContain('acme.views: x is not defined');
 
