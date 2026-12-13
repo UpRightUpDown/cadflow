@@ -2037,6 +2037,18 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.writes().length).toBe(before);
   });
 
+  it('keeps a length it was not asked to change as the instance holds it, not as it is read rounded', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const made = await step(page, [{ insert: { from: 'Gauges', part: 'Part 1', ref: 'g', configuration: { Length: '12.345678901234567 mm' } } }], changing);
+    if (!('value' in made)) throw new Error(made.error.message);
+    const g = made.value.refs.g!;
+    expect(await step(page, [{ configure: g, values: { Threaded: true } }], changing)).toHaveProperty('value');
+    const length = page.state().instances[g]!.configuration.Length!;
+    expect(length).not.toBe('12.3456789012 mm');
+    expect(Math.abs(Number.parseFloat(length) - 12.345678901234567)).toBeLessThan(1e-12);
+  });
+
   it('updates an instance from an older version of another document to its newest version, as one step that one undo takes back', async () => {
     const page = assembly();
     const changing = onshapeChanges({ fail: [] }, page.root);

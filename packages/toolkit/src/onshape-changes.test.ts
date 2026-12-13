@@ -37,7 +37,7 @@ let ids = 0;
 // inputs, answered as Onshape's service answers: an observable, then its socket's shape.
 // This document's own tabs are read in its workspace, as a reference to one of them is.
 const thisDocument = 'ffffffffffffffffffffffff';
-function otherInsertables(inputs: () => unknown[] = () => [make('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_bolt', parameterName: 'Size', enumName: 'List_bolt_conf', options: [{ option: 'M3', optionName: 'M3' }, { option: 'M4', optionName: 'M4' }], defaultValue: 'M3' })], own: { elementId: string; name: string; inputs: unknown[] }[] = []) {
+function otherInsertables(inputs: () => unknown[] = () => [make('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_bolt', parameterName: 'Size', enumName: 'List_bolt_conf', options: [{ option: 'M3', optionName: 'M3' }, { option: 'M4', optionName: 'M4' }], defaultValue: 'M3' })], own: { elementId: string; name: string; inputs: unknown[] }[] = [], refuseVersions = false) {
   return {
     read: [] as unknown[][],
     getInsertables(...args: unknown[]) {
@@ -45,7 +45,7 @@ function otherInsertables(inputs: () => unknown[] = () => [make('bsedit.GBTMConf
       return {
         subscribe(o: { next(v: unknown): void; error(e: unknown): void }) {
           if (args[0] === thisDocument && args[1] === 'w' && args[2] === 'w1') o.next({ items: own });
-          else if (args[0] !== elsewhere.documentId || args[2] !== elsewhere.versionId) o.error({ status: 404 });
+          else if (refuseVersions || args[0] !== elsewhere.documentId || args[2] !== elsewhere.versionId) o.error({ status: 404 });
           else o.next({ items: [{ elementId: elsewhere.studio, name: 'Bolts', inputs: inputs() }, { elementId: elsewhere.assembly, name: 'Frame', inputs: [] }] });
           return { unsubscribe() {} };
         },
@@ -248,7 +248,7 @@ const specSet = [
   { gbtSpec: { featureType: 'originCube', namespace: shafts, linkedLocationName: studioNames[shafts] } },
 ];
 
-function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; constructorInput?: boolean } = {}) {
+function studio(options: { configLag?: number; listLag?: number; partsLag?: number; undoPartsLag?: number; secondPart?: boolean; canEdit?: boolean; elementType?: number; drop?: string[]; editing?: boolean; beforeSend?: (name: string) => void; lag?: number; rewrite?: (expression: string) => string; ownTitle?: string; twin?: boolean; second?: string; id?: string; tabs?: { elementId: string; elementType: number }[]; otherStudio?: boolean; silent?: string; derived?: boolean; derivedFrom?: string; librariesLimited?: number; constructorInput?: boolean; unanswered?: string; widthNoMax?: boolean; versionsUnreadable?: boolean } = {}) {
   const sent: string[] = [];
   // Derived 1 takes Part Studio 2's parts in its Small option of Size, an input whose options are
   // Small and Large, at a Width of 20 mm, not Hollow, with Mark A.
@@ -257,12 +257,14 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
   // Part Studio 2's inputs, as the Insert dialog's read of this workspace gives them.
   const studio2Inputs = [
     make('bsedit.GBTMConfigurationParameterEnum', { parameterId: 'List_src', parameterName: 'Size', enumName: 'List_src_conf', defaultValue: 'Small', options: [{ option: 'Small', optionName: 'Small' }, { option: 'Large', optionName: 'Large' }] }),
-    make('bsedit.GBTMConfigurationParameterQuantity', { parameterId: 'Width', parameterName: 'Width', quantityType: 3, rangeAndDefault: make('bsedit.GBTQuantityRange', { units: 'millimeter', minValue: 5, maxValue: 100, defaultValue: 20 }) }),
+    make('bsedit.GBTMConfigurationParameterQuantity', { parameterId: 'Width', parameterName: 'Width', quantityType: 3, rangeAndDefault: make('bsedit.GBTQuantityRange', { units: 'millimeter', minValue: 5, ...(options.widthNoMax ? {} : { maxValue: 100 }), defaultValue: 20 }) }),
     make('bsedit.GBTMConfigurationParameterBoolean', { parameterId: 'Hollow', parameterName: 'Hollow', defaultValue: false }),
     make('bsedit.GBTMConfigurationParameterString', { parameterId: 'Mark', parameterName: 'Mark', defaultValue: 'A' }),
     // Onshape makes a text input's id from its name, which can be one every object has.
     ...(options.constructorInput ? [make('bsedit.GBTMConfigurationParameterString', { parameterId: 'constructor', parameterName: 'constructor', defaultValue: 'C' })] : []),
   ];
+  let withheld = false;
+  const insertableService = otherInsertables(undefined, [{ elementId: studio2, name: 'Part Studio 2', inputs: studio2Inputs }], options.versionsUnreadable);
   const derived: Feature = {
     featureId: 'FD',
     nodeId: 'ND',
@@ -697,6 +699,11 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
         tell(message);
         // A message Onshape never answers.
         if (message.getMessageName() === options.silent) return new Promise(() => {});
+        // A message Onshape acts on but whose answer, the first time, never comes back.
+        if (message.getMessageName() === options.unanswered && !withheld) {
+          withheld = true;
+          return new Promise(() => void Promise.resolve().then(() => server(message)));
+        }
         return Promise.resolve().then(() => server(message));
       },
       send: (message: Fields & { getMessageName(): string }) => {
@@ -786,7 +793,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
       injector: {
         // Onshape's own way to another tab; this document has no other Part Studio.
         StateService: { goToElement: () => Promise.resolve() },
-        DocumentInsertableService: otherInsertables(undefined, [{ elementId: studio2, name: 'Part Studio 2', inputs: studio2Inputs }]),
+        DocumentInsertableService: insertableService,
         // The material dialog's reads of the material libraries, each answered as an observable.
         MaterialsResource: {
           findLibraries: (params: { documentId?: string }) => answers(params.documentId === '2718281828459eacfeeda11f' ? [onshapeLibrary] : [shopLibrary]),
@@ -873,7 +880,7 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
     current: nowConfig().current,
   });
   const materialOf = (id: string) => nowParts().find((p) => p.id === id)!.material;
-  return { root, sent, features, lists, undo, redo, now, configuration, materialOf, materialReads, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios, switchWorkspace, controller, tell, register };
+  return { root, sent, features, lists, undo, redo, now, configuration, insertableService, materialOf, materialReads, addCheckbox, personEdits, personEditsLater, slow, partsNow, partsShown, switchTab, dialogOpensIn, studios, switchWorkspace, controller, tell, register };
 }
 
 // Two Part Studios of one document, with Onshape's one document controller showing whichever is on
@@ -1100,6 +1107,15 @@ describe('onshapeChanges', () => {
     page.undo();
     await settle();
     expect(page.features()).toEqual([]);
+  });
+
+  it("inserts from a version whose inputs it cannot read by its lists' ids, as Onshape's own query takes them, and nothing else", async () => {
+    const page = studio({ otherStudio: true, versionsUnreadable: true });
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
+    const run = (configuration: Record<string, unknown>) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration } }]) });
+    expect(await run({ List_bolt: 'M3' })).toHaveProperty('value');
+    expect(await run({ List_bolt: 'M3', Long: true })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('only list inputs there') } });
   });
 
   it('refuses an insert into a Part Studio that Onshape offers nothing for, before anything is sent', async () => {
@@ -1451,6 +1467,18 @@ describe('onshapeChanges', () => {
     expect(await run([{ add: { type: 'importDerived', parameters: { partStudio: { List_src: 'Large' } } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('points at no Part Studio') } });
   });
 
+  it("commits no reference edit once its tab has left the screen, and refuses a source number without its range", async () => {
+    const page: ReturnType<typeof studio> = studio({ derived: true, beforeSend: (name) => name === 'ui.GBTUiBeginEdit' && page.switchTab('e9') });
+    const step = { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }]) };
+    expect(await onshapeChanges({ fail: [] }, page.root).call('partStudio.change', step)).toMatchObject({ error: { code: 'wrong-place' } });
+    expect(page.sent).not.toContain('ui.GBTUiCommit');
+    expect(page.sent).toContain('ui.GBTUiCancel');
+    const noMax = studio({ derived: true, widthNoMax: true });
+    const run = (step: unknown[]) => onshapeChanges({ fail: [] }, noMax.root).call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
+    expect(await run([{ edit: 'FD', parameters: { partStudio: { Size: 'Large' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('cannot read the range of Width') } });
+    expect(noMax.sent).toEqual([]);
+  });
+
   it("leaves a reference's input that is not given as it is, whatever its id", async () => {
     const page = studio({ derived: true, constructorInput: true });
     const changes = onshapeChanges({ fail: [] }, page.root);
@@ -1475,9 +1503,13 @@ describe('onshapeChanges', () => {
 
   it("closes a reference's edit that Onshape may have opened without answering, and not one it refused to open", async () => {
     const step = { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: 'FD', parameters: { partStudio: { List_src: 'Large' } } }]) };
-    const unanswered = studio({ derived: true, silent: 'ui.GBTUiBeginEdit' });
+    const unanswered = studio({ derived: true, unanswered: 'ui.GBTUiBeginEdit' });
     expect(await onshapeChanges({ fail: [] }, unanswered.root).call('partStudio.change', step)).toHaveProperty('error');
     expect(unanswered.sent).toContain('ui.GBTUiCancel');
+    // The edit it opened is closed, so the same edit again commits once.
+    expect(unanswered.lists.undoStrings).toEqual([]);
+    expect(await onshapeChanges({ fail: [] }, unanswered.root).call('partStudio.change', step)).toHaveProperty('value');
+    expect(unanswered.lists.undoStrings).toEqual(['Edit : Derived 1 (Acme)']);
     const refused = studio({ derived: true, beforeSend: (name) => { if (name === 'ui.GBTUiBeginEdit') throw new Error('Onshape refused it.'); } });
     expect(await onshapeChanges({ fail: [] }, refused.root).call('partStudio.change', step)).toMatchObject({ error: { code: 'rejected' } });
     expect(refused.sent).not.toContain('ui.GBTUiCancel');
@@ -2070,6 +2102,24 @@ describe('onshapeChanges', () => {
       const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: 'FD', parameters: { partStudio: { Size: 'Large' } } }]), more });
       expect(answer).toHaveProperty('value');
       expect((page.now()[0]!.parameters[0]!.configuration as Fields[]).slice(0, 2).map((c) => [c.parameterId, c.expression ?? c.value])).toEqual([['List_src', 'Small'], ['Width', '30 mm']]);
+    });
+
+    it('sets an input an earlier part added, by its ref, as its kind takes it', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const { more } = parts(plan([{ configuration: { flag: true } }]));
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addInput: { name: 'Flag', type: 'checkbox', ref: 'flag' } }]), more });
+      expect(answer).toHaveProperty('value');
+      expect(page.configuration().current).toMatchObject({ Flag: 'true' });
+    });
+
+    it("reads another document's version once for the whole step, whatever part inserts from it", async () => {
+      const page = studio({ otherStudio: true });
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
+      const { more } = parts(plan([{ insert: { from, part: 'Bolt', configuration: { Size: 'M4' } } }]));
+      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration: { Size: 'M3' } } }]), more })).toHaveProperty('value');
+      expect(page.insertableService.read.filter((args) => args[0] === elsewhere.documentId)).toHaveLength(1);
     });
 
     it('sets by name, in a later part, the inputs of a reference an earlier part inserted by its ref', async () => {

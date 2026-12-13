@@ -1232,7 +1232,13 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
               try {
                 await send(make('ui.GBTUiBeginEdit', { elementId, nodeId: featureNodeId, rollbackState: 1 }));
                 opening = false;
+                // The edit is made in this tab, as the step is: one that left the screen is not committed.
+                const stillHere = () => {
+                  if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
+                };
+                stillHere();
                 await send(make('ui.GBTUiSpecifyFeature', { elementId, featureNodeId, featureChange: make('diff.GBTTreeEditList', { edits }), editDescription: 'Change configuration : Part Studio' }));
+                stillHere();
                 await send(make('ui.GBTUiCommit', { elementId, featureNodeId, editDescription: this.description }));
               } catch (error) {
                 // Without its commit the feature's edit stays open on the server, even one whose
@@ -1450,11 +1456,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           described([planned])[0]!.set(value);
           continue;
         }
-        if (known.get(id)?.kind === 'input') {
+        // An input an earlier part of the step added is there now, with its own kind.
+        const found = described(specsNow()).find((i) => i.id === id);
+        if (!found && known.get(id)?.kind === 'input') {
           if (typeof value === 'string' && added.includes(value)) continue;
           throw new RangeError(`${id} has no option ${String(value)}. Its options are ${added.join(', ')}.`);
         }
-        const found = described(specsNow()).find((i) => i.id === id);
         if (found?.type === 'list' && typeof value === 'string' && added.includes(value)) continue;
         if (found?.type === 'list' && found.options?.length) {
           try {
@@ -2503,6 +2510,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const options = (spec.options ?? []).map((o) => ({ id: o.option, name: o.optionName }));
       const range = spec.rangeAndDefault ?? {};
       const units = String(range.units ?? '');
+      // A number without its range or default would be checked or filled in wrong.
+      if (type === 'quantity' && ![range.minValue, range.maxValue, range.defaultValue].every(Number.isFinite)) throw new RangeError(`cadflow cannot read the range of ${name}, so it sets no configuration with it.`);
       const fallback: Given = type === 'list' ? String(spec.defaultValue) : type === 'checkbox' ? spec.defaultValue === true : type === 'quantity' ? expressionOf(Number(range.defaultValue ?? 0), units) : String(spec.defaultValue ?? '');
       const wrong = (what: string) => new RangeError(`${name} is a ${type === 'quantity' ? 'number' : type} input: give it ${what}.`);
       const set = (given: Given): Given => {
@@ -2560,14 +2569,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   // A configuration's value as a parameter, or an instance's definition, holds it, read as `set`
   // answers it. A definition holds a length or an angle in metres or radians, given here in the
   // input's own units.
-  const heldValue = (held: unknown, units: string): Given | undefined => {
+  const heldValue = (held: unknown, units: string, exact = false): Given | undefined => {
     const p = held as { getMessageName?: () => string; value?: unknown; expression?: unknown; units?: unknown } | null | undefined;
     if (p == null) return undefined;
     const kind = typeof p.getMessageName === 'function' ? p.getMessageName() : '';
     if (kind === 'bsedit.GBTMParameterQuantity') return typeof p.expression === 'string' && p.expression !== '' ? p.expression : typeof p.value === 'number' ? expressionOf(p.value, String(p.units ?? '')) : undefined;
     if (kind === 'fsvalue.GBTFSValueWithUnits' && typeof p.value === 'number') {
       const size = unitSizes[unitWords[units] ?? units] ?? 1;
-      return expressionOf(Number((p.value / size).toPrecision(12)), units);
+      // Rounded to read, as metres in inches carry noise; exact to write back unchanged.
+      return expressionOf(exact ? p.value / size : Number((p.value / size).toPrecision(12)), units);
     }
     if (typeof p.value === 'number') return String(p.value);
     return typeof p.value === 'string' || typeof p.value === 'boolean' ? p.value : undefined;
@@ -2600,8 +2610,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const answer = (await send(make('ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest', { elementId, nodeId: instanceId }))) as Answer | null;
     const set = answer?.computedData?.elementReference?.fullElementId?.microversionIdAndConfiguration?.configurationParameterIdToValue ?? {};
     const inputs = described(answer?.computedData?.configurationParameters);
-    const values = Object.fromEntries(inputs.map((i) => [i.id, heldValue(set[i.id], String(i.spec.rangeAndDefault?.units ?? '')) ?? i.fallback]));
-    return { specs: answer?.computedData?.configurationParameters, inputs: inputs.map(({ spec: _s, fallback: _f, set: _set, choose: _c, same: _same, ...input }) => input), values };
+    const held = (exact: boolean) => Object.fromEntries(inputs.map((i) => [i.id, heldValue(Object.hasOwn(set, i.id) ? set[i.id] : undefined, String(i.spec.rangeAndDefault?.units ?? ''), exact) ?? i.fallback]));
+    return { specs: answer?.computedData?.configurationParameters, inputs: inputs.map(({ spec: _s, fallback: _f, set: _set, choose: _c, same: _same, ...input }) => input), values: held(false), exact: held(true) };
   }
 
   // What a Part Studio or an Assembly is given to insert, found as Onshape's Insert dialog finds it.
@@ -2633,13 +2643,18 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const nothing = () => new RangeError('Onshape offers nothing to insert from that tab: check the ids of the document, its version and the tab, and that you can open the document.');
       let configuration: Msg[] = [];
       if (Object.keys(asked).length > 0) {
-        const tab = (
-          await contents(from.documentId, 'v', from.versionId).catch((error: unknown) => {
-            throw (error as { code?: unknown }).code === 'rejected' ? nothing() : error;
-          })
-        ).find((o) => o.element?.elementId === from.elementId);
-        if (!tab) throw nothing();
-        configuration = configurationFor(String(tab.element?.name ?? 'That tab'), tab.configurationParameters, asked).parameters;
+        const tab = await contents(from.documentId, 'v', from.versionId).then(
+          (offered) => offered.find((o) => o.element?.elementId === from.elementId),
+          (error: unknown) => {
+            if (error instanceof Missing || (error as { code?: unknown }).code === 'rejected') return undefined;
+            throw error;
+          },
+        );
+        if (tab) configuration = configurationFor(String(tab.element?.name ?? 'That tab'), tab.configurationParameters, asked).parameters;
+        // A version whose inputs cannot be read still takes list inputs by their ids and options'
+        // ids, as the Insert dialog's own query does; Onshape's answer says whether it has them.
+        else if (Object.values(asked).every((value) => typeof value === 'string')) configuration = Object.entries(asked).map(([parameterId, value]) => make('bsedit.GBTMParameterEnum', { parameterId, value, namespace: '' }));
+        else throw new RangeError("cadflow could not read that tab's inputs, so it takes only list inputs there, by their ids and their options' ids.");
       }
       const answer = (await once(JSON.stringify(['other', from, asked]), () => {
         const query = make('ui.document.GBTUiQueryInsertablesForConfiguration', { elementId, sourceDocumentId: from.documentId, sourceVersionId: from.versionId, sourceElementId: from.elementId, configuration });
@@ -3605,7 +3620,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         if (!allClasses().has(update)) throw new Missing("Onshape's message that changes an instance's configuration was not found.");
         // The options asked for, with the rest as the instance has them, checked against its inputs.
         const configure = async () => {
-          const { specs, values } = await configurationOf(elementId, id());
+          const { specs, exact: values } = await configurationOf(elementId, id());
           const name = instanceName(id());
           const asked = configurationFor(name, specs, change.values, values);
           return { parameters: asked.parameters, already: asked.inputs.every((input) => input.same(asked.values[input.id], values[input.id])) };
@@ -3895,6 +3910,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // An Assembly step reads what it needs from Onshape here; a Part Studio's is planned once no
     // call waits, below, from the feature list as every edit sent so far left it.
     const inAssembly = kind === 'assembly' ? insertables(elementId, 'assembly') : undefined;
+    // One for the whole step, so each read it makes is made once, whatever part asks for it.
+    const inPartStudio = kind === 'partStudio' ? insertables(elementId, 'partStudio') : undefined;
     let prepared = kind === 'assembly' ? await prepareAssembly(plan as PlannedAssemblyChange[], elementId, by, knownInAssembly, added, inAssembly) : [];
     // A reference's configuration names the other Part Studio's inputs and options by id or name,
     // as an insert does: they are read before each part of the step and given to the edit by id. A
@@ -3930,7 +3947,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // What a Part Studio inserts is looked up here too; the rest of its step does not depend on it.
     const inserts = new Map<PlannedChange, Insertable>();
     if (kind === 'partStudio') {
-      const insertable = insertables(elementId, 'partStudio');
+      const insertable = inPartStudio!;
       for (const change of plan as PlannedChange[]) if ('insert' in change) inserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
       plan = await named(plan as PlannedChange[], insertable);
     }
@@ -4158,7 +4175,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (kind === 'assembly') prepared = await prepareAssembly(next as PlannedAssemblyChange[], elementId, by, knownInAssembly, added, inAssembly);
       const nextInserts = new Map<PlannedChange, Insertable>();
       if (kind === 'partStudio') {
-        const insertable = insertables(elementId, 'partStudio');
+        const insertable = inPartStudio!;
         for (const change of next as PlannedChange[]) if ('insert' in change) nextInserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
         next = await named(next as PlannedChange[], insertable);
       }
