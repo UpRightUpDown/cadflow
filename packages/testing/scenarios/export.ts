@@ -25,11 +25,12 @@ try {
   await logLine(client, 'acme.views: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
 
-  // A block of the scenario's own to export.
+  // A block of the scenario's own to export. Part 1 is the same block in the same place, and Onshape
+  // makes an extrude over a part Add unless told otherwise, so this one is New.
   const before = new Set(((await evaluate('return await cadflow.partStudio.parts();')) as { id: string }[]).map((p) => p.id));
   const made = await evaluate(`return await cadflow.partStudio.change([
     { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'r', from: [0, 0], to: [40, 20] }] } },
-    { add: { type: 'extrude', name: 'Export block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '25 mm' } } },
+    { add: { type: 'extrude', name: 'Export block', parameters: { entities: [{ sketchRegions: 'sketch' }], depth: '25 mm', operationType: 'NEW' } } },
   ]);`);
   const parts = (await evaluate('return await cadflow.partStudio.parts();')) as { id: string; name: string }[];
   const part = parts.find((p) => !before.has(p.id));
