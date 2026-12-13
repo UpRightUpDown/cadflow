@@ -651,7 +651,8 @@ export interface MateLimit {
  *
  * - `offset` along x and y: fastened and slider; along z: fastened, revolute, planar and pin slot.
  * - `rotation`: fastened, slider, revolute, planar and pin slot, but never about an axis the mate
- *   turns freely about, such as a revolute's z: Onshape leaves such a mate failing.
+ *   turns freely about, such as a revolute's z: Onshape leaves such a mate failing. An edit to a
+ *   mate already turned so, such as one made by hand, goes through.
  * - `limits`: `x` on a pin slot, planar or parallel; `y` on a planar or parallel; `z` on a slider,
  *   cylindrical or parallel; `angle` on a revolute, cylindrical, pin slot, planar or parallel;
  *   `cone`, the most a ball tilts, on a ball.
@@ -2135,7 +2136,9 @@ export interface AssemblyTools {
   configuration(instance: string): Promise<Configuration>;
   /**
    * Answers where a mate in the Assembly on screen attaches and its settings, in the shapes
-   * `assembly.change` takes them, so a package can read what it set.
+   * `assembly.change` takes them, so a package can read what it set. A side or face Onshape names
+   * by a face, edge or vertex reads back without its id, as `ConnectorRead` and `EntityRead` say,
+   * so sending it back to `assembly.change` takes the id again.
    * @places assembly
    * @throws invalid-args `mate` is not the id of a mate in the Assembly.
    * @throws wrong-place The tab on screen is not an Assembly.
@@ -2153,7 +2156,9 @@ export interface AssemblyTools {
   mate(mate: string): Promise<MateDetails>;
   /**
    * Answers where a mate connector made in the Assembly on screen sits and its settings, in the
-   * shapes `assembly.change` takes them.
+   * shapes `assembly.change` takes them. A place or face Onshape names by a face, edge or vertex
+   * reads back without its id, as `ConnectorRead` and `EntityRead` say, so sending it back to
+   * `assembly.change` takes the id again.
    * @places assembly
    * @throws invalid-args `connector` is not the id of a mate connector made in the Assembly.
    * @throws wrong-place The tab on screen is not an Assembly.

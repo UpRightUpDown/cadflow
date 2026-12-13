@@ -723,8 +723,8 @@ describe('onshapePage', () => {
         folders: [{ id: 'G1', name: 'Pair', folder: null, holds: ['Mc'] }],
         mates: [
           { id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'], folder: null },
-          { id: 'T1', name: 'Tangent 1', type: 'tangent', state: 'ok', instances: ['Ma', 'Mb'], folder: 'K1' },
           { id: 'F2', name: 'Fastened 2', type: 'pinSlot', state: 'ok', instances: ['Mb', null], folder: 'K1' },
+          { id: 'T1', name: 'Tangent 1', type: 'tangent', state: 'ok', instances: ['Ma', 'Mb'], folder: 'K1' },
         ],
         connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok', folder: null }],
         relations: [{ id: 'R1', name: 'Relation 1', type: 'rackAndPinion', mates: ['F1', 'F2'], state: 'ok', folder: null }],

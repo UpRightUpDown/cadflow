@@ -93,51 +93,45 @@ try {
     ],
   });
 
-  // Which faces and edges each feature made, from Onshape's own page: nothing in the api lists them.
+  // The faces and edges a feature made, or every one, from Onshape's own page: nothing in the api
+  // lists them. The view can still show the model from before the last change, so each is waited
+  // for until it is there.
   const page = await openedPage(join(app.run, 'profile'), app.document.split('/e/')[0]!);
-  const madeBy = (feature: string) =>
-    poll(`the 3D view to show what ${feature} made`, async () => {
+  const find = (what: string, test: (item: Item) => boolean, feature?: string) =>
+    poll(`the 3D view to show ${what}`, async () => {
       const ids = await page.read<string[]>(
         // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- no api lists the faces and edges a feature made, so the check reads the view
-        `Object.entries(btTs.graphics.viewer.getActiveViewer().getModelViewManagers().getManager().displayedPartStudio.bodyComponent.idToMetaData).filter(([, m]) => m.featureIds?.includes(${JSON.stringify(feature)})).map(([id]) => id)`,
+        `Object.entries(btTs.graphics.viewer.getActiveViewer().getModelViewManagers().getManager().displayedPartStudio.bodyComponent.idToMetaData).filter(([, m]) => ${feature === undefined ? 'true' : `m.featureIds?.includes(${JSON.stringify(feature)})`}).map(([id]) => id)`,
       );
-      return ids.length > 0 ? ids : undefined;
+      const items = ids.length > 0 ? ((await call('cadflow.partStudio.geometry', { ids })) as (Item | null)[]) : [];
+      return items.find((item): item is Item => item !== null && test(item));
     }, 10_000);
-  const items = async (feature: string) => ((await call('cadflow.partStudio.geometry', { ids: await madeBy(feature) })) as (Item | null)[]).filter((item): item is Item => item !== null);
-  const hole = await items(refs.hole!);
-  const bore = await items(refs.bore!);
-  const boss = await items(refs.boss!);
-  const blockItems = await items(block.id);
+  const rimAt = (z: number) => (i: Item) => i.curve === 'circle' && near([i.center![2]], [z]);
   // A 1 mm chamfer on the bore's back rim makes a conical face with a tip, and a 3 mm round on one
   // corner of the tab leaves the corner it cut off as Onshape's virtual sharp.
-  const backRim = bore.find((i) => i.curve === 'circle' && near([i.center![1]], [20]))!;
-  const corner = (await items(refs.tab!)).find((i) => i.curve === 'line' && near([...i.from!.slice(0, 2), ...i.to!.slice(0, 2)], [80, 40, 80, 40]))!;
-  assert.ok(corner, 'The tab has no upright edge at its 80, 40 corner.');
+  const backRim = await find("the bore's back rim", (i) => i.curve === 'circle' && near([i.center![1]], [20]), refs.bore);
+  const corner = await find("the tab's upright edge at 80, 40", (i) => i.curve === 'line' && near([...i.from!.slice(0, 2), ...i.to!.slice(0, 2)], [80, 40, 80, 40]), refs.tab);
   const rounded = (await call('cadflow.partStudio.change', {
     changes: [
       { add: { type: 'chamfer', ref: 'chamfer', parameters: { entities: [{ id: backRim.id }], width: '1 mm' } } },
       { add: { type: 'fillet', ref: 'round', parameters: { entities: [{ id: corner.id }], radius: '3 mm' } } },
     ],
   })) as { refs: Record<string, string> };
-  const cone = (await items(rounded.refs.chamfer!)).find((i) => i.surface === 'cone')!;
-  const roundedEdge = (await items(rounded.refs.round!)).find((i) => i.curve === 'circle' && near([i.center![2]], [5]))!;
-  // The round gives the tab's top a new id, so it is found among everything the view shows.
-  // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- no api lists every face and edge, so the check reads the view
-  const shown = await page.read<string[]>('Object.keys(btTs.graphics.viewer.getActiveViewer().getModelViewManagers().getManager().displayedPartStudio.bodyComponent.idToMetaData)');
-  const everything = ((await call('cadflow.partStudio.geometry', { ids: shown })) as (Item | null)[]).filter((item): item is Item => item !== null);
-  const squareEdge = (await items(refs.square!)).find((i) => i.curve === 'line' && near([i.from![2], i.to![2]], [5, 5]))!;
-  const tabTop = everything.find((i) => i.surface === 'plane' && near(i.normal!, [0, 0, 1]) && near([i.origin![2]], [5]) && i.origin![0]! > 55)!;
+  const cone = await find("the chamfer's cone", (i) => i.surface === 'cone', rounded.refs.chamfer);
+  const roundedEdge = await find("the round's top edge", rimAt(5), rounded.refs.round);
+  const squareEdge = await find("an edge of the square hole's top", (i) => i.curve === 'line' && near([i.from![2], i.to![2]], [5, 5]), refs.square);
+  // The round gives the tab's top a new id, and no feature in particular, so it is found among everything.
+  const tabTop = await find("the tab's top", (i) => i.surface === 'plane' && near(i.normal!, [0, 0, 1]) && near([i.origin![2]], [5]) && i.origin![0]! > 55);
+  const topRim = await find("the hole's top rim", rimAt(25), refs.hole);
+  const bossFoot = await find("the boss's foot", rimAt(0), refs.boss);
+  const bossTop = await find("the boss's top rim", rimAt(30), refs.boss);
+  const boreFace = await find("the bore's face", (i) => i.surface === 'cylinder', refs.bore);
+  const bossFace = await find("the boss's face", (i) => i.surface === 'cylinder', refs.boss);
+  const side = (y: number) => (i: Item) => i.surface === 'plane' && near(i.normal!.map(Math.abs), [0, 1, 0]) && near([i.origin![1]], [y]);
+  const front = await find("the block's front", side(0), block.id);
+  const back = await find("the block's back", side(20), block.id);
+  const top = await find("the block's top", (i) => i.surface === 'plane' && near(i.normal!.map(Math.abs), [0, 0, 1]) && near([i.origin![2]], [25]), block.id);
   page.close();
-  const rimAt = (list: Item[], z: number) => list.find((i) => i.curve === 'circle' && near([i.center![2]], [z]))!;
-  const topRim = rimAt(hole, 25);
-  const bossFoot = rimAt(boss, 0);
-  const bossTop = rimAt(boss, 30);
-  const boreFace = bore.find((i) => i.surface === 'cylinder')!;
-  const bossFace = boss.find((i) => i.surface === 'cylinder')!;
-  const front = blockItems.find((i) => i.surface === 'plane' && near(i.normal!.map(Math.abs), [0, 1, 0]) && near([i.origin![1]], [0]))!;
-  const back = blockItems.find((i) => i.surface === 'plane' && near(i.normal!.map(Math.abs), [0, 1, 0]) && near([i.origin![1]], [20]))!;
-  const top = blockItems.find((i) => i.surface === 'plane' && near(i.normal!.map(Math.abs), [0, 0, 1]) && near([i.origin![2]], [25]))!;
-  for (const [what, found] of Object.entries({ topRim, bossFoot, bossTop, boreFace, bossFace, front, back, top, cone, roundedEdge, squareEdge, tabTop })) assert.ok(found, `The Part Studio has no ${what}: ${JSON.stringify({ hole, bore, boss })}`);
   console.log(`  geometry: rim ${topRim.id}, bore ${boreFace.id}, boss ${bossFace.id}, front ${front.id}, back ${back.id}`);
 
   // A mate connector of the boss's own, at the centre of its top.
@@ -254,6 +248,8 @@ try {
   console.log(`  refused: ${turn.message}`);
   await change([{ edit: seated.refs.inBore, settings: { rotation: { axis: 'x', angle: 30 }, limits: { angle: { min: -90, max: 90 } } } }]);
   assert.equal((await mate(seated.refs.inBore!)).state, 'ok');
+  const hinge = (await call('cadflow.assembly.mate', { mate: seated.refs.inBore })) as { rotation: unknown; limits: unknown };
+  assert.deepEqual([hinge.rotation, hinge.limits], [{ axis: 'x', angle: 30 }, { angle: { min: -90, max: 90 } }]);
 
   // Mates in a folder of the mate list, one moved in after, the folder renamed and unpacked.
   const filed = await change([{ folder: { name: 'Joints', holds: [kinds.refs.slot, kinds.refs.joint], ref: 'joints' } }, { move: kinds.refs.rail, into: 'joints' }, { rename: 'joints', name: 'Moving joints' }]);

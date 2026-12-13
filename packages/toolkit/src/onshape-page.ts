@@ -791,7 +791,22 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           return steps[0] === 'mateList' && steps.length > 1 && steps.slice(1, -1).every((_, i) => kind(tree.get(steps.slice(0, i + 2).join('.'))) === 'Folder');
         };
         const mateParent = (path: string) => (path.split('.').length > 2 ? path.split('.').at(-2)! : null);
-        const features = top.filter(([path]) => inMateFolders(path)).map(([path, node]) => [path.split('.').at(-1)!, node, path] as const);
+        // In the order of the mate list: each folder where it sits, its contents after it, each level
+        // in the order Onshape numbers it, then as the tree holds it.
+        const held = new Map(top.map(([path], i) => [path, i]));
+        const place = (path: string) =>
+          path
+            .split('.')
+            .slice(1)
+            .flatMap((_, i, steps) => {
+              const at = `mateList.${steps.slice(0, i + 1).join('.')}`;
+              return [tree.get(at)?.indexInParent ?? 0, held.get(at) ?? 0];
+            });
+        const before = (x: number[], y: number[]): number => (x.length === 0 || y.length === 0 ? x.length - y.length : x[0]! - y[0]! || before(x.slice(1), y.slice(1)));
+        const features = top
+          .filter(([path]) => inMateFolders(path))
+          .map(([path, node]) => [path.split('.').at(-1)!, node, path] as const)
+          .toSorted(([, , x], [, , y]) => before(place(x), place(y)));
         const pathOf = new Map(features.map(([id, , path]) => [id, path]));
         // Each of a mate's connectors is its own, under it; one made in the Assembly; or a part's own,
         // as the instance's id, a dot and the connector's feature id.
@@ -830,11 +845,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             id,
             name: String(node.displayName ?? ''),
             folder: mateParent(path),
-            // In the order of the mate list, which Onshape numbers within each folder.
-            holds: features
-              .filter(([, , inner]) => inner.startsWith(`${path}.`) && inner.split('.').length === path.split('.').length + 1)
-              .toSorted(([, x], [, y]) => (x.indexInParent ?? 0) - (y.indexInParent ?? 0))
-              .map(([inner]) => inner),
+            holds: features.filter(([, , inner]) => inner.startsWith(`${path}.`) && inner.split('.').length === path.split('.').length + 1).map(([inner]) => inner),
           }));
         // Patterns, mirrors and replicates sit at the top by their own ids, with what they make under them.
         const patterns = top

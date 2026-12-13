@@ -1704,7 +1704,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (s.offset && !offers[`offset${axis}`]!.includes(type) && literal(s.offset[i]!, 'An offset').value !== 0) throw refuse(`offset along ${axis.toLowerCase()}`);
     });
     if (s.rotation && !offers.rotation!.includes(type)) throw refuse('rotation');
-    if (s.rotation?.axis === 'ABOUT_Z' && turnsAboutZ.includes(type) && literal(s.rotation.angle, 'A rotation').value !== 0) throw turnedAboutZ(what, type);
     if (s.limits && !offers.limits!.includes(type)) throw refuse('limits');
     for (const axis of ['x', 'y', 'z', 'angle', 'cone'] as const) {
       if (s.limits?.[axis] !== undefined && !offers[axis]!.includes(type)) throw refuse(axis === 'angle' ? 'limit on its turn' : axis === 'cone' ? 'cone limit' : `limit along ${axis}`);
@@ -1748,12 +1747,20 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
     // Onshape moves and turns by these only while the check box over them is on.
     if (s.offset || s.rotation) {
-      const moved = (['X', 'Y', 'Z'] as const).some((axis) => (!mate || offers[`offset${axis}`]!.includes(type!)) && amountOf(now(along(axis))) !== 0) || ((!mate || offers.rotation!.includes(type!)) && amountOf(now('rotation')) !== 0);
       const box = mate ? 'mateOffsetEnabled' : 'transform';
+      const offered = (axis: 'X' | 'Y' | 'Z') => !mate || offers[`offset${axis}`]!.includes(type!);
+      // What sits under a box that is off does nothing and reads as nothing, so what this edit
+      // leaves out starts from zero when the box comes on.
+      if (now(box)?.value !== true) {
+        if (!s.offset) (['X', 'Y', 'Z'] as const).forEach((axis) => offered(axis) && amountOf(now(along(axis))) !== 0 && quantity(along(axis), '0 mm'));
+        if (!s.rotation && amountOf(now('rotation')) !== 0) quantity('rotation', '0 deg');
+      }
+      const moved = (['X', 'Y', 'Z'] as const).some((axis) => offered(axis) && amountOf(now(along(axis))) !== 0) || ((!mate || offers.rotation!.includes(type!)) && amountOf(now('rotation')) !== 0);
       if (Boolean(now(box)?.value) !== moved) set(box, { value: moved });
     }
     // Refused when the edit leaves a mate turned about the z axis it turns freely about and it was
-    // not before, as a new type or offset can switch an old turn on. One already turned is failing.
+    // not before, as a new type, offset or turn can. One already turned is failing, and an edit
+    // that keeps it so, such as one sent back as it was read, goes through.
     const turned = (get: (id: string) => Msg | undefined) =>
       turnsAboutZ.includes(String(get('mateType')?.value)) && get('mateOffsetEnabled')?.value === true && get('rotationType')?.value === 'ABOUT_Z' && amountOf(get('rotation')) !== 0;
     if (mate && turned(now) && !turned((id) => parameters.find((p) => p.parameterId === id))) throw turnedAboutZ(what, type!);
@@ -2274,6 +2281,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const sides = between.map(attach);
       const what = `The new ${typeWord(type)} mate`;
       checkSettings('mate', type, settings, what);
+      // Refused before anything is sent; an edit is checked against what it leaves, in applySettings.
+      if (settings.rotation?.axis === 'ABOUT_Z' && turnsAboutZ.includes(type) && literal(settings.rotation.angle, 'A rotation').value !== 0) throw turnedAboutZ(what, type);
       const made = keep(ref, 'mate');
       made.joint = true;
       const creating: Prepared = {
@@ -3436,6 +3445,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const standard = changes.some((c) => typeof (c.insert as { from?: unknown } | undefined)?.from === 'object' && 'standard' in ((c.insert as { from: object }).from ?? {}));
       const updates = changes.some((c) => 'update' in c);
       const each = (key: string, piece: string) => (changes.some((c) => key in c) ? [piece] : []);
+      // A part's own connector is a place holding a partConnector key, wherever a change has one;
+      // a name that says partConnector is not one.
+      const holdsPartConnector = (value: unknown): boolean => typeof value === 'object' && value !== null && ('partConnector' in value || Object.values(value).some(holdsPartConnector));
       return [
         ...(folders ? ['assemblyFolders'] : []),
         ...(features ? ['assemblyFeatures'] : []),
@@ -3448,7 +3460,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         ...each('connector', 'mateConnectors'),
         ...(changes.some((c) => (c.mate as { type?: unknown } | undefined)?.type === 'TANGENT') ? ['tangentMates'] : []),
         ...(changes.some((c) => (c.mate as { type?: unknown } | undefined)?.type === 'WIDTH') ? ['widthMates'] : []),
-        ...(JSON.stringify(changes).includes('"partConnector"') ? ['partConnectors'] : []),
+        ...(changes.some(holdsPartConnector) ? ['partConnectors'] : []),
       ];
     }
     const parts = changes.filter((c) => 'part' in c);

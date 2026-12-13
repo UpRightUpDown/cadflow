@@ -1672,6 +1672,15 @@ describe('onshapeChanges in an Assembly', () => {
     });
   });
 
+  it("turns off only mates on a part's own connector when that piece is missing, not a mate whose name says partConnector", async () => {
+    const page = assembly();
+    const off = onshapeChanges({ fail: ['partConnectors'] }, page.root);
+    const made = await step(page, [...pair.slice(0, 2), { mate: { type: 'fastened', between: [{ origin: 'b' }, { origin: 'a' }], name: 'partConnector' } }], off);
+    expect(made).toMatchObject({ value: expect.any(Object) });
+    const refs = 'value' in made ? made.value.refs : {};
+    expect(await step(page, [{ mate: { type: 'fastened', between: [{ instance: refs.b!, partConnector: 'Fpc' }, { origin: refs.a! }] } }], off)).toMatchObject({ error: { code: 'not-available' } });
+  });
+
   it("mates at every place Onshape's mate dialog picks, with its settings, as one step that one undo takes back", async () => {
     const page = assembly();
     const answer = await step(page, [
@@ -1722,6 +1731,7 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await mate('revolute', { offset: [1, 0, 0] })).toEqual({ error: { code: 'invalid-args', message: 'The new revolute mate is a revolute mate, which Onshape gives no offset along x.' } });
     expect(await mate('cylindrical', { rotation: { axis: 'x', angle: 90 } })).toEqual({ error: { code: 'invalid-args', message: 'The new cylindrical mate is a cylindrical mate, which Onshape gives no rotation.' } });
     expect(await mate('slider', { limits: { angle: { max: 10 } } })).toEqual({ error: { code: 'invalid-args', message: 'The new slider mate is a slider mate, which Onshape gives no limit on its turn.' } });
+    expect(page.writes()).toEqual([]);
     // An offset of nothing along an axis the mate has no offset on is no offset.
     expect(await mate('revolute', { offset: [0, 0, 3] })).toMatchObject({ value: expect.any(Object) });
     expect(page.writes().filter((name) => name.endsWith('Commit'))).toHaveLength(1);
@@ -1816,12 +1826,29 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.writes()).toEqual([]);
     // A turn taken away earlier in the step is not there to refuse.
     expect(await step(page, [{ edit: refs.pair!, settings: { rotation: { axis: 'z', angle: 0 } } }, { edit: refs.pair!, settings: { type: 'revolute' } }])).toMatchObject({ value: expect.any(Object) });
-    // One turned about z by hand is already failing, so an offset edit is not what turns it.
+    page.sent.length = 0;
+    expect(await step(page, [{ edit: refs.pair!, settings: { rotation: { axis: 'z', angle: 30 } } }])).toEqual({
+      error: { code: 'invalid-args', message: 'Pair is a revolute mate, which turns freely about its z axis, and Onshape leaves one turned about that axis failing. Turn it about x or y.' },
+    });
+    expect(page.writes()).toEqual([]);
+    // One turned about z by hand is already failing, so an edit that keeps it so is not what turns it.
     const parameter = (id: string) => page.state().features[refs.pair!]!.parameters.find((p) => p.parameterId === id)!;
     Object.assign(parameter('rotation'), { expression: '30 deg', value: 30 });
     Object.assign(parameter('rotationType'), { value: 'ABOUT_Z' });
     Object.assign(parameter('mateOffsetEnabled'), { value: true });
     expect(await step(page, [{ edit: refs.pair!, settings: { offset: [0, 0, 2] } }])).toMatchObject({ value: expect.any(Object) });
+    expect(await step(page, [{ edit: refs.pair!, settings: { rotation: { axis: 'z', angle: 30 }, limits: { angle: { min: -90, max: 90 } } } }])).toMatchObject({ value: expect.any(Object) });
+  });
+
+  it('starts what an edit leaves out from zero when the edit switches on an offset that was off', async () => {
+    const page = assembly();
+    const made = await step(page, pair);
+    const refs = 'value' in made ? made.value.refs : {};
+    const held = (id: string) => page.state().features[refs.pair!]!.parameters.find((p) => p.parameterId === id)!;
+    await step(page, [{ edit: refs.pair!, parameters: { mateOffsetDistanceZ: '25 mm' } }]);
+    expect(held('mateOffsetEnabled').value).toBe(false);
+    expect(await step(page, [{ edit: refs.pair!, settings: { rotation: { axis: 'x', angle: 90 } } }])).toMatchObject({ value: expect.any(Object) });
+    expect([held('mateOffsetEnabled').value, held('mateOffsetDistanceZ').value, held('rotation').value]).toEqual([true, 0, 90]);
   });
 
   it('makes a folder of mates, moves mates into and out of it, renames and unpacks it, and checks a mate inside it as one at the top', async () => {
