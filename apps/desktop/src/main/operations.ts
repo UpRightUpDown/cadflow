@@ -194,11 +194,17 @@ export function registerBrowserOperations(
   });
   operations.handle(settingsReset, ({ id }) => ({ setting: settings.reset(id) }));
   operations.handle(keysList, () => ({ bindings: keymap.bindings, problems: keymap.problems }));
-  operations.handle(keysAdd, ({ keys, command, inText }) => {
+  // A key runs its command as the person, so a program binding one would answer for them.
+  const bindable = (command: string, caller: { via: string }) => {
+    if (caller.via === 'outside' && commands.forPerson(command)) throw new OperationError('not-allowed', 'Only you can bind a key to this command, on the Keys screen.');
+  };
+  operations.handle(keysAdd, ({ keys, command, inText }, caller) => {
+    bindable(command, caller);
     keymap.add(keys, command, inText);
     return {};
   });
-  operations.handle(keysChange, ({ command, from, to, source, row }) => {
+  operations.handle(keysChange, ({ command, from, to, source, row }, caller) => {
+    bindable(command, caller);
     keymap.change(command, from, to, source, row);
     return {};
   });

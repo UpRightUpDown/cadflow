@@ -46,7 +46,7 @@ The gate is where the toolkit writes, in the tab, after the `model.changing` cha
 
 Every toolkit function asks unless it is listed as one that leaves the model alone, or changes only the view or the selection, so a write added later asks until someone lists it otherwise. A tab asks the main process, which answers at once for read only and allow, and holds the rest in order for the person. The tab's calls wait as long as that takes, outside the 60-second limit on a call.
 
-Anything that ends the wait but the person's allowing refuses the change: refusing it, five minutes passing, the tab closing or loading again, the program unpaired or set to read only. A program can never answer: the answers are commands only a key, the palette or the shell's own buttons run, and outside control cannot choose for a program. While a change waits, a bar under the address bar shows it, even with the tabs and address bar hidden, so it never waits out of sight.
+Anything that ends the wait but the person's allowing refuses the change: refusing it, five minutes passing, the tab closing or loading again, the program unpaired or set to read only. A program can never answer: the answers are commands only a key, the palette or the shell's own buttons run, outside control cannot bind a key to them, and it cannot choose for a program. While a change waits, a bar under the address bar shows it, even with the tabs and address bar hidden, so it never waits out of sight.
 
 ## Launching
 

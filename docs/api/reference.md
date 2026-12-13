@@ -4145,6 +4145,7 @@ Answers: `{}`
 Errors:
 
 - `not-saved`: keys.json could not be written.
+- `not-allowed`: Only the person can bind a key to this command, on the Keys screen.
 - `command-not-found`: There is no command with that id.
 - `invalid-keys`: cadflow cannot read those keys.
 
@@ -4165,6 +4166,7 @@ Answers: `{}`
 Errors:
 
 - `not-saved`: keys.json could not be written.
+- `not-allowed`: Only the person can bind a key to this command, on the Keys screen.
 - `invalid-keys`: cadflow cannot read the new keys.
 - `binding-not-found`: No binding has those keys and that command.
 

@@ -1,14 +1,14 @@
 // A paired program's changes wait for the person, on the scratch document's own branch, in light
 // and dark. A program at act access asks first: its change of units waits under the address bar,
 // Refuse sends nothing and Allow sends it, and reading never asks. Neither the program nor the
-// control file's token can answer for the person. Read only, chosen from the palette for this
+// control file's token can answer for the person, or bind a key that would. Read only, chosen from the palette for this
 // document, refuses at once; Always allow here lets the next change through without asking.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { functionsCall } from '@cadflow/contracts/package';
 import { programsList } from '@cadflow/contracts/programs';
-import { commandsRun } from '@cadflow/contracts/shell';
+import { commandsRun, keysAdd } from '@cadflow/contracts/shell';
 import { main } from '@cadflow/control/cli';
 import { ControlClient, ControlError } from '@cadflow/control/client';
 import { readControlFile } from '@cadflow/control/control-file';
@@ -64,6 +64,8 @@ for (const theme of ['light', 'dark'] as const) {
     await app.windowShot('approval-bar');
     assert.equal(await refusal(program.call(commandsRun, { id: 'outside.allow' })), 'not-allowed');
     assert.equal(await refusal(client.call(commandsRun, { id: 'outside.allow' })), 'not-allowed');
+    // Nor can the program bind a key the person would press anyway.
+    assert.equal(await refusal(program.call(keysAdd, { keys: 'Escape', command: 'outside.allow', inText: true })), 'not-allowed');
     await pressButton(shell, 'Refuse');
     assert.equal((await refused).error?.code, 'refused', JSON.stringify(await refused));
     assert.deepEqual(await units(), start, 'A refused change sends nothing.');

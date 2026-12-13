@@ -90,6 +90,8 @@ describe('Commands for outside programs', () => {
     await expect(commands.run('outside.allow', { source: 'outside' })).rejects.toMatchObject({ code: 'not-allowed', message: expect.stringContaining('Only you can allow the change') });
     await commands.run('outside.allow', { source: 'key' });
     expect(ran).toBe(1);
+    // keys.add asks this before an outside program binds a key, which runs as the person.
+    expect(commands.forPerson('outside.allow')).toBe(true);
   });
 
   it('runs a command for the programs that asked, even when a tab ends its chain', async () => {

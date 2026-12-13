@@ -209,6 +209,7 @@ export const keysList = defineOperation({
 });
 
 const keysErrors = { 'not-saved': 'keys.json could not be written.' };
+const personOnly = { 'not-allowed': 'Only the person can bind a key to this command, on the Keys screen.' };
 
 export const keysAdd = defineOperation({
   name: 'keys.add',
@@ -220,7 +221,7 @@ export const keysAdd = defineOperation({
     inText: z.boolean().optional().describe('Run it while typing in a text box too'),
   }),
   result: z.object({}),
-  errors: { ...keysErrors, ...commandNotFound, 'invalid-keys': 'cadflow cannot read those keys.' },
+  errors: { ...keysErrors, ...personOnly, ...commandNotFound, 'invalid-keys': 'cadflow cannot read those keys.' },
 });
 
 export const keysRemove = defineOperation({
@@ -249,7 +250,7 @@ export const keysChange = defineOperation({
     row: row.optional().describe('For one of yours, which one, as keys.list showed it. Refused if keys.json has changed since'),
   }),
   result: z.object({}),
-  errors: { ...keysErrors, 'invalid-keys': 'cadflow cannot read the new keys.', 'binding-not-found': 'No binding has those keys and that command.' },
+  errors: { ...keysErrors, ...personOnly, 'invalid-keys': 'cadflow cannot read the new keys.', 'binding-not-found': 'No binding has those keys and that command.' },
 });
 
 export const shellShow = defineOperation({

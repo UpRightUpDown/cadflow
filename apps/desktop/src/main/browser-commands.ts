@@ -136,8 +136,8 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({ id: 'app.quit', title: 'Quit cadflow', keys: mac ? ['Cmd+Q'] : [], run: browser.quit });
 
   // The person's answer to a change an outside program asked for, and what programs may do in the
-  // document on screen. Only the person runs these, so a program never answers for itself. No key
-  // is suggested, so nothing is allowed by a stray press; the person can bind one.
+  // document on screen. Only the person runs these or binds a key to them, so a program never
+  // answers for itself. No key is suggested, so nothing is allowed by a stray press.
   const { approvals, programs } = browser;
   const waiting = () => approvals.waiting !== null;
   add({ id: 'outside.allow', title: 'Allow the change a program asked for', person: true, available: waiting, run: () => approvals.answer(true) });

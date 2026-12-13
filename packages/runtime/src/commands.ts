@@ -65,6 +65,11 @@ export class Commands {
     return this.#specs.has(id);
   }
 
+  /** Whether only the person may run the command, so only they may bind a key to it. */
+  forPerson(id: string): boolean {
+    return this.#specs.get(id)?.person === true;
+  }
+
   suggested(): SuggestedBinding[] {
     return [...this.#specs.values()].flatMap((spec) =>
       (spec.keys ?? []).map((keys) => ({ command: spec.id, keys, ...(spec.package ? { package: spec.package } : {}) })),
