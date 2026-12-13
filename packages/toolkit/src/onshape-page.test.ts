@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pageWorld } from './onshape-base.ts';
+import { drawnNow, pageWorld } from './onshape-base.ts';
 import { pageKit } from './onshape-page.ts';
 
 const onshapePage = (options: { fail: string[] }, root: unknown) => {
@@ -376,7 +376,7 @@ describe('onshapePage', () => {
     geometry(element, root);
     // The view shows another version than the model's, as a feature dialog's preview does, for good.
     Object.assign(element.attributes, { microversionId: { theId: 'preview' } });
-    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['corner'], drawn: true })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'corner', point: [40, 20, 25], part: 'JID' }] });
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['corner'], [drawnNow]: true })).resolves.toEqual({ value: [{ kind: 'vertex', id: 'corner', point: [40, 20, 25], part: 'JID' }] });
   });
 
   it('refuses at once, rather than wait, to read what the view draws while it still shows another tab', async () => {
@@ -384,7 +384,7 @@ describe('onshapePage', () => {
     const { studio } = geometry(element, root);
     // Another tab's ids may be the same, so its faces must never answer for this one's.
     studio.id = 'e0';
-    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['corner'], drawn: true })).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('does not show the tab on screen yet') } });
+    await expect(onshapePage({ fail: [] }, root).call('partStudio.geometry', { ids: ['corner'], [drawnNow]: true })).resolves.toMatchObject({ error: { code: 'failed', message: expect.stringContaining('does not show the tab on screen yet') } });
   });
 
   it('reads geometry only once the 3D view shows the tab on screen, whose ids are its own', async () => {

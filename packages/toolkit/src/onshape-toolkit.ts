@@ -50,12 +50,7 @@ export function onshapeToolkit(options: { fail: string[] }, root: unknown = glob
       element: world.element,
       workspace: world.workspace,
       watch,
-      // Reading as drawn now, without the wait for the model, is only for the screen's own reads.
-      call: (name, args) => {
-        if (typeof args !== 'object' || args === null || !('drawn' in args)) return world.call(name, args);
-        const { drawn: _, ...given } = args;
-        return world.call(name, given);
-      },
+      call: world.call,
     },
     screen,
   };

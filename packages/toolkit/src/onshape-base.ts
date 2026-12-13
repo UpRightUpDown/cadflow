@@ -46,6 +46,12 @@ export const has = (value: unknown, ...names: string[]) =>
 export const call = (target: unknown, name: string, ...args: unknown[]) => (target as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
 export const get = (model: unknown, key: string) => (model as { get: (key: string) => unknown }).get(key);
 export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * Asks a geometry read for what the 3D view draws now, without the wait for the model, as the
+ * selection and the pointer are read. A symbol, so only the toolkit's own code can ask: Electron's
+ * bridge drops it from what a package sends.
+ */
+export const drawnNow = Symbol('drawn now');
 
 // One item a package names: Onshape's id, or else the one item whose name Onshape shows is the one
 // given. A ref of the step's own is the caller's to look up first. None or several is `not-found`,

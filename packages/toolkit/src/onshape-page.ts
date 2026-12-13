@@ -2,7 +2,7 @@
 // watched. docs/internals/02_onshape.md says what it relies on and why. It runs in the page's own
 // world, as onshape-base.ts says.
 
-import { fail, get, has, inDocument, Missing, oneNamed, shapeless, type PageWorld, type Piece, type ToolkitFunction } from './onshape-base.ts';
+import { drawnNow, fail, get, has, inDocument, Missing, oneNamed, shapeless, type PageWorld, type Piece, type ToolkitFunction } from './onshape-base.ts';
 
 /** What can be watched in Onshape's page: the selection, what is under the pointer, the model's version, and a feature's dialog opening. */
 export type Watch = 'selection' | 'pointer' | 'model' | 'dialog';
@@ -979,7 +979,7 @@ export function pageKit(world: PageWorld): { watch: WatchPage } {
         if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) throw new RangeError('ids must be a list of ids, such as selection.changed gives.');
         const none = frameOf(undefined);
         // `drawn`: as the view draws it now, for the selection and the pointer (see drawnStudio).
-        return drawnStudio(args.drawn === true).then(({ meta }) => (ids as string[]).map((id) => itemOf(id, Object.hasOwn(meta, id) ? meta[id] : undefined, none)));
+        return drawnStudio((args as Record<symbol, unknown>)[drawnNow] === true).then(({ meta }) => (ids as string[]).map((id) => itemOf(id, Object.hasOwn(meta, id) ? meta[id] : undefined, none)));
       },
     },
     // An instance's part is its Part Studio's, drawn where the instance's transform puts it.
@@ -993,7 +993,7 @@ export function pageKit(world: PageWorld): { watch: WatchPage } {
           if (typeof id !== 'string') throw new RangeError("Give each item Onshape's id of a face, edge or vertex, as { instance, id } or { path, id }.");
           return { path: pathOf(item), id };
         });
-        return drawnAssembly(args.drawn === true).then((drawn) => {
+        return drawnAssembly((args as Record<symbol, unknown>)[drawnNow] === true).then((drawn) => {
           const unread = new Set<string>();
           const answer = items.map(({ path, id }) => {
             const { where, part } = drawnPart(drawn, path);
