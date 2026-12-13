@@ -88,6 +88,15 @@ describe('Commands', () => {
     expect(thrown).toEqual([bug, undefined]);
   });
 
+  it('says a command that cannot run now failed, as one that ran and failed', async () => {
+    const commands = new Commands();
+    const finished: unknown[] = [];
+    commands.onFinished((event) => finished.push(event));
+    commands.register({ id: 'acme.turn', title: 'Turn', available: () => false, run: () => {} });
+    await expect(commands.run('acme.turn', { source: 'shell' })).rejects.toMatchObject({ code: 'not-available' });
+    expect(finished).toEqual([{ command: 'acme.turn', source: 'shell', error: { code: 'not-available', message: 'Turn cannot run now.' } }]);
+  });
+
   it('does not offer a command that cannot run now to the chain', async () => {
     const commands = new Commands();
     let chained = 0;

@@ -131,7 +131,9 @@ export function registerBrowserOperations(
   });
   operations.handle(packagesChooseFolder, async (_args, caller) => {
     const { value, stoppedBy } = await commands.run('packages.addFolder', { source: sourceOf(caller) });
-    return { ...(value === undefined ? {} : { package: value as PackageInfo }), ...(stoppedBy ? { stoppedBy } : {}) };
+    // What the package that stopped it answered is its own, not a package to review.
+    if (stoppedBy) return { stoppedBy };
+    return value === undefined ? {} : { package: value as PackageInfo };
   });
   operations.handle(packagesAgree, async ({ id, review }) => ({ package: await installs.agree(id, review) }));
   operations.handle(packagesDecline, ({ id }) => {

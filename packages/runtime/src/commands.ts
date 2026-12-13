@@ -94,7 +94,13 @@ export class Commands {
   async run(id: string, options: { args?: JsonObject; source: CommandSource }): Promise<Outcome> {
     const spec = this.#specs.get(id);
     if (!spec) throw new OperationError('command-not-found', `There is no command named ${id}.`);
-    if (!(spec.available?.() ?? true)) throw new OperationError('not-available', `${spec.title} cannot run now.`);
+    const done = { command: id, source: options.source };
+    if (!(spec.available?.() ?? true)) {
+      // Not offered to the chain, but a button that asked for it hears why.
+      const error = new OperationError('not-available', `${spec.title} cannot run now.`);
+      this.#tell({ ...done, error: { code: error.code, message: error.message } }, error);
+      throw error;
+    }
     const event: CommandEvent = { command: id, args: options.args ?? {}, source: options.source };
     const captured = spec.capture?.();
     // The command may have gone while the chain ran, as when a handler turned its package off.
@@ -103,7 +109,6 @@ export class Commands {
       if (!now) throw new OperationError('command-not-found', `There is no command named ${id}.`);
       return await now.run(passed.args, captured);
     };
-    const done = { command: id, source: options.source };
     try {
       const outcome = await this.#chain(event, final);
       this.#tell(outcome.stoppedBy ? { ...done, stoppedBy: outcome.stoppedBy } : done);
