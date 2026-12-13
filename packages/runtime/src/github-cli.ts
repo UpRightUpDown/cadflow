@@ -71,9 +71,10 @@ export class GitHubCli {
     let refused = false;
     const user = await this.#run(['api', 'user', ...host, '--jq', '.login'], { onError: (text) => (refused ||= /\bHTTP 401\b/.test(text)) });
     if (stale()) return;
-    this.#refused = refused ? token : null;
+    // A refused token stays refused until GitHub takes it again, not merely when GitHub cannot be asked.
+    this.#refused = refused || (token === this.#refused && user?.code !== 0) ? token : null;
     this.#token = { value: Promise.resolve(token), until: this.#now() + tokenKept };
-    if (refused) return this.#signedOut();
+    if (this.#refused) return this.#signedOut();
     this.#set({ cli: 'signed-in', login: (user?.code === 0 && user.out.trim()) || null });
   }
 
@@ -85,7 +86,7 @@ export class GitHubCli {
       this.#token = { value, until: this.#now() + tokenKept };
     }
     return this.#token.value.then((token) => {
-      if (token && token !== this.#seen) void this.refresh();
+      if (token !== this.#seen) void this.refresh();
       return token === this.#refused ? null : token;
     });
   }

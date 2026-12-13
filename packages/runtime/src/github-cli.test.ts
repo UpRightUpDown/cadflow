@@ -179,6 +179,31 @@ describe('the GitHub CLI', () => {
     expect(gh.state).toEqual({ cli: 'signed-in', login: 'acme' });
   });
 
+  it('keeps a token GitHub refused out of use when GitHub cannot be reached to ask again', async () => {
+    let offline = false;
+    const run: Run = async (args) => (args[0] === 'auth' ? { code: 0, out: 'gho_secret' } : offline ? { code: 1, out: '' } : { code: 0, out: 'acme' });
+    const gh = cli(run);
+    await gh.refresh();
+    gh.refused('gho_secret');
+    offline = true;
+    await gh.refresh();
+    expect(gh.state).toEqual({ cli: 'signed-out', code: null });
+    expect(await gh.token()).toBeNull();
+  });
+
+  it('shows signed out once gh has signed out elsewhere', async () => {
+    let now = 0;
+    let token = 'gho_secret';
+    const run: Run = async (args) => (args[0] === 'auth' ? (token ? { code: 0, out: token } : { code: 1, out: '' }) : { code: 0, out: 'acme' });
+    const gh = new GitHubCli({ run, open: () => {}, onChange: () => {}, now: () => now });
+    await gh.refresh();
+    token = '';
+    now += 10 * 60_000;
+    expect(await gh.token()).toBeNull();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(gh.state).toEqual({ cli: 'signed-out', code: null });
+  });
+
   it('uses a new token gh gives after the person signs in outside cadflow', async () => {
     let now = 0;
     let token = 'gho_old';
