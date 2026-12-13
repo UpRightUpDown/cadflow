@@ -971,6 +971,9 @@ export interface ImportResult {
  *   was. A folder holds things of one list only.
  * - `fix`, `unfix`, `hide` and `show` act on an instance; `delete` takes out any of the three.
  *   An instance of an Assembly cannot be fixed or unfixed: Onshape offers no fix for one.
+ *   `hide` and `show` also take a mate, a mate connector, or `'origin'` for the Assembly's own
+ *   origin, as the eye of its row does: saved in the workspace and seen by everyone in it. To hide
+ *   something from this view alone, use `view.setPartLook`.
  *   Delete a mate and the connectors on an instance before the instance.
  * - `configure` sets the configuration an instance uses: the option for each list input named, by
  *   their ids, as `assembly.configuration` gives them. Inputs left out keep their options. cadflow
@@ -1108,6 +1111,8 @@ export interface Mate {
   message?: string;
   /** The ids of the instances each of its two connectors sits on, or null where Onshape does not say. */
   instances: (string | null)[];
+  /** Whether it is hidden, as the eye of its row in the mate list sets it. */
+  hidden: boolean;
   /** The id of the mate list's folder it is in, or null at the top. */
   folder: string | null;
 }
@@ -1124,6 +1129,8 @@ export interface MateConnector {
   state: FeatureState;
   /** Onshape's message about it, if it has one. */
   message?: string;
+  /** Whether it is hidden, as the eye of its row in the mate list sets it. */
+  hidden: boolean;
   /** The id of the mate list's folder it is in, or null at the top. */
   folder: string | null;
 }
@@ -1148,6 +1155,8 @@ export interface MateRelation {
 
 /** What `assembly.tree` answers: what is in the Assembly, at the top and in folders. */
 export interface AssemblyTree {
+  /** The Assembly's own origin: whether it is hidden, as the eye of its row in the instance list sets it. */
+  origin: { hidden: boolean };
   /** The instances at the top and in its folders, in the order of the instance list. */
   instances: Instance[];
   /** The mates, in the order of the mate list. */
@@ -2927,20 +2936,35 @@ export interface ViewTools {
   setGraphics(graphics: Partial<Graphics> | null): Promise<Graphics>;
   /**
    * Changes how a part of the Part Studio on screen looks in the view alone: nothing is sent to
-   * Onshape, the model and the parts list stay as they are, and nobody else sees it. The look stays
-   * through rebuilds until you give `null` or your package turns off. To hide a part for everyone,
+   * Onshape, the model and the parts list stay as they are, and nobody else sees it. The look is
+   * held for this tab in this workspace, and stays through rebuilds until you give `null` or your
+   * package turns off. To hide a part for everyone,
    * use the `hidden` of a `part` change in `partStudio.change`.
-   * @places partStudio
-   * @throws invalid-args The look has none of color, opacity and hidden, or one of them is not right.
-   * @throws not-found The Part Studio on screen has no such part.
-   * @throws wrong-place The tab on screen is not a Part Studio.
+   *
+   * In an Assembly, `part` is an instance's, a mate's or a mate connector's id, as `assembly.tree`
+   * lists them, or `'origin'`, and the look only hides it: give `{ hidden: true }`. The item still
+   * shows while Onshape highlights it, as Onshape's own hidden items do. To hide one for everyone,
+   * use `hide` in `assembly.change`.
+   * @places partStudio, assembly
+   * @throws invalid-args The look has none of color, opacity and hidden, or one of them is not right;
+   * in an Assembly, the look is not `{ hidden: true }`, or the item is one the view does not draw,
+   * such as a mate relation.
+   * @throws not-found The Part Studio on screen has no such part, or the Assembly no such item.
+   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
    * @throws not-available Onshape's page has changed and cadflow cannot find how it draws parts.
+   * Giving `null` in an Assembly still takes yours back.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const [part] = await cadflow.partStudio.parts();
    * if (part !== undefined) {
    *   await cadflow.view.setPartLook(part.id, { color: '#e63c3c', opacity: 0.4 });
    *   await cadflow.view.setPartLook(part.id, null);
+   * }
+   * @example
+   * const { origin } = await cadflow.assembly.tree();
+   * if (!origin.hidden) {
+   *   await cadflow.view.setPartLook('origin', { hidden: true });
+   *   await cadflow.view.setPartLook('origin', null);
    * }
    */
   setPartLook(part: string, look: PartLook | null): Promise<Record<string, never>>;
