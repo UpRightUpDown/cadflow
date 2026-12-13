@@ -70,6 +70,28 @@ const manifestCommand = z
   .refine((c) => !c.places.includes('app') || c.places.length === 1, { message: 'app runs in the host, so it cannot share a command with a place in a tab', path: ['places'] })
   .describe('A command your code handles with cadflow.commands.handle: your page code, or your host code for a command in the app place');
 
+const corner = z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']);
+
+const manifestPanel = z
+  .object({
+    id: ownId.describe("The panel's id: your package's id, a dot, then a name of its own, such as acme.panel. Its commands are this id with .show and .close"),
+    title: z.string().min(1).max(60).describe('The title cadflow draws on the panel, and names its commands with: Show Acme and Close Acme'),
+    place: z.enum(['side', 'float']).describe('side is a column beside the document, where panels stack; float is over a corner of the 3D view'),
+    corner: corner.optional().describe('For a float panel: the corner of the 3D view it sits in. bottom-right unless you name one'),
+    keys: z
+      .array(z.string().min(1).max(60).describe('Such as Alt+Shift+M, written as the Keys screen shows keys'))
+      .max(4)
+      .optional()
+      .describe('Suggested keys for the command that shows it. The person can change them'),
+  })
+  .strict()
+  .refine((p) => p.place === 'float' || p.corner === undefined, { message: 'Only a float panel has a corner', path: ['corner'] })
+  .meta({
+    description:
+      'A panel your page code draws with cadflow.screen.panel. cadflow adds a command to show it and one to close it, which the palette, keys and outside programs run',
+    examples: [{ id: 'acme.panel', title: 'Acme', place: 'side' }],
+  });
+
 const settingCommon = {
   id: ownId.describe("The setting's id: your package's id, a dot, then a name of its own, such as acme.view"),
   title: z.string().min(1).max(80).describe('What the Settings screen shows, such as View to turn to'),
@@ -358,6 +380,7 @@ export const acmeManifest = {
     { id: 'acme.turn', title: 'Turn to the chosen view', places: ['partStudio', 'assembly'], keys: ['Alt+Shift+V'] },
     { id: 'acme.tally', title: 'Tally the parts list', places: ['app'] },
   ],
+  panels: [{ id: 'acme.panel', title: 'Acme', place: 'side' }],
   settings: [
     {
       id: 'acme.view',
@@ -398,6 +421,9 @@ export const acmeManifest = {
   ],
 };
 
+/** The ids of the commands that show and close a panel. */
+export const panelCommands = (panel: string) => [`${panel}.show`, `${panel}.close`] as const;
+
 // A name or version goes into comments in the generated types, where a line break would end the comment.
 const oneLine = /^[^\n\r\u2028\u2029]*$/;
 
@@ -425,6 +451,7 @@ export const manifest = z
       .describe("The host code: a JavaScript file in the package folder that runs in your package's host, a process of its own, from when something first needs it until it has been idle a while"),
     asks: manifestAsks.optional().describe('What your host code may reach: its own data folder, hosts on the network, and programs'),
     commands: z.array(manifestCommand).max(200).default([]).describe('The commands it adds'),
+    panels: z.array(manifestPanel).max(20).default([]).describe('The panels its page code draws beside the document or over the 3D view'),
     settings: z.array(manifestSetting).max(200).default([]).describe('The settings it adds, in the order the Settings screen shows them'),
     functions: z.array(manifestFunction).max(200).default([]).describe('The functions it offers other packages'),
     events: z.array(manifestEvent).max(200).default([]).describe('The events it sends, which other packages can hear'),
@@ -432,7 +459,7 @@ export const manifest = z
   })
   .strict()
   .superRefine((m, context) => {
-    const check = (list: { id: string }[], field: 'commands' | 'settings' | 'functions' | 'events') => {
+    const check = (list: { id: string }[], field: 'commands' | 'panels' | 'settings' | 'functions' | 'events') => {
       const seen = new Set<string>();
       for (const [index, { id }] of list.entries()) {
         if (!id.startsWith(`${m.id}.`)) context.addIssue({ code: 'custom', path: [field, index, 'id'], message: `Start it with the package's id: ${m.id}.` });
@@ -441,6 +468,14 @@ export const manifest = z
       }
     };
     check(m.commands, 'commands');
+    check(m.panels, 'panels');
+    const commandIds = new Set(m.commands.map((c) => c.id));
+    for (const [index, { id }] of m.panels.entries()) {
+      for (const made of panelCommands(id)) {
+        if (commandIds.has(made)) context.addIssue({ code: 'custom', path: ['panels', index, 'id'], message: `${made} is already one of your commands, and the panel makes a command with that id` });
+      }
+    }
+    if (m.panels.length > 0 && !m.page) context.addIssue({ code: 'custom', path: ['panels'], message: 'Page code draws a panel. Add page' });
     check(m.settings, 'settings');
     check(m.functions, 'functions');
     check(m.events, 'events');

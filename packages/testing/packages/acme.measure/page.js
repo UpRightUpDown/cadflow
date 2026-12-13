@@ -13,7 +13,7 @@ const watchers = new Set();
 function changed() {
   for (const redraw of watchers) redraw();
   const count = `${picked.length} ${picked.length === 1 ? 'face' : 'faces'}`;
-  cadflow.screen.topRow({ text: count, icon: 'ruler', command: 'acme.measure.panel', title: 'Show the measure panel' });
+  cadflow.screen.topRow({ text: count, icon: 'ruler', command: 'acme.measure.panel.show', title: 'Show Measure' });
 }
 function usePicked() {
   const [, redraw] = React.useState(0);
@@ -53,11 +53,14 @@ function Panel() {
   );
 }
 
-let panel = null;
-function showPanel() {
-  panel ??= cadflow.screen.show({ place: 'side', title: 'Measure', onClose: () => (panel = null) }, h(Panel));
-  return { shown: true };
-}
+// Its show and close commands come from the manifest; closing it by either way logs once. A run
+// sets globalThis.failClose to see an onClose that throws logged as an error.
+cadflow.screen.panel('acme.measure.panel', () => h(Panel), {
+  onClose: () => {
+    cadflow.log('The measure panel closed.');
+    if (globalThis.failClose) throw new Error(globalThis.failClose);
+  },
+});
 
 async function pick() {
   try {
@@ -104,38 +107,48 @@ async function survey() {
 }
 
 // Takes the keyboard and pointer over the view until Esc, and shows what reached it.
-let keysShown = null;
-function showKeys() {
-  if (keysShown) return { holding: true };
-  const seen = [];
-  const draw = () =>
+// Closing its panel gives the keyboard and pointer back too.
+let seen = [];
+let release = null;
+const keys = cadflow.screen.panel(
+  'acme.measure.keyboard',
+  () =>
     h(
       'div',
       { className: 'flex flex-col gap-2' },
-      h('p', { className: 'text-muted-foreground' }, 'Keys and clicks over the model come here until you press Esc.'),
+      h('p', { className: 'text-muted-foreground' }, release ? 'Keys and clicks over the model come here until you press Esc.' : 'The keys and clicks seen last.'),
       h('p', { className: 'font-mono' }, seen.length === 0 ? 'Nothing yet' : seen.slice(-8).join(' ')),
-    );
-  keysShown = cadflow.screen.show({ place: 'float', title: 'Keys', corner: 'top-left' }, draw());
-  cadflow.screen.takeInput({
+    ),
+  { onClose: () => {
+    release?.();
+    release = null;
+  } },
+);
+function showKeys() {
+  if (release) return { holding: true };
+  seen = [];
+  release = cadflow.screen.takeInput({
     key: (event) => {
       seen.push(event.key);
-      keysShown?.render(draw());
+      keys.render();
     },
     pointer: (event) => {
       if (event.type !== 'click') return;
       seen.push('click');
-      keysShown?.render(draw());
+      keys.render();
     },
     end: () => {
-      keysShown?.close();
-      keysShown = null;
+      release = null;
+      keys.close();
       cadflow.log(`Keys seen before Esc: ${seen.join(' ')}`);
     },
   });
+  keys.show();
+  // It may have been open already, with the text for no hold: draw it again.
+  keys.render();
   return { holding: true };
 }
 
-cadflow.commands.handle('acme.measure.panel', showPanel);
 cadflow.commands.handle('acme.measure.pick', pick);
 cadflow.commands.handle('acme.measure.clear', clear);
 cadflow.commands.handle('acme.measure.survey', survey);
@@ -143,7 +156,7 @@ cadflow.commands.handle('acme.measure.keys', showKeys);
 
 cadflow.screen.toolbar([
   { command: 'acme.measure.pick', icon: 'ruler' },
-  { command: 'acme.measure.panel', icon: 'panel-right' },
+  { command: 'acme.measure.panel.show', icon: 'panel-right' },
 ]);
 cadflow.screen.menu([{ command: 'acme.measure.pick' }]);
 changed();

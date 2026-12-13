@@ -938,6 +938,7 @@ export interface Commands {
    * manifest never runs.
    * @places onshape, app
    * @throws not-yours The id does not start with your package's id.
+   * @throws invalid-args The id is a panel's show or close command, which cadflow runs itself: draw the panel with `screen.panel`.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * cadflow.commands.handle('acme.count', async () => {
@@ -2695,16 +2696,30 @@ export interface Components {
   readonly Switch: Component<SwitchProps>;
 }
 
-/** A corner of the 3D view, for a floating panel. */
-export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+/**
+ * Where `screen.show` puts a label: `point` pins it to a point in the model, and it follows the view
+ * as it turns; `pointer` keeps it by the pointer over the view. A panel is declared in your
+ * manifest and drawn with `screen.panel`.
+ */
+export type Where = { place: 'point'; at: Point } | { place: 'pointer' };
 
 /**
- * Where `screen.show` puts your interface. `side` is a panel beside the document, and `float` a
- * panel over the 3D view, each with your title and a close button cadflow draws; `onClose` runs
- * when the person closes it. `point` is a label pinned to a point in the model, which follows the
- * view as it turns, and `pointer` a label by the pointer over the view.
+ * A panel your manifest declares, as `screen.panel` answers it. Its show and close commands, and its
+ * close button, work on it too.
  */
-export type Where = { place: 'side'; title: string; onClose?: () => void } | { place: 'float'; title: string; corner?: Corner; onClose?: () => void } | { place: 'point'; at: Point } | { place: 'pointer' };
+export interface Panel {
+  /**
+   * Shows it, drawing what your function answers. Showing it while it shows does nothing; showing it
+   * while another answer of `screen.panel` for the same id shows it fails with `invalid-args`.
+   */
+  readonly show: () => void;
+  /** Takes it away, without calling `onClose`. Closing it twice does nothing. */
+  readonly close: () => void;
+  /** Calls your function again and draws what it answers, while it shows. */
+  readonly render: () => void;
+  /** Whether it shows now. */
+  readonly shown: boolean;
+}
 
 /** Something `screen.show` put on screen. */
 export interface Shown {
@@ -2839,24 +2854,42 @@ export interface ScreenTools {
   /** A Lucide icon by its name, such as `ruler` or `panel-right`, 16 pixels by default. An unknown name draws an empty space. */
   readonly Icon: Component<{ name: string; size?: number }>;
   /**
-   * Shows `node` in a place on screen and answers a handle to draw it again, move it or close it.
-   * Panels beside the document stack in one column, and the document makes room for it. What you
-   * show goes when your package is turned off, and when its tab loads again.
+   * Shows `node` as a label in a place on screen and answers a handle to draw it again, move it or
+   * close it. What you show goes when your package is turned off, and when its tab loads again.
    * @places onshape
-   * @throws invalid-args The place is not one of these, a panel has no title, or a point is not three numbers.
+   * @throws invalid-args The place is not one of these, as for a side or float panel, which your manifest declares, or a point is not three numbers.
    * @throws screen-off Your interface was turned off in this tab after one of its components threw.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * const { React, ui } = cadflow.screen;
-   * const h = React.createElement;
-   * const panel = cadflow.screen.show({ place: 'side', title: 'Acme' }, h('div', { className: 'flex flex-col gap-2' }, h('p', null, 'Ready.'), h(ui.Button, { onClick: () => panel.close() }, 'Close Acme')));
    * const label = cadflow.screen.show({ place: 'point', at: [0, 0, 0] }, 'Origin');
    * label.move([10, 0, 0]);
-   * panel.render(h('p', null, 'Done.'));
+   * label.render('Moved');
    * label.close();
-   * panel.close();
    */
   show(where: Where, node: ScreenNode): Shown;
+  /**
+   * Gives a panel your manifest declares what it draws, and answers the panel. cadflow draws its
+   * title and close button; a `side` panel stacks in the column beside the document, which makes
+   * room for it, and a `float` panel sits over a corner of the 3D view. Its show command, such as
+   * acme.panel.show, calls `draw` and shows what it answers; its close command and close button take
+   * it away and call `onClose`. It goes when your package is turned off, and when its tab loads again.
+   * @places onshape
+   * @throws invalid-args Your manifest declares no panel with that id, or `draw` or `onClose` is not a function.
+   * @throws screen-off Your interface was turned off in this tab after one of its components threw.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * // manifest.json: "panels": [{ "id": "acme.panel", "title": "Acme", "place": "side" }]
+   * const { React, ui } = cadflow.screen;
+   * const h = React.createElement;
+   * let done = false;
+   * const panel = cadflow.screen.panel('acme.panel', () => h('div', { className: 'flex flex-col gap-2' }, h('p', null, done ? 'Done.' : 'Ready.'), h(ui.Button, { onClick: () => panel.close() }, 'Close Acme')), {
+   *   onClose: () => cadflow.log('Acme closed.'),
+   * });
+   * panel.show();
+   * done = true;
+   * panel.render();
+   */
+  panel(id: string, draw: () => ScreenNode, options?: { onClose?: () => void }): Panel;
   /**
    * Shows a progress note at the bottom of the 3D view, with a Cancel button when you give
    * `onCancel`, and answers the note. Cancel takes the note away and calls `onCancel`, where your
