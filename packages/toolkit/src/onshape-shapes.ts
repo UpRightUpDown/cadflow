@@ -308,6 +308,9 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
   // Occurrences cadflow made that no group uses now, kept for the next copy: a preview drawn
   // again at each move of the mouse would otherwise make a new one each time.
   let spare: Copy[] = [];
+  // Copies that could not be taken off the view: tried again each time copies are dropped, so a
+  // failure that passes leaves nothing drawn. They are never handed out again.
+  let stuck: Copy[] = [];
   // Onshape draws the model again after a rebuild, from new ranges: copies are made again from them.
   const rebuilt = ['BODIES_LOADED', 'NON_TRIVIAL_PART_STUDIO_DATA_PROCESSED', 'ASSEMBLY_DATA_PROCESSED'];
   const identity = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -367,6 +370,16 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
     manager.getSharedBodyNode().addChild(copy.node);
     return copy;
   }
+  const unstick = () => {
+    stuck = stuck.filter((copy) => {
+      try {
+        copy.node.remove();
+        return false;
+      } catch {
+        return true;
+      }
+    });
+  };
   // Takes a group's copies after the first `keep` off the view, and keeps their occurrences spare.
   function dropCopies(group: Group, keep = 0): void {
     const dropped = group.copies.splice(keep);
@@ -383,7 +396,8 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
       }
     };
     // Off the view first, so a failure after leaves none drawn. Off the view, it counts as gone.
-    const gone = dropped.filter((copy) => attempt(() => copy.node.remove()));
+    unstick();
+    const gone = dropped.filter((copy) => attempt(() => copy.node.remove()) || (stuck.push(copy), false));
     for (const copy of gone) {
       const emptied = attempt(() => empty(copy.node));
       // Only while its number is still its own: since another tab showed, it may be Onshape's.
@@ -556,6 +570,10 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
     // Counted as each is built, so a call far over the limit stops before it holds the page up.
     let count = 0;
     const shapes = list.map((shape, index) => {
+      // A mesh's points are counted before it is built, so one too big is never built at all.
+      const given = (typeof shape === 'object' && shape !== null ? shape : {}) as Any;
+      const raw = meshKeys.reduce((sum, key) => sum + (Array.isArray(given[key]) ? (given[key] as unknown[]).length : 0), 0);
+      if (count + raw > mostPoints) throw new RangeError(`One call's shapes hold at most ${mostPoints} points, and these have more.`);
       const built = build(shape, index);
       count += (built.triangles.length + built.lines.length + built.points.length) / 3;
       if (count > mostPoints) throw new RangeError(`One call's shapes hold at most ${mostPoints} points, and these have more.`);
@@ -648,6 +666,7 @@ export function shapesKit(world: PageWorld): { endEffects(owner: string): void }
 
   function endEffects(owner: string): void {
     for (const [id, group] of groups) if (owner === '' || group.owner === owner) erase(id);
+    unstick();
     try {
       (use('scene') as Scene).viewer.requestDraw();
     } catch {

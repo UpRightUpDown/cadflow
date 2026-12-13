@@ -278,6 +278,31 @@ describe('onshapeShapes', () => {
     expect(p.listeners.size).toBe(0);
   });
 
+  it('takes a copy off the view later when it could not be taken off at first, and never reuses it', () => {
+    const p = page();
+    const kit = onshapeShapes({ fail: [] }, p.root);
+    const copy = { owner: 'acme.bolt', shapes: { copy: 'JID' } };
+    const { id } = (kit.call('view.addShapes', copy) as { value: { id: string } }).value;
+    const broken = p.shared.children[0]!;
+    const detach = broken.remove;
+    broken.remove = () => {
+      throw new Error('cannot detach');
+    };
+    kit.call('view.removeShapes', { owner: 'acme.bolt', id });
+    expect(p.shared.children).toEqual([broken]);
+    broken.remove = detach;
+    kit.call('view.endEffects', { owner: 'acme.bolt' });
+    expect(p.shared.children).toEqual([]);
+    kit.call('view.addShapes', copy);
+    expect(p.shared.children[0]).not.toBe(broken);
+  });
+
+  it('refuses a mesh over the point limit before building it', () => {
+    const kit = onshapeShapes({ fail: [] }, page().root);
+    const triangles = Array.from({ length: 1_000_002 }, () => [0, 0, 0]);
+    expect(kit.call('view.addShapes', { owner: 'acme.bolt', shapes: { triangles } })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringMatching(/at most 1000000 points/) } });
+  });
+
   it('never hands out again a copy whose drawing could not be cleared', () => {
     const p = page();
     const kit = onshapeShapes({ fail: [] }, p.root);
