@@ -21,7 +21,7 @@ const longestStart = 60_000;
 
 // The app to start: CADFLOW_APP names an installed cadflow; otherwise this repository's built app,
 // run by its Electron.
-function appCommand(env: NodeJS.ProcessEnv): { command: string; args: string[] } {
+export function appCommand(env: NodeJS.ProcessEnv): { command: string; args: string[] } {
   if (env.CADFLOW_APP) return { command: env.CADFLOW_APP, args: [] };
   const desktop = join(import.meta.dirname, '../../../apps/desktop');
   if (!existsSync(join(desktop, 'out/main/index.js'))) {
