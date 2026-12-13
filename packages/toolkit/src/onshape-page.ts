@@ -133,7 +133,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       },
     },
     // The Assembly's tree, by path: an instance at the top by its id, a mate or mate connector by
-    // `mateList.` and its feature id, and a mate's own connectors under it.
+    // `mateList.`, the folders of the mate list it is in and its feature id, and a mate's own
+    // connectors under it.
     assemblyTree: {
       places: ['assembly'],
       find: () => {
@@ -784,32 +785,62 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
               .toSorted(([, x], [, y]) => (x.indexInParent ?? 0) - (y.indexInParent ?? 0))
               .map(([inner]) => inner.split('.').at(-1)!),
           }));
-        const features = top.filter(([path]) => /^mateList\.[^.]+$/.test(path)).map(([path, node]) => [path.slice('mateList.'.length), node] as const);
-        // Each of a mate's connectors is its own, under it, or one at the top of the Assembly.
-        const owner = (mate: string, connector: string) => (tree.get(`mateList.${mate}.${connector}`) ?? tree.get(`mateList.${connector}`))?.occurrences?.[0] ?? null;
+        // What the mate list holds sits under `mateList.`, in its own folders.
+        const inMateFolders = (path: string) => {
+          const steps = path.split('.');
+          return steps[0] === 'mateList' && steps.length > 1 && steps.slice(1, -1).every((_, i) => kind(tree.get(steps.slice(0, i + 2).join('.'))) === 'Folder');
+        };
+        const mateParent = (path: string) => (path.split('.').length > 2 ? path.split('.').at(-2)! : null);
+        const features = top.filter(([path]) => inMateFolders(path)).map(([path, node]) => [path.split('.').at(-1)!, node, path] as const);
+        const pathOf = new Map(features.map(([id, , path]) => [id, path]));
+        // Each of a mate's connectors is its own, under it; one made in the Assembly; or a part's own,
+        // as the instance's id, a dot and the connector's feature id.
+        const owner = (mate: string, connector: string) => {
+          const at = pathOf.get(connector);
+          const found = tree.get(`${pathOf.get(mate)}.${connector}`) ?? (at === undefined ? undefined : tree.get(at));
+          if (found) return found.occurrences?.[0] ?? null;
+          return connector.includes('.') ? connector.split('.')[0]! : null;
+        };
         // Onshape's names for kinds, such as PIN_SLOT, in the api's words, such as pinSlot.
         const camel = (type: string | undefined) =>
           String(type ?? '')
             .toLowerCase()
             .replace(/_(.)/g, (_, letter: string) => letter.toUpperCase());
+        // A tangent mate holds faces, not connectors, and its tree node names its instances.
+        const mateTypes: Record<string, string> = { geometryMate: 'tangent', widthMate: 'width' };
         const mates = features
           .filter(([, node]) => kind(node) === 'Mate')
-          .map(([id, node]) => ({
+          .map(([id, node, path]) => ({
             id,
             name: String(node.displayName ?? ''),
-            type: camel(node.mateType),
+            type: mateTypes[String(node.mateType)] ?? camel(node.mateType),
             ...state(node),
-            instances: (node.mateConnectors ?? []).map((connector) => owner(id, connector)),
+            instances: node.mateType === 'geometryMate' ? [...(node.occurrences ?? [])] : (node.mateConnectors ?? []).map((connector) => owner(id, connector)),
+            folder: mateParent(path),
           }));
-        const connectors = features.filter(([, node]) => kind(node) === 'MateConnector').map(([id, node]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node) }));
+        const connectors = features
+          .filter(([, node]) => kind(node) === 'MateConnector')
+          .map(([id, node, path]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node), folder: mateParent(path) }));
         const relations = features
           .filter(([, node]) => kind(node) === 'MateRelation')
-          .map(([id, node]) => ({ id, name: String(node.displayName ?? ''), type: camel(node.relationType), mates: [...(node.mates ?? [])], ...state(node) }));
+          .map(([id, node, path]) => ({ id, name: String(node.displayName ?? ''), type: camel(node.relationType), mates: [...(node.mates ?? [])], ...state(node), folder: mateParent(path) }));
+        const mateFolders = features
+          .filter(([, node]) => kind(node) === 'Folder')
+          .map(([id, node, path]) => ({
+            id,
+            name: String(node.displayName ?? ''),
+            folder: mateParent(path),
+            // In the order of the mate list, which Onshape numbers within each folder.
+            holds: features
+              .filter(([, , inner]) => inner.startsWith(`${path}.`) && inner.split('.').length === path.split('.').length + 1)
+              .toSorted(([, x], [, y]) => (x.indexInParent ?? 0) - (y.indexInParent ?? 0))
+              .map(([inner]) => inner),
+          }));
         // Patterns, mirrors and replicates sit at the top by their own ids, with what they make under them.
         const patterns = top
           .filter(([path, node]) => !path.includes('.') && kind(node) === 'ParametricInstance')
           .map(([path, node]) => ({ id: path, name: String(node.displayName ?? ''), ...state(node, flagged(node)) }));
-        return { instances, mates, connectors, relations, folders, patterns };
+        return { instances, mates, connectors, relations, folders, mateFolders, patterns };
       },
     },
     'view.turnTo': {

@@ -21,12 +21,95 @@ describe('planAssemblyChanges', () => {
       plan: [
         { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'a', at: [0, 0, 0] } },
         { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'b', at: [0.06, 0, -0.0125] } },
-        { mate: { type: 'FASTENED', between: [{ origin: 'a' }, { origin: 'b' }], name: 'Pair', ref: 'pair' } },
-        { connector: { on: 'a', offset: [0, 0, 0.025], ref: 'top' } },
+        { mate: { type: 'FASTENED', between: [{ origin: 'a' }, { origin: 'b' }], name: 'Pair', ref: 'pair', settings: {} } },
+        { connector: { on: { origin: 'a' }, ref: 'top', settings: { offset: ['0 mm', '0 mm', '25 mm'] } } },
         { insert: { from: 'Part Studio 1', part: 'Part 1', at: [0, 0, 0], onto: { connector: 'top' } } },
         { move: 'b', to: [0.01, 0.02, 0.03] },
       ],
     });
+  });
+
+  it("plans each place a mate or connector attaches in Onshape's terms", () => {
+    const planned = planAssemblyChanges([
+      { mate: { type: 'fastened', between: [{ instance: 'bolt', id: 'JHB', at: 'center' }, { instance: 'plate', id: 'JMB', at: 'center' }] } },
+      { mate: { type: 'revolute', between: [{ instance: 'shaft', partConnector: 'Fx1' }, { assemblyOrigin: 'y' }] } },
+      { mate: { type: 'planar', between: [{ instance: 'plate', id: 'JbW', at: 'loopCenter', second: 'JbR' }, { connector: 'c' }] } },
+      { connector: { on: { instance: 'plate', id: 'JTC', at: 'axisMiddle' }, ref: 'bore' } },
+      { insert: { from: 'Part Studio 1', part: 'Bolt', onto: { instance: 'plate', id: 'JMB', at: 'center' } } },
+    ]);
+    expect(planned).toEqual({
+      plan: [
+        { mate: { type: 'FASTENED', between: [{ instance: 'bolt', id: 'JHB', inference: 3 }, { instance: 'plate', id: 'JMB', inference: 3 }], settings: {} } },
+        { mate: { type: 'REVOLUTE', between: [{ instance: 'shaft', partConnector: 'Fx1' }, { assemblyOrigin: 'ORIGIN_Y' }], settings: {} } },
+        { mate: { type: 'PLANAR', between: [{ instance: 'plate', id: 'JbW', inference: 11, second: 'JbR' }, { connector: 'c' }], settings: {} } },
+        { connector: { on: { instance: 'plate', id: 'JTC', inference: 6 }, ref: 'bore', settings: {} } },
+        { insert: { from: 'Part Studio 1', part: 'Bolt', at: [0, 0, 0], onto: { instance: 'plate', id: 'JMB', inference: 3 } } },
+      ],
+    });
+    expect(failure([{ connector: { on: { instance: 'p', id: 'JbW', at: 'loopCenter' } } }]).message).toBe('Change 1: a loopCenter takes the face as id and one edge of the loop as second.');
+    expect(failure([{ connector: { on: { instance: 'p', id: 'JMB', at: 'center', second: 'JMC' } } }]).message).toBe('Change 1: only a loopCenter takes a second id, not a center.');
+    expect(failure([{ mate: { type: 'fastened', between: [{ instance: 'p', id: 'JMB', at: 'middle' }, { origin: 'b' }] } }]).message).toMatch(/^Change 1, mate\.between\.0: give \{ origin \}/);
+  });
+
+  it('plans every mate type, with its settings as expressions with units', () => {
+    const planned = planAssemblyChanges([
+      { mate: { type: 'pinSlot', between: [{ origin: 'a' }, { origin: 'b' }], limits: { x: { min: -5, max: 10 }, angle: { max: 45 } } } },
+      { mate: { type: 'ball', between: [{ origin: 'a' }, { origin: 'b' }], limits: { cone: 30 } } },
+      { mate: { type: 'revolute', between: [{ origin: 'a' }, { origin: 'b' }], flip: true, reorient: '-y', offset: [0, 0, 2.5], rotation: { axis: 'x', angle: 90 }, limits: null } },
+      { mate: { type: 'slider', between: [{ origin: 'a' }, { origin: 'b' }], limits: { z: { min: null, max: 10 } } } },
+      { mate: { type: 'tangent', between: [{ instance: 'cam', id: 'JHC' }, { instance: 'follower', id: 'JKC' }], propagate: true, flip: false, ref: 't' } },
+      { mate: { type: 'width', tab: [{ origin: 'a' }, { connector: 'c' }], width: [{ instance: 'p', id: 'JTG', at: 'centroid' }, { instance: 'p', id: 'JTK', at: 'centroid' }], name: 'Centre' } },
+    ]);
+    expect(planned).toEqual({
+      plan: [
+        { mate: { type: 'PIN_SLOT', between: [{ origin: 'a' }, { origin: 'b' }], settings: { limits: { x: { min: '-5 mm', max: '10 mm' }, angle: { max: '45 deg' } } } } },
+        { mate: { type: 'BALL', between: [{ origin: 'a' }, { origin: 'b' }], settings: { limits: { cone: '30 deg' } } } },
+        {
+          mate: {
+            type: 'REVOLUTE',
+            between: [{ origin: 'a' }, { origin: 'b' }],
+            settings: { flip: true, reorient: 'MINUS_Y', offset: ['0 mm', '0 mm', '2.5 mm'], rotation: { axis: 'ABOUT_X', angle: '90 deg' }, limits: null },
+          },
+        },
+        { mate: { type: 'SLIDER', between: [{ origin: 'a' }, { origin: 'b' }], settings: { limits: { z: { min: null, max: '10 mm' } } } } },
+        { mate: { type: 'TANGENT', between: [{ instance: 'cam', id: 'JHC' }, { instance: 'follower', id: 'JKC' }], ref: 't', settings: { flip: false, propagate: true } } },
+        { mate: { type: 'WIDTH', tab: [{ origin: 'a' }, { connector: 'c' }], width: [{ instance: 'p', id: 'JTG', inference: 2 }, { instance: 'p', id: 'JTK', inference: 2 }], name: 'Centre' } },
+      ],
+    });
+    expect(failure([{ mate: { type: 'slider', between: [{ origin: 'a' }, { origin: 'b' }], limits: { z: { min: 10, max: 5 } } } }]).message).toBe("Change 1: a limit's min, 10, is more than its max, 5.");
+    expect(failure([{ mate: { type: 'tangent', between: [{ origin: 'a' }, { origin: 'b' }] } }]).message).toMatch(/^Change 1, mate\.between\.0/);
+    expect(failure([{ mate: { type: 'width', between: [{ origin: 'a' }, { origin: 'b' }] } }]).message).toMatch(/^Change 1, mate/);
+    expect(failure([{ mate: { type: 'tangent', between: [{ instance: 'a', id: 'J' }, { instance: 'b', id: 'K' }], limits: null } }]).message).toMatch(/^Change 1, mate/);
+  });
+
+  it("plans a connector's settings and an edit by settings", () => {
+    expect(
+      planAssemblyChanges([
+        { connector: { on: 'motor', offset: [1, 2, 3], rotation: { axis: 'z', angle: 22.5 }, flip: true, reorient: '+y', align: { primary: { instance: 'p', id: 'JTG' } }, between: { instance: 'p', id: 'JTK' } } },
+        { edit: 'm', settings: { type: 'cylindrical', limits: { z: { max: 4 } } } },
+        { edit: 'c', settings: { align: null, between: null } },
+      ]),
+    ).toEqual({
+      plan: [
+        {
+          connector: {
+            on: { origin: 'motor' },
+            settings: {
+              offset: ['1 mm', '2 mm', '3 mm'],
+              rotation: { axis: 'ABOUT_Z', angle: '22.5 deg' },
+              flip: true,
+              reorient: 'PLUS_Y',
+              align: { primary: { instance: 'p', id: 'JTG' } },
+              between: { instance: 'p', id: 'JTK' },
+            },
+          },
+        },
+        { edit: 'm', settings: { type: 'CYLINDRICAL', limits: { z: { max: '4 mm' } } } },
+        { edit: 'c', settings: { align: null, between: null } },
+      ],
+    });
+    expect(failure([{ edit: 'm', settings: {} }]).message).toBe('Change 1, settings: give at least one setting.');
+    expect(failure([{ edit: 'm', settings: { flip: true }, parameters: {} }]).message).toMatch(/^Change 1/);
   });
 
   it("plans an insert from a version of another document by Onshape's ids, and names a mistaken id", () => {

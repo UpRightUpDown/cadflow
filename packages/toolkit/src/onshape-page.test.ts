@@ -672,7 +672,7 @@ describe('onshapePage', () => {
     expect(onshapePage({ fail: [] }, page().root).call('model.explode', {})).toMatchObject({ error: { code: 'unknown-function' } });
     expect(onshapePage({ fail: [] }, page().root).call('constructor', {})).toMatchObject({ error: { code: 'unknown-function' } });
   });
-  it('reads the instances, mates, mate connectors and relations at the top of an Assembly', () => {
+  it('reads the instances, mates, mate connectors and relations of an Assembly, at the top and in folders', () => {
     const { root, element, model } = page(1);
     const node = (name: string, fields: Record<string, unknown>) => ({ getMessageName: () => name, status: { statusType: 0, suppressed: false }, ...fields });
     const tree = new Map<string, unknown>([
@@ -693,6 +693,12 @@ describe('onshapePage', () => {
       ['G1.Mc', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <2>', partOrFeatureId: 'JID', referenceData: { documentId: '', elementId: 'p1' } })],
       ['Mb.Md', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Inside a subassembly' })],
       ['mateList.R1', node('assembly.tree.GBTAssemblyTreeMateRelation', { displayName: 'Relation 1', relationType: 'RACK_AND_PINION', mates: ['F1', 'F2'] })],
+      // A folder of the mate list, holding a tangent mate, which names its instances itself, and a
+      // mate onto a part's own connector, named by the instance and the connector's feature.
+      ['mateList.K1', node('assembly.tree.GBTAssemblyTreeFolder', { displayName: 'Joints' })],
+      ['mateList.K1.T1', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Tangent 1', mateType: 'geometryMate', occurrences: ['Ma', 'Mb'], mateConnectors: [], indexInParent: 1 })],
+      ['mateList.K1.F2', node('assembly.tree.GBTAssemblyTreeMate', { displayName: 'Fastened 2', mateType: 'PIN_SLOT', mateConnectors: ['Mb.Fpc', 'H1'], indexInParent: 0 })],
+      ['mateList.K1.F2.H1', node('assembly.tree.GBTAssemblyTreeMateConnector', { occurrences: [] })],
       ['P1', node('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: 'Linear pattern 1', status: { statusType: 0, suppressed: false }, commonFlags: 1 })],
       ['P1.I1', node('assembly.tree.GBTAssemblyTreeInstance', { displayName: 'Part 1 <3>' })],
     ]);
@@ -715,9 +721,14 @@ describe('onshapePage', () => {
           { id: 'Mc', name: 'Part 1 <2>', source: { documentId: 'd1', elementId: 'p1', partId: 'JID', versionId: '' }, outOfDate: false, position: [0, 20, -12.5], fixed: false, hidden: false, suppressed: false, folder: 'G1' },
         ],
         folders: [{ id: 'G1', name: 'Pair', folder: null, holds: ['Mc'] }],
-        mates: [{ id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'] }],
-        connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok' }],
-        relations: [{ id: 'R1', name: 'Relation 1', type: 'rackAndPinion', mates: ['F1', 'F2'], state: 'ok' }],
+        mates: [
+          { id: 'F1', name: 'Fastened 1', type: 'fastened', state: 'error', message: 'Mate cannot resolve mate connectors.', instances: ['Ma', 'Mb'], folder: null },
+          { id: 'T1', name: 'Tangent 1', type: 'tangent', state: 'ok', instances: ['Ma', 'Mb'], folder: 'K1' },
+          { id: 'F2', name: 'Fastened 2', type: 'pinSlot', state: 'ok', instances: ['Mb', null], folder: 'K1' },
+        ],
+        connectors: [{ id: 'C2', name: 'Top', instance: 'Mb', state: 'ok', folder: null }],
+        relations: [{ id: 'R1', name: 'Relation 1', type: 'rackAndPinion', mates: ['F1', 'F2'], state: 'ok', folder: null }],
+        mateFolders: [{ id: 'K1', name: 'Joints', folder: null, holds: ['F2', 'T1'] }],
         patterns: [{ id: 'P1', name: 'Linear pattern 1', state: 'suppressed' }],
       },
     });

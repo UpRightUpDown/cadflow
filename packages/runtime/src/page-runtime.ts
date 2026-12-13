@@ -256,6 +256,8 @@ const bootstrap = `(() => {
       tree: () => toolkit('assembly.tree'),
       configuration: (instance) => toolkit('assembly.configuration', { instance }),
       mateValues: (mate) => toolkit('assembly.mateValues', { mate }),
+      mate: (mate) => toolkit('assembly.mate', { mate }),
+      connector: (connector) => toolkit('assembly.connector', { connector }),
       billOfMaterials: () => toolkit('assembly.billOfMaterials'),
       setPartNumber: (row, partNumber) => toolkit('assembly.setPartNumber', { row, partNumber }),
       measure: (entities) => toolkit('assembly.measure', { entities }),
