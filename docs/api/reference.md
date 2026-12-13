@@ -5438,7 +5438,7 @@ Answers: `{}`
 Errors:
 
 - `package-not-found`: No package in the user folder has that id.
-- `not-saved`: The package or packages.json could not be changed. Nothing changed.
+- `not-saved`: The package, its secrets or packages.json could not be changed. The package stays installed; its message says when its secrets are cleared all the same.
 
 ### packages.search
 
