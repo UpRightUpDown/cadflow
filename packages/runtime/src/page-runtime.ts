@@ -1046,9 +1046,13 @@ export function startPage(host: PageHost): void {
     // A change that would be busy is not asked about first; it is looked at again after the answer.
     const gatedTurn = (given: unknown, fn: () => ToolkitAnswer | Promise<ToolkitAnswer>) => (inParts.has(pkg.id) ? ownTurn(fn) : gated(asking, () => described(name, given), () => ownTurn(fn)));
     // What a caller holds in the view is theirs, taken back when they stop; an effect also ends with the tab.
+    // Whether the person is asked first is the runtime's own list to decide, never a flag.
     if (flags.owner) {
-      if (flags.owner === 'effect') withEffects.add(pkg.id);
-      return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), owner: pkg.id });
+      const given = { ...(isJsonObject(args) ? args : {}), owner: pkg.id };
+      return gated(asking, () => described(name, given), () => {
+        if (flags.owner === 'effect') withEffects.add(pkg.id);
+        return toolkit!.call(name, given);
+      });
     }
     if (flags.bound) {
       let given: JsonObject = isJsonObject(args) ? args : {};

@@ -78,31 +78,32 @@ export const piecesIn = (places: Place[], finds: Record<string, () => unknown>):
  * How the page runtime sends a call to a toolkit function, so it keeps no list of the toolkit's names.
  * A function without flags is called as it was asked for.
  */
-export interface CallFlags {
+// A function takes one way of being sent, so a flag the runtime would pass over does not compile.
+type NoFlags = { own?: never; owner?: never; bound?: never; inTurn?: never };
+export type CallFlags =
+  | NoFlags
   /** Only cadflow's own page runtime calls it; to a package it does not exist. */
-  own?: true;
+  | (Omit<NoFlags, 'own'> & { own: true })
   /**
    * The caller's id goes with the call as `owner`, and what it holds is taken back when the caller
    * stops. An `effect` also ends when the tab leaves its place.
    */
-  owner?: 'held' | 'effect';
+  | (Omit<NoFlags, 'owner'> & { owner: 'held' | 'effect' })
   /**
    * It acts on what was open when it was asked for, though it may run later: the `workspace`, the
    * workspace and the `tab`, the workspace it moves `from`, or the tab and dialog `pin`ned then.
+   * `inTurn`: it waits for the changes before it in the tab, and the next one waits for it.
    */
-  bound?: 'workspace' | 'tab' | 'from' | 'pin';
-  /** It waits for the changes before it in the tab, and the next one waits for it. */
-  inTurn?: true;
-}
+  | (Omit<NoFlags, 'bound' | 'inTurn'> & { bound: 'workspace' | 'tab' | 'from' | 'pin'; inTurn?: true });
 /**
  * A function a package calls by name. `needs` are the pieces it cannot work without, worked out
  * from its arguments when they decide it. Without `places` it works anywhere, or says itself where not.
  */
-export interface ToolkitFunction extends CallFlags {
+export type ToolkitFunction = CallFlags & {
   places?: Place[];
   needs: string[] | ((args: Any) => string[]);
   run: (args: Any) => unknown;
-}
+};
 
 export type PageWorld = ReturnType<typeof pageWorld>;
 
@@ -278,9 +279,10 @@ export function pageWorld(options: { fail: string[] }, root: unknown = globalThi
     /** How the page runtime sends each function that has flags, by name. */
     calls(): Record<string, CallFlags> {
       const flagged: Record<string, CallFlags> = {};
-      for (const [name, { own, owner, bound, inTurn }] of Object.entries(functions)) {
-        const flags: CallFlags = { ...(own ? { own } : {}), ...(owner ? { owner } : {}), ...(bound ? { bound } : {}), ...(inTurn ? { inTurn } : {}) };
-        if (Object.keys(flags).length > 0) flagged[name] = flags;
+      // Only an entry's own flags count, whatever the page has added to every object.
+      for (const [name, fn] of Object.entries(functions)) {
+        const flags = Object.fromEntries((['own', 'owner', 'bound', 'inTurn'] as const).filter((key) => Object.hasOwn(fn, key)).map((key) => [key, fn[key]]));
+        if (Object.keys(flags).length > 0) flagged[name] = flags as CallFlags;
       }
       return flagged;
     },
