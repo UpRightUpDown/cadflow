@@ -13,15 +13,15 @@ const packageLogEntry = z.object({
   time: z.string(),
   package: z.string(),
   kind: packageLogKind.describe(
-    'started: its code started in a tab, or failed to. event: one of its handlers ran. command: one of its commands ran. function: one of its functions answered a call. call: it called a toolkit function, as cadflow.<name>, or another package\'s function. sent: it sent one of its own events. screen: its interface failed in a tab and was turned off there',
+    'started: its code started in a tab or its host, or failed to. event: one of its handlers ran. command: one of its commands ran. function: one of its functions answered a call. call: it called a toolkit function, as cadflow.<name>, or another package\'s function. sent: it sent one of its own events. screen: its interface failed in a tab and was turned off there',
   ),
-  name: z.string().describe('The event, command, function or call, such as selection.changed or cadflow.view.turnTo; for started, the package'),
+  name: z.string().describe('The event, command, function or call, such as selection.changed or cadflow.view.turnTo; for started, the package in a tab, or host for its host'),
   ms: z.number().nonnegative().optional().describe('How long it took, in milliseconds. A handler of a before-event counts only its own time, not the rest of the chain it waited on'),
   error: z
     .object({
       code: z.string().optional(),
       message: z.string(),
-      at: z.string().optional().describe("Where it was thrown, in your own source through the page code's source map, such as src/page.ts:12:5"),
+      at: z.string().optional().describe("Where it was thrown, in your own source through the source map of the page or host file, such as src/page.ts:12:5"),
       stack: z.array(z.string()).optional().describe('Each place in the stack, in your own source where the source map says'),
     })
     .optional()

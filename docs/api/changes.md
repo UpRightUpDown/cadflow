@@ -4,6 +4,7 @@ There is one version of the api, the current one: cadflow keeps no old behaviour
 
 ## Unreleased
 
+- New: a package's log holds its host as it holds its page code: the host's start, each host function it answered and command it ran, each function it called, and each failure, at the place in your source through the host file's source map. A host function's failure is logged as its caller gets it, so a code the manifest does not list shows as `failed`, and the person sees one notice naming the package, as for page code.
 - New: host code has `TextEncoder` and `TextDecoder`, for UTF-8, as page code does. With `Uint8Array.fromBase64` and `toBase64`, host code reads text, such as a JSON answer, from bytes it got as base64.
 - New: `cadflow.settings.set` changes one of the package's own settings, except a folder setting. `setting.changed` also follows a change a package makes.
 - New: settings of type `secret`, kept encrypted with the system's key store. Host code reads, sets or clears one with `cadflow.secrets.get` and `cadflow.secrets.set`; page code can only clear one.

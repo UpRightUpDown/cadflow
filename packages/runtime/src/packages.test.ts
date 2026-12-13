@@ -1233,6 +1233,19 @@ describe('Packages with hosts', () => {
     expect(relabel).not.toHaveProperty('outside');
   });
 
+  it("logs a host function that threw at its place in the developer's source, through the host file's source map", async () => {
+    const { folder, packages } = withHosts();
+    const stock = join(folder, 'packages', 'stock');
+    writeFileSync(join(stock, 'host.js'), "cadflow.functions.handle('acme.stock.count', () => count());\nfunction count() {\n  throw new Error('No stock.');\n}\n//# sourceMappingURL=host.js.map\n");
+    // Each line of host.js from the same line of src/host.ts.
+    writeFileSync(join(stock, 'host.js.map'), JSON.stringify({ version: 3, sources: ['src/host.ts'], names: [], mappings: 'AAAA;AACA;AACA;AACA' }));
+    packages.reload('acme.stock');
+    packages.allowOutside('acme.stock', true);
+    await expect(packages.callFunction('acme.stock.count', {})).rejects.toMatchObject({ code: 'failed', message: 'No stock.' });
+    const { entries } = await packages.log('acme.stock', { limit: 10, wait: false });
+    expect(entries.find((e) => e.kind === 'function')).toMatchObject({ name: 'acme.stock.count', error: { code: 'failed', message: 'No stock.', at: expect.stringMatching(/^src\/host\.ts:3:\d+$/) } });
+  });
+
   it("calls a host function of a package it needs from host code", async () => {
     const { packages } = withHosts();
     packages.allowOutside('acme.parts', true);

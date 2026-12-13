@@ -1,12 +1,21 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { hostMessage, largestHostFile, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
-import type { JsonObject, NoticeOptions, PackageRequest } from '@cadflow/contracts/page';
-import type { FunctionAnswer } from './functions.ts';
+import type { Frame, JsonObject, NoticeOptions, PackageRequest } from '@cadflow/contracts/page';
+import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
+import type { Manifest } from '@cadflow/contracts/package';
+import { checkedAnswer, type FunctionAnswer } from './functions.ts';
+import { failureLine, isFault, loggedError, type Located, type PackageLog } from './package-log.ts';
 import { bytesOf, programPathsOf } from './package-hosts.ts';
 import { OperationError } from './operations.ts';
 
 type Level = 'info' | 'warn' | 'error';
+
+/** An answer from a host, with the places in its file where its code threw, when it did. */
+type HostAnswer = FunctionAnswer | { error: { code: string; message: string; frames?: Frame[] } };
+
+// The errors a host gives for itself, which reach a caller as they are.
+const hostErrors = ['host-stopped', 'host-off', 'package-off', 'no-handler'];
 
 /** One host's process, as the main process reaches it: Electron run as Node, or a test's own. */
 export interface HostProcess {
@@ -60,7 +69,9 @@ interface Running {
   /** Settles `started`: once the host says so, or once it stops first. */
   settle: { resolve: () => void; reject: (error: Error) => void };
   ready: boolean;
-  calls: Map<number, (answer: FunctionAnswer) => void>;
+  calls: Map<number, (answer: HostAnswer) => void>;
+  /** When cadflow started it, so its start can be timed. */
+  begun: number;
   idle: NodeJS.Timeout | undefined;
   lastPong: number;
   /** The memory its process used at its last pong, in bytes. */
@@ -135,6 +146,8 @@ export class Hosts {
   readonly #onTasks: () => void;
   readonly #notify: (from: string, text: string, options: NoticeOptions) => void;
   readonly #serve: (from: string, request: PackageRequest) => Promise<FunctionAnswer>;
+  readonly #packageLog: PackageLog;
+  readonly #locate: (pkg: string, frames: Frame[]) => Located[];
   #specs = new Map<string, HostSpec>();
   #running = new Map<string, Running>();
   #kept = new Map<string, Kept>();
@@ -148,6 +161,10 @@ export class Hosts {
     spawn: (spec: HostSpec) => HostProcess;
     log: (level: Level, source: string, message: string) => void;
     say: (text: string, tone: 'info' | 'warning') => void;
+    /** Where each host's start, the functions it answers, the commands it runs and what it calls are logged for its developer. */
+    packageLog: PackageLog;
+    /** Places in a package's host file, in the developer's own source where its source map says. */
+    locate: (pkg: string, frames: Frame[]) => Located[];
     onChange: () => void;
     /** Runs a function a host's code called, as its package: checked and routed by the runtime. */
     callOut: (from: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
@@ -162,6 +179,8 @@ export class Hosts {
     pick?: (request: PickRequest) => Promise<string | null>;
   }) {
     this.#notify = options.notify;
+    this.#packageLog = options.packageLog;
+    this.#locate = options.locate;
     this.#serve = options.serve;
     this.#spawn = options.spawn;
     this.#log = options.log;
@@ -208,16 +227,42 @@ export class Hosts {
     return { state: running.ready ? 'running' : 'starting', ...(running.process.pid === undefined ? {} : { pid: running.process.pid }) };
   }
 
-  /** Calls one of a package's host functions, starting its host if it is not running. Checks are the caller's. */
-  call(id: string, fn: string, args: JsonObject, caller: string): Promise<FunctionAnswer> {
-    return this.#ask(id, (call) => ({ type: 'call', call, function: fn, args, caller }));
+  /**
+   * Calls one of a package's host functions, starting its host if it is not running. Who may call it
+   * and with what is the caller's to check; its answer is checked here against `declared`, so the
+   * package log and the caller cannot disagree.
+   */
+  async call(id: string, declared: Manifest['functions'][number], args: JsonObject, caller: string): Promise<FunctionAnswer> {
+    const { answer: raw, ms } = await this.#ask(id, (call) => ({ type: 'call', call, function: declared.id, args, caller }));
+    const answer = checkedAnswer(declared, this.#specs.get(id)?.name ?? id, raw, hostErrors);
+    this.#logAnswer(id, 'function', declared.id, ms, answer, raw, args);
+    return answer;
   }
 
   /** Runs one of a package's commands in the app place in its host. */
   async run(id: string, command: string, args: JsonObject): Promise<unknown> {
-    const answer = await this.#ask(id, (call) => ({ type: 'run', call, command, args }));
+    const { answer, ms } = await this.#ask(id, (call) => ({ type: 'run', call, command, args }));
+    this.#logAnswer(id, 'command', command, ms, answer, answer, args);
     if ('error' in answer) throw new OperationError(answer.error.code === 'refused' ? 'refused' : 'failed', answer.error.message);
     return answer.value;
+  }
+
+  // A function the host answered or a command it ran, as the package log keeps it: `answer` as the
+  // caller got it, at the places where `raw` says its code threw. A call that never reached the host
+  // has no time, and no entry, as in a tab.
+  #logAnswer(id: string, kind: 'function' | 'command', name: string, ms: number | undefined, answer: FunctionAnswer, raw: HostAnswer, args: JsonObject): void {
+    if (ms === undefined) return;
+    const frames = 'error' in raw ? (raw.error as { frames?: Frame[] }).frames : undefined;
+    this.#logEntry({ package: id, kind, name, ms, ...('error' in answer ? { error: loggedError(answer.error, this.#locate(id, frames ?? [])), values: args } : {}) });
+  }
+
+  #logEntry(entry: Omit<PackageLogEntry, 'seq' | 'time'>): PackageLogEntry {
+    const logged = this.#packageLog.add(entry);
+    if (isFault(logged)) {
+      this.#log('error', entry.package, failureLine(logged));
+      this.#say(`${this.#specs.get(entry.package)?.name ?? entry.package}: ${logged.error!.message}`, 'warning');
+    }
+    return logged;
   }
 
   /** The progress notes of every running host, oldest first. */
@@ -250,29 +295,33 @@ export class Hosts {
     for (const running of this.#running.values()) this.#stop(running, 'cadflow is closing');
   }
 
-  async #ask(id: string, message: (call: number) => MainToHost): Promise<FunctionAnswer> {
+  // What the host answered, and how long it took once the host had it: no time when it never did.
+  async #ask(id: string, message: (call: number) => MainToHost): Promise<{ answer: HostAnswer; ms?: number }> {
     const spec = this.#specs.get(id);
-    if (!spec) return { error: { code: 'package-off', message: `${id} is not running, so its host cannot be used.` } };
+    if (!spec) return { answer: { error: { code: 'package-off', message: `${id} is not running, so its host cannot be used.` } } };
     const off = this.#keptOf(id).off;
-    if (off) return { error: { code: 'host-off', message: off } };
+    if (off) return { answer: { error: { code: 'host-off', message: off } } };
     let running: Running;
     try {
       running = this.#ensure(spec);
     } catch (error) {
-      return { error: { code: 'failed', message: `${spec.name}'s host could not start: ${error instanceof Error ? error.message : String(error)}` } };
+      return { answer: { error: { code: 'failed', message: `${spec.name}'s host could not start: ${error instanceof Error ? error.message : String(error)}` } } };
     }
     const call = this.#nextCall++;
     clearTimeout(running.idle);
-    const answer = new Promise<FunctionAnswer>((resolve) => running.calls.set(call, resolve));
+    const answer = new Promise<HostAnswer>((resolve) => running.calls.set(call, resolve));
     try {
       await running.started;
     } catch (error) {
       running.calls.delete(call);
-      return { error: { code: error instanceof OperationError ? error.code : 'failed', message: error instanceof Error ? error.message : String(error) } };
+      return { answer: { error: { code: error instanceof OperationError ? error.code : 'failed', message: error instanceof Error ? error.message : String(error) } } };
     }
     // It may have stopped while it started.
-    if (running.calls.has(call)) running.process.post(message(call));
-    return answer;
+    if (!running.calls.has(call)) return { answer: await answer };
+    const posted = performance.now();
+    running.process.post(message(call));
+    const got = await answer;
+    return { answer: got, ms: Math.round((performance.now() - posted) * 100) / 100 };
   }
 
   #keptOf(id: string): Kept {
@@ -293,7 +342,7 @@ export class Hosts {
     const started = new Promise<void>((resolve, reject) => (settle = { resolve, reject }));
     // A call that waits on it handles a failed start; nothing else needs to.
     started.catch(() => {});
-    const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), idle: undefined, lastPong: Date.now(), memory: undefined, stopping: null, fault: null, picked: new Map(), picking: false, tasks: new Map(), lastTask: 0 };
+    const running: Running = { spec, process, started, settle, ready: false, calls: new Map(), begun: performance.now(), idle: undefined, lastPong: Date.now(), memory: undefined, stopping: null, fault: null, picked: new Map(), picking: false, tasks: new Map(), lastTask: 0 };
     this.#running.set(spec.id, running);
     process.onMessage((raw) => this.#receive(running, raw));
     process.onExit(() => this.#exited(running));
@@ -313,15 +362,16 @@ export class Hosts {
     switch (message.type) {
       case 'started':
         running.ready = true;
+        this.#logEntry({ package: id, kind: 'started', name: 'host', ms: Math.round(performance.now() - running.begun) });
         running.settle.resolve();
         this.#idleIfQuiet(running);
         this.#onChange();
         return;
       case 'failed': {
-        const where = `${file}${message.line ? `, line ${message.line}` : ''}`;
-        const why = `Its host code stopped as it started: ${message.message} (${where}). It stays off until the package changes or is turned off and on.`;
+        const entry = this.#logEntry({ package: id, kind: 'started', name: 'host', error: loggedError({ message: message.message }, this.#locate(id, message.frames ?? [])) });
+        const why = `Its host code stopped as it started: ${message.message} (${entry.error?.at ?? file}). It stays off until the package changes or is turned off and on.`;
         this.#keptOf(id).off = why;
-        this.#log('error', id, `${message.message} (${where})`);
+        this.#log('error', id, failureLine(entry));
         this.#say(`The host code of ${name} stopped as it started: ${message.message}`, 'warning');
         running.settle.reject(new OperationError('host-off', why));
         this.#stop(running, 'its code failed as it started');
@@ -332,7 +382,7 @@ export class Hosts {
         const pending = running.calls.get(message.call);
         if (!pending) return;
         running.calls.delete(message.call);
-        pending(message.type === 'result' ? { value: message.value } : { error: { code: message.code, message: message.message } });
+        pending(message.type === 'result' ? { value: message.value } : { error: { code: message.code, message: message.message, ...(message.frames ? { frames: message.frames } : {}) } });
         this.#idleIfQuiet(running);
         return;
       }
@@ -363,7 +413,12 @@ export class Hosts {
         this.#onTasks();
         return this.#onChange();
       case 'call':
-        return this.#answer(running, message.call, () => this.#callOut(id, message.function, message.args));
+        return this.#answer(running, message.call, async () => {
+          const begun = performance.now();
+          const answer = await this.#callOut(id, message.function, message.args);
+          this.#logEntry({ package: id, kind: 'call', name: message.function, ms: Math.round((performance.now() - begun) * 100) / 100, ...('error' in answer ? { error: { code: answer.error.code, message: answer.error.message } } : {}) });
+          return answer;
+        });
       case 'service':
         return this.#answer(running, message.call, () => this.#serve(id, message.request));
       case 'pick':

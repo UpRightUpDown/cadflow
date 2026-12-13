@@ -54,8 +54,9 @@ const dynamicImport = /(?<![\w$])import(?:\s|\/\*[\s\S]*?\*\/|(?:\/\/|<!--|-->).
  * can only be written in the code itself, where this finds it. A text that holds "import(" is
  * refused too, which costs little.
  */
-export function hostCodeProblem(code: string): { message: string; line: number } | null {
+export function hostCodeProblem(code: string): { message: string; line: number; column: number } | null {
   const found = dynamicImport.exec(code);
   if (!found) return null;
-  return { message: 'Host code cannot use import(). Bundle what it needs into the one file.', line: code.slice(0, found.index).split('\n').length };
+  const before = code.slice(0, found.index).split('\n');
+  return { message: 'Host code cannot use import(). Bundle what it needs into the one file.', line: before.length, column: before.at(-1)!.length + 1 };
 }

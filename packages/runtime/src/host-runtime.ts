@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createContext, constants, Script } from 'node:vm';
 import { z } from 'zod';
 import { largestHostFile, pickFilters, type HostGrants, type HostMessage, type HostPackage, type MainToHost } from '@cadflow/contracts/host';
-import { noticeOptions, packageRequest } from '@cadflow/contracts/page';
+import { noticeOptions, packageRequest, type Frame } from '@cadflow/contracts/page';
 import { OperationError } from './operations.ts';
 import { framesOf, guardHostCode, hostCodeProblem } from './package-code.ts';
 import { bytesOf, rootsOf, within, type Root } from './package-hosts.ts';
@@ -47,6 +47,7 @@ const bootstrap = `'use strict';
   const S = String;
   const describe = (error) => { try { return S(error && typeof error === 'object' && 'message' in error ? error.message : error); } catch { return 'It failed.'; } };
   const codeOf = (error) => { try { return error && typeof error.code === 'string' ? error.code : 'failed'; } catch { return 'failed'; } };
+  const stackOf = (error) => { try { return S(error && error.stack || ''); } catch { return ''; } };
   const fail = (code, message) => { const error = new E(message); error.code = code; return error; };
   // UTF-8 text to bytes and back, as the web's TextEncoder and TextDecoder do. They are made here,
   // in the context, so no object from outside it reaches the package's code.
@@ -388,11 +389,11 @@ const bootstrap = `'use strict';
     globalThis.TextEncoder = TextEncoder;
     globalThis.TextDecoder = TextDecoder;
     let failed = false;
-    globalThis.__cadflowFailed = (error) => { failed = true; send({ op: 'failed', message: describe(error), stack: (() => { try { return S(error && error.stack || ''); } catch { return ''; } })() }); };
+    globalThis.__cadflowFailed = (error) => { failed = true; send({ op: 'failed', message: describe(error), stack: stackOf(error) }); };
     const answer = (call, run) => {
       P.resolve().then(run).then(
         (value) => { if (!send({ op: 'result', call, value })) send({ op: 'error', call, code: 'failed', message: 'Its answer cannot be written as JSON.' }); },
-        (error) => { send({ op: 'error', call, code: codeOf(error), message: describe(error) }); },
+        (error) => { send({ op: 'error', call, code: codeOf(error), message: describe(error), stack: stackOf(error) }); },
       );
     };
     const begin = (run) => {
@@ -435,7 +436,7 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('started') }),
   z.object({ op: z.literal('failed'), message: z.string(), stack: z.string() }),
   z.object({ op: z.literal('result'), call: z.number().int(), value: z.json().optional() }),
-  z.object({ op: z.literal('error'), call: z.number().int(), code: z.string(), message: z.string() }),
+  z.object({ op: z.literal('error'), call: z.number().int(), code: z.string(), message: z.string(), stack: z.string().optional() }),
   z.object({ op: z.literal('log'), level: z.enum(['info', 'warn', 'error']), message: z.string() }),
   z.object({ op: z.literal('notice'), text: z.string(), ...noticeOptions.shape }),
   z.object({ op: z.literal('service'), id, request: z.unknown() }),
@@ -505,19 +506,24 @@ export function startHost(port: HostPort): void {
     port.post(message(call));
   };
 
+  // The places in the host file that a stack from its code names. Only its start is read: the
+  // package's code wrote it, and the places that matter come first.
+  const framesIn = (stack: string): { frames?: Frame[] } => {
+    const frames = framesOf(stack.slice(0, 64 * 1024), pkg!.file, pkg!.code, 'host');
+    return frames.length > 0 ? { frames } : {};
+  };
+
   function handle(m: FromContext): void {
     const grants = pkg!.grants;
     switch (m.op) {
       case 'started':
         return port.post({ type: 'started' });
-      case 'failed': {
-        const line = framesOf(m.stack, pkg!.file, pkg!.code, 'host')[0]?.line ?? 0;
-        return port.post({ type: 'failed', message: m.message, ...(line > 0 ? { line } : {}) });
-      }
+      case 'failed':
+        return port.post({ type: 'failed', message: m.message, ...framesIn(m.stack) });
       case 'result':
         return port.post({ type: 'result', call: m.call, ...(m.value === undefined ? {} : { value: m.value }) });
       case 'error':
-        return port.post({ type: 'error', call: m.call, code: m.code, message: m.message });
+        return port.post({ type: 'error', call: m.call, code: m.code, message: m.message, ...framesIn(m.stack ?? '') });
       case 'log':
         return port.post({ type: 'log', level: m.level, message: m.message });
       case 'notice':
@@ -626,7 +632,7 @@ export function startHost(port: HostPort): void {
         if (pkg) return;
         pkg = message.package;
         const refused = hostCodeProblem(pkg.code);
-        if (refused) return port.post({ type: 'failed', message: refused.message, line: refused.line });
+        if (refused) return port.post({ type: 'failed', message: refused.message, frames: [{ line: refused.line, column: refused.column }] });
         roots = rootsOf(pkg.grants);
         // No code from text, so every import() is in the code hostCodeProblem read.
         const context = createContext(constants.DONT_CONTEXTIFY, { name: pkg.id, codeGeneration: { strings: false, wasm: true } });

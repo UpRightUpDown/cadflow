@@ -131,7 +131,7 @@ export interface HostTaskNote {
 const packageId = z.string().max(60);
 /** A text cut to `max` characters, for what a page or a host sends. */
 export const text = (max: number) => z.string().transform((s) => s.slice(0, max));
-const frames = z.array(frame).max(20);
+export const frames = z.array(frame).max(20);
 
 /** A button a package puts in the shell's top row: its text, a Lucide icon's name, the command it runs and its tooltip. */
 export const topRowItem = z.object({

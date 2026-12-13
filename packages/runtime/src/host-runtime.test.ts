@@ -71,9 +71,18 @@ describe('host code', () => {
     expect(await h.call({})).toEqual({ error: { code: 'failed', message: 'plain' } });
   });
 
-  it('names the line where its code stopped as it started', async () => {
+  it('names the places in its file where its code stopped as it started', async () => {
     const h = host('const a = 1;\nnull.boom;');
-    expect(await h.started()).toEqual({ type: 'failed', message: expect.stringContaining('null'), line: 2 });
+    expect(await h.started()).toEqual({ type: 'failed', message: expect.stringContaining('null'), frames: [{ line: 2, column: 6 }] });
+    // On its first line too, where the guard stands before the code.
+    expect(await host('null.boom;').started()).toMatchObject({ frames: [{ line: 1, column: 6 }] });
+  });
+
+  it('names the places in its file where a function threw, as the file counts them', async () => {
+    const h = host("function deep() {\n  throw new Error('Deep.');\n}\ncadflow.functions.handle('acme.go', () => deep());");
+    await h.started();
+    h.send({ type: 'call', call: 1, function: 'acme.go', args: {}, caller: 'globex' });
+    expect(await h.next((m) => m.type === 'error')).toEqual({ type: 'error', call: 1, code: 'failed', message: 'Deep.', frames: [{ line: 2, column: 9 }, { line: 4, column: 43 }] });
   });
 
   it('takes only its own functions and commands', async () => {
@@ -178,7 +187,7 @@ describe('what host code can reach', () => {
     "[...import('node:fs')]",
   ])('refuses to start host code that holds an import(): %s', async (call) => {
     const h = host(`${go(`try { await ${call}; } catch (e) { return e.constructor.constructor('return typeof process')(); }`)}`);
-    expect(await h.started()).toEqual({ type: 'failed', message: expect.stringContaining('import()'), line: 1 });
+    expect(await h.started()).toEqual({ type: 'failed', message: expect.stringContaining('import()'), frames: [{ line: 1, column: expect.any(Number) }] });
   });
 
   it('cannot make code from text, so it cannot write an import() that cadflow did not read', async () => {
