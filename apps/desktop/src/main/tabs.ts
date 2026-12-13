@@ -10,6 +10,14 @@ const notDrawn = 'The tab is not drawn: the window is covered, minimised or on a
 const firstFrameWait = 2000;
 // Reopen remembers this many closed tabs.
 const closedKept = 25;
+// Each page's tab, by the page's id, until the page is gone. It outlives a closing tab and a closed
+// window, whose pages go after them. A page's id is never reused, so it is one map for every window.
+const tabOfPage = new Map<number, number>();
+
+/** The tab a page is in, by the page's id, until the page is gone. */
+export function tabOf(page: number): number | undefined {
+  return tabOfPage.get(page);
+}
 
 interface Entry {
   id: number;
@@ -46,8 +54,6 @@ export class Tabs {
   readonly #window: BrowserWindow;
   readonly #options: TabsOptions;
   readonly #entries = new Map<number, Entry>();
-  // Each page's tab, until the page is gone: a closing tab leaves the strip before its page does.
-  readonly #tabOfPage = new Map<number, number>();
   #order: number[] = [];
   #active: number | null = null;
   #nextId = 1;
@@ -90,11 +96,6 @@ export class Tabs {
     const page = this.contentsOf(id);
     if (!page) throw new OperationError('not-available', 'That tab has no page yet: switch to it first.');
     return page.id;
-  }
-
-  /** The tab a page is in, by its id, until the page is gone. */
-  tabOf(page: number): number | undefined {
-    return this.#tabOfPage.get(page);
   }
 
   /** The page on screen, if it has one. */
@@ -297,7 +298,7 @@ export class Tabs {
     entry.view = view;
     const contents = view.webContents;
     const page = contents.id;
-    this.#tabOfPage.set(page, entry.id);
+    tabOfPage.set(page, entry.id);
     // A page's new windows, from target=_blank, window.open or a middle click, open as tabs. The
     // tab gets the new window's own page, so a form's POST stays a POST and the opener can still
     // reach the window it opened, as in other browsers. Blank and blob: windows are ones a page
@@ -338,7 +339,7 @@ export class Tabs {
     this.#options.onContents(contents);
     this.#options.onPage(contents);
     // After onPage's own listeners, so what the page says as it goes still names its tab.
-    contents.on('destroyed', () => this.#tabOfPage.delete(page));
+    contents.on('destroyed', () => tabOfPage.delete(page));
     view.setVisible(false);
     // At the bottom, so the shell's overlay stays above every page.
     this.#window.contentView.addChildView(view, 0);

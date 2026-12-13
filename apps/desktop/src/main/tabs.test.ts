@@ -31,7 +31,7 @@ class FakeView {
   setBounds() {}
 }
 vi.mock('electron', () => ({ WebContentsView: FakeView }));
-const { Tabs } = await import('./tabs.ts');
+const { Tabs, tabOf } = await import('./tabs.ts');
 
 let minimised = false;
 function tabs(onPage: (contents: Electron.WebContents) => void = () => {}) {
@@ -77,8 +77,8 @@ describe('Tabs.pageOf and tabOf', () => {
     const strip = tabs();
     const first = await strip.open('https://example.com/');
     const second = await strip.open('https://example.org/');
-    expect(strip.tabOf(strip.pageOf(first.id))).toBe(first.id);
-    expect(strip.tabOf(strip.pageOf())).toBe(second.id);
+    expect(tabOf(strip.pageOf(first.id))).toBe(first.id);
+    expect(tabOf(strip.pageOf())).toBe(second.id);
   });
 
   it('fails as not available when no tab is open, or the tab has no page yet', () => {
@@ -95,17 +95,25 @@ describe('Tabs.pageOf and tabOf', () => {
     const tab = await strip.open('https://example.com/');
     const page = strip.pageOf(tab.id);
     await strip.close(tab.id);
-    expect(strip.tabOf(page)).toBe(tab.id);
+    expect(tabOf(page)).toBe(tab.id);
     views.at(-1)!.webContents.emit('destroyed');
-    expect(strip.tabOf(page)).toBeUndefined();
+    expect(tabOf(page)).toBeUndefined();
   });
 
   it("still names a page's tab to the page's own listeners as it goes, so its last events name the tab", async () => {
     let said: number | undefined;
-    const strip = tabs((contents) => contents.once('destroyed', () => (said = strip.tabOf(contents.id))));
+    const strip = tabs((contents) => contents.once('destroyed', () => (said = tabOf(contents.id))));
     const tab = await strip.open('https://example.com/');
     await strip.close(tab.id);
     views.at(-1)!.webContents.emit('destroyed');
     expect(said).toBe(tab.id);
+  });
+
+  it("names the tab of a page from a window that closed, while it goes after a new window opened", async () => {
+    const closed = tabs();
+    const tab = await closed.open('https://example.com/');
+    const page = closed.pageOf(tab.id);
+    await tabs().open('https://example.org/');
+    expect(tabOf(page)).toBe(tab.id);
   });
 });
