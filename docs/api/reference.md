@@ -2958,7 +2958,7 @@ How a notice reaches the person besides cadflow's shell.
 | Field | Type | Meaning |
 |---|---|---|
 | `system` | `boolean` | Also show it as the computer's own notification while cadflow's window is not in front. A click on it brings cadflow forward. |
-| `sound` | `string` | Play a sound with it: the path of a `.wav`, `.mp3` or `.ogg` file of up to 1 MB in your package's folder, such as `sounds/chime.wav`. One that cannot play goes in your package's log, and the notice still shows. |
+| `sound` | `string` | Play a sound with it: the path of a `.wav`, `.mp3` or `.ogg` file of up to 1 MB in your package's folder, such as `sounds/chime.wav`. A file cadflow cannot read or does not take goes in your package's log, and the notice still shows. |
 
 ### CommandEvent
 

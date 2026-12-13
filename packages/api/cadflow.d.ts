@@ -965,7 +965,7 @@ export interface Tabs {
 export interface NoticeOptions {
   /** Also show it as the computer's own notification while cadflow's window is not in front. A click on it brings cadflow forward. */
   system?: boolean;
-  /** Play a sound with it: the path of a `.wav`, `.mp3` or `.ogg` file of up to 1 MB in your package's folder, such as `sounds/chime.wav`. One that cannot play goes in your package's log, and the notice still shows. */
+  /** Play a sound with it: the path of a `.wav`, `.mp3` or `.ogg` file of up to 1 MB in your package's folder, such as `sounds/chime.wav`. A file cadflow cannot read or does not take goes in your package's log, and the notice still shows. */
   sound?: string;
 }
 
