@@ -140,6 +140,7 @@ const bootstrap = `'use strict';
       document: freeze({
         addVariableStudio: pageOnlyAsync('document.addVariableStudio'),
         featureStudios: pageOnlyAsync('document.featureStudios'),
+        import: pageOnlyAsync('document.import'),
         info: pageOnlyAsync('document.info'),
         name: pageOnlyAsync('document.name'),
         setUnits: pageOnlyAsync('document.setUnits'),
