@@ -2271,7 +2271,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           return found?.hasRegenError === 3 && found.suppressed !== true;
         }),
       ...[...assembly().tree.entries()]
-        .filter(([path, node]) => isParametric(path) && (node.status as { statusType?: number; suppressed?: boolean } | undefined)?.statusType === 3 && !(node.status as { suppressed?: boolean }).suppressed)
+        // A pattern's suppression is the first of its tree node's common flags, as the tree reads it.
+        .filter(([path, node]) => isParametric(path) && (node.status as { statusType?: number } | undefined)?.statusType === 3 && !(node.status as { suppressed?: boolean }).suppressed && ((Number(node.commonFlags) || 0) & 1) === 0)
         .map(([path]) => path),
     ]);
   // What the Assembly lists, each with the name Onshape shows: an instance, folder or pattern of the
@@ -2323,6 +2324,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const data = use('mateValues') as MateData;
     const node = featureNode(featureId);
     if (!node) throw fail('rejected', `${featureId} is no longer in the Assembly.`);
+    // Onshape still answers a suppressed mate's last values, which hold nothing.
+    if (node.suppressed === true) throw fail('rejected', `${String(node.name_)} is suppressed, so it holds nothing to read or drive. Unsuppress it first.`);
     const answer = (await send(make('ui.assembly.GBTUiAssemblyTreeItemDefinitionRequest', { elementId, nodeId: String(node.nodeId) }))) as { node?: unknown; computedData?: unknown } | null;
     if (!answer?.node) throw shapeless();
     const mate = data.createFromComputedData(answer.node, assembly().element, answer.computedData, undefined, undefined, '');
@@ -3448,9 +3451,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const holds = (values: Record<number, number>) =>
           asked.every(([dof, value]) => Math.abs(dof === 3 ? Math.atan2(Math.sin(values[dof]! - value), Math.cos(values[dof]! - value)) : values[dof]! - value) < 1e-7);
         // Checked now against the mate as it is, when it is already there and no earlier edit in
-        // the step changes it; start checks it again as the step has left it.
+        // the step changes it; start checks it again as the step has left it. A suppressed mate has
+        // no values, so its kind is read from the tree, and an earlier unsuppress, however it names
+        // the mate, comes first.
         const edited = plan.slice(0, plan.indexOf(change)).some((earlier) => 'edit' in earlier && mateKey(earlier.edit) === idOf(change.drive, ['mate'], ['mate', 'mates']));
-        if (!known.has(change.drive) && !edited) check((await mateValuesOf(elementId, id())).type);
+        if (!known.has(change.drive) && !edited) {
+          if (featureNode(id())?.suppressed !== true) check((await mateValuesOf(elementId, id())).type);
+          else {
+            const type = assembly().tree.get(matePathOf(id()) ?? '')?.mateType;
+            if (typeof type === 'string') check(type);
+          }
+        }
         prepared.push({
           async start() {
             const now = await mateValuesOf(elementId, id());

@@ -832,11 +832,14 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
       for (const [id, f] of Object.entries(state.folders)) if (f.mates) tree.set(`mateList.${id}`, make('assembly.tree.GBTAssemblyTreeFolder', { displayName: f.name }));
       for (const [id, f] of Object.entries(state.features)) {
         const className = f.featureType === 'mateConnector' ? 'assembly.tree.GBTAssemblyTreeMateConnector' : 'assembly.tree.GBTAssemblyTreeMate';
-        tree.set(`mateList.${f.folder ? `${f.folder}.` : ''}${id}`, make(className, { displayName: f.name, indexInParent: mateRank(f.folder, f.order ?? 0), commonFlags: f.hidden ? 2 : 0 }));
+        // A mate's row names its kind, as Onshape's does.
+        const mateType = f.parameters.find((p) => p.parameterId === 'mateType')?.value;
+        tree.set(`mateList.${f.folder ? `${f.folder}.` : ''}${id}`, make(className, { displayName: f.name, indexInParent: mateRank(f.folder, f.order ?? 0), commonFlags: f.hidden ? 2 : 0, ...(mateType ? { mateType } : {}) }));
       }
       for (const [id, f] of Object.entries(state.parametric)) {
         const failing = parametricFailing(f);
-        tree.set(id, make('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: f.name, status: { statusType: failing ? 3 : 0, statusMsg: failing, suppressed: f.suppressed === true } }));
+        // As Onshape marks a suppressed pattern: in the common flags, with status.suppressed false.
+        tree.set(id, make('assembly.tree.GBTAssemblyTreeParametricInstance', { displayName: f.name, status: { statusType: failing ? 3 : 0, statusMsg: failing, suppressed: false }, commonFlags: f.suppressed === true ? 1 : 0 }));
       }
       return { assemblyTree: { pathToNodes: tree } };
     },
@@ -1200,6 +1203,18 @@ describe('onshapeChanges in an Assembly', () => {
     // A mate edited earlier in the step is checked as the edit leaves it.
     expect(await step(page, [{ edit: refs.slide!, settings: { type: 'revolute' } }, { drive: refs.slide!, to: { angle: 30 } }], changing)).toEqual({ value: { added: [], refs: {} } });
     expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual({ value: { angle: 30 } });
+    // A suppressed mate holds nothing, though Onshape still answers its last values.
+    expect(await step(page, [{ suppress: refs.slide! }], changing)).toHaveProperty('value');
+    const suppressed = { error: { code: 'rejected', message: 'Slide is suppressed, so it holds nothing to read or drive. Unsuppress it first.' } };
+    expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual(suppressed);
+    expect(await step(page, [{ drive: refs.slide!, to: { angle: 10 } }], changing)).toEqual({ error: { code: 'rejected', message: `Change 1: ${suppressed.error.message}` } });
+    // A move its kind does not make is refused before anything is sent, suppressed or not.
+    const sent = page.writes().length;
+    expect(await step(page, [{ unsuppress: 'Slide' }, { drive: refs.slide!, to: { z: 1 } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'Slide is a revolute mate, which moves by angle only.' } });
+    expect(page.writes().length).toBe(sent);
+    // A step that unsuppresses the mate first drives it, whether it names the mate the same way or not.
+    expect(await step(page, [{ unsuppress: 'Slide' }, { drive: refs.slide!, to: { angle: 45 } }], changing)).toHaveProperty('value');
+    expect(await changing.call('assembly.mateValues', { mate: refs.slide! })).toEqual({ value: { angle: 45 } });
   });
 
   it('turns off only driving and reading mates when Onshape\'s mate values are missing', async () => {
@@ -1266,6 +1281,8 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [{ suppress: made.value.refs.a! }])).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Linear pattern 1: Pattern cannot be computed.') } });
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Linear pattern 1']);
     expect(await step(page, [{ rename: made.value.refs.row!, name: 'Row' }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('a pattern or mirror, not a mate') } });
+    // Suppressed with its seed, the pattern counts for nothing, failing or not.
+    expect(await step(page, [{ suppress: made.value.refs.a! }, { suppress: made.value.refs.row! }])).toHaveProperty('value');
   });
 
   it('inserts a configured part in the configuration asked for, by input and option names, and refuses an option it has not', async () => {
