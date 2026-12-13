@@ -609,9 +609,10 @@ describe('the view without btTs', () => {
   });
 });
 
-// A Part Studio with two parts whose view draws onto a canvas, keeping what each draw used.
-function picturePage() {
-  const visibility: Record<string, number> = { JHD: 1, JID: 1, JKD: 0 };
+// A Part Studio with two parts shown and one hidden, or an Assembly with an instance and a
+// subassembly of two, whose view draws onto a canvas, keeping what each draw used.
+function picturePage(elementType = 0) {
+  const visibility: Record<string, number> = elementType === 1 ? { M1: 1, 'M2.I1': 1, 'M2.I2': 1 } : { JHD: 1, JID: 1, JKD: 0 };
   const occurrence = (part: string) => (part in visibility ? { getVisibility: () => visibility[part]!, setVisibility: (v: number) => (visibility[part] = v) } : null);
   type Cam = { eye: number[]; direction: number[]; up: number[]; top: number; bottom: number };
   const makeCamera = (from: Partial<Cam> = {}): Cam & Record<string, unknown> => {
@@ -651,7 +652,15 @@ function picturePage() {
       const used = options?.camera ?? null;
       draws.push({ camera: used && { eye: used.eye, direction: used.direction, up: used.up, top: used.top, bottom: used.bottom }, shown: Object.keys(visibility).filter((part) => visibility[part] === 1), cube });
     },
-    getModelViewManagers: () => ({ getManager: () => ({ displayedPartStudio: studio, getDisplayedPartStudio: () => studio }) }),
+    getModelViewManagers: () => ({
+      getManager: () =>
+        elementType === 1
+          ? { displayedElementId: 'e1', assemblies: { e1: { occurrences: Object.fromEntries(['', ...Object.keys(visibility)].map((path) => [path, {}])) } } }
+          : { displayedPartStudio: studio, getDisplayedPartStudio: () => studio },
+    }),
+    // The view keeps an Assembly's occurrences by number, given for each path.
+    getOccurrenceIdManager: () => ({ getIdForName: (path: string) => Object.keys(visibility).indexOf(path) }),
+    getOccurrenceDataManager: () => ({ getOccurrenceData: (id: number) => occurrence(Object.keys(visibility)[id] ?? '') }),
     getEventDispatcher: () => ({ on: () => undefined, off: () => undefined }),
   };
   const studio = {
@@ -660,11 +669,12 @@ function picturePage() {
     bodyComponent: { bodyMetaData: { JHD: {}, JID: {}, JKD: {} }, getBodyOccurrenceData: (part: string) => occurrence(part) },
   };
   const canvas = { width: 800, height: 600, toDataURL: () => `data:image/png;base64,${Buffer.from(JSON.stringify(draws.at(-1))).toString('base64')}` };
-  const element = { get: (key: string) => ({ elementId: 'e1', elementType: 0 })[key] };
+  const element = { get: (key: string) => ({ elementId: 'e1', elementType })[key] };
   const root = {
     btTs: {
       ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => undefined, getActiveElement: () => element }) } } } },
       graphics: { camera: { getActiveViewer: () => viewer } },
+      serialize: { assembly: { BTOccurrence: { getOccurrenceFromPathString: (path: string) => ({ path }) } } },
     },
     document: { querySelector: (selector: string) => (selector === 'canvas#canvas' ? canvas : null) },
   };
@@ -699,6 +709,15 @@ describe('pictures of the view', () => {
     expect(p.visibility).toEqual({ JHD: 1, JID: 1, JKD: 0 });
     expect(p.cube()).toBe(true);
     expect(p.draws.at(-1)).toEqual({ camera: null, shown: ['JHD', 'JID'], cube: true });
+  });
+
+  it('shows every instance of a subassembly it is given, and leaves the other instances out', () => {
+    const p = picturePage(1);
+    const view = onshapeView({ fail: [] }, p.root);
+    const answer = view.call('view.picture', { items: ['M2'] }) as { value: { png: string } };
+    expect(p.drawn(answer.value.png).shown).toEqual(['M2.I1', 'M2.I2']);
+    expect(p.visibility).toEqual({ M1: 1, 'M2.I1': 1, 'M2.I2': 1 });
+    expect(view.call('view.picture', { items: ['M2.I3'] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
   it('shows whole parts and instances only, and refuses an id the view does not show', () => {
