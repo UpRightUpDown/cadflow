@@ -924,14 +924,14 @@ describe('startPage', () => {
             })();
           }) as never,
         });
-        const open = async () => {
+        const open = async (handlers = '') => {
           const code = `cadflow.functions.handle('acme.a.nudge', async () => (await globalThis.send([{ add: { type: 'extrude', parameters: { depth: '5 mm' } } }]), 'nudged'));
             globalThis.step = cadflow.partStudio.change(async (step) => {
               globalThis.send = (changes) => step.change(changes);
               await step.change([{ add: { type: 'extrude' } }]);
               await new Promise((done) => (globalThis.finish = done));
             });`;
-          await page.send(packages([pkg('acme.a', code, 1, { functions: [{ id: 'acme.a.nudge', description: 'Nudges', errors: {} }] as never })]));
+          await page.send(packages([pkg('globex.b', handlers), pkg('acme.a', code, 1, { functions: [{ id: 'acme.a.nudge', description: 'Nudges', errors: {} }] as never })]));
           const world = page.worlds.find((w) => w.name === 'acme.a')!.context;
           await vi.waitFor(() => expect(plans).toHaveLength(1));
           return world;
@@ -952,6 +952,38 @@ describe('startPage', () => {
         expect(plans).toHaveLength(2);
         (world.finish as () => void)();
         expect(await (world.step as Promise<unknown>)).toEqual({ added: ['F1'], refs: {} });
+      });
+
+      it("stops the step's minute again for a part sent after the person refused one", async () => {
+        const { page, plans, clock, open } = forPrograms();
+        const world = await open();
+        await page.send({ type: 'call', call: 1, function: 'acme.a.nudge', args: {}, outside: ['p1'] });
+        await vi.waitFor(() => expect(page.of('ask')).toHaveLength(1));
+        await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: false });
+        await vi.waitFor(() => expect(clock.resumed).toBe(1));
+        // The program tries again: its part waits for the person with the minute stopped.
+        await page.send({ type: 'call', call: 2, function: 'acme.a.nudge', args: {}, outside: ['p1'] });
+        await vi.waitFor(() => expect(page.of('ask')).toHaveLength(2));
+        expect(clock.held).toBe(2);
+        await page.send({ type: 'answered', ask: page.of('ask')[1]!.ask, allowed: true });
+        await vi.waitFor(() => expect(plans).toHaveLength(2));
+        (world.finish as () => void)();
+        await world.step;
+      });
+
+      it('does not ask about a part whose step ended before its question went out', async () => {
+        const { page, plans, open } = forPrograms();
+        // A handler holds the program's part in the chain while the step ends.
+        const world = await open("cadflow.events.on('model.changing', async (event, next) => { if (JSON.stringify(event.changes).includes('5 mm')) await new Promise((done) => (globalThis.release = done)); return next(); });");
+        await page.send({ type: 'call', call: 1, function: 'acme.a.nudge', args: {}, outside: ['p1'] });
+        const globex = page.worlds.find((w) => w.name === 'globex.b')!.context;
+        await vi.waitFor(() => expect(globex.release).toEqual(expect.any(Function)));
+        (world.finish as () => void)();
+        await world.step;
+        (globex.release as () => void)();
+        await vi.waitFor(() => expect(page.of('trace').flatMap((m) => m.entries).some((e) => e.name === 'acme.a.nudge' && e.error)).toBe(true));
+        expect(page.of('ask')).toEqual([]);
+        expect(plans).toHaveLength(1);
       });
 
       it('takes back the ask of a part whose step ends while it waits, and its minute runs again if refused', async () => {

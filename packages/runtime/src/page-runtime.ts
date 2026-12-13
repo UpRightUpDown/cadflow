@@ -988,7 +988,8 @@ export function startPage(host: PageHost): void {
     // Changes go through the model.changing chain, then to `final` planned. What final did is the
     // answer, whatever a handler returns after passing them on.
     // `now` is who the changes are for as they are sent, which for a part of a step is as it is sent.
-    const chained = (given: unknown, final: (planned: unknown) => Promise<ToolkitAnswer>, now: readonly string[] = asking, onAsked?: (ask: number) => void): ToolkitAnswer | Promise<ToolkitAnswer> => {
+    // `over` says a part's step has ended, so the person is not asked about a part that cannot be sent.
+    const chained = (given: unknown, final: (planned: unknown) => Promise<ToolkitAnswer>, now: readonly string[] = asking, onAsked?: (ask: number) => void, over?: () => boolean): ToolkitAnswer | Promise<ToolkitAnswer> => {
       const changes = jsonCopy(given);
       const first = plan(changes);
       if ('error' in first) return first;
@@ -1001,7 +1002,7 @@ export function startPage(host: PageHost): void {
       let done: ToolkitAnswer | undefined;
       // The person is asked last, about the changes as every package passed them on: that is what is sent.
       const send = (event: { changes?: unknown }) =>
-        Promise.resolve(gated(now, () => described(name, event), () => final((plan(event.changes) as { plan: unknown }).plan), onAsked)).then((answer) => {
+        Promise.resolve(over?.() ? final(undefined) : gated(now, () => described(name, event), () => final((plan(event.changes) as { plan: unknown }).plan), onAsked)).then((answer) => {
           done = answer;
           if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
           return answer.value;
@@ -1054,8 +1055,8 @@ export function startPage(host: PageHost): void {
       sending = true;
       // Who a part is for is who works in the tab as it is sent: the step may have opened for no one.
       const now = [...new Set([...asking, ...askingFor(pkg)])];
+      // The hold stays for a part after this one, should the toolkit never get this one.
       const resume = holdToolkit?.();
-      holdToolkit = undefined;
       const sent = chained(given, (planned) => {
         // The step, or the function, may have ended while a handler held this part.
         if (ended || finished) return Promise.resolve(ended && 'error' in ended ? ended : { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } });
@@ -1078,7 +1079,11 @@ export function startPage(host: PageHost): void {
             return answer;
           });
         });
-      }, now, (ask) => (openAsk = ask));
+      }, now, (ask) => {
+        openAsk = ask;
+        // The step may have ended while the person's question was made ready.
+        if (ended || finished) withdraw();
+      }, () => Boolean(ended || finished));
       return Promise.resolve(sent).finally(() => {
         sending = false;
         openAsk = undefined;
