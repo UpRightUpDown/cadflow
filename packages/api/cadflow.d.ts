@@ -626,7 +626,7 @@ export interface ConnectorSettings {
   flip?: boolean;
   /** Where its x axis points, as Reorient secondary axis sets it: along `+x`, `+y`, `-x` or `-y` of where it sits. */
   reorient?: '+x' | '+y' | '-x' | '-y';
-  /** Lines its z axis up with `primary` and its x axis with `secondary`, faces or edges of instances, as Realign does. `null` takes that away. */
+  /** Lines its z axis up with `primary` and its x axis with `secondary`, faces or edges of instances, as Realign does. In an edit, an axis left out stays as it is. `null` takes that away. */
   align?: { primary?: InstanceEntity; secondary?: InstanceEntity } | null;
   /** Puts it halfway between where it sits and this face, as the dialog's Between entities does. `null` takes that away. */
   between?: InstanceEntity | null;

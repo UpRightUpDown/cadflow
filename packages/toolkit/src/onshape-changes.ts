@@ -1752,8 +1752,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const box = mate ? 'mateOffsetEnabled' : 'transform';
       if (Boolean(now(box)?.value) !== moved) set(box, { value: moved });
     }
-    // Checked on what the mate is left as, since a new type or offset can leave an old turn about z on.
-    if (mate && turnsAboutZ.includes(type!) && now('mateOffsetEnabled')?.value === true && now('rotationType')?.value === 'ABOUT_Z' && amountOf(now('rotation')) !== 0) {
+    // Checked on what the mate is left as, since a new type or offset can leave an old turn about z
+    // on. Other settings pass on a mate already turned that way, which is already failing.
+    if (mate && (s.type || s.offset || s.rotation) && turnsAboutZ.includes(type!) && now('mateOffsetEnabled')?.value === true && now('rotationType')?.value === 'ABOUT_Z' && amountOf(now('rotation')) !== 0) {
       throw turnedAboutZ(what, type!);
     }
     if (s.limits === null) set('limitsEnabled', { value: false });
