@@ -34,6 +34,7 @@ const manifest = {
     { id: 'acme.features', title: 'List the features', places: ['partStudio'] },
     { id: 'acme.tidy', title: 'Delete the features the run added', places: ['partStudio'] },
     { id: 'acme.addStudio', title: 'Add a Variable Studio', places: ['partStudio'] },
+    { id: 'acme.studioVariables', title: 'List the variables of the Variable Studio', places: ['onshape'] },
     { id: 'acme.assemblyItems', title: 'List what is in the Assembly', places: ['assembly'] },
     { id: 'acme.assemblyTidy', title: 'Delete what the run added to the Assembly', places: ['assembly'] },
     ...examples.map((example, index) => ({ id: `acme.example${index}`, title: `Example ${index}: ${example.where}`.slice(0, 80), places: placesOf(example) })),
@@ -51,6 +52,7 @@ cadflow.commands.handle('acme.tidy', async (args) => {
   return ids;
 });
 cadflow.commands.handle('acme.addStudio', async () => cadflow.document.addVariableStudio());
+cadflow.commands.handle('acme.studioVariables', async () => (await cadflow.variableStudio.variables()).map((v) => '#' + v.name + ' = ' + v.expression));
 cadflow.commands.handle('acme.assemblyItems', async () => {
   const tree = await cadflow.assembly.tree();
   return [...tree.mates, ...tree.connectors, ...tree.instances].map((item) => item.id);
@@ -94,6 +96,7 @@ try {
 
   // The Part Studio's examples first, then the Variable Studio's and the Assembly's in their own tabs.
   const order = [...examples.entries()].toSorted(([, a], [, b]) => stage[placeOf(a)] - stage[placeOf(b)]);
+  const lastInStudio = order.findLast(([, example]) => placeOf(example) === 'variableStudio')?.[0];
   for (const [index, example] of order) {
     if (placeOf(example) !== 'partStudio' && placeOf(example) !== 'app' && !tidied) {
       // The Part Studio is left as it was before the run moves on.
@@ -135,6 +138,8 @@ try {
     const answers = [];
     for (const id of handled) answers.push(`${id} answered ${JSON.stringify(await run(id))}`);
     console.log(`  ran ${example.where}${answers.length > 0 ? `; ${answers.join('; ')}` : ''}`);
+    // What the Variable Studio's examples left in it, as its table shows it.
+    if (index === lastInStudio) console.log(`  the Variable Studio holds ${JSON.stringify((await client.call(commandsRun, { id: 'acme.studioVariables' })).result)}`);
   }
   // The setting.changed examples only registered listeners: a change to a setting calls them.
   const changed = await logMark(client);
