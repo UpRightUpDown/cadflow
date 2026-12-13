@@ -3,8 +3,9 @@
 // minutes. Not used on a developer's computer, where other work slows tests down.
 import type { Reporter, TestModule } from 'vitest/node';
 
-// In CI the slowest file that waits only for real work takes about 10 s.
-const budgetSeconds = 25;
+// In CI the slowest file that waits only for real work takes about 10 s. The rest is room for a
+// slow runner.
+const budgetSeconds = 40;
 
 /** @public Vitest loads it by the path in vitest.config.ts. */
 export default class SlowTests implements Reporter {
