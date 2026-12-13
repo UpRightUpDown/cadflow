@@ -31,7 +31,13 @@ async function mcp(method: string, params: Record<string, unknown>, bearer = tok
   return answer.result;
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 800));
+// What the program shows lives in host elements cadflow adds to the page, one each.
+const hosts = (page: Page) => page.read<number>(`document.querySelectorAll('[data-cadflow-screen]').length`);
+const hostsAre = (page: Page, what: string, count: number) => waitFor(what, async () => (await hosts(page)) === count || undefined);
+// The page's own frames, at least two and for at least ms of them, so what was drawn, and a
+// progress bar's move, is on screen for a picture.
+const drawn = (page: Page, ms = 0) =>
+  page.read(`new Promise((done) => { let frames = 0; const start = performance.now(); const tick = (now) => (++frames >= 2 && now - start >= ${ms} ? done(null) : requestAnimationFrame(tick)); requestAnimationFrame(tick); })`);
 
 async function key(page: Page, name: 'Enter' | 'Escape') {
   const code = name === 'Enter' ? 13 : 27;
@@ -77,34 +83,42 @@ try {
       // A label at the model's origin, one beside the pointer and a progress note.
       const origin = await client.call(screenLabel, { text: 'Origin', at: [0, 0, 0] });
       const note = await client.call(screenProgress, { text: 'Checking 3 parts', done: 0.4 });
-      // What it shows draws on the next frames, and the bar moves to its part done.
-      await settle();
+      await hostsAre(page, 'the label and the progress note', 2);
+      await drawn(page, 250);
       await app.screenshot('outside-label-and-progress');
       await client.call(screenUpdate, { id: origin.id, text: 'Origin, renamed' });
       await client.call(screenUpdate, { id: note.id, text: 'Checking part 3 of 3', done: 0.9 });
       assert.equal(await refusal(client.call(screenUpdate, { id: note.id, at: [1, 2, 3] })), 'invalid-args');
-      await settle();
+      // The bar moves to its new part done.
+      await drawn(page, 250);
       await app.screenshot('outside-updated');
       await client.call(screenRemove, { id: note.id });
       await client.call(screenRemove, { id: note.id });
       assert.equal(await refusal(client.call(screenUpdate, { id: note.id, text: 'Gone' })), 'not-found');
+      await hostsAre(page, 'the note to go', 1);
       console.log(`  label ${origin.id} and progress note ${note.id} shown, changed, and the note removed`);
 
       // A question: Enter presses the first choice, Esc answers nothing.
       const asked = client.call(screenAsk, { question: 'Replace the 3 bolts?', choices: ['Replace bolts', 'Keep them'] });
-      await settle();
+      await hostsAre(page, 'the question', 2);
+      await drawn(page);
       await app.screenshot('outside-ask');
       await key(page, 'Enter');
       assert.deepEqual(await asked, { choice: 'Replace bolts' });
+      await hostsAre(page, 'the question to go', 1);
       const dismissed = client.call(screenAsk, { question: 'Replace the 3 bolts?', choices: ['Replace bolts'] });
-      await settle();
+      await hostsAre(page, 'the second question', 2);
+      await drawn(page);
       await key(page, 'Escape');
       assert.deepEqual(await dismissed, { choice: null });
       console.log('  asked twice: Enter chose "Replace bolts", Esc answered null');
 
       // A pick shows its prompt over the view; Esc cancels it.
+      await hostsAre(page, 'the second question to go', 1);
       const picking = refusal(client.call(screenPick, { kind: 'face', prompt: 'Pick a face to measure' }));
-      await settle();
+      // Its prompt bar, and the hint beside the pointer.
+      await hostsAre(page, 'the pick', 3);
+      await drawn(page);
       await app.screenshot('outside-pick');
       await key(page, 'Escape');
       assert.equal(await picking, 'cancelled');
@@ -123,14 +137,22 @@ try {
       assert.equal(await refusal(client.call(screenUpdate, { id: theirs.id, text: 'Not mine' })), 'not-found');
       const paired = (await mcp('tools/list', {}, given.token)) as { tools: { name: string }[] };
       assert.ok(paired.tools.some((tool) => tool.name === 'acme.views.count'), 'A program paired to act is offered the tools.');
-      await settle();
+      await hostsAre(page, "the program's label", 2);
+      await drawn(page);
       await app.screenshot('outside-paired-label');
       const [listed] = (await client.call(programsList, {})).programs;
       await client.call(programsRevoke, { id: listed!.id });
       await program.closed;
-      await settle();
+      await hostsAre(page, "the program's label to go", 1);
+      await drawn(page);
       await app.screenshot('outside-unpaired');
       await client.call(screenRemove, { id: origin.id });
+
+      // The Packages screen's switch says allowing Acme lets programs call its functions and hear its events.
+      await client.call(shellShow, { screen: 'packages' });
+      await waitFor('the Packages screen', () => overlay.read<boolean>(`document.body.innerText.includes('Outside programs can call its 2 functions and hear its 2 events')`));
+      await app.windowShot('packages-outside-switch');
+      await client.call(shellShow, { screen: null });
       console.log(`  the paired program's label ${theirs.id} was its own, and went when it was unpaired`);
     },
     app.document,
