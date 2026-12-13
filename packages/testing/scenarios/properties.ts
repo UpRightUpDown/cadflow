@@ -62,7 +62,7 @@ try {
   second = null;
 
   const bad = (await run('acme.finish.badMaterial')) as { code: string; message: string };
-  assert.equal(bad.code, 'invalid-args');
+  assert.equal(bad.code, 'not-found');
   console.log(`  refused: ${bad.message}`);
 
   // A folder around the block's sketch and extrude, then unpacked: they stay where they were.
