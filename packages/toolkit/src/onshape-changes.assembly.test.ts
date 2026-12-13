@@ -1821,7 +1821,7 @@ describe('onshapeChanges in an Assembly', () => {
     Object.assign(parameter('rotation'), { expression: '30 deg', value: 30 });
     Object.assign(parameter('rotationType'), { value: 'ABOUT_Z' });
     Object.assign(parameter('mateOffsetEnabled'), { value: true });
-    expect(await step(page, [{ edit: refs.pair!, settings: { offset: [0, 0, 2] } }])).not.toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await step(page, [{ edit: refs.pair!, settings: { offset: [0, 0, 2] } }])).toMatchObject({ value: expect.any(Object) });
   });
 
   it('makes a folder of mates, moves mates into and out of it, renames and unpacks it, and checks a mate inside it as one at the top', async () => {
