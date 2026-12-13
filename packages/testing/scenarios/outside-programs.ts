@@ -113,16 +113,16 @@ try {
       assert.deepEqual(await dismissed, { choice: null });
       console.log('  asked twice: Enter chose "Replace bolts", Esc answered null');
 
-      // A pick shows its prompt over the view; Esc cancels it.
+      // A pick shows its prompt over the view; Esc answers null, as it does a question.
       await hostsAre(page, 'the second question to go', 1);
-      const picking = refusal(client.call(screenPick, { kind: 'face', prompt: 'Pick a face to measure' }));
+      const picking = client.call(screenPick, { kind: 'face', prompt: 'Pick a face to measure' });
       // Its prompt bar, and the hint beside the pointer.
       await hostsAre(page, 'the pick', 3);
       await drawn(page);
       await app.screenshot('outside-pick');
       await key(page, 'Escape');
-      assert.equal(await picking, 'cancelled');
-      console.log('  pick shown, and Esc cancelled it');
+      assert.deepEqual(await picking, { picked: null });
+      console.log('  pick shown, and Esc answered null');
 
       // A paired program's label is its own, and goes when the person unpairs it.
       const pairing = askToPair(port, { name: 'Label script', access: 'act' });

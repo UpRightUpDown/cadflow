@@ -137,7 +137,7 @@ const outsideBootstrap = `(() => {
     ask: async ({ question, choices }) => ({ choice: await screen.ask(question, choices) }),
     pick: async ({ kind, prompt, count }) => {
       const picked = await screen.pick(count === undefined ? { kind, prompt } : { kind, prompt, count });
-      return { picked: Array.isArray(picked) ? picked : [picked] };
+      return { picked: picked === null || Array.isArray(picked) ? picked : [picked] };
     },
     progress: ({ id, text, done }) => {
       const note = screen.progress(text);

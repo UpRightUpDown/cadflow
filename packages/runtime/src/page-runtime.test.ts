@@ -1339,7 +1339,7 @@ describe('startPage', () => {
     const library = `globalThis.shown = [];
       globalThis.__cadflowScreen = () => ({
         ask: async (question, choices) => (shown.push(['ask', question]), choices[0]),
-        pick: async (options) => (shown.push(['pick', options.prompt]), { kind: 'face', id: 'JHD', at: null }),
+        pick: async (options) => (shown.push(['pick', options.prompt]), options.prompt === 'Esc' ? null : { kind: 'face', id: 'JHD', at: null }),
         progress: (text) => (shown.push(['progress', text]), { update: (t, done) => shown.push(['note', t, done]), end: () => shown.push(['end']) }),
         show: (where, text) => (shown.push([where.place, text]), { move: (at) => shown.push(['move', at]), render: (t) => shown.push(['render', t]), close: () => shown.push(['close']) }),
       });`;
@@ -1359,6 +1359,7 @@ describe('startPage', () => {
       await page.send({ type: 'screen', call: 7, action: 'update', args: { id: 2, text: 'Gone' } });
       await page.send({ type: 'screen', call: 8, action: 'ask', args: { question: 'Replace?', choices: ['Replace', 'Keep'] } });
       await page.send({ type: 'screen', call: 9, action: 'pick', args: { kind: 'face', prompt: 'Pick a face' } });
+      await page.send({ type: 'screen', call: 10, action: 'pick', args: { kind: 'face', prompt: 'Esc' } });
       expect(answers(page)).toEqual([
         [1, {}],
         [2, {}],
@@ -1369,6 +1370,7 @@ describe('startPage', () => {
         [7, 'not-found'],
         [8, { choice: 'Replace' }],
         [9, { picked: [{ kind: 'face', id: 'JHD', at: null }] }],
+        [10, { picked: null }],
       ]);
       // Never 999: that is Electron's preload world, where cadflow's own page runtime runs.
       expect(page.worlds.map((w) => [w.id, w.name])).toEqual([[1000, 'outside control']]);
@@ -1381,6 +1383,7 @@ describe('startPage', () => {
         ['end'],
         ['ask', 'Replace?'],
         ['pick', 'Pick a face'],
+        ['pick', 'Esc'],
       ]);
     });
 

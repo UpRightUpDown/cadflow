@@ -63,16 +63,12 @@ cadflow.screen.panel('acme.measure.panel', () => h(Panel), {
 });
 
 async function pick() {
-  try {
-    const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a face to measure' });
-    const label = face.at ? cadflow.screen.show({ place: 'point', at: face.at }, `${prefix} ${picked.length + 1}: ${nameOf(face)}`) : null;
-    picked.push({ ...face, label });
-    changed();
-    return { surface: face.surface, at: face.at };
-  } catch (error) {
-    if (error.code === 'cancelled') return { cancelled: true };
-    throw error;
-  }
+  const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a face to measure' });
+  if (face === null) return { cancelled: true };
+  const label = face.at ? cadflow.screen.show({ place: 'point', at: face.at }, `${prefix} ${picked.length + 1}: ${nameOf(face)}`) : null;
+  picked.push({ ...face, label });
+  changed();
+  return { surface: face.surface, at: face.at };
 }
 
 async function clear() {

@@ -2292,8 +2292,10 @@ export interface PartStudioTools {
    * @example
    * const first = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a face' });
    * const second = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick another face' });
-   * const gap = (await cadflow.partStudio.measure([first.id, second.id])).find((m) => m.type === 'minDistance');
-   * if (gap) cadflow.notify(`The faces are ${gap.value} mm apart.`);
+   * if (first !== null && second !== null) {
+   *   const gap = (await cadflow.partStudio.measure([first.id, second.id])).find((m) => m.type === 'minDistance');
+   *   if (gap) cadflow.notify(`The faces are ${gap.value} mm apart.`);
+   * }
    */
   measure(ids: string[]): Promise<Measurement[]>;
   /**
@@ -3503,25 +3505,21 @@ export interface ScreenTools {
    * for exactly that many, or `{ min, max }`, each 1 or more. Each item picked shows its number where
    * it was clicked, and clicking it again takes it off. The pick answers once `max` are picked, or
    * when the person presses Enter with at least `min`. While picking, your package holds the
-   * keyboard and pointer over the view, and Esc cancels.
+   * keyboard and pointer over the view. It answers null when the person presses Esc or moves to
+   * another place, as `ask` does.
    * @places partStudio, assembly
-   * @throws cancelled The person pressed Esc, or moved to another place.
    * @throws invalid-args A kind is not face, edge or vertex, there is no prompt, `filter` is not a function, or `count` is not a whole number or `{ min, max }` with 1 <= min <= max.
    * @throws busy Another package holds the keyboard and pointer.
    * @throws wrong-place There is no 3D view on screen.
    * @throws screen-off Your interface was turned off in this tab, before or during the pick, after one of its components threw.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
-   * try {
-   *   const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a round face', filter: (item) => item.surface === 'cylinder' });
-   *   cadflow.notify(`That face is ${((face.radius ?? 0) * 2).toFixed(1)} mm across.`);
-   *   const ends = await cadflow.screen.pick({ kind: ['edge', 'vertex'], prompt: 'Pick 2 to 4 edges or vertices', count: { min: 2, max: 4 } });
-   *   cadflow.notify(`You picked ${ends.length}.`);
-   * } catch (error) {
-   *   if (!(error instanceof Error && 'code' in error && error.code === 'cancelled')) throw error;
-   * }
+   * const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick a round face', filter: (item) => item.surface === 'cylinder' });
+   * if (face !== null) cadflow.notify(`That face is ${((face.radius ?? 0) * 2).toFixed(1)} mm across.`);
+   * const ends = await cadflow.screen.pick({ kind: ['edge', 'vertex'], prompt: 'Pick 2 to 4 edges or vertices', count: { min: 2, max: 4 } });
+   * if (ends !== null) cadflow.notify(`You picked ${ends.length}.`);
    */
-  pick<K extends PickKind, C extends PickCount | undefined = undefined>(options: { kind: K | K[]; prompt: string; filter?: (item: ItemOf<K>) => boolean | Promise<boolean>; count?: C }): Promise<C extends PickCount ? (ItemOf<K> & { at: Point | null })[] : ItemOf<K> & { at: Point | null }>;
+  pick<K extends PickKind, C extends PickCount | undefined = undefined>(options: { kind: K | K[]; prompt: string; filter?: (item: ItemOf<K>) => boolean | Promise<boolean>; count?: C }): Promise<(C extends PickCount ? (ItemOf<K> & { at: Point | null })[] : ItemOf<K> & { at: Point | null }) | null>;
   /**
    * Takes the keyboard, and presses, drags and clicks of the left button over the 3D view, for
    * your package, and answers the function that gives them back. Onshape gets none of them

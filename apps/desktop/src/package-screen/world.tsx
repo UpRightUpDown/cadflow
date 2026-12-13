@@ -362,7 +362,7 @@ function makeScreen(raw: ScreenRaw) {
   }
 
   type Picked = Item & { at: Point | null };
-  function pick(options: { kind: Kind | Kind[]; prompt: string; filter?: (item: Item) => unknown; count?: unknown }): Promise<Picked | Picked[]> {
+  function pick(options: { kind: Kind | Kind[]; prompt: string; filter?: (item: Item) => unknown; count?: unknown }): Promise<Picked | Picked[] | null> {
     let rules: ReturnType<typeof pickRules>;
     try {
       rules = pickRules(options);
@@ -455,7 +455,7 @@ function makeScreen(raw: ScreenRaw) {
           return shown === null ? null : <Label>{shown}</Label>;
         });
         release = take((event) => {
-          if (event.type === 'end') return finish(() => reject(off ?? coded('cancelled', 'The person pressed Esc.')));
+          if (event.type === 'end') return finish(() => (off ? reject(off) : resolve(null)));
           if (event.type === 'key') {
             // An Enter while a click is still being added counts once that click has settled.
             if (many && event.key === 'Enter') {
