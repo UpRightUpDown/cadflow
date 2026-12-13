@@ -2054,7 +2054,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     if (isInstance(given)) throw new RangeError(`${given} is an instance, not a mate.`);
     const found = featureNode(given);
     if (found?.featureType === 'mateConnector') throw new RangeError(`${given} is a mate connector, not a mate.`);
-    if (found?.featureType !== 'mate') throw new RangeError(`${given} is not a mate in this Assembly, nor a ref an earlier change in this step gave to one.`);
+    if (found?.featureType !== 'mate') throw new RangeError(`${given} is not a mate in this Assembly.`);
     return found;
   };
   // The degrees of freedom each kind of mate moves by, by Onshape's numbers for them: along its x, y
@@ -3157,7 +3157,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         use('mateMoves');
         const id = mateListed(change.move)!;
         const into = 'into' in change;
-        const target = into ? mateFolder(change.into) : (mateListed(change.after) ?? (() => { throw new RangeError(`${change.after} is not a mate, mate connector, relation or folder of the mate list, nor a ref an earlier change in this step gave.`); })());
+        const target = into ? mateFolder(change.into) : (mateListed(change.after) ?? (() => { throw new RangeError(`${change.after} is not a mate, mate connector, relation or folder of the mate list.`); })());
         const parent = () => (into ? target() : mateParentOf(target()));
         const position = (of: string) => Number(assembly().tree.get(matePathOf(of) ?? '')?.indexInParent);
         // Into a folder is last in it, as Onshape's mate list puts it; after another is right after it.
