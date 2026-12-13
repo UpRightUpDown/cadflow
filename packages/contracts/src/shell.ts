@@ -3,7 +3,7 @@ import { defineOperation } from './operation.ts';
 import { problem, screenshot, tab } from './operations.ts';
 import { packageInfo } from './package.ts';
 import { topRowItem } from './page.ts';
-import { pairingInfo, programInfo } from './programs.ts';
+import { approvalInfo, pairingInfo, programInfo } from './programs.ts';
 
 // Commands, bindings, settings and the shell's own screens: the operations the shell and outside
 // control share, and the messages between the main process and the shell.
@@ -106,6 +106,7 @@ export const shellState = z.object({
   installs: z.array(packageInfo).describe('Packages waiting for the person to review and agree to install'),
   programs: z.array(programInfo).describe('The outside programs the person paired'),
   pairing: pairingInfo.nullable().describe('The program waiting for the person to approve it, if one is'),
+  approval: approvalInfo.nullable().describe('The first change outside programs asked for that waits for the person, if one does'),
   notice: z.object({ text: z.string(), tone: z.enum(['info', 'warning']) }).nullable().describe('One quiet message, such as a package saying something or part of the toolkit turning off'),
   tour: tourStep.nullable().describe('The step of the first-run tour on show, or null when it is not running'),
   tourAnchor: tourAnchor.nullable().describe("Where the control the tour's step points at sits, or null when the step points at none"),
@@ -154,7 +155,7 @@ export const commandsRun = defineOperation({
     result: z.json().optional().describe('What the command gave back, if anything'),
     stoppedBy: z.string().optional().describe('The package that stopped the command before it ran, if one did. Then result is what that package answered'),
   }),
-  errors: { ...commandNotFound, 'not-available': 'The command cannot run now, or not in the place on screen.', failed: 'The command ran and failed. The message says why.' },
+  errors: { ...commandNotFound, 'not-available': 'The command cannot run now, or not in the place on screen.', 'not-allowed': 'Only the person can run this command, from a key or the palette.', refused: 'The person refused a change the command made, or it may only read; what it did before that stays done.', failed: 'The command ran and failed. The message says why.' },
 });
 
 export const settingsList = defineOperation({
@@ -213,24 +214,25 @@ export const keysList = defineOperation({
 });
 
 const keysErrors = { 'not-saved': 'keys.json could not be written.' };
+const personOnly = { 'not-allowed': 'Only the person can bind a key to this command, on the Keys screen.' };
 
 export const keysAdd = defineOperation({
   name: 'keys.add',
-  description: 'Bind keys to a command. The binding is saved to keys.json.',
-  access: 'act',
+  description: 'Bind keys to a command. The binding is saved to keys.json. A key runs its command as the person, without asking, so it needs full access.',
+  access: 'full',
   args: z.object({
     keys: z.string().describe('Such as Ctrl+Shift+T, or Ctrl+K Ctrl+S'),
     command: z.string(),
     inText: z.boolean().optional().describe('Run it while typing in a text box too'),
   }),
   result: z.object({}),
-  errors: { ...keysErrors, ...commandNotFound, 'invalid-keys': 'cadflow cannot read those keys.' },
+  errors: { ...keysErrors, ...personOnly, ...commandNotFound, 'invalid-keys': 'cadflow cannot read those keys.' },
 });
 
 export const keysRemove = defineOperation({
   name: 'keys.remove',
-  description: "Take a binding away, the person's own or one cadflow suggested.",
-  access: 'act',
+  description: "Take a binding away, the person's own or one cadflow suggested. The person's keys are theirs to keep, so it needs full access.",
+  access: 'full',
   args: z.object({
     keys: z.string(),
     command: z.string(),
@@ -243,8 +245,8 @@ export const keysRemove = defineOperation({
 
 export const keysChange = defineOperation({
   name: 'keys.change',
-  description: 'Give a binding new keys, in one save. Your own binding keeps whether it runs in text boxes.',
-  access: 'act',
+  description: 'Give a binding new keys, in one save. Your own binding keeps whether it runs in text boxes. A key runs its command as the person, without asking, so it needs full access.',
+  access: 'full',
   args: z.object({
     command: z.string(),
     from: z.string().describe('The keys it has now'),
@@ -253,7 +255,7 @@ export const keysChange = defineOperation({
     row: row.optional().describe('For one of yours, which one, as keys.list showed it. Refused if keys.json has changed since'),
   }),
   result: z.object({}),
-  errors: { ...keysErrors, 'invalid-keys': 'cadflow cannot read the new keys.', 'binding-not-found': 'No binding has those keys and that command.' },
+  errors: { ...keysErrors, ...personOnly, 'invalid-keys': 'cadflow cannot read the new keys.', 'binding-not-found': 'No binding has those keys and that command.' },
 });
 
 export const shellShow = defineOperation({

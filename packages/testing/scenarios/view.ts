@@ -37,26 +37,26 @@ try {
   console.log(`  named views: ${JSON.stringify(named)}`);
   // The scratch document may have none; a view of its own would need saving, which cadflow does not do.
   if (named[0] !== undefined) {
-    assert.deepEqual(await evaluate(`return await cadflow.view.showNamedView(${JSON.stringify(named[0])});`), { name: named[0] });
+    assert.equal(await evaluate(`return await cadflow.view.showNamedView(${JSON.stringify(named[0])});`), undefined);
     await shot('named-view');
     await evaluate(`return await cadflow.view.setCamera(${JSON.stringify(camera)});`);
   }
   await shot('camera');
 
-  assert.deepEqual(await evaluate("return await cadflow.view.setRenderMode('wireframe');"), { mode: 'wireframe' });
-  assert.deepEqual(await evaluate('return await cadflow.view.renderMode();'), { mode: 'wireframe' });
+  assert.equal(await evaluate("return await cadflow.view.setRenderMode('wireframe');"), 'wireframe');
+  assert.equal(await evaluate('return await cadflow.view.renderMode();'), 'wireframe');
   await shot('wireframe');
-  assert.deepEqual(await evaluate("return await cadflow.view.setRenderMode('shaded');"), { mode: 'shaded' });
+  assert.equal(await evaluate("return await cadflow.view.setRenderMode('shaded');"), 'shaded');
 
   const parts = (await evaluate('return await cadflow.partStudio.parts();')) as { id: string; name: string }[];
   assert.ok(parts.length > 0, 'The scratch document has a part.');
   const part = parts[0]!;
   console.log(`  part ${part.name} (${part.id})`);
 
-  await evaluate("return await cadflow.view.setSection([{ point: [0, 0, 0], normal: [0, -1, 0] }]);");
-  assert.equal(((await evaluate('return await cadflow.view.section();')) as { planes: unknown[] }).planes.length, 1);
+  assert.equal(((await evaluate("return await cadflow.view.setSection([{ point: [0, 0, 0], normal: [0, -1, 0] }]);")) as unknown[]).length, 1);
+  assert.equal(((await evaluate('return await cadflow.view.section();')) as unknown[]).length, 1);
   await shot('section');
-  assert.deepEqual(await evaluate('return await cadflow.view.setSection([]);'), { planes: [] });
+  assert.deepEqual(await evaluate('return await cadflow.view.setSection([]);'), []);
 
   const before = await evaluate(saved);
   const graphics = (await evaluate('return await cadflow.view.setGraphics({ lineWidth: 3, shininess: 60 });')) as { lineWidth: number };
@@ -65,22 +65,22 @@ try {
   await shot('graphics');
   assert.equal(((await evaluate('return await cadflow.view.setGraphics(null);')) as { lineWidth: number }).lineWidth, (await evaluate('return (await cadflow.view.graphics()).lineWidth;')) as number);
 
-  assert.deepEqual(await evaluate(`return await cadflow.view.setPartLook('${part.id}', { color: '#e63c3c', opacity: 0.4 });`), {});
+  assert.equal(await evaluate(`return await cadflow.view.setPartLook('${part.id}', { color: '#e63c3c', opacity: 0.4 });`), undefined);
   await shot('look');
   // A change to the model makes Onshape draw the part again from what the server sends.
   const { color } = (await evaluate(`return (await cadflow.partStudio.parts()).find((p) => p.id === '${part.id}');`)) as { color: string };
   await evaluate(`return await cadflow.partStudio.change([{ part: '${part.id}', color: '#3c64e6' }]);`);
   await shot('look-after-change');
-  assert.deepEqual(await evaluate(`return await cadflow.view.setPartLook('${part.id}', null);`), {});
+  assert.equal(await evaluate(`return await cadflow.view.setPartLook('${part.id}', null);`), undefined);
   await shot('look-let-go');
   await evaluate(`return await cadflow.partStudio.change([{ part: '${part.id}', color: '${color}' }]);`);
   assert.equal(((await evaluate("return await cadflow.view.setPartLook('nope', { hidden: true });")) as { code: string }).code, 'not-found');
 
   // Hidden in the view alone: the parts list still shows the part as shown.
-  assert.deepEqual(await evaluate(`return await cadflow.view.setPartLook('${part.id}', { hidden: true });`), {});
+  assert.equal(await evaluate(`return await cadflow.view.setPartLook('${part.id}', { hidden: true });`), undefined);
   assert.equal(((await evaluate(`return (await cadflow.partStudio.parts()).find((p) => p.id === '${part.id}');`)) as { hidden: boolean }).hidden, false);
   await shot('look-hidden');
-  assert.deepEqual(await evaluate(`return await cadflow.view.setPartLook('${part.id}', null);`), {});
+  assert.equal(await evaluate(`return await cadflow.view.setPartLook('${part.id}', null);`), undefined);
 
   await evaluate(`return await cadflow.partStudio.change([{ part: '${part.id}', hidden: true }]);`);
   const hidden = (await evaluate(`return (await cadflow.partStudio.parts()).find((p) => p.id === '${part.id}');`)) as { hidden: boolean };

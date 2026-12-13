@@ -33,7 +33,7 @@ function Counter() {
 const panel = cadflow.screen.panel('acme.panel', () => h(Counter), { onClose: () => cadflow.log('Acme closed.') });
 ```
 
-cadflow draws the panel's title and close button. The document makes room for the panel, and panels from several packages stack in one column. A `float` panel sits over a corner of the 3D view instead, the one its manifest's `corner` names.
+cadflow draws the panel's title and close button. The document makes room for the panel, and panels from several packages stack in one column. A `float` panel sits over a corner of the 3D view instead, the one its manifest's `corner` names. The person moves a float panel by its title and sizes it from its lower right corner, or with the arrow keys on its title and Shift with them to size it. It stays where they put it until they run Put panels back.
 
 The close button and the close command take the panel away the same way, and both call `onClose`. Your own code can use the panel too: `panel.show()`, `panel.close()`, `panel.render()` to draw it again, and `panel.shown`. Everything you show goes when your package is turned off.
 
@@ -53,18 +53,16 @@ A `pointer` label follows the pointer over the view instead.
 
 ## Ask the person to pick
 
-`screen.pick` asks for a face, an edge or a vertex. The prompt shows at the top of the view, a label by the pointer says what a click would pick, and the answer is the item, typed, with `at`, the point clicked. A `filter` allows only the items it answers true for. Esc cancels, and the pick throws `cancelled`:
+`screen.pick` asks for a face, an edge or a vertex. The prompt shows at the top of the view, a label by the pointer says what a click would pick, and the answer is the item, typed, with `at`, the point clicked. A `filter` allows only the items it answers true for. Esc, or moving to another place, ends the pick, and it answers null, as `ask` does:
 
 ```ts
 cadflow.commands.handle('acme.hole', async () => {
-  try {
-    const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the inside of a hole', filter: (item) => item.surface === 'cylinder' });
-    if (face.at) cadflow.screen.show({ place: 'point', at: face.at }, `${((face.radius ?? 0) * 2).toFixed(1)} mm across`);
-    return { across: (face.radius ?? 0) * 2 };
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'cancelled') return { cancelled: true };
-    throw error;
-  }
+  // A face cadflow could not read fully has no `hole` or radius, so the filter leaves it out.
+  const face = await cadflow.screen.pick({ kind: 'face', prompt: 'Pick the inside of a hole', filter: (item) => item.hole === true && item.radius !== undefined });
+  if (face === null) return { cancelled: true };
+  const across = (face.radius ?? Number.NaN) * 2;
+  if (face.at) cadflow.screen.show({ place: 'point', at: face.at }, `${across.toFixed(1)} mm across`);
+  return { across };
 });
 ```
 
@@ -126,6 +124,18 @@ The components come styled; pick a variant and a size, and do not restyle them. 
 - `items-start`, `items-center`, `items-end`, `justify-start`, `justify-center`, `justify-end`, `justify-between`
 - `w-full`, `h-full`, `min-w-0`, `truncate`, `border-t`, `border-b`, `border-border`, `rounded-md`
 - `text-2xs`, `text-xs`, `text-sm`, `text-md`, `text-lg`, `font-medium`, `font-semibold`, `font-mono`, `tabular-nums`, `text-muted-foreground`, `text-destructive`, `text-warning`
+
+For a drag inside your own content, plain elements take `onPointerDown`, `onPointerMove`, `onPointerUp` and `onPointerCancel`. Call `event.currentTarget.setPointerCapture(event.pointerId)` on the press, so the moves still come once the pointer leaves the element.
+
+## Copy to the clipboard
+
+`cadflow.clipboard.writeText` puts text on the system's clipboard, for the person to paste elsewhere. Reading the clipboard is not offered:
+
+```ts
+const info = await cadflow.document.info();
+await cadflow.clipboard.writeText(`${info.elementName}: ${info.documentId}`);
+cadflow.notify('Copied.');
+```
 
 ## When a component fails
 

@@ -18,8 +18,8 @@ interface LaunchedApp {
   userFolder: string;
   /** Runs a command, as its key or the palette would, and answers what it gave back: `app.runCommand('tabs.new')`. */
   runCommand(id: string, args?: Record<string, unknown>): Promise<unknown>;
-  /** Runs code in package `id`'s world in the tab on screen, as `packages.eval` does, and answers what it returns. */
-  evaluate(id: string, code: string): Promise<unknown>;
+  /** Runs code in package `id`'s world in a tab, or the tab on screen, as `packages.eval` does, and answers what it returns. */
+  evaluate(id: string, code: string, tab?: number): Promise<unknown>;
   /** Calls a function, a package's or the toolkit's, as `functions.call` does, and throws its own error with its code, as a failed call does. */
   call(id: string, args?: Record<string, unknown>): Promise<unknown>;
   /** Waits for two frames of the page, read in package `id`'s world, so what was just drawn is in the next picture. */
@@ -90,8 +90,8 @@ export async function launchApp(
     async runCommand(id, args) {
       return (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
     },
-    async evaluate(id, code) {
-      return (await client.call(packagesEval, { id, code })).result;
+    async evaluate(id, code, tab) {
+      return (await client.call(packagesEval, { id, code, ...(tab === undefined ? {} : { tab }) })).result;
     },
     async call(id, args = {}) {
       const answer = await client.call(functionsCall, { id, args: args as Record<string, never> });

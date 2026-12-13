@@ -5,6 +5,7 @@ import { Button } from '@cadflow/ui/components/button';
 import { Empty } from '@cadflow/ui/components/empty';
 import { Kbd } from '@cadflow/ui/components/kbd';
 import { run, useShellEvent, useShellState } from '../bridge.ts';
+import { ApprovalBar } from './ApprovalBar.tsx';
 import { TabStrip } from './TabStrip.tsx';
 import { keysOf, Toolbar } from './Toolbar.tsx';
 
@@ -30,6 +31,7 @@ export function Shell() {
           <Toolbar state={state} tab={tab} />
         </>
       )}
+      {state.approval && <ApprovalBar approval={state.approval} besideWindowButtons={state.hidden && state.platform === 'darwin'} />}
       {state.tabs.length === 0 && (
         <div className="flex flex-1 items-center justify-center">
           <Empty

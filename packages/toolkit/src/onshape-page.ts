@@ -5,7 +5,7 @@
 // function there as text, so it must use nothing from outside its own body: no imports, no helpers
 // from this file. Everything it gives back is plain data.
 
-type ToolkitPlace = 'none' | 'onshape' | 'partStudio' | 'assembly';
+type ToolkitPlace = 'none' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio';
 export interface ToolkitCheck {
   piece: string;
   ok: boolean;
@@ -50,7 +50,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   // not there, or not in that shape, is never guessed at.
   const pieces: Record<string, { places: ToolkitPlace[]; find: () => unknown }> = {
     documentModel: {
-      places: ['onshape', 'partStudio', 'assembly'],
+      places: ['onshape', 'partStudio', 'assembly', 'variableStudio'],
       find: () => {
         const model = (any.btTs as Any | undefined)?.ui as Any | undefined;
         const found = ((model?.model as Any)?.document as Any)?.Model as Any | undefined;
@@ -61,7 +61,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       },
     },
     activeElement: {
-      places: ['onshape', 'partStudio', 'assembly'],
+      places: ['onshape', 'partStudio', 'assembly', 'variableStudio'],
       find: () => {
         const element = (use('documentModel') as { getActiveElement: () => unknown }).getActiveElement();
         if (element == null) throw new Missing('Not found.');
@@ -282,7 +282,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   function place(): ToolkitPlace {
     try {
       const type = get(use('activeElement'), 'elementType');
-      return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : 'onshape';
+      return type === 0 ? 'partStudio' : type === 1 ? 'assembly' : type === 8 ? 'variableStudio' : 'onshape';
     } catch {
       try {
         use('documentModel');
@@ -293,11 +293,27 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     }
   }
 
-  const placeNames: Record<ToolkitPlace, string> = { none: 'not an Onshape document', onshape: 'an Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly' };
+  const placeNames: Record<ToolkitPlace, string> = { none: 'not an Onshape document', onshape: 'an Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly', variableStudio: 'a Variable Studio' };
   // Onshape's own names for the standard views, by the names a person uses.
   const views: Record<string, string> = { isometric: 'Isometric', dimetric: 'Dimetric', trimetric: 'Trimetric', top: 'XY', front: 'XZ', right: 'YZ' };
   const states = ['ok', 'info', 'warning', 'error'];
   class Refused extends Error {}
+  // A failure with the code the caller gets.
+  class Failure extends Error {}
+  const fail = (code: string, message: string) => Object.assign(new Failure(message), { code });
+  // One item a package names: Onshape's id, or else the one item whose name Onshape shows is the one
+  // given. A ref of the step's own is the caller's to look up first. None or several is `not-found`,
+  // and the message says what is there. Each toolkit function that takes names holds this same
+  // copy, as it runs on its own in the page, and onshape-names.test.ts holds them alike.
+  const oneNamed = (given: string, items: { id: string; name: string }[], [what, plural]: [string, string], where: string): string => {
+    if (items.some((item) => item.id === given)) return given;
+    const named = items.filter((item) => item.name === given);
+    if (named.length === 1) return named[0]!.id;
+    if (named.length > 1) throw fail('not-found', `${where} has ${named.length} ${plural} named ${given}: give its id, one of ${named.map((item) => item.id).join(', ')}, or rename one.`);
+    const names = items.map((item) => item.name);
+    const listed = names.length > 40 ? `${names.slice(0, 40).join(', ')} and ${names.length - 40} more` : names.join(', ') || 'none';
+    throw fail('not-found', `${where} has no ${what} named ${given}. Its ${plural} are ${listed}.`);
+  };
 
   // Answers once `done` holds, looking every so often; a change Onshape never makes is an error,
   // because a write that might not have happened must not look like it did.
@@ -326,11 +342,12 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     type: String(get(node, 'featureType') ?? ''),
     state: get(node, 'suppressed') === true ? 'suppressed' : (states[get(node, 'hasRegenError') as number] ?? 'error'),
   });
-  const featureNode = (id: unknown) => {
-    if (typeof id !== 'string') throw new RangeError('Give the id of a feature, as partStudio.features gives it.');
-    const node = (use('featureList') as unknown[]).find((n) => get(n, 'featureId') === id && !get(n, 'isDefaultFeature') && !get(n, 'isRollbackBar') && !get(n, 'isFolder'));
-    if (!node) throw new RangeError(`The Part Studio on screen has no feature ${id}.`);
-    return node;
+  // A feature by its id or the name the feature list shows.
+  const featureNode = (given: unknown) => {
+    if (typeof given !== 'string') throw new RangeError('Give the name or id of a feature, as partStudio.features gives them.');
+    const nodes = (use('featureList') as unknown[]).filter((n) => !get(n, 'isDefaultFeature') && !get(n, 'isRollbackBar') && !get(n, 'isFolder'));
+    const id = oneNamed(given, nodes.map(listed), ['feature', 'features'], 'This Part Studio');
+    return nodes.find((n) => get(n, 'featureId') === id)!;
   };
   type Msg = { getMessageName(): string } & Record<string, unknown>;
   const classOf = (message: Msg) => message.getMessageName().replace(/^.*\.GBTM?/, '');
@@ -381,11 +398,34 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   // Onshape's kinds of sketch constraint, by the number its messages carry.
   const constraintNames = ['none', 'coincident', 'parallel', 'vertical', 'horizontal', 'perpendicular', 'concentric', 'mirror', 'midpoint', 'tangent', 'equal', 'length', 'distance', 'angle', 'radius', 'normal', 'fix', 'projected', 'offset', 'circularPattern', 'pierce', 'linearPattern', 'majorDiameter', 'minorDiameter', 'quadrant', 'diameter', 'silhouetted', 'centerlineDimension', 'intersected', 'rho', 'equalCurvature', 'bezierDegree', 'freeze', 'equalCurvatureG3'];
 
+  // Onshape's name for where a custom feature is from, as its toolbar's "Feature from" says: the
+  // document, version and Feature Studio of one from another document, and in this document the
+  // Feature Studio's own name. Its namespace stays inside the toolkit; onshape-changes.ts finds it
+  // again from this name.
+  // A Part Studio's spec set, by the Part Studio a call started on, so a wait never reads another tab's.
+  const specSet = (elementId: string) =>
+    (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: { gbtSpec?: { namespace?: unknown; linkedLocationName?: unknown } }[] } | undefined> }).partStudioElementIdToFeatureSpecSet[elementId]?.specs;
+  const studioName = (namespace: string, elementId: string, linked?: unknown) => {
+    if (linked === undefined) {
+      // Without Onshape's spec manager, a Feature Studio of this document is still named by its tab.
+      let set: unknown;
+      try {
+        set = specSet(elementId);
+      } catch {}
+      linked = (Array.isArray(set) ? (set as { gbtSpec?: { namespace?: unknown; linkedLocationName?: unknown } }[]) : []).find((s) => s.gbtSpec?.namespace === namespace)?.gbtSpec?.linkedLocationName;
+    }
+    if (typeof linked === 'string' && linked.trim()) return linked.trim();
+    const studio = /(?:^|::)e(\w+)::/.exec(namespace)?.[1];
+    const document = use('documentModel') as { getElements?: () => unknown[] };
+    const tab = (typeof document.getElements === 'function' ? document.getElements() : []).find((e) => get(e, 'elementId') === studio);
+    return tab ? String(get(tab, 'name')) : namespace;
+  };
+
   // Geometry, from what the 3D view keeps of each part it drew: nothing is asked of Onshape's server.
   // Onshape keeps metres in the part's own frame; the api speaks millimetres in the tab's frame.
   type Vec = number[];
   type Mesh = { points?: ArrayLike<number>; indices?: ArrayLike<number>; primitiveType?: number };
-  type Meta = { bodyId?: unknown; geometries?: Record<string, unknown>[]; meshIncrement?: Mesh };
+  type Meta = { bodyId?: unknown; featureIds?: unknown[]; geometries?: Record<string, unknown>[]; meshIncrement?: Mesh };
   type Body = { isTessellationLoaded?: unknown; isSketchBody?: unknown; isComposite?: unknown; isFlattenedSheetMetalBody?: unknown; isBendCenterLineBody?: unknown; constituentBodyIds_?: unknown; bounds?: { min?: Vec; max?: Vec } };
   type Studio = { id?: unknown; microversionIdAndConfiguration?: { microversion?: { theId?: unknown } }; bodyComponent?: { idToMetaData?: Record<string, Meta | undefined>; bodyMetaData?: Record<string, Body | undefined> } };
   type Occurrence = { partIds?: unknown; occurrenceData?: { occurrence?: unknown; transform?: Record<string, number> } };
@@ -414,8 +454,14 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     return Array.from({ length: Math.floor(flat.length / 3) }, (_, i) => flat.slice(i * 3, i * 3 + 3));
   };
   const furthest = (points: Vec[], from: (p: Vec) => number) => points.reduce((best, p) => (from(p) > from(best) ? p : best), points[0]!);
-  // What a face, edge or vertex of a part is, where `frame` puts it.
+  // What a face, edge or vertex of a part is, where `frame` puts it, with the part it is on and the
+  // feature that made it. Selection and pick answer their items from this too, so they read the same.
   const itemOf = (id: string, meta: Meta | undefined, frame: Frame): Record<string, unknown> | null => {
+    const shape = shapeOf(id, meta, frame);
+    const feature = meta?.featureIds?.[0];
+    return shape && { ...shape, part: String(meta!.bodyId), ...(typeof feature === 'string' ? { feature } : {}) };
+  };
+  const shapeOf = (id: string, meta: Meta | undefined, frame: Frame): Record<string, unknown> | null => {
     const geometry = meta?.geometries?.[0];
     // Only the faces, edges and vertices of parts: planes and sketches have no body.
     if (!meta || !geometry || meta.bodyId == null) return null;
@@ -476,8 +522,12 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   };
   // The Part Studio on screen as the 3D view drew it, once the view shows the model as it is now.
   // The view draws another tab, or a change, a moment after the feature list shows it, and ids are
-  // only unique within a tab, so the read is of the tab on screen as it was asked.
-  const drawnStudio = (): Promise<{ studio: Studio; meta: Record<string, Meta | undefined>; bodies: Record<string, Body | undefined> }> => {
+  // only unique within a tab, so the read is of the tab on screen as it was asked. `now` reads what
+  // the view draws at once, as the selection and the pointer are on it: with a feature's dialog open,
+  // the view shows its preview, which never is the model as it is. It never waits: while the view
+  // still shows another tab, whose ids may be the same, it refuses.
+  const notShown = () => new Refused('The 3D view does not show the tab on screen yet.');
+  const drawnStudio = (now = false): Promise<{ studio: Studio; meta: Record<string, Meta | undefined>; bodies: Record<string, Body | undefined> }> => {
     const elementId = get(use('activeElement'), 'elementId');
     const found = () => use('partGeometry') as { viewer: { hasPendingBodiesToLoad: () => boolean }; manager: { displayedPartStudio?: Studio | null } };
     const current = () => {
@@ -491,16 +541,18 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       if (typeof studio.bodyComponent?.idToMetaData !== 'object' || studio.bodyComponent.idToMetaData === null || typeof studio.microversionIdAndConfiguration?.microversion?.theId !== 'string') {
         throw new Missing("Found the 3D view's geometry, but not in the shape cadflow expects.");
       }
-      return studio.microversionIdAndConfiguration.microversion.theId === version && !viewer.hasPendingBodiesToLoad();
+      return now || (studio.microversionIdAndConfiguration.microversion.theId === version && !viewer.hasPendingBodiesToLoad());
     };
-    return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(() => {
+    const read = () => {
       const studio = found().manager.displayedPartStudio!;
       return { studio, meta: studio.bodyComponent!.idToMetaData!, bodies: studio.bodyComponent!.bodyMetaData ?? {} };
-    });
+    };
+    if (now) return current() ? Promise.resolve(read()) : Promise.reject(notShown());
+    return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(read);
   };
   // The Assembly on screen as the 3D view placed it, once it shows the model as it is now.
   type Drawn = { manager: { getPartStudioDataFromOccurrence: (occurrence: unknown) => Studio | null }; occurrences: Record<string, Occurrence | undefined> };
-  const drawnAssembly = (): Promise<Drawn> => {
+  const drawnAssembly = (now = false): Promise<Drawn> => {
     const elementId = String(get(use('activeElement'), 'elementId'));
     const found = () => use('assemblyGeometry') as { viewer: { hasPendingBodiesToLoad: () => boolean }; manager: Drawn['manager'] & { assemblies: Record<string, { occurrences?: Drawn['occurrences']; microversionIdAndConfiguration?: { microversion?: { theId?: unknown } } } | undefined> } };
     const current = () => {
@@ -508,14 +560,36 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       if (get(element, 'elementId') !== elementId) throw new Refused('The tab on screen changed while cadflow read its geometry.');
       const { viewer, manager } = found();
       const version = (get(element, 'microversionId') as { theId?: unknown } | undefined)?.theId;
-      return manager.assemblies[elementId]?.microversionIdAndConfiguration?.microversion?.theId === version && !viewer.hasPendingBodiesToLoad();
+      const shown = manager.assemblies[elementId];
+      return (now && shown != null) || (shown?.microversionIdAndConfiguration?.microversion?.theId === version && !viewer.hasPendingBodiesToLoad());
     };
-    return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(() => ({ manager: found().manager, occurrences: use('occurrences') as Drawn['occurrences'] }));
+    const read = () => ({ manager: found().manager, occurrences: use('occurrences') as Drawn['occurrences'] });
+    if (now) return current() ? Promise.resolve(read()) : Promise.reject(notShown());
+    return settle(current, null, 'The 3D view did not show the model as it is now in time. Try again in a moment.', 10_000).then(read);
   };
-  // An instance at the top by its id, or any instance by its path from the top, as a picked Item has it.
+  // An instance at the top of the Assembly or in its folders, by its id or the name its tree shows.
+  // An id needs no tree, so a read by id works without it.
+  const instanceId = (given: string) => {
+    let tree: Map<string, { getMessageName(): string; displayName?: unknown }>;
+    try {
+      tree = use('assemblyTree') as typeof tree;
+    } catch {
+      return given;
+    }
+    const kind = (path: string) => tree.get(path)?.getMessageName().replace('assembly.tree.GBTAssemblyTree', '');
+    const lists = new Set(['', 'Origin', 'itemList', 'loadList', 'mateList']);
+    const instances = [...tree.entries()]
+      .filter(([path]) => {
+        const steps = path.split('.');
+        return !lists.has(steps[0]!) && kind(path) === 'Instance' && steps.slice(0, -1).every((_, i) => kind(steps.slice(0, i + 1).join('.')) === 'Folder');
+      })
+      .map(([path, node]) => ({ id: path.split('.').at(-1)!, name: String(node.displayName ?? '') }));
+    return instances.some((item) => item.id === given) || !instances.some((item) => item.name === given) ? given : oneNamed(given, instances, ['instance', 'instances'], 'This Assembly');
+  };
+  // An instance at the top by its id or name, or any instance by its path from the top, as a picked Item has it.
   const pathOf = (given: unknown): string[] => {
     const { instance, path } = (given ?? {}) as { instance?: unknown; path?: unknown };
-    if (path === undefined && typeof instance === 'string' && instance !== '') return [instance];
+    if (path === undefined && typeof instance === 'string' && instance !== '') return [instanceId(instance)];
     if (instance === undefined && Array.isArray(path) && path.length > 0 && path.every((step) => typeof step === 'string' && step !== '')) return path as string[];
     throw new RangeError('Name each instance by its id at the top of the Assembly, as { instance }, or by its path from the top, as { path }, as assembly.tree and the selection give them, but not both.');
   };
@@ -527,7 +601,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
   const drawnPart = (drawn: Drawn, path: string[]) => {
     const occurrence = drawn.occurrences[path.join('.')];
     const where = path.join(' > ');
-    if (!occurrence) throw new RangeError(`The Assembly on screen shows no instance at ${where}: it is not there, or it is suppressed.`);
+    if (!occurrence) throw fail('not-found', `The Assembly on screen shows no instance at ${where}: it is not there, or it is suppressed.`);
     const parts = Array.isArray(occurrence.partIds) ? (occurrence.partIds as unknown[]).map(String) : [];
     if (parts.length === 0) throw new RangeError(`${where} is an instance of an Assembly: name an instance of a part inside it, by its path.`);
     const studio = drawn.manager.getPartStudioDataFromOccurrence(occurrence.occurrenceData?.occurrence);
@@ -773,7 +847,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
 
   const functions: Record<string, { places: ToolkitPlace[]; needs: string[]; run: (args: Record<string, unknown>) => unknown }> = {
     'document.info': {
-      places: ['onshape', 'partStudio', 'assembly'],
+      places: ['onshape', 'partStudio', 'assembly', 'variableStudio'],
       needs: ['documentModel', 'activeElement'],
       run: () => {
         const document = use('documentModel');
@@ -796,16 +870,30 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       run: () =>
         (use('featureList') as unknown[]).filter((node) => !get(node, 'isDefaultFeature') && !get(node, 'isRollbackBar') && !get(node, 'isFolder')).map(listed),
     },
-    // Onshape's own features only: a custom feature's parameters are its Feature Studio's to describe.
     'partStudio.feature': {
       places: ['partStudio'],
       needs: ['activeElement', 'featureList'],
       run: (args) => {
         const node = featureNode(args.id);
-        if (get(node, 'namespace')) throw new RangeError(`${String(args.id)} is a custom feature, from a Feature Studio, and cadflow reads only Onshape's own features.`);
-        const message = get(node, 'featureMsg') as { parameters?: unknown } | undefined;
-        if (!Array.isArray(message?.parameters)) throw new Missing("Found the feature, but not in the shape cadflow expects.");
-        return { ...listed(node), parameters: valuesOf(message.parameters as Msg[]) };
+        const elementId = String(get(use('activeElement'), 'elementId'));
+        const namespace = String(get(node, 'namespace') ?? '');
+        // Read when it answers, so an edit made while it waited shows.
+        const read = () => {
+          const message = get(node, 'featureMsg') as { parameters?: unknown } | undefined;
+          if (!Array.isArray(message?.parameters)) throw new Missing("Found the feature, but not in the shape cadflow expects.");
+          return { ...listed(node), from: namespace ? studioName(namespace, elementId) : null, parameters: valuesOf(message.parameters as Msg[]) };
+        };
+        if (!namespace) return read();
+        // A custom feature's Feature Studio is named by the specs Onshape loads a while after the
+        // Part Studio shows. Without its spec manager there is nothing to wait for.
+        const loaded = () => {
+          try {
+            return Array.isArray(specSet(elementId));
+          } catch {
+            return true;
+          }
+        };
+        return settle(loaded, null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(read);
       },
     },
     // A sketch's message keeps its entities where they were drawn, before Onshape solved them, so
@@ -815,8 +903,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       needs: ['activeElement', 'featureList', 'sketchGeometry'],
       run: (args) => {
         const node = featureNode(args.id);
-        const id = String(args.id);
-        if (get(node, 'isSketch') !== true) throw new RangeError(`${id} is not a sketch. Give the id of a sketch, as partStudio.features gives it.`);
+        const id = String(get(node, 'featureId'));
+        if (get(node, 'isSketch') !== true) throw new RangeError(`${String(args.id)} is not a sketch. Give the name or id of a sketch, as partStudio.features gives them.`);
         const sketch = get(node, 'featureMsg') as { entities?: Msg[]; constraints?: Msg[] } | undefined;
         const m = (get(node, 'computedDataMsg') as { planeMatrix?: Record<string, number> } | undefined)?.planeMatrix;
         if (!Array.isArray(sketch?.entities) || !Array.isArray(sketch.constraints)) throw new Missing('Found the sketch, but not in the shape cadflow expects.');
@@ -881,18 +969,19 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       needs: ['activeElement', 'featureList'],
       run: () =>
         (use('featureList') as unknown[])
-          .filter((node) => get(node, 'featureType') === 'assignVariable')
+          // A custom feature can share the type, but only Onshape's own has no namespace.
+          .filter((node) => get(node, 'featureType') === 'assignVariable' && !get(node, 'namespace'))
           .map((node) => {
             const parameters = ((get(node, 'featureMsg') as { parameters?: unknown } | undefined)?.parameters ?? []) as { parameterId: string; value?: unknown; expression?: unknown }[];
             const holding = (id: string) => parameters.find((p) => p.parameterId === id);
             const type = String(holding('variableType')?.value ?? '').toLowerCase();
-            return { mode: holding('mode')?.value, name: String(holding('name')?.value ?? ''), type, expression: String(holding(`${type}Value`)?.expression ?? ''), feature: get(node, 'featureId') as string };
+            return { mode: holding('mode')?.value, name: String(holding('name')?.value ?? ''), type, expression: String(holding(`${type}Value`)?.expression ?? ''), description: String(holding('description')?.value ?? ''), feature: get(node, 'featureId') as string };
           })
           .filter(({ mode }) => mode === 'ASSIGNED')
           .map(({ mode: _mode, ...variable }) => variable),
     },
-    // Each input as Onshape's configuration panel lists it. Only a list's options and value are
-    // given: those are what an instance's configuration is set with.
+    // Each input as Onshape's configuration panel lists it, and the value the Part Studio shows it
+    // in: a list's option id, a checkbox's true or false, a quantity's expression and a text's text.
     'partStudio.configuration': {
       places: ['partStudio'],
       needs: ['activeElement', 'configurations'],
@@ -901,31 +990,52 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const elementId = String(get(use('activeElement'), 'elementId'));
         const found = service.getElementConfiguration(elementId)?.configurationParameters ?? [];
         if (!Array.isArray(found)) throw new Missing('Found the configuration, but not in the shape cadflow expects.');
-        type Input = { getMessageName(): string; parameterId: string; parameterName: string; defaultValue?: unknown; options?: { option: string; optionName: string }[] };
+        type Input = { getMessageName(): string; parameterId: string; parameterName: string; defaultValue?: unknown; quantityType?: number; options?: { option: string; optionName: string }[]; rangeAndDefault?: { units?: string; minValue?: number; maxValue?: number; defaultValue?: number } };
         const types: Record<string, string> = { Enum: 'list', Boolean: 'checkbox', Quantity: 'quantity', String: 'text' };
+        // Onshape's units, as an expression writes them.
+        const unitWords: Record<string, string> = { millimeter: 'mm', centimeter: 'cm', meter: 'm', inch: 'in', foot: 'ft', yard: 'yd', degree: 'deg', radian: 'rad' };
         const inputs = found.map((wrapper) => {
           const input = (wrapper as { gbtConfigurationParameter: Input }).gbtConfigurationParameter;
           const kind = input.getMessageName().replace('bsedit.GBTMConfigurationParameter', '');
-          const type = types[kind] ?? kind.toLowerCase();
-          return {
-            id: input.parameterId,
-            name: input.parameterName,
-            type,
-            ...(type === 'list' ? { options: (input.options ?? []).map((o) => ({ id: o.option, name: o.optionName })), default: String(input.defaultValue) } : {}),
-          };
+          const type = types[kind];
+          const range = input.rangeAndDefault ?? {};
+          const units = String(range.units ?? '');
+          // A kind cadflow does not know, or a number without its range, would be read wrong.
+          if (!type || (type === 'quantity' && ![range.minValue, range.maxValue, range.defaultValue].every(Number.isFinite))) throw new Missing('Found the configuration, but not in the shape cadflow expects.');
+          const about =
+            type === 'list'
+              ? { options: (input.options ?? []).map((o) => ({ id: o.option, name: o.optionName })), default: String(input.defaultValue) }
+              : type === 'quantity'
+                ? { units, min: Number(range.minValue), max: Number(range.maxValue), default: units ? `${Number(range.defaultValue)} ${unitWords[units] ?? units}` : String(Number(range.defaultValue)) }
+                : type === 'checkbox'
+                  ? { default: input.defaultValue === true }
+                  : { default: String(input.defaultValue ?? '') };
+          // A number input by its kind, in the words a new input takes.
+          const shownType = type === 'quantity' ? ({ 1: 'integer', 2: 'real', 3: 'length', 4: 'angle' } as Record<number, string>)[input.quantityType ?? 0] ?? (units === '' ? 'real' : units === 'degree' || units === 'radian' ? 'angle' : 'length') : type;
+          return { id: input.parameterId, name: input.parameterName, type: shownType, ...about };
         });
+        // The plain configuration gives each value as text, a checkbox's as 'true' or 'false', and
+        // leaves out an input at its default. A value in another form would be read wrong.
         const set = service.getElementConfigurationPlainObject(elementId) ?? {};
-        const values = Object.fromEntries(inputs.filter((i) => i.type === 'list').map((i) => [i.id, typeof set[i.id] === 'string' ? set[i.id] : i.default]));
+        const values = Object.fromEntries(
+          inputs.map((i) => {
+            const shown = Object.hasOwn(set, i.id) ? set[i.id] : undefined;
+            if (shown === undefined) return [i.id, i.default];
+            if (typeof shown !== 'string' || (i.type === 'checkbox' && shown !== 'true' && shown !== 'false')) throw new Missing('Found the configuration, but not in the shape cadflow expects.');
+            return [i.id, i.type === 'checkbox' ? shown === 'true' : shown];
+          }),
+        );
         return { inputs, values };
       },
     },
-    // Onshape's own kinds of feature, with the parameters a change sets and the kind of value each takes.
+    // The kinds of feature the Part Studio offers, Onshape's own and custom ones, with the parameters a
+    // change sets and the kind of value each takes.
     'partStudio.featureTypes': {
       places: ['partStudio'],
       needs: ['activeElement', 'featureSpecs'],
       run: () => {
         type Spec = { getMessageName(): string; parameterId: string; parameterName?: string; options?: string[]; optionNames?: string[]; parameters?: Spec[] };
-        const kinds: Record<string, string> = { Boolean: 'boolean', Enum: 'choice', Quantity: 'quantity', String: 'text', Query: 'geometry', FeatureList: 'features', LookupTablePath: 'lookup', Array: 'list' };
+        const kinds: Record<string, string> = { Boolean: 'boolean', Enum: 'choice', Quantity: 'quantity', String: 'text', Query: 'geometry', FeatureList: 'features', LookupTablePath: 'lookup', Array: 'list', ReferencePartStudio: 'partStudio' };
         const parameter = (p: Spec): Record<string, unknown> => {
           const kind = kinds[p.getMessageName().replace('bsedit.GBTParameterSpec', '')] ?? 'other';
           return {
@@ -936,16 +1046,18 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             ...(kind === 'list' ? { items: (p.parameters ?? []).map(parameter) } : {}),
           };
         };
-        type Specs = { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; parameters: Spec[] } }[];
+        type Specs = { gbtSpec?: { featureType: string; featureTypeName: string; namespace: string; linkedLocationName?: string; parameters: Spec[] } }[];
         const elementId = String(get(use('activeElement'), 'elementId'));
-        const specs = () => (use('featureSpecs') as { partStudioElementIdToFeatureSpecSet: Record<string, { specs?: Specs } | undefined> }).partStudioElementIdToFeatureSpecSet[elementId]?.specs;
+        const specs = () => specSet(elementId) as Specs | undefined;
         // Onshape loads the specs a while after the Part Studio shows.
         return settle(() => Array.isArray(specs()), null, 'Onshape did not load what this Part Studio offers in time. Try again in a moment.', 15_000).then(() =>
-          // Only Onshape's own: partStudio.change adds those, and a custom feature's comes from its Feature Studio.
           specs()!
             .map((s) => s.gbtSpec!)
-            .filter((g) => g && g.namespace === '')
-            .map((g) => ({ type: g.featureType, name: g.featureTypeName, parameters: g.parameters.map(parameter) })),
+            .filter(Boolean)
+            .map((g) => ({ type: g.featureType, name: g.featureTypeName, from: g.namespace ? studioName(g.namespace, elementId, g.linkedLocationName ?? '') : null, parameters: g.parameters.map(parameter) }))
+            // Onshape's own first, so the first of a type is the one a change adds when given no from,
+            // as long as no other Feature Studio has that type without one of Onshape's.
+            .toSorted((a, b) => Number(a.from !== null) - Number(b.from !== null)),
         );
       },
     },
@@ -988,7 +1100,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const ids = args.ids;
         if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) throw new RangeError('ids must be a list of ids, such as selection.changed gives.');
         const none = frameOf(undefined);
-        return drawnStudio().then(({ meta }) => (ids as string[]).map((id) => itemOf(id, Object.hasOwn(meta, id) ? meta[id] : undefined, none)));
+        // `drawn`: as the view draws it now, for the selection and the pointer (see drawnStudio).
+        return drawnStudio(args.drawn === true).then(({ meta }) => (ids as string[]).map((id) => itemOf(id, Object.hasOwn(meta, id) ? meta[id] : undefined, none)));
       },
     },
     // An instance's part is its Part Studio's, drawn where the instance's transform puts it.
@@ -1002,7 +1115,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           if (typeof id !== 'string') throw new RangeError("Give each item Onshape's id of a face, edge or vertex, as { instance, id } or { path, id }.");
           return { path: pathOf(item), id };
         });
-        return drawnAssembly().then((drawn) => {
+        return drawnAssembly(args.drawn === true).then((drawn) => {
           const unread = new Set<string>();
           const answer = items.map(({ path, id }) => {
             const { where, part } = drawnPart(drawn, path);
@@ -1010,7 +1123,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             const meta = Object.hasOwn(part.meta, id) ? part.meta[id] : undefined;
             if (!meta || !part.bodies.has(String(meta.bodyId))) return null;
             const item = itemOf(id, meta, part.frame);
-            return item && { ...item, part: String(meta.bodyId), path };
+            return item && { ...item, path };
           });
           if (unread.size > 0) throw notDrawn([...unread]);
           return answer;
@@ -1021,17 +1134,19 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       places: ['partStudio'],
       needs: ['activeElement', 'viewer', 'partGeometry'],
       run: (args) => {
-        const part = args.part;
-        if (typeof part !== 'string' || part === '') throw new RangeError("part must be a part's id, such as partStudio.parts gives.");
+        if (typeof args.part !== 'string' || args.part === '') throw new RangeError("part must be a part's name or id, such as partStudio.parts gives.");
+        const given = args.part;
         return drawnStudio().then(({ meta, bodies }) => {
+          // A part the view draws by its id, or one the part list names.
+          const part = Object.hasOwn(bodies, given) ? given : oneNamed(given, (use('parts') as { getPartsArray(): { id: unknown; name: unknown }[] }).getPartsArray().map((p) => ({ id: String(p.id), name: String(p.name) })), ['part', 'parts'], 'This Part Studio');
           const body = Object.hasOwn(bodies, part) ? bodies[part] : undefined;
-          if (!body) throw new RangeError(`The Part Studio on screen has no part ${part}.`);
+          if (!body) throw fail('not-found', `The Part Studio on screen does not draw ${given} now.`);
           if (body.isTessellationLoaded === false) throw notDrawn([part]);
           return partOf(meta, madeOf([part], [body]), frameOf(undefined));
         });
       },
     },
-    // Each item carries its part and the instance's path, as assembly.geometry's do.
+    // Each item carries the instance's path, as assembly.geometry's do.
     'assembly.partGeometry': {
       places: ['assembly'],
       needs: ['activeElement', 'viewer', 'occurrences', 'assemblyGeometry'],
@@ -1041,7 +1156,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
           const { where, part } = drawnPart(drawn, path);
           if (!part) throw notDrawn([where]);
           const { faces, edges, vertices } = partOf(part.meta, part.bodies, part.frame);
-          const placed = (item: Record<string, unknown> | null) => ({ ...item, part: String(part.meta[String(item!.id)]!.bodyId), path });
+          const placed = (item: Record<string, unknown>) => ({ ...item, path });
           return { faces: faces.map(placed), edges: edges.map(placed), vertices: vertices.map(placed) };
         });
       },
@@ -1177,6 +1292,8 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         // An instance's or pattern's suppression is the first of the tree node's common flags; its
         // status.suppressed stays false.
         const flagged = (node: TreeNode) => node.status?.suppressed === true || ((node.commonFlags ?? 0) & 1) === 1;
+        // A row hidden with its eye has the second.
+        const hidden = (node: TreeNode | undefined) => ((node?.commonFlags ?? 0) & 2) === 2;
         const state = (node: TreeNode, suppressed = node.status?.suppressed === true) => {
           const message = node.status?.statusMsg;
           return { state: suppressed ? 'suppressed' : (states[node.status?.statusType ?? 0] ?? 'error'), ...(message ? { message } : {}) };
@@ -1286,10 +1403,11 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
             ...state(node),
             instances: node.mateType === 'geometryMate' ? [...(node.occurrences ?? [])] : (node.mateConnectors ?? []).map((connector) => owner(id, connector)),
             folder: mateParent(path),
+            hidden: hidden(node),
           }));
         const connectors = features
           .filter(([, node]) => kind(node) === 'MateConnector')
-          .map(([id, node, path]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node), folder: mateParent(path) }));
+          .map(([id, node, path]) => ({ id, name: String(node.displayName ?? ''), instance: node.occurrences?.[0] ?? null, ...state(node), folder: mateParent(path), hidden: hidden(node) }));
         const relations = features
           .filter(([, node]) => kind(node) === 'MateRelation')
           .map(([id, node, path]) => ({ id, name: String(node.displayName ?? ''), type: camel(node.relationType), mates: [...(node.mates ?? [])], ...state(node), folder: mateParent(path) }));
@@ -1305,7 +1423,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         const patterns = top
           .filter(([path, node]) => !path.includes('.') && kind(node) === 'ParametricInstance')
           .map(([path, node]) => ({ id: path, name: String(node.displayName ?? ''), ...state(node, flagged(node)) }));
-        return { instances, mates, connectors, relations, folders, mateFolders, patterns };
+        return { origin: { hidden: hidden(tree.get('Origin')) }, instances, mates, connectors, relations, folders, mateFolders, patterns };
       },
     },
     'view.turnTo': {
@@ -1316,7 +1434,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         if (typeof view !== 'string' || !(view in views)) throw new RangeError(`view must be one of ${Object.keys(views).join(', ')}.`);
         (use('standardViews') as { animateToStandardView: (name: string) => void }).animateToStandardView(views[view]!);
         const shown = () => (use('shownView') as { getAttribute: (name: string) => unknown }).getAttribute('data-view-shown') === views[view];
-        return settle(shown, { view }, `Onshape did not turn the view to ${view}. It may still be loading the model: try again.`);
+        return settle(shown, undefined, `Onshape did not turn the view to ${view}. It may still be loading the model: try again.`);
       },
     },
     'view.fit': {
@@ -1324,7 +1442,6 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       needs: ['viewer', 'zoomFit'],
       run: () => {
         (use('zoomFit') as { zoomFit: () => void }).zoomFit();
-        return {};
       },
     },
   };
@@ -1473,6 +1590,7 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
         return { error: { code: 'wrong-place', message: `${name} works only in ${where}, and the tab on screen is ${placeNames[here]}.` } };
       }
       const failure = (error: unknown): ToolkitAnswer => {
+        if (error instanceof Failure) return { error: { code: (error as Failure & { code: string }).code, message: error.message } };
         if (error instanceof RangeError) return { error: { code: 'invalid-args', message: error.message } };
         if (error instanceof Missing) return { error: { code: 'not-available', message: `${name} is off: ${error.message} Onshape itself is fine.` } };
         if (error instanceof Refused) return { error: { code: 'failed', message: error.message } };

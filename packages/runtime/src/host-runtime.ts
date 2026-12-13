@@ -136,6 +136,9 @@ const bootstrap = `'use strict';
         setPartNumber: pageOnlyAsync('assembly.setPartNumber'),
         tree: pageOnlyAsync('assembly.tree'),
       }),
+      clipboard: freeze({
+        writeText: pageOnlyAsync('clipboard.writeText'),
+      }),
       commands: freeze({
         handle: handle(commands, 'command', start.commands),
       }),
@@ -180,7 +183,6 @@ const bootstrap = `'use strict';
       onshape: freeze({
         closeDialog: pageOnlyAsync('onshape.closeDialog'),
         commands: pageOnlyAsync('onshape.commands'),
-        commit: pageOnlyAsync('onshape.commit'),
         redo: pageOnlyAsync('onshape.redo'),
         run: pageOnlyAsync('onshape.run'),
         undo: pageOnlyAsync('onshape.undo'),

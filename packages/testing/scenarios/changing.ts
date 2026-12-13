@@ -84,8 +84,7 @@ try {
   console.log('  deleted the block and its sketch');
 
   // Part 1 from the version this branch was made from, by Onshape's ids, as from another document:
-  // a Derived feature, as the Insert dialog makes. Its input is given by id, which is all the
-  // socket offers.
+  // a Derived feature, as the Insert dialog makes. Its input is given by id; its name does as well.
   const { document: documentId, element: elementId } = parseAddress(document);
   const from = { documentId, versionId: app.startVersion, elementId };
   const part = (await run('acme.blocks.insert', { from, part: 'Part 1', configuration: { List_cadflowSize: 'Large' } })) as { id: string };
