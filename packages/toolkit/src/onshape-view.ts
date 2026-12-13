@@ -879,18 +879,22 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   }
 
   // An item a package names: an id in a Part Studio; in an Assembly an instance's id, or a face or
-  // edge of an instance as { instance, id }.
-  type Item = string | { instance: string; id: string };
+  // edge of an instance by the instance's id at the top, { instance, id }, or its path from the top,
+  // { path, id }, as a picked Item has it. The answer names each the way it was named.
+  type Item = string | { instance: string; id: string } | { path: string[]; id: string };
+  const named = (text: unknown) => typeof text === 'string' && text !== '';
   const items = (given: unknown): Item[] => {
     if (!Array.isArray(given)) throw new RangeError('Give the items as a list, such as ["JHD"].');
     return given.map((item: unknown) => {
-      if (typeof item === 'string' && item !== '') return item;
-      const { instance, id } = (item ?? {}) as { instance?: unknown; id?: unknown };
-      if (typeof instance === 'string' && typeof id === 'string' && instance !== '' && id !== '') return { instance, id };
-      throw new RangeError('Each item is an id, such as "JHD", or in an Assembly { instance, id } for a face or edge of an instance.');
+      if (named(item)) return item as string;
+      const { instance, path, id } = (item ?? {}) as { instance?: unknown; path?: unknown; id?: unknown };
+      if (named(id) && path === undefined && named(instance)) return { instance: instance as string, id: id as string };
+      if (named(id) && instance === undefined && Array.isArray(path) && path.length > 0 && path.every(named)) return { path: path as string[], id: id as string };
+      throw new RangeError('Each item is an id, such as "JHD", or in an Assembly a face or edge of an instance, as { instance, id }, { path, id } or an Item the selection gives.');
     });
   };
-  const named = (item: Item) => (typeof item === 'string' ? item : `${item.id} of ${item.instance}`);
+  const pathOf = (item: Exclude<Item, string>) => ('path' in item ? item.path : [item.instance]);
+  const nameOf = (item: Item) => (typeof item === 'string' ? item : `${item.id} of ${pathOf(item).join(' > ')}`);
   // Onshape's selection for an item, made the way its own lists make one.
   function selectionOf(item: Item, kit: Highlights): Selection {
     let made: Selection | null;
@@ -899,12 +903,12 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       made =
         typeof item === 'string'
           ? kit.selections.createSelectionForOccurrence(occurrences.getOccurrenceFromPathString(item))
-          : kit.selections.createSelectionFromDeterministicId(item.id, occurrences.getOccurrenceFromPathString(item.instance));
+          : kit.selections.createSelectionFromDeterministicId(item.id, occurrences.getOccurrenceFromPathString(pathOf(item).join('.')));
     } else {
       if (typeof item !== 'string') throw new RangeError('In a Part Studio, name an item by its id alone, such as "JHD".');
       made = kit.selections.createSelectionFromDeterministicId(item);
     }
-    if (!made) throw new NotShown(`Onshape shows nothing with the id ${named(item)} in this tab.`);
+    if (!made) throw new NotShown(`Onshape shows nothing with the id ${nameOf(item)} in this tab.`);
     return made;
   }
 
@@ -1055,7 +1059,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   }
 
   // Everything the view shows that a picture of `only` leaves out: in a Part Studio its other parts,
-  // in an Assembly its other instances. An instance of a subassembly keeps every instance in it.
+  // in an Assembly its other instances, each `only` a path joined with '.'. An instance of a
+  // subassembly keeps every instance in it.
   function leftOut(kit: PictureKit, only: string[]): Shown[] {
     const manager = (kit.viewer.getModelViewManagers as () => { getManager(): Any | null })().getManager() ?? {};
     const missing = (id: string) => new RangeError(`Onshape shows nothing with the id ${id} in this tab.`);
@@ -1068,7 +1073,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       for (const id of only) if (!paths.some((path) => within(path, id))) throw missing(id);
       const names = call(kit.viewer, 'getOccurrenceIdManager');
       const data = call(kit.viewer, 'getOccurrenceDataManager');
-      return paths.filter((path) => !only.some((id) => within(path, id))).flatMap((path) => (call(data, 'getOccurrenceData', call(names, 'getIdForName', path)) as Shown | null) ?? []);
+      // A sub-assembly that holds a kept instance stays too, or hiding it could hide what it holds.
+      return paths.filter((path) => !only.some((id) => within(path, id) || within(id, path))).flatMap((path) => (call(data, 'getOccurrenceData', call(names, 'getIdForName', path)) as Shown | null) ?? []);
     }
     const parts = (manager.displayedPartStudio as PartStudio | null | undefined)?.bodyComponent;
     if (!parts) throw shapeless();
@@ -1091,7 +1097,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       only = items(args.items).map((item) => {
         if (typeof item === 'string') return item;
         if (place() !== 'assembly') throw new RangeError('In a Part Studio, name an item by its id alone, such as "JHD".');
-        return item.instance;
+        return pathOf(item).join('.');
       });
       if (only.length === 0) throw new RangeError('Give items at least one id, or leave items out for everything the view shows.');
     }

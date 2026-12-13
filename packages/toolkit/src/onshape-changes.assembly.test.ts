@@ -519,7 +519,7 @@ function assembly(options: { without?: string[]; refuseConfiguration?: boolean; 
         const inner = (pending?.node.mirrorFeature ?? pending?.node.patternFeature) as Fields | undefined;
         const parameter = (inner?.parameters as Fields[] | undefined)?.find((p) => p.parameterId === message.parameterId);
         if (!parameter) return { error: 'No feature is open for editing.' };
-        parameter.filled = true;
+        parameter.filled = (message.inferenceQuery as Fields | undefined)?.path ?? true;
         return { newFeatureId: `F${++ids}` };
       }
       case 'ui.GBTUiFeatureSuppressionStatus': {
@@ -932,6 +932,33 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree()).toEqual([]);
   });
 
+  it('patterns along an edge and mirrors across a face of an instance named by its path, its first step a ref', async () => {
+    const page = assembly();
+    const answer = await step(page, [
+      ...pair.slice(0, 2),
+      { pattern: { type: 'linear', seeds: ['a'], direction: { path: ['a', 'Minner'], id: 'JHl' }, distance: '30 mm', count: 2, ref: 'row' } },
+      { mirror: { seeds: ['b'], plane: { path: ['b'], id: 'JHK' }, ref: 'm' } },
+    ]);
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    const { refs } = answer.value;
+    const direction = page.state().parametric[refs.row!]!.parameters.find((p) => p.parameterId === 'direction')!;
+    expect((direction.queries as Fields[]).map((q) => [q.path, q.deterministicIds])).toEqual([[[refs.a, 'Minner'], ['JHl']]]);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 60,0,0', 'Linear pattern 1', 'Mirror 2']);
+  });
+
+  it("mirrors across a face of a pattern's copy, named by the copy's path under the pattern, by its id or its ref", async () => {
+    const page = assembly();
+    const first = await step(page, [...pair.slice(0, 2), { pattern: { type: 'linear', seeds: ['a'], direction: { instance: 'a', id: 'JHl' }, distance: '30 mm', count: 2, ref: 'row' } }, { mirror: { seeds: ['b'], plane: { path: ['row', 'Icopy'], id: 'JHK' }, ref: 'm' } }]);
+    if (!('value' in first)) throw new Error(first.error.message);
+    const { row, m } = first.value.refs;
+    const plane = (ref: string) => page.state().parametric[ref]!.parameters.find((p) => p.parameterId === 'mirrorPlane');
+    expect(plane(m!)).toMatchObject({ filled: [row, 'Icopy'] });
+    const again = await step(page, [{ mirror: { seeds: [first.value.refs.b!], plane: { path: [row!, 'Icopy'], id: 'JHK' }, ref: 'n' } }]);
+    if (!('value' in again)) throw new Error(again.error.message);
+    expect(plane(again.value.refs.n!)).toMatchObject({ filled: [row, 'Icopy'] });
+    expect(await step(page, [{ mirror: { seeds: [first.value.refs.b!], plane: { instance: row!, id: 'JHK' } } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('name a copy it made by its path') } });
+  });
+
   it('relates mates with a gear and a screw, named, as one step that one undo takes back', async () => {
     const page = assembly();
     const answer = await step(page, [
@@ -1284,6 +1311,47 @@ describe('onshapeChanges in an Assembly', () => {
     page.redo();
     await settle();
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair']);
+  });
+
+  it('inserts two parts, reads the tree, then fastens them by the ids the first part answered, all as one step that one undo takes back', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const read: string[][] = [];
+    const more = async (result: { refs: Record<string, string> }) => {
+      if (read.length > 0) return null;
+      read.push(page.tree());
+      return { plan: plan([{ mate: { type: 'fastened', between: [{ origin: result.refs.b }, { origin: result.refs.a }], ref: 'pair', name: 'Pair' } }]) };
+    };
+    const answer = (await changing.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan(pair.slice(0, 2)), more })) as Answer;
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(read).toEqual([['Part 1 <1> at 0,0,0', 'Part 1 <2> at 60,0,0']]);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair']);
+    expect(answer.value.refs).toEqual({ a: answer.value.added[0], b: answer.value.added[1], pair: answer.value.added[2] });
+    page.undo();
+    await settle();
+    expect(page.tree()).toEqual([]);
+  });
+
+  it('fixes, in a later part, an instance of an Assembly an earlier part replaced with a part', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    let sent = false;
+    const more = async () => (sent ? null : ((sent = true), { plan: plan([{ fix: 'sub' }]) }));
+    const answer = (await changing.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from: 'Assembly 2', ref: 'sub' } }, { replace: 'sub', with: { from: 'Part Studio 1', part: 'Part 1' } }]), more })) as Answer;
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(page.state().instances[answer.value.refs.sub!]).toMatchObject({ source: 'p1', fixed: true });
+  });
+
+  it('reads standard content once for a step, however many parts insert it', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const nut = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
+    const rest = [plan([{ insert: { from: nut, configuration: { Size: 'M8' }, at: [20, 0, 0] } }]), plan([{ insert: { from: nut, configuration: { Size: 'M8' }, at: [40, 0, 0] } }])];
+    const more = async () => (rest.length > 0 ? { plan: rest.shift() } : null);
+    const answer = (await changing.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from: nut, configuration: { Size: 'M8' } } }]), more })) as Answer;
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(answer.value.added).toHaveLength(3);
+    expect(page.standardCalls.filter((c) => c === 'getHierarchy')).toHaveLength(5);
   });
 
   it('inserts onto a connector made in the same step, which takes the instance there', async () => {

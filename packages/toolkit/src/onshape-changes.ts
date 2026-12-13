@@ -498,6 +498,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   const idle = () => Object.keys(((use('connection') as Any).connection as { waitingPromises: object }).waitingPromises).length === 0;
   // A step is being sent: its changes are in the undo list or on their way.
   let running = false;
+  // Whether the person asked the running step to stop: it stops before its next change, or at once
+  // while it waits for a package's next part, which `wake` ends.
+  let stopAsked = false;
+  let wake: (() => void) | undefined;
+  const late = Symbol('late');
+  const halted = Symbol('halted');
   function watch(raw: Any): void {
     if (watched.has(raw)) return;
     const observable = call(raw, 'getMessagesToServerObservable');
@@ -674,6 +680,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
    * One change, ready to send: `start` looks at the model as the changes before it left it, and
    * answers null when the model already is as the change would make it, so nothing is sent.
    */
+  /** What a step, or one part of it, added: ids, and by ref those it gave a ref. */
+  interface StepResult {
+    added: string[];
+    refs: Record<string, string>;
+  }
   interface Started {
     description: string;
     send(this: Started): Promise<void>;
@@ -754,7 +765,16 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   };
 
-  function prepare(plan: PlannedChange[], elementId: string, by: string, known: Map<string, { featureId: string; type: string }>, inserts: Map<PlannedChange, Insertable>): Prepared[] {
+  // `kept` holds each part and Variable feature as it was before the step first changed it, across all
+  // of a step's parts. One an earlier part made was not there before, so taken back it is gone.
+  function prepare(
+    plan: PlannedChange[],
+    elementId: string,
+    by: string,
+    known: Map<string, { featureId: string; type: string }>,
+    inserts: Map<PlannedChange, Insertable>,
+    kept: { parts: Map<string, string>; variables: Map<string, string>; atStart?: { parts: Set<string>; features: Set<string> } } = { parts: new Map(), variables: new Map() },
+  ): Prepared[] {
     // Each change's entry in Onshape's undo list names the package, so the person sees who made it
     // and an edit of their own never reads as the step's.
     const label = (text: string) => `${text} (${by})`;
@@ -791,6 +811,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return () => String(node(featureId).get('nodeId'));
     };
     const partNamed = (id: string) => partsNow().find((p) => p.id === id);
+    // Without Onshape's part list no part change is made, so none needs it.
+    const partIds = () => {
+      try {
+        return partsNow().map((p) => p.id);
+      } catch {
+        return [];
+      }
+    };
+    const first = kept.atStart === undefined;
+    kept.atStart ??= { parts: new Set(partIds()), features: new Set(features().map((n) => String(n.get('featureId')))) };
+    const atStart = kept.atStart;
     const part = (id: string) => partNamed(id) ?? (() => { throw fail('rejected', `${id} is no longer a part in this Part Studio.`); })();
     const node = (featureId: string) => {
       const found = nodeOf(featureId);
@@ -1099,7 +1130,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // A part's name, material and colour, each the message Onshape's own part list or dialog sends,
     // so each is one entry in its undo list.
     // Each part as it was before the step first changed it.
-    const partsBefore = new Map<string, string>();
+    const partsBefore = kept.parts;
     const partChanges = (change: Extract<PlannedChange, { part: string }>): Prepared[] => {
       const partList = use('partProperties');
       const id = change.part;
@@ -1123,12 +1154,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       };
       const strictly = (landed: () => boolean, start: () => Started | null): Prepared => ({
         start() {
-          if (!partsBefore.has(id)) partsBefore.set(id, state());
+          if (!partsBefore.has(id)) partsBefore.set(id, atStart.parts.has(id) ? state() : 'gone');
           return start();
         },
         landed,
         strict: true,
-        restored: () => state() === partsBefore.get(id),
+        restored: () => (partNamed(id) ? state() : 'gone') === partsBefore.get(id),
       });
       if (change.name !== undefined) {
         const named = () => part(id).name === change.name;
@@ -1473,14 +1504,16 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // a Variable feature counts only once the feature list shows it, and a refused one counts as
     // taken back once the feature list shows the feature as it was before the step, as it is now,
     // once no call waits and before anything is sent.
-    const before = new Map<string, string>();
+    const before = kept.variables;
     const looksNow = (featureId: string) => {
       const found = nodeOf(featureId);
       if (!found) return 'gone';
       const at = features().map((n) => n.get('featureId')).indexOf(featureId);
       return JSON.stringify([at, found.get('suppressed'), ((found.get('featureMsg') as Msg).parameters as Msg[]).map(holds)]);
     };
-    for (const { variableOf } of planned) if (variableOf !== undefined && !before.has(variableOf)) before.set(variableOf, looksNow(variableOf));
+    // Each Variable feature as the step found it, before its first part moved any of them.
+    if (first) for (const n of features()) if (n.get('featureType') === 'assignVariable') before.set(String(n.get('featureId')), looksNow(String(n.get('featureId'))));
+    for (const { variableOf } of planned) if (variableOf !== undefined && !before.has(variableOf)) before.set(variableOf, atStart.features.has(variableOf) ? looksNow(variableOf) : 'gone');
     return planned.map((pending) => {
       const featureId = pending.variableOf;
       if (featureId === undefined) return pending;
@@ -1917,7 +1950,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
   }
   // A mate, group or relation is a `mate`; only a mate itself is a `joint`, which relations and replicates take.
   type Known = { kind: 'instance' | 'mate' | 'connector' | 'folder' | 'parametric'; id?: string; assembly?: true; joint?: true };
-  async function prepareAssembly(plan: PlannedAssemblyChange[], elementId: string, by: string, known: Map<string, Known>, added: string[]): Promise<Prepared[]> {
+  // `insertable` is the step's, so every part of a step shares its reads of standard content.
+  async function prepareAssembly(
+    plan: PlannedAssemblyChange[],
+    elementId: string,
+    by: string,
+    known: Map<string, Known>,
+    added: string[],
+    insertable = insertables(elementId, 'assembly'),
+  ): Promise<Prepared[]> {
     const label = (text: string) => `${text} (${by})`;
     const tree = use('treeController');
     const specs = use('featureSpecs');
@@ -1929,6 +1970,18 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       if (ref) return () => ref.id!;
       if (!isInstance(given)) throw new RangeError(`${given} is not an instance at the top of this Assembly or in one of its folders, nor a ref an earlier change in this step gave.`);
       return () => given;
+    };
+    // A face or edge's instance, by its id or ref, or by its path from the top, whose first step may
+    // be a ref too. A copy a pattern or mirror made sits under the pattern's id.
+    const ownerOf = (given: { instance: string } | { path: string[] }): (() => string[]) => {
+      const path = 'path' in given ? given.path : [given.instance];
+      const ref = known.get(path[0]!);
+      if (ref ? ref.kind === 'parametric' : isParametric(path[0]!)) {
+        if (path.length === 1) throw new RangeError(`${path[0]} is a pattern or mirror, not an instance: name a copy it made by its path, [${path[0]}, the copy's instance id], as the selection gives it.`);
+        return () => [ref ? ref.id! : path[0]!, ...path.slice(1)];
+      }
+      const top = instance(path[0]!);
+      return () => [top(), ...path.slice(1)];
     };
     const feature = (given: string, connectorOnly = false): (() => string) => {
       const ref = known.get(given);
@@ -2023,7 +2076,6 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         return copy;
       });
     };
-    const insertable = insertables(elementId, 'assembly');
     // Onshape's own rename, which its assembly tree builds.
     const renaming = (id: () => string, name: string): Prepared => {
       const named = () => featureOf(id()).name_ === name;
@@ -2168,9 +2220,9 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const parameter = (f: Msg, id: string) => (f.parameters as Msg[]).find((p) => p.parameterId === id) ?? (() => { throw shapeless(); })();
         const seedsOf = (ids: string[]) => ids.map(instance);
         const occurrences = (ids: (() => string)[]) => ids.map((id) => make('assembly.GBTMIndividualOccurrenceQuery', { path: [id()] }));
-        const onInstance = (given: { instance: string; id: string }) => {
-          const owner = instance(given.instance);
-          return () => make('assembly.GBTMIndividualQueryWithOccurrence', { path: [owner()], deterministicIds: [given.id], entityQuery: '' });
+        const onInstance = (given: ({ instance: string } | { path: string[] }) & { id: string }) => {
+          const owner = ownerOf(given);
+          return () => make('assembly.GBTMIndividualQueryWithOccurrence', { path: owner(), deterministicIds: [given.id], entityQuery: '' });
         };
         const quantity = (text: string, kind: 'distance' | 'angle') => {
           const literal = /^\s*(\d+(?:\.\d+)?)\s*(mm|cm|m|in|ft|deg|rad)\s*$/.exec(text);
@@ -2246,7 +2298,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         } else {
           const seeds = seedsOf(change.mirror.seeds);
           const face = change.mirror.plane;
-          const owner = instance(face.instance);
+          const owner = ownerOf(face);
           ({ ref } = change.mirror);
           kind = 'parametric';
           what = 'Mirror';
@@ -2254,7 +2306,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             const f = feature('assembly.mirror.GBTMAssemblyMirrorFeature', 'assemblyMirror');
             parameter(f, 'seedInstances').queries = occurrences(seeds);
             // The plane is a mate connector Onshape makes on the face, as its dialog does.
-            const plane = () => make('assembly.GBTMInferenceQueryWithOccurrence', { path: [owner()], deterministicIds: [face.id], inferenceType: 2 });
+            const plane = () => make('assembly.GBTMInferenceQueryWithOccurrence', { path: owner(), deterministicIds: [face.id], inferenceType: 2 });
             return { node: make('assembly.mirror.GBTAssemblyMirror', { mirrorFeature: f }), feature: f, plane };
           };
         }
@@ -2526,7 +2578,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         // Onshape offers no fix for an instance of an Assembly: it takes the message and an undo
         // entry, and fixes nothing. One an earlier change replaces is checked as it is sent.
         const later = replacing.has(given) || replacing.has('*');
-        const ofAssembly = () => (known.has(given) && !later ? known.get(given)!.assembly === true : assembly().tree.get(pathOf(id()) ?? id())?.type === 1);
+        // An instance not made yet is of what its insert planned. One made, such as by an earlier part
+        // of the step, is read as it is now, since a replace may have changed it.
+        const planned = known.get(given);
+        const ofAssembly = () => (planned && planned.id === undefined && !later ? planned.assembly === true : assembly().tree.get(pathOf(id()) ?? id())?.type === 1);
         const noFix = () => new RangeError(`${given} is an instance of an Assembly, and Onshape fixes and unfixes only instances of parts.`);
         if (fixing && !later && ofAssembly()) throw noFix();
         const wanted = fixing ? change.fixed : change.hidden;
@@ -2791,7 +2846,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return { entries };
   }
 
-  async function runStep(kind: Kind, plan: PlannedChange[] | PlannedAssemblyChange[], target: string, by: string): Promise<{ added: string[]; refs: Record<string, string> }> {
+  async function runStep(kind: Kind, plan: PlannedChange[] | PlannedAssemblyChange[], target: string, by: string, progress: (done: number, of: number) => void, more?: (result: StepResult) => unknown): Promise<StepResult> {
     if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
     const where = tabName[kind];
     // The step was asked for in the tab that was on screen then; a step that waited its turn may find another, or none.
@@ -2814,7 +2869,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     // Every change is checked and built before the first is sent.
     // An Assembly step reads what it needs from Onshape here; a Part Studio's is planned once no
     // call waits, below, from the feature list as every edit sent so far left it.
-    let prepared = kind === 'assembly' ? await prepareAssembly(plan as PlannedAssemblyChange[], elementId, by, knownInAssembly, added) : [];
+    const inAssembly = kind === 'assembly' ? insertables(elementId, 'assembly') : undefined;
+    let prepared = kind === 'assembly' ? await prepareAssembly(plan as PlannedAssemblyChange[], elementId, by, knownInAssembly, added, inAssembly) : [];
     // What a Part Studio inserts is looked up here too; the rest of its step does not depend on it.
     const inserts = new Map<PlannedChange, Insertable>();
     if (kind === 'partStudio') {
@@ -2847,7 +2903,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
     // A dialog Onshape opened while the step waited, such as from its toolbar, shows by now.
     editOpen();
-    if (kind === 'partStudio') prepared = prepare(plan as PlannedChange[], elementId, by, known, inserts);
+    const kept = { parts: new Map<string, string>(), variables: new Map<string, string>() };
+    if (kind === 'partStudio') prepared = prepare(plan as PlannedChange[], elementId, by, known, inserts, kept);
     const before = [...lists.undoStrings];
     const othersAtStart = others;
     const failingBefore = failingNow();
@@ -2861,8 +2918,54 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         return false;
       }
     };
+    // What the step has added so far, by id and by ref.
+    const result = (): StepResult => {
+      if (kind === 'assembly') return { added: [...added], refs: Object.fromEntries([...knownInAssembly].filter(([, value]) => value.id !== undefined).map(([key, value]) => [key, value.id!])) };
+      // Only added features are known by more than their id: by their ref, if they have one.
+      const refs = Object.fromEntries([...known].filter(([key, value]) => key !== value.featureId).map(([key, value]) => [key, value.featureId]));
+      return { added: [...new Set([...known.values()].filter((value) => value.type !== 'input').map((value) => value.featureId))], refs };
+    };
+    const stopped = (done: number, of: number) => fail('cancelled', done === 0 ? 'Stopped before the first change.' : `Stopped after ${done} of ${of} changes.`);
+    // A step in parts asks the package's function for its next part with what the last one added,
+    // and waits for it no longer than a minute, or until the person stops the step.
+    const nextPart = async (part: StepResult, done: number): Promise<PlannedChange[] | PlannedAssemblyChange[] | null> => {
+      if (stopAsked) throw stopped(done, done);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const answer = await new Promise<unknown>((resolve, reject) => {
+        timer = setTimeout(() => resolve(late), 60_000);
+        wake = () => resolve(halted);
+        Promise.resolve()
+          .then(() => more!(part))
+          .then(resolve, reject);
+      })
+        .catch((error: unknown) => {
+          throw fail('failed', error instanceof Error ? error.message : String(error));
+        })
+        .finally(() => {
+          clearTimeout(timer);
+          wake = undefined;
+        });
+      if (answer === halted || stopAsked) throw stopped(done, done);
+      if (answer === late) throw fail('failed', 'The package sent no more changes, nor ended the step, within a minute.');
+      if (answer === null) return null;
+      const given = answer as { plan?: unknown; error?: { code?: unknown; message?: unknown } };
+      if (given.error) throw fail(String(given.error.code), String(given.error.message));
+      if (!Array.isArray(given.plan)) throw fail('failed', 'The package sent changes cadflow cannot read.');
+      return given.plan as PlannedChange[] | PlannedAssemblyChange[];
+    };
+    // Every part's changes, for the check at the end.
+    const all: Prepared[] = [];
+    let offset = 0;
+    // What earlier parts answered, so each part answers only what it added itself.
+    let answered: StepResult = { added: [], refs: {} };
+    progress(0, prepared.length);
     try {
-      for (const [index, pending] of prepared.entries()) {
+      for (;;) {
+      all.push(...prepared);
+      const total = offset + prepared.length;
+      for (const [at, pending] of prepared.entries()) {
+        const index = offset + at;
+        if (stopAsked) throw stopped(index, total);
         if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
         let started: Started | null = null;
         let versionBefore = '';
@@ -2879,7 +2982,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           // Reading what a change needs can take a while: another edit sent meanwhile stops the step
           // before this one goes or is passed over, as what it read may already be gone.
           if (kind === 'assembly' && foreign()) throw fail('failed', made.length > 0 ? 'cadflow sent nothing more.' : 'Another edit was sent from this tab during the step, so cadflow sent nothing.');
-          if (!started) continue;
+          // A change the model already shows sends nothing, and is done all the same.
+          if (!started) {
+            progress(index + 1, total);
+            continue;
+          }
           versionBefore = modelVersion();
           await started.send();
         } catch (error) {
@@ -2963,12 +3070,40 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         }
         made.push(started.description);
         madeBy.push(pending);
+        progress(index + 1, total);
+      }
+      offset = total;
+      if (!more) break;
+      const whole = result();
+      const part = { added: whole.added.filter((id) => !answered.added.includes(id)), refs: Object.fromEntries(Object.entries(whole.refs).filter(([key]) => !Object.hasOwn(answered.refs, key))) };
+      answered = whole;
+      const next = await nextPart(part, offset);
+      if (next === null) break;
+      // A ref names one thing for the whole step, as it does within one part.
+      for (const [at, change] of (next as object[]).entries()) {
+        const ref = (Object.values(change)[0] as { ref?: unknown } | undefined)?.ref;
+        if (typeof ref === 'string' && Object.hasOwn(whole.refs, ref)) throw fail('invalid-args', `Change ${at + 1} of this part gives the ref ${ref}, which an earlier part gave already.`);
+      }
+      // The next part is planned as the first was, from the model as the step and the reads left it.
+      const missing = broken(`${kind}.change`, extrasFor(kind, next));
+      if (missing && 'error' in missing) throw fail(missing.error.code, missing.error.message);
+      if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
+      if (kind === 'assembly') prepared = await prepareAssembly(next as PlannedAssemblyChange[], elementId, by, knownInAssembly, added, inAssembly);
+      const nextInserts = new Map<PlannedChange, Insertable>();
+      if (kind === 'partStudio') {
+        const insertable = insertables(elementId, 'partStudio');
+        for (const change of next as PlannedChange[]) if ('insert' in change) nextInserts.set(change, await insertable(change.insert.from, change.insert.part, change.insert.configuration));
+      }
+      await quiet(() => idle() && (kind !== 'assembly' || viewCurrent()));
+      editOpen();
+      if (kind === 'partStudio') prepared = prepare(next as PlannedChange[], elementId, by, known, nextInserts, kept);
+      progress(offset, offset + prepared.length);
       }
       // A variable set to what it already held sends nothing, and must build all the same.
-      const mustBuild = new Set(prepared.map((pending) => pending.mustBuild?.()).filter((id) => id !== undefined));
-      const broken = [...failingNow()].filter((id) => !failingBefore.has(id) || mustBuild.has(id)).map(nameOf);
-      if (broken.length > 0) {
-        const why = broken.map(([name, message]) => `${name}: ${message || 'it fails to build.'}`).join(' ');
+      const mustBuild = new Set(all.map((pending) => pending.mustBuild?.()).filter((id) => id !== undefined));
+      const failingAfter = [...failingNow()].filter((id) => !failingBefore.has(id) || mustBuild.has(id)).map(nameOf);
+      if (failingAfter.length > 0) {
+        const why = failingAfter.map(([name, message]) => `${name}: ${message || 'it fails to build.'}`).join(' ');
         throw fail('rejected', `Onshape could not build the result. ${why}`);
       }
     } catch (error) {
@@ -3015,15 +3150,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       } finally {
         clearInterval(looking);
       }
+      if (error instanceof Failure && codeOf(error) === 'cancelled') throw fail('cancelled', `${error.message} ${made.length > 0 ? 'cadflow took them back.' : 'Nothing was changed.'}`);
       throw error;
     }
     await remember(elementId, made, before, othersAtStart);
-    if (kind === 'assembly') {
-      return { added, refs: Object.fromEntries([...knownInAssembly].filter(([, value]) => value.id !== undefined).map(([key, value]) => [key, value.id!])) };
-    }
-    // Only added features are known by more than their id: by their ref, if they have one.
-    const refs = Object.fromEntries([...known].filter(([key, value]) => key !== value.featureId).map(([key, value]) => [key, value.featureId]));
-    return { added: [...new Set([...known.values()].filter((value) => value.type !== 'input').map((value) => value.featureId))], refs };
+    return result();
   }
 
   function lookFor(piece: string): boolean {
@@ -3178,6 +3309,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       });
     },
     call(name, args) {
+      if (name === 'step.stop') {
+        if (running) stopAsked = true;
+        wake?.();
+        return { value: { stopped: running } };
+      }
       if (name === 'assembly.configuration') return readConfiguration(args);
       if (name === 'assembly.mateValues') return readMateValues(args);
       if (name === 'onshape.undo' || name === 'onshape.redo') return undoCall(name, args);
@@ -3186,7 +3322,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const missing = broken(name, [...needs[kind], ...extrasFor(kind, (args as { plan?: unknown } | null)?.plan)]);
       if (missing) return missing;
       const where = kind === 'partStudio' ? 'a Part Studio' : 'an Assembly';
-      const { plan, elementId, by, workspaceId, tab } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown; tab?: unknown };
+      const { plan, elementId, by, workspaceId, tab, progress, more } = args as { plan: PlannedChange[] | PlannedAssemblyChange[]; elementId?: unknown; by?: unknown; workspaceId?: unknown; tab?: unknown; progress?: unknown; more?: unknown };
       if (tab !== undefined && typeof tab !== 'string') return { error: { code: 'invalid-args', message: `Give ${name} the id of ${where} as its tab, or no tab for the one on screen.` } };
       // A step to another tab opens it for the step, and the tab on screen can be any.
       const given = typeof tab === 'string';
@@ -3202,8 +3338,17 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const target = typeof tab === 'string' ? tab : elementId;
       const run = queue.then(async () => {
         running = true;
+        stopAsked = false;
         stepWorkspace = workspaceId;
         let went = false;
+        // How far the step has got goes to whoever asked, and a fault there never stops the step.
+        const report = (done: number, of: number) => {
+          try {
+            if (typeof progress === 'function') progress(done, of);
+          } catch {
+            // Only the report is lost.
+          }
+        };
         try {
           if (given) {
             const found = (call(documentModel(), 'getElements') as Node[]).find((t) => t.get('elementId') === tab);
@@ -3218,7 +3363,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             went = true;
             await open(target, kind);
           }
-          return await runStep(kind, plan, target, typeof by === 'string' ? by : 'cadflow');
+          return await runStep(kind, plan, target, typeof by === 'string' ? by : 'cadflow', report, typeof more === 'function' ? (more as (result: StepResult) => unknown) : undefined);
         } finally {
           // Back to the tab the person was on, unless they went to another meanwhile. The step's
           // answer stands whatever happens on the way back.
@@ -3231,6 +3376,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           };
           if (went && (onTab(target) || none())) await open(elementId, null).catch(() => {});
           running = false;
+          stopAsked = false;
           stepWorkspace = undefined;
         }
       });
@@ -3249,6 +3395,6 @@ export function withChanges(page: OnshapePage, changes: OnshapeChanges): Onshape
     workspace: () => page.workspace(),
     watch: (kind, fn) => page.watch(kind, fn),
     selfTest: (commit) => [...page.selfTest(commit), ...changes.selfTest(commit)],
-    call: (name, args) => (['partStudio.change', 'assembly.change', 'assembly.configuration', 'assembly.mateValues', 'onshape.undo', 'onshape.redo'].includes(name) ? changes.call(name, args) : page.call(name, args)),
+    call: (name, args) => (['partStudio.change', 'assembly.change', 'assembly.configuration', 'assembly.mateValues', 'onshape.undo', 'onshape.redo', 'step.stop'].includes(name) ? changes.call(name, args) : page.call(name, args)),
   };
 }
