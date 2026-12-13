@@ -1,3 +1,4 @@
+import { reservedIds } from '@cadflow/contracts/package';
 import { packageTabScheme } from '@cadflow/contracts/package-tab';
 import type { Approvals } from '@cadflow/control/approvals';
 import type { Programs } from '@cadflow/control/programs';
@@ -20,8 +21,6 @@ export interface Browser {
   checkAll: (options?: { asked?: boolean }) => Promise<CheckResult>;
   /** Shows one quiet message. */
   say: (text: string) => void;
-  /** Shows one message about something that went wrong. */
-  warn: (text: string) => void;
   chooseFolder: () => Promise<string | null>;
   installs: PackageInstalls;
   tour: Tour;
@@ -117,11 +116,12 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({
     id: 'packages.addFolder',
     title: 'Add a package from a folder',
+    // Answers what waits for the person's review, or nothing when they cancel.
     run: async () => {
       const path = await browser.chooseFolder();
-      if (path === null) return;
+      if (path === null) return undefined;
       shell().setScreen('packages');
-      await browser.installs.install(path);
+      return await browser.installs.install(path);
     },
   });
   add({ id: 'bars.hide', title: 'Hide the tabs and address bar', available: () => !shell().hidden, run: () => settings.set('shell.hidden', true) });
@@ -169,13 +169,13 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   // The bar and the Programs screen name the change the person saw; the palette answers the first
   // as it was when they chose, which a change ending meanwhile does not pass to the next.
   const first = () => approvals.waiting?.id;
-  // Nothing that runs these waits on the answer, so a choice that could not be saved says so here.
-  // The change keeps waiting, for the person to try again.
+  // A choice that could not be saved says so in the toolbar, as every failure does. The change keeps
+  // waiting, for the person to try again.
   const saving = async (choice: Promise<void>) => {
     try {
       await choice;
     } catch (error) {
-      if (error instanceof OperationError && error.code === 'not-saved') browser.warn(`Your choice could not be saved, so nothing changed. ${error.message}`);
+      if (error instanceof OperationError && error.code === 'not-saved') throw new OperationError('not-saved', `Your choice could not be saved, so nothing changed. ${error.message}`, { cause: error });
       throw error;
     }
   };
@@ -198,4 +198,20 @@ export function registerBrowserCommands(commands: Commands, browser: Browser): v
   add({ id: 'outside.readHere', title: 'Let outside programs only read this document', person: true, available: choosable, capture: here, run: choose('read') });
   add({ id: 'outside.askHere', title: 'Ask before outside programs change this document', person: true, available: choosable, capture: here, run: choose('ask') });
   add({ id: 'outside.allowHere', title: 'Let outside programs change this document', person: true, available: choosable, capture: here, run: choose('allow') });
+}
+
+/**
+ * Says why a command failed, whoever in cadflow asked for it: a key, a menu, a button or the
+ * palette. Nobody waits on those answers, so this is the one place a failure shows. An outside
+ * program gets the failure in its own answer.
+ */
+export function sayFailures(commands: Commands, report: { log: (text: string) => void; warn: (text: string) => void }): void {
+  commands.onFinished((event, error) => {
+    if (!event.error || event.source === 'outside') return;
+    // Keys, the menu, the palette and cadflow's own buttons offer a command of cadflow's only while it
+    // can run, so this was a second click or a race.
+    if (event.error.code === 'not-available' && reservedIds.includes(event.command.split('.')[0]!)) return;
+    report.log(`${event.command}: ${error instanceof OperationError ? error.message : String(error)}`);
+    report.warn(event.error.message);
+  });
 }

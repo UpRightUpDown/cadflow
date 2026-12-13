@@ -151,6 +151,8 @@ export function GetPackages({ installs }: { installs: PackageInfo[] }) {
       },
     );
   };
+  // packages.chooseFolder runs the packages.addFolder command, as the palette does, and its answer
+  // lets this screen show a failure next to the button, as Get does.
   const folder = () => {
     setError(null);
     call(packagesChooseFolder, {}).catch((failure: unknown) => setError(failureMessage(failure)));

@@ -1701,6 +1701,14 @@ describe('changes outside programs ask for', () => {
     expect(await vi.waitUntil(() => runs()[1])).not.toHaveProperty('outside');
   });
 
+  // No caller waits for a command a package's screen runs, so its failure goes in the package's log.
+  it('logs under the package a command its screen runs that cannot run now', async () => {
+    const { packages, logged } = setUp({ packagesJson: '{ "on": ["acme.views"] }' });
+    ready(packages);
+    packages.pages.receive(1, { type: 'runCommand', package: 'acme.views', command: 'acme.views.turn' });
+    expect(await vi.waitUntil(() => logged.find((line) => line.startsWith('acme.views: acme.views.turn')))).toBeDefined();
+  });
+
   it('ends what waits for the person when its tab closes or loads again', () => {
     const signals: AbortSignal[] = [];
     const { packages } = setUp({ ask: (_request, ended) => (signals.push(ended), new Promise(() => {})) });

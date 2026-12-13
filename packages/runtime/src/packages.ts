@@ -234,6 +234,7 @@ export class Packages {
       notify: (pkg, text, given) => this.#notify(pkg, text, given),
       serve: (pkg, request) => this.#serve(pkg, request, 'page'),
       // Run for the programs whose call runs in its tab, it is theirs, as its package's code clicked it.
+      // No caller waits for the answer, so a failure also goes in the package's log, even one run as outside.
       runCommand: (pkg, command) =>
         void this.#commands.run(command, { source: programsNow().length > 0 ? 'outside' : 'shell' }).catch((error: unknown) => {
           this.#log('warn', pkg, `${command}: ${error instanceof Error ? error.message : String(error)}`);
