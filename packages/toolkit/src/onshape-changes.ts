@@ -743,14 +743,15 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     }
   };
 
-  // `kept` holds each part and Variable feature as it was before the step first changed it, across all of a step's parts.
+  // `kept` holds each part and Variable feature as it was before the step first changed it, across all
+  // of a step's parts. One an earlier part made was not there before, so taken back it is gone.
   function prepare(
     plan: PlannedChange[],
     elementId: string,
     by: string,
     known: Map<string, { featureId: string; type: string }>,
     inserts: Map<PlannedChange, Insertable>,
-    kept: { parts: Map<string, string>; variables: Map<string, string> } = { parts: new Map(), variables: new Map() },
+    kept: { parts: Map<string, string>; variables: Map<string, string>; atStart?: { parts: Set<string>; features: Set<string> } } = { parts: new Map(), variables: new Map() },
   ): Prepared[] {
     // Each change's entry in Onshape's undo list names the package, so the person sees who made it
     // and an edit of their own never reads as the step's.
@@ -788,6 +789,16 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       return () => String(node(featureId).get('nodeId'));
     };
     const partNamed = (id: string) => partsNow().find((p) => p.id === id);
+    // Without Onshape's part list no part change is made, so none needs it.
+    const partIds = () => {
+      try {
+        return partsNow().map((p) => p.id);
+      } catch {
+        return [];
+      }
+    };
+    kept.atStart ??= { parts: new Set(partIds()), features: new Set(features().map((n) => String(n.get('featureId')))) };
+    const atStart = kept.atStart;
     const part = (id: string) => partNamed(id) ?? (() => { throw fail('rejected', `${id} is no longer a part in this Part Studio.`); })();
     const node = (featureId: string) => {
       const found = nodeOf(featureId);
@@ -1120,12 +1131,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       };
       const strictly = (landed: () => boolean, start: () => Started | null): Prepared => ({
         start() {
-          if (!partsBefore.has(id)) partsBefore.set(id, state());
+          if (!partsBefore.has(id)) partsBefore.set(id, atStart.parts.has(id) ? state() : 'gone');
           return start();
         },
         landed,
         strict: true,
-        restored: () => state() === partsBefore.get(id),
+        restored: () => (partNamed(id) ? state() : 'gone') === partsBefore.get(id),
       });
       if (change.name !== undefined) {
         const named = () => part(id).name === change.name;
@@ -1477,7 +1488,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const at = features().map((n) => n.get('featureId')).indexOf(featureId);
       return JSON.stringify([at, found.get('suppressed'), ((found.get('featureMsg') as Msg).parameters as Msg[]).map(holds)]);
     };
-    for (const { variableOf } of planned) if (variableOf !== undefined && !before.has(variableOf)) before.set(variableOf, looksNow(variableOf));
+    for (const { variableOf } of planned) if (variableOf !== undefined && !before.has(variableOf)) before.set(variableOf, atStart.features.has(variableOf) ? looksNow(variableOf) : 'gone');
     return planned.map((pending) => {
       const featureId = pending.variableOf;
       if (featureId === undefined) return pending;

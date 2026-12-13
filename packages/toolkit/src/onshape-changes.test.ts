@@ -1520,6 +1520,16 @@ describe('onshapeChanges', () => {
       expect(page.lists.undoStrings).toEqual([]);
     });
 
+    it('takes back a variable an earlier part added and a later part set, to none at all', async () => {
+      const page = studio();
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const { more } = parts(plan([{ setVariable: 'width', expression: '60 mm' }]), { error: { code: 'no-room', message: 'No room for the lid.' } });
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ addVariable: { name: 'width', expression: '40 mm' } }]), more });
+      expect(answer).toEqual({ error: { code: 'no-room', message: 'No room for the lid.' } });
+      expect(page.features()).toEqual([]);
+      expect(page.lists.undoStrings).toEqual([]);
+    });
+
     it('stops at once when asked while it waits for the next part', async () => {
       const page = studio();
       const changes = onshapeChanges({ fail: [] }, page.root);

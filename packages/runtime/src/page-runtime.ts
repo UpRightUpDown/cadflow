@@ -795,8 +795,8 @@ export function startPage(host: PageHost): void {
       if (sending) return { error: { code: 'busy', message: 'Wait for step.change to answer before you send the next part.' } };
       sending = true;
       const sent = chained(given, (planned) => {
-        // The step may have ended while a handler held this part.
-        if (ended) return Promise.resolve('error' in ended ? ended : { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } });
+        // The step, or the function, may have ended while a handler held this part.
+        if (ended || finished) return Promise.resolve(ended && 'error' in ended ? ended : { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } });
         return new Promise<ToolkitAnswer>((resolve) => {
           packageWaits = resolve;
           if (whole) {
