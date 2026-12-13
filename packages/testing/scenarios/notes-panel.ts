@@ -31,7 +31,7 @@ const attribute = (node: DomNode, name: string) => {
 const textOf = (node: DomNode): string => (node.nodeValue ?? '') + [...(node.children ?? []), ...(node.shadowRoots ?? [])].map(textOf).join('');
 // The box of the first element `test` picks, looked for through the closed shadow roots a package's
 // interface lives in, which only DevTools sees into.
-async function boxOf(page: Page, what: string, test: (node: DomNode, host: DomNode | null) => boolean): Promise<Box> {
+async function nodeOf(page: Page, test: (node: DomNode, host: DomNode | null) => boolean): Promise<DomNode | null> {
   const { root } = (await page.send('DOM.getDocument', { depth: -1, pierce: true })) as { root: DomNode };
   const walk = (node: DomNode, host: DomNode | null): DomNode | null => {
     const inside = attribute(node, 'data-cadflow-screen') !== undefined ? node : host;
@@ -42,7 +42,10 @@ async function boxOf(page: Page, what: string, test: (node: DomNode, host: DomNo
     }
     return null;
   };
-  const found = walk(root, null);
+  return walk(root, null);
+}
+async function boxOf(page: Page, what: string, test: (node: DomNode, host: DomNode | null) => boolean): Promise<Box> {
+  const found = await nodeOf(page, test);
   assert.ok(found, `${what} is not on the page.`);
   const { model } = (await page.send('DOM.getBoxModel', { nodeId: found.nodeId })) as { model: { border: number[] } };
   const [left, top, right, , , bottom] = model.border as [number, number, number, number, number, number];
@@ -174,14 +177,21 @@ try {
   await page.read(`document.body.dataset.osTheme = ${JSON.stringify(theme === 'dark' ? 'light' : 'dark')}`);
   // The pointer, left where a drag ended, would show a button hovered: it rests on an empty part of the view.
   await mouse(page, 'mouseMoved', { x: 700, y: 130 }, false);
-  // The panel takes the theme, and its buttons fade to the theme's colours.
-  const themed = `(() => {
-    const hosts = [...document.querySelectorAll('[data-cadflow-screen]')];
-    const fading = document.getAnimations().some((a) => a.effect?.target?.getRootNode?.().host?.hasAttribute('data-cadflow-screen'));
-    return hosts.length > 0 && hosts.every((h) => h.getAttribute('data-theme') === ${JSON.stringify(theme === 'dark' ? 'light' : 'dark')}) && !fading;
-  })()`;
-  for (const until = Date.now() + 10_000; (await drawn(), !(await page.read<boolean>(themed))); ) {
-    assert.ok(Date.now() < until, 'The panel did not take the other theme within 10 s.');
+  // The panel takes the theme: wait until it stands fully shown and its button has faded to the
+  // theme's surface, as DevTools reads them inside the closed shadow root.
+  await page.send('CSS.enable');
+  const surface = theme === 'dark' ? 'rgb(255, 255, 255)' : 'rgb(34, 36, 40)';
+  const styleOf = async (test: (node: DomNode, host: DomNode | null) => boolean, name: string) => {
+    const node = await nodeOf(page, test);
+    if (!node) return undefined;
+    const { computedStyle } = (await page.send('CSS.getComputedStyleForNode', { nodeId: node.nodeId })) as { computedStyle: { name: string; value: string }[] };
+    return computedStyle.find((style) => style.name === name)?.value;
+  };
+  for (const until = Date.now() + 10_000; ; await drawn()) {
+    const opacity = await styleOf((node, host) => notes(host) && node.nodeName === 'SECTION', 'opacity');
+    const button = await styleOf((node, host) => notes(host) && node.nodeName === 'BUTTON' && textOf(node).trim() === 'Copy details', 'background-color');
+    if (opacity === '1' && button === surface) break;
+    assert.ok(Date.now() < until, `The panel did not take the other theme within 10 s: opacity ${opacity}, button ${button}.`);
   }
   await app.screenshot(`marks-${theme === 'dark' ? 'light' : 'dark'}-theme`);
   await page.read(`document.body.dataset.osTheme = ${JSON.stringify(theme)}`);
