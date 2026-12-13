@@ -1,6 +1,6 @@
 # Use the toolkit
 
-The toolkit is how a package reads and changes the model and controls the 3D view. It is the `document`, `documents`, `partStudio`, `assembly`, `variableStudio`, `view`, `selection` and `onshape` parts of `cadflow`. Each function works through Onshape's own page, so it needs no API key, and none hands your code a raw Onshape object. The [reference](../reference.md#page-code) lists every function, with the places it works in, what it answers and the errors it throws.
+The toolkit is how a package reads and changes the model and controls the 3D view. It is the `document`, `documents`, `partStudio`, `assembly`, `variableStudio`, `drawing`, `view`, `selection` and `onshape` parts of `cadflow`. Each function works through Onshape's own page, so it needs no API key, and none hands your code a raw Onshape object. The [reference](../reference.md#page-code) lists every function, with the places it works in, what it answers and the errors it throws.
 
 Reading the model and turning the view never change the model. [Change the model](08_changing-the-model.md) says how a package changes it.
 

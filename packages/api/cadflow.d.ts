@@ -7,10 +7,10 @@
 
 /**
  * A place a function or command works in. `onshape` is any Onshape document. `partStudio`,
- * `assembly` and `variableStudio` are the kind of tab the document shows. `app` is your host code, which runs in your
+ * `assembly`, `variableStudio` and `drawing` are the kind of tab the document shows. `app` is your host code, which runs in your
  * package's host with or without a document open: a command in the app place runs there.
  */
-export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio';
+export type Place = 'app' | 'onshape' | 'partStudio' | 'assembly' | 'variableStudio' | 'drawing';
 
 /** A setting's value: `true` or `false` for an on/off setting, a number for a number, a list of texts for several choices and a list, and text for the rest. */
 export type SettingValue = boolean | string | number | string[];
@@ -1759,6 +1759,10 @@ export interface FunctionMap extends PackageFunctions {
   'cadflow.view.moveDrawing': { args: { id: string; frame: Frame }; result: Record<string, never> };
   /** The same as a drawing's `remove()`, for the caller's drawing `id`. */
   'cadflow.view.removeDrawing': { args: { id: string }; result: Record<string, never> };
+  /** The same as `cadflow.drawing.selection()`. */
+  'cadflow.drawing.selection': { args: Record<string, never>; result: string[] };
+  /** The same as `cadflow.drawing.entities()`. */
+  'cadflow.drawing.entities': { args: Record<string, never>; result: DrawingEntity[] };
   /** The same as `cadflow.onshape.commands()`. */
   'cadflow.onshape.commands': { args: Record<string, never>; result: OnshapeCommand[] };
   /** The same as `cadflow.onshape.run(id, values)`. */
@@ -3334,6 +3338,51 @@ export interface OnshapeCommand {
   feature?: string;
 }
 
+/** One thing on the sheet a Drawing shows. */
+export interface DrawingEntity {
+  /** Its handle, which the Drawing keeps for as long as the entity exists, such as `'100000EA'`. */
+  handle: string;
+  /** Its kind, as the Drawing names it: `OnshapeViewObject` for a view, or a CAD kind such as `AcDbLine`, `AcDbMText` or `AcDbCircle`. */
+  type: string;
+  /** The name of its layer, such as `Viewports` or `TITLE_BLOCK`. */
+  layer: string;
+  /** Whether the Drawing hides it. */
+  hidden: boolean;
+}
+
+/**
+ * The Drawing on screen. Part of the toolkit. A Drawing's editor is a program of its own, in a
+ * frame of its own: cadflow reads what it holds through the editor's own code. `cadflow.onshape`
+ * lists, runs and closes its commands.
+ */
+export interface DrawingTools {
+  /**
+   * Answers the handles of what is selected in the Drawing on screen.
+   * @places drawing
+   * @throws wrong-place The tab on screen is not a Drawing.
+   * @throws not-available The Drawing has not loaded yet, or it has changed and cadflow cannot find its selection.
+   * @throws failed The Drawing answered in a shape cadflow does not expect.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const selected = await cadflow.drawing.selection();
+   * cadflow.log(`${selected.length} selected`);
+   */
+  selection(): Promise<string[]>;
+  /**
+   * Answers what is on the sheet the Drawing shows, once it has loaded: its views, lines, notes and
+   * the title block's own entities.
+   * @places drawing
+   * @throws wrong-place The tab on screen is not a Drawing.
+   * @throws not-available The Drawing has not loaded yet, or it has changed and cadflow cannot find its entities.
+   * @throws failed The Drawing did not finish loading its sheet in time, or answered in a shape cadflow does not expect.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const views = (await cadflow.drawing.entities()).filter((entity) => entity.type === 'OnshapeViewObject');
+   * cadflow.log(`${views.length} views on this sheet`);
+   */
+  entities(): Promise<DrawingEntity[]>;
+}
+
 /**
  * Onshape's own commands: what its toolbar and tool search offer. Part of the toolkit. Running one
  * does what its button does, through Onshape's own code, so most open Onshape's dialog for the
@@ -3342,12 +3391,14 @@ export interface OnshapeCommand {
 export interface OnshapeTools {
   /**
    * Lists the commands Onshape's tool search offers in the tab on screen: a Part Studio's features,
-   * an Assembly's tools, or a sketch's tools while one is open.
-   * @places partStudio, assembly
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly.
+   * an Assembly's tools, or a sketch's tools while one is open. In a Drawing, it lists the Drawing's
+   * own commands as its command line knows them, such as `OSCREATEHATCH` or `OSNOTE`, each labelled
+   * with its id, since the Drawing names them no other way. Onshape's own start with `OS`.
+   * @places partStudio, assembly, drawing
+   * @throws wrong-place The tab on screen is not a Part Studio, an Assembly or a Drawing.
    * @throws busy Onshape is still loading the tab.
-   * @throws not-available Onshape's page has changed and cadflow cannot find its commands.
-   * @throws failed Onshape refused the call. The message says why.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its commands, or the Drawing's editor has not loaded yet.
+   * @throws failed Onshape refused the call, or the Drawing did not list its commands in time. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const commands = await cadflow.onshape.commands();
@@ -3361,16 +3412,18 @@ export interface OnshapeTools {
    * `true` or `false` for a check box. The dialog stays open for the person to pick geometry and
    * finish. Their selection, if they have one, is already in it, as Onshape's own button does. A
    * dialog still open when its tab closes or loads again is kept as it stands, as Onshape does for a
-   * person, so close one your package will not leave to the person.
-   * @places partStudio, assembly
+   * person, so close one your package will not leave to the person. In a Drawing, it runs one of
+   * the Drawing's commands and answers once the Drawing has started it, with `dialog` true while it
+   * stays open for a dialog or a pick on the sheet. A Drawing's commands take no `values`.
+   * @places partStudio, assembly, drawing
    * @throws not-found Onshape offers no command with that id in the tab on screen.
-   * @throws invalid-args A value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. cadflow closes the dialog it opened, and the message says so. For a parameter the dialog does not have, the message lists the ids it has.
+   * @throws invalid-args A Drawing's command was given values, or a value is geometry or not text or true or false, the dialog has no parameter with that id, or the command opens no dialog that takes values. cadflow closes the dialog it opened, and the message says so. For a parameter the dialog does not have, the message lists the ids it has.
    * @throws rejected Onshape has the command turned off here, did not open its dialog, or refused a value. The message is Onshape's own, and says whether cadflow closed the dialog.
-   * @throws busy A dialog is open in Onshape, which running another command would commit: close it first. Inside an open sketch, only the sketch's own tools run. Also while Onshape still loads the tab or answers an earlier call, or when another dialog took the place of the one the command opened, which cadflow then leaves as it is.
+   * @throws busy A dialog is open in Onshape, which running another command would commit, or a command is open in the Drawing: close it first. Inside an open sketch, only the sketch's own tools run. Also while Onshape still loads the tab or answers an earlier call, or when another dialog took the place of the one the command opened, which cadflow then leaves as it is.
    * @throws cannot-edit The person can only view this document.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or it changed while Onshape loaded or opened the dialog. cadflow leaves the other tab as it is.
-   * @throws not-available Onshape's page has changed and cadflow cannot find its commands.
-   * @throws failed Onshape did not finish opening the dialog or checking the values in time, or failed as a value went in. The message says whether cadflow closed the dialog.
+   * @throws wrong-place The tab on screen is not a Part Studio, an Assembly or a Drawing, or it changed while Onshape loaded or opened the dialog. cadflow leaves the other tab as it is.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its commands, or the Drawing's editor has not loaded yet.
+   * @throws failed Onshape did not finish opening the dialog or checking the values in time, or failed as a value went in, or the Drawing did not start the command in time. The message says whether cadflow closed the dialog.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { dialog } = await cadflow.onshape.run('extrude', { depth: '25 mm', oppositeDirection: true });
@@ -3381,12 +3434,13 @@ export interface OnshapeTools {
   /**
    * Closes the dialog open in Onshape without its changes, as its own Cancel does: a feature's, a
    * sketch's or an operation's. It never changes the model. It closes the dialog open when it was
-   * asked for, and leaves alone one opened after, and answers whether it closed one.
-   * @places partStudio, assembly
+   * asked for, and leaves alone one opened after, and answers whether it closed one. In a Drawing,
+   * it cancels the command open there, as Escape does.
+   * @places partStudio, assembly, drawing
    * @throws busy Onshape is still answering an earlier call, or the open dialog changed while it waited. Nothing was closed.
-   * @throws wrong-place The tab on screen is not a Part Studio or an Assembly, or it changed while Onshape answered. Nothing was closed.
-   * @throws not-available Onshape's page has changed and cadflow cannot find its dialogs.
-   * @throws failed cadflow sent Onshape the cancel, but Onshape did not answer it, or take out the feature the dialog started, in time. The message says what to check.
+   * @throws wrong-place The tab on screen is not a Part Studio, an Assembly or a Drawing, or it changed while Onshape answered. Nothing was closed.
+   * @throws not-available Onshape's page has changed and cadflow cannot find its dialogs, or the Drawing's editor has not loaded yet.
+   * @throws failed cadflow sent Onshape the cancel, but Onshape did not answer it, or take out the feature the dialog started, in time, or the Drawing has not closed its command in time. The message says what to check.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * const { closed } = await cadflow.onshape.closeDialog();
@@ -4040,6 +4094,8 @@ export interface Cadflow {
   readonly view: ViewTools;
   /** Read what is selected and what is under the pointer, and select by id. */
   readonly selection: SelectionTools;
+  /** Read the Drawing on screen and run its own commands. */
+  readonly drawing: DrawingTools;
   /** Run Onshape's own commands and fill in their dialogs. */
   readonly onshape: OnshapeTools;
   /** Show your interface: React, cadflow's components and icons, in places on screen, with ready-made messages, a pick and input over the view. In page code. */

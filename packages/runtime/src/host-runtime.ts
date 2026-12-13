@@ -157,6 +157,10 @@ const bootstrap = `'use strict';
         find: pageOnlyAsync('documents.find'),
         versions: pageOnlyAsync('documents.versions'),
       }),
+      drawing: freeze({
+        entities: pageOnlyAsync('drawing.entities'),
+        selection: pageOnlyAsync('drawing.selection'),
+      }),
       events: freeze({
         emit: pageOnlyAsync('events.emit'),
         on: pageOnly('events.on'),
