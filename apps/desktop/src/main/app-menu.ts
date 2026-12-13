@@ -49,7 +49,7 @@ const layout: { label: string; role?: MenuItemConstructorOptions['role']; entrie
   },
   {
     label: 'View',
-    entries: ['palette.open', 'screen.close', separator, 'page.reload', 'page.stop', separator, 'bars.hide', 'bars.show', { role: 'togglefullscreen' }],
+    entries: ['palette.open', 'screen.close', separator, 'page.reload', 'page.stop', separator, 'bars.hide', 'bars.show', 'packages.resetPanels', { role: 'togglefullscreen' }],
   },
   {
     label: 'Go',

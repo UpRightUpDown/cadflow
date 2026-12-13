@@ -686,9 +686,9 @@ export const functionsCall = defineOperation({
 });
 
 export const toolkitCheck = z.object({
-  piece: z.string().describe('What the toolkit looked for in Onshape\'s page, such as viewer'),
+  piece: z.string().max(100).describe('What the toolkit looked for in Onshape\'s page, such as viewer'),
   ok: z.boolean(),
-  message: z.string().optional(),
+  message: z.string().max(1000).optional(),
 });
 
 export const toolkitChecks = defineOperation({

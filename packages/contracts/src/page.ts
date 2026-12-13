@@ -99,7 +99,9 @@ export type MainToPage =
    * programs. A progress note or label is known by the `id` the main process gave it. The page
    * answers `result` or `error`, as for `run`.
    */
-  | { type: 'screen'; call: number; action: OutsideAction; args: JsonObject };
+  | { type: 'screen'; call: number; action: OutsideAction; args: JsonObject }
+  /** Where the person left packages' floating panels, sent when the page says hello and when it changes. */
+  | { type: 'panelPlaces'; panels: PlacedPanel[] };
 
 export type OutsideAction = 'ask' | 'pick' | 'progress' | 'label' | 'update' | 'remove';
 
@@ -133,6 +135,22 @@ export const packageRequest = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('tabs.open'), url: z.string().max(4000) }),
 ]);
 export type PackageRequest = z.infer<typeof packageRequest>;
+const pixels = z.number().int().min(0).max(100_000);
+/**
+ * Where the person left a floating panel: its distance in CSS pixels from the nearest corner of the
+ * 3D view, and the size they gave it, if they did.
+ */
+const panelPlace = z.object({
+  corner: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']),
+  x: pixels,
+  y: pixels,
+  width: pixels.optional(),
+  height: pixels.optional(),
+});
+export type PanelPlace = z.infer<typeof panelPlace>;
+/** A float panel, known by its id, and where the person left it. */
+export const placedPanel = z.object({ panel: z.string().min(1).max(200), place: panelPlace });
+export type PlacedPanel = z.infer<typeof placedPanel>;
 
 // One thing a package did in a page, for its log: a handler that ran, a call it made, and what failed.
 const traceEntry = z.object({
@@ -150,7 +168,9 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello') }),
   z.object({ type: z.literal('place'), place: pagePlace }),
   // Every kit's pieces: a page that cannot tell the place reports them all at once.
-  z.object({ type: z.literal('checks'), checks: z.array(toolkitCheck).max(200) }),
+  // Bounds what a page can send, well past the toolkit's own pieces: page-runtime.test.ts checks the
+  // whole report against it.
+  z.object({ type: z.literal('checks'), checks: z.array(toolkitCheck).max(1000) }),
   z.object({ type: z.literal('started'), package: packageId, revision: z.number().int(), ms: z.number().nonnegative().optional() }),
   z.object({
     type: z.literal('failed'),
@@ -164,6 +184,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('error'), call: z.number().int(), code: text(40), message: text(2000) }),
   z.object({ type: z.literal('log'), package: packageId, level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
   z.object({ type: z.literal('notice'), package: packageId, text: text(300), ...noticeOptions.shape }),
+  z.object({ type: z.literal('copy'), package: packageId, text: z.string().max(1_000_000) }),
+  z.object({ type: z.literal('panelPlaced'), package: packageId, panel: z.string().min(1).max(200), place: panelPlace }),
   // The events some package in the page listens for, with their filters, so the main process sends
   // only the events that some handler would run for.
   z.object({
