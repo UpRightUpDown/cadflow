@@ -114,7 +114,8 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 
 ### Assemblies
 
-- **Occurrences** are `manager.assemblies[elementId].occurrences`, keyed by the instance path joined with `.`. Each has `occurrenceData.occurrence.path`, `occurrenceData.transform` (`m00` to `m23`, row-major, in metres; `getGlMatrix()` gives it column-major), `isFixed`, `isHidden`, `partIds`, `displayedPartIds` and `fullElementId`. The tree's node model also answers `getFixed()`.
+- **Occurrences** are `manager.assemblies[elementId].occurrences`, keyed by the instance path joined with `.`. Each has `occurrenceData.occurrence.path`, `occurrenceData.transform` (`m00` to `m23`, row-major, in metres; `getGlMatrix()` gives it column-major), `isFixed`, `isHidden`, `partIds`, `displayedPartIds` and `fullElementId`. The tree's node model also answers `getFixed()`. The instances inside a sub-assembly have occurrences of their own, keyed by their whole path without folders, and their transforms are already in the top Assembly's frame. An instance of an Assembly has no `partIds`, and a suppressed instance no occurrence.
+- **The tree**, `definition.assemblyTree.pathToNodes`, holds a sub-assembly's contents under its path, such as `S.child`, or `S.folder.child` inside a folder, beside `S.itemList` and `S.mateList`. A node's `type` is 1 for an instance of an Assembly and 0 for one of a part.
 - **Paths are the tab's, not REST's.** A copy a pattern made sits under `[patternId, instanceId]`, and a part of a whole Part Studio inserted at once under `[instanceId, partId]`. Queries sent over the socket need these paths.
 - **Names and sources**: the active element's `getAssemblyTreeNodeFromOccurrencePath(path)` gives `name_`, `documentId`, `documentVersionId`, `elementId`, `suppressed` and `iconName`. Tree helpers such as `toggleSuppressionOnNodes` take these node objects, not paths.
 - **Mates** of a part: `mateIndicatorData`, a map from a mate's feature id to its `mateType` and `mateConnectorIds`, and `mateConnectorData[id]`, the connector's path and frame in part space.
@@ -127,8 +128,9 @@ Almost every read comes from the tab's memory and sends nothing. In this section
 - `idToMetaData[deterministicId]`, per face, edge and vertex, has `bodyId`, `featureIds`, `geometries[0]` and `meshIncrement`. Deterministic ids are the same as REST's.
   - A face's `surfaceType` is 0 plane, 1 cylinder, 2 cone, 3 sphere, 4 torus, 5 other, 6 revolved, 7 extruded, 8 mesh or 9 spline, with `surfaceParameters` holding its origin, normal or axis, x direction and radius.
   - An edge's `edgeType` is 0 other, 1 line, 2 spline, 3 circle, 4 ellipse, 5 intersection, 6 curve on a surface, 7 polyline or 8 conic, with `isClosed`. Its points are only in `meshIncrement.points`; a circle is exact as the circle through three points far apart.
-- `bodyMetaData[partId]` has `name`, `bounds`, `isComposite`, `constituentBodyIds_` and the part's appearance. `bodyToEntity.get(partId)` lists a body's entities; a body packed lazily needs `getEntitiesForBody(partId)` first.
-- **Not in memory**: face loops and the order of edges around a face. A flat face's outline has to be rebuilt from the edges that lie in its plane.
+- `bodyMetaData[partId]` has `name`, `bounds` (in part space), `isTessellationLoaded`, `isComposite`, `constituentBodyIds_`, `isSketchBody`, `isFlattenedSheetMetalBody`, `isBendCenterLineBody` and the part's appearance. A hidden part is loaded too. `bodyToEntity.get(partId)` lists a body's entities; a body packed lazily needs `getEntitiesForBody(partId)` first.
+- **Face loops are not kept**, but follow from the points: every point an edge is drawn with is also a point of both faces it bounds, and a vertex's point is one of its edges' points.
+- **There is no query for a line through the model.** `viewer.raycast` casts only from the camera through a pixel, against one mesh, so a line is tested against the faces' triangles.
 - **Edge points change layout**: a plain polyline until first drawn, then four points per segment for wide lines, and some open edges are stored there and back. Never keep a count of points.
 - **Only loaded studios have geometry**, and a body over the memory budget is a box with no entities. A part just inserted shows its geometry a moment after the answer: wait on `viewer.hasPendingBodiesToLoad()`.
 
