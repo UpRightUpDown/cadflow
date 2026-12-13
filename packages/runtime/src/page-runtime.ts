@@ -272,7 +272,7 @@ const bootstrap = `(() => {
   };
   const setting = (proto, key, test) => {
     const found = own(proto, key);
-    if (found?.set) Object.defineProperty(proto, key, { ...found, set(value) { test(value); found.set.call(this, value); } });
+    if (found?.set) Object.defineProperty(proto, key, { ...found, set(value) { test.call(this, value); found.set.call(this, value); } });
   };
   // The code gets each style declaration behind a proxy that checks what is written to it. Its
   // methods unwrap the proxy, as the browser's own refuse an object that is not one.
@@ -315,10 +315,14 @@ const bootstrap = `(() => {
     if (!found?.get || !found.configurable) continue;
     Object.defineProperty(proto, 'style', { ...found, get() { return guarded(found.get.call(this)); }, ...(found.set ? { set(value) { check(value); found.set.call(this, value); } } : {}) });
   }
+  // Of the attributes, only these are read as style: the style attribute and SVG's presentation
+  // attributes that take a url(). Any other, such as a title, may say url( as plain text.
+  const styled = /^(style|fill|stroke|filter|mask|clip-path|cursor|marker-(start|mid|end))$/i;
+  const attribute = (name, value) => { if (styled.test(String(name))) check(value); };
   const element = g.Element?.prototype;
-  before(element, 'setAttribute', (_name, value) => check(value));
-  before(element, 'setAttributeNS', (_space, _name, value) => check(value));
-  setting(g.Attr?.prototype, 'value', check);
+  before(element, 'setAttribute', attribute);
+  before(element, 'setAttributeNS', (_space, name, value) => attribute(String(name).split(':').pop(), value));
+  setting(g.Attr?.prototype, 'value', function (value) { attribute(this.localName, value); });
   for (const key of ['set', 'append']) before(g.StylePropertyMap?.prototype, key, (_property, ...values) => check(values.join(' ')));
   for (const key of ['replace', 'replaceSync', 'insertRule']) before(g.CSSStyleSheet?.prototype, key, check);
   before(g.CSSStyleSheet?.prototype, 'addRule', (_selector, style) => check(style));
@@ -333,7 +337,7 @@ const bootstrap = `(() => {
     inner.set.call(template, markup);
     for (const node of template.content.querySelectorAll('*')) {
       if (node.localName === 'style') check(node.textContent);
-      for (const attribute of node.attributes) check(attribute.value);
+      for (const { localName, value } of node.attributes) attribute(localName, value);
     }
   };
   if (inner?.set && g.document) {
