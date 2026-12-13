@@ -92,6 +92,8 @@ export type MainToPage =
   | { type: 'outside'; events: WatchedOutside[]; packages: string[] }
   /** Runs code in a package's world, for an outside program. The page answers `result` or `error`, as for `run`. */
   | { type: 'eval'; call: number; package: string; code: string }
+  /** Stops the step of changes running in this page before its next change. */
+  | { type: 'stopStep' }
   /**
    * Shows or changes what an outside program shows in the page, in cadflow's world for outside
    * programs. A progress note or label is known by the `id` the main process gave it. The page
@@ -212,6 +214,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('panels'), package: packageId, open: z.array(z.string().max(200)).max(20) }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.
   z.object({ type: z.literal('runCommand'), package: packageId, command: z.string().max(200) }),
+  // How far the step of changes running in this page has got, or null once it ends.
+  z.object({ type: z.literal('step'), step: z.object({ package: packageId, place: z.enum(['partStudio', 'assembly']), done: z.number().int().nonnegative(), of: z.number().int().nonnegative() }).nullable() }),
 ]);
 export type TraceEntry = z.input<typeof traceEntry>;
 export type PageMessage = z.infer<typeof pageMessage>;
