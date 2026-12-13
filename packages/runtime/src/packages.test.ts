@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -1176,5 +1177,14 @@ describe("packages asking cadflow for its services", () => {
     for (const sound of ['../views/other.wav', 'notes.txt', 'long.wav', 'missing.mp3']) packages.pages.receive(1, { type: 'notice', package: 'acme.switches', text: 'x', sound });
     expect(desktop.played).toEqual([]);
     expect(logged.filter((line) => line.startsWith('acme.switches: ')).length).toBe(4);
+  });
+
+  // Reading a pipe waits for a writer, and the main process would wait with it.
+  it.skipIf(process.platform === 'win32')('plays no sound from a pipe in the package\'s folder', () => {
+    const { folder, packages, desktop, logged } = running();
+    execFileSync('mkfifo', [join(folder, 'packages', 'switches', 'pipe.wav')]);
+    packages.pages.receive(1, { type: 'notice', package: 'acme.switches', text: 'x', sound: 'pipe.wav' });
+    expect(desktop.played).toEqual([]);
+    expect(logged.some((line) => line.includes('pipe.wav is not a file'))).toBe(true);
   });
 });

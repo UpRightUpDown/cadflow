@@ -46,7 +46,8 @@ try {
   assert.equal(answer.on, true);
   assert.equal(answer.now, true, 'the page reads its new value as soon as set answers');
   console.log(`  ${await logLine(client, 'heard acme.breaks.on is true', mark)}`);
-  console.log(`  ${await logLine(client, 'Acme breaks: Break reminders are on.', mark)}`);
+  // A run someone watches shows the computer's notification instead of logging it.
+  if (!process.env.CADFLOW_APP && process.env.CADFLOW_SHOW_WINDOW !== '1') console.log(`  ${await logLine(client, 'Acme breaks: Break reminders are on.', mark)}`);
   const opened = (await client.call(tabsList, {})).tabs.find((tab) => tab.id === answer.tab);
   assert.equal(opened?.url, 'https://example.com/?stretch');
   assert.equal((await client.call(settingsList, {})).settings.find((s) => s.id === 'acme.breaks.on')?.value, true);

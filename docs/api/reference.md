@@ -69,7 +69,7 @@ cadflow.log(`The view to turn to is ${view}.`);
 set(id: string, value: SettingValue): Promise<SettingValue>;
 ```
 
-Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved. It is saved to `settings.json`, the **Settings** screen shows it, and `setting.changed` follows in every tab and your host before this answers. A folder setting gives your host that folder, so only the person chooses one.
+Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved. It is saved to `settings.json`, the **Settings** screen shows it, and `setting.changed` is sent to every tab and your host before this answers. A folder setting gives your host that folder, so only the person chooses one.
 
 **Works in:** any Onshape document, host code.
 
@@ -2960,7 +2960,7 @@ How a notice reaches the person besides cadflow's shell.
 | Field | Type | Meaning |
 |---|---|---|
 | `system` | `boolean` | Also show it as the computer's own notification while cadflow's window is not in front. A click on it brings cadflow forward. |
-| `sound` | `string` | Play a sound with it: the path of a `.wav`, `.mp3` or `.ogg` file of up to 1 MB in your package's folder, such as `sounds/chime.wav`. A file cadflow cannot read or does not take goes in your package's log, and the notice still shows. |
+| `sound` | `string` | Play a sound with it: the path of a `.wav`, `.mp3` or `.ogg` file of up to 1 MB in your package's folder, such as `sounds/chime.wav`. A file cadflow cannot read or does not take is named in cadflow's log under your package's id, and the notice still shows. |
 
 ### CommandEvent
 
