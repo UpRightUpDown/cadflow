@@ -88,7 +88,7 @@ export class Approvals {
         });
       }
       // Asks in one tab share its signal, so each takes its listener away when it ends.
-      const closed = () => this.#end(entry, { allowed: false, reason: 'The tab closed or loaded again before you answered.' });
+      const closed = () => this.#end(entry, { allowed: false, reason: typeof ended?.reason === 'string' ? ended.reason : 'The tab closed or loaded again before you answered.' });
       ended?.addEventListener('abort', closed, { once: true });
       entry.forget = () => ended?.removeEventListener('abort', closed);
       this.#onChange();

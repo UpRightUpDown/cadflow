@@ -198,6 +198,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   // A change to the model for outside programs, which waits for the person: what it does, in a few lines.
   // The document's name, when the tab can say it.
   z.object({ type: z.literal('ask'), ask: z.number().int(), programs: z.array(z.string().max(100)).min(1).max(20), what: z.array(text(300)).min(1).max(20), name: text(200).optional() }),
+  // A change asked about that can no longer happen, as when its step ended: the person is not asked.
+  z.object({ type: z.literal('unask'), ask: z.number().int() }),
   // The panels of a package open in this tab, after each one opens or closes.
   z.object({ type: z.literal('panels'), package: packageId, open: z.array(z.string().max(200)).max(20) }),
   // The person clicked a package's entry in Onshape's toolbar or menu. The main process runs only that package's own command.

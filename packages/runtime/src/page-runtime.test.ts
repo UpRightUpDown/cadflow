@@ -904,6 +904,72 @@ describe('startPage', () => {
         return page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>;
       };
 
+      // A step the person opened, whose package lets programs send it parts: each part is asked about
+      // for whoever works in the tab as it is sent, and the toolkit's minute stops while it waits.
+      function forPrograms() {
+        const plans: unknown[] = [];
+        const clock = { held: 0, resumed: 0 };
+        const page = tab({
+          element: () => 'e1',
+          call: ((name: string, args: { plan: unknown; more: (result: unknown, hold: () => () => void) => Promise<unknown> }) => {
+            if (name === 'document.name') return { value: 'Arm' };
+            return (async () => {
+              plans.push(args.plan);
+              for (;;) {
+                const part = await args.more({ added: ['F1'], refs: {} }, () => (clock.held++, () => void clock.resumed++));
+                if (part === null) return { value: { added: ['F1'], refs: {} } };
+                if ((part as { error?: unknown }).error) return part;
+                plans.push((part as { plan: unknown }).plan);
+              }
+            })();
+          }) as never,
+        });
+        const open = async () => {
+          const code = `cadflow.functions.handle('acme.a.nudge', async () => (await globalThis.send([{ add: { type: 'extrude', parameters: { depth: '5 mm' } } }]), 'nudged'));
+            globalThis.step = cadflow.partStudio.change(async (step) => {
+              globalThis.send = (changes) => step.change(changes);
+              await step.change([{ add: { type: 'extrude' } }]);
+              await new Promise((done) => (globalThis.finish = done));
+            });`;
+          await page.send(packages([pkg('acme.a', code, 1, { functions: [{ id: 'acme.a.nudge', description: 'Nudges', errors: {} }] as never })]));
+          const world = page.worlds.find((w) => w.name === 'acme.a')!.context;
+          await vi.waitFor(() => expect(plans).toHaveLength(1));
+          return world;
+        };
+        return { page, plans, clock, open };
+      }
+
+      it("asks about a part a program's call sends to a step the person opened, and stops the step's minute meanwhile", async () => {
+        const { page, plans, clock, open } = forPrograms();
+        const world = await open();
+        expect(page.of('ask')).toEqual([]);
+        await page.send({ type: 'call', call: 1, function: 'acme.a.nudge', args: {}, outside: ['p1'] });
+        await vi.waitFor(() => expect(page.of('ask')).toEqual([expect.objectContaining({ programs: ['p1'], what: ['Add extrude'] })]));
+        expect(plans).toHaveLength(1);
+        expect(clock.held).toBe(1);
+        await page.send({ type: 'answered', ask: page.of('ask')[0]!.ask, allowed: true });
+        await vi.waitFor(() => expect(page.of('result')).toEqual([{ type: 'result', call: 1, value: 'nudged' }]));
+        expect(plans).toHaveLength(2);
+        (world.finish as () => void)();
+        expect(await (world.step as Promise<unknown>)).toEqual({ added: ['F1'], refs: {} });
+      });
+
+      it('takes back the ask of a part whose step ends while it waits, and its minute runs again if refused', async () => {
+        const { page, plans, clock, open } = forPrograms();
+        const world = await open();
+        await page.send({ type: 'call', call: 1, function: 'acme.a.nudge', args: {}, outside: ['p1'] });
+        await vi.waitFor(() => expect(page.of('ask')).toHaveLength(1));
+        (world.finish as () => void)();
+        const ask = page.of('ask')[0]!.ask;
+        await vi.waitFor(() => expect(page.of('unask')).toEqual([{ type: 'unask', ask }]));
+        await page.send({ type: 'answered', ask, allowed: false, reason: 'The change ended before you answered, so nothing was sent.' });
+        // The part's function hears that nothing was sent, and the step ended as its function did.
+        await vi.waitFor(() => expect(page.of('trace').flatMap((m) => m.entries).find((e) => e.name === 'acme.a.nudge')?.error?.message).toBe('The change ended before you answered, so nothing was sent.'));
+        expect(await (world.step as Promise<unknown>)).toEqual({ added: ['F1'], refs: {} });
+        expect(plans).toHaveLength(1);
+        expect(clock.resumed).toBe(1);
+      });
+
       it('sends each part through model.changing as one step, answering each part and then the whole', async () => {
         const { page, plans } = parts();
         const out = await run(
@@ -1705,22 +1771,33 @@ describe('changes for outside programs', () => {
   });
 
   it('lets an outside program reach the toolkit unasked only to read, for every function the api has', async () => {
-    const { page, names } = recording();
+    const { page, sent } = recording();
     await page.send(packages([]));
     const api = readFileSync(new URL('../../api/cadflow.d.ts', import.meta.url), 'utf8');
     const functions = [...api.matchAll(/^\s+'cadflow\.([\w.]+)': \{/gm)].map((m) => m[1]!);
     expect(functions.length).toBeGreaterThan(50);
-    const unasked: string[] = [];
+    // Arguments that reach the toolkit, so a write is not stopped first by what it was given.
+    const given: Record<string, JsonObject> = {
+      'partStudio.change': { changes: extrude },
+      'assembly.change': { changes: [{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'a' } }] },
+      'onshape.commit': { id: 'extrude' },
+      'document.import': { file: { name: 'bracket.step', data: 'AA==' } },
+    };
+    const unasked = new Set<string>();
+    const asked: string[] = [];
     for (const [index, name] of functions.entries()) {
       const call = index + 1;
       const asks = page.of('ask').length;
-      const args: JsonObject = name === 'partStudio.change' ? { changes: extrude } : name === 'onshape.commit' ? { id: 'extrude' } : {};
-      await page.send({ type: 'call', call, function: `cadflow.${name}`, args, outside: ['p1'] });
+      const before = sent.length;
+      await page.send({ type: 'call', call, function: `cadflow.${name}`, args: given[name] ?? {}, outside: ['p1'] });
       await vi.waitFor(() => expect(page.of('ask').length > asks || [...page.of('result'), ...page.of('error')].some((m) => m.call === call)).toBe(true));
-      if (page.of('ask').length === asks && names().includes(name)) unasked.push(name);
+      // Whatever the toolkit was handed for this call without an ask, under any name, counts.
+      if (page.of('ask').length > asks) asked.push(name);
+      else for (const reached of sent.slice(before)) unasked.add(reached.name);
     }
+    expect(asked).toEqual(expect.arrayContaining(Object.keys(given)));
     // A function added to the api lands here or asks: deciding which is part of adding it.
-    expect(unasked).toEqual([
+    expect([...unasked].toSorted()).toEqual([
       'document.info',
       'document.units',
       'document.switchWorkspace',
@@ -1773,7 +1850,7 @@ describe('changes for outside programs', () => {
       'view.isolate',
       'view.picture',
       'onshape.commands',
-    ]);
+    ].toSorted());
   });
 
   it("asks about every toolkit function it does not know to leave the model alone, so a new one cannot slip through", async () => {

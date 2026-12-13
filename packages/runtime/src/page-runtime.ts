@@ -886,7 +886,7 @@ export function startPage(host: PageHost): void {
   // or gives for them when it cannot ask. Null is allowed; otherwise the refusal to answer with.
   const asks = new Map<number, (answer: { allowed: boolean; reason?: string }) => void>();
   let nextAsk = 1;
-  async function refusal(programs: readonly string[], what: string[]): Promise<ToolkitAnswer | null> {
+  async function refusal(programs: readonly string[], what: string[], onAsked?: (ask: number) => void): Promise<ToolkitAnswer | null> {
     // An ask names at most this many programs; leaving one out could skip its read only, so refuse.
     if (programs.length > 20) return { error: { code: 'refused', message: 'Too many programs are at work in this tab at once for cadflow to ask about this change.' } };
     const ask = nextAsk++;
@@ -898,12 +898,14 @@ export function startPage(host: PageHost): void {
     const answer = await new Promise<{ allowed: boolean; reason?: string }>((resolve) => {
       asks.set(ask, (given) => (release(), resolve(given)));
       host.send({ type: 'ask', ask, programs: [...programs], what, ...(name ? { name } : {}) });
+      onAsked?.(ask);
     });
     return answer.allowed ? null : { error: { code: 'refused', message: answer.reason ?? 'You refused this change.' } };
   }
   // With nobody to ask, the change goes on at once, so it keeps its place in turn.
-  const gated = (asking: readonly string[], what: () => string[], then: () => ToolkitAnswer | Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> =>
-    asking.length === 0 ? then() : refusal(asking, what()).then((refused) => refused ?? then());
+  // `onAsked` hears the ask's id, for a step that ends while its part waits to take the ask back.
+  const gated = (asking: readonly string[], what: () => string[], then: () => ToolkitAnswer | Promise<ToolkitAnswer>, onAsked?: (ask: number) => void): ToolkitAnswer | Promise<ToolkitAnswer> =>
+    asking.length === 0 ? then() : refusal(asking, what(), onAsked).then((refused) => refused ?? then());
 
   function toolkitCall(pkg: ToolkitCaller, name: string, args: unknown, asking: readonly string[] = leaves(name) ? [] : askingFor(pkg)): ToolkitAnswer | Promise<ToolkitAnswer> {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
@@ -914,6 +916,8 @@ export function startPage(host: PageHost): void {
     // A call that waits its turn would wait for the step in parts the package has open, which waits for it.
     const ownTurn = (fn: () => ToolkitAnswer | Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> =>
       inParts.has(pkg.id) ? { error: { code: 'busy', message: `A step in parts of yours is open, so ${name} would wait for it. Call it once the step has ended.` } } : inTurn(fn);
+    // A change that would be busy is not asked about first; it is looked at again after the answer.
+    const gatedTurn = (given: unknown, fn: () => ToolkitAnswer | Promise<ToolkitAnswer>) => (inParts.has(pkg.id) ? ownTurn(fn) : gated(asking, () => described(name, given), () => ownTurn(fn)));
     // A view effect is its caller's, to end when the caller stops.
     if (name === 'view.highlight' || name === 'view.isolate') {
       withEffects.add(pkg.id);
@@ -929,13 +933,13 @@ export function startPage(host: PageHost): void {
         // A part number or variable also goes only to the tab on screen when it was asked for.
         ...(name === 'assembly.setPartNumber' || studioWrites.includes(name) ? { elementId: toolkit.element() } : {}),
       };
-      return gated(asking, () => described(name, given), () => ownTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name))));
+      return gatedTurn(given, () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
     // An import goes to the workspace open when it was asked for. It is not a step and can take
     // minutes, so it does not wait its turn or hold up the steps after it.
     if (name === 'document.import') {
       const given = { ...(isJsonObject(args) ? args : {}), workspaceId: workspaceNow() };
-      return gated(asking, () => described(name, given), () => toolkit!.call(name, given));
+      return gated(asking, () => described(name, given), () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
     if (name === 'onshape.run' || name === 'onshape.closeDialog') {
       const pinned = toolkit.call('onshape.pin', {});
@@ -943,12 +947,12 @@ export function startPage(host: PageHost): void {
       if (!(pinned instanceof Promise) && 'error' in pinned) return { error: { ...pinned.error, message: pinned.error.message.replaceAll('onshape.pin', name) } };
       const pin = !(pinned instanceof Promise) && 'value' in pinned ? pinned.value : undefined;
       const given = isJsonObject(args) ? args : {};
-      return gated(asking, () => described(name, given), () => ownTurn(() => (alive(pkg) ? toolkit!.call(name, pin === undefined ? given : { ...given, pin }) : off(pkg.name))));
+      return gatedTurn(given, () => (alive(pkg) ? toolkit!.call(name, pin === undefined ? given : { ...given, pin }) : off(pkg.name)));
     }
     // An undo or redo goes to the tab on screen now, though it waits its turn. It is not a step, so no chain.
     if (name === 'onshape.undo' || name === 'onshape.redo') {
       const given = { elementId: toolkit.element(), workspaceId: workspaceNow() };
-      return gated(asking, () => described(name, given), () => ownTurn(() => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name))));
+      return gatedTurn(given, () => (alive(pkg) ? toolkit!.call(name, given) : off(pkg.name)));
     }
     // What a caller holds in the view is theirs, and is taken back when they stop.
     if (name === 'view.setGraphics' || name === 'view.setPartLook') return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), owner: pkg.id });
@@ -983,7 +987,8 @@ export function startPage(host: PageHost): void {
       });
     // Changes go through the model.changing chain, then to `final` planned. What final did is the
     // answer, whatever a handler returns after passing them on.
-    const chained = (given: unknown, final: (planned: unknown) => Promise<ToolkitAnswer>): ToolkitAnswer | Promise<ToolkitAnswer> => {
+    // `now` is who the changes are for as they are sent, which for a part of a step is as it is sent.
+    const chained = (given: unknown, final: (planned: unknown) => Promise<ToolkitAnswer>, now: readonly string[] = asking, onAsked?: (ask: number) => void): ToolkitAnswer | Promise<ToolkitAnswer> => {
       const changes = jsonCopy(given);
       const first = plan(changes);
       if ('error' in first) return first;
@@ -996,7 +1001,7 @@ export function startPage(host: PageHost): void {
       let done: ToolkitAnswer | undefined;
       // The person is asked last, about the changes as every package passed them on: that is what is sent.
       const send = (event: { changes?: unknown }) =>
-        Promise.resolve(gated(asking, () => described(name, event), () => final((plan(event.changes) as { plan: unknown }).plan))).then((answer) => {
+        Promise.resolve(gated(now, () => described(name, event), () => final((plan(event.changes) as { plan: unknown }).plan), onAsked)).then((answer) => {
           done = answer;
           if ('error' in answer) throw Object.assign(new Error(answer.error.message), { code: answer.error.code });
           return answer.value;
@@ -1004,7 +1009,7 @@ export function startPage(host: PageHost): void {
       const sent = () => (done && 'value' in done ? { value: jsonCopy(done.value) } : done!);
       // The handlers that run for a program's own step do its work, so their changes wait too.
       const changing = () => listeners.chain('model.changing', { changes, package: pkg.id, place: where }, send, accept);
-      return (pkg.id === outside.id ? forOutside({}, asking, changing) : changing()).then(
+      return (pkg.id === outside.id ? forOutside({}, now, changing) : changing()).then(
         (outcome) => (done ? sent() : { error: { code: 'cancelled', message: `${outcome.stoppedBy ?? 'A package'} stopped this change.` } }),
         (error: unknown) => (done ? sent() : { error: failureOf(error) }),
       );
@@ -1018,11 +1023,20 @@ export function startPage(host: PageHost): void {
     let whole: Promise<ToolkitAnswer> | undefined;
     let finished: FunctionAnswer | undefined;
     let toolkitWaits: ((part: unknown) => void) | undefined;
+    // Stops the toolkit's minute for the next part, once the package has sent it.
+    let holdToolkit: (() => () => void) | undefined;
+    // The part's ask while it waits for the person, taken back if the step ends meanwhile.
+    let openAsk: number | undefined;
+    const withdraw = () => {
+      if (openAsk !== undefined) host.send({ type: 'unask', ask: openAsk });
+      openAsk = undefined;
+    };
     let packageWaits: ((answer: ToolkitAnswer) => void) | undefined;
     // What the toolkit gets once the function is done: no more parts, or the function's failure.
     const ending = (answer: FunctionAnswer) => ('error' in answer ? { error: { code: answer.error.code, message: answer.error.message } } : null);
-    const more = (result: unknown) =>
+    const more = (result: unknown, hold?: () => () => void) =>
       new Promise<unknown>((resolve) => {
+        holdToolkit = hold;
         const waiting = packageWaits;
         packageWaits = undefined;
         waiting?.({ value: result });
@@ -1038,6 +1052,10 @@ export function startPage(host: PageHost): void {
       if (ended || finished) return { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } };
       if (sending) return { error: { code: 'busy', message: 'Wait for step.change to answer before you send the next part.' } };
       sending = true;
+      // Who a part is for is who works in the tab as it is sent: the step may have opened for no one.
+      const now = [...new Set([...asking, ...askingFor(pkg)])];
+      const resume = holdToolkit?.();
+      holdToolkit = undefined;
       const sent = chained(given, (planned) => {
         // The step, or the function, may have ended while a handler held this part.
         if (ended || finished) return Promise.resolve(ended && 'error' in ended ? ended : { error: { code: 'failed', message: 'The step has ended, so step.change sends nothing more.' } });
@@ -1051,6 +1069,7 @@ export function startPage(host: PageHost): void {
           }
           whole = toToolkit(planned, more).then((answer) => {
             ended = answer;
+            withdraw();
             if ('error' in answer) failedWith?.(answer);
             // A part still waiting gets the step's failure.
             const waiting = packageWaits;
@@ -1059,13 +1078,19 @@ export function startPage(host: PageHost): void {
             return answer;
           });
         });
+      }, now, (ask) => (openAsk = ask));
+      return Promise.resolve(sent).finally(() => {
+        sending = false;
+        openAsk = undefined;
+        // A part that was never given back to the toolkit leaves its minute running again.
+        resume?.();
       });
-      return Promise.resolve(sent).finally(() => (sending = false));
     };
     const fromFunction = Promise.resolve()
       .then(() => (run as (send: typeof part) => Promise<FunctionAnswer>)(part))
       .then(async (answer): Promise<ToolkitAnswer> => {
         finished = answer;
+        withdraw();
         const waiting = toolkitWaits;
         toolkitWaits = undefined;
         waiting?.(ending(answer));

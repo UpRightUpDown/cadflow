@@ -682,6 +682,12 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     added: string[];
     refs: Record<string, string>;
   }
+  /**
+   * Asks a step in parts' package for its next part, given what the last one added. `hold` stops
+   * the minute the package has for it, as once the part is sent and waits for the person, and
+   * answers what starts that minute again if the part is never given.
+   */
+  type StepMore = (result: StepResult, hold: () => () => void) => unknown;
   interface Started {
     description: string;
     send(this: Started): Promise<void>;
@@ -2813,7 +2819,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     return { entries };
   }
 
-  async function runStep(kind: Kind, plan: PlannedChange[] | PlannedAssemblyChange[], target: string, by: string, progress: (done: number, of: number) => void, more?: (result: StepResult) => unknown): Promise<StepResult> {
+  async function runStep(kind: Kind, plan: PlannedChange[] | PlannedAssemblyChange[], target: string, by: string, progress: (done: number, of: number) => void, more?: StepMore): Promise<StepResult> {
     if (documentModel().get('canEdit') !== true) throw fail('cannot-edit', 'You can only view this document, so cadflow cannot change it.');
     const where = tabName[kind];
     // The step was asked for in the tab that was on screen then; a step that waited its turn may find another, or none.
@@ -2894,21 +2900,29 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     };
     const stopped = (done: number, of: number) => fail('cancelled', done === 0 ? 'Stopped before the first change.' : `Stopped after ${done} of ${of} changes.`);
     // A step in parts asks the package's function for its next part with what the last one added,
-    // and waits for it no longer than a minute, or until the person stops the step.
+    // and waits for it no longer than a minute, or until the person stops the step. Once the
+    // package has sent the part, the time the person takes to allow it is not the package's.
     const nextPart = async (part: StepResult, done: number): Promise<PlannedChange[] | PlannedAssemblyChange[] | null> => {
       if (stopAsked) throw stopped(done, done);
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let settled = false;
       const answer = await new Promise<unknown>((resolve, reject) => {
-        timer = setTimeout(() => resolve(late), 60_000);
+        const wait = () => (timer = setTimeout(() => resolve(late), 60_000));
+        wait();
         wake = () => resolve(halted);
+        const hold = () => {
+          clearTimeout(timer);
+          return () => void (settled || wait());
+        };
         Promise.resolve()
-          .then(() => more!(part))
+          .then(() => more!(part, hold))
           .then(resolve, reject);
       })
         .catch((error: unknown) => {
           throw fail('failed', error instanceof Error ? error.message : String(error));
         })
         .finally(() => {
+          settled = true;
           clearTimeout(timer);
           wake = undefined;
         });
@@ -3330,7 +3344,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
             went = true;
             await open(target, kind);
           }
-          return await runStep(kind, plan, target, typeof by === 'string' ? by : 'cadflow', report, typeof more === 'function' ? (more as (result: StepResult) => unknown) : undefined);
+          return await runStep(kind, plan, target, typeof by === 'string' ? by : 'cadflow', report, typeof more === 'function' ? (more as StepMore) : undefined);
         } finally {
           // Back to the tab the person was on, unless they went to another meanwhile. The step's
           // answer stands whatever happens on the way back.

@@ -143,6 +143,8 @@ export class PackagePages {
   readonly #asking = new Map<number, { count: number; ended: AbortController }>();
   // The programs each change waiting for the person is for, wherever it waits.
   readonly #askedFor = new Set<readonly string[]>();
+  // What takes back each change waiting for the person, by page and the page's id for it.
+  readonly #takeBack = new Map<string, AbortController>();
   #nextCall = 1;
   #chains = new Map<number, Chain>();
   #nextChain = 1;
@@ -387,11 +389,15 @@ export class PackagePages {
     this.#askedFor.add(programs);
     this.#holdCalls();
     const generation = page.generation;
-    void this.#askPerson({ page: id, document: documentIdOf(page.link.url()), ...(name ? { name } : {}), programs, what }, asking.ended.signal)
+    const key = `${id}:${ask}`;
+    const takeBack = new AbortController();
+    this.#takeBack.set(key, takeBack);
+    void this.#askPerson({ page: id, document: documentIdOf(page.link.url()), ...(name ? { name } : {}), programs, what }, AbortSignal.any([asking.ended.signal, takeBack.signal]))
       .catch((error: unknown) => ({ allowed: false, reason: `cadflow could not ask you, so it refused this change: ${error instanceof Error ? error.message : String(error)}` }))
       .then((answer) => {
         if (this.#asking.get(id) === asking && --asking.count === 0) this.#asking.delete(id);
         this.#askedFor.delete(programs);
+        if (this.#takeBack.get(key) === takeBack) this.#takeBack.delete(key);
         this.#holdCalls();
         // A page that loaded again since asked for nothing now.
         if (this.#pages.get(id) === page && page.generation === generation) page.link.send({ type: 'answered', ask, ...answer });
@@ -624,6 +630,9 @@ export class PackagePages {
         break;
       case 'ask':
         this.#asked(page, message.ask, message.programs, message.what, message.name);
+        return;
+      case 'unask':
+        this.#takeBack.get(`${id}:${message.ask}`)?.abort('The change ended before you answered, so nothing was sent.');
         return;
       case 'step':
         page.step = message.step;
