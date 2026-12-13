@@ -13,7 +13,8 @@ reviews:
   in_progress_fortune: false
   path_filters:
     # Made by `npm run docs` from doc comments, which are reviewed where they are written.
-    - "!docs/api/**"
+    - "!docs/api/reference.md"
+    - "!docs/api/llms.txt"
   finishing_touches:
     unit_tests:
       enabled: false
@@ -25,8 +26,8 @@ reviews:
       enabled: false
 knowledge_base:
   code_guidelines:
-    # The internals docs hold the reasons that cross modules, such as what each process may do.
+    # Added to CodeRabbit's defaults, which already read every AGENTS.md. The internals docs hold
+    # the reasons that cross modules, such as what each process may do, so they apply to every file.
     filePatterns:
-      - "**/AGENTS.md"
-      - "**/CLAUDE.md"
-      - "docs/internals/*.md"
+      - files: "docs/internals/*.md"
+        applyTo: "**/*"
