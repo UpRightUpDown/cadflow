@@ -145,7 +145,7 @@ export async function onshapeDrawing(request: DrawingRequest, root: unknown = gl
         if (typeof id !== 'string' || !/^[+-]?[A-Za-z0-9_@]+$/.test(id)) throw new RangeError('id must be one of the ids onshape.commands lists.');
         if (args.values !== undefined) throw new RangeError("A Drawing's commands take no values: give only the id.");
         // The caller lists the commands first, then checks the tab again just before this.
-        if (args.listed !== true && !(await commands()).includes(id)) throw failed('command-not-found', `The Drawing offers no command ${id}. Use onshape.commands to list them.`);
+        if (args.listed !== true && !(await commands()).includes(id)) throw failed('not-found', `The Drawing offers no command ${id}. Use onshape.commands to list them.`);
         const processor = use<Processor>('drawingCommandProcessor');
         if (processor.getCommandStarted()) throw failed('busy', 'A command is open in the Drawing. Finish or close it, then try again.');
         if (Date.now() > request.sendBy) throw failed('failed', `The Drawing was too slow to reach, so cadflow did not send ${id}. Try again.`);
@@ -311,7 +311,7 @@ export function withDrawing(
           if (typeof id !== 'string' || values !== undefined) return reach(name, values === undefined ? { id } : { id, values }, target);
           const listed = await reach('onshape.commands', {}, target);
           if ('error' in listed) return listed;
-          if (!(listed.value as { id: string }[]).some((c) => c.id === id)) return { error: { code: 'command-not-found', message: `The Drawing offers no command ${id}. Use onshape.commands to list them.` } };
+          if (!(listed.value as { id: string }[]).some((c) => c.id === id)) return { error: { code: 'not-found', message: `The Drawing offers no command ${id}. Use onshape.commands to list them.` } };
           return showing(target) ? reach(name, { id, listed: true }, target) : moved(name);
         }
         if (!snapshot) return reach(name, {}, target);

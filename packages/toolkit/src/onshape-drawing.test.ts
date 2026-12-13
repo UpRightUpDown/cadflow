@@ -112,7 +112,7 @@ describe('onshapeDrawing', () => {
   it('refuses a command the editor does not offer, and sends nothing', async () => {
     const { root, ran } = editor();
     const answer = await ask(root, 'onshape.run', { id: 'NOSUCHTHING' });
-    expect(answer).toMatchObject({ error: { code: 'command-not-found' } });
+    expect(answer).toMatchObject({ error: { code: 'not-found' } });
     expect(ran).toEqual([]);
     expect(await ask(root, 'onshape.run', { id: 'OSNOTE;ERASE' })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await ask(root, 'onshape.run', { id: 'OSNOTE', values: { text: 'A' } })).toMatchObject({ error: { code: 'invalid-args' } });

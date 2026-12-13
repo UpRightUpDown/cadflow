@@ -15,8 +15,8 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.documents.versions(document)` | Answers a document's versions | Any Onshape document |
 | `cadflow.documents.contents(document, version)` | Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's parts | Any Onshape document |
 | `cadflow.partStudio.features()` | Answers the Part Studio's features in order, with their names, kinds and states | A Part Studio |
-| `cadflow.partStudio.feature(id)` | Answers one of Onshape's own features with its parameters, by the values a change sets | A Part Studio |
-| `cadflow.partStudio.sketch(id)` | Answers a sketch's lines, circles, arcs and points where Onshape solved them to, with its constraints and dimensions | A Part Studio |
+| `cadflow.partStudio.feature(feature)` | Answers one of Onshape's own features with its parameters, by the values a change sets | A Part Studio |
+| `cadflow.partStudio.sketch(sketch)` | Answers a sketch's lines, circles, arcs and points where Onshape solved them to, with its constraints and dimensions | A Part Studio |
 | `cadflow.partStudio.parts()` | Answers the Part Studio's parts, with each one's name, material, colour and opacity | A Part Studio |
 | `cadflow.partStudio.geometry(ids)` | Answers what each face, edge and vertex is by its id: a face's surface, normal or axis and radius, whether a cylinder is a hole and where it starts and stops, an edge's ends or circle, a vertex's point | A Part Studio |
 | `cadflow.partStudio.folders()` | Answers the folders of the feature list, in order, with what each holds | A Part Studio |
@@ -25,7 +25,7 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.partStudio.featureTypes()` | Answers the kinds of feature the Part Studio offers, with each one's parameters | A Part Studio |
 | `cadflow.partStudio.measure(ids)` | Measures faces, edges and points, as Onshape's Measure tool does | A Part Studio |
 | `cadflow.partStudio.massProperties(parts)` | Answers the mass, volume, area, centroid and inertia of parts together, or of every part | A Part Studio |
-| `cadflow.partStudio.change(changes, { elementId })` | Adds, edits, renames, moves, suppresses and deletes features, sketches, variables and configuration inputs, as one step | A Part Studio, or any tab with `elementId` |
+| `cadflow.partStudio.change(changes, { tab })` | Adds, edits, renames, moves, suppresses and deletes features, sketches, variables and configuration inputs, as one step | A Part Studio, or any tab with `tab` |
 | `cadflow.partStudio.export(options)` | Exports the Part Studio or some of its parts to STL, STEP, Parasolid or IGES, as Onshape's Export dialog does, and answers the file or saves it | A Part Studio |
 | `cadflow.assembly.tree()` | Answers the Assembly's instances, mates and mate connectors, with where each instance is | An Assembly |
 | `cadflow.assembly.configuration(instance)` | Answers an instance's configuration inputs and the option each list is set to | An Assembly |
@@ -33,7 +33,7 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.assembly.setPartNumber(row, number)` | Sets a part's number in one configuration, as the Bill of Materials does | An Assembly |
 | `cadflow.assembly.measure(entities)` | Measures faces, edges and points of instances, as Onshape's Measure tool does | An Assembly |
 | `cadflow.assembly.massProperties(instances)` | Answers the mass properties of instances together, or of the whole Assembly | An Assembly |
-| `cadflow.assembly.change(changes, { elementId })` | Inserts parts and Assemblies, mates, groups, patterns and mirrors, makes mate connectors, moves, fixes, hides, suppresses, configures and deletes, as one step | An Assembly, or any tab with `elementId` |
+| `cadflow.assembly.change(changes, { tab })` | Inserts parts and Assemblies, mates, groups, patterns and mirrors, makes mate connectors, moves, fixes, hides, suppresses, configures and deletes, as one step | An Assembly, or any tab with `tab` |
 | `cadflow.assembly.export(options)` | Exports the Assembly to STL, STEP, Parasolid or IGES, as Onshape's Export dialog does, and answers the file or saves it | An Assembly |
 | `cadflow.document.addVariableStudio()` | Adds a Variable Studio to the document | Any Onshape document |
 | `cadflow.document.featureStudios()` | Answers the text of every Feature Studio in the workspace, open or not | Any Onshape document |
@@ -57,6 +57,8 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.drawing.entities()` | Answers what is on the sheet: views, lines, notes, each with its kind and layer | A Drawing |
 
 Reading the model and turning the view never change the model. [Change the model](08_changing-the-model.md) says how a package changes it.
+
+A function that takes a feature, part, tab, instance or mate takes it by the name Onshape shows, such as `Extrude 1` or `Bolt <1>`, or by Onshape's id for it. In a change or a read, a name that nothing has, or that more than one thing has, throws `not-found`, and the message lists the names there are or the ids of the ones that share it. The view's functions also take faces and edges by id, so they read a name nothing has as an id.
 
 ## Read the document and the model
 
