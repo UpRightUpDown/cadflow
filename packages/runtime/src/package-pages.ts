@@ -2,22 +2,16 @@ import { z } from 'zod';
 import { outsideEventNames, type OutsideEvent, type OutsideEventName, type WatchedOutside } from '@cadflow/contracts/events';
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
-import type { Evaluation, PackageLogEntry } from '@cadflow/contracts/package-dev';
+import type { Evaluation } from '@cadflow/contracts/package-dev';
 import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type HostTaskNote, type JsonObject, type MainToPage, type NoticeOptions, type OutsideAction, type PackageRequest, type PageMessage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { fits, isJsonObject, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
 import { onBehalfOf, programsNow } from './on-behalf.ts';
 import { failureOf, OperationError } from './operations.ts';
-import { failureLine, type PackageLog } from './package-log.ts';
+import { failureLine, isFault, loggedError, type Located, type PackageLog } from './package-log.ts';
 
 /** A place in a package's source, as an error names it: `at` for its log, `file` and `line` for its problem. */
-export interface Located {
-  at: string;
-  file: string;
-  line: number;
-}
-
 type Check = z.infer<typeof toolkitCheck>;
 type Level = 'info' | 'warn' | 'error';
 
@@ -126,7 +120,7 @@ export class PackagePages {
   readonly #names: (id: string) => string;
   readonly #locate: (pkg: string, frames: Frame[]) => Located[];
   /** Each package's log. */
-  readonly packageLog: PackageLog;
+  readonly #packageLog: PackageLog;
   readonly #hosts: () => RunningHost[];
   readonly #callHost: (caller: string, id: string, args: JsonObject) => Promise<FunctionAnswer>;
   readonly #notify: (pkg: string, text: string, options: NoticeOptions) => void;
@@ -189,7 +183,7 @@ export class PackagePages {
     this.#runCommand = options.runCommand;
     this.#cancelHostTask = options.cancelHostTask ?? (() => {});
     this.#locate = options.locate;
-    this.packageLog = options.packageLog;
+    this.#packageLog = options.packageLog;
     this.#hosts = options.hosts;
     this.#callHost = options.callHost;
     this.#notify = options.notify;
@@ -562,7 +556,7 @@ export class PackagePages {
         page.started.set(message.package, message.revision);
         page.failed.delete(message.package);
         this.#log('info', message.package, 'Started in a tab.');
-        this.packageLog.add({ package: message.package, kind: 'started', name: message.package, ...(message.ms === undefined ? {} : { ms: message.ms }) });
+        this.#packageLog.add({ package: message.package, kind: 'started', name: message.package, ...(message.ms === undefined ? {} : { ms: message.ms }) });
         this.#deliverWaiting(page);
         break;
       case 'failed': {
@@ -571,7 +565,7 @@ export class PackagePages {
         const top = places[0];
         page.failed.set(message.package, { revision: message.revision, message: message.message, ...(top ? { file: top.file, line: top.line } : message.line ? { line: message.line } : {}) });
         page.started.delete(message.package);
-        const entry = this.packageLog.add({ package: message.package, kind: 'started', name: message.package, error: this.#error({ message: message.message }, places) });
+        const entry = this.#packageLog.add({ package: message.package, kind: 'started', name: message.package, error: loggedError({ message: message.message }, places) });
         this.#log('error', message.package, failureLine(entry));
         this.say(`${this.#names(message.package)} was turned off in this tab: ${message.message}`, 'warning');
         this.#deliverWaiting(page);
@@ -669,12 +663,12 @@ export class PackagePages {
         if (current(message.package) === undefined) return;
         if (message.revision !== undefined && message.revision !== current(message.package)) return;
         // Each failure goes in the package's log, with where it was thrown and the event it was given.
-        const entry = this.packageLog.add({
+        const entry = this.#packageLog.add({
           package: message.package,
           kind: 'event',
           name: message.name,
           ...(message.ms === undefined ? {} : { ms: message.ms }),
-          error: this.#error({ message: message.message }, this.#locate(message.package, message.frames ?? [])),
+          error: loggedError({ message: message.message }, this.#locate(message.package, message.frames ?? [])),
           ...(message.event === undefined ? {} : { values: message.event }),
         });
         // A handler that fails each time, as one for the pointer can, is told about once.
@@ -688,7 +682,7 @@ export class PackagePages {
       }
       case 'screenFailed': {
         if (message.revision !== current(message.package)) return;
-        const entry = this.packageLog.add({ package: message.package, kind: 'screen', name: message.package, error: this.#error({ message: message.message }, this.#locate(message.package, message.frames ?? [])) });
+        const entry = this.#packageLog.add({ package: message.package, kind: 'screen', name: message.package, error: loggedError({ message: message.message }, this.#locate(message.package, message.frames ?? [])) });
         this.#log('error', message.package, `Its interface was turned off in a tab: ${failureLine(entry)}`);
         this.say(`${this.#names(message.package)}'s interface was turned off in this tab: ${message.message.replace(/\.+$/, '')}. Its commands still work; reload the tab to bring it back.`, 'warning');
         page.topRow.delete(message.package);
@@ -732,13 +726,10 @@ export class PackagePages {
         for (const each of message.entries) {
           if (each.revision !== current(each.package)) continue;
           const { revision: _revision, error, ...rest } = each;
-          const entry = this.packageLog.add({ ...rest, ...(error ? { error: this.#error(error, this.#locate(each.package, error.frames ?? [])) } : {}) });
-          // A command that failed, with whatever code, and a function that threw something other
-          // than an error its manifest lists, go in cadflow's log with one quiet notice naming the
-          // package. A call that got an error back is the package's to handle, and stays in its log.
-          if (error && (each.kind === 'command' || (each.kind === 'function' && error.code === 'failed'))) {
+          const entry = this.#packageLog.add({ ...rest, ...(error ? { error: loggedError(error, this.#locate(each.package, error.frames ?? [])) } : {}) });
+          if (isFault(entry)) {
             this.#log('error', each.package, failureLine(entry));
-            this.say(`${this.#names(each.package)}: ${error.message}`, 'warning');
+            this.say(`${this.#names(each.package)}: ${entry.error!.message}`, 'warning');
           }
         }
         return;
@@ -892,11 +883,6 @@ export class PackagePages {
       const failed = this.failure(p.id);
       return failed ? [{ file: failed.file ?? p.file, ...(failed.line ? { line: failed.line } : {}), message: `${p.name} was turned off: ${failed.message}`, package: p.id }] : [];
     });
-  }
-
-  // An error as the package log keeps it, with its places in the developer's source.
-  #error(error: { code?: string; message: string }, places: Located[]): NonNullable<PackageLogEntry['error']> {
-    return { ...(error.code ? { code: error.code } : {}), message: error.message, ...(places[0] ? { at: places[0].at, stack: places.map((place) => place.at) } : {}) };
   }
 
   checks(id: number): { place: PagePlace; tested: boolean; checks: Check[] } | null {

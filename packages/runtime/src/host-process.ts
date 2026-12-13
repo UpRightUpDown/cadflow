@@ -1,7 +1,7 @@
 import { fork } from 'node:child_process';
 import { dirname } from 'node:path';
 import type { HostGrants, MainToHost } from '@cadflow/contracts/host';
-import { rootsOf } from './host-runtime.ts';
+import { rootsOf } from './package-hosts.ts';
 import { hostLimits, type HostProcess } from './hosts.ts';
 
 // A package's host runs as Electron's own binary in Node mode, under Node's permission model, so

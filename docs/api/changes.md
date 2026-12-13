@@ -4,6 +4,7 @@ There is one version of the api, the current one: cadflow keeps no old behaviour
 
 ## Unreleased
 
+- New: a package's log holds its host as it holds its page code: the host's start, each host function it answered and command it ran, each function it called, and each failure, at the place in your source through the source map the host file names. A host function's failure is logged as its caller gets it, so a code the manifest does not list shows as `failed`, and the person sees one notice naming the package, as for page code.
 - New: turning a package on or off, reloading, moving and agreeing to it are the commands `packages.turnOn`, `packages.turnOff`, `packages.reload`, `packages.move` and `packages.agree`, which their operations run. They skip `command.running`, and a package hears their `command.finished`. `commands.list` gives what a command must be given as `takes`, and `commands.run` needs the access of the operation a command does. The `packages.dev` operation loads a folder in place in one call, as `cadflow dev` does.
 - New: `packages.search` also finds private repositories that the GitHub CLI's sign-in can read, for a caller with full access. `window.screenshot` answers `code-on-screen` to an outside program while a GitHub sign-in code shows.
 - New: host code has `TextEncoder` and `TextDecoder`, for UTF-8, as page code does. With `Uint8Array.fromBase64` and `toBase64`, host code reads text, such as a JSON answer, from bytes it got as base64.

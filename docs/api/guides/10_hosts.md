@@ -122,3 +122,9 @@ The process your host runs in is held to the same grant by Node's permission mod
 - If it stops for any other reason, the calls it was answering fail with `host-stopped`, the person sees one notice naming your package, and the next call starts it again. If it stops a second time before it went idle, cadflow leaves it off, and calls fail with `host-off` until the package changes or the person turns it off and on.
 
 The `functions.call` operation reaches a host function with no tab open, once the person lets outside programs call your package. `packages.list` gives your host's `state` and process id, and `cadflow logs --grep acme` shows when it started and stopped.
+
+Your package's log holds your host as it holds your page code: its start, named `host`, each host function it answered and command it ran, each function it called, and each failure. A failure names the place in your own source when the host file has a source map: cadflow reads the map named by the host file's last `sourceMappingURL` comment, written into the file or a file inside the package folder. Without a map, it names the place in the host file:
+
+```sh
+cadflow call packages.log '{"id":"acme.parts"}'
+```

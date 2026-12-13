@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { noticeOptions, packageRequest, text, type JsonObject } from './page.ts';
+import { frames, noticeOptions, packageRequest, text, type JsonObject } from './page.ts';
 import type { SettingValue } from './shell.ts';
 
 // The messages between the main process and a package's host. The
@@ -65,9 +65,10 @@ export const largestHostFile = 50 * 1024 * 1024;
 
 export const hostMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('started') }),
-  z.object({ type: z.literal('failed'), message: text(2000), line: z.number().int().positive().optional() }),
+  // Its code stopped as it started; the places are in the host file, top first.
+  z.object({ type: z.literal('failed'), message: text(2000), frames: frames.optional() }),
   z.object({ type: z.literal('result'), call: z.number().int(), value: z.json().optional() }),
-  z.object({ type: z.literal('error'), call: z.number().int(), ...failure }),
+  z.object({ type: z.literal('error'), call: z.number().int(), ...failure, frames: frames.optional() }),
   // With the memory its process uses, in bytes, as the host runtime reads it.
   z.object({ type: z.literal('pong'), memory: z.number().nonnegative().optional() }),
   z.object({ type: z.literal('log'), level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
