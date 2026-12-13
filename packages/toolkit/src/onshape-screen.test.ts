@@ -175,7 +175,7 @@ describe('onshapeScreen, the selection', () => {
       { selectionId: { path: ['Mpattern'] }, type: 3, name: 'Linear pattern 1', occurrenceTypes: 2052, occurrence: { path: ['Mpattern'] } },
       { selectionId: 'Mmate', type: 7, featureType: 'mate' },
     ]);
-    // Positions and directions are the part's own, not where the instance puts them, so they are left out.
+    // With no instance transform to read, positions and directions are left out: they would be the part's own.
     expect(screen.call('selection.items', {})).toEqual({
       value: [
         { kind: 'face', id: 'JHK', surface: 'plane', part: 'JID', feature: 'Fextrude', path: ['Mpattern', 'Ione'] },
@@ -258,5 +258,31 @@ describe('onshapeScreen, the pointer', () => {
     const { screen, move } = onshape(0, [], []);
     move(520, 270);
     expect(screen.call('selection.pointer', {})).toEqual({ value: { item: null, at: null } });
+  });
+});
+
+describe('onshapeScreen.geometry', () => {
+  // Onshape's hover in an Assembly: the face as its Part Studio has it, in metres, and the instance
+  // it is on, whose transform (column-major, in metres) puts it where the instance is.
+  function assembly(transform: number[]) {
+    const model = {
+      selectionId: 'JIC',
+      type: 0,
+      occurrence: { path: ['M0AdgIf7eXytCL8vM'] },
+      sourcePick: { occurrenceId: 20 },
+      entityMetaData: { bodyId: 'JID', bodyMetaData: { type: 0 }, geometries: [{ surfaceType: 0, surfaceParameters: [0.02, 0, 0.025, 0, 1, 0, 0, 0, 1], flipComputedNormals: false }] },
+    };
+    const viewer = { getOccurrenceDataManager: () => ({ getOccurrenceData: (id: number) => (id === 20 ? { transform } : null) }) };
+    const root = {
+      document: { querySelector: () => null, querySelectorAll: () => [], body: null, documentElement: {} },
+      btTs: { selectionMgr: { getPreselectionList: () => ({ models: [model] }) }, graphics: { viewer: { getActiveViewer: () => viewer } } },
+    };
+    return onshapeScreen({ fail: [] }, root);
+  }
+
+  it('answers a face in an Assembly where its instance puts it, with the path to the instance', () => {
+    // Turned a quarter about z, and 25 mm down.
+    const answer = assembly([0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, -0.025, 1]).geometry('JIC');
+    expect(answer).toEqual({ value: { kind: 'face', id: 'JIC', path: ['M0AdgIf7eXytCL8vM'], surface: 'plane', origin: [0, 20, 0], normal: [-1, 0, 0], part: 'JID' } });
   });
 });
