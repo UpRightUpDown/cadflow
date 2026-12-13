@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { heardOnDemand, type eventsRead, type HeardOnDemand, type OutsideEvent, type OutsideEventName } from '@cadflow/contracts/events';
+import { heardOnDemand, outsideEventNames, type eventsRead, type HeardOnDemand, type OutsideEvent, type OutsideEventName } from '@cadflow/contracts/events';
 
 type ReadArgs = z.output<typeof eventsRead.args>;
 
@@ -19,14 +19,16 @@ export class OutsideEvents {
   #seq = 0;
   #waiters = new Set<() => void>();
   #closed = false;
-  readonly #asked = new Map<HeardOnDemand, NodeJS.Timeout>();
+  // 'packages' stands for every package's events, which tabs send only while a program reads them.
+  readonly #asked = new Map<HeardOnDemand | 'packages', NodeJS.Timeout>();
 
   constructor(options: { onWatch: (names: HeardOnDemand[]) => void; now?: () => Date }) {
     this.#onWatch = options.onWatch;
     this.#now = options.now ?? (() => new Date());
   }
 
-  add(name: OutsideEventName, data: OutsideEvent['data'], tab?: number): void {
+  /** Adds cadflow's event, or a package's by its id. */
+  add(name: OutsideEventName | (string & {}), data: OutsideEvent['data'], tab?: number): void {
     if (this.#closed) return;
     this.#events.push({ seq: this.#seq++, time: this.#now().toISOString(), name, ...(tab === undefined ? {} : { tab }), data });
     if (this.#events.length > kept) this.#events.splice(0, this.#events.length - kept);
@@ -36,6 +38,17 @@ export class OutsideEvents {
   /** The events looked for on demand that some program read lately. */
   watching(): HeardOnDemand[] {
     return heardOnDemand.filter((name) => this.#asked.has(name));
+  }
+
+  /** Forgets packages' events other than `names`, once the person stops letting programs hear them. */
+  keepPackageEvents(names: readonly string[]): void {
+    const kept = new Set<string>([...outsideEventNames, ...names]);
+    this.#events = this.#events.filter((event) => kept.has(event.name));
+  }
+
+  /** Whether some program read packages' events lately. */
+  packagesWatched(): boolean {
+    return this.#asked.has('packages');
   }
 
   async read(args: ReadArgs): Promise<{ events: OutsideEvent[]; next: number }> {
@@ -66,11 +79,13 @@ export class OutsideEvents {
     for (const wake of this.#waiters) wake();
   }
 
-  #ask(names: readonly OutsideEventName[] | undefined): void {
+  #ask(names: readonly string[] | undefined): void {
     if (this.#closed) return;
-    const before = this.watching().join();
-    for (const name of heardOnDemand) {
-      if (names && !names.includes(name)) continue;
+    const state = () => `${this.watching().join()} ${this.packagesWatched()}`;
+    const before = state();
+    const builtIn = outsideEventNames as readonly string[];
+    for (const name of [...heardOnDemand, 'packages' as const]) {
+      if (names && (name === 'packages' ? names.every((n) => builtIn.includes(n)) : !names.includes(name))) continue;
       clearTimeout(this.#asked.get(name));
       this.#asked.set(
         name,
@@ -80,7 +95,7 @@ export class OutsideEvents {
         }, watchFor),
       );
     }
-    if (this.watching().join() !== before) this.#onWatch(this.watching());
+    if (state() !== before) this.#onWatch(this.watching());
   }
 
   #match({ after: asked, names, limit }: ReadArgs): { events: OutsideEvent[]; next: number } {

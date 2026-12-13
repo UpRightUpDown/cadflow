@@ -68,6 +68,15 @@ describe('planAssemblyChanges', () => {
     expect(failure([{ configure: 'a', values: { List_size: true } }]).message).toMatch(/^Change 1, values\.List_size:/);
   });
 
+  it('plans replacing an instance with what an insert takes, and refuses standard content with a part', () => {
+    const nut = { standard: 'ISO', category: 'Nuts', type: 'Hex nuts', component: 'Hex flange nut ISO 4161' };
+    expect(planAssemblyChanges([{ replace: 'a', with: { from: 'Sizes', part: 'Part 1', configuration: { Size: 'Large' } } }, { replace: 'b', with: { from: nut }, all: true }])).toEqual({
+      plan: [{ replace: 'a', with: { from: 'Sizes', part: 'Part 1', configuration: { Size: 'Large' } } }, { replace: 'b', with: { from: nut }, all: true }],
+    });
+    expect(failure([{ replace: 'a', with: { from: nut, part: 'Part 1' } }]).message).toBe('Change 1: standard content is inserted whole, with no part.');
+    expect(failure([{ replace: 'a', with: { from: 'Sizes', at: [0, 0, 0] } }]).message).toMatch(/^Change 1, with:/);
+  });
+
   it('plans updating an instance to the newest version of its document', () => {
     expect(planAssemblyChanges([{ update: 'a' }])).toEqual({ plan: [{ update: 'a' }] });
   });
@@ -153,7 +162,7 @@ describe('planAssemblyChanges', () => {
     expect(failure([{ folder: { name: 'A', holds: [] } }]).message).toMatch(/^Change 1, folder\.holds: /);
     expect(failure({ insert: {} })).toEqual({ code: 'invalid-args', message: expect.stringContaining('a list of changes') });
     expect(failure([])).toEqual({ code: 'invalid-args', message: 'Give assembly.change at least one change.' });
-    expect(failure([{ fix: 'a' }, { glue: 'a' }]).message).toBe('Change 2 must have one of insert, suppress, unsuppress, group, pattern, mirror, mate, relation, replicate, drive, connector, edit, rename, move, fix, unfix, hide, show, delete, folder, unpack, configure or update.');
+    expect(failure([{ fix: 'a' }, { glue: 'a' }]).message).toBe('Change 2 must have one of insert, replace, suppress, unsuppress, group, pattern, mirror, mate, relation, replicate, drive, connector, edit, rename, move, fix, unfix, hide, show, delete, folder, unpack, configure or update.');
     expect(failure([{ mate: { type: 'welded', between: [{ origin: 'a' }, { origin: 'b' }] } }]).message).toMatch(/^Change 1, mate\.type: /);
     expect(failure([{ insert: { from: 'Part Studio 1', at: [0, 0, 0], onto: { origin: 'a' } } }]).message).toBe('Change 1: give an insert at or onto, not both.');
     expect(failure([{ mate: { type: 'fastened', between: [{ origin: 'a' }, { origin: 'a' }] } }]).message).toBe('Change 1: a mate joins two different connectors.');
