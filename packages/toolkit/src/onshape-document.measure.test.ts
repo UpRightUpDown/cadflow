@@ -117,7 +117,7 @@ describe('partStudio.massProperties', () => {
     const { kit, sent } = measurePage({ parts: [{ id: 'JID', density: 7850 }, { id: 'JKD', density: 7850 }] });
     expect(await kit.call('partStudio.massProperties', { parts: ['JKD'] })).toEqual({ value: box });
     expect(sent.map((s) => s.fields.entityIds)).toEqual([['JKD']]);
-    expect(await kit.call('partStudio.massProperties', { parts: ['JZZ'] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('JZZ') } });
+    expect(await kit.call('partStudio.massProperties', { parts: ['JZZ'] })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('JZZ') } });
     expect(await kit.call('partStudio.massProperties', { parts: 'JKD' })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
@@ -191,7 +191,7 @@ describe('assembly.massProperties', () => {
     const { kit, sent } = measurePage({ elementType: 1, parts: [{ id: 'JID', density: null }] });
     expect(await kit.call('assembly.massProperties', { instances: ['I2'] })).toMatchObject({ value: { mass: null, inertia: null, centroid: [20, 10, 12.5], withoutMaterial: ['I2'] } });
     expect(sent.map((s) => (s.fields.occurrences as { path: string[] }[]).map((o) => o.path))).toEqual([[['I2']], [['I2']]]);
-    expect(await kit.call('assembly.massProperties', { instances: ['I9'] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('I9') } });
+    expect(await kit.call('assembly.massProperties', { instances: ['I9'] })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('I9') } });
   });
 
   it('works only in an Assembly', async () => {
@@ -234,13 +234,13 @@ describe('measure', () => {
       [['I1', 'S2'], ['JIO']],
       [['I2'], ['JIW']],
     ]);
-    expect(await kit.call('assembly.measure', { entities: [{ path: ['I9', 'S2'], id: 'JIO' }] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('I9') } });
+    expect(await kit.call('assembly.measure', { entities: [{ path: ['I9', 'S2'], id: 'JIO' }] })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('I9') } });
     expect(await kit.call('assembly.measure', { entities: [{ instance: 'I1', path: ['I1'], id: 'JIO' }] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
   it('refuses before sending what is not a list of ids, or an instance the Assembly does not have', async () => {
     const { kit, sent } = measurePage({ elementType: 1 });
-    expect(await kit.call('assembly.measure', { entities: [{ instance: 'I9', id: 'JIO' }] })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('I9') } });
+    expect(await kit.call('assembly.measure', { entities: [{ instance: 'I9', id: 'JIO' }] })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('I9') } });
     expect(await kit.call('assembly.measure', { entities: [] })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await measurePage().kit.call('partStudio.measure', { ids: [] })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(await measurePage().kit.call('partStudio.measure', { ids: [3] })).toMatchObject({ error: { code: 'invalid-args' } });

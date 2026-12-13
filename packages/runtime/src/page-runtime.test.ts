@@ -859,7 +859,7 @@ describe('startPage', () => {
           );
         },
       });
-      const code = "cadflow.events.on('place.changed', (e) => cadflow.log(e.previous, 'to', e.place)); cadflow.events.on('selection.changed', () => {}); globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }], { elementId: 'e2' });";
+      const code = "cadflow.events.on('place.changed', (e) => cadflow.log(e.previous, 'to', e.place)); cadflow.events.on('selection.changed', () => {}); globalThis.out = cadflow.partStudio.change([{ add: { type: 'extrude' } }], { tab: 'e2' });";
       await page.send(packages([pkg('acme.a', code)]));
       expect(await (page.worlds.find((w) => w.name === 'acme.a')?.context.out as Promise<unknown>)).toEqual({ added: [], refs: {} });
       expect(plans).toEqual([{ name: 'partStudio.change', args: { plan: [{ add: { type: 'extrude', parameters: {} } }], elementId: 'a1', by: 'acme.a', progress: expect.any(Function), tab: 'e2' } }]);
@@ -1180,7 +1180,7 @@ describe('startPage', () => {
       const custom = await running("cadflow.onshape.commit('htdBelt:d1::v2::e3::m4')");
       expect(custom.out).toEqual({ code: 'invalid-args', message: expect.stringContaining("Belt is not one of Onshape's own Part Studio features") });
       expect(custom.calls).toEqual([{ name: 'onshape.commands', args: {} }]);
-      expect((await running("cadflow.onshape.commit('nope')")).out).toEqual({ code: 'command-not-found', message: expect.stringContaining('nope') });
+      expect((await running("cadflow.onshape.commit('nope')")).out).toEqual({ code: 'not-found', message: expect.stringContaining('nope') });
       expect((await running('cadflow.onshape.commit(7)')).out).toEqual({ code: 'invalid-args', message: expect.stringContaining('id') });
       expect((await running("cadflow.onshape.commit('extrude', { depth: 25 })")).out).toEqual({ code: 'invalid-args', message: expect.stringContaining('depth') });
     });

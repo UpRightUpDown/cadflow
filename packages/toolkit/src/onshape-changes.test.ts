@@ -127,7 +127,7 @@ const specs: Record<string, { parameters: Fields[] }> = {
   extrude: {
     parameters: [
       { parameterId: 'entities', kind: 'bsedit.GBTMParameterQueryList' },
-      { parameterId: 'endBound', kind: 'bsedit.GBTMParameterEnum', options: ['BLIND', 'THROUGH_ALL'], value: 'BLIND' },
+      { parameterId: 'endBound', kind: 'bsedit.GBTMParameterEnum', options: ['BLIND', 'THROUGH_ALL'], optionNames: ['Blind', 'Through all'], value: 'BLIND' },
       { parameterId: 'depth', kind: 'bsedit.GBTMParameterQuantity', expression: '1 in' },
       { parameterId: 'oppositeDirection', kind: 'bsedit.GBTMParameterBoolean', value: false },
     ],
@@ -646,8 +646,8 @@ function studio(options: { configLag?: number; listLag?: number; partsLag?: numb
 function twoTabs(options: Parameters<typeof studio>[0] = {}) {
   const tabs = [
     { elementId: 'e1', elementType: 0 },
-    { elementId: 'e2', elementType: 0 },
-    { elementId: 'a1', elementType: 1 },
+    { elementId: 'e2', elementType: 0, name: 'Part Studio 2' },
+    { elementId: 'a1', elementType: 1, name: 'Assembly 1' },
   ];
   const one = studio({ ...options, tabs });
   const two = studio({ id: 'e2', tabs });
@@ -727,6 +727,45 @@ describe('onshapeChanges', () => {
     expect(tabs.opened).toEqual(['e2', 'e1']);
   });
 
+  it('changes another Part Studio by the name its tab shows', async () => {
+    const tabs = twoTabs();
+    const changes = onshapeChanges({ fail: [] }, tabs.root);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 'Part Studio 2', plan: plan(block) })).toHaveProperty('value');
+    expect(tabs.two.features()).toEqual(['Sketch 1', 'Extrude 1']);
+    expect(tabs.opened).toEqual(['e2', 'e1']);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 'Assembly 1', plan: plan(block) })).toEqual({
+      error: { code: 'not-found', message: 'This document has no Part Studio named Assembly 1. Its Part Studios are Part Studio 1, Part Studio 2.' },
+    });
+  });
+
+  it('names features, folders, parts, inputs and options as Onshape shows them, and refuses a name that none or several have', async () => {
+    const page = studio();
+    const changes = onshapeChanges({ fail: [] }, page.root);
+    const go = (changes_: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(changes_) });
+    await go(block);
+    // A name is found as the step is planned: what a change in the same step names, a ref names.
+    expect(await go([{ rename: 'Extrude 1', name: 'Block' }])).toHaveProperty('value');
+    expect(await go([{ suppress: 'Block' }, { folder: { name: 'Base', holds: ['Sketch 1', 'Block'] } }])).toHaveProperty('value');
+    expect(page.features()).toEqual(['Base {', 'Sketch 1', 'Block (suppressed)', '}']);
+    expect(await go([{ unsuppress: 'Block' }, { edit: 'Block', parameters: { endBound: 'Through all', depth: '5 mm' } }, { rename: 'Base', name: 'Start' }])).toHaveProperty('value');
+    expect(await go([{ move: 'Block', after: 'Start' }, { unpack: 'Start' }])).toHaveProperty('value');
+    expect(page.features()).toEqual(['Sketch 1', 'Block']);
+    expect(page.now()[1]!.parameters.find((p) => p.parameterId === 'endBound')!.value).toBe('THROUGH_ALL');
+    expect(await go([{ part: 'Part 1', name: 'Bracket' }])).toHaveProperty('value');
+    expect(await go([{ part: 'Bracket', color: '#ff0000' }])).toHaveProperty('value');
+    expect(page.partsNow()).toMatchObject([{ name: 'Bracket', color: [255, 0, 0] }]);
+    expect(await go([{ addInput: { name: 'Size', options: ['Small', 'Large'] } }])).toHaveProperty('value');
+    expect(await go([{ addOption: 'Size', name: 'Extra large' }, { configuration: { Size: 'Extra large' } }, { renameInput: 'Size', name: 'Length' }])).toHaveProperty('value');
+    expect(page.configuration().inputs).toEqual(['Length: Small*, Large, Extra large']);
+    expect(Object.values(page.configuration().current)).toEqual(['Extra_large']);
+    page.sent.length = 0;
+    expect(await go([{ rename: 'Sketch 1', name: 'Block' }])).toHaveProperty('value');
+    expect(await go([{ suppress: 'Block' }])).toEqual({ error: { code: 'not-found', message: expect.stringMatching(/^This Part Studio has 2 features and folders named Block: give its id, one of .+, .+, or rename one\.$/) } });
+    expect(await go([{ delete: 'Nope' }])).toEqual({ error: { code: 'not-found', message: 'This Part Studio has no feature or folder named Nope. Its features and folders are Block, Block.' } });
+    expect(await go([{ part: 'Part 1', name: 'Again' }])).toEqual({ error: { code: 'not-found', message: 'This Part Studio has no part named Part 1. Its parts are Bracket.' } });
+    expect(page.sent.filter((name) => name !== 'ui.GBTUiRenameFeature' && !name.includes('Subscription'))).toEqual([]);
+  });
+
   it('changes another tab from a tab with no feature list, and goes back to it', async () => {
     const tabs = twoTabs();
     tabs.one.switchTab('v1');
@@ -740,7 +779,7 @@ describe('onshapeChanges', () => {
   it('refuses the tab on screen as the tab given when it is the wrong kind', async () => {
     const tabs = twoTabs({ elementType: 1 });
     tabs.one.switchTab('a1');
-    expect(await onshapeChanges({ fail: [] }, tabs.root).call('partStudio.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', tab: 'a1', plan: plan(block) })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await onshapeChanges({ fail: [] }, tabs.root).call('partStudio.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', tab: 'a1', plan: plan(block) })).toMatchObject({ error: { code: 'not-found' } });
     expect(tabs.one.sent).toEqual([]);
   });
 
@@ -774,7 +813,7 @@ describe('onshapeChanges', () => {
     const tabs = twoTabs();
     const changes = onshapeChanges({ fail: [] }, tabs.root);
     for (const tab of ['a1', 'v1', 'nope']) {
-      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab, plan: plan(block) })).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining(tab) } });
+      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab, plan: plan(block) })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining(tab) } });
     }
     expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', tab: 7, plan: plan(block) })).toMatchObject({ error: { code: 'invalid-args' } });
     expect(tabs.opened).toEqual([]);
@@ -822,7 +861,7 @@ describe('onshapeChanges', () => {
     const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
     const refused = (insert: Record<string, unknown>) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert }]) });
     expect(await refused({ from: 'Part Studio 1', part: 'Part 1' })).toEqual({ error: { code: 'invalid-args', message: 'A Part Studio cannot be inserted into itself.' } });
-    expect(await refused({ from: 'Variable Studio 1', part: 'Part 1' })).toEqual({ error: { code: 'invalid-args', message: 'This document has no other Part Studio named Variable Studio 1.' } });
+    expect(await refused({ from: 'Variable Studio 1', part: 'Part 1' })).toEqual({ error: { code: 'not-found', message: 'This document has no Part Studio named Variable Studio 1. Its Part Studios are Part Studio 1, Part Studio 2.' } });
     expect(await refused({ from, part: 'Bolt' })).toEqual({
       error: { code: 'invalid-args', message: 'Onshape offers no parts of that tab without a configuration. Give its inputs and the options to insert by their ids, as `configuration`.' },
     });
@@ -883,7 +922,7 @@ describe('onshapeChanges', () => {
     expect(await run([{ addInput: { name: 'Size', options: ['A'], ref: 's' } }, { add: { type: 'linearPattern', parameters: { instanceFunction: [{ feature: 's' }] } } }])).toMatchObject({ error: { code: 'invalid-args' } });
     const made = (await run([{ addInput: { name: 'Size', options: ['A', 'B'], ref: 's' } }])) as { value: { refs: Record<string, string> } };
     page.sent.length = 0;
-    expect(await run([...block, { configuration: { [made.value.refs.s!]: 'Nope' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('has no option Nope') } });
+    expect(await run([...block, { configuration: { [made.value.refs.s!]: 'Nope' } }])).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('has no option named Nope') } });
     page.addCheckbox('Hollow');
     expect(await run([{ addOption: 'Box_hollow', name: 'Yes' }])).toMatchObject({ error: { code: 'invalid-args', message: 'Hollow is not a list input, so it has no options.' } });
     expect(page.sent).toEqual([]);
@@ -898,7 +937,7 @@ describe('onshapeChanges', () => {
     expect(await run([{ addOption: size, name: 'Huge' }, { configuration: { [size]: 'Huge' } }])).toHaveProperty('value');
     expect(page.configuration().current).toEqual({ [size]: 'Huge' });
     page.sent.length = 0;
-    expect(await run([{ addInput: { name: 'Finish', options: ['Matte'], ref: 'f' } }, { configuration: { f: 'Matte', [size]: 'Nope' } }])).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('Size has no option Nope') } });
+    expect(await run([{ addInput: { name: 'Finish', options: ['Matte'], ref: 'f' } }, { configuration: { f: 'Matte', [size]: 'Nope' } }])).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('Size has no option named Nope') } });
     expect(page.sent).toEqual([]);
   });
 
@@ -922,7 +961,7 @@ describe('onshapeChanges', () => {
     expect(page.sent.filter((name) => name.includes('Reference'))).toEqual([]);
     // Whether it is used is asked afresh, as the pane does when it opens.
     expect(page.sent.filter((name) => name.includes('SubscriptionCall'))).toHaveLength(1);
-    expect(await run([{ useVariableStudio: 'Variable Studio 9' }])).toMatchObject({ error: { code: 'invalid-args', message: 'This document has no Variable Studio named Variable Studio 9.' } });
+    expect(await run([{ useVariableStudio: 'Variable Studio 9' }])).toMatchObject({ error: { code: 'not-found', message: 'This document has no Variable Studio named Variable Studio 9. Its Variable Studios are Variable Studio 1.' } });
   });
 
   it('refuses a studio by id whose name another studio shares, since their tables are told apart only by name', async () => {
@@ -965,8 +1004,8 @@ describe('onshapeChanges', () => {
     expect(page.sent).toEqual([]);
     await run([{ renameInput: id, name: 'Length' }, { configuration: { [id]: 'Large' } }]);
     expect(page.configuration()).toEqual({ inputs: ['Length: Default*, Large'], current: { [id]: 'Large' } });
-    expect(await run([{ configuration: { [id]: 'Huge' } }])).toMatchObject({ error: { code: 'invalid-args', message: 'Length has no option Huge. Its options are Default, Large.' } });
-    expect(await run([{ deleteInput: 'List_none' }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await run([{ configuration: { [id]: 'Huge' } }])).toMatchObject({ error: { code: 'not-found', message: 'Length has no option named Huge. Its options are Default, Large.' } });
+    expect(await run([{ deleteInput: 'List_none' }])).toMatchObject({ error: { code: 'not-found' } });
     await run([{ deleteInput: id }]);
     expect(page.configuration().inputs).toEqual([]);
     expect(page.lists.undoStrings.slice(0, 3)).toEqual(['Delete configuration input', 'Change current configuration (Acme)', 'Rename configuration input']);
@@ -1008,7 +1047,7 @@ describe('onshapeChanges', () => {
     expect(await run([{ add: { type: 'fillet', parameters: { pointOnEdgeSettings: [{ radius: '2 mm' }] } } }])).toMatchObject({
       error: { code: 'invalid-args', message: expect.stringContaining('has no parameter radius') },
     });
-    expect(await run([{ add: { type: 'linearPattern', parameters: { instanceFunction: [{ feature: 'nothing' }] } } }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await run([{ add: { type: 'linearPattern', parameters: { instanceFunction: [{ feature: 'nothing' }] } } }])).toMatchObject({ error: { code: 'not-found' } });
     expect(page.sent).toEqual([]);
   });
 
@@ -1233,11 +1272,11 @@ describe('onshapeChanges', () => {
     expect(await run([{ setVariable: 'count', expression: '#count + 1' }])).toHaveProperty('value');
     expect(page.now()[0]!.parameters.find((p) => p.parameterId === 'numberValue')!.expression).toBe('#count + 1');
     page.sent.length = 0;
-    expect(await run([{ setVariable: 'width', expression: '1 mm' }])).toEqual({ error: { code: 'invalid-args', message: 'No Variable feature in this Part Studio sets #width.' } });
+    expect(await run([{ setVariable: 'width', expression: '1 mm' }])).toEqual({ error: { code: 'not-found', message: 'No Variable feature in this Part Studio sets #width.' } });
     expect(page.sent).toEqual([]);
     // A name is found as the changes before it in the step leave the Part Studio: deleted, it is gone,
     // and the delete is taken back.
-    expect(await run([{ deleteVariable: 'count' }, { setVariable: 'count', expression: '1' }])).toEqual({ error: { code: 'invalid-args', message: 'No Variable feature in this Part Studio sets #count.' } });
+    expect(await run([{ deleteVariable: 'count' }, { setVariable: 'count', expression: '1' }])).toEqual({ error: { code: 'not-found', message: 'No Variable feature in this Part Studio sets #count.' } });
     expect(page.features()).toEqual(['Variable 1']);
     expect(await run([{ addVariable: { name: 'count', expression: '5', type: 'number' } }])).toHaveProperty('value');
     page.sent.length = 0;
@@ -1278,7 +1317,7 @@ describe('onshapeChanges', () => {
     const { w, h } = added.value.refs as { w: string; h: string };
     page.sent.length = 0;
     // Renamed earlier in the step, width is gone: refused before anything is sent.
-    expect(await run([{ edit: w, parameters: { name: 'depth' } }, { setVariable: 'width', expression: '60 mm' }])).toEqual({ error: { code: 'invalid-args', message: 'No Variable feature in this Part Studio sets #width.' } });
+    expect(await run([{ edit: w, parameters: { name: 'depth' } }, { setVariable: 'width', expression: '60 mm' }])).toEqual({ error: { code: 'not-found', message: 'No Variable feature in this Part Studio sets #width.' } });
     expect(page.sent).toEqual([]);
     expect(await run([{ edit: h, parameters: { name: 'breadth' } }, { edit: w, parameters: { name: 'depth' } }, { edit: h, parameters: { name: 'breadth' } }, { setVariable: 'depth', expression: '60 mm' }])).toHaveProperty('value');
     const holding = (index: number, id: string) => page.now()[index]!.parameters.find((p) => p.parameterId === id)!;
@@ -1300,7 +1339,7 @@ describe('onshapeChanges', () => {
     const run = (step: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(step) });
     const added = (await run([{ addVariable: { name: 'width', expression: '40 mm', ref: 'w' } }])) as { value: { refs: Record<string, string> } };
     expect(await run([{ edit: added.value.refs.w, parameters: { name: 'depth' } }])).toHaveProperty('value');
-    expect(await run([{ setVariable: 'width', expression: '60 mm' }])).toEqual({ error: { code: 'invalid-args', message: 'No Variable feature in this Part Studio sets #width.' } });
+    expect(await run([{ setVariable: 'width', expression: '60 mm' }])).toEqual({ error: { code: 'not-found', message: 'No Variable feature in this Part Studio sets #width.' } });
   });
 
   it('plans a step once the edit the person sent before it is answered', async () => {
@@ -1312,7 +1351,7 @@ describe('onshapeChanges', () => {
     page.personEditsLater('Rename', 300, (list) => {
       list[0]!.parameters.find((p) => p.parameterId === 'name')!.value = 'depth';
     });
-    expect(await run([{ setVariable: 'width', expression: '60 mm' }])).toEqual({ error: { code: 'invalid-args', message: 'No Variable feature in this Part Studio sets #width.' } });
+    expect(await run([{ setVariable: 'width', expression: '60 mm' }])).toEqual({ error: { code: 'not-found', message: 'No Variable feature in this Part Studio sets #width.' } });
     // The name the person's rename gave, once it is answered; then a variable the person is adding,
     // asked for while their call still waits.
     expect(await run([{ setVariable: 'depth', expression: '60 mm' }])).toHaveProperty('value');
@@ -1479,7 +1518,7 @@ describe('onshapeChanges', () => {
     expect(page.lists.undoStrings).toEqual(before);
     // An extrude of a sketch that is not there is taken out again.
     const bad = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'F404_0' }] } } }]) });
-    expect(bad).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('F404_0 is not a feature') } });
+    expect(bad).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('no feature or folder named F404_0') } });
     const deleted = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ delete: sketch!.featureId }]) });
     expect(deleted).toMatchObject({ error: { code: 'rejected', message: expect.stringContaining('Extrude 1: Select face or sketch region to extrude.') } });
     expect(page.features()).toEqual(['Sketch 1', 'Extrude 1']);
@@ -1534,7 +1573,7 @@ describe('onshapeChanges', () => {
       const page = studio();
       const changes = onshapeChanges({ fail: [] }, page.root);
       const refused = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]), more: parts(plan([{ add: { type: 'extrude', parameters: { entities: [{ sketchRegions: 'F404_0' }] } } }])).more });
-      expect(refused).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('F404_0') } });
+      expect(refused).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('F404_0') } });
       expect(page.features()).toEqual([]);
       expect(page.lists.undoStrings).toEqual([]);
       const failed = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0]]), more: parts({ error: { code: 'no-parts', message: 'No parts to mate.' } }).more });
@@ -1852,14 +1891,14 @@ describe('onshapeChanges', () => {
     const tries = [
       [{ add: { type: 'loft' } }, 'This Part Studio has no feature of type loft.'],
       [{ add: { type: 'extrude', parameters: { length: '1 mm' } } }, 'extrude has no parameter length. Its parameters are entities, endBound, depth, oppositeDirection.'],
-      [{ add: { type: 'extrude', parameters: { endBound: 'FAR' } } }, "extrude's endBound takes one of BLIND, THROUGH_ALL."],
+      [{ add: { type: 'extrude', parameters: { endBound: 'FAR' } } }, "extrude's endBound has no option named FAR. Its options are Blind, Through all.", 'not-found'],
       [{ add: { type: 'extrude', parameters: { depth: true } } }, "extrude's depth takes an expression with its unit, such as '25 mm'."],
       [{ add: { type: 'extrude', parameters: { oppositeDirection: 'yes' } } }, "extrude's oppositeDirection takes true or false."],
       [{ add: { type: 'extrude', parameters: { entities: 'sketch' } } }, "extrude's entities takes a list of geometry"],
-      [{ rename: 'F404_0', name: 'Block' }, 'F404_0 is not a feature in this Part Studio'],
+      [{ rename: 'F404_0', name: 'Block' }, 'This Part Studio has no feature or folder named F404_0.', 'not-found'],
     ] as const;
-    for (const [change, message] of tries) {
-      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0], change]) })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining(message) } });
+    for (const [change, message, code = 'invalid-args'] of tries) {
+      expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([block[0], change]) })).toEqual({ error: { code, message: expect.stringContaining(message) } });
     }
     expect(page.sent).toEqual([]);
   });
@@ -1975,8 +2014,8 @@ describe('onshapeChanges', () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
     const go = (change: unknown) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([change]) });
-    expect(await go({ part: 'JZZ', name: 'Nope' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('JZZ is not a part in this Part Studio') } });
-    expect(await go({ part: 'JID', material: { from: 'JZZ' } })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('JZZ is not a part in this Part Studio, so its material cannot be copied') } });
+    expect(await go({ part: 'JZZ', name: 'Nope' })).toEqual({ error: { code: 'not-found', message: 'This Part Studio has no part named JZZ. Its parts are Part 1.' } });
+    expect(await go({ part: 'JID', material: { from: 'JZZ' } })).toEqual({ error: { code: 'not-found', message: 'This Part Studio has no part named JZZ. Its parts are Part 1.' } });
     expect(await go({ part: 'JID', material: { from: 'JID' } })).toEqual({ error: { code: 'rejected', message: 'Change 1: Part 1 has no material to copy.' } });
     expect(page.sent).toEqual([]);
   });
@@ -2009,7 +2048,7 @@ describe('onshapeChanges', () => {
     const go = (changes_: unknown[]) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(changes_) });
     const first = ((await go(block)) as { value: { refs: Record<string, string> } }).value.refs;
     await go(block);
-    expect(await go([{ folder: { name: 'Gappy', holds: [first.sketch, 'Fx'] } }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await go([{ folder: { name: 'Gappy', holds: [first.sketch, 'Fx'] } }])).toMatchObject({ error: { code: 'not-found' } });
     const sent = page.sent.length;
     expect(await go([{ folder: { name: 'Base', holds: [first.sketch!, page.now()[3]!.featureId] } }])).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('must sit together in the feature list') } });
     expect(page.sent).toHaveLength(sent);

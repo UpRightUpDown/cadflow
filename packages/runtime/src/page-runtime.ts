@@ -250,7 +250,7 @@ const bootstrap = `(() => {
   // A step goes to the tab on screen, or to the tab given. Given a function, the step comes in the
   // parts it sends with step.change, and it reads the model between them.
   const step = (name, changes, options) => {
-    const where = options && options.elementId !== undefined ? { elementId: options.elementId } : {};
+    const where = options && options.tab !== undefined ? { tab: options.tab } : {};
     if (typeof changes !== 'function') return toolkit(name, { changes, ...where });
     const parts = changes;
     return toolkit(name, { ...where, run: answering((give) => parts(Object.freeze({ change: (more) => Promise.resolve().then(() => give(more)).then(unwrap) }))) });
@@ -868,8 +868,9 @@ export function startPage(host: PageHost): void {
     // The step goes to the tab on screen now, even if a handler takes its time.
     const elementId = toolkit.element();
     const workspaceId = workspaceNow();
-    // The tab the step goes to, when it is given.
-    const tab = (args as { elementId?: unknown } | null)?.elementId;
+    // The tab the step goes to, when it is given, by its name or id. One given by name counts as a
+    // visit here even when it is the tab on screen, which only holds back the place check until after.
+    const tab = (args as { tab?: unknown } | null)?.tab;
     const visit = tab !== undefined && tab !== elementId;
     // The main process hears how far the step has got, so the person sees it and can stop it.
     const progress = (doneSoFar: number, of: number) => host.send({ type: 'step', step: { package: pkg.id, place: where, done: doneSoFar, of } });
@@ -992,7 +993,7 @@ export function startPage(host: PageHost): void {
     if ('error' in listed) return listed;
     if (toolkit?.element() !== tab) return { error: { code: 'wrong-place', message: 'The tab on screen changed while cadflow looked the command up, so it made nothing.' } };
     const found = (listed.value as { id: string; label: string; feature?: string }[]).find((c) => c.id === id);
-    if (!found) return { error: { code: 'command-not-found', message: `Onshape offers no command ${id} here. cadflow.onshape.commands() lists the ones it does.` } };
+    if (!found) return { error: { code: 'not-found', message: `Onshape offers no command ${id} here. cadflow.onshape.commands() lists the ones it does.` } };
     if (!found.feature) {
       return { error: { code: 'invalid-args', message: `${found.label} is not one of Onshape's own Part Studio features, so cadflow can open its dialog with run, but not make it with commit.` } };
     }

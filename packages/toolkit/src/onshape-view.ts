@@ -113,6 +113,19 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   class NotShown extends RangeError {}
   class Failure extends Error {}
   const fail = (code: string, message: string) => Object.assign(new Failure(message), { code });
+  // One item a package names: Onshape's id, or else the one item whose name Onshape shows is the one
+  // given. A ref of the step's own is the caller's to look up first. None or several is `not-found`,
+  // and the message says what is there. Each toolkit function that takes names holds this same
+  // copy, as it runs on its own in the page, and onshape-names.test.ts holds them alike.
+  const oneNamed = (given: string, items: { id: string; name: string }[], [what, plural]: [string, string], where: string): string => {
+    if (items.some((item) => item.id === given)) return given;
+    const named = items.filter((item) => item.name === given);
+    if (named.length === 1) return named[0]!.id;
+    if (named.length > 1) throw fail('not-found', `${where} has ${named.length} ${plural} named ${given}: give its id, one of ${named.map((item) => item.id).join(', ')}, or rename one.`);
+    const names = items.map((item) => item.name);
+    const listed = names.length > 40 ? `${names.slice(0, 40).join(', ')} and ${names.length - 40} more` : names.join(', ') || 'none';
+    throw fail('not-found', `${where} has no ${what} named ${given}. Its ${plural} are ${listed}.`);
+  };
   const has = (value: unknown, ...names: string[]) =>
     (typeof value === 'object' || typeof value === 'function') && value !== null && names.every((name) => typeof (value as Record<string, unknown>)[name] === 'function');
   const shapeless = () => new Missing('Found, but not in the shape cadflow expects.');
@@ -193,6 +206,31 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     const found = has(viewers, 'getActiveViewer') ? (viewers as { getActiveViewer(): unknown }).getActiveViewer() : undefined;
     if (found == null || typeof found !== 'object') throw new Missing('Not found.');
     return found as Any;
+  };
+
+  // An Assembly's instances at the top and in its folders, as its tree lists them: by the path of the
+  // folders they are in, a dot and the id. Onshape's own lists sit at the top too.
+  const instancesIn = (tree: Map<string, { getMessageName(): string; displayName?: unknown }>) => {
+    const kind = (path: string) => tree.get(path)?.getMessageName().replace('assembly.tree.GBTAssemblyTree', '');
+    const lists = new Set(['', 'Origin', 'itemList', 'loadList', 'mateList']);
+    return [...tree.entries()]
+      .filter(([path]) => {
+        const steps = path.split('.');
+        return !lists.has(steps[0]!) && kind(path) === 'Instance' && steps.slice(0, -1).every((_, i) => kind(steps.slice(0, i + 1).join('.')) === 'Folder');
+      })
+      .map(([path, node]) => ({ id: path.split('.').at(-1)!, name: String(node.displayName ?? '') }));
+  };
+  // The parts or instances shown, by id and name.
+  const shownNames = () => use('names') as { id: string; name: string }[];
+  const shownWords = (): [string, string] => (place() === 'assembly' ? ['instance', 'instances'] : ['part', 'parts']);
+  const shownWhere = () => (place() === 'assembly' ? 'This Assembly' : 'This Part Studio');
+  // A part or instance by its id or name.
+  const namedItem = (given: string) => oneNamed(given, shownNames(), shownWords(), shownWhere());
+  // An item that may be a face, edge or vertex by its id, or a part or an instance by its id or
+  // name: a name only when no id is given.
+  const itemId = (given: string) => {
+    const listed = shownNames();
+    return listed.some((item) => item.id === given) || !listed.some((item) => item.name === given) ? given : oneNamed(given, listed, shownWords(), shownWhere());
   };
 
   const pieces: Record<string, { places: Place[]; find: () => unknown }> = {
@@ -320,6 +358,22 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       },
     },
     // The Part Studio on screen as the view draws it, with a colour, opacity and visibility per part.
+    // What a package names a part or an instance by: in a Part Studio its part list, and in an
+    // Assembly the instances its tree lists at the top and in folders, each by id and the name shown.
+    names: {
+      places: ['partStudio', 'assembly'],
+      find: () => {
+        if (place() === 'assembly') {
+          const tree = (documentModel().getActiveElement() as { definition?: { assemblyTree?: { pathToNodes?: unknown } } } | null)?.definition?.assemblyTree?.pathToNodes;
+          if (!(tree instanceof Map)) throw new Missing('Not found.');
+          return instancesIn(tree as Map<string, { getMessageName(): string; displayName?: unknown }>);
+        }
+        const list = has(documentController(), 'getActivePartListController') ? (call(documentController(), 'getActivePartListController') as { partListModel?: unknown } | null)?.partListModel : undefined;
+        if (list == null) throw new Missing('Not found.');
+        if (!has(list, 'getPartsArray')) throw shapeless();
+        return (call(list, 'getPartsArray') as { id: unknown; name: unknown }[]).map((p) => ({ id: String(p.id), name: String(p.name) }));
+      },
+    },
     partLooks: {
       places: ['partStudio'],
       find: () => {
@@ -723,10 +777,12 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     const by = byOf(args);
     const here = place();
     if (here !== 'partStudio' && here !== 'unknown') throw fail('wrong-place', 'view.setPartLook works only in a Part Studio.');
-    if (typeof args.part !== 'string') throw new RangeError("Give setPartLook a part's id, as partStudio.parts() lists it.");
+    if (typeof args.part !== 'string') throw new RangeError("Give setPartLook a part's name or id, as partStudio.parts() lists them.");
     const studio = use('partLooks') as PartStudio;
     const element = documentModel().getActiveElement()?.get('elementId');
-    const key = lookKey(element, args.part);
+    // Taking a look back needs no part that is there now.
+    const part = args.look === null && !shownNames().some((p) => p.name === args.part) ? args.part : namedItem(args.part);
+    const key = lookKey(element, part);
     const look = args.look;
     if (look === null) held.get(by)?.looks.delete(key);
     else {
@@ -736,7 +792,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       if (color !== undefined && !(typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color))) throw new RangeError('color is #rrggbb, such as #ff0000.');
       if (opacity !== undefined && !(typeof opacity === 'number' && opacity >= 0 && opacity <= 1)) throw new RangeError('opacity is a number from 0, clear, to 1, solid.');
       if (hidden !== undefined && typeof hidden !== 'boolean') throw new RangeError('hidden is true or false.');
-      if (!drawnNow(studio, args.part)) throw fail('not-found', `The Part Studio on screen has no part ${args.part} to show. partStudio.parts() lists its parts.`);
+      if (!drawnNow(studio, part)) throw fail('not-found', `The Part Studio on screen does not draw ${args.part} now.`);
       const fields = Object.entries({ color, opacity, hidden }).filter(([, value]) => value !== undefined);
       if (fields.length === 0) throw new RangeError('Give setPartLook a look with at least one of color, opacity and hidden, or null to take yours back.');
       holding(by).looks.set(key, new Map(fields.map(([field, value]) => [field, { value, at: ++setAt }])));
@@ -745,17 +801,18 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     return {};
   }
 
-  // An item a package names: an id in a Part Studio; in an Assembly an instance's id, or a face or
-  // edge of an instance by the instance's id at the top, { instance, id }, or its path from the top,
-  // { path, id }, as a picked Item has it. The answer names each the way it was named.
+  // An item a package names: an id, or a part's name, in a Part Studio; in an Assembly an instance's
+  // id or name, or a face or edge of an instance by the instance's id or name at the top,
+  // { instance, id }, or its path from the top, { path, id }, as a picked Item has it. The answer
+  // names each by id, the way it was named.
   type Item = string | { instance: string; id: string } | { path: string[]; id: string };
   const named = (text: unknown) => typeof text === 'string' && text !== '';
   const items = (given: unknown): Item[] => {
     if (!Array.isArray(given)) throw new RangeError('Give the items as a list, such as ["JHD"].');
     return given.map((item: unknown) => {
-      if (named(item)) return item as string;
+      if (named(item)) return itemId(item as string);
       const { instance, path, id } = (item ?? {}) as { instance?: unknown; path?: unknown; id?: unknown };
-      if (named(id) && path === undefined && named(instance)) return { instance: instance as string, id: id as string };
+      if (named(id) && path === undefined && named(instance)) return { instance: place() === 'assembly' ? itemId(instance as string) : (instance as string), id: id as string };
       if (named(id) && instance === undefined && Array.isArray(path) && path.length > 0 && path.every(named)) return { path: path as string[], id: id as string };
       throw new RangeError('Each item is an id, such as "JHD", or in an Assembly a face or edge of an instance, as { instance, id }, { path, id } or an Item the selection gives.');
     });
@@ -1063,7 +1120,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   type Fn = { needs: string[]; tab?: true; run: (args: Any, owner: string) => unknown };
   const functions: Record<string, Fn> = {
     'view.highlight': {
-      needs: ['highlights'],
+      needs: ['highlights', 'names'],
       tab: true,
       run: (args, owner) => {
         const given = items(args.items);
@@ -1084,7 +1141,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
         return { items: given };
       },
     },
-    'view.isolate': { needs: ['isolate', 'highlights'], tab: true, run: (args, owner) => isolate(owner, args) },
+    'view.isolate': { needs: ['isolate', 'highlights', 'names'], tab: true, run: (args, owner) => isolate(owner, args) },
     'view.endEffects': { needs: [], tab: true, run: (_, owner) => endEffects(owner) },
     'view.camera': { needs: ['viewCamera'], run: cameraNow },
     'view.setCamera': { needs: ['viewCamera'], run: setCamera },
@@ -1096,8 +1153,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     'view.setSection': { needs: ['viewCamera', 'sections'], run: setSection },
     'view.graphics': { needs: ['viewCamera', 'graphics'], run: graphicsNow },
     'view.setGraphics': { needs: ['viewCamera', 'graphics'], run: setGraphics },
-    'view.setPartLook': { needs: ['viewCamera', 'partLooks'], run: setPartLook },
-    'view.picture': { needs: ['viewCamera', 'picture'], run: picture },
+    'view.setPartLook': { needs: ['viewCamera', 'partLooks', 'names'], run: setPartLook },
+    'view.picture': { needs: ['viewCamera', 'picture', 'names'], run: picture },
   };
 
   let waiting: Promise<ToolkitAnswer> | null = null;

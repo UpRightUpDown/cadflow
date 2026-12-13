@@ -4,6 +4,14 @@ import { onshapeView } from './onshape-view.ts';
 // Plain objects with the shapes the view's functions look for. They test cadflow's own rules: what
 // it holds, puts back and never saves. Whether Onshape's page has these shapes is checked against
 // the real page by the view scenario.
+
+// The names Onshape shows: a Part Studio's parts, as its part list holds them, and an Assembly's
+// instances, as its tree holds them.
+const partList = { partListModel: { getPartsArray: () => [{ id: 'JHD', name: 'Part 1' }, { id: 'JID', name: 'Part 2' }, { id: 'JKD', name: 'Part 3' }] } };
+const instance = (displayName: string) => ({ getMessageName: () => 'assembly.tree.GBTAssemblyTreeInstance', displayName });
+const definition = {
+  assemblyTree: { pathToNodes: new Map([['M1', instance('Bolt <1>')], ['M2', instance('Frame <1>')], ['Minst1', instance('Pin <1>')], ['Minst2', instance('Pin <2>')], ['Msub', instance('Arm <1>')]]) },
+};
 function page(elementType = 0) {
   const saved: Record<string, unknown>[] = [];
   const manager = {
@@ -51,13 +59,14 @@ function page(elementType = 0) {
     // Onshape keeps its mode while an analysis needs it.
     updateRenderingMode: (n: number) => (mode = n === 5 && locked ? mode : n),
     elementConnection: {},
+    getActivePartListController: () => partList,
     connection: { callAndPromise: () => Promise.resolve({ namedViews: { Below: { viewMatrix: [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, -0.2, 1], cameraViewport: [0.05, -0.05, 0.05, -0.05], isPerspective: false }, Wide: { viewMatrix: [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0.3, 0, 1], isPerspective: true } } }) },
   };
   let locked = false;
   // A tab with no 3D view, such as a Drawing, has no active viewer.
   let shown = true;
   let elementId = 'e1';
-  const element = { get: (key: string) => ({ elementId, elementType })[key] };
+  const element = { get: (key: string) => ({ elementId, elementType })[key], definition };
   const root = {
     btTs: {
       ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => undefined, getActiveElement: () => element }) } } }, controller: { documentcontroller: { Controller: { getOpenDocumentController: () => controller } } } },
@@ -124,7 +133,12 @@ describe('onshapeView', () => {
     expect(p.look()).toEqual({ color: [230, 60, 60], opacity: 102, hidden: true });
     view.call('view.endEffects', { owner: 'acme.look' });
     expect(p.look()).toEqual({ color: [157, 207, 237], opacity: 255, hidden: false });
-    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'NOPE', look: { hidden: true } })).toMatchObject({ error: { code: 'not-found' } });
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'NOPE', look: { hidden: true } })).toEqual({ error: { code: 'not-found', message: 'This Part Studio has no part named NOPE. Its parts are Part 1, Part 2, Part 3.' } });
+    // A part by the name its part list shows.
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'Part 2', look: { hidden: true } })).toEqual({ value: {} });
+    expect(p.look()).toMatchObject({ hidden: true });
+    view.call('view.setPartLook', { owner: 'acme.look', part: 'Part 2', look: null });
+    expect(p.look()).toMatchObject({ hidden: false });
     expect(onshapeView({ fail: [] }, page(1).root).call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'wrong-place' } });
   });
 
@@ -222,7 +236,7 @@ describe('onshapeView', () => {
     const { root } = page();
     delete (root as { btTs?: unknown }).btTs;
     const view = onshapeView({ fail: [] }, root);
-    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'partLooks']);
+    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'names', 'partLooks']);
     for (const name of ['view.camera', 'view.setRenderMode', 'view.section', 'view.namedViews', 'view.setPartLook']) {
       expect(await view.call(name, { owner: 'acme.look', mode: 'shaded', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'not-available' } });
     }
@@ -374,10 +388,13 @@ function effectsPage(elementType = 0) {
     requestDraw: () => {},
   };
   const tab = { id: 'e1' };
-  const element = { get: (key: string) => ({ elementId: tab.id, elementType })[key] };
+  const element = { get: (key: string) => ({ elementId: tab.id, elementType })[key], definition };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => null, getActiveElement: () => element }) } } } },
+      ui: {
+        model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => null, getActiveElement: () => element }) } } },
+        controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActivePartListController: () => partList }) } } },
+      },
       graphics: { viewer: { getActiveViewer: () => viewer } },
       selectionMgr: {
         SelectionList,
@@ -470,6 +487,8 @@ describe('view.highlight', () => {
     const { view, shown } = effectsPage(1);
     view.call('view.highlight', { owner: 'acme', items: ['Minst1', { instance: 'Minst2', id: 'JHC' }] });
     expect(shown()).toEqual(['COMMENT JHC.Minst2', 'COMMENT Minst1.Minst1']);
+    // By the names the instance list shows, answered by id.
+    expect(view.call('view.highlight', { owner: 'acme', items: ['Pin <1>', { instance: 'Pin <2>', id: 'JHC' }] })).toEqual({ value: { items: ['Minst1', { instance: 'Minst2', id: 'JHC' }] } });
     expect(view.call('view.highlight', { owner: 'acme', items: [{ id: 'JHC' }] })).toMatchObject({ error: { code: 'invalid-args' } });
   });
 
@@ -609,7 +628,7 @@ describe('the view without btTs', () => {
     const view = onshapeView({ fail: [] }, {});
     // Before the self-test, as while a document still loads, the tab is no place yet.
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'partLooks']);
+    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'picture', 'names', 'partLooks']);
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the highlights') } });
     expect(view.call('view.isolate', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'not-available' } });
   });
@@ -683,10 +702,13 @@ function picturePage(elementType = 0) {
     bodyComponent: { bodyMetaData: { JHD: appearance(), JID: appearance(), JKD: appearance() }, getBodyOccurrenceData: (part: string) => occurrence(part) },
   };
   const canvas = { width: 800, height: 600, toDataURL: () => `data:image/png;base64,${Buffer.from(JSON.stringify(draws.at(-1))).toString('base64')}` };
-  const element = { get: (key: string) => ({ elementId: 'e1', elementType })[key] };
+  const element = { get: (key: string) => ({ elementId: 'e1', elementType })[key], definition };
   const root = {
     btTs: {
-      ui: { model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => undefined, getActiveElement: () => element }) } } } },
+      ui: {
+        model: { document: { Model: { getOpenDocumentModel: () => ({ get: () => undefined, getActiveElement: () => element }) } } },
+        controller: { documentcontroller: { Controller: { getOpenDocumentController: () => ({ getActivePartListController: () => partList }) } } },
+      },
       graphics: { camera: { getActiveViewer: () => viewer } },
       serialize: { assembly: { BTOccurrence: { getOccurrenceFromPathString: (path: string) => ({ path }) } } },
     },
