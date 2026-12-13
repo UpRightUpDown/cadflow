@@ -7,12 +7,13 @@ import { ColorField } from '@cadflow/ui/components/color-field';
 import { Input } from '@cadflow/ui/components/input';
 import { ListField } from '@cadflow/ui/components/list-field';
 import { NativeSelect } from '@cadflow/ui/components/native-select';
+import { Notice } from '@cadflow/ui/components/notice';
 import { NumberField } from '@cadflow/ui/components/number-field';
 import { Switch } from '@cadflow/ui/components/switch';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, failureMessage } from '../bridge.ts';
 import { KeyRecorder } from './KeyRecorder.tsx';
-import { matches, Screen } from './Screen.tsx';
+import { matches, NoMatch, Screen } from './Screen.tsx';
 
 type OnError = (message: string | null) => void;
 
@@ -301,9 +302,9 @@ function SettingRow({ setting, platform }: { setting: SettingInfo; platform: str
           </p>
         )}
         {error && (
-          <p role="alert" className="mt-1 text-xs text-destructive">
+          <Notice tone="error" className="mt-1">
             {error}
-          </p>
+          </Notice>
         )}
       </div>
       <div className="flex min-h-7 shrink-0 items-center">
@@ -338,8 +339,8 @@ export function SettingsScreen({ state }: { state: ShellState }) {
   const found = state.settings.filter((s) => (!s.package || on.has(s.package)) && showing(s, state.settings) && matches(search, s.title, s.description, s.group, s.section ?? '', s.id));
   const groups = [...new Set(found.map((s) => s.group))];
   return (
-    <Screen title="Settings" search={search} onSearch={setSearch} problems={state.problems.filter((p) => p.file === 'settings.json')}>
-      {groups.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No setting matches "{search}".</p>}
+    <Screen title="Settings" search={search} onSearch={setSearch} problems={state.problems.filter((p) => p.screen === 'settings')}>
+      {groups.length === 0 && <NoMatch what="setting" search={search} looksAt="each setting's name, description and group" onClear={() => setSearch('')} />}
       {groups.map((group) => {
         const inGroup = found.filter((s) => s.group === group);
         // Settings without a section come first, then each section in the order it first appears.

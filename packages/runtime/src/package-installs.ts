@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { problemText } from '@cadflow/contracts/operations';
 import type { PackageInfo, PackageSource } from '@cadflow/contracts/package';
 import { repoOf, type GitHub, type Release } from './github.ts';
 import { writeWhole } from './jsonc-file.ts';
@@ -457,7 +458,7 @@ export class PackageInstalls {
 
   #problem(entry: PackageEntry): string {
     const first = entry.problems[0];
-    return first ? `${first.file}${first.line ? `, line ${first.line}` : ''}: ${first.message}` : `${entry.where} holds no package cadflow can use.`;
+    return first ? problemText(first) : `${entry.where} holds no package cadflow can use.`;
   }
 
   // Keeps one waiting install or update per package: a newer one replaces the one before.

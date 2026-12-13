@@ -3,10 +3,11 @@ import type { Access } from '@cadflow/contracts/operation';
 import { programsApprove, programsDecline, programsRevoke, type PairingInfo, type ProgramInfo } from '@cadflow/contracts/programs';
 import type { ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
+import { Empty } from '@cadflow/ui/components/empty';
 import { NativeSelect } from '@cadflow/ui/components/native-select';
+import { Notice } from '@cadflow/ui/components/notice';
 import { call, failureMessage } from '../bridge.ts';
-import { Alert } from './GetPackages.tsx';
-import { matches, Screen } from './Screen.tsx';
+import { matches, NoMatch, Screen } from './Screen.tsx';
 
 const levels: Access[] = ['read', 'act', 'full'];
 
@@ -48,7 +49,11 @@ function Asking({ waiting }: { waiting: PairingInfo }) {
         </NativeSelect>
         <span className="text-xs text-foreground">{what[access]}</span>
       </div>
-      {error && <Alert text={error} />}
+      {error && (
+        <Notice tone="error" className="mt-1">
+          {error}
+        </Notice>
+      )}
       <div className="mt-3 flex gap-2">
         <Button onClick={approve}>Pair</Button>
         <Button variant="ghost" onClick={decline}>
@@ -85,7 +90,11 @@ function ProgramRow({ program }: { program: ProgramInfo }) {
             </Button>
           </div>
         )}
-        {error && <Alert text={error} />}
+        {error && (
+          <Notice tone="error" className="mt-1">
+            {error}
+          </Notice>
+        )}
       </div>
       <Button size="sm" variant="ghost" className="shrink-0" aria-expanded={revoking} onClick={() => setRevoking(!revoking)}>
         Unpair
@@ -106,9 +115,9 @@ export function ProgramsScreen({ state }: { state: ShellState }) {
     <Screen title="Programs" search={search} onSearch={setSearch} problems={[]}>
       {state.pairing && <Asking key={`${state.pairing.name}:${state.pairing.access}`} waiting={state.pairing} />}
       {state.programs.length === 0 && !state.pairing && (
-        <p className="py-8 text-center text-sm text-muted-foreground">No programs are paired. A program asks to pair, or you run cadflow pair, and it waits here for you.</p>
+        <Empty heading="No programs are paired" line="A program asks to pair, or you run cadflow pair, and it waits here for you to let it in." />
       )}
-      {state.programs.length > 0 && found.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No program matches "{search}".</p>}
+      {state.programs.length > 0 && found.length === 0 && <NoMatch what="program" search={search} looksAt="each program's name and access" onClear={() => setSearch('')} />}
       {found.length > 0 && (
         <div className="divide-y divide-border">
           {found.map((program) => (
