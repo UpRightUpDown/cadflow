@@ -661,7 +661,12 @@ export function withScreen(page: OnshapePage, screen: OnshapeScreen): { toolkit:
       ...page,
       selfTest: (commit) => [...page.selfTest(commit), ...screen.selfTest(commit)],
       call: (name, args) => {
-        if (!name.startsWith('selection.')) return page.call(name, args);
+        // Reading as drawn now, without the wait for the model, is only for the selection and the pointer.
+        if (!name.startsWith('selection.')) {
+          if (typeof args !== 'object' || args === null || !('drawn' in args)) return page.call(name, args);
+          const { drawn: _, ...given } = args;
+          return page.call(name, given);
+        }
         const answer = screen.call(name, args);
         if ('error' in answer) return answer;
         if (name !== 'selection.pointer') return Array.isArray(answer.value) ? described(answer.value) : answer;

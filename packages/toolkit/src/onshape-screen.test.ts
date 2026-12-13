@@ -323,6 +323,16 @@ describe('withScreen', () => {
     expect(await screen.geometry('JOther')).toEqual({ value: null });
   });
 
+  it('keeps reading as drawn now, without the wait for the model, to the selection and the pointer', async () => {
+    const { toolkit, asked } = kit([]);
+    await toolkit.call('partStudio.geometry', { ids: ['JHole'], drawn: true });
+    await toolkit.call('assembly.geometry', { items: [{ id: 'JHole', path: ['M1'] }], drawn: true });
+    expect(asked).toEqual([
+      { name: 'partStudio.geometry', args: { ids: ['JHole'] } },
+      { name: 'assembly.geometry', args: { items: [{ id: 'JHole', path: ['M1'] }] } },
+    ]);
+  });
+
   it('reads an item in an Assembly on its instance, by its path', async () => {
     const { toolkit, asked } = kit([{ ...hole, occurrence: { path: ['M1', 'M2'] } }], [], 1);
     expect(await toolkit.call('selection.items', {})).toEqual({ value: [{ ...filled, path: ['M1', 'M2'] }] });

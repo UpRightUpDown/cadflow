@@ -112,8 +112,13 @@ try {
   await poll('Onshape to show the top under the pointer', () => tab.read<boolean>(`btTs.selectionMgr.getPreselectionList().models[0]?.selectionId === ${JSON.stringify(top.id)}`), 10_000);
   // A click while pick still reads the face picks nothing, so it clicks until the pick answers.
   let chosen: unknown[] | undefined;
-  void picking.then((answer) => (chosen = answer.picked));
+  let refused: { error: unknown } | undefined;
+  void picking.then(
+    (answer) => (chosen = answer.picked),
+    (error: unknown) => (refused = { error }),
+  );
   const picked = await poll('the pick to take the top', async () => {
+    if (refused) throw refused.error;
     if (chosen) return chosen;
     await mouse('mousePressed', { button: 'left', clickCount: 1 });
     await mouse('mouseReleased', { button: 'left', clickCount: 1 });
