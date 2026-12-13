@@ -1,5 +1,5 @@
-// Lint, types and tests for only what this branch changed against origin/main, committed or not.
-// Agents run this; CI runs everything (npm run check).
+// Lint, types and tests for only what this branch changed against origin/main, committed or not,
+// then the whole-repo checks. Agents run this; CI runs everything (npm run check).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -45,11 +45,12 @@ if (plan.everything) {
   if (plan.tests.length > 0) ok = runBin('vitest', ['related', '--run', '--passWithNoTests', ...plan.tests]) && ok;
 }
 
-if (plan.everything || plan.docs) {
-  ok = spawnSync(process.execPath, [join(root, 'scripts/docs.ts'), '--check'], { cwd: root, stdio: 'inherit' }).status === 0 && ok;
-}
-
-// Unused code is a whole-project question: a change in one file can leave an export elsewhere unused.
+// These ask about the whole repo, not the changed files: the docs are made from sources across
+// packages, a change anywhere can leave an export unused, and the budget weighs AGENTS.md.
+const script = (file: string, ...args: string[]) =>
+  spawnSync(process.execPath, [join(root, 'scripts', file), ...args], { cwd: root, stdio: 'inherit' }).status === 0;
+ok = script('docs.ts', '--check') && ok;
+ok = script('check-context-budget.ts') && ok;
 ok = runBin('knip', ['--no-progress']) && ok;
 
 process.exit(ok ? 0 : 1);
