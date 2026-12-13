@@ -4,12 +4,13 @@ import { describe, expect, it } from 'vitest';
 // Most toolkit changes add a name to the `cadflow` object in both runtimes. With one entry per
 // line, sorted, two changes that add names touch different lines, so they merge without a conflict.
 
+const indent = (line: string) => line.length - line.trimStart().length;
+
 /** Each object in the runtime's `cadflow` object, with its keys as written, and the lines that break the layout. */
 function layout(file: string): { keys: Record<string, string[]>; problems: string[] } {
   const lines = readFileSync(new URL(file, import.meta.url), 'utf8').split('\n');
   const start = lines.findIndex((line) => /globalThis\.cadflow = (Object\.)?freeze\(\{$/.test(line));
   if (start === -1) throw new Error(`${file} has no globalThis.cadflow = freeze({ line.`);
-  const indent = (line: string) => line.length - line.trimStart().length;
   const keys: Record<string, string[]> = { cadflow: [] };
   const problems: string[] = [];
   const open = [{ name: 'cadflow', at: indent(lines[start]!) + 2 }];
@@ -24,7 +25,7 @@ function layout(file: string): { keys: Record<string, string[]>; problems: strin
     const key = /^\s*(\w+)(?::|,$)/.exec(line)?.[1];
     if (!key) continue;
     keys[block.name]!.push(key);
-    if (/freeze\(\{$/.test(line)) {
+    if (line.endsWith('freeze({')) {
       const name = `${block.name}.${key}`;
       keys[name] = [];
       open.push({ name, at: block.at + 2 });
@@ -41,6 +42,7 @@ describe.each(['host-runtime.ts', 'page-runtime.ts'])('the cadflow object in %s'
   });
 
   it('lists each object sorted by name', () => {
-    for (const [name, keys] of Object.entries(layout(file).keys)) expect(keys, name).toEqual([...keys].sort());
+    const { keys } = layout(file);
+    expect(keys).toEqual(Object.fromEntries(Object.entries(keys).map(([name, list]) => [name, list.toSorted()])));
   });
 });

@@ -21,7 +21,8 @@ beforeEach(() => {
   write('docs/api/changes.md', '# Api changes\n\n## Unreleased\n\n- New: one.\n');
   git('add', '.');
   git('commit', '-q', '-m', 'base');
-  expect(spawnSync(process.execPath, [join(import.meta.dirname, 'merge-drivers.ts')], { cwd: dir }).status).toBe(0);
+  const setup = spawnSync(process.execPath, [join(import.meta.dirname, 'merge-drivers.ts')], { cwd: dir, encoding: 'utf8' });
+  if (setup.status !== 0) throw new Error(`merge-drivers.ts failed: ${setup.stderr}`);
 }, slow);
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -41,10 +42,9 @@ function branches() {
 it('merges the files npm run docs makes without a conflict, keeping this branch’s copy', () => {
   branches();
   const merge = git('merge', '-q', '--no-edit', 'other');
-  expect(merge.status, merge.stdout + merge.stderr).toBe(0);
+  expect([merge.status, merge.stdout + merge.stderr]).toEqual([0, expect.stringContaining('npm run docs')]);
   expect(read('docs/api/reference.md')).toBe('# Made\n\n- one\n- ours\n');
   expect(read('docs/api/llms.txt')).toBe('# Made\n\n- one\n- ours\n');
-  expect(merge.stderr).toContain('npm run docs');
 }, slow);
 
 it('keeps both branches’ lines in the api changes', () => {
