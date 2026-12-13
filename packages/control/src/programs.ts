@@ -1,0 +1,186 @@
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
+import type { Access } from '@cadflow/contracts/operation';
+import { allows } from '@cadflow/contracts/operation';
+import type { PairAnswer, PairAsk, PairingInfo, ProgramInfo } from '@cadflow/contracts/programs';
+import { writeWhole } from '@cadflow/runtime/jsonc-file';
+import { OperationError } from '@cadflow/runtime/operations';
+
+const fileName = 'programs.json';
+
+// A token is 32 random bytes, so its SHA-256 alone keeps it: nobody can guess one from it.
+const saved = z.object({
+  programs: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      access: z.enum(['read', 'act', 'full']),
+      digest: z.string().regex(/^[0-9a-f]{64}$/),
+      paired: z.string(),
+      lastActed: z.string().nullable(),
+    }),
+  ),
+});
+type Saved = z.infer<typeof saved>['programs'][number];
+
+// After the person turns a program away it waits this long before it can ask again, so a program
+// cannot keep its request on screen.
+const pause = 10_000;
+// When a program last acted is kept to the minute on disk; between saves it is in memory only.
+const actedSaveEvery = 60_000;
+
+const digest = (token: string) => createHash('sha256').update(token).digest();
+
+/**
+ * The programs the person paired with cadflow, kept in the user folder's programs.json, and the one
+ * waiting to pair. Only a digest of each token is kept.
+ */
+export class Programs {
+  readonly #path: string;
+  readonly #now: () => Date;
+  readonly #listeners = new Set<() => void>();
+  #programs: Saved[];
+  #lastSaved = new Map<string, number>();
+  #waiting: { ask: PairAsk; answer: (answer: PairAnswer) => void } | null = null;
+  #pausedUntil = 0;
+
+  constructor(userFolder: string, options: { now?: () => Date } = {}) {
+    this.#path = join(userFolder, fileName);
+    this.#now = options.now ?? (() => new Date());
+    this.#programs = read(this.#path);
+  }
+
+  get waiting(): PairingInfo | null {
+    return this.#waiting ? { ...this.#waiting.ask } : null;
+  }
+
+  list(): ProgramInfo[] {
+    return this.#programs.map(({ digest: _, ...info }) => info);
+  }
+
+  /** The paired program that holds this token, or null. */
+  find(token: string): { id: string; access: Access } | null {
+    const given = digest(token);
+    const found = this.#programs.find((p) => timingSafeEqual(Buffer.from(p.digest, 'hex'), given));
+    return found ? { id: found.id, access: found.access } : null;
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  /**
+   * Puts a program's request in front of the person and answers once they approve or decline it,
+   * or at once when another is waiting. Aborting the signal, as when the program goes away, drops it.
+   */
+  ask(ask: PairAsk, signal?: AbortSignal): Promise<PairAnswer> {
+    if (this.#waiting) return Promise.resolve({ approved: false, reason: 'Another program is already waiting to pair. Try again later.' });
+    if (this.#now().getTime() < this.#pausedUntil) {
+      return Promise.resolve({ approved: false, reason: 'A program was just turned away. Ask again in a few seconds.' });
+    }
+    return new Promise((resolve) => {
+      const entry = { ask, answer: resolve };
+      this.#waiting = entry;
+      signal?.addEventListener('abort', () => {
+        if (this.#waiting !== entry) return;
+        this.#waiting = null;
+        this.#changed();
+      });
+      this.#changed();
+    });
+  }
+
+  approve(access?: Access): ProgramInfo {
+    const waiting = this.#take();
+    const given = access ?? waiting.ask.access;
+    if (!allows(waiting.ask.access, given)) {
+      this.#waiting = waiting;
+      throw new OperationError('too-much', `It asked for ${waiting.ask.access} access, so it cannot have ${given}.`);
+    }
+    const token = randomBytes(32).toString('base64url');
+    const program: Saved = {
+      id: randomUUID(),
+      name: waiting.ask.name,
+      access: given,
+      digest: digest(token).toString('hex'),
+      paired: this.#now().toISOString(),
+      lastActed: null,
+    };
+    try {
+      this.#save([...this.#programs, program]);
+    } catch (error) {
+      // It stays waiting, so the person can try again.
+      this.#waiting = waiting;
+      throw new OperationError('not-saved', `programs.json could not be written: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    waiting.answer({ approved: true, token, access: given });
+    this.#changed();
+    const { digest: _, ...info } = program;
+    return info;
+  }
+
+  decline(): void {
+    this.#take().answer({ approved: false, reason: 'The person turned it away.' });
+    this.#pausedUntil = this.#now().getTime() + pause;
+    this.#changed();
+  }
+
+  revoke(id: string): void {
+    const rest = this.#programs.filter((p) => p.id !== id);
+    if (rest.length === this.#programs.length) throw new OperationError('program-not-found', 'No paired program has that id.');
+    try {
+      this.#save(rest);
+    } catch (error) {
+      // Unpaired in memory either way: the token must stop working now.
+      this.#programs = rest;
+      this.#changed();
+      throw new OperationError('not-saved', `programs.json could not be written: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    this.#changed();
+  }
+
+  acted(id: string): void {
+    const program = this.#programs.find((p) => p.id === id);
+    if (!program) return;
+    const now = this.#now();
+    program.lastActed = now.toISOString();
+    // Saved, and shown, at most once a minute: a program that calls often must not redraw the shell each time.
+    if (now.getTime() - (this.#lastSaved.get(id) ?? -Infinity) < actedSaveEvery) return;
+    this.#lastSaved.set(id, now.getTime());
+    try {
+      this.#save(this.#programs);
+    } catch {
+      // Only the time is lost.
+    }
+    this.#changed();
+  }
+
+  #take() {
+    const waiting = this.#waiting;
+    if (!waiting) throw new OperationError('nothing-waiting', 'No program is waiting to pair.');
+    this.#waiting = null;
+    return waiting;
+  }
+
+  #save(programs: Saved[]): void {
+    mkdirSync(join(this.#path, '..'), { recursive: true });
+    writeWhole(this.#path, JSON.stringify({ programs }, null, 2), { mode: 0o600 });
+    this.#programs = programs;
+  }
+
+  #changed(): void {
+    for (const listener of this.#listeners) listener();
+  }
+}
+
+// A missing or broken file pairs nothing: every paired token is refused until the person pairs again.
+function read(path: string): Saved[] {
+  try {
+    return saved.parse(JSON.parse(readFileSync(path, 'utf8'))).programs;
+  } catch {
+    return [];
+  }
+}

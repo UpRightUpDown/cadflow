@@ -3814,11 +3814,11 @@ Errors:
 
 ### shell.show
 
-Show the palette, or the keys, settings or packages screen, or close the one open with null. Access: act.
+Show the palette, or the keys, settings, packages or programs screen, or close the one open with null. Access: act.
 
 Arguments:
 
-- `screen`: `"palette" | "keys" | "settings" | "packages" | null`.
+- `screen`: `"palette" | "keys" | "settings" | "packages" | "programs" | null`.
 - `search` (optional): `string`. Text to put in the screen's search box, such as a package's name.
 
 Answers: `{}`
@@ -4135,3 +4135,55 @@ Answers: `{ entries: ({ seq: number; time: string; package: string; kind: "start
 Errors:
 
 - `package-not-found`: No package in the user folder has that id.
+
+### programs.approve
+
+Pair the program waiting to pair, at the access it asked for or lower. Only the person can approve, on the Programs screen. Access: full.
+
+Arguments:
+
+- `access` (optional): `"read" | "act" | "full"`. The access to give it, no more than it asked for. Leave it out to give what it asked for.
+
+Answers: `{ program: { id: string; name: string; access: "read" | "act" | "full"; paired: string; lastActed: string | null } }`
+
+Errors:
+
+- `nothing-waiting`: No program is waiting to pair.
+- `not-allowed`: An outside program asked to approve. Only the person can.
+- `too-much`: The access is more than the program asked for.
+- `not-saved`: programs.json could not be written. Nothing was paired.
+
+### programs.decline
+
+Turn away the program waiting to pair. Access: full.
+
+Arguments: none.
+
+Answers: `{}`
+
+Errors:
+
+- `nothing-waiting`: No program is waiting to pair.
+
+### programs.list
+
+List the paired programs, and the program waiting to pair if one is. Access: full.
+
+Arguments: none.
+
+Answers: `{ programs: ({ id: string; name: string; access: "read" | "act" | "full"; paired: string; lastActed: string | null })[]; waiting: { name: string; access: "read" | "act" | "full" } | null }`
+
+### programs.revoke
+
+Unpair a program: its token stops working at once and its open connections close. Access: full.
+
+Arguments:
+
+- `id`: `string`.
+
+Answers: `{}`
+
+Errors:
+
+- `program-not-found`: No paired program has that id.
+- `not-saved`: programs.json could not be written. The program is unpaired until cadflow closes.
