@@ -631,6 +631,8 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
   const before = new Map<string, Drawn>();
   const drawnByUs = new Map<string, Drawn>();
   let watching: { viewer: Viewer; fn: () => void } | null = null;
+  // While a picture draws, the parts it leaves out are hidden for it alone: looks wait until after.
+  let picturing = false;
   const lookKey = (element: unknown, part: string) => `${String(element)}/${part}`;
   const hex = (color: string) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
   function drawnNow(studio: PartStudio, part: string): Drawn | null {
@@ -705,6 +707,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     if (viewer && !watching) {
       // A callback inside Onshape's drawing: one that throws turns looks off for this tab.
       const fn = () => {
+        if (picturing) return;
         try {
           applyLooks();
         } catch {
@@ -975,6 +978,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
     try {
       // Onshape's own image of the view leaves its view cube out.
       cube?.hide();
+      picturing = true;
       for (const { shown } of hidden) shown.setVisibility(0);
       if (fit) {
         const target = kit.fitter.getZoomFitTargetCamera(shot.getFrame(), viewer.getFitBounds(shot.getFrame()), true);
@@ -984,6 +988,7 @@ export function onshapeView(options: { fail: string[] }, root: unknown = globalT
       png = canvas.toDataURL('image/png');
     } finally {
       for (const { shown, was } of hidden) shown.setVisibility(was);
+      picturing = false;
       cube?.show();
       viewer.draw();
     }
