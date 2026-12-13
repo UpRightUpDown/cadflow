@@ -7,18 +7,12 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
 import { screenPick } from '@cadflow/contracts/outside-screen';
-import { functionsCall } from '@cadflow/contracts/package';
-import { openedPage, tabAt } from '../src/devtools.ts';
+import { findPage } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape();
-const { client } = app;
-const call = async (id: string, args: Record<string, unknown> = {}) => {
-  const answer = await client.call(functionsCall, { id, args: args as never });
-  if (answer.error) throw new Error(`${id}: ${answer.error.code} ${answer.error.message}`);
-  return answer.result;
-};
+const { client, call } = app;
 type Point = [number, number, number];
 type Item = { kind: string; id: string; part?: string; feature?: string; surface?: string; curve?: string; hole?: boolean; radius?: number; axis?: Point; normal?: Point; origin?: Point; center?: Point; ends?: [Point, Point]; from?: Point; to?: Point; length?: number; point?: Point };
 const geometry = async (ids: string[]) => (await call('cadflow.partStudio.geometry', { ids })) as (Item | null)[];
@@ -27,8 +21,8 @@ try {
   await client.call(tabsOpen, { url: app.document });
   // The feature list fills in a moment after the tab opens.
   await poll('the feature list', async () => {
-    const answer = await client.call(functionsCall, { id: 'cadflow.partStudio.features' }).catch(() => null);
-    return answer && !answer.error && Array.isArray(answer.result) && answer.result.length > 0;
+    const features = await call('cadflow.partStudio.features').catch(() => null);
+    return Array.isArray(features) && features.length > 0;
   }, 20_000);
   // The branch's block runs 0 to 40 mm in x, 0 to 20 in y and 0 to 25 in z. Onshape makes a new
   // extrude on the top plane add outwards, so the hole is turned into a cut through the block after.
@@ -43,7 +37,7 @@ try {
   await call('cadflow.partStudio.change', { changes: [{ edit: refs.hole, parameters: { operationType: 'REMOVE', oppositeDirection: false } }] });
 
   // Which faces and edges each extrude made, from Onshape's own page: nothing in the api lists them.
-  const page = await openedPage(join(app.run, 'profile'), app.document.split('/e/')[0]!);
+  const page = await findPage(join(app.run, 'profile'), 'the document', (url) => url.startsWith(app.document.split('/e/')[0]!));
   const made = (feature: string) =>
     poll(`the 3D view to show what ${feature} made`, async () => {
       const ids = await page.read<string[]>(
@@ -74,7 +68,7 @@ try {
 
   // An id that is not a part's face, edge or vertex answers null, and a list is needed.
   assert.deepEqual(await geometry(['JZZZZ']), [null]);
-  await assert.rejects(client.call(functionsCall, { id: 'cadflow.partStudio.geometry', args: { ids: 'JZZZZ' } as never }), { code: 'invalid-args' });
+  await assert.rejects(call('cadflow.partStudio.geometry', { ids: 'JZZZZ' }), { code: 'invalid-args' });
   await app.screenshot('hole-and-boss');
 
   // The block's faces by its part's name, and its top: the one flat face facing up at 25 mm.
@@ -100,7 +94,7 @@ try {
   // Picked with the pointer, from above, at a point of the top beside the hole.
   await call('cadflow.view.turnTo', { view: 'top' });
   await call('cadflow.view.fit');
-  const tab = await tabAt(join(app.run, 'profile'), app.document.split('/e/')[0]!);
+  const tab = await findPage(join(app.run, 'profile'), 'the document', (url) => url.startsWith(app.document.split('/e/')[0]!));
   // oxlint-disable-next-line cadflow/onshape-only-in-toolkit -- outside control has no way to say where a point of the model is on screen
   const [x, y] = await tab.read<[number, number]>(`(() => { const viewer = btTs.graphics.viewer.getActiveViewer(); const at = viewer.getCamera().projectWorldPointToCanvas([0.008, 0.01, 0.025]); const box = document.querySelector('canvas#canvas').getBoundingClientRect(); const ratio = viewer.getEffectiveDevicePixelRatio(); return [box.left + at[0] / ratio, box.top + at[1] / ratio]; })()`);
   const picking = client.call(screenPick, { kind: 'face', prompt: 'Pick the top of the block' });
@@ -135,9 +129,9 @@ try {
   await client.call(tabsOpen, { url: app.assembly });
   // The Assembly takes a moment to show; until then the Part Studio may still answer.
   const code = await poll('the Assembly to answer wrong-place', async () => {
-    const answered = await client.call(functionsCall, { id: 'cadflow.partStudio.geometry', args: { ids: [] } as never }).then(
-      (answer) => answer.error?.code,
-      (error: unknown) => (error as { code?: unknown }).code,
+    const answered = await call('cadflow.partStudio.geometry', { ids: [] }).then(
+      () => undefined,
+      (error: { code?: unknown }) => error.code,
     );
     return answered === 'wrong-place' ? answered : undefined;
   }, 20_000);

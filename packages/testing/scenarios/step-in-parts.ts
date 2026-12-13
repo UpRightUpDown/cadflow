@@ -3,7 +3,6 @@
 // every part back. A step whose second part is refused takes its first part back too.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -11,7 +10,7 @@ import { poll } from '../src/poll.ts';
 const app = await launchOnshape({ packages: ['acme.views'], files: { 'packages.json': '{ "on": ["acme.views"] }\n' } });
 const { client, assembly } = app;
 // Runs code in Acme views' world and answers what it returns, or the code of the error it threw.
-const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.views', code: `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }` })).result;
+const evaluate = (code: string) => app.evaluate('acme.views', `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }`);
 const counts = async () => (await evaluate('const tree = await cadflow.assembly.tree(); return `${tree.instances.length} instances, ${tree.mates.length} mates`;')) as string;
 const insertTwo = "[{ insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'base' } }, { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'lid', at: [0, 0, 60] } }]";
 

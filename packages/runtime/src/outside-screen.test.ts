@@ -5,14 +5,14 @@ import { OutsideScreen } from './outside-screen.ts';
 
 // Pages that answer as the world for outside programs does, and say what they were asked.
 function pages() {
-  const asked: [number | null, OutsideAction, JsonObject][] = [];
+  const asked: [number, OutsideAction, JsonObject][] = [];
   const loads = new Map<number, number>([[1, 1], [2, 1]]);
   const kept = new Set<number>();
   return {
     asked,
     loads,
     pages: {
-      screen: async (page: number | null, action: OutsideAction, args: JsonObject) => {
+      screen: async (page: number, action: OutsideAction, args: JsonObject) => {
         asked.push([page, action, args]);
         if (action === 'progress' || action === 'label') kept.add(args.id as number);
         if (action === 'remove') kept.delete(args.id as number);

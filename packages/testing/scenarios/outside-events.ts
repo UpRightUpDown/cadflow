@@ -4,13 +4,12 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { eventsRead, type OutsideEvent, type OutsideEventName } from '@cadflow/contracts/events';
-import { functionsCall } from '@cadflow/contracts/package';
 import { onOnshape } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape();
-const { client } = app;
+const { client, call: toolkit } = app;
 let after = (await client.call(eventsRead, {})).next;
 // Events read but not yet looked for: one answer can carry several.
 let unseen: OutsideEvent[] = [];
@@ -34,12 +33,6 @@ async function next(name: OutsideEventName, fits: (event: OutsideEvent) => boole
 }
 
 let tab: number | undefined;
-
-const toolkit = async (id: string, args: Record<string, unknown> = {}) => {
-  const answer = await client.call(functionsCall, { id, args: args as never });
-  if (answer.error) throw new Error(`${id}: ${answer.error.message}`);
-  return answer.result;
-};
 
 try {
   await onOnshape(
