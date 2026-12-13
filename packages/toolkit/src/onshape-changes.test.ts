@@ -1979,6 +1979,16 @@ describe('onshapeChanges', () => {
       expect((page.now()[0]!.parameters[0]!.configuration as Fields[]).slice(0, 2).map((c) => [c.parameterId, c.expression ?? c.value])).toEqual([['List_src', 'Small'], ['Width', '30 mm']]);
     });
 
+    it('sets by name, in a later part, the inputs of a reference an earlier part inserted by its ref', async () => {
+      const page = studio({ otherStudio: true });
+      const changes = onshapeChanges({ fail: [] }, page.root);
+      const from = { documentId: elsewhere.documentId, versionId: elsewhere.versionId, elementId: elsewhere.studio };
+      const { more } = parts(plan([{ edit: 'bolt', parameters: { partStudio: { Size: 'M4' } } }]));
+      const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ insert: { from, part: 'Bolt', configuration: { List_bolt: 'M3' }, ref: 'bolt' } }]), more });
+      expect(answer).toHaveProperty('value');
+      expect((page.now()[0]!.parameters[0]!.configuration as Fields[]).map((c) => [c.parameterId, c.value])).toEqual([['List_bolt', 'M4']]);
+    });
+
     it('gives a part a library material in a later part, reading the library once for the whole step', async () => {
       const page = studio({ secondPart: true });
       const changes = onshapeChanges({ fail: [] }, page.root);
