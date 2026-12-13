@@ -31,7 +31,8 @@ function typeProblems(examples: Example[]): string[] {
       text += `async function example${index}() {\n${example.code}\n}\nvoid example${index};\n`;
     }
     writeFileSync(join(dir, 'examples.ts'), text);
-    const config = { compilerOptions: { target: 'es2024', lib: ['es2024'], module: 'esnext', strict: true, noEmit: true, types: [], skipLibCheck: false }, files: ['cadflow.d.ts', 'acme.d.ts', 'examples.ts'] };
+    // Page code runs in Onshape's page, so its examples may use the DOM.
+    const config = { compilerOptions: { target: 'es2024', lib: ['es2024', 'dom'], module: 'esnext', strict: true, noEmit: true, types: [], skipLibCheck: false }, files: ['cadflow.d.ts', 'acme.d.ts', 'examples.ts'] };
     writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify(config));
     const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
     const result = spawnSync(process.execPath, [tsc, '-p', join(dir, 'tsconfig.json'), '--pretty', 'false'], { encoding: 'utf8' });

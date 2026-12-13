@@ -5,6 +5,7 @@ import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep }
 import { createContext, constants, Script } from 'node:vm';
 import { z } from 'zod';
 import type { HostGrants, HostMessage, HostPackage, MainToHost } from '@cadflow/contracts/host';
+import { noticeOptions, packageRequest } from '@cadflow/contracts/page';
 import { OperationError } from './operations.ts';
 
 // The part of cadflow in a package's host. It runs the package's host
@@ -89,6 +90,14 @@ const bootstrap = `'use strict';
       if (!send({ ...fields, op, id })) { asked.delete(id); reject(fail('invalid-args', 'Give it values that can be written as JSON.')); }
     });
     const own = (id) => typeof id === 'string' && id.startsWith(start.id + '.');
+    const noticeOf = (options) => {
+      if (options === undefined) return {};
+      const wrong = () => fail('invalid-args', 'notify takes { system, sound }: system is true or false, and sound is the path of a sound file in your package.');
+      if (typeof options !== 'object' || options === null) throw wrong();
+      const { system, sound, ...rest } = options;
+      if (Object.keys(rest).length > 0 || (system !== undefined && typeof system !== 'boolean') || (sound !== undefined && (typeof sound !== 'string' || sound.length === 0 || sound.length > 200))) throw wrong();
+      return { ...(system === undefined ? {} : { system }), ...(sound === undefined ? {} : { sound }) };
+    };
     const commands = new M();
     const functions = new M();
     const timers = new M();
@@ -165,7 +174,7 @@ const bootstrap = `'use strict';
           return ask('fetch', { url: S(url), method: method === undefined ? 'GET' : S(method), headers: headers || {}, ...(body === undefined ? {} : { body: S(body) }) });
         },
       }),
-      notify: (text) => { send({ op: 'notice', text: S(text) }); },
+      notify: (text, options) => { send({ op: 'notice', text: S(text), ...noticeOf(options) }); },
       onshape: freeze({
         closeDialog: pageOnlyAsync('onshape.closeDialog'),
         commands: pageOnlyAsync('onshape.commands'),
@@ -196,6 +205,7 @@ const bootstrap = `'use strict';
       }),
       screen: freeze({
         ask: pageOnlyAsync('screen.ask'),
+        css: pageOnly('screen.css'),
         menu: pageOnly('screen.menu'),
         panel: pageOnly('screen.panel'),
         pick: pageOnlyAsync('screen.pick'),
@@ -215,6 +225,10 @@ const bootstrap = `'use strict';
           if (!Object.hasOwn(settings, id)) throw fail('setting-not-found', start.id + ' has no setting named ' + S(id) + '.');
           return settings[id];
         },
+        set: (id, value) => ask('service', { request: { name: 'settings.set', id: S(id), value } }),
+      }),
+      tabs: freeze({
+        open: (url) => ask('service', { request: { name: 'tabs.open', url: S(url) } }),
       }),
       variableStudio: freeze({
         addVariable: pageOnlyAsync('variableStudio.addVariable'),
@@ -291,7 +305,8 @@ const fromContext = z.discriminatedUnion('op', [
   z.object({ op: z.literal('result'), call: z.number().int(), value: z.json().optional() }),
   z.object({ op: z.literal('error'), call: z.number().int(), code: z.string(), message: z.string() }),
   z.object({ op: z.literal('log'), level: z.enum(['info', 'warn', 'error']), message: z.string() }),
-  z.object({ op: z.literal('notice'), text: z.string() }),
+  z.object({ op: z.literal('notice'), text: z.string(), ...noticeOptions.shape }),
+  z.object({ op: z.literal('service'), id, request: z.unknown() }),
   z.object({ op: z.literal('timer'), id, ms: z.number(), repeat: z.boolean() }),
   z.object({ op: z.literal('untimer'), id }),
   z.object({ op: z.literal('call'), id, function: z.string(), args: z.unknown() }),
@@ -362,7 +377,14 @@ export function startHost(port: HostPort): void {
       case 'log':
         return port.post({ type: 'log', level: m.level, message: m.message });
       case 'notice':
-        return port.post({ type: 'notice', text: m.text });
+        return port.post({ type: 'notice', text: m.text, ...(m.system === undefined ? {} : { system: m.system }), ...(m.sound === undefined ? {} : { sound: m.sound }) });
+      case 'service': {
+        const asked = packageRequest.safeParse(m.request);
+        if (!asked.success) return reply(m.id, () => Promise.reject(new OperationError('invalid-args', `It cannot take these arguments: ${asked.error.issues[0]?.message ?? 'they do not fit'}.`)));
+        const call = nextCall++;
+        calls.set(call, m.id);
+        return port.post({ type: 'service', call, request: asked.data });
+      }
       case 'timer': {
         const fire = () => {
           if (!m.repeat) timers.delete(m.id);

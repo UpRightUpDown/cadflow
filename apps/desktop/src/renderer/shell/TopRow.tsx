@@ -1,14 +1,9 @@
 import { Icon } from 'lucide-react';
-import icons from 'virtual:cadflow-icons';
+import { iconShape } from 'virtual:cadflow-icons';
 import type { ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { run } from '../bridge.ts';
-
-type Shape = [string, Record<string, string>][];
-// Read once, the first time a package shows an icon here.
-let shapes: Record<string, Shape> | undefined;
-const shapeOf = (name: string) => (shapes ??= Object.assign(Object.create(null) as Record<string, Shape>, JSON.parse(icons) as Record<string, Shape>))[name];
 
 /**
  * What packages show in the toolbar row for the tab on screen, drawn by the shell from
@@ -17,7 +12,7 @@ const shapeOf = (name: string) => (shapes ??= Object.assign(Object.create(null) 
  */
 export function TopRow({ items }: { items: ShellState['topRow'] }) {
   return items.map(({ package: pkg, item }) => {
-    const shape = item.icon ? shapeOf(item.icon) : undefined;
+    const shape = item.icon ? iconShape(item.icon) : null;
     const icon = shape && <Icon iconNode={shape as never} className="size-4" strokeWidth={1.75} aria-hidden />;
     if (!item.command) {
       return (
