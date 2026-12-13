@@ -8,6 +8,7 @@ import { onshapeDocument } from './onshape-document.ts';
 type Sent = { name: string; fields: Record<string, unknown> };
 const vector = (x: number, y: number, z: number) => ({ x, y, z });
 
+const node = (kind: string, displayName: string) => ({ getMessageName: () => `assembly.tree.GBTAssemblyTree${kind}`, displayName });
 function measurePage(options: { elementType?: number; parts?: { id: string; density: number | null }[]; instances?: string[]; measureError?: number; noMeasurements?: boolean; silent?: boolean; partsLoadIn?: number; assemblyLoadIn?: number; switchesAfterFirst?: boolean; switchesIn?: number; noViewer?: boolean } = {}) {
   const sent: Sent[] = [];
   const message = (name: string) =>
@@ -85,6 +86,8 @@ function measurePage(options: { elementType?: number; parts?: { id: string; dens
   const tab = {
     get: (key: string) => ({ elementId: options.elementType === 1 ? 'a1' : 'p1', elementType: options.elementType ?? 0 })[key],
     getVisibleBodiesParts: () => (loaded ? parts.map((p) => ({ id: p.id, name: p.id })) : []),
+    // The Assembly's tree: the second instance sits in a folder.
+    definition: { assemblyTree: { pathToNodes: new Map([['I1', node('Instance', 'Bolt <1>')], ['F1', node('Folder', 'Hardware')], ['F1.I2', node('Instance', 'Bolt <2>')], ['mateList.M1', node('Mate', 'Bolt <2>')]]) } },
   };
   const model = { get: (key: string) => ({ workspaceId: 'w1', documentId: 'd1', canEdit: true })[key], getActiveElement: () => tab };
   const root = {
@@ -192,6 +195,13 @@ describe('assembly.massProperties', () => {
     expect(await kit.call('assembly.massProperties', { instances: ['I2'] })).toMatchObject({ value: { mass: null, inertia: null, centroid: [20, 10, 12.5], withoutMaterial: ['I2'] } });
     expect(sent.map((s) => (s.fields.occurrences as { path: string[] }[]).map((o) => o.path))).toEqual([[['I2']], [['I2']]]);
     expect(await kit.call('assembly.massProperties', { instances: ['I9'] })).toMatchObject({ error: { code: 'not-found', message: expect.stringContaining('I9') } });
+  });
+
+  it('takes an instance by the name the tree shows, in a folder too, and not a mate of that name', async () => {
+    const { kit, sent } = measurePage({ elementType: 1, parts: [{ id: 'JID', density: null }] });
+    expect(await kit.call('assembly.massProperties', { instances: ['Bolt <2>'] })).toMatchObject({ value: { withoutMaterial: ['I2'] } });
+    expect(await kit.call('assembly.measure', { entities: [{ instance: 'Bolt <2>', id: 'JIO' }, { path: ['Bolt <1>', 'sub'], id: 'JIC' }] })).toHaveProperty('value');
+    expect(sent.map((s) => ((s.fields.occurrences ?? s.fields.entityQueries) as { path: string[] }[]).map((o) => o.path))).toEqual([[['I2']], [['I2']], [['I2'], ['I1', 'sub']]]);
   });
 
   it('works only in an Assembly', async () => {

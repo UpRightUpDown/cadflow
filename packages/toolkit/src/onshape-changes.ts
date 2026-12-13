@@ -965,7 +965,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const from = library === null ? libraries.find((l) => l.documentId === onshapeLibraries) : libraries.find((l) => nameMatch(l.libraryName, library));
       if (!from) {
         if (library === null) throw fail('failed', "Onshape did not list its own material library.");
-        throw new RangeError(`There is no material library named ${library}. Your libraries are ${libraries.map((l) => l.libraryName).join(', ')}.`);
+        throw fail('not-found', `There is no material library named ${library}. Your libraries are ${libraries.map((l) => l.libraryName).join(', ')}.`);
       }
       const { materials = [], propertyDefinitions = [], externalElementReference } = await ask<Read>(`${from.documentId}/${from.elementId}`, () =>
         call(resource, 'getLibraryAtRecentVersion', { documentId: from.documentId, elementId: from.elementId }),
@@ -973,7 +973,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const material = materials.find((m) => nameMatch(m.displayName, name)) ?? materials.find((m) => nameMatch(m.id, name));
       if (!material) {
         const close = closeNames(materials.map((m) => m.displayName.trim()), name);
-        throw new RangeError(`${from.libraryName} has no material named ${name}.${close.length > 0 ? ` Close names: ${close.join(', ')}.` : ''}`);
+        throw fail('not-found', `${from.libraryName} has no material named ${name}.${close.length > 0 ? ` Close names: ${close.join(', ')}.` : ''}`);
       }
       // As the dialog picks one: its own words, the library's name and reference, and a value for
       // each property the library defines.
@@ -1395,7 +1395,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     const variableNamed = (variable: string) => {
       const setting = [...variables].filter(([, v]) => v.name === variable);
       if (setting.length === 0) throw fail('not-found', `No Variable feature in this Part Studio sets #${variable}.`);
-      if (setting.length > 1) throw new RangeError(`${setting.length} Variable features set #${variable}: ${setting.map(([featureId]) => featureId).join(', ')}. Set the one you mean with edit and its id.`);
+      if (setting.length > 1) throw fail('not-found', `${setting.length} Variable features set #${variable}: ${setting.map(([featureId]) => featureId).join(', ')}. Set the one you mean with edit and its id.`);
       const [featureId, found] = setting[0]!;
       return { featureId, ...found };
     };
@@ -2516,6 +2516,10 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       const top = instance(first);
       return () => [top(), ...path.slice(1)];
     };
+    // What a step's earlier change named, as its later ones name it: an instance, or something of
+    // the mate list, by ref, id or name alike.
+    const instanceKey = (given: string) => idOf(given, ['instance'], ['instance', 'instances']);
+    const mateKey = (given: string) => idOf(given, ['mate', 'connector', 'mateItem'], ['mate or mate connector', 'mates and mate connectors']);
     const feature = (given: string, connectorOnly = false): (() => string) => {
       const id = idOf(given, connectorOnly ? ['connector'] : ['mate', 'connector', 'mateItem'], connectorOnly ? ['mate connector', 'mate connectors'] : ['mate or mate connector', 'mates and mate connectors']);
       const ref = known.get(id);
@@ -2865,7 +2869,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       } else if ('replace' in change) {
         use('instanceReplace');
         const id = instance(change.replace);
-        replacing.add(change.all ? '*' : change.replace);
+        replacing.add(change.all ? '*' : instanceKey(change.replace));
         const { offer, configuration, standardContentParametersId } = await insertable(change.with.from, change.with.part, change.with.configuration);
         let replaced = false;
         prepared.push({
@@ -3036,7 +3040,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           asked.every(([dof, value]) => Math.abs(dof === 3 ? Math.atan2(Math.sin(values[dof]! - value), Math.cos(values[dof]! - value)) : values[dof]! - value) < 1e-7);
         // Checked now against the mate as it is, when it is already there and no earlier edit in
         // the step changes it; start checks it again as the step has left it.
-        const edited = plan.slice(0, plan.indexOf(change)).some((earlier) => 'edit' in earlier && earlier.edit === change.drive);
+        const edited = plan.slice(0, plan.indexOf(change)).some((earlier) => 'edit' in earlier && mateKey(earlier.edit) === mateKey(change.drive));
         if (!known.has(change.drive) && !edited) check((await mateValuesOf(elementId, id())).type);
         prepared.push({
           async start() {
@@ -3095,8 +3099,8 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           }
         } else if (!making) {
           const node = await definition(id());
-          const before = leftWith.get(change.edit) ?? (node.parameters as Msg[]);
-          leftWith.set(change.edit, replaced(before, wantedOf(node, before)));
+          const before = leftWith.get(mateKey(change.edit)) ?? (node.parameters as Msg[]);
+          leftWith.set(mateKey(change.edit), replaced(before, wantedOf(node, before)));
         }
         let wanted: Msg[] = [];
         // Before the write, a parameter is already as asked only if it holds exactly that, so a
@@ -3275,7 +3279,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
         const id = instance(given);
         // Onshape offers no fix for an instance of an Assembly: it takes the message and an undo
         // entry, and fixes nothing. One an earlier change replaces is checked as it is sent.
-        const later = replacing.has(given) || replacing.has('*');
+        const later = replacing.has(instanceKey(given)) || replacing.has('*');
         // An instance not made yet is of what its insert planned. One made, such as by an earlier part
         // of the step, is read as it is now, since a replace may have changed it.
         const planned = known.get(given);

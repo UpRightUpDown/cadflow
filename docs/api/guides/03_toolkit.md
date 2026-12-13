@@ -16,7 +16,7 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 | `cadflow.documents.contents(document, version)` | Answers the Part Studios and Assemblies in a version of a document, with each Part Studio's parts | Any Onshape document |
 | `cadflow.partStudio.features()` | Answers the Part Studio's features in order, with their names, kinds and states | A Part Studio |
 | `cadflow.partStudio.feature(feature)` | Answers one of Onshape's own features with its parameters, by the values a change sets | A Part Studio |
-| `cadflow.partStudio.sketch(id)` | Answers a sketch's lines, circles, arcs and points where Onshape solved them to, with its constraints and dimensions | A Part Studio |
+| `cadflow.partStudio.sketch(sketch)` | Answers a sketch's lines, circles, arcs and points where Onshape solved them to, with its constraints and dimensions | A Part Studio |
 | `cadflow.partStudio.parts()` | Answers the Part Studio's parts, with each one's name, material, colour and opacity | A Part Studio |
 | `cadflow.partStudio.geometry(ids)` | Answers what each face, edge and vertex is by its id: a face's surface, normal or axis and radius, whether a cylinder is a hole and where it starts and stops, an edge's ends or circle, a vertex's point | A Part Studio |
 | `cadflow.partStudio.folders()` | Answers the folders of the feature list, in order, with what each holds | A Part Studio |
@@ -56,7 +56,7 @@ The toolkit is how a package reads and changes the model and controls the 3D vie
 
 Reading the model and turning the view never change the model. [Change the model](08_changing-the-model.md) says how a package changes it.
 
-A function that takes a feature, part, tab, instance or mate takes it by the name Onshape shows, such as `Extrude 1` or `Bolt <1>`, or by Onshape's id for it. A name that nothing has, or that more than one thing has, throws `not-found`, and the message lists the names there are or the ids of the ones that share it.
+A function that takes a feature, part, tab, instance or mate takes it by the name Onshape shows, such as `Extrude 1` or `Bolt <1>`, or by Onshape's id for it. In a change or a read, a name that nothing has, or that more than one thing has, throws `not-found`, and the message lists the names there are or the ids of the ones that share it. The view's functions also take faces and edges by id, so they read a name nothing has as an id.
 
 ## Read the document and the model
 

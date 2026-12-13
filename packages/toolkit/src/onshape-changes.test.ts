@@ -1467,9 +1467,9 @@ describe('onshapeChanges', () => {
     expect(await run([{ addVariable: { name: 'count', expression: '5', type: 'number' } }])).toHaveProperty('value');
     page.sent.length = 0;
     expect(await run([{ setVariable: 'count', expression: '1' }])).toEqual({
-      error: { code: 'invalid-args', message: expect.stringMatching(/^2 Variable features set #count: F\d+_0, F\d+_0\. Set the one you mean with edit and its id\.$/) },
+      error: { code: 'not-found', message: expect.stringMatching(/^2 Variable features set #count: F\d+_0, F\d+_0\. Set the one you mean with edit and its id\.$/) },
     });
-    expect(await run([{ deleteVariable: 'count' }])).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(await run([{ deleteVariable: 'count' }])).toMatchObject({ error: { code: 'not-found' } });
     expect(page.sent).toEqual([]);
   });
 
@@ -2171,10 +2171,10 @@ describe('onshapeChanges', () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
     const go = (material: unknown) => changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ part: 'JID', name: 'Renamed' }, { part: 'JID', material }]) });
-    expect(await go({ name: 'Aluminum' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('Onshape Material Library has no material named Aluminum. Close names: Aluminum - 6061.') } });
+    expect(await go({ name: 'Aluminum' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('Onshape Material Library has no material named Aluminum. Close names: Aluminum - 6061.') } });
     // A name spelt another way still finds the material it means.
-    expect(await go({ name: 'Aluminium - 6061' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('no material named Aluminium - 6061. Close names: Aluminum - 6061.') } });
-    expect(await go({ name: 'Steel', library: 'Wood' })).toEqual({ error: { code: 'invalid-args', message: expect.stringContaining('There is no material library named Wood. Your libraries are Onshape Material Library, Shop stock.') } });
+    expect(await go({ name: 'Aluminium - 6061' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('no material named Aluminium - 6061. Close names: Aluminum - 6061.') } });
+    expect(await go({ name: 'Steel', library: 'Wood' })).toEqual({ error: { code: 'not-found', message: expect.stringContaining('There is no material library named Wood. Your libraries are Onshape Material Library, Shop stock.') } });
     expect(page.sent).toEqual([]);
   });
 

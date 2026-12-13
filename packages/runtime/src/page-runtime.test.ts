@@ -1187,6 +1187,13 @@ describe('startPage', () => {
       expect(stopped.calls).toEqual([{ name: 'onshape.commands', args: {} }]);
     });
 
+    it('refuses a step option it does not take, such as elementId, and sends nothing', async () => {
+      const old = await running("cadflow.partStudio.change([{ suppress: 'F1' }], { elementId: 'e2' })");
+      expect(old.out).toEqual({ code: 'invalid-args', message: expect.stringContaining('elementId') });
+      expect(old.calls).toEqual([]);
+      expect((await running("cadflow.functions.call('cadflow.assembly.change', { changes: [], elementId: 'e2' })")).out).toMatchObject({ code: 'invalid-args' });
+    });
+
     it("refuses to commit a command that is not one of Onshape's own features, or one Onshape does not offer here", async () => {
       const custom = await running("cadflow.onshape.commit('htdBelt:d1::v2::e3::m4')");
       expect(custom.out).toEqual({ code: 'invalid-args', message: expect.stringContaining("Belt is not one of Onshape's own Part Studio features") });

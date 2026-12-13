@@ -251,9 +251,10 @@ const bootstrap = `(() => {
   };
   // A step goes to the tab on screen, or to the tab given. Given a function, the step comes in the
   // parts it sends with step.change, and it reads the model between them.
+  // Every option goes along, so one the step does not take is refused, not passed over.
   const step = (name, changes, options) => {
-    const where = options && options.tab !== undefined ? { tab: options.tab } : {};
-    if (typeof changes !== 'function') return toolkit(name, { changes, ...where });
+    const where = options && typeof options === 'object' ? options : {};
+    if (typeof changes !== 'function') return toolkit(name, { ...where, changes });
     const parts = changes;
     return toolkit(name, { ...where, run: answering((give) => parts(Object.freeze({ change: (more) => Promise.resolve().then(() => give(more)).then(unwrap) }))) });
   };
@@ -872,6 +873,8 @@ export function startPage(host: PageHost): void {
     if (name === 'view.setGraphics' || name === 'view.setPartLook') return toolkit.call(name, { ...(isJsonObject(args) ? args : {}), owner: pkg.id });
     const planner = Object.hasOwn(planners, name) ? planners[name]! : null;
     if (!planner) return toolkit.call(name, args);
+    const unknown = args && typeof args === 'object' ? Object.keys(args).filter((key) => !['changes', 'tab', 'run'].includes(key)) : [];
+    if (unknown.length > 0) return { error: { code: 'invalid-args', message: `${name} takes the changes and a tab, not ${unknown.join(', ')}.` } };
     // A step of its own would wait for the step in parts the package has open, which waits for it.
     if (inParts.has(pkg.id)) return { error: { code: 'busy', message: 'A step in parts of yours is open: send these changes with step.change.' } };
     const { place: where, plan } = planner;

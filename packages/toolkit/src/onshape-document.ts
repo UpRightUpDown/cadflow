@@ -865,12 +865,21 @@ export function onshapeDocument(options: { fail: string[] }, root: unknown = glo
   }
   // Instances at the top by their ids or the names the Assembly's tree shows, answered by id.
   const knownInstances = async (elementId: string, asked: string[]) => {
-    const tree = (tabOf(1, 'an Assembly').definition as { assemblyTree?: { pathToNodes?: unknown } } | undefined)?.assemblyTree?.pathToNodes;
-    const names = tree instanceof Map ? [...(tree as Map<string, { displayName?: unknown }>)].filter(([path]) => !path.includes('.')).map(([id, node]) => ({ id, name: String(node.displayName ?? '') })) : [];
+    // The instances at the top and in its folders, by the names the tree shows; without the tree, ids alone.
+    const found = (tabOf(1, 'an Assembly').definition as { assemblyTree?: { pathToNodes?: unknown } } | undefined)?.assemblyTree?.pathToNodes;
+    const tree = found instanceof Map ? (found as Map<string, { getMessageName?(): string; displayName?: unknown }>) : new Map<string, never>();
+    const kind = (path: string) => String(tree.get(path)?.getMessageName?.() ?? '').replace('assembly.tree.GBTAssemblyTree', '');
+    const lists = new Set(['', 'Origin', 'itemList', 'loadList', 'mateList']);
+    const names = [...tree]
+      .filter(([path]) => {
+        const steps = path.split('.');
+        return !lists.has(steps[0]!) && kind(path) === 'Instance' && steps.slice(0, -1).every((_, i) => kind(steps.slice(0, i + 1).join('.')) === 'Folder');
+      })
+      .map(([path, node]) => ({ id: path.split('.').at(-1)!, name: String(node.displayName ?? '') }));
     const ids = asked.map((given) => (names.some((item) => item.id === given) || !names.some((item) => item.name === given) ? given : oneNamed(given, names, ['instance', 'instances'], 'This Assembly')));
     const known = new Set(await topInstances(elementId));
     const missing = ids.find((id) => !known.has(id));
-    if (missing) throw fail('not-found', `The Assembly shows no instance ${missing} at its top. A suppressed instance is not shown and counts for nothing. Read the instances with assembly.tree().`);
+    if (missing) throw fail('not-found', `The Assembly shows no instance ${missing} at its top or in its folders. A suppressed instance is not shown and counts for nothing. Read the instances with assembly.tree().`);
     return ids;
   };
   async function measureAssembly(args: Any): Promise<unknown> {

@@ -189,12 +189,14 @@ describe('onshapeView', () => {
     expect(p.look()).toEqual({ color: [230, 60, 60], opacity: 102, hidden: true });
     view.call('view.endEffects', { owner: 'acme.look' });
     expect(p.look()).toEqual({ color: [157, 207, 237], opacity: 255, hidden: false });
-    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'NOPE', look: { hidden: true } })).toEqual({ error: { code: 'not-found', message: 'This Part Studio has no part named NOPE. Its parts are Part 1, Part 2, Part 3.' } });
+    expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'NOPE', look: { hidden: true } })).toEqual({ error: { code: 'not-found', message: 'The Part Studio on screen draws no part NOPE now. Its parts are Part 1, Part 2, Part 3.' } });
     // A part by the name its part list shows.
     expect(view.call('view.setPartLook', { owner: 'acme.look', part: 'Part 2', look: { hidden: true } })).toEqual({ value: {} });
     expect(p.look()).toMatchObject({ hidden: true });
     view.call('view.setPartLook', { owner: 'acme.look', part: 'Part 2', look: null });
     expect(p.look()).toMatchObject({ hidden: false });
+    // Without the part list, an id still works.
+    expect(onshapeView({ fail: ['names'] }, p.root).call('view.setPartLook', { owner: 'acme.other', part: 'JID', look: { hidden: true } })).toEqual({ value: {} });
     expect(onshapeView({ fail: [] }, page(2).root).call('view.setPartLook', { owner: 'acme.look', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'wrong-place' } });
   });
 

@@ -551,7 +551,7 @@ cadflow.log(`${failing.length} of ${features.length} features failed.`);
 ### cadflow.partStudio.feature
 
 ```ts
-feature(id: string): Promise<FeatureDetails>;
+feature(feature: string): Promise<FeatureDetails>;
 ```
 
 Answers a feature of the Part Studio on screen, Onshape's own or a custom one, with its parameters, by the values a change sets them to. Name the feature by the name the feature list shows or its id.
@@ -579,7 +579,7 @@ if (extrude) {
 ### cadflow.partStudio.sketch
 
 ```ts
-sketch(id: string): Promise<SketchRead>;
+sketch(sketch: string): Promise<SketchRead>;
 ```
 
 Answers a sketch of the Part Studio on screen: its lines, circles, arcs and points where Onshape solved them to, and its constraints and dimensions.
@@ -889,7 +889,7 @@ Given a function in place of the changes, the step comes in parts, so your code 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: A change is not in a shape this function takes, a feature type or parameter does not exist, a custom feature's type is known from more than one Feature Studio and `from` does not say which, a value does not fit its parameter, or a sketch's font is not one Onshape offers. The message names it.
-- `not-found`: A feature, folder, part, material, configuration input or option, Variable Studio or tab is not there by the name or id given, or more than one has that name. The message lists what is there.
+- `not-found`: A feature, folder, part, material, variable, configuration input or option, choice parameter's option, Variable Studio or tab is not there by the name or id given, or more than one has that name. The message lists what is there.
 - `cancelled`: A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
 - `busy`: A feature or sketch is open for editing in Onshape, or Onshape is still loading the Part Studio or busy with an earlier change, or Onshape is limiting how often your account reads material libraries. With `tab`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
 - `cannot-edit`: The person can only view this document.
@@ -1207,13 +1207,14 @@ for (const edge of await cadflow.assembly.geometry(edges)) {
 partGeometry(instance: { instance: string } | { path: string[] }): Promise<PartGeometry>;
 ```
 
-Answers every face, edge and vertex of an instance's part, as `partStudio.partGeometry` does, on any instance of a part in the Assembly on screen, by its id at the top, `{ instance }`, or by its path from the top, `{ path }`, as `tree` gives it. Positions and directions are the Assembly's, where the instance puts them, and each item has the `part` it is on and the instance's `path`, so `geometry` takes it back.
+Answers every face, edge and vertex of an instance's part, as `partStudio.partGeometry` does, on any instance of a part in the Assembly on screen, by its name or id, `{ instance }`, or by its path from the top, `{ path }`, as `tree` gives it. Positions and directions are the Assembly's, where the instance puts them, and each item has the `part` it is on and the instance's `path`, so `geometry` takes it back.
 
 **Works in:** an Assembly.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
-- `invalid-args`: The instance is not in the Assembly or is suppressed, or it is an instance of an Assembly.
+- `invalid-args`: The instance is of an Assembly.
+- `not-found`: The instance is not in the Assembly, or is suppressed.
 - `wrong-place`: The tab on screen is not an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot find the 3D view's geometry.
 - `failed`: The 3D view did not catch up with the model in time, or Onshape has not drawn the instance's part yet. The message names the instance.
@@ -1314,7 +1315,7 @@ Changes the Assembly on screen with one step: the changes, in order. It works as
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: A change is not in a shape this function takes, a parameter does not exist or a value does not fit it, or a thing named is of the wrong kind, such as a mate where an instance goes. The message names it.
-- `not-found`: A tab, part, configuration input or option, instance, mate, connector or folder is not there by the name or id given, or more than one has that name. The message lists what is there.
+- `not-found`: A tab, part, configuration input or option, choice parameter's option, instance, mate, connector or folder is not there by the name or id given, or more than one has that name. The message lists what is there.
 - `cancelled`: A package's `model.changing` handler stopped the step, or the person ran Stop what is running, which stops it before its next change and takes back what it made. The message says which, and how far the step got.
 - `busy`: A mate or other feature is open for editing in Onshape, Onshape is still busy with an earlier change, Onshape has not yet checked an instance's versions, or Onshape asks this account to wait before it reads more standard content. With `tab`, a feature, sketch or mate dialog is open in the Part Studio or Assembly on screen. Close it, or try again in a moment. In a step's function, you called `change` again: send those changes with `step.change`.
 - `cannot-edit`: The person can only view this document.
@@ -1809,6 +1810,7 @@ Highlights items in the 3D view in Onshape's own highlight: the blue Onshape use
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: An item is not one Onshape shows in this tab, or is not in a shape this function takes, a list mixes items and groups, or `color` is not `#rrggbb`. Nothing of the call shows.
+- `not-found`: Several parts or instances have the name given. The message gives their ids.
 - `busy`: The tab already shows five colours of highlight and yours is not one of them. Nothing of the call shows.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot find its highlights.
@@ -1841,6 +1843,7 @@ Isolates items with Onshape's own Isolate: they show as they are, and the rest o
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: An item is not one Onshape shows in this tab, or an option is not in the shape this function takes.
+- `not-found`: Several parts or instances have the name given. The message gives their ids.
 - `busy`: The person, or another package, is isolating something in this tab.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot find its isolate.
@@ -1868,6 +1871,7 @@ Takes a picture of the model as the view draws it, from a camera of its own and 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `invalid-args`: A camera, item or option is not in the shape this function takes, or an item is not one Onshape shows in this tab.
+- `not-found`: Several parts or instances have the name given. The message gives their ids.
 - `wrong-place`: The tab on screen is not a Part Studio or an Assembly.
 - `not-available`: Onshape's page has changed and cadflow cannot find how its view draws a picture.
 - `failed`: The view has not drawn the model yet, as while the tab loads, or Onshape could not draw the picture.
@@ -3811,7 +3815,7 @@ A variable of a Variable Studio, as its table lists it.
 
 ### ViewItem
 
-Something in the 3D view: in a Part Studio, a part by its name or id, or a face or edge by its id, as `selection.changed` and `partStudio.parts` give them; in an Assembly, an instance by its name or id, or a face or edge of an instance as an `InstanceEntity`, a picked `Item` included. A name is taken only when no id is the same and one part or instance has it. The answer gives ids.
+Something in the 3D view: in a Part Studio, a part by its name or id, or a face or edge by its id, as `selection.changed` and `partStudio.parts` give them; in an Assembly, an instance by its name or id, or a face or edge of an instance as an `InstanceEntity`, a picked `Item` included. A text that is no part's or instance's name is read as an id, such as a face's, and one that several have throws `not-found`. The answer gives ids.
 
 ```ts
 export type ViewItem = string | InstanceEntity;
