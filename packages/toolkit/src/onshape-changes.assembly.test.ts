@@ -1116,6 +1116,25 @@ describe('onshapeChanges in an Assembly', () => {
     expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair']);
   });
 
+  it('inserts two parts, reads the tree, then fastens them by the ids the first part answered, all as one step that one undo takes back', async () => {
+    const page = assembly();
+    const changing = onshapeChanges({ fail: [] }, page.root);
+    const read: string[][] = [];
+    const more = async (result: { refs: Record<string, string> }) => {
+      if (read.length > 0) return null;
+      read.push(page.tree());
+      return { plan: plan([{ mate: { type: 'fastened', between: [{ origin: result.refs.b }, { origin: result.refs.a }], ref: 'pair', name: 'Pair' } }]) };
+    };
+    const answer = (await changing.call('assembly.change', { elementId: 'a1', workspaceId: 'w1', by: 'Acme', plan: plan(pair.slice(0, 2)), more })) as Answer;
+    if (!('value' in answer)) throw new Error(answer.error.message);
+    expect(read).toEqual([['Part 1 <1> at 0,0,0', 'Part 1 <2> at 60,0,0']]);
+    expect(page.tree()).toEqual(['Part 1 <1> at 0,0,0', 'Part 1 <2> at 0,0,0', 'Pair']);
+    expect(answer.value.refs).toEqual({ a: answer.value.added[0], b: answer.value.added[1], pair: answer.value.added[2] });
+    page.undo();
+    await settle();
+    expect(page.tree()).toEqual([]);
+  });
+
   it('inserts onto a connector made in the same step, which takes the instance there', async () => {
     const page = assembly();
     const answer = await step(page, [
