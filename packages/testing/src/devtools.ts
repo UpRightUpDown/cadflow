@@ -161,6 +161,26 @@ export async function pressButton(page: Page, text: string): Promise<void> {
   }
 }
 
+/**
+ * Presses the element `selector` finds the way a person's mouse does, through real input, even inside
+ * the closed shadow roots a package's interface draws in, which only DevTools can see into.
+ */
+export async function pressHidden(page: Page, selector: string): Promise<void> {
+  const at = await waitFor(`${selector} on the page`, async () => {
+    await page.send('DOM.getDocument', { depth: -1, pierce: true });
+    const { searchId, resultCount } = (await page.send('DOM.performSearch', { query: selector, includeUserAgentShadowDOM: false })) as { searchId: string; resultCount: number };
+    const { nodeIds } = resultCount === 0 ? { nodeIds: [] } : ((await page.send('DOM.getSearchResults', { searchId, fromIndex: 0, toIndex: 1 })) as { nodeIds: number[] });
+    await page.send('DOM.discardSearchResults', { searchId });
+    if (nodeIds.length === 0) return null;
+    const { model } = (await page.send('DOM.getBoxModel', { nodeId: nodeIds[0] })) as { model: { content: number[] } };
+    const [x1, y1, , , x3, y3] = model.content as [number, number, number, number, number, number];
+    return { x: (x1 + x3) / 2, y: (y1 + y3) / 2 };
+  });
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    await page.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
+  }
+}
+
 /** Opens an Onshape page in a tab of its own, hands the page to `act`, and closes the tab. */
 export async function onOnshape<T>(client: ControlClient, profile: string, act: (page: Page) => Promise<T>, url = onshapeHome): Promise<T> {
   const port = await devtoolsPort(profile);

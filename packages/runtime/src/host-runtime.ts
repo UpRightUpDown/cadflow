@@ -223,6 +223,7 @@ const bootstrap = `'use strict';
       screen: freeze({
         ask: pageOnlyAsync('screen.ask'),
         menu: pageOnly('screen.menu'),
+        panel: pageOnly('screen.panel'),
         pick: pageOnlyAsync('screen.pick'),
         progress,
         show: pageOnly('screen.show'),
@@ -254,6 +255,7 @@ const bootstrap = `'use strict';
         highlight: pageOnlyAsync('view.highlight'),
         isolate: pageOnlyAsync('view.isolate'),
         namedViews: pageOnlyAsync('view.namedViews'),
+        picture: pageOnlyAsync('view.picture'),
         renderMode: pageOnlyAsync('view.renderMode'),
         section: pageOnlyAsync('view.section'),
         setCamera: pageOnlyAsync('view.setCamera'),
