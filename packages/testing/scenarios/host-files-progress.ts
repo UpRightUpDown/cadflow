@@ -50,20 +50,20 @@ try {
   assert.equal(await cancelAvailable(), false);
   let mark = await logMark(client);
   let counting = client.call(commandsRun, { id: 'acme.import.count' }).catch((error: unknown) => error);
-  await logLine(client, 'Counted 5 of 20', mark);
+  await logLine(client, 'Counted 5', mark);
   assert.equal(await cancelAvailable(), true);
   await app.screenshot('counting');
   await client.call(commandsRun, { id: 'app.stop' });
   const stopped = ((await counting) as { result: { cancelled: boolean; at: number } }).result;
   assert.equal(stopped.cancelled, true);
-  assert.ok(stopped.at >= 5 && stopped.at < 20, String(stopped.at));
+  assert.ok(stopped.at >= 5, String(stopped.at));
   assert.equal(await cancelAvailable(), false);
-  console.log(`  Stop what is running stopped the count at ${stopped.at} of 20`);
+  console.log(`  Stop what is running stopped the count at ${stopped.at}`);
 
   // The palette lists the command while something can be cancelled.
   mark = await logMark(client);
   counting = client.call(commandsRun, { id: 'acme.import.count' }).catch((error: unknown) => error);
-  await logLine(client, 'Counted 2 of 20', mark);
+  await logLine(client, 'Counted 2', mark);
   await client.call(shellShow, { screen: 'palette', search: 'Stop what' });
   await app.windowShot('palette');
   await client.call(shellShow, { screen: null });

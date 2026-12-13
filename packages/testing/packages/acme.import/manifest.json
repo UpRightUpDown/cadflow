@@ -10,7 +10,7 @@
   "commands": [
     { "id": "acme.import.open", "title": "Open a parts list", "places": ["app"] },
     { "id": "acme.import.save", "title": "Save a copy of the parts list", "places": ["app"] },
-    { "id": "acme.import.count", "title": "Count to twenty slowly", "places": ["app"] }
+    { "id": "acme.import.count", "title": "Count slowly until stopped", "places": ["app"] }
   ],
   "functions": [
     {

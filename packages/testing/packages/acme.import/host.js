@@ -45,14 +45,10 @@ cadflow.commands.handle('acme.import.count', () => {
         clearInterval(tick);
         return resolve({ cancelled: true, at: n });
       }
+      // It counts until stopped, so a slow scenario cannot see it finish first.
       n += 1;
-      note.update(`Counting ${n} of 20`, n / 20);
-      cadflow.log(`Counted ${n} of 20`);
-      if (n === 20) {
-        clearInterval(tick);
-        note.end();
-        resolve({ cancelled: false, at: n });
-      }
+      note.update(`Counting ${n}`);
+      cadflow.log(`Counted ${n}`);
     }, 400);
   });
 });
