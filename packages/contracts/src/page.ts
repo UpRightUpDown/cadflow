@@ -74,8 +74,8 @@ export type MainToPage =
    * `caller` once the main process checked it may. The page answers `result` or `error`, as for `run`.
    */
   | { type: 'call'; call: number; function: string; args: JsonObject; caller?: string }
-  /** The answer to a page's `hostCall`. */
-  | { type: 'hostAnswer'; call: number; value?: unknown; error?: { code: string; message: string } }
+  /** The answer to a page's `hostCall` or `service`. */
+  | { type: 'answer'; call: number; value?: unknown; error?: { code: string; message: string } }
   | { type: 'navigated' }
   /** Runs a before-event's chain in this page. The page answers `proceed` when the chain reaches its end, and `chained` when it is done. */
   | { type: 'chain'; chain: number; name: BeforeEvent; event: object }
@@ -101,6 +101,23 @@ export const topRowItem = z.object({
   title: z.string().max(100).optional(),
 });
 export type TopRowItem = z.infer<typeof topRowItem>;
+
+/** How a package's notice reaches the person besides the shell: the computer's own notification, and a sound file in its folder. */
+export const noticeOptions = z.strictObject({
+  system: z.boolean().optional(),
+  sound: z.string().min(1).max(200).optional(),
+});
+export type NoticeOptions = z.infer<typeof noticeOptions>;
+
+/**
+ * What a package's code asks of cadflow itself, from page code or host code. The main process
+ * checks that it is the package's own to ask, such as one of its own settings.
+ */
+export const packageRequest = z.discriminatedUnion('name', [
+  z.strictObject({ name: z.literal('settings.set'), id: z.string().max(200), value: z.union([z.boolean(), z.string().max(10_000), z.number(), z.array(z.string().max(500)).max(200)]) }),
+  z.strictObject({ name: z.literal('tabs.open'), url: z.string().max(4000) }),
+]);
+export type PackageRequest = z.infer<typeof packageRequest>;
 
 // One thing a package did in a page, for its log: a handler that ran, a call it made, and what failed.
 const traceEntry = z.object({
@@ -131,7 +148,7 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('result'), call: z.number().int(), value: z.json().optional() }),
   z.object({ type: z.literal('error'), call: z.number().int(), code: text(40), message: text(2000) }),
   z.object({ type: z.literal('log'), package: packageId, level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
-  z.object({ type: z.literal('notice'), package: packageId, text: text(300) }),
+  z.object({ type: z.literal('notice'), package: packageId, text: text(300), ...noticeOptions.shape }),
   // The events some package in the page listens for, with their filters, so the main process sends
   // only the events that some handler would run for.
   z.object({
@@ -168,8 +185,10 @@ export const pageMessage = z.discriminatedUnion('type', [
   }),
   // Entries of the package log, a few at a time.
   z.object({ type: z.literal('trace'), entries: z.array(traceEntry).max(200) }),
-  // A package's page code calls a host function. The main process checks the call and answers `hostAnswer`.
+  // A package's page code calls a host function. The main process checks the call and answers `answer`.
   z.object({ type: z.literal('hostCall'), call: z.number().int(), package: packageId, function: z.string().max(200), args: z.record(z.string(), z.json()) }),
+  // A package's page code asks cadflow for something. The main process checks it and answers `answer`.
+  z.object({ type: z.literal('service'), call: z.number().int(), package: packageId, request: packageRequest }),
   // A package's component threw: its interface is off in this tab, and the rest of it runs on.
   z.object({ type: z.literal('screenFailed'), package: packageId, revision: z.number().int(), message: text(2000), frames: frames.optional() }),
   // What a package shows in the shell's top row for this tab, or null to take it away.

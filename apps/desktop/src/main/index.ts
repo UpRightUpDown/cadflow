@@ -1,10 +1,10 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, screen, session, shell as desktop, type Rectangle } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import { eventsRead, watchedOutside, type WatchedOutside } from '@cadflow/contracts/events';
 import type { Tab } from '@cadflow/contracts/operations';
 import { tabAwake, typedSignIn } from '@cadflow/contracts/page';
-import { shellCall, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
+import { shellCall, shellNotify, tourAnchor as tourAnchorSchema, type CallAnswer, type ShellState, type TourAnchor } from '@cadflow/contracts/shell';
 import { Programs } from '@cadflow/control/programs';
 import { startControlServer, type ControlServer } from '@cadflow/control/server';
 import { Commands } from '@cadflow/runtime/commands';
@@ -41,6 +41,8 @@ import { UpdateSchedule, type UpdateMode } from './update-schedule.ts';
 import { Updates } from './updates.ts';
 
 app.setPath('userData', profileDir(process.env, app.getPath('appData'), app.isPackaged));
+// Windows names a notification's app by this id: the installer's shortcut carries the appId, and a run from source has none.
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'com.upright.cadflow' : process.execPath);
 
 // One cadflow per profile: a second start would share its cookies and session file. It hands
 // over to the first, which comes to the front.
@@ -127,6 +129,19 @@ const packages = new Packages({
     profileFolder: app.getPath('userData'),
     // A test run can make hosts stop sooner when idle, in seconds.
     ...(Number(process.env.CADFLOW_HOST_IDLE) > 0 ? { limits: { idle: Number(process.env.CADFLOW_HOST_IDLE) * 1000 } } : {}),
+  },
+  desktop: {
+    openTab: async (url) => {
+      if (!shell) throw new OperationError('not-available', 'cadflow has no window open.');
+      return (await shell.tabs.open(url)).id;
+    },
+    alert: systemNotice,
+    play: (data) => {
+      if (!shell || shell.window.isDestroyed()) return;
+      // A run an agent started makes no sound, as it shows nothing on the person's screen.
+      shell.window.webContents.setAudioMuted(unseen);
+      shell.send({ type: 'sound', data });
+    },
   },
 });
 packages.pages.setActive(() => shell?.tabs.activeContents()?.id ?? null);
@@ -406,6 +421,11 @@ registerBrowserCommands(commands, browser);
 registerBrowserOperations(operations, browser);
 registerDocs(operations, app.getVersion());
 operations.handle(eventsRead, (args) => outsideEvents.read(args));
+operations.handle(shellNotify, ({ text, system }) => {
+  packages.pages.say(`An outside program: ${text}`, 'info');
+  if (system) systemNotice('cadflow', text);
+  return {};
+});
 
 // A mistake in a file the person edits is logged once each time it appears.
 let lastProblems = '';
@@ -520,6 +540,28 @@ function bringForward(): void {
     window.center();
   }
   window.focus();
+}
+
+// Held until clicked or closed, or Electron could let one go and its click would do nothing.
+const notifications = new Set<Notification>();
+
+/**
+ * The computer's own notification, for a package to reach the person while cadflow is not in front;
+ * a click on it brings cadflow forward. A run an agent started shows none, and logs it instead.
+ */
+function systemNotice(title: string, body: string): void {
+  const window = shell?.window;
+  if (window && !window.isDestroyed() && window.isFocused()) return;
+  if (unseen) return log.write('info', 'cadflow', `A notification, not shown since this run is unseen: ${title}: ${body}`);
+  if (!Notification.isSupported()) return;
+  const shown = new Notification({ title, body });
+  notifications.add(shown);
+  shown.on('click', () => {
+    notifications.delete(shown);
+    bringForward();
+  });
+  shown.on('close', () => notifications.delete(shown));
+  shown.show();
 }
 
 /** Opens the Onshape page a cadflow link names in a new tab, or says why it did not. */

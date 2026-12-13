@@ -87,6 +87,18 @@ cadflow.events.on('setting.changed', { id: 'acme.view' }, (event) => {
 
 A change on the **Settings** screen or a saved edit to `settings.json` reaches the page code within a second. [Hear and change what happens](06_events.md) has the other events.
 
+## Change a setting
+
+Your code can change its own settings with `cadflow.settings.set`, as for a switch in your own panel that the **Settings** screen also shows. It checks the value as the screen does, saves it to `settings.json`, and answers once every tab and your host have it:
+
+```ts
+cadflow.commands.handle('acme.quiet', async () => {
+  await cadflow.settings.set('acme.announce', false);
+});
+```
+
+A folder setting gives your host that folder, so only the person chooses one.
+
 ## When the package stops
 
 When the person turns the package off, its commands, bindings and settings go at once, and every tab its code ran in loads again to stop that code. When the package's files change, as after a rebuild, its code stops and starts again in each tab, and the document stays open. cadflow ends the timers, animation frames, event listeners and mutation observers your page code started when it stops, so you need not clean them up.

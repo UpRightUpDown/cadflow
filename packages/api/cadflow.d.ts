@@ -914,7 +914,7 @@ export interface Commands {
   handle(id: string, run: (args: { [key: string]: Json }) => unknown): void;
 }
 
-/** Your package's settings, which the manifest declares and the person changes. */
+/** Your package's settings, which the manifest declares and the person changes, and your code can change too. */
 export interface Settings {
   /**
    * Answers a setting's value now: the person's value, or the manifest's default. A package sees
@@ -927,6 +927,46 @@ export interface Settings {
    * cadflow.log(`The view to turn to is ${view}.`);
    */
   get(id: string): SettingValue;
+  /**
+   * Changes one of your settings, as the person would on the **Settings** screen, and answers the
+   * value saved. It is saved to `settings.json`, the **Settings** screen shows it, and
+   * `setting.changed` follows in every tab and your host before this answers. A folder setting
+   * gives your host that folder, so only the person chooses one.
+   * @places onshape, app
+   * @throws setting-not-found Your manifest declares no setting with that id.
+   * @throws invalid-value The value is not one the setting takes.
+   * @throws not-allowed The setting is a folder setting.
+   * @throws not-saved `settings.json` could not be written. The message says why.
+   * @throws invalid-args The value is not true or false, a number, a text or a list of texts.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const on = await cadflow.settings.set('acme.announce', !cadflow.settings.get('acme.announce'));
+   * cadflow.notify(on ? 'Acme announces again.' : 'Acme stays quiet.');
+   */
+  set(id: string, value: SettingValue): Promise<SettingValue>;
+}
+
+/** cadflow's tabs. cadflow is a browser, so a page your package wants the person to see opens in a tab of its own. */
+export interface Tabs {
+  /**
+   * Opens an http or https address in a new tab, shows it, and answers the tab's id, as `tab.closing`
+   * names it. An Onshape document's address opens the document, with your package's code in it.
+   * @places onshape, app
+   * @throws invalid-args The address cannot be read, or is not http or https.
+   * @throws off Your package was turned off or stopped while its code still ran.
+   * @example
+   * const tab = await cadflow.tabs.open('https://example.com/quote');
+   * cadflow.log(`The quote opened in tab ${tab}.`);
+   */
+  open(url: string): Promise<number>;
+}
+
+/** How a notice reaches the person besides cadflow's shell. */
+export interface NoticeOptions {
+  /** Also show it as the computer's own notification while cadflow's window is not in front. A click on it brings cadflow forward. */
+  system?: boolean;
+  /** Play a sound with it: the path of a `.wav`, `.mp3` or `.ogg` file of up to 1 MB in your package's folder, such as `sounds/chime.wav`. One that cannot play goes in your package's log, and the notice still shows. */
+  sound?: string;
 }
 
 /** A command about to run, as `command.running` carries it. */
@@ -974,7 +1014,7 @@ export interface EventMap extends PackageEvents {
   'document.opened': { documentId: string; inThisTab: boolean };
   /** After: another tab left a document, by going elsewhere or closing. */
   'document.closed': { documentId: string; inThisTab: boolean };
-  /** After: the person changed one of your package's settings, on the **Settings** screen or in `settings.json`. */
+  /** After: one of your package's settings changed, on the **Settings** screen, in `settings.json`, or by your own code with `settings.set`. */
   'setting.changed': { id: string; value: SettingValue };
   /** After: a package was turned on or off. A tab where a turned-off package's code ran loads again first, and its packages hear this once they have started. */
   'package.changed': { package: string; on: boolean };
@@ -2940,8 +2980,10 @@ export interface ScreenTools {
 export interface Cadflow {
   /** Hand cadflow the code for the commands your manifest declares. */
   readonly commands: Commands;
-  /** Read your package's settings. */
+  /** Read and change your package's settings. */
   readonly settings: Settings;
+  /** Open a page in a new tab. */
+  readonly tabs: Tabs;
   /** Hear what happens, and change or stop what is about to. */
   readonly events: Events;
   /** Offer functions to other packages, and call theirs and cadflow's. */
@@ -2972,13 +3014,16 @@ export interface Cadflow {
   readonly programs: Programs;
   /**
    * Shows the person a short notice in cadflow's shell, after your package's name. Text past 300
-   * characters is cut.
+   * characters is cut. With `system`, it also reaches the person while cadflow is not in front, as
+   * the computer's own notification; with `sound`, a sound from your folder plays with it.
    * @places onshape, app
+   * @throws invalid-args The options are not `system` and `sound` as `NoticeOptions` says.
    * @throws off Your package was turned off or stopped while its code still ran.
    * @example
    * cadflow.notify('Acme is ready.');
+   * cadflow.notify('Time for a break.', { system: true, sound: 'sounds/chime.wav' });
    */
-  notify(text: string): void;
+  notify(text: string, options?: NoticeOptions): void;
   /**
    * Writes a line to cadflow's log under your package's id, with the parts joined by spaces. The
    * person never sees it. A developer reads it through outside control, with `cadflow logs`.

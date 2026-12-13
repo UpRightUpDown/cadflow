@@ -1,17 +1,18 @@
-import { mkdirSync, readFileSync, unwatchFile, watch, watchFile, type FSWatcher } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { mkdirSync, readFileSync, realpathSync, statSync, unwatchFile, watch, watchFile, type FSWatcher } from 'node:fs';
+import { extname, isAbsolute, join, resolve } from 'node:path';
 import { Script } from 'node:vm';
 import type { Problem } from '@cadflow/contracts/operations';
 import { getNodeValue, parse } from 'jsonc-parser';
 import { z } from 'zod';
 import { manifest as manifestSchema, type Manifest, type PackageInfo, type PackageSource } from '@cadflow/contracts/package';
-import type { Frame, JsonObject, PagePackage, RunningHost } from '@cadflow/contracts/page';
+import type { Frame, JsonObject, NoticeOptions, PackageRequest, PagePackage, RunningHost } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import type { Commands } from './commands.ts';
 import { JsoncFile, type Edit } from './jsonc-file.ts';
 import type { Keymap } from './keymap.ts';
 import { OperationError } from './operations.ts';
 import { checkedAnswer, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
+import { within } from './host-runtime.ts';
 import { Hosts, type HostLimits, type HostProcess, type HostSpec } from './hosts.ts';
 import { chosenFolderProblem, grantsOf, type Guarded } from './package-hosts.ts';
 import { problemWith } from '@cadflow/contracts/value-type';
@@ -90,6 +91,20 @@ const callErrors = new Set(['function-not-found', 'package-off', 'no-handler', '
 const hostErrors = ['host-stopped', 'host-off', 'package-off', 'no-handler'];
 const failure = (code: string, message: string): FunctionAnswer => ({ error: { code, message } });
 
+/** What packages reach of the computer through cadflow. The desktop app gives it; without it, packages reach none of it. */
+export interface Desktop {
+  /** Opens an http or https address in a new tab, shows it, and answers the tab's id. */
+  openTab(url: string): Promise<number>;
+  /** Shows the computer's own notification, unless cadflow's window is in front. */
+  alert(title: string, text: string): void;
+  /** Plays a short sound, given as a data address. */
+  play(sound: string): void;
+}
+
+// The sounds a package may play with a notice, by the file's extension, and how large one may be.
+const soundTypes: Record<string, string> = { '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg' };
+const largestSound = 1024 * 1024;
+
 const header = `// The packages you turned on, by id, in the order they run. The packages screen writes here too.
 {
   "on": []
@@ -127,6 +142,7 @@ export class Packages {
   readonly #readStamps = new Map<string, string>();
   #afterWatch: (() => void) | null = null;
   readonly #sourceMaps = new SourceMaps();
+  readonly #desktop: Desktop | null;
 
   /**
    * The package an install is placing and turning on, which may yet be taken back: its renamed
@@ -166,7 +182,9 @@ export class Packages {
     toolkitFail: string[];
     /** How a package's host process is started; without it, no host runs. */
     hosts?: { spawn: (spec: HostSpec) => HostProcess; limits?: Partial<HostLimits>; profileFolder?: string };
+    desktop?: Desktop;
   }) {
+    this.#desktop = options.desktop ?? null;
     this.#dir = join(options.userFolder, 'packages');
     this.#guarded = { userFolder: options.userFolder, ...(options.hosts?.profileFolder ? { profileFolder: options.hosts.profileFolder } : {}) };
     this.#file = new JsoncFile(join(options.userFolder, 'packages.json'), header);
@@ -186,6 +204,8 @@ export class Packages {
       packageLog: new PackageLog(),
       hosts: () => this.#runningHosts(),
       callHost: (caller, id, args) => this.#callHost(caller, id, args),
+      notify: (pkg, text, given) => this.#notify(pkg, text, given),
+      serve: (pkg, request) => this.#serve(pkg, request),
       runCommand: (pkg, command) =>
         void this.#commands.run(command, { source: 'shell' }).catch((error: unknown) => {
           this.#log('warn', pkg, `${command}: ${error instanceof Error ? error.message : String(error)}`);
@@ -202,6 +222,8 @@ export class Packages {
       say: (text, tone) => this.pages.say(text, tone),
       onChange: options.onChange,
       callOut: (from, id, args) => this.#callOut(from, id, args),
+      notify: (pkg, text, given) => this.#notify(pkg, text, given),
+      serve: (pkg, request) => this.#serve(pkg, request),
     });
     // Every command runs through its chain in the tab on screen.
     options.commands.setChain((event, final) => this.pages.command(event, final));
@@ -903,6 +925,61 @@ ${code}
     if (!this.pages.onDocument()) return failure('not-available', `${id} runs in page code, and the tab on screen is not an Onshape document.`);
     try {
       return { value: await this.pages.callFunction(id, args, from) };
+    } catch (error) {
+      return failure(error instanceof OperationError ? error.code : 'failed', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** A package's notice: in the shell, and as it asked, as the computer's notification and with a sound from its folder. */
+  #notify(id: string, text: string, given: NoticeOptions): void {
+    const name = this.#find(id)?.entry.manifest?.name ?? id;
+    this.pages.say(`${name}: ${text}`, 'info');
+    if (given.system) this.#desktop?.alert(name, text);
+    if (given.sound === undefined) return;
+    const sound = this.#sound(id, given.sound);
+    if (typeof sound === 'string') this.#desktop?.play(sound);
+    else this.#log('warn', id, `Its notice played no sound: ${sound.problem}`);
+  }
+
+  // A sound file in the package's own folder, by its real path, so a link cannot lead out of it.
+  #sound(id: string, path: string): string | { problem: string } {
+    const folder = this.#find(id)?.entry.path;
+    const type = soundTypes[extname(path).toLowerCase()];
+    if (!folder) return { problem: 'the package is not installed.' };
+    if (!type) return { problem: `${path} is not a .wav, .mp3 or .ogg file.` };
+    try {
+      const file = realpathSync.native(resolve(folder, path));
+      if (!within(realpathSync.native(folder), file)) return { problem: `${path} is outside the package's folder.` };
+      if (statSync(file).size > largestSound) return { problem: `${path} is larger than 1 MB.` };
+      return `data:${type};base64,${readFileSync(file).toString('base64')}`;
+    } catch {
+      return { problem: `${path} cannot be read in the package's folder.` };
+    }
+  }
+
+  /** What a package's page code or host code asks of cadflow itself, checked as its own to ask. */
+  async #serve(id: string, request: PackageRequest): Promise<FunctionAnswer> {
+    try {
+      switch (request.name) {
+        case 'settings.set': {
+          const declared = this.#find(id)?.entry.manifest?.settings.find((s) => s.id === request.id);
+          if (!declared) return failure('setting-not-found', `${id} has no setting named ${request.id}.`);
+          // A folder setting gives the package's host that folder, so only the person chooses one.
+          if (declared.type === 'folder') return failure('not-allowed', `${request.id} is a folder setting, which only the person chooses, since it gives your host that folder.`);
+          return { value: this.#settings.set(request.id, request.value).value };
+        }
+        case 'tabs.open': {
+          let url: URL;
+          try {
+            url = new URL(request.url);
+          } catch {
+            return failure('invalid-args', `${request.url} is not an address.`);
+          }
+          if (url.protocol !== 'https:' && url.protocol !== 'http:') return failure('invalid-args', 'A tab opens only an http or https address.');
+          if (!this.#desktop) return failure('not-available', 'cadflow has no tabs here.');
+          return { value: await this.#desktop.openTab(url.href) };
+        }
+      }
     } catch (error) {
       return failure(error instanceof OperationError ? error.code : 'failed', error instanceof Error ? error.message : String(error));
     }
