@@ -164,7 +164,6 @@ try {
   // only this page, never the account's choice.
   const theme = await page.read<string>('document.body.dataset.osTheme');
   await page.read(`document.body.dataset.osTheme = ${JSON.stringify(theme === 'dark' ? 'light' : 'dark')}`);
-  await run('acme.notes.panel.show');
   // Buttons fade to the theme's colours.
   await evaluate('await new Promise((r) => setTimeout(r, 400)); return null;');
   await app.screenshot(`marks-${theme === 'dark' ? 'light' : 'dark'}-theme`);
