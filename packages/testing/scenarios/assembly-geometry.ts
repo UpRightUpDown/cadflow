@@ -92,6 +92,7 @@ try {
   assert.deepEqual(holes.map((hit) => [hit.path, hit.from, hit.to]), [[low.path, 10, 35], [high.path, 70, 95]]);
   assert.deepEqual(assemblyHits.unread, []);
   console.log(`  down both holes: ${JSON.stringify(holes)}, a gap of ${holes[1]!.from - holes[0]!.to} mm`);
+  await call('cadflow.view.fit');
   await app.screenshot('two-blocks');
 } finally {
   await app.quit();

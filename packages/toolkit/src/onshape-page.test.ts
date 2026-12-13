@@ -469,6 +469,25 @@ describe('onshapePage', () => {
     expect(vertices).toHaveLength(8);
   });
 
+  it("keeps each body of a composite part to its own loops, where two bodies touch", async () => {
+    const { root, element } = page();
+    const { idToMetaData } = block();
+    // A second block against the first, 40 mm along x, as its own body of one composite part.
+    const beside = Object.fromEntries(
+      Object.entries(idToMetaData).flatMap(([id, meta]) => {
+        const entity = meta as { bodyId: string; meshIncrement?: { points: Float32Array } };
+        if (entity.bodyId !== 'JID') return [];
+        const points = entity.meshIncrement && new Float32Array(Array.from(entity.meshIncrement.points, (n, i) => (i % 3 === 0 ? n + 0.04 : n)));
+        return [[`${id}B`, { ...entity, bodyId: 'JIE', ...(points ? { meshIncrement: { points } } : {}) }]];
+      }),
+    );
+    const bodyMetaData = { JIC: { isTessellationLoaded: true, isComposite: true, constituentBodyIds_: ['JID', 'JIE'] }, JID: { isTessellationLoaded: true }, JIE: { isTessellationLoaded: true } };
+    Object.assign(geometry(element, root).studio, { bodyComponent: { idToMetaData: { ...idToMetaData, ...beside }, bodyMetaData } });
+    const answer = (await onshapePage({ fail: [] }, root).call('partStudio.partGeometry', { part: 'JIC' })) as { value: { faces: { id: string; loops: unknown }[]; edges: { id: string; faces: string[]; vertices: string[] }[] } };
+    expect(answer.value.faces.find((face) => face.id === 'top')!.loops).toEqual([{ edges: ['t1', 't2', 't3', 't4'], vertices: ['v001', 'v101', 'v111', 'v011'] }, { edges: ['rimTop'], vertices: [] }]);
+    expect(answer.value.edges.find((edge) => edge.id === 't2')).toMatchObject({ faces: ['top', 'right'], vertices: ['v101', 'v111'] });
+  });
+
   it('lists the part of an instance where the instance puts it, and refuses a part it cannot read', async () => {
     const { root } = assembly();
     const drawn = (root.btTs.graphics.viewer.getActiveViewer() as unknown as { getModelViewManagers: () => { getManager: () => { getPartStudioDataFromOccurrence: (o: unknown) => { bodyComponent: unknown } } } }).getModelViewManagers().getManager().getPartStudioDataFromOccurrence({ path: ['A'] });
@@ -534,6 +553,8 @@ describe('onshapePage', () => {
         unread: ['JKD'],
       },
     });
+    // A line along the top meets it all the way across, and the sides at its edges.
+    await expect(along({ through: [-10, 2, 25], direction: [1, 0, 0] })).resolves.toMatchObject({ value: { hits: [{ face: 'left', from: 10, to: 10 }, { face: 'top', from: 10, to: 50 }, { face: 'right', from: 50, to: 50 }] } });
     // A rod narrower than the hole passes through it touching nothing but the faces at its ends.
     await expect(along({ through: [20, 10, 50], direction: [0, 0, -1], radius: 4 })).resolves.toMatchObject({ value: { hits: [{ face: 'top', from: 25, to: 25 }, { face: 'bottom', from: 50, to: 50 }] } });
     expect(along({ through: [0, 0, 0], direction: [0, 0, 0] })).toMatchObject({ error: { code: 'invalid-args' } });

@@ -538,15 +538,17 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
       if (kind && entity!.bodyId != null && bodies.has(String(entity!.bodyId))) ids[kind].push(id);
     }
     const drawn = (id: string) => pointsOf(meta[id]!);
-    const faceKeys = new Map(ids.face.map((face) => [face, new Set(drawn(face).map(keyOf))]));
+    // Within one body: the bodies of a composite part can touch, and share points but not edges.
+    const keysOf = (id: string) => drawn(id).map((p) => `${String(meta[id]!.bodyId)} ${keyOf(p)}`);
+    const faceKeys = new Map(ids.face.map((face) => [face, new Set(keysOf(face))]));
     const facesAt = new Map<string, string[]>();
     for (const [face, keys] of faceKeys) for (const key of keys) facesAt.set(key, [...(facesAt.get(key) ?? []), face]);
     const verticesAt = new Map<string, string[]>();
-    for (const vertex of ids.vertex) for (const key of new Set(drawn(vertex).map(keyOf))) verticesAt.set(key, [...(verticesAt.get(key) ?? []), vertex]);
+    for (const vertex of ids.vertex) for (const key of new Set(keysOf(vertex))) verticesAt.set(key, [...(verticesAt.get(key) ?? []), vertex]);
     // An edge's vertices in the order it is drawn, so a line's run from its start to its end.
     const meets = new Map(
       ids.edge.map((edge) => {
-        const keys = [...new Set(drawn(edge).map(keyOf))];
+        const keys = [...new Set(keysOf(edge))];
         const faces = keys.length === 0 ? [] : (facesAt.get(keys[0]!) ?? []).filter((face) => keys.every((key) => faceKeys.get(face)!.has(key)));
         return [edge, { faces, vertices: [...new Set(keys.flatMap((key) => verticesAt.get(key) ?? []))] }];
       }),
@@ -648,19 +650,43 @@ export function onshapePage(options: { fail: string[] }, root: unknown = globalT
     const u = unitOf(cross(d, Math.abs(d[0]!) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
     const v = cross(d, u);
     const r = line.radius;
+    // A triangle seen edge-on down the line: thinner than a tenth of a micrometre.
+    const edgeOn = (a: Vec, b: Vec, c: Vec) => {
+      const area = (b[0]! - a[0]!) * (c[1]! - a[1]!) - (c[0]! - a[0]!) * (b[1]! - a[1]!);
+      const longest = Math.max(...[[a, b], [b, c], [c, a]].map(([p, q]) => Math.hypot(q![0]! - p![0]!, q![1]! - p![1]!)));
+      return Math.abs(area) <= 1e-7 * longest;
+    };
     // Whether (x, y) is in the triangle a, b, c seen down the line, and its point there.
     const inside = (a: Vec, b: Vec, c: Vec, x: number, y: number) => {
       const area = (b[0]! - a[0]!) * (c[1]! - a[1]!) - (c[0]! - a[0]!) * (b[1]! - a[1]!);
-      if (Math.abs(area) < 1e-18) return null;
+      if (edgeOn(a, b, c)) return null;
       const s = ((x - a[0]!) * (c[1]! - a[1]!) - (c[0]! - a[0]!) * (y - a[1]!)) / area;
       const t = ((b[0]! - a[0]!) * (y - a[1]!) - (x - a[0]!) * (b[1]! - a[1]!)) / area;
       const slack = -1e-9;
       return s >= slack && t >= slack && s + t <= 1 - slack ? a[2]! + s * (b[2]! - a[2]!) + t * (c[2]! - a[2]!) : null;
     };
     const along = (a: Vec, b: Vec, c: Vec): number[] => {
-      if (r === 0) {
+      if (r === 0 && !edgeOn(a, b, c)) {
         const z = inside(a, b, c, 0, 0);
         return z === null ? [] : [z];
+      }
+      // A line in the triangle's plane runs across it: from where it enters to where it leaves.
+      if (r === 0) {
+        const [p, q] = [[a, b], [b, c], [c, a]].reduce((best, pair) => (Math.hypot(pair[1]![0]! - pair[0]![0]!, pair[1]![1]! - pair[0]![1]!) > Math.hypot(best[1]![0]! - best[0]![0]!, best[1]![1]! - best[0]![1]!) ? pair : best));
+        const size = Math.hypot(q![0]! - p![0]!, q![1]! - p![1]!);
+        if (size < 1e-7) return Math.hypot(a[0]!, a[1]!) < 1e-7 ? [a[2]!, b[2]!, c[2]!] : [];
+        const [wx, wy] = [(q![0]! - p![0]!) / size, (q![1]! - p![1]!) / size];
+        if (Math.abs(p![0]! * wy - p![1]! * wx) > 1e-7) return [];
+        const found: number[] = [];
+        for (const [m, n] of [[a, b], [b, c], [c, a]] as const) {
+          const [sm, sn] = [m[0]! * wx + m[1]! * wy, n[0]! * wx + n[1]! * wy];
+          if (sm === sn) {
+            if (Math.abs(sm) < 1e-7) found.push(m[2]!, n[2]!);
+          } else if (Math.min(sm, sn) <= 1e-7 && Math.max(sm, sn) >= -1e-7) {
+            found.push(m[2]! + (Math.min(Math.max(-sm / (sn - sm), 0), 1)) * (n[2]! - m[2]!));
+          }
+        }
+        return found;
       }
       const found: number[] = [];
       for (const p of [a, b, c]) if (p[0]! ** 2 + p[1]! ** 2 <= r * r) found.push(p[2]!);
