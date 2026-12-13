@@ -18,6 +18,7 @@ watchSignIn(document, (login) => ipcRenderer.send(channels.signIn, login));
 ipcRenderer.send(channels.awake, false);
 
 startPage({
+  origin: location.origin,
   send: (message) => ipcRenderer.send(channels.page, message),
   onMessage: (listener) => ipcRenderer.on(channels.page, (_event, message: MainToPage) => listener(message)),
   // The toolkit runs in the page's own world, where Onshape's objects are. What it hands back is

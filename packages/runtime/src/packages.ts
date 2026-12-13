@@ -15,7 +15,6 @@ import type { Keymap } from './keymap.ts';
 import { failureOf, OperationError } from './operations.ts';
 import { mayReach, ownerOf, startOrder, type FunctionAnswer } from './functions.ts';
 import { Hosts, type HostLimits, type HostProcess, type HostSpec, type PickRequest } from './hosts.ts';
-import { worldPolicy } from './world-policy.ts';
 import { chosenFolderProblem, grantsOf, pickedFileProblem, within, type Guarded } from './package-hosts.ts';
 import { problemWith } from '@cadflow/contracts/value-type';
 import { packageReference, packageTypes } from './package-docs.ts';
@@ -816,7 +815,7 @@ ${code}
       const p = this.#find(id);
       const m = p?.entry.manifest;
       if (!p || !m || p.entry.code === null || !this.#active.has(id)) return [];
-      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), secrets: this.#secretsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: ownCommands(m), panels: m.panels, policy: worldPolicy(m.asks ?? { network: [], onshape: false }) }];
+      return [{ id, name: m.name, revision: p.revision, code: p.entry.code, file: `${p.entry.where}/${m.page}`, settings: this.#settingsOf(m), secrets: this.#secretsOf(m), functions: m.functions, events: m.events, needs: m.needs, commands: ownCommands(m), panels: m.panels, asks: { network: m.asks?.network ?? [], onshape: m.asks?.onshape ?? false } }];
     });
   }
 

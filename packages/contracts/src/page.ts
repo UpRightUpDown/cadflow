@@ -37,8 +37,8 @@ export interface PagePackage {
   commands: { id: string; title: string }[];
   /** The panels its page code draws. */
   panels: Manifest['panels'];
-  /** Its world's content security policy, made from what its manifest asks for. */
-  policy: string;
+  /** What its page code may reach, from its manifest, which its world's policy and the check of its styles are made from. */
+  asks: Pick<NonNullable<Manifest['asks']>, 'network' | 'onshape'>;
 }
 
 /** A place in a package's page file that an error's stack names, counted from 1. */

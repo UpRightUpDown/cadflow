@@ -158,6 +158,7 @@ describe('the cadflow object a package gets', () => {
     let listener: (message: never) => void = () => {};
     let context: Record<string, unknown> = {};
     startPage({
+      origin: 'https://cad.onshape.com',
       send: () => {},
       onMessage: (fn) => (listener = fn as never),
       toolkit: (() => ({ ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, watch: () => null })) as never,
@@ -167,7 +168,7 @@ describe('the cadflow object a package gets', () => {
       },
       run: async () => {},
     });
-    listener({ type: 'packages', packages: [{ id: 'acme', name: 'Acme', revision: 1, code: '', file: 'packages/acme/page.js', settings: {}, functions: [], events: [], needs: [] }], onshape: false, toolkit: { fail: [] } } as never);
+    listener({ type: 'packages', packages: [{ id: 'acme', name: 'Acme', revision: 1, code: '', file: 'packages/acme/page.js', settings: {}, functions: [], events: [], needs: [], asks: { network: [], onshape: false } }], onshape: false, toolkit: { fail: [] } } as never);
     await new Promise((resolve) => setImmediate(resolve));
     expect(paths(context.cadflow, 'cadflow').toSorted()).toEqual(documented());
   });

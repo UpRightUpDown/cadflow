@@ -4,6 +4,7 @@ import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-base';
 import { checkedNames, type DialogEvent } from '@cadflow/toolkit/onshape-dialogs';
 import type { OnshapeScreen, Rect } from '@cadflow/toolkit/onshape-screen';
 import type { Corner, DialogShown, IconNode, PlaceSpec, Point, ScreenInput, ScreenRaw } from './screen-types.ts';
+import { styleRefusal } from './world-policy.ts';
 
 /**
  * Where a host element sits: the column beside the document, a corner of the view, its top or bottom
@@ -142,8 +143,11 @@ export class PageScreen {
   readonly #framesOf: (pkg: PagePackage, stack: string) => Frame[];
   readonly #element: () => string | null;
   readonly #atWork: () => readonly string[];
+  readonly #origin: string;
 
   constructor(options: {
+    /** The page's origin, which a relative address in a package's CSS names. */
+    origin: string;
     dom: PageDom | undefined;
     kit: () => OnshapeScreen | null;
     /** Watches what is under the pointer in the view: Onshape's own hover, which the toolkit's page part reads. */
@@ -157,6 +161,7 @@ export class PageScreen {
     /** The paired programs whose work runs in the tab. A click on a package's entry then counts for them too, since its own code can click it. */
     atWork?: () => readonly string[];
   }) {
+    this.#origin = options.origin;
     this.#element = options.element ?? (() => null);
     this.#atWork = options.atWork ?? (() => []);
     this.#dom = options.dom;
@@ -246,6 +251,8 @@ export class PageScreen {
         if (typeof text !== 'string' || text.length > maxCss) return fail('invalid-args', `Give css the text of a stylesheet, at most ${maxCss} characters.`);
         const named = checkedNames(text);
         if ('error' in named) return named;
+        const refused = styleRefusal(pkg.asks, text, this.#origin);
+        if (refused) return fail('not-allowed', refused);
         if (text === '') this.#styles.delete(pkg.id);
         else this.#styles.set(pkg.id, text);
         this.#kit()?.css(pkg.id, text);

@@ -15,13 +15,15 @@ import { codeUrl, framesOf, guardCode } from './package-code.ts';
 import { callFunction, mayReach, ownerOf, startOrder, type FunctionAnswer, type Offering } from './functions.ts';
 import { PageScreen, type PageDom } from './page-screen.ts';
 import type { IconNode, ScreenRaw } from './screen-types.ts';
-import { worldPolicy } from './world-policy.ts';
+import { styleRefusal, worldPolicy } from './world-policy.ts';
 
 /** What code run for an outside program gave: its value as JSON text, what it threw, or why cadflow could not finish it. */
 type Evaluated = { json?: string } | { thrown: { code: string; message: string; stack: string } } | { failed: string };
 
 /** What the page runtime needs from Electron in a tab's preload; a test gives its own. */
 export interface PageHost {
+  /** The page's origin, which a relative address in a package's style names. */
+  origin: string;
   send(message: PageMessage): void;
   onMessage(listener: (message: MainToPage) => void): void;
   /** Starts the toolkit, `onshapeToolkit`, in the page's own world, treating the pieces `fail` names as missing. */
@@ -85,6 +87,8 @@ interface RawApi {
   service(request: unknown): ToolkitAnswer | Promise<ToolkitAnswer>;
   /** Puts text on the system's clipboard. */
   copy(text: string): ToolkitAnswer;
+  /** Why the package may not write this style in the page, or null: see styleRefusal. */
+  styles(text: string): string | null;
   log(text: string): void;
   failed(message: string, stack: string): void;
   /** The bootstrap hands over how to clear what the package's code set going, for when it stops. */
@@ -249,6 +253,98 @@ const bootstrap = `(() => {
       disconnect() { made.delete(this.#ref); super.disconnect(); }
     };
     track(() => { for (const ref of made) ref.deref()?.disconnect(); made.clear(); });
+  }
+  // A style loads under the page's policy, not this world's, so each style the package's code
+  // writes is checked against its asks first: a style property or attribute, a stylesheet's rules,
+  // and HTML set as text. One that would load from a site it did not ask for throws instead.
+  const loads = /url|src|image|import|\\\\/i;
+  const check = (text) => {
+    const css = String(text);
+    const refused = loads.test(css) ? raw.styles(css) : null;
+    if (refused) throw Object.assign(new Error(refused), { code: 'not-allowed' });
+  };
+  const own = (proto, key) => (proto ? Object.getOwnPropertyDescriptor(proto, key) : undefined);
+  const before = (proto, key, test) => {
+    const found = own(proto, key);
+    if (typeof found?.value !== 'function') return;
+    const original = found.value;
+    Object.defineProperty(proto, key, { ...found, value: { [key](...args) { test(...args); return original.apply(this, args); } }[key] });
+  };
+  const setting = (proto, key, test) => {
+    const found = own(proto, key);
+    if (found?.set) Object.defineProperty(proto, key, { ...found, set(value) { test(value); found.set.call(this, value); } });
+  };
+  // The code gets each style declaration behind a proxy that checks what is written to it. Its
+  // methods unwrap the proxy, as the browser's own refuse an object that is not one.
+  const declarations = new WeakMap();
+  const proxies = new WeakMap();
+  const real = (it) => declarations.get(it) ?? it;
+  for (const type of [g.CSSStyleDeclaration, g.CSSStyleProperties]) {
+    const proto = type?.prototype;
+    for (const key of proto ? Object.getOwnPropertyNames(proto) : []) {
+      const found = own(proto, key);
+      if (key === 'constructor' || !found.configurable) continue;
+      if (typeof found.value === 'function') {
+        const original = found.value;
+        found.value = { [key](...args) { if (key === 'setProperty') check(args[1]); return original.apply(real(this), args); } }[key];
+      } else {
+        const [get, set] = [found.get, found.set];
+        if (get) found.get = function () { return get.call(real(this)); };
+        if (set) found.set = function (value) { check(value); set.call(real(this), value); };
+      }
+      Object.defineProperty(proto, key, found);
+    }
+  }
+  const guarded = (declaration) => {
+    if (declaration === null || typeof declaration !== 'object') return declaration;
+    let proxy = proxies.get(declaration);
+    if (!proxy) {
+      proxy = new Proxy(declaration, {
+        get: (target, key) => Reflect.get(target, key),
+        set: (target, key, value) => { if (typeof key === 'string') check(value); return Reflect.set(target, key, value); },
+      });
+      proxies.set(declaration, proxy);
+      declarations.set(proxy, declaration);
+    }
+    return proxy;
+  };
+  // Elements, SVG and MathML elements and CSS rules each have a style of their own.
+  for (const name of Object.getOwnPropertyNames(g)) {
+    const proto = own(g, name)?.value?.prototype;
+    const found = own(proto, 'style');
+    if (!found?.get || !found.configurable) continue;
+    Object.defineProperty(proto, 'style', { ...found, get() { return guarded(found.get.call(this)); }, ...(found.set ? { set(value) { check(value); found.set.call(this, value); } } : {}) });
+  }
+  const element = g.Element?.prototype;
+  before(element, 'setAttribute', (_name, value) => check(value));
+  before(element, 'setAttributeNS', (_space, _name, value) => check(value));
+  setting(g.Attr?.prototype, 'value', check);
+  for (const key of ['set', 'append']) before(g.StylePropertyMap?.prototype, key, (_property, ...values) => check(values.join(' ')));
+  for (const key of ['replace', 'replaceSync', 'insertRule']) before(g.CSSStyleSheet?.prototype, key, check);
+  before(g.CSSStyleSheet?.prototype, 'addRule', (_selector, style) => check(style));
+  before(g.CSSGroupingRule?.prototype, 'insertRule', check);
+  before(g.CSSKeyframesRule?.prototype, 'appendRule', check);
+  // HTML set as text is read in an inert template, which loads nothing, for the styles it holds.
+  const inner = own(element, 'innerHTML');
+  const html = (text) => {
+    const markup = String(text);
+    if (!loads.test(markup)) return;
+    const template = g.document.createElement('template');
+    inner.set.call(template, markup);
+    for (const node of template.content.querySelectorAll('*')) {
+      if (node.localName === 'style') check(node.textContent);
+      for (const attribute of node.attributes) check(attribute.value);
+    }
+  };
+  if (inner?.set && g.document) {
+    for (const proto of [element, g.ShadowRoot?.prototype]) {
+      setting(proto, 'innerHTML', html);
+      before(proto, 'setHTMLUnsafe', html);
+    }
+    setting(element, 'outerHTML', html);
+    before(element, 'insertAdjacentHTML', (_where, text) => html(text));
+    before(g.Range?.prototype, 'createContextualFragment', html);
+    before(g.DOMParser?.prototype, 'parseFromString', html);
   }
   raw.onStop(() => { stopped = true; for (const end of ends) { try { end(); } catch {} } });
   const unwrap = (answer) => {
@@ -625,6 +721,7 @@ export function startPage(host: PageHost): void {
   let drawingTest: ((commit?: boolean) => Promise<ToolkitCheck[] | null>) | null = null;
   // Packages' interfaces in this tab: what each placed, and who holds the keyboard and pointer.
   const screen = new PageScreen({
+    origin: host.origin,
     dom: host.screen?.dom,
     kit: () => screenKit,
     hover: (fn) => toolkit?.watch('pointer', (data) => fn((data as { over: string | null }).over)) ?? null,
@@ -1402,6 +1499,9 @@ export function startPage(host: PageHost): void {
         host.send({ type: 'copy', package: pkg.id, text });
         return { value: undefined };
       },
+      styles(text) {
+        return styleRefusal(pkg.asks, String(text), host.origin);
+      },
       log(text) {
         if (run.alive) host.send({ type: 'log', package: pkg.id, level: 'info', message: text });
       },
@@ -1429,7 +1529,7 @@ export function startPage(host: PageHost): void {
       const begun = performance.now();
       // The screen library goes first: the bootstrap puts what it makes on cadflow.screen.
       const library = host.screen ? [{ code: host.screen.library, url: 'cadflow-package:///screen.js' }] : [];
-      return host.world(run.world, pkg.id, api, [...library, { code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }], pkg.policy).then(
+      return host.world(run.world, pkg.id, api, [...library, { code: bootstrap, url: 'cadflow-package:///bootstrap.js' }, { code: guardCode(pkg.code), url }], worldPolicy(pkg.asks)).then(
         () => {
           const ok = !failed && run.alive;
           if (ok) host.send({ type: 'started', package: pkg.id, revision: pkg.revision, ms: since(begun) });
@@ -1515,7 +1615,7 @@ export function startPage(host: PageHost): void {
   // What outside programs and packages' hosts show in this tab runs in a world of cadflow's own,
   // made when one first shows something, as a package named cadflow, an id no package may take.
   // A world that could not be made is tried again the next time.
-  const cadflowScreen: PagePackage = { id: 'cadflow', name: 'cadflow', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [], panels: [], policy: worldPolicy({ network: [], onshape: false }) };
+  const cadflowScreen: PagePackage = { id: 'cadflow', name: 'cadflow', revision: 0, code: '', file: '', settings: {}, secrets: [], functions: [], events: [], needs: [], commands: [], panels: [], asks: { network: [], onshape: false } };
   type Serve = (action: string, args: JsonObject) => Promise<FunctionAnswer>;
   let cadflowWorld: Promise<Serve | null> | null = null;
   // The latest of the hosts' notes, which a world made after a failed try shows at once.
@@ -1529,7 +1629,7 @@ export function startPage(host: PageHost): void {
         { code: library, url: 'cadflow-package:///screen.js' },
         { code: cadflowBootstrap, url: 'cadflow-world:///bootstrap.js' },
       ];
-      host.world(nextWorld++, 'cadflow', api, scripts, cadflowScreen.policy).then(() => resolve(null), () => resolve(null));
+      host.world(nextWorld++, 'cadflow', api, scripts, worldPolicy(cadflowScreen.asks)).then(() => resolve(null), () => resolve(null));
     }).then((serve) => {
       if (!serve) cadflowWorld = null;
       else if (hostTasks.length > 0) void serve('tasks', { tasks: hostTasks as unknown as JsonObject[] });

@@ -36,6 +36,7 @@ function tab(toolkit: Partial<OnshapePage> = {}, worldsWait?: () => Promise<void
   let listener: (message: MainToPage) => void = () => {};
   const worlds: { id: number; name: string; policy: string; context: Record<string, unknown> }[] = [];
   const host: PageHost = {
+    origin: 'https://cad.onshape.com',
     send: (message) => sent.push(message),
     onMessage: (fn) => (listener = fn),
     toolkit: () => ({
@@ -87,7 +88,7 @@ const pkg = (id: string, code: string, revision = 1, more: Partial<PagePackage> 
   needs: [],
   commands: [],
   panels: [],
-  policy: "default-src 'none'",
+  asks: { network: [], onshape: false },
   ...more,
 });
 const packages = (list: PagePackage[]): MainToPage => ({ type: 'packages', packages: list, hosts: [], onshape: true, toolkit: { fail: [] } });
@@ -204,6 +205,7 @@ describe('startPage', () => {
     let listener: (message: MainToPage) => void = () => {};
     let context: { target?: Target } = {};
     startPage({
+      origin: 'https://cad.onshape.com',
       send: () => {},
       onMessage: (fn) => (listener = fn),
       toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null, lost: () => {}, calls }, screen: screenKit() }),
@@ -244,6 +246,7 @@ describe('startPage', () => {
     let listener: (message: MainToPage) => void = () => {};
     let failFirst: (error: Error) => void = () => {};
     startPage({
+      origin: 'https://cad.onshape.com',
       send: (message) => sent.push(message),
       onMessage: (fn) => (listener = fn),
       toolkit: () => ({ toolkit: { ready: () => false, selfTest: () => [], place: () => 'none', call: () => ({ value: null }), element: () => null, workspace: () => null, watch: () => null, lost: () => {}, calls }, screen: screenKit() }),
@@ -565,6 +568,7 @@ describe('startPage', () => {
       let listener: (message: MainToPage) => void = () => {};
       const root = { document: { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}), body: null, documentElement: {} } };
       startPage({
+        origin: 'https://cad.onshape.com',
         send: (message) => sent.push(message),
         onMessage: (fn) => (listener = fn),
         toolkit: (fail) => onshapeToolkit({ fail }, root),
