@@ -2,7 +2,7 @@
 // watched. docs/internals/02_onshape.md says what it relies on and why. It runs in the page's own
 // world, as onshape-base.ts says.
 
-import { drawnNow, fail, get, has, inDocument, Missing, oneNamed, shapeless, type PageWorld, type Piece, type ToolkitFunction } from './onshape-base.ts';
+import { drawnNow, fail, get, has, inDocument, Missing, oneNamed, type PageWorld, type Piece, type ToolkitFunction } from './onshape-base.ts';
 
 /** What can be watched in Onshape's page: the selection, what is under the pointer, the model's version, and a feature's dialog opening. */
 export type Watch = 'selection' | 'pointer' | 'model' | 'dialog';

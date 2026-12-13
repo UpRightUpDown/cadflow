@@ -8,7 +8,7 @@ import { call, fail, Failure, has, inDocument, Missing, piecesIn, shapeless, typ
 export function importKit(world: PageWorld): void {
   type Subscription = { unsubscribe(): void };
   type Tab = { get(key: string): unknown };
-  const { root: any, use, btTs } = world;
+  const { use, btTs } = world;
   const injector = () => (btTs()?.injector as Any | undefined) ?? ({} as Any);
   // How long Onshape may take to start the upload, and to upload and translate the file: a large
   // Assembly takes minutes. Callers stop waiting at 60 s; page code that waits longer gets the tabs.

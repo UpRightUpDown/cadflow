@@ -17,7 +17,7 @@ export type Any = Record<string, unknown>;
 
 /** Every place in a document. A piece every tab has is looked for in each. */
 export const inDocument: Place[] = ['onshape', 'partStudio', 'assembly', 'variableStudio', 'drawing'];
-export const placeNames: Record<Place, string> = {
+const placeNames: Record<Place, string> = {
   none: 'not an Onshape document',
   onshape: 'an Onshape document',
   partStudio: 'a Part Studio',

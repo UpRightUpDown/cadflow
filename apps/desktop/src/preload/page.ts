@@ -2,7 +2,7 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron';
 import { channels } from '@cadflow/contracts/channels';
 import type { MainToPage } from '@cadflow/contracts/page';
-import { startPage, type PageHost } from '@cadflow/runtime/page-runtime';
+import { startPage } from '@cadflow/runtime/page-runtime';
 import { watchSignIn } from '@cadflow/runtime/sign-back-in';
 import { iconShape } from 'virtual:cadflow-icons';
 import library from 'virtual:cadflow-screen-world';
@@ -22,7 +22,7 @@ startPage({
   onMessage: (listener) => ipcRenderer.on(channels.page, (_event, message: MainToPage) => listener(message)),
   // The toolkit runs in the page's own world, where Onshape's objects are. What it hands back is
   // reached through Electron's bridge, which copies data and passes functions as calls.
-  toolkit: (fail) => contextBridge.executeInMainWorld({ func: toolkitWorld, args: [{ fail }] }) as ReturnType<PageHost['toolkit']>,
+  toolkit: (fail) => contextBridge.executeInMainWorld({ func: toolkitWorld, args: [{ fail }] }),
   // Each package gets a world of its own, whose policy lets its page code reach only what its
   // manifest asks for (see world-policy.ts).
   world: async (id, name, api, scripts, policy) => {

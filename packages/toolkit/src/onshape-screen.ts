@@ -50,7 +50,7 @@ export interface OnshapeScreen {
 }
 
 export function screenKit(world: PageWorld): OnshapeScreen {
-  const { root: any, use, place } = world;
+  const { root: any, use } = world;
   // The few parts of the page's DOM this uses, typed here: the toolkit is checked without the DOM library.
   interface El {
     getBoundingClientRect(): Rect;

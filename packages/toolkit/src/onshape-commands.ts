@@ -64,11 +64,6 @@ export function commandsKit(world: PageWorld): void {
       return model;
     },
   });
-  const placeNow = () => {
-    const here = world.place();
-    return here === 'partStudio' || here === 'assembly' ? here : null;
-  };
-
   // A command's id: its name, then its details when it has some, as an Assembly's mates share one
   // name and a custom feature's details name the Feature Studio it comes from.
   const idOf = (tool: Tool) => (tool.commandDetails ? `${tool.command}:${tool.commandDetails}` : tool.command);
