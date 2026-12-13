@@ -241,7 +241,7 @@ const manifestSetting = z.discriminatedUnion('type', [
     .strict()
     .meta({
       description:
-        "A secret, such as an API key or a token, which the person types on the Settings screen or your code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder",
+        "A secret, such as an API key or a token, which the person types on the Settings screen or your host code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder",
       examples: [{ id: 'acme.key', title: 'Acme API key', type: 'secret' }],
     }),
 ]).describe('A setting the person can change on the Settings screen. Its type decides the rest of its fields');

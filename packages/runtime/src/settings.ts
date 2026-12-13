@@ -212,7 +212,7 @@ export class Settings {
         // Left for the next time the package is read.
       }
     }
-    const moves = definitions.flatMap((d) => (d.type !== 'secret' && d.was !== undefined && this.#raw.get(d.was) === 1 && !this.#raw.has(d.id) ? [d as SettingDefinition & { was: string }] : []));
+    const moves = definitions.flatMap((d) => (d.was !== undefined && this.#raw.get(d.was) === 1 && !this.#raw.has(d.id) ? [d as SettingDefinition & { was: string }] : []));
     if (moves.length === 0) return;
     const value = (text: string, id: string): unknown => {
       const node = this.#file.parse(text).root?.children?.find((property) => property.children?.[0]?.value === id)?.children?.[1];
@@ -222,6 +222,16 @@ export class Settings {
       const text = this.#file.update((current) =>
         moves.flatMap((d) => {
           const old = value(current, d.was);
+          // A token kept as plain text before is sealed, unless one is kept already, and its text goes.
+          if (d.type === 'secret') {
+            if (!this.#secrets || !fits(d, old)) return [];
+            try {
+              if (old !== '' && !this.#secrets.has(d.id)) this.#secrets.write(d.id, old as string);
+            } catch {
+              return [];
+            }
+            return [{ path: [d.was], value: undefined }];
+          }
           if (!fits(d, old) || value(current, d.id) !== undefined) return [];
           return [
             { path: [d.id], value: old },

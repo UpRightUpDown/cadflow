@@ -5,7 +5,7 @@ There is one version of the api, the current one: cadflow keeps no old behaviour
 ## Unreleased
 
 - New: `cadflow.settings.set` changes one of the package's own settings, except a folder setting. `setting.changed` also follows a change a package makes.
-- New: settings of type `secret`, kept encrypted with the system's key store. Host code reads one with `cadflow.secrets.get`; page code and host code set or clear one with `cadflow.secrets.set`.
+- New: settings of type `secret`, kept encrypted with the system's key store. Host code reads, sets or clears one with `cadflow.secrets.get` and `cadflow.secrets.set`; page code can only clear one.
 - New: `cadflow.tabs.open` opens an http or https address in a new tab and answers its id.
 - New: `cadflow.notify` takes `{ system, sound }`: the computer's own notification while cadflow is not in front, and a sound file from the package's folder. The `shell.notify` operation does the same for an outside program.
 - New: packages. A package is a folder in the user folder's `packages` folder with a `manifest.json` and page code. Its manifest declares commands, with places and suggested keys, and settings of the types `boolean`, `choice` and `text`.

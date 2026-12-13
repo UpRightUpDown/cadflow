@@ -970,10 +970,13 @@ export interface Secrets {
    */
   get(id: string): Promise<string | null>;
   /**
-   * Saves your secret, or clears it with null. Page code can set one too, say from a sign-in form
-   * in your panel, but cannot read it back.
+   * Saves your secret, as host code does with a token it gets from signing in, or clears it with
+   * null. Page code can only clear one, say from a "Sign out" button in your panel: anything typed
+   * in a tab, Onshape's code and every other package's can hear, so the person types a secret on
+   * the **Settings** screen instead.
    * @places onshape, app
    * @throws setting-not-found Your manifest declares no secret with that id.
+   * @throws not-allowed Page code gave a value rather than null.
    * @throws invalid-args The value is not a text of at most 4000 characters, or null.
    * @throws not-saved The system has no key store, or it would not save the secret. The message says why.
    * @throws off Your package was turned off or stopped while its code still ran.

@@ -980,6 +980,8 @@ ${code}
         case 'secrets.set': {
           if (declared(request.id)?.type !== 'secret') return failure('setting-not-found', `${id} has no secret setting named ${request.id}.`);
           if (request.name === 'secrets.set') {
+            // Anything typed in a tab, Onshape's code and every other package's can hear, so page code only clears one.
+            if (from === 'page' && request.value !== null) return failure('not-allowed', `Page code can only clear ${request.id}: the person sets a secret on the Settings screen, or your host code does.`);
             this.#settings.set(request.id, request.value ?? '');
             return { value: null };
           }

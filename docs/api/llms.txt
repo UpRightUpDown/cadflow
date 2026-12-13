@@ -36,7 +36,7 @@ This file says where each part of the docs is, for one version of cadflow. Each 
 - `cadflow.settings.get`: Answers a setting's value now: the person's value, or the manifest's default.
 - `cadflow.settings.set`: Changes one of your settings, as the person would on the **Settings** screen, and answers the value saved.
 - `cadflow.secrets.get`: Answers your secret, or null while none is saved.
-- `cadflow.secrets.set`: Saves your secret, or clears it with null.
+- `cadflow.secrets.set`: Saves your secret, as host code does with a token it gets from signing in, or clears it with null.
 - `cadflow.tabs.open`: Opens an http or https address in a new tab, shows it, and answers the tab's id, as `tab.closing` names it.
 - `cadflow.events.on`: Calls `handler` each time the event happens, while your package is on, and answers a function that stops it.
 - `cadflow.events.emit`: Sends one of your package's own events, which its manifest declares, to the packages that listen for it in this tab, with the same filters and the same chain as cadflow's events.

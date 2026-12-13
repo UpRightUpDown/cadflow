@@ -119,13 +119,14 @@ if (!token) cadflow.notify('Acme needs its token: add it on the Settings screen.
 set(id: string, value: string | null): Promise<null>;
 ```
 
-Saves your secret, or clears it with null. Page code can set one too, say from a sign-in form in your panel, but cannot read it back.
+Saves your secret, as host code does with a token it gets from signing in, or clears it with null. Page code can only clear one, say from a "Sign out" button in your panel: anything typed in a tab, Onshape's code and every other package's can hear, so the person types a secret on the **Settings** screen instead.
 
 **Works in:** any Onshape document, host code.
 
 **Errors:** each is a `CadflowError` with this `code`.
 
 - `setting-not-found`: Your manifest declares no secret with that id.
+- `not-allowed`: Page code gave a value rather than null.
 - `invalid-args`: The value is not a text of at most 4000 characters, or null.
 - `not-saved`: The system has no key store, or it would not save the secret. The message says why.
 - `off`: Your package was turned off or stopped while its code still ran.
@@ -3777,7 +3778,7 @@ A folder the person chooses on the Settings screen. Your code reads its full pat
 
 #### secret
 
-A secret, such as an API key or a token, which the person types on the Settings screen or your code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder.
+A secret, such as an API key or a token, which the person types on the Settings screen or your host code sets with cadflow.secrets.set. cadflow keeps it in the system's key store, never in settings.json, and only your host code reads it, with cadflow.secrets.get. It belongs to this computer: it does not travel with the user folder.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|

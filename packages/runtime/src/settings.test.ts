@@ -336,6 +336,14 @@ describe('Settings', () => {
       return { settings, path, secrets };
     }
 
+    it('seals a token kept as plain text under its old id, and takes it out of settings.json', () => {
+      const { settings, path } = withSecret('{ "acme.oldkey": "sk-plain" }');
+      settings.define([{ ...secret, id: 'acme.token', was: 'acme.oldkey' }]);
+      expect(settings.secret('acme.token')).toBe('sk-plain');
+      expect(readFileSync(path, 'utf8')).not.toContain('sk-plain');
+      expect(settings.problems).toEqual([]);
+    });
+
     it('moves a renamed secret to its new id in the key store, once, and never into settings.json', () => {
       const { settings, path, secrets } = withSecret();
       settings.set('acme.key', 'sk-old');

@@ -99,6 +99,7 @@ function SecretSetting({ setting, onError }: { setting: SettingInfo; onError: On
     <Input
       id={setting.id}
       type="password"
+      maxLength={4000}
       autoComplete="off"
       spellCheck={false}
       className="w-72"

@@ -1149,10 +1149,12 @@ describe("packages asking cadflow for its services", () => {
     expect(settings.get('acme.switches.where')).toBe('');
   });
 
-  it("keeps a package's own secret from page code, sends it to no tab, and leaves reading it to host code", async () => {
+  it("keeps a package's own secret from page code, which may only clear it, and sends it to no tab", async () => {
     const { settings, tab, ask } = running();
-    expect(await ask(1, 'acme.switches', { name: 'secrets.set', id: 'acme.switches.key', value: 'sk-1' })).toMatchObject({ type: 'answer', call: 1, value: null });
-    expect(settings.secret('acme.switches.key')).toBe('sk-1');
+    // Anything typed in a tab, Onshape's code and every package's can hear.
+    expect(await ask(1, 'acme.switches', { name: 'secrets.set', id: 'acme.switches.key', value: 'sk-0' })).toMatchObject({ type: 'answer', call: 1, error: { code: 'not-allowed' } });
+    expect(settings.secret('acme.switches.key')).toBeNull();
+    settings.set('acme.switches.key', 'sk-1');
     expect(JSON.stringify(tab.sent)).not.toContain('sk-1');
     expect(tab.last('packages')?.packages.find((p) => p.id === 'acme.switches')?.settings).not.toHaveProperty('acme.switches.key');
     expect(await ask(2, 'acme.switches', { name: 'secrets.get', id: 'acme.switches.key' })).toMatchObject({ error: { code: 'not-available' } });

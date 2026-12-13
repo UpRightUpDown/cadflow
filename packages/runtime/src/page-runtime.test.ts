@@ -1381,7 +1381,7 @@ describe('startPage', () => {
       expect(await out()).toEqual([7, 'invalid-args']);
     });
 
-    it('sets or clears its secret through the main process, refuses anything but text or null, and leaves reading it to host code', async () => {
+    it('clears its secret through the main process, refuses anything but text or null, and leaves reading it to host code', async () => {
       const { page, out } = await asking("const codes = []; for (const v of [undefined, 5]) { try { await cadflow.secrets.set('acme.a.key', v); } catch (e) { codes.push(e.code); } } try { await cadflow.secrets.get('acme.a.key'); } catch (e) { codes.push(e.code); } return [await cadflow.secrets.set('acme.a.key', null), codes];");
       const asked = await vi.waitUntil(() => page.of('service')[0]);
       expect(asked.request).toEqual({ name: 'secrets.set', id: 'acme.a.key', value: null });
