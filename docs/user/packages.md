@@ -31,7 +31,7 @@ An update comes only from the repository you installed the package from. If that
 
 ## Remove a package
 
-Choose the bin beside the package on the **Packages** screen. **Remove** takes the package away, deleting its folder from the packages folder, and keeps the values you set for its settings, in case you install it again. **Remove with its settings** takes those too. A package you added from a folder is only forgotten: cadflow never deletes your folder.
+Choose the bin beside the package on the **Packages** screen. **Remove** takes the package away, deleting its folder from the packages folder, and keeps the values you set for its settings, in case you install it again. Its secrets, such as an API key, are cleared either way, since a package installed later could take its id. **Remove with its settings** takes the rest too. A package you added from a folder is only forgotten: cadflow never deletes your folder.
 
 ## Turn a package on or off
 
@@ -59,7 +59,7 @@ If you turn off a package that another one requires, the other one stays on but 
 
 ## Let outside programs call a package
 
-Some packages offer functions to other packages. An outside program, such as an AI agent you run, can call those functions too, once you allow it. To allow it, open the **Packages** screen and turn on **Outside programs can call its functions** under the package. An outside program cannot turn this on for itself. Turn the switch off to stop it.
+Some packages offer functions and send events to other packages. An outside program, such as an AI agent you run, can call those functions and hear those events too, once you allow it. To allow it, open the **Packages** screen and turn on the **Outside programs can…** switch under the package. An outside program cannot turn this on for itself. Turn the switch off to stop it.
 
 ## packages.json
 

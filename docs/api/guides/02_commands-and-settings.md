@@ -21,7 +21,7 @@ To add a command, do the following:
    });
    ```
 
-The command shows in the palette with its title and key while the package is on. cadflow offers it, and runs its key, only in the places it names: `onshape` is any Onshape document, `partStudio` a Part Studio on screen and `assembly` an Assembly on screen. Without `places`, it works in any Onshape document.
+The command shows in the palette with its title and key while the package is on. cadflow offers it, and runs its key, only in the places it names: `onshape` is any Onshape document, `partStudio` a Part Studio on screen, `assembly` an Assembly on screen, `variableStudio` a Variable Studio on screen and `drawing` a Drawing on screen. Without `places`, it works in any Onshape document.
 
 ## Keys
 
@@ -86,6 +86,28 @@ cadflow.events.on('setting.changed', { id: 'acme.view' }, (event) => {
 ```
 
 A change on the **Settings** screen or a saved edit to `settings.json` reaches the page code within a second. [Hear and change what happens](06_events.md) has the other events.
+
+## Change a setting
+
+Your code can change its own settings with `cadflow.settings.set`, as for a switch in your own panel that the **Settings** screen also shows. It checks the value as the screen does, saves it to `settings.json`, and answers once it has sent the change to every tab and your host:
+
+```ts
+cadflow.commands.handle('acme.quiet', async () => {
+  await cadflow.settings.set('acme.announce', false);
+});
+```
+
+A folder setting gives your host that folder, so only the person chooses one.
+
+## Keep a secret
+
+An API key or a token goes in a setting of type `secret`. The person types it on the **Settings** screen, or your host code sets it with `cadflow.secrets.set`. cadflow keeps it encrypted with the system's key store, never in `settings.json`, and only your host reads it back:
+
+```ts
+const token = await cadflow.secrets.get('acme.token');
+```
+
+Read it each time you use it, rather than keeping a copy: no event follows a change to a secret, and the person may have replaced or cleared it since. Page code can only clear a secret, since anything typed in a tab, Onshape's code and every other package's can hear. `cadflow.settings.get` never answers one. A secret belongs to the computer it was saved on: copying the user folder to another computer leaves it behind, and the person sets it there again.
 
 ## When the package stops
 

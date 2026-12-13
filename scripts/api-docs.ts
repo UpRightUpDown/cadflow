@@ -3,14 +3,8 @@
 // of the guides and that reference. scripts/docs.ts writes or checks them.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import * as eventsModule from '@cadflow/contracts/events';
 import type { OperationDefinition } from '@cadflow/contracts/operation';
-import * as operationsModule from '@cadflow/contracts/operations';
 import * as packageModule from '@cadflow/contracts/package';
-import * as packageDevModule from '@cadflow/contracts/package-dev';
-import * as packageInstallModule from '@cadflow/contracts/package-install';
-import * as programsModule from '@cadflow/contracts/programs';
-import * as shellModule from '@cadflow/contracts/shell';
 import { apiFunctions, apiProblems, placesOf, readDeclarations, tag, type ApiItem } from './api-declarations.ts';
 import { root } from './run.ts';
 
@@ -54,10 +48,18 @@ export const manifestSchema = (): Schema => packageModule.manifest.toJSONSchema(
 const isOperation = (value: unknown): value is OperationDefinition =>
   typeof value === 'object' && value !== null && 'name' in value && 'access' in value && 'args' in value && 'errors' in value;
 
-/** Every operation outside control serves. */
-function operationList(): OperationDefinition[] {
-  return [operationsModule, eventsModule, shellModule, packageModule, packageInstallModule, packageDevModule, programsModule].flatMap((module) => Object.values(module).filter(isOperation));
-}
+// Every operation outside control serves, found in every contracts module so a new module needs no
+// list to join the docs. Sorted by name, so where an operation is defined does not move it.
+const contracts = join(root, 'packages/contracts/src');
+const operations = (
+  await Promise.all(
+    readdirSync(contracts)
+      .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+      .map((file) => import(`@cadflow/contracts/${file.slice(0, -'.ts'.length)}`) as Promise<Record<string, unknown>>),
+  )
+)
+  .flatMap((module) => Object.values(module).filter(isOperation))
+  .toSorted((a, b) => (a.name < b.name ? -1 : 1));
 
 /** A JSON Schema as a short TypeScript-like type, such as `{ id: string; on?: boolean }`. */
 export function typeOf(schema: Schema): string {
@@ -100,7 +102,7 @@ export function manifestProblems(schema: Schema): string[] {
   return problems;
 }
 
-const placeNames: Record<string, string> = { app: 'host code', onshape: 'any Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly' };
+const placeNames: Record<string, string> = { app: 'host code', onshape: 'any Onshape document', partStudio: 'a Part Studio', assembly: 'an Assembly', variableStudio: 'a Variable Studio', drawing: 'a Drawing' };
 const fence = (lang: string, code: string) => `\`\`\`${lang}\n${code}\n\`\`\``;
 const cell = (text: string) => text.replaceAll('|', '\\|');
 
@@ -219,7 +221,7 @@ function renderOperations(operations: OperationDefinition[]): string {
   const out = [
     '## Outside control operations',
     '',
-    'Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`.',
+    'Every operation runs the same way from the command line (`cadflow call <name> <json>`), over JSON-RPC (the method is the name) and over MCP (the tool is the name). Access is the level a client needs: read, act or full. Besides the errors listed, any call can end with `unknown-operation`, `invalid-args`, `not-allowed` or `internal`. MCP also offers a program with act access each function of the packages the person lets outside programs call, as a tool named by its id, which runs as `functions.call` does.',
     '',
   ];
   for (const operation of operations) {
@@ -257,7 +259,7 @@ export function renderReference(declarations: string): string {
     renderFunctions(items),
     renderTypes(items),
     renderManifest(manifestSchema()),
-    renderOperations(operationList()),
+    renderOperations(operations),
   ]
     .join('\n')
     .replaceAll(/\n{3,}/g, '\n\n')

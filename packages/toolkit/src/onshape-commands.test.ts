@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onshapeCommands, withCommands } from './onshape-commands.ts';
 import type { OnshapePage } from './onshape-page.ts';
 
@@ -167,9 +167,13 @@ function page(options: { place?: number; editable?: boolean; opens?: 'feature' |
 
 const run = (root: unknown, args: unknown, fail: string[] = []) => onshapeCommands({ fail }, root).call('onshape.run', args);
 
-afterEach(() => {
-  vi.useRealTimers();
+// The page's lags and the toolkit's waits pass on a fake clock, which jumps to the next timer
+// whenever nothing else is left to run.
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setTimerTickMode('nextTimerAsync');
 });
+afterEach(() => vi.useRealTimers());
 
 describe('onshapeCommands', () => {
   // The place is read through btTs, Onshape's own namespace, which a release may drop. Without it the
@@ -224,7 +228,6 @@ describe('onshapeCommands', () => {
     expect(answer.value.map((c) => c.id)).toContain('fillet');
     const loaded = page({ specsLoadIn: 60 });
     await expect(run(loaded.root, { id: 'fillet' })).resolves.toEqual({ value: { dialog: true } });
-    vi.useFakeTimers();
     const never = page({ specsLoadIn: Infinity });
     const listed = onshapeCommands({ fail: [] }, never.root).call('onshape.commands', {});
     const ran = run(never.root, { id: 'fillet' });
@@ -247,7 +250,6 @@ describe('onshapeCommands', () => {
   });
 
   it('answers that no dialog opened for a command that opens none, such as a mode', async () => {
-    vi.useFakeTimers();
     const { root, log } = page({ place: 1 });
     const answer = run(root, { id: 'TOGGLE_ASSEMBLY_SNAP_MODE' });
     await vi.runAllTimersAsync();
@@ -259,7 +261,7 @@ describe('onshapeCommands', () => {
     const { root, log } = page();
     for (const id of ['nope', 'internalFeature', 'mate']) {
       const answer = await run(root, { id });
-      expect(answer).toEqual({ error: { code: 'command-not-found', message: expect.stringContaining(`Onshape offers no command ${id} here`) } });
+      expect(answer).toEqual({ error: { code: 'not-found', message: expect.stringContaining(`Onshape offers no command ${id} here`) } });
     }
     expect(log).toEqual([]);
   });
@@ -285,7 +287,6 @@ describe('onshapeCommands', () => {
     sketching.open('newSketch', true);
     // Onshape's tool search offers Extrude inside a sketch, and starting it would finish the sketch.
     expect(await run(sketching.root, { id: 'extrude' })).toEqual({ error: { code: 'busy', message: expect.any(String) } });
-    vi.useFakeTimers();
     const line = run(sketching.root, { id: 'LINESEGMENT' });
     await vi.runAllTimersAsync();
     await expect(line).resolves.toEqual({ value: { dialog: false } });
@@ -300,7 +301,6 @@ describe('onshapeCommands', () => {
   });
 
   it('waits as long as a step does for a feature dialog that is slow to show', async () => {
-    vi.useFakeTimers();
     const { root } = page({ opensIn: 2500 });
     const answer = run(root, { id: 'fillet' });
     await vi.runAllTimersAsync();
@@ -337,7 +337,6 @@ describe('onshapeCommands', () => {
   });
 
   it('cancels nothing, and answers busy, while a call Onshape has not answered still waits', async () => {
-    vi.useFakeTimers();
     const { root, log, open, pending } = page();
     open('fillet');
     pending(60_000);
@@ -352,7 +351,6 @@ describe('onshapeCommands', () => {
     waited.pending(50);
     await expect(run(waited.root, { id: 'fillet' })).resolves.toEqual({ value: { dialog: true } });
     expect(waited.log).toEqual(['run CREATE_FEATURE/fillet']);
-    vi.useFakeTimers();
     const mate = page({ place: 1, opensIn: 2500 });
     const answer = run(mate.root, { id: 'mate:FASTENED', values: { oppositeDirection: true } });
     await vi.runAllTimersAsync();
@@ -367,7 +365,6 @@ describe('onshapeCommands', () => {
   });
 
   it('stops as soon as the tab on screen changes while it waits for a dialog', async () => {
-    vi.useFakeTimers();
     const { root, switchTab } = page({ opens: 'nothing' });
     const answer = run(root, { id: 'fillet' });
     await vi.advanceTimersByTimeAsync(100);
@@ -395,7 +392,6 @@ describe('onshapeCommands', () => {
   });
 
   it('says so when it could not close the dialog it opened', async () => {
-    vi.useFakeTimers();
     const { root, pending, shown } = page();
     setTimeout(() => pending(100_000), 21);
     const answer = run(root, { id: 'extrude' });
@@ -449,7 +445,6 @@ describe('onshapeCommands', () => {
   });
 
   it("takes as its own only a new feature's dialog of its command, never an edit or another kind of dialog", async () => {
-    vi.useFakeTimers();
     const edit = page({ opens: 'nothing' });
     const answer = run(edit.root, { id: 'extrude', values: { depth: '25 mm' } });
     setTimeout(() => edit.open('extrude', false, 'F1'), 30);
@@ -465,7 +460,6 @@ describe('onshapeCommands', () => {
   });
 
   it("says Onshape closed the dialog but kept its feature, when that is what happened", async () => {
-    vi.useFakeTimers();
     const { root } = page({ keepsFeature: true });
     const answer = run(root, { id: 'extrude', values: { endBound: 'sideways' } });
     await vi.runAllTimersAsync();
@@ -473,7 +467,6 @@ describe('onshapeCommands', () => {
   });
 
   it("takes in an Assembly only its own tool's dialog: its kind, or the operation that names it", async () => {
-    vi.useFakeTimers();
     const other = page({ place: 1, opens: 'nothing' });
     const answer = run(other.root, { id: 'mate:FASTENED', values: { oppositeDirection: true } });
     setTimeout(() => other.open('mateConnector'), 30);
@@ -499,7 +492,6 @@ describe('onshapeCommands', () => {
   });
 
   it("tells apart commands that open the same kind of dialog by the choice it holds, and leaves another's alone", async () => {
-    vi.useFakeTimers();
     const own = page({ place: 1 });
     const fastened = run(own.root, { id: 'mate:FASTENED', values: { oppositeDirection: true } });
     await vi.runAllTimersAsync();
@@ -520,7 +512,6 @@ describe('onshapeCommands', () => {
   });
 
   it('confirms a closed feature is gone from the tab it was closed in, not the tab on screen after', async () => {
-    vi.useFakeTimers();
     const { root, open, switchTab } = page({ keepsFeature: true });
     open('fillet');
     const answer = onshapeCommands({ fail: [] }, root).call('onshape.closeDialog', {});
@@ -530,7 +521,6 @@ describe('onshapeCommands', () => {
   });
 
   it("matches a shared kind by the choice that holds the tool's variant, and a custom feature by its Feature Studio", async () => {
-    vi.useFakeTimers();
     const revolute = page({ place: 1, opens: 'nothing' });
     const answer = run(revolute.root, { id: 'mate:FASTENED', values: { height: '1 mm' } });
     setTimeout(() => {
@@ -559,7 +549,6 @@ describe('onshapeCommands', () => {
   });
 
   it("waits on the closed tab's own connection, and says it cannot confirm when the tab cannot be read", async () => {
-    vi.useFakeTimers();
     const waits = page();
     waits.open('fillet');
     const closing = onshapeCommands({ fail: [] }, waits.root).call('onshape.closeDialog', {});
@@ -580,7 +569,6 @@ describe('onshapeCommands', () => {
   });
 
   it('answers failed, never closed, when Onshape has not answered the cancel or the feature cannot be looked for', async () => {
-    vi.useFakeTimers();
     const edit = page();
     edit.open('extrude', false, 'F1');
     const closing = onshapeCommands({ fail: [] }, edit.root).call('onshape.closeDialog', {});
@@ -648,7 +636,6 @@ describe('onshapeCommands', () => {
   });
 
   it('refuses a feature command whose dialog never shows', async () => {
-    vi.useFakeTimers();
     const { root } = page({ opens: 'nothing' });
     const answer = run(root, { id: 'fillet' });
     await vi.runAllTimersAsync();

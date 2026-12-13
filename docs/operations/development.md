@@ -30,6 +30,6 @@ To picture the shell in light or dark whatever your system uses, set `CADFLOW_TH
 
 ## Check a change
 
-Run `npm run check:changed` before each commit. It lints, typechecks and tests only what your branch changed against `origin/main`. `npm run check` runs everything, as CI does.
+Run `npm run check:changed` before each commit. It lints, typechecks and tests only what your branch changed against `origin/main`, then runs the checks that look at the whole repo: the api docs, unused code and the size of AGENTS.md. `npm run check` runs everything, as CI does.
 
-After changing the api's types, a doc comment, the manifest's schema, an operation or a guide, run `npm run docs` to make `docs/api/reference.md`, `docs/api/llms.txt` and `packages/api/manifest.schema.json` again.
+After changing the api's types, a doc comment, the manifest's schema, an operation or a guide, run `npm run docs` to make `docs/api/reference.md`, `docs/api/llms.txt` and `packages/api/manifest.schema.json` again. A merge never conflicts on `reference.md` or `llms.txt`: it keeps your branch's copy, so run `npm run docs` after merging `main`.

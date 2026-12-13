@@ -1,18 +1,38 @@
 import { describe, expect, it } from 'vitest';
-import type { PageMessage, PagePackage } from '@cadflow/contracts/page';
+import { pageMessage, type PageMessage, type PagePackage, type PanelPlace } from '@cadflow/contracts/page';
 import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { PageScreen, type DomInput, type PageDom } from './page-screen.ts';
 import type { ScreenInput } from './screen-types.ts';
 
-const pkg = (id: string): PagePackage => ({ id, name: id, revision: 1, code: '', file: '', settings: {}, functions: [], events: [], needs: [], commands: [{ id: `${id}.go`, title: 'Go' }] });
+const pkg = (id: string): PagePackage => ({
+  id,
+  name: id,
+  revision: 1,
+  code: '',
+  file: '',
+  settings: {},
+  secrets: [],
+  functions: [],
+  events: [],
+  needs: [],
+  commands: [{ id: `${id}.go`, title: 'Go' }],
+  panels: [
+    { id: `${id}.side`, title: 'Side', place: 'side' },
+    { id: `${id}.float`, title: 'Float', place: 'float', corner: 'top-left' },
+  ],
+  policy: "default-src 'none'",
+});
 
-// A page with a 3D view at (0, 0) to (800, 600), and what the screen did to it.
-function page() {
+// A page with a 3D view at (0, 0) to (800, 600), or the one given, and what the screen did to it.
+function page(view = { left: 0, top: 0, width: 800, height: 600 }) {
   const hosts = new Map<string, string>();
   let input: ((event: DomInput) => boolean) | null = null;
   const toolbars: Record<string, unknown[]> = {};
+  const styles: Record<string, string> = {};
   const runs: ((command: string) => void)[] = [];
   const sent: PageMessage[] = [];
+  // Where each floating panel was put last, from a corner of the view, or null for its corner's stack.
+  const floats = new Map<string, PanelPlace | null>();
   let next = 1;
   const dom: PageDom = {
     host: (slot) => {
@@ -23,6 +43,7 @@ function page() {
     remove: (id) => hosts.delete(id),
     layout: () => {},
     at: () => {},
+    float: (id, box) => floats.set(id, box),
     theme: () => {},
     input: (fn) => {
       input = fn;
@@ -34,7 +55,7 @@ function page() {
   };
   const kit: Partial<OnshapeScreen> = {
     hovered: () => 'JHK',
-    rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: { left: 0, top: 40, width: 800, height: 560 } }),
+    rects: () => ({ view, document: { left: 0, top: 40, width: 800, height: 560 } }),
     theme: () => 'light',
     watch: () => null,
     project: (points) => points.map(() => ({ x: 10, y: 10 })),
@@ -45,14 +66,156 @@ function page() {
       return { value: undefined };
     },
     menu: () => ({ value: undefined }),
+    css: (owner, text) => {
+      styles[owner] = text;
+    },
   };
   const screen = new PageScreen({ dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message) });
   const event = (kind: DomInput['kind'], more: Partial<DomInput> = {}) =>
     input?.({ kind, key: '', code: '', shift: false, ctrl: false, alt: false, meta: false, repeat: false, x: 100, y: 100, button: 0, buttons: 0, onHost: false, ...more }) ?? false;
-  return { screen, hosts, toolbars, runs, sent, event };
+  return { screen, hosts, toolbars, styles, runs, sent, event, floats };
 }
 
 describe('PageScreen', () => {
+  describe('floating panels the person moves', () => {
+    const id = (answer: unknown) => (answer as { value: string }).value;
+
+    it('follows a drag, and keeps where it ended by the nearest corner of the view', () => {
+      const { screen, floats, sent } = page();
+      const a = screen.raw(pkg('acme.a'), () => true);
+      const timer = id(a.place({ place: 'panel', id: 'acme.a.float' }));
+      a.moveFloat(timer, { left: 300, top: 200, width: 180, height: 120 }, { done: false, sized: false });
+      expect(floats.get(timer)).toEqual({ corner: 'top-left', x: 300, y: 200 });
+      expect(sent.filter((m) => m.type === 'panelPlaced')).toEqual([]);
+      a.moveFloat(timer, { left: 560, top: 450, width: 180, height: 120 }, { done: true, sized: false });
+      expect(sent.filter((m) => m.type === 'panelPlaced')).toEqual([{ type: 'panelPlaced', package: 'acme.a', panel: 'acme.a.float', place: { corner: 'bottom-right', x: 60, y: 30 } }]);
+    });
+
+    it('never lets it leave the view, and sized past an edge, stops there where it stands', () => {
+      const { screen, floats, sent } = page();
+      const a = screen.raw(pkg('acme.a'), () => true);
+      const timer = id(a.place({ place: 'panel', id: 'acme.a.float' }));
+      a.moveFloat(timer, { left: 700, top: -40, width: 240, height: 160 }, { done: true, sized: false });
+      expect(floats.get(timer)).toEqual({ corner: 'top-right', x: 0, y: 0 });
+      a.moveFloat(timer, { left: 600, top: 500, width: 300, height: 200 }, { done: true, sized: true });
+      expect(floats.get(timer)).toEqual({ corner: 'bottom-right', x: 0, y: 0, width: 200, height: 100 });
+      expect(sent.at(-1)).toEqual({ type: 'panelPlaced', package: 'acme.a', panel: 'acme.a.float', place: { corner: 'bottom-right', x: 0, y: 0, width: 200, height: 100 } });
+      // Sized from past the view's edge, as when the view shrank during the drag.
+      a.moveFloat(timer, { left: 900, top: 650, width: 120, height: 80 }, { done: true, sized: true });
+      expect(pageMessage.safeParse(sent.at(-1)).success).toBe(true);
+    });
+
+    it('keeps a place in whole pixels when the view is not, as with display scaling', () => {
+      const { screen, sent } = page({ left: 300.2, top: 80, width: 1229.6, height: 700.8 });
+      const a = screen.raw(pkg('acme.a'), () => true);
+      const timer = id(a.place({ place: 'panel', id: 'acme.a.float' }));
+      a.moveFloat(timer, { left: 1200, top: 600, width: 260, height: 140 }, { done: true, sized: false });
+      const placed = sent.at(-1);
+      expect(pageMessage.safeParse(placed).success).toBe(true);
+      expect(placed).toMatchObject({ place: { corner: 'bottom-right' } });
+    });
+
+    it('shows a panel where it was last left, by its id, and back in its corner once that is forgotten', () => {
+      const { screen, floats } = page();
+      screen.setPanelPlaces([{ panel: 'acme.a.float', place: { corner: 'bottom-right', x: 20, y: 30, width: 200, height: 100 } }]);
+      const timer = id(screen.raw(pkg('acme.a'), () => true).place({ place: 'panel', id: 'acme.a.float' }));
+      const other = id(screen.raw(pkg('acme.b'), () => true).place({ place: 'panel', id: 'acme.b.float' }));
+      expect(floats.get(timer)).toEqual({ corner: 'bottom-right', x: 20, y: 30, width: 200, height: 100 });
+      expect(floats.get(other) ?? null).toBeNull();
+      screen.setPanelPlaces([]);
+      expect(floats.get(timer)).toBeNull();
+    });
+
+    it("moves only the package's own float panel, and never a side panel", () => {
+      const { screen, floats, sent } = page();
+      const a = screen.raw(pkg('acme.a'), () => true);
+      const timer = id(a.place({ place: 'panel', id: 'acme.a.float' }));
+      screen.raw(pkg('acme.b'), () => true).moveFloat(timer, { left: 10, top: 10, width: 100, height: 100 }, { done: true, sized: false });
+      expect(floats.get(timer) ?? null).toBeNull();
+      const side = id(a.place({ place: 'panel', id: 'acme.a.side' }));
+      a.moveFloat(side, { left: 10, top: 10, width: 100, height: 100 }, { done: true, sized: false });
+      expect(floats.get(side) ?? null).toBeNull();
+      expect(sent.filter((m) => m.type === 'panelPlaced')).toEqual([]);
+    });
+  });
+
+  // A package's world as the screen library makes it: a panel it draws, shown and closed by command.
+  function drawn(screen: PageScreen, id: string, onClose: () => void = () => {}) {
+    const raw = screen.raw(pkg(id.split('.').slice(0, 2).join('.')), () => true);
+    let host: string | null = null;
+    const close = () => {
+      onClose();
+      raw.remove(host!);
+      host = null;
+    };
+    const declared = raw.panel(id, () => {
+      host = (raw.place({ place: 'panel', id }, close) as { value: string }).value;
+    });
+    return { raw, declared, shown: () => host !== null };
+  }
+
+  it('shows and closes a declared panel by its commands, as its own code and close button do, and says which are open', () => {
+    const { screen, hosts, sent } = page();
+    const closed: string[] = [];
+    const side = drawn(screen, 'acme.a.side', () => closed.push('side'));
+    expect(side.declared).toEqual({ value: { title: 'Side', place: 'side' } });
+    drawn(screen, 'acme.a.float');
+
+    expect(screen.panelCommand(pkg('acme.a'), 'acme.a.side.show')).toEqual({ value: undefined });
+    expect(screen.panelCommand(pkg('acme.a'), 'acme.a.float.show')).toEqual({ value: undefined });
+    expect([...hosts.values()]).toEqual(['side', 'top-left']);
+    expect(sent.filter((m) => m.type === 'panels').at(-1)).toEqual({ type: 'panels', package: 'acme.a', open: ['acme.a.side', 'acme.a.float'] });
+    // Showing one already open does nothing more.
+    screen.panelCommand(pkg('acme.a'), 'acme.a.side.show');
+    expect(hosts.size).toBe(2);
+
+    expect(screen.panelCommand(pkg('acme.a'), 'acme.a.side.close')).toEqual({ value: undefined });
+    expect(closed).toEqual(['side']);
+    expect(side.shown()).toBe(false);
+    expect([...hosts.values()]).toEqual(['top-left']);
+    expect(sent.filter((m) => m.type === 'panels').at(-1)).toEqual({ type: 'panels', package: 'acme.a', open: ['acme.a.float'] });
+    // Closing one already closed does nothing, and a command that is no panel's is not the screen's.
+    expect(screen.panelCommand(pkg('acme.a'), 'acme.a.side.close')).toEqual({ value: undefined });
+    expect(closed).toEqual(['side']);
+    expect(screen.panelCommand(pkg('acme.a'), 'acme.a.go')).toBeNull();
+  });
+
+  it('draws only panels the manifest declares, and says so when the page code never drew one', () => {
+    const { screen } = page();
+    const raw = screen.raw(pkg('acme.a'), () => true);
+    expect(raw.panel('acme.a.other', () => {})).toMatchObject({ error: { code: 'invalid-args', message: "acme.a.other is not one of acme.a's panels. Declare it in the manifest's panels." } });
+    expect(raw.place({ place: 'panel', id: 'acme.b.side' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(screen.panelCommand(pkg('acme.a'), 'acme.a.side.show')).toEqual({
+      error: { code: 'no-handler', message: 'acme.a.side has no code in this tab: the package did not hand it to cadflow.screen.panel.' },
+    });
+  });
+
+  it("still takes a panel away by its command or close button when what runs as it closes throws, and logs the error", () => {
+    const { screen, hosts, sent } = page();
+    const raw = screen.raw(pkg('acme.a'), () => true);
+    raw.place({ place: 'panel', id: 'acme.a.side' }, () => {
+      throw new Error('gone');
+    });
+    expect(screen.panelCommand(pkg('acme.a'), 'acme.a.side.close')).toEqual({ value: undefined });
+    expect(hosts.size).toBe(0);
+    expect(sent.filter((m) => m.type === 'log').at(-1)).toMatchObject({ package: 'acme.a', level: 'error', message: expect.stringContaining('gone') });
+    // The close button goes the same way.
+    const id = (raw.place({ place: 'panel', id: 'acme.a.side' }, () => {
+      throw new Error('again');
+    }) as { value: string }).value;
+    raw.close(id);
+    expect(hosts.size).toBe(0);
+    expect(sent.filter((m) => m.type === 'log').at(-1)).toMatchObject({ level: 'error', message: 'Side closed, but what acme.a runs as it closes failed: again' });
+  });
+
+  it('refuses a second copy of a panel that is already open', () => {
+    const { screen, hosts } = page();
+    const raw = screen.raw(pkg('acme.a'), () => true);
+    raw.place({ place: 'panel', id: 'acme.a.side' });
+    expect(raw.place({ place: 'panel', id: 'acme.a.side' })).toMatchObject({ error: { code: 'invalid-args', message: 'acme.a.side is already open.' } });
+    expect(hosts.size).toBe(1);
+  });
+
   it('lets one package hold the keyboard and pointer at a time, and Esc gives them back', () => {
     const { screen, event } = page();
     const told: ScreenInput[] = [];
@@ -91,15 +254,15 @@ describe('PageScreen', () => {
     const { screen, hosts, toolbars, sent } = page();
     const a = screen.raw(pkg('acme.a'), () => true);
     const b = screen.raw(pkg('acme.b'), () => true);
-    a.place({ place: 'side' });
-    b.place({ place: 'float', corner: 'top-left' });
+    a.place({ place: 'panel', id: 'acme.a.side' });
+    b.place({ place: 'panel', id: 'acme.b.float' });
     a.toolbar([{ command: 'acme.a.go', icon: 'ruler' }]);
     a.take(() => {});
     a.failed('Cannot read properties of undefined', 'at Panel');
     expect([...hosts.values()]).toEqual(['top-left']);
     expect(toolbars['acme.a']).toEqual([]);
     expect(b.take(() => {})).toEqual({ value: undefined });
-    expect(a.place({ place: 'side' })).toMatchObject({ error: { code: 'screen-off' } });
+    expect(a.place({ place: 'panel', id: 'acme.a.side' })).toMatchObject({ error: { code: 'screen-off' } });
     expect(sent).toContainEqual({ type: 'screenFailed', package: 'acme.a', revision: 1, message: 'Cannot read properties of undefined' });
   });
 
@@ -117,6 +280,23 @@ describe('PageScreen', () => {
     screen.stop('acme.a');
     expect(toolbars['acme.a']).toEqual([]);
     expect(sent.at(-1)).toEqual({ type: 'topRow', package: 'acme.a', item: null });
+  });
+});
+
+describe("PageScreen, a package's stylesheet", () => {
+  it("puts a package's CSS in Onshape's page in place of its last, and takes it away when it stops", () => {
+    const { screen, styles } = page();
+    const a = screen.raw(pkg('acme.a'), () => true);
+    expect(a.css(42)).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(a.css('x'.repeat(100_001))).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(a.css('.a { color: red }')).toEqual({ value: undefined });
+    expect(a.css('.a { color: blue }')).toEqual({ value: undefined });
+    expect(styles['acme.a']).toBe('.a { color: blue }');
+    screen.stop('acme.a');
+    expect(styles['acme.a']).toBe('');
+    expect(a.css('.a { color: red }')).toEqual({ value: undefined });
+    expect(a.css('')).toEqual({ value: undefined });
+    expect(styles['acme.a']).toBe('');
   });
 });
 
@@ -154,9 +334,9 @@ describe('PageScreen, council round 1', () => {
   it('makes room for a side panel once the toolkit is ready, when it was not as the panel showed', () => {
     const rooms: number[] = [];
     let kit: OnshapeScreen | null = null;
-    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
-    screen.raw(pkg('acme.a'), () => true).place({ place: 'side' });
+    screen.raw(pkg('acme.a'), () => true).place({ place: 'panel', id: 'acme.a.side' });
     kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null, project: () => [], makeRoom: (width: number) => (rooms.push(width), true) } as unknown as OnshapeScreen;
     screen.toolkitReady();
     expect(rooms).toEqual([320]);
@@ -172,7 +352,7 @@ describe('PageScreen, council round 1', () => {
   });
 
   it('takes the pointer only where there is a 3D view, and the keyboard alone anywhere', () => {
-    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const kit = { rects: () => ({ view: null, document: null }), theme: () => 'light', watch: () => null } as unknown as OnshapeScreen;
     const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {} });
     const a = screen.raw(pkg('acme.a'), () => true);
@@ -180,10 +360,21 @@ describe('PageScreen, council round 1', () => {
     expect(a.take(() => {}, false)).toEqual({ value: undefined });
   });
 
+  it("ends a package's hold on input as Esc would, and leaves another's alone", () => {
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: () => {}, float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const screen = new PageScreen({ dom, kit: () => null, hover: () => null, icons: () => null, send: () => {} });
+    const told: ScreenInput[] = [];
+    screen.raw(pkg('acme.a'), () => true).take((e) => told.push(e), false);
+    screen.endInput('globex.b');
+    expect(told).toEqual([]);
+    screen.endInput('acme.a');
+    expect(told).toEqual([{ type: 'end' }]);
+  });
+
   it('gives input back when the person moves to another tab of the document, and shows a point only in its own', () => {
     let element = 'ps1';
     const shown: boolean[] = [];
-    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: (_id: string, _x: number, _y: number, on: boolean) => shown.push(on), theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
+    const dom = { host: () => 'h1', remove: () => {}, layout: () => {}, at: (_id: string, _x: number, _y: number, on: boolean) => shown.push(on), float: () => {}, theme: () => {}, input: () => () => {}, pointer: () => () => {}, resized: () => () => {}, typing: () => {} };
     const kit = { rects: () => ({ view: { left: 0, top: 0, width: 800, height: 600 }, document: null }), theme: () => 'light', watch: () => null, project: (points: number[][]) => points.map(() => ({ x: 10, y: 10 })), makeRoom: () => true } as unknown as OnshapeScreen;
     const screen = new PageScreen({ dom, kit: () => kit, hover: () => null, icons: () => null, send: () => {}, element: () => element });
     const told: ScreenInput[] = [];

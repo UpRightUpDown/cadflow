@@ -1,14 +1,16 @@
-import { ChevronDown, ChevronUp, CircleAlert, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { packagesAllowOutside, packagesMove, packagesTurnOff, packagesTurnOn, type PackageInfo } from '@cadflow/contracts/package';
 import { packagesAgree, packagesRemove } from '@cadflow/contracts/package-install';
 import type { ShellState } from '@cadflow/contracts/shell';
 import { Button } from '@cadflow/ui/components/button';
+import { Empty } from '@cadflow/ui/components/empty';
+import { Notice } from '@cadflow/ui/components/notice';
 import { Switch } from '@cadflow/ui/components/switch';
 import { Tooltip } from '@cadflow/ui/components/tooltip';
 import { call, CallError, failureMessage } from '../bridge.ts';
-import { Adds, Alert, GetPackages, sourceText } from './GetPackages.tsx';
-import { matches, Screen } from './Screen.tsx';
+import { Adds, GetPackages, sourceText } from './GetPackages.tsx';
+import { matches, NoMatch, Screen } from './Screen.tsx';
 
 // A package that is on has a place in the order packages run in: `index` of `count`.
 function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: number; count: number }; all: PackageInfo[] }) {
@@ -29,7 +31,12 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
   const required = item.needs.filter((need) => !need.optional);
   const present = required.flatMap((need) => all.filter((p) => p.id === need.id).map((p) => p.name));
   const missing = required.filter((need) => !all.some((p) => p.id === need.id)).map((need) => need.id);
-  const offers = item.functions.length === 1 ? '1 function' : `${item.functions.length} functions`;
+  const count = (n: number, what: string) => (n === 1 ? `1 ${what}` : `${n} ${what}s`);
+  // What allowing it gives outside programs: its functions to call, and its events to hear.
+  const offers = [
+    ...(item.functions.length > 0 ? [`call its ${count(item.functions.length, 'function')}`] : []),
+    ...(item.events.length > 0 ? [`hear its ${count(item.events.length, 'event')}`] : []),
+  ].join(' and ');
   const label = `${item.on ? 'Turn off' : 'Turn on'} ${item.name}`;
   return (
     <div className="flex items-start gap-6 py-3">
@@ -45,11 +52,11 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
         <Adds item={item} />
         {present.length > 0 && <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">Needs {present.join(', ')}. Turning it on turns {present.length === 1 ? 'that' : 'those'} on first.</p>}
         {missing.length > 0 && <p className="mt-1 max-w-[60ch] text-xs text-muted-foreground">Needs {missing.join(', ')}, which is not in your packages folder.</p>}
-        {item.functions.length > 0 && (
+        {offers && (
           <div className="mt-1.5 flex items-center gap-2">
             <Switch id={`outside-${item.id}`} checked={item.outside} onCheckedChange={allow} />
             <label htmlFor={`outside-${item.id}`} className="text-xs text-foreground">
-              Outside programs can call its {offers}
+              Outside programs can {offers}
             </label>
           </div>
         )}
@@ -70,21 +77,19 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
           </div>
         )}
         {item.host?.state === 'off' && (
-          <p role="status" className="mt-1 flex max-w-[60ch] items-start gap-1.5 text-xs text-warning">
-            <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" strokeWidth={1.75} />
-            <span>{item.host.problem}</span>
-          </p>
+          <Notice tone="warning" role="status" className="mt-1">
+            {item.host.problem}
+          </Notice>
         )}
         {item.refused && (
-          <p role="status" className="mt-1 flex max-w-[60ch] items-start gap-1.5 text-xs text-warning">
-            <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" strokeWidth={1.75} />
-            <span>{item.refused}</span>
-          </p>
+          <Notice tone="warning" role="status" className="mt-1">
+            {item.refused}
+          </Notice>
         )}
         {removing && (
           <div role="group" aria-label={`Remove ${item.name}?`} className="mt-2 flex flex-wrap items-center gap-2">
             <p className="w-full text-xs text-foreground">
-              Remove {item.name}? {item.source.type === 'copied' ? 'Its folder in your packages folder is deleted. ' : ''}Its settings stay, in case you install it again.
+              Remove {item.name}? {item.source.type === 'copied' ? 'Its folder in your packages folder is deleted. ' : ''}Its settings stay, in case you install it again{item.settings.some((s) => s.secret) ? ', but its secrets are cleared' : ''}.
             </p>
             <Button size="sm" variant="outline" onClick={() => remove(false)}>
               Remove
@@ -97,7 +102,17 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
             </Button>
           </div>
         )}
-        {(item.problem || error) && <Alert text={error ?? `${why} ${item.problem}`} />}
+        {error ? (
+          <Notice tone="error" className="mt-1">
+            {error}
+          </Notice>
+        ) : (
+          item.problem && (
+            <Notice tone="warning" role="status" className="mt-1">
+              {why} {item.problem}
+            </Notice>
+          )
+        )}
       </div>
       <div className="flex h-7 shrink-0 items-center gap-1">
         {place && place.count > 1 && (
@@ -143,7 +158,8 @@ function PackageRow({ item, place, all }: { item: PackageInfo; place?: { index: 
 export function PackagesScreen({ state }: { state: ShellState }) {
   const [search, setSearch] = useState(state.search);
   const found = state.packages.filter((p) => matches(search, p.name, p.description, p.developer, p.id, ...p.commands.map((c) => c.title)));
-  const problems = state.problems.filter((p) => p.file === 'packages.json');
+  // A package's own problems show on its row, so the list at the top holds the rest, such as packages.json's.
+  const problems = state.problems.filter((p) => p.screen === 'packages' && !p.package);
   const on = state.packages.filter((p) => p.on);
   const sections = [
     { title: 'On', note: 'When two packages act on the same command or event, the higher one goes first.', items: found.filter((p) => p.on) },
@@ -152,10 +168,10 @@ export function PackagesScreen({ state }: { state: ShellState }) {
   return (
     <Screen title="Packages" search={search} onSearch={setSearch} problems={problems}>
       <GetPackages installs={state.installs} github={state.github} />
-      {state.packages.length === 0 && (
-        <p className="py-8 text-center text-sm text-muted-foreground">No packages yet. Paste a package's GitHub address above, search GitHub for one, or add a folder.</p>
+      {state.packages.length === 0 && <Empty heading="No packages yet" line="Paste a package's GitHub address above, search GitHub for one, or add a folder." />}
+      {state.packages.length > 0 && found.length === 0 && (
+        <NoMatch what="package" search={search} looksAt="each package's name, description, developer and commands" onClear={() => setSearch('')} />
       )}
-      {state.packages.length > 0 && found.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No package matches "{search}".</p>}
       {sections.map((section) => (
         <section key={section.title} aria-labelledby={`packages-${section.title}`} className="flex flex-col">
           <h2 id={`packages-${section.title}`} className="mt-2 text-md font-semibold text-foreground">

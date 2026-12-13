@@ -4,6 +4,8 @@ The user folder holds everything you choose in cadflow: your settings, your keys
 
 Your sign-in, your open tabs and the window's size and place are not in it. They belong to one computer, so cadflow keeps them in its own app data folder. That includes the Onshape email and password you last signed in with, encrypted with your system's key store, so cadflow can sign you back in when Onshape ends your session. Signing out stops that until you next sign in. To delete the saved email and password, run **Forget the saved Onshape login** from the palette. cadflow saves a login again only when you next sign in yourself.
 
+The secrets you give packages, such as an API key, stay on the computer too, encrypted the same way. Set them again on the **Settings** screen after you copy the folder.
+
 ## Edit the files by hand
 
 Each file is JSON with comments: `//` starts a comment, and a comma after the last entry is fine. When you save a file, cadflow applies it within a second, with no restart. The **Settings** and **Keys** screens write to the same files and keep your comments.
@@ -14,7 +16,7 @@ If a file has a mistake, cadflow still starts. It skips what it cannot read, use
 
 ## settings.json
 
-One object. Each entry is a setting's id and its value. A setting you leave out keeps its default. To find a setting's id, change it once on the **Settings** screen, and it appears in this file.
+One object. Each entry is a setting's id and its value. A setting you leave out keeps its default. To find a setting's id, change it once on the **Settings** screen, and it appears in this file. A secret never appears here.
 
 ```jsonc
 {

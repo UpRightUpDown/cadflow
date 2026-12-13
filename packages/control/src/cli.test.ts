@@ -62,7 +62,7 @@ async function running() {
       on: false,
       state: 'off' as const,
       commands: [{ id: 'acme.notes.add', title: 'Add a note', places: ['onshape' as const], keys: ['Alt+N'] }],
-      settings: [{ id: 'acme.notes.side', title: 'Side' }],
+      settings: [{ id: 'acme.notes.side', title: 'Side', secret: false }],
       functions: [],
       events: [],
       needs: [],
@@ -102,9 +102,10 @@ describe('the cadflow command line', () => {
 
     const named = await cli('events', '--name', 'tab.opened,tab.closed', '--user-folder', userFolder);
     expect(named.out).toBe('2026-12-12T10:00:00.000Z tab.opened tab 2 {"url":"https://cad.onshape.com/"}\n');
-    const wrong = await cli('events', '--name', 'tab.exploded', '--user-folder', userFolder);
+    // A package's event is named by its dotted id, so a name with no dot is no event.
+    const wrong = await cli('events', '--name', 'exploded', '--user-folder', userFolder);
     expect(wrong.code).toBe(2);
-    expect(wrong.err).toContain('tab.exploded');
+    expect(wrong.err).toContain('exploded');
 
     const before = reads;
     const following = cli('events', '--follow', '--json', '--user-folder', userFolder);

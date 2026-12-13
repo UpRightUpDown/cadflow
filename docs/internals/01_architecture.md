@@ -37,6 +37,8 @@ The toolkit never guesses. If it is not sure it understands Onshape's page, it d
 
 Left out on purpose: a package template or scaffold, editor plugins, a log screen or console, telemetry or a server of cadflow's own, and going back to an earlier version of a package.
 
+cadflow starts no package in Onshape's own world, the one the toolkit uses, where code can reach Onshape's objects and the toolkit's own. A package that needs more of Onshape gets it as a toolkit primitive, or asks for `onshape`, which lets its page code send Onshape's site requests of its own, as the person, in every document they can open. Packages are code the person installs and agrees to, so they get what they ask for as long as the review says it plainly. No package loads code from outside its folder, because that code could change after the person agreed to it.
+
 ## Processes
 
 | Process | Runs | Trust |
@@ -54,7 +56,7 @@ Chromium's profile (cookies, so the Onshape sign-in, and caches) lives in the op
 
 The main process reads every package's manifest and code from the user folder, so it can list and check a package without running it. While a package is on, its commands join the one command registry and its code goes to every tab showing an Onshape document, and to no other page.
 
-In each tab, the preload's page runtime starts each package in an isolated world of its own, with a content security policy that refuses the package's own network requests. A package's world gets one object, `cadflow`, whose calls go through the runtime: commands, its own settings, notices, the log and the toolkit. The runtime tags every message to the main process with the package it came from, so one package cannot speak as another. The main process checks each message against its schema where it arrives, because a tab runs Onshape's code and every package's.
+In each tab, the preload's page runtime starts each package in an isolated world of its own, with a content security policy made from its manifest's `asks` (`world-policy.ts`). It governs the world's fetches, WebSockets, pictures and scripts: the sites it names, by https and wss, Onshape's own site as `'self'` when it asks for `onshape`, and pictures from `data:` and `blob:` addresses. `*` opens every https site, Onshape's included, since a policy cannot leave one site out, and its review line says so. No policy lets a world load scripts. A package's world gets one object, `cadflow`, whose calls go through the runtime: commands, its own settings, notices, the log and the toolkit. The runtime tags every message to the main process with the package it came from, so one package cannot speak as another. The main process checks each message against its schema where it arrives, because a tab runs Onshape's code and every package's.
 
 Nothing can stop code that is already running in an isolated world: its timers and listeners outlive the world's link to cadflow. So a tab that loses a package whose code it was given, because the person turned the package off, its folder went, or the tab left the Onshape documents in place, loads again. A package that is still on but changed or broke, as while a developer rebuilds it, stops or restarts in a new world in place, so the document stays open. Its world keeps track of the timers, animation frames, event listeners and mutation observers its code starts and ends them when it stops; this trusts the package, which is still on, and is why turning one off reloads instead. Code that failed as it started is not run again in that tab until it changes.
 
@@ -76,7 +78,7 @@ A package's step of changes to the model goes through `model.changing` in its ow
 
 A tab can fail to finish a chain: it loads again, closes, or its page freezes. The main process then runs what the event was about anyway, once, so a broken package never stops the person from working. Each handler gets five seconds of its own time; the page runtime skips one that takes longer or throws, and the main process names its package once.
 
-Isolated worlds share the page's DOM, which is what lets a package put its interface on Onshape's screen. So a package can read and change the page, and can make the page load an address, as any script on it can. Being off by default, and the packages screen saying so before a person turns one on, is the guard.
+Isolated worlds share the page's DOM, which is what lets a package put its interface on Onshape's screen. So a package can read and change the page, and can make the page load an address, as any script on it can. The world's policy does not govern frames, media, links or new tabs, and an inline handler a package sets on the page runs in Onshape's own world under Onshape's policy. So any page code can do anything the person can in Onshape and send what it reads to any site. The world policy and the asks hold for code that keeps to them, not for code that sets out to get round them. Being off by default, and the review saying all this before a person turns one on, is the guard.
 
 ## Packages' interfaces
 
@@ -96,7 +98,9 @@ A call between packages never leaves the tab: both packages' code runs there, so
 
 A package's needs decide when it runs. Packages that need each other, even optionally, do not run: cadflow refuses to turn on the package that would close such a loop, and the packages in a loop made by hand in `packages.json` wait. So the packages that run always have an order to start in and a dependent to restart. The main process runs a package only while every package it requires runs, and gives it a new revision when a package it needs starts, stops or changes, so its code starts again and sees the packages it needs as they are. In a tab, a package's code starts after the code of the packages it needs.
 
-An outside program reaches a function through the main process, which checks that the person allowed that package, then asks the tab on screen as it does for a command. The toolkit's functions are cadflow's own and need no allowing; a step one makes is the package `outside`'s, a name no package can take. The person's choice is in `packages.json`, and no operation lets an outside program make it.
+An outside program reaches a function through the main process, which checks that the person allowed that package, then asks the tab on screen as it does for a command. The toolkit's functions are cadflow's own and need no allowing; a step one makes is the package `outside`'s, a name no package can take. The person's choice is in `packages.json`, and no operation lets an outside program make it. The same choice lets programs hear the package: while a program reads events, the main process tells each tab which packages' events to send it, and takes only events a package declares, from a package still allowed.
+
+What an outside program shows, a question, a pick, a progress note or a label, draws in a world cadflow makes in the tab for outside programs, running only the screen library, as the package `outside`. It looks and holds input as a package's interface does, and no package's code or `cadflow` object is there. The main process gives each note and label an id and keeps which program showed it, so only that program changes it, and unpairing the program takes it away.
 
 ## Getting and updating packages
 
