@@ -33,6 +33,7 @@ There is one version of the api, the current one: cadflow keeps no old behaviour
 - New: a setting may name its old id in `was`. cadflow moves the person's value to the new id once, if it fits.
 - New: settings of the types `number`, with `min`, `max`, `step` and `unit`, `choices`, `key`, `colour` and `list`. A setting may sit under a `section` and show only `when` another setting has a value. `SettingValue` takes a number and a list of texts.
 - New: dev mode. `cadflow dev <folder>` installs a working folder where it is and turns it on. A folder loaded in place is read again when its manifest, page code or source map changes, and nothing else in it.
+- New: `cadflow.partStudio.feature` reads one of Onshape's own features with its parameters, in the values `partStudio.change` sets, and `cadflow.partStudio.sketch` reads a sketch's lines, circles, arcs and points where Onshape solved them to, with its constraints and dimensions.
 - New: an error names the place in your source through the page code's source map, in `packages.list`, the log and the package's log.
 - New: the `packages.log` operation reads a package's log: each event it handled, command it ran and function it answered, how long each took, each call it made and each failure, with the event or arguments it was handling.
 - New: the `packages.eval` operation runs code in a package's world in a tab and answers what it returns.
