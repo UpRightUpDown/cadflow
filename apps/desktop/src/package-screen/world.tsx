@@ -11,6 +11,7 @@ import { Kbd } from '@cadflow/ui/components/kbd';
 import { NativeSelect } from '@cadflow/ui/components/native-select';
 import { Progress } from '@cadflow/ui/components/progress';
 import { Switch } from '@cadflow/ui/components/switch';
+import { Textarea } from '@cadflow/ui/components/textarea';
 import tokens from '@cadflow/ui/tokens.css?raw';
 import type { Corner, PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cadflow/runtime/screen-types';
 import css from './screen.css?inline';
@@ -60,7 +61,7 @@ function makeScreen(raw: ScreenRaw) {
 
   // Places a host element, gives it a closed shadow root that only this world holds, and draws into it.
   // `through` lets the pointer pass to the view, for a label that stands where the person clicks.
-  function mount(spec: PlaceSpec, draw: () => Node, through = false) {
+  function mount(spec: PlaceSpec, draw: (host: HTMLElement, id: string) => Node, through = false) {
     if (off) throw off;
     const id = unwrap<string>(raw.place(spec));
     const host = document.querySelector<HTMLElement>(`[data-cadflow-screen="${id}"]`);
@@ -82,7 +83,7 @@ function makeScreen(raw: ScreenRaw) {
     }
     const entry = { root: createRoot(container), id };
     roots.add(entry);
-    const render = () => entry.root.render(<Guard>{draw()}</Guard>);
+    const render = () => entry.root.render(<Guard>{draw(host, id)}</Guard>);
     render();
     let open = true;
     return {
@@ -103,10 +104,73 @@ function makeScreen(raw: ScreenRaw) {
     return <LucideIcon iconNode={node as never} size={size} strokeWidth={1.75} aria-hidden {...(props as object)} />;
   }
 
-  function Frame({ title, onClose, children }: { title: string; onClose: () => void; children: Node }) {
+  type Box = { left: number; top: number; width: number; height: number };
+  // A floating panel's own smallest size, so its title and close button always fit.
+  const smallest = { width: 160, height: 96 };
+  // A press that moves less than this is a click, not a drag.
+  const dragSlop = 3;
+
+  type Move = { host: HTMLElement; moved: (box: Box, how: { done: boolean; sized: boolean }) => void };
+  // The pointer handlers that move a floating panel's host, or size it, by a drag, and tell cadflow
+  // where it went. cadflow keeps it inside the view and keeps where the drag ended. The drag lives
+  // in a ref, so the package drawing its panel again mid-drag, as a timer does, does not end it.
+  function useDrag({ host, moved }: Move, sized: boolean) {
+    const ref = React.useRef<{ x: number; y: number; start: Box; box: Box | null } | null>(null);
+    const end = (event: React.PointerEvent) => {
+      const drag = ref.current;
+      if (!drag) return;
+      ref.current = null;
+      if (drag.box) moved(drag.box, { done: true, sized });
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
+    };
+    return {
+      onPointerDown(event: React.PointerEvent) {
+        // The title's own buttons, such as close, stay buttons.
+        if (event.button !== 0 || (event.target as Element).closest('button')) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        const { left, top, width, height } = host.getBoundingClientRect();
+        ref.current = { x: event.clientX, y: event.clientY, start: { left, top, width, height }, box: null };
+      },
+      onPointerMove(event: React.PointerEvent) {
+        const drag = ref.current;
+        if (!drag) return;
+        const dx = event.clientX - drag.x;
+        const dy = event.clientY - drag.y;
+        if (!drag.box && Math.hypot(dx, dy) < dragSlop) return;
+        const { start } = drag;
+        drag.box = sized
+          ? { left: start.left, top: start.top, width: Math.max(smallest.width, start.width + dx), height: Math.max(smallest.height, start.height + dy) }
+          : { ...start, left: start.left + dx, top: start.top + dy };
+        moved(drag.box, { done: false, sized });
+      },
+      onPointerUp: end,
+      onPointerCancel: end,
+    };
+  }
+
+  function Frame({ title, onClose, move, children }: { title: string; onClose: () => void; move?: Move | undefined; children: Node }) {
+    return move ? (
+      <Movable title={title} onClose={onClose} move={move}>
+        {children}
+      </Movable>
+    ) : (
+      <Panel title={title} onClose={onClose}>
+        {children}
+      </Panel>
+    );
+  }
+
+  function Movable({ move, ...rest }: { title: string; onClose: () => void; move: Move; children: Node }) {
+    const header = useDrag(move, false);
+    const grip = useDrag(move, true);
+    return <Panel {...rest} header={header} grip={grip} />;
+  }
+
+  function Panel({ title, onClose, header, grip, children }: { title: string; onClose: () => void; header?: ReturnType<typeof useDrag>; grip?: ReturnType<typeof useDrag>; children: Node }) {
     return (
-      <section className="screen-enter flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface text-surface-foreground shadow-overlay">
-        <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3">
+      <section className="screen-enter relative flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface text-surface-foreground shadow-overlay">
+        <header className={`flex h-9 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3 ${header ? 'cursor-grab touch-none select-none active:cursor-grabbing' : ''}`} {...header}>
           <h2 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
           {/* oxlint-disable-next-line cadflow/tooltips-from-ui -- this draws in a closed shadow root in Onshape's page, which the shared tooltip's portal cannot reach. */}
           <Button variant="ghost" size="icon-sm" aria-label={`Close ${title}`} title="Close" onClick={onClose}>
@@ -114,7 +178,19 @@ function makeScreen(raw: ScreenRaw) {
           </Button>
         </header>
         <div className="min-h-0 flex-1 overflow-auto p-3">{children}</div>
+        {grip ? <Grip {...grip} /> : null}
       </section>
+    );
+  }
+
+  // The corner a floating panel is sized from: two short diagonal strokes, in the muted colour.
+  function Grip(handlers: ReturnType<typeof useDrag>) {
+    return (
+      <span aria-hidden className="absolute right-0 bottom-0 flex size-4 cursor-nwse-resize touch-none items-end justify-end p-0.5 text-muted-foreground" {...handlers}>
+        <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
+          <path d="M7 1 1 7M7 4.5 4.5 7" />
+        </svg>
+      </span>
     );
   }
 
@@ -142,7 +218,7 @@ function makeScreen(raw: ScreenRaw) {
     if (where.place === 'side' || where.place === 'float') {
       if (typeof where.title !== 'string' || where.title.trim() === '') throw invalid(`A ${where.place} panel needs a title.`);
       if (where.corner !== undefined && !corners.includes(where.corner)) throw invalid(`corner must be one of ${corners.join(', ')}.`);
-      spec = where.place === 'side' ? { place: 'side' } : { place: 'float', corner: where.corner ?? 'bottom-right' };
+      spec = where.place === 'side' ? { place: 'side' } : { place: 'float', corner: where.corner ?? 'bottom-right', title: where.title };
     } else if (where.place === 'point') {
       if (!isPoint(where.at)) throw invalid('A point label needs at: [x, y, z], in millimetres.');
       spec = { place: 'point', at: where.at };
@@ -157,7 +233,16 @@ function makeScreen(raw: ScreenRaw) {
       shown.close();
       if ('onClose' in where && typeof where.onClose === 'function') where.onClose();
     };
-    const draw = () => ('title' in where ? <Frame title={where.title} onClose={byPerson}>{current}</Frame> : where.place === 'point' ? <Pinned>{current}</Pinned> : <Label>{current}</Label>);
+    const draw = (host: HTMLElement, id: string) =>
+      'title' in where ? (
+        <Frame title={where.title} onClose={byPerson} move={where.place === 'float' ? { host, moved: (box, how) => raw.moveFloat(id, box, how) } : undefined}>
+          {current}
+        </Frame>
+      ) : where.place === 'point' ? (
+        <Pinned>{current}</Pinned>
+      ) : (
+        <Label>{current}</Label>
+      );
     shown = mount(spec, draw);
     return Object.freeze({
       render(next: Node) {
@@ -494,7 +579,7 @@ function makeScreen(raw: ScreenRaw) {
     });
   }
 
-  const ui = Object.freeze({ Button, Input, Kbd, NativeSelect, Progress, Switch });
+  const ui = Object.freeze({ Button, Input, Kbd, NativeSelect, Progress, Switch, Textarea });
   return Object.freeze({
     React,
     ui,

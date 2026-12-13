@@ -86,7 +86,9 @@ export type MainToPage =
   /** The events an outside program reads that only the page sees: it watches for them and answers `watched`. */
   | { type: 'outside'; events: WatchedOutside[] }
   /** Runs code in a package's world, for an outside program. The page answers `result` or `error`, as for `run`. */
-  | { type: 'eval'; call: number; package: string; code: string };
+  | { type: 'eval'; call: number; package: string; code: string }
+  /** Where the person left packages' floating panels, sent when the page says hello and when it changes. */
+  | { type: 'panels'; panels: PlacedPanel[] };
 
 const packageId = z.string().max(60);
 /** A text cut to `max` characters, for what a page or a host sends. */
@@ -101,6 +103,23 @@ export const topRowItem = z.object({
   title: z.string().max(100).optional(),
 });
 export type TopRowItem = z.infer<typeof topRowItem>;
+
+const pixels = z.number().int().min(0).max(100_000);
+/**
+ * Where the person left a floating panel: its distance in CSS pixels from the nearest corner of the
+ * 3D view, and the size they gave it, if they did.
+ */
+export const panelPlace = z.object({
+  corner: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']),
+  x: pixels,
+  y: pixels,
+  width: pixels.optional(),
+  height: pixels.optional(),
+});
+export type PanelPlace = z.infer<typeof panelPlace>;
+/** A package's floating panel, known by its title, and where the person left it. */
+export const placedPanel = z.object({ package: packageId, title: z.string().min(1).max(200), place: panelPlace });
+export type PlacedPanel = z.infer<typeof placedPanel>;
 
 // One thing a package did in a page, for its log: a handler that ran, a call it made, and what failed.
 const traceEntry = z.object({
@@ -132,6 +151,8 @@ export const pageMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('error'), call: z.number().int(), code: text(40), message: text(2000) }),
   z.object({ type: z.literal('log'), package: packageId, level: z.enum(['info', 'warn', 'error']), message: text(10_000) }),
   z.object({ type: z.literal('notice'), package: packageId, text: text(300) }),
+  z.object({ type: z.literal('copy'), package: packageId, text: z.string().max(1_000_000) }),
+  z.object({ type: z.literal('panelPlaced'), package: packageId, title: z.string().min(1).max(200), place: panelPlace }),
   // The events some package in the page listens for, with their filters, so the main process sends
   // only the events that some handler would run for.
   z.object({

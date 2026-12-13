@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { MainToPage } from '@cadflow/contracts/page';
+import type { MainToPage, PlacedPanel } from '@cadflow/contracts/page';
 import { Commands } from './commands.ts';
 import { FakeHostProcess } from './host-fake.ts';
 import { Keymap } from './keymap.ts';
@@ -399,6 +399,32 @@ describe('Packages', () => {
       packages.pages.receive(1, { type: 'chained', chain: chain.chain, value: { view: 'front', by: 'globex' } });
       await expect(ran).resolves.toEqual({ value: { view: 'front', by: 'globex' } });
       expect(tab.last('event')).toEqual({ type: 'event', name: 'command.finished', event: { command: 'acme.views.turn', args: {}, source: 'key', result: { view: 'front', by: 'globex' } } });
+    });
+
+    it("keeps where the person left a package's floating panel, and tells every tab, the one that loads next first of all", () => {
+      const { packages, tab } = listening([]);
+      const other = page(packages, 2);
+      packages.pages.receive(2, { type: 'hello' });
+      const kept: PlacedPanel[] = [];
+      packages.pages.setPanelPlaces({ list: () => kept, set: (panel) => kept.push(panel) });
+      const place = { corner: 'top-right' as const, x: 12, y: 40 };
+      packages.pages.receive(1, { type: 'panelPlaced', package: 'acme.views', title: 'Timer', place });
+      packages.pages.receive(1, { type: 'panelPlaced', package: 'globex.other', title: 'Timer', place });
+      expect(kept).toEqual([{ package: 'acme.views', title: 'Timer', place }]);
+      expect(other.last('panels')).toEqual({ type: 'panels', panels: kept });
+      tab.load(doc);
+      const after = tab.sent.slice(tab.sent.findLastIndex((m) => m.type === 'panels'));
+      expect(after[0]).toEqual({ type: 'panels', panels: kept });
+      expect(after.some((m) => m.type === 'packages')).toBe(true);
+    });
+
+    it("copies a package's text only for a package the tab runs", () => {
+      const { packages } = listening([]);
+      const copied: string[] = [];
+      packages.pages.setClipboard((text) => copied.push(text));
+      packages.pages.receive(1, { type: 'copy', package: 'acme.views', text: 'Debug info' });
+      packages.pages.receive(1, { type: 'copy', package: 'globex.other', text: 'Not given' });
+      expect(copied).toEqual(['Debug info']);
     });
 
     it('runs a command straight away when no package in the tab on screen listens', async () => {

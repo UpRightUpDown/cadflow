@@ -14,7 +14,7 @@ export type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
  */
 export type PlaceSpec =
   | { place: 'side' }
-  | { place: 'float'; corner: Corner }
+  | { place: 'float'; corner: Corner; title: string }
   | { place: 'point'; at: Point }
   | { place: 'pointer' }
   | { place: 'prompt' }
@@ -36,6 +36,12 @@ export interface ScreenRaw {
   place(spec: PlaceSpec): ToolkitAnswer;
   /** Moves a `point` host to another point. */
   move(id: string, at: Point): void;
+  /**
+   * The person moved or sized a floating panel to `box`, in the page's pixels. Once `done`, where it
+   * ended is kept for the next time the package shows a panel of that title. `sized`: they changed its
+   * size too, which is kept as well.
+   */
+  moveFloat(id: string, box: { left: number; top: number; width: number; height: number }, how: { done: boolean; sized: boolean }): void;
   remove(id: string): void;
   /**
    * Takes the keyboard and pointer over the view for this package, or answers `busy`. Without

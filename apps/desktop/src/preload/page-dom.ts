@@ -1,6 +1,7 @@
 // Where packages' interfaces sit in a tab's page, and the input they take. The page
 // runtime decides what goes where from what the toolkit reads of Onshape's page; this only moves
 // cadflow's own elements and listens. Each host element gets a shadow root from its package's world.
+import type { PanelPlace } from '@cadflow/contracts/page';
 import type { DomInput, PageDom, Slot, Theme } from '@cadflow/runtime/page-screen';
 import { sideWidth } from '@cadflow/runtime/page-screen';
 
@@ -41,7 +42,33 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
   let theme: Theme = 'light';
   let next = 1;
   const nonce = Math.random().toString(36).slice(2);
-  const hosts = new Map<string, { element: HTMLElement; slot: Slot }>();
+  const hosts = new Map<string, { element: HTMLElement; slot: Slot; place?: PanelPlace }>();
+
+  // A floating panel the person moved stands in the view, its distance kept from the corner it is
+  // nearest; it moves in from the edges when the view is too small for it there. It stays in its
+  // corner's stack, where a drag's pointer capture keeps working, and is placed against the layer
+  // over the page, which holds fixed elements as the window does.
+  function stand(element: HTMLElement, place: PanelPlace): void {
+    const [vertical, horizontal] = place.corner.split('-') as ['top' | 'bottom', 'left' | 'right'];
+    const room = slots.view.getBoundingClientRect();
+    const width = Math.min(place.width ?? element.offsetWidth, room.width);
+    const height = Math.min(place.height ?? element.offsetHeight, room.height);
+    const x = Math.max(0, Math.min(place.x, room.width - width));
+    const y = Math.max(0, Math.min(place.y, room.height - height));
+    Object.assign(element.style, {
+      position: 'fixed',
+      left: '',
+      right: '',
+      top: '',
+      bottom: '',
+      [horizontal]: `${(horizontal === 'left' ? room.left : window.innerWidth - room.right) + x}px`,
+      [vertical]: `${(vertical === 'top' ? room.top : window.innerHeight - room.bottom) + y}px`,
+      width: place.width === undefined ? '' : `${width}px`,
+      height: place.height === undefined ? '' : `${height}px`,
+      maxWidth: `${room.width}px`,
+      maxHeight: `${room.height}px`,
+    });
+  }
 
   // The listeners go on before Onshape's code runs, so they hear input first; they pass everything
   // on while no package holds input.
@@ -106,6 +133,7 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
       const area = view ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
       Object.assign(slots.view.style, { left: `${area.left}px`, top: `${area.top}px`, width: `${area.width}px`, height: `${area.height}px` });
       slots.side.style.top = `${top}px`;
+      for (const host of hosts.values()) if (host.place) stand(host.element, host.place);
     },
     at(id, x, y, shown) {
       const host = hosts.get(id);
@@ -114,6 +142,18 @@ export function pageDom(tell: { typing: (on: boolean) => void; holding: (on: boo
       const anchor = host.slot === 'point' ? ' translate(-50%, calc(-100% + 4px))' : '';
       host.element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)${anchor}`;
       host.element.style.visibility = shown ? 'visible' : 'hidden';
+    },
+    float(id, place) {
+      const host = hosts.get(id);
+      if (!host) return;
+      if (place) {
+        host.place = place;
+        stand(host.element, place);
+        return;
+      }
+      if (!host.place) return;
+      delete host.place;
+      for (const name of ['position', 'left', 'right', 'top', 'bottom', 'width', 'height', 'maxWidth', 'maxHeight'] as const) host.element.style[name] = '';
     },
     theme(next) {
       theme = next;

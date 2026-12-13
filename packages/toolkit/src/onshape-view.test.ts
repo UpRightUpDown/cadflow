@@ -222,7 +222,7 @@ describe('onshapeView', () => {
     const { root } = page();
     delete (root as { btTs?: unknown }).btTs;
     const view = onshapeView({ fail: [] }, root);
-    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'partLooks']);
+    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'highlightColors', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'partLooks']);
     for (const name of ['view.camera', 'view.setRenderMode', 'view.section', 'view.namedViews', 'view.setPartLook']) {
       expect(await view.call(name, { owner: 'acme.look', mode: 'shaded', part: 'JID', look: { hidden: true } })).toMatchObject({ error: { code: 'not-available' } });
     }
@@ -320,9 +320,18 @@ function effectsPage(elementType = 0) {
   // What Onshape's view manager draws: each registered list's entries, in its list's highlight type.
   const lists = new Map<string, { selectionList: SelectionList; highlightType: string }>();
   const redrawn: string[][] = [];
+  // Onshape's own lists drawn in a kind cadflow may borrow, which it clears now and then.
+  const profileInspector = new SelectionList('profileInspectorSelectionList');
+  lists.set('profileInspectorSelectionList', { selectionList: profileInspector, highlightType: 'PROFILE_INSPECTOR' });
+  // Whether Onshape added its orange outline of the part around each entry it drew, by id.
+  const derived = new Map<string, boolean>();
   const manager = {
     selectionListNameToListAndHighlightType: lists,
-    handleSelectionListHighlights: (name: string, list: SelectionList, type: string) => lists.set(name, { selectionList: list, highlightType: type }),
+    addDerivedEntityHighlights: true,
+    handleSelectionListHighlights: (name: string, list: SelectionList, type: string) => {
+      lists.set(name, { selectionList: list, highlightType: type });
+      list.on('add', (s) => derived.set((s as Selection).getIdForCollection(), manager.addDerivedEntityHighlights));
+    },
     removeSelectionListHandler: (name: string) => lists.delete(name),
     resetSelectionListHighlights: (list: SelectionList) => redrawn.push(list.models.map((s) => s.id)),
   };
@@ -367,8 +376,26 @@ function effectsPage(elementType = 0) {
       updateActiveModeOpacity() {},
     },
   };
+  // Each kind of Onshape's highlight, with its own colour until something changes it.
+  const defaults: Record<string, number[]> = { COMMENT: [0.26, 0.55, 0.79, 0.5], NO_CONNECTION_EDGES: [0.74, 0.19, 0.22, 1], FILTERED_ENTITIES: [1, 0.11, 0.02, 0.5], OPERATION_PERSISTENT: [0.95, 1, 0.5, 0.4], PROFILE_INSPECTOR: [0.74, 0.19, 0.22, 1], PROFILE_INSPECTOR_FOCUS: [0.95, 1, 0.5, 0.4] };
+  const reference = {
+    highlights: Object.fromEntries(Object.entries(defaults).map(([type, color]) => [type, { color1: [...color], colorBorder: [...color] }])) as Record<string, { color1: number[]; colorBorder: number[] }>,
+    updateHighlightColor(type: string, rgb?: number[]) {
+      const h = this.highlights[type]!;
+      h.color1 = [...(rgb ?? defaults[type]!.slice(0, 3)), defaults[type]![3]!];
+      h.colorBorder = [...h.color1];
+    },
+  };
+  // What a kind looks like now: its own colour, or the colour cadflow lent it, as #rrggbb.
+  const hex = (type: string) => {
+    const color = reference.highlights[type]!.color1;
+    if (color.every((n, i) => n === defaults[type]![i])) return type;
+    return `#${color.slice(0, 3).map((n) => Math.round(n * 255).toString(16).padStart(2, '0')).join('')}`;
+  };
   const viewer = {
     getModelViewManagers: () => ({ getManager: () => manager }),
+    getReferenceHighlights: () => reference,
+    getResources: () => ({ invalidateHighlightTexture: () => {} }),
     getIsolatedOccurrenceManager: () => isolate,
     getViewerPreferences: () => preferences,
     requestDraw: () => {},
@@ -392,9 +419,11 @@ function effectsPage(elementType = 0) {
   const shown = () =>
     [...lists.entries()]
       .filter(([name]) => name.startsWith('cadflow'))
-      .flatMap(([, { selectionList, highlightType }]) => selectionList.models.map((s) => `${highlightType} ${s.getIdForCollection()}${s.suppressInteriorHighlight ? ' outline' : ''}`))
+      .flatMap(([, { selectionList, highlightType }]) => selectionList.models.map((s) => `${hex(highlightType)} ${s.getIdForCollection()}${s.suppressInteriorHighlight ? ' outline' : ''}`))
       .toSorted();
-  return { view: onshapeView({ fail: [] }, root), shown, isolate, preferences, comments, redrawn, known, tab };
+  // The kinds whose colour is not their own.
+  const lent = () => Object.keys(defaults).filter((type) => hex(type) !== type);
+  return { view: onshapeView({ fail: [] }, root), shown, lent, isolate, preferences, comments, redrawn, known, tab, profileInspector, manager, derived };
 }
 
 describe('view.highlight', () => {
@@ -478,6 +507,60 @@ describe('view.highlight', () => {
     view.call('view.highlight', { owner: 'acme', items: ['JHD'] });
     comments.reset();
     expect(redrawn).toEqual([['JHD']]);
+  });
+});
+
+describe('view.highlight in a colour', () => {
+  const amber = '#e6a23c';
+  const lilac = '#9b6fe6';
+
+  it("draws a package's items in the colour it names, and gives Onshape back its colours once no package uses them", () => {
+    const { view, shown, lent } = effectsPage();
+    expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'], color: amber })).toEqual({ value: { items: ['JHD'] } });
+    view.call('view.highlight', { owner: 'initech', items: ['JJD'], color: lilac, outline: true });
+    view.call('view.highlight', { owner: 'globex', items: ['JHC'] });
+    expect(shown()).toEqual([`${lilac} JJD outline`, `${amber} JHD`, 'COMMENT JHC']);
+    view.call('view.highlight', { owner: 'acme', items: [] });
+    expect(shown()).toEqual([`${lilac} JJD outline`, 'COMMENT JHC']);
+    expect(lent()).toHaveLength(1);
+    view.call('view.endEffects', {});
+    expect(shown()).toEqual([]);
+    expect(lent()).toEqual([]);
+  });
+
+  it('draws one colour named by two packages, in any case of its letters, once', () => {
+    const { view, shown, lent } = effectsPage();
+    view.call('view.highlight', { owner: 'acme', items: ['JHD'], color: amber });
+    view.call('view.highlight', { owner: 'initech', items: ['JJD'], color: amber.toUpperCase() });
+    expect(shown()).toEqual([`${amber} JHD`, `${amber} JJD`]);
+    expect(lent()).toHaveLength(1);
+  });
+
+  it('refuses a colour past the ones a tab can show at once, and a colour that is not #rrggbb, and changes nothing', () => {
+    const { view, shown } = effectsPage();
+    const colors = ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff'];
+    colors.forEach((color, i) => expect(view.call('view.highlight', { owner: `p${i}`, items: ['JHD'], color })).toEqual({ value: { items: ['JHD'] } }));
+    const before = shown();
+    expect(view.call('view.highlight', { owner: 'p5', items: ['JJD'], color: '#ff00ff' })).toMatchObject({ error: { code: 'busy' } });
+    // A package changing its own colour while at the limit takes its old colour's place.
+    expect(view.call('view.highlight', { owner: 'p0', items: ['JHD'], color: '#ff00ff' })).toEqual({ value: { items: ['JHD'] } });
+    expect(view.call('view.highlight', { owner: 'p5', items: ['JJD'], color: 'amber' })).toMatchObject({ error: { code: 'invalid-args' } });
+    expect(shown()).toHaveLength(before.length);
+  });
+
+  it('draws a colour again after Onshape clears the kind it lent with a list of its own', () => {
+    const { view, profileInspector, redrawn } = effectsPage();
+    ['#ff0000', '#00ff00', '#0000ff'].forEach((color, i) => view.call('view.highlight', { owner: `p${i}`, items: ['JHD'], color }));
+    view.call('view.highlight', { owner: 'acme', items: ['JJD'], color: lilac });
+    profileInspector.reset();
+    expect(redrawn).toEqual([['JJD']]);
+  });
+
+  it("draws a face of an instance in a colour without Onshape's outline of its part, as a comment does", () => {
+    const { view, manager, derived } = effectsPage(1);
+    view.call('view.highlight', { owner: 'acme', items: [{ instance: 'Minst2', id: 'JHC' }], color: lilac });
+    expect(derived.get('JHC.Minst2')).toBe(false);
+    expect(manager.addDerivedEntityHighlights).toBe(true);
   });
 });
 
@@ -599,7 +682,7 @@ describe('the view without btTs', () => {
     const view = onshapeView({ fail: [] }, {});
     // Before the self-test, as while a document still loads, the tab is no place yet.
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'wrong-place' } });
-    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'partLooks']);
+    expect(view.selfTest().filter((check) => !check.ok).map((check) => check.piece)).toEqual(['highlights', 'highlightColors', 'occurrences', 'isolate', 'viewCamera', 'renderModes', 'sections', 'namedViews', 'graphics', 'partLooks']);
     expect(view.call('view.highlight', { owner: 'acme', items: ['JHD'] })).toEqual({ error: { code: 'not-available', message: expect.stringContaining('could not find the highlights') } });
     expect(view.call('view.isolate', { owner: 'acme', items: ['JHD'] })).toMatchObject({ error: { code: 'not-available' } });
   });

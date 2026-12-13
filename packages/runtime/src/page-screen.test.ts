@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PageMessage, PagePackage } from '@cadflow/contracts/page';
+import type { PageMessage, PagePackage, PanelPlace } from '@cadflow/contracts/page';
 import type { OnshapeScreen } from '@cadflow/toolkit/onshape-screen';
 import { PageScreen, type DomInput, type PageDom } from './page-screen.ts';
 import type { ScreenInput } from './screen-types.ts';
@@ -13,6 +13,8 @@ function page() {
   const toolbars: Record<string, unknown[]> = {};
   const runs: ((command: string) => void)[] = [];
   const sent: PageMessage[] = [];
+  // Where each floating panel was put last, from a corner of the view, or null for its corner's stack.
+  const floats = new Map<string, PanelPlace | null>();
   let next = 1;
   const dom: PageDom = {
     host: (slot) => {
@@ -23,6 +25,7 @@ function page() {
     remove: (id) => hosts.delete(id),
     layout: () => {},
     at: () => {},
+    float: (id, box) => floats.set(id, box),
     theme: () => {},
     input: (fn) => {
       input = fn;
@@ -49,10 +52,52 @@ function page() {
   const screen = new PageScreen({ dom, kit: () => kit as OnshapeScreen, hover: () => null, icons: (name) => (name === 'ruler' ? [['path', { d: 'M0 0' }]] : null), send: (message) => sent.push(message) });
   const event = (kind: DomInput['kind'], more: Partial<DomInput> = {}) =>
     input?.({ kind, key: '', code: '', shift: false, ctrl: false, alt: false, meta: false, repeat: false, x: 100, y: 100, button: 0, buttons: 0, onHost: false, ...more }) ?? false;
-  return { screen, hosts, toolbars, runs, sent, event };
+  return { screen, hosts, toolbars, runs, sent, event, floats };
 }
 
 describe('PageScreen', () => {
+  describe('floating panels the person moves', () => {
+    const id = (answer: unknown) => (answer as { value: string }).value;
+
+    it('follows a drag, and keeps where it ended by the nearest corner of the view', () => {
+      const { screen, floats, sent } = page();
+      const a = screen.raw(pkg('acme.a'), () => true);
+      const timer = id(a.place({ place: 'float', corner: 'bottom-right', title: 'Timer' }));
+      a.moveFloat(timer, { left: 300, top: 200, width: 180, height: 120 }, { done: false, sized: false });
+      expect(floats.get(timer)).toEqual({ corner: 'top-left', x: 300, y: 200 });
+      expect(sent.filter((m) => m.type === 'panelPlaced')).toEqual([]);
+      a.moveFloat(timer, { left: 560, top: 450, width: 180, height: 120 }, { done: true, sized: false });
+      expect(sent.filter((m) => m.type === 'panelPlaced')).toEqual([{ type: 'panelPlaced', package: 'acme.a', title: 'Timer', place: { corner: 'bottom-right', x: 60, y: 30 } }]);
+    });
+
+    it('keeps the size the person gave it, and never lets it leave the view', () => {
+      const { screen, floats, sent } = page();
+      const a = screen.raw(pkg('acme.a'), () => true);
+      const timer = id(a.place({ place: 'float', corner: 'top-left', title: 'Timer' }));
+      a.moveFloat(timer, { left: 700, top: -40, width: 240, height: 160 }, { done: true, sized: true });
+      expect(floats.get(timer)).toEqual({ corner: 'top-right', x: 0, y: 0, width: 240, height: 160 });
+      expect(sent.at(-1)).toEqual({ type: 'panelPlaced', package: 'acme.a', title: 'Timer', place: { corner: 'top-right', x: 0, y: 0, width: 240, height: 160 } });
+    });
+
+    it('shows a panel where its package and title were last left, and back in its corner once that is forgotten', () => {
+      const { screen, floats } = page();
+      screen.setPanels([{ package: 'acme.a', title: 'Timer', place: { corner: 'bottom-right', x: 20, y: 30, width: 200, height: 100 } }]);
+      const timer = id(screen.raw(pkg('acme.a'), () => true).place({ place: 'float', corner: 'top-left', title: 'Timer' }));
+      const other = id(screen.raw(pkg('acme.b'), () => true).place({ place: 'float', corner: 'top-left', title: 'Timer' }));
+      expect(floats.get(timer)).toEqual({ corner: 'bottom-right', x: 20, y: 30, width: 200, height: 100 });
+      expect(floats.get(other) ?? null).toBeNull();
+      screen.setPanels([]);
+      expect(floats.get(timer)).toBeNull();
+    });
+
+    it("moves only the package's own floating panel", () => {
+      const { screen, floats } = page();
+      const timer = id(screen.raw(pkg('acme.a'), () => true).place({ place: 'float', corner: 'top-left', title: 'Timer' }));
+      screen.raw(pkg('acme.b'), () => true).moveFloat(timer, { left: 10, top: 10, width: 100, height: 100 }, { done: true, sized: false });
+      expect(floats.get(timer) ?? null).toBeNull();
+    });
+  });
+
   it('lets one package hold the keyboard and pointer at a time, and Esc gives them back', () => {
     const { screen, event } = page();
     const told: ScreenInput[] = [];

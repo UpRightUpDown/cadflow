@@ -3,7 +3,7 @@ import { outsideEventNames, type OutsideEvent, type OutsideEventName, type Watch
 import type { Problem } from '@cadflow/contracts/operations';
 import type { Place, toolkitCheck } from '@cadflow/contracts/package';
 import type { PackageLogEntry } from '@cadflow/contracts/package-dev';
-import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PagePackage, type PagePlace, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
+import { pageMessage, type BeforeEvent, type CommandEvent, type EventName, type Frame, type JsonObject, type MainToPage, type PagePackage, type PagePlace, type PlacedPanel, type RunningHost, type TopRowItem } from '@cadflow/contracts/page';
 import type { SettingValue } from '@cadflow/contracts/shell';
 import { fits, jsonCopy, type Listening, type Outcome } from './chain.ts';
 import type { FunctionAnswer } from './functions.ts';
@@ -116,6 +116,8 @@ export class PackagePages {
   readonly #runCommand: (pkg: string, command: string) => void;
   #active: () => number | null = () => null;
   #outside: (name: OutsideEventName, event: OutsideEvent['data'], page?: number) => void = () => {};
+  #clipboard: (text: string) => void = () => {};
+  #panels: { list(): PlacedPanel[]; set(panel: PlacedPanel): void } = { list: () => [], set: () => {} };
   #outsideWatch: WatchedOutside[] = [];
   // A function call keeps the page's error code, since a caller relies on it; a command's says failed.
   #calls = new Map<number, { page: number; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; name: string; keepCode: boolean }>();
@@ -164,6 +166,22 @@ export class PackagePages {
   /** Where outside control hears what happened, with the page it happened in. */
   setOutside(hear: (name: OutsideEventName, event: OutsideEvent['data'], page?: number) => void): void {
     this.#outside = hear;
+  }
+
+  /** How text a package copies reaches the system's clipboard. */
+  setClipboard(write: (text: string) => void): void {
+    this.#clipboard = write;
+  }
+
+  /** Where the places the person leaves floating panels are kept. */
+  setPanelPlaces(store: { list(): PlacedPanel[]; set(panel: PlacedPanel): void }): void {
+    this.#panels = store;
+  }
+
+  /** Tells every page where floating panels go, after the places kept changed. */
+  panelsChanged(): void {
+    const panels = this.#panels.list();
+    for (const page of this.#pages.values()) if (page.ready) page.link.send({ type: 'panels', panels });
   }
 
   /** Asks every page to watch for the events only it sees, while an outside program reads them. */
@@ -399,6 +417,8 @@ export class PackagePages {
         // A page loaded anew is nowhere until it says where it is.
         if (page.place !== 'none') this.#outside('place.changed', { place: 'none' }, id);
         page.place = 'none';
+        // Before the packages, so a panel a package shows as it starts goes where it was left.
+        page.link.send({ type: 'panels', panels: this.#panels.list() });
         this.#send(page);
         if (this.#outsideWatch.length > 0) page.link.send({ type: 'outside', events: this.#outsideWatch });
         break;
@@ -451,6 +471,16 @@ export class PackagePages {
       case 'notice':
         if (current(message.package) === undefined) return;
         this.say(`${this.#names(message.package)}: ${message.text}`, 'info');
+        return;
+      case 'panelPlaced':
+        if (!page.given.has(message.package) || current(message.package) === undefined) return;
+        this.#panels.set({ package: message.package, title: message.title, place: message.place });
+        this.panelsChanged();
+        return;
+      case 'copy':
+        if (!page.given.has(message.package) || current(message.package) === undefined) return;
+        this.#clipboard(message.text);
+        this.#log('info', message.package, `Copied ${message.text.length} characters to the clipboard.`);
         return;
       case 'watched':
         if (this.#outsideWatch.includes(message.name)) this.#outside(message.name, message.event, id);

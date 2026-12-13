@@ -1,4 +1,4 @@
-import type { Frame, PagePackage, PageMessage } from '@cadflow/contracts/page';
+import type { Frame, PagePackage, PageMessage, PanelPlace, PlacedPanel } from '@cadflow/contracts/page';
 import type { ToolkitAnswer } from '@cadflow/toolkit/onshape-page';
 import type { OnshapeScreen, Rect } from '@cadflow/toolkit/onshape-screen';
 import type { Corner, IconNode, PlaceSpec, Point, ScreenInput, ScreenRaw } from './screen-types.ts';
@@ -33,6 +33,8 @@ export interface PageDom {
   layout(view: Rect | null, top: number): void;
   /** Moves a point or pointer host to a place in the view, in CSS pixels from the view's corner. */
   at(id: string, x: number, y: number, shown: boolean): void;
+  /** Puts a floating panel's host where the person left it in the view, or back in its corner's stack. */
+  float(id: string, place: PanelPlace | null): void;
   theme(theme: Theme): void;
   /** Hears key and pointer input before the page does; `fn` answers true to keep an event from the page. */
   input(fn: (event: DomInput) => boolean): () => void;
@@ -55,6 +57,8 @@ interface Host {
   at?: Point;
   /** For a point: the tab of the document it is in, so it shows only there. */
   element?: string | null;
+  /** For a floating panel: its title, by which the place the person left it is kept. */
+  title?: string;
 }
 
 interface Entries {
@@ -92,6 +96,8 @@ export class PageScreen {
   // What each package asked for in Onshape's toolbar and menu, kept to apply once the toolkit is ready.
   readonly #ui = { toolbar: new Map<string, Entries>(), menu: new Map<string, Entries>() };
   readonly #topRows = new Set<string>();
+  // Where the person left floating panels, by package and title.
+  #panels = new Map<string, PanelPlace>();
   #holder: Holder | null = null;
   #view: Rect | null = null;
   #theme: Theme = 'light';
@@ -134,6 +140,17 @@ export class PageScreen {
     const own = (command: unknown) => typeof command === 'string' && pkg.commands.some((c) => c.id === command);
     return {
       place: (spec) => gone() ?? { value: this.#place(pkg.id, spec) },
+      moveFloat: (id, box, how) => {
+        const host = this.#hosts.get(id);
+        if (host?.pkg !== pkg.id || host.title === undefined || !isBox(box)) return;
+        const view = this.#kit()?.rects().view;
+        if (!view) return;
+        const key = panelKey(pkg.id, host.title);
+        const place = placeIn(view, box, how?.sized === true ? null : this.#panels.get(key));
+        this.#panels.set(key, place);
+        this.#dom?.float(id, place);
+        if (how?.done === true) this.#send({ type: 'panelPlaced', package: pkg.id, title: host.title, place });
+      },
       move: (id, at) => {
         const host = this.#hosts.get(id);
         if (host?.pkg !== pkg.id || host.slot !== 'point') return;
@@ -182,6 +199,12 @@ export class PageScreen {
     };
   }
 
+  /** Where the person left floating panels, from every tab. A panel not in the list goes back to its corner. */
+  setPanels(panels: PlacedPanel[]): void {
+    this.#panels = new Map(panels.map((p) => [panelKey(p.package, p.title), p.place]));
+    for (const [id, host] of this.#hosts) if (host.title !== undefined) this.#dom?.float(id, this.#panels.get(panelKey(host.pkg, host.title)) ?? null);
+  }
+
   /** Takes away everything of a package: it stopped, or its interface failed. */
   stop(pkg: string): void {
     for (const [id, host] of this.#hosts) if (host.pkg === pkg) this.#remove(id);
@@ -218,7 +241,9 @@ export class PageScreen {
   #place(pkg: string, spec: PlaceSpec): string {
     const slot: Slot = spec.place === 'float' ? spec.corner : spec.place;
     const id = this.#dom!.host(slot);
-    this.#hosts.set(id, { pkg, slot, ...(spec.place === 'point' ? { at: spec.at, element: this.#element() } : {}) });
+    this.#hosts.set(id, { pkg, slot, ...(spec.place === 'point' ? { at: spec.at, element: this.#element() } : {}), ...(spec.place === 'float' ? { title: spec.title } : {}) });
+    const placed = spec.place === 'float' ? this.#panels.get(panelKey(pkg, spec.title)) : undefined;
+    if (placed) this.#dom!.float(id, placed);
     this.#dom!.theme(this.#theme);
     if (spec.place === 'side') this.#makeRoom();
     this.#watch();
@@ -414,6 +439,31 @@ export class PageScreen {
     this.#apply(where, pkg.id);
     return ok;
   }
+}
+
+const panelKey = (pkg: string, title: string) => `${pkg}\n${title}`;
+const isBox = (box: unknown): box is { left: number; top: number; width: number; height: number } =>
+  typeof box === 'object' && box !== null && ['left', 'top', 'width', 'height'].every((k) => Number.isFinite((box as Record<string, unknown>)[k]));
+
+/**
+ * Where a panel dropped at `box`, in the page's pixels, stays: inside the view, measured from the
+ * view's nearest corner, so it keeps to that corner as the window changes size. A panel the person
+ * did not size keeps the size they gave it before, if any.
+ */
+function placeIn(view: Rect, box: { left: number; top: number; width: number; height: number }, before: PanelPlace | null | undefined): PanelPlace {
+  const width = Math.round(Math.min(Math.max(box.width, 0), view.width));
+  const height = Math.round(Math.min(Math.max(box.height, 0), view.height));
+  const left = Math.round(Math.min(Math.max(box.left - view.left, 0), view.width - width));
+  const top = Math.round(Math.min(Math.max(box.top - view.top, 0), view.height - height));
+  const leftSide = left + width / 2 < view.width / 2;
+  const topSide = top + height / 2 < view.height / 2;
+  const size = before === null ? { width, height } : before?.width !== undefined && before.height !== undefined ? { width: before.width, height: before.height } : {};
+  return {
+    corner: `${topSide ? 'top' : 'bottom'}-${leftSide ? 'left' : 'right'}` as const,
+    x: leftSide ? left : view.width - left - width,
+    y: topSide ? top : view.height - top - height,
+    ...size,
+  };
 }
 
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');

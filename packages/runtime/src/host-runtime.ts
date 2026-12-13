@@ -149,6 +149,7 @@ const bootstrap = `'use strict';
       onshape: freeze({ commands: pageOnlyAsync('onshape.commands'), run: pageOnlyAsync('onshape.run'), commit: pageOnlyAsync('onshape.commit'), closeDialog: pageOnlyAsync('onshape.closeDialog'), undo: pageOnlyAsync('onshape.undo'), redo: pageOnlyAsync('onshape.redo') }),
       screen: freeze({ show: pageOnly('screen.show'), progress: pageOnly('screen.progress'), ask: pageOnlyAsync('screen.ask'), pick: pageOnlyAsync('screen.pick'), takeInput: pageOnly('screen.takeInput'), topRow: pageOnly('screen.topRow'), toolbar: pageOnly('screen.toolbar'), menu: pageOnly('screen.menu') }),
       notify: (text) => { send({ op: 'notice', text: S(text) }); },
+      clipboard: freeze({ writeText: pageOnlyAsync('clipboard.writeText') }),
       log: log('info'),
     });
     globalThis.console = freeze({ log: log('info'), info: log('info'), debug: log('info'), warn: log('warn'), error: log('error') });
