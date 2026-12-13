@@ -1773,7 +1773,14 @@ describe('onshapeChanges in an Assembly', () => {
     expect(await step(page, [mate, { edit: 'joint', settings: { type: 'revolute', rotation: { axis: 'z', angle: 30 } } }], changing)).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('turns freely about its z axis') } });
     expect(await step(page, [mate, { edit: 'joint', parameters: { mateOffsetEnabled: true } }], changing)).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('joint is a mate: give its settings') } });
     expect(await step(page, [{ connector: { on: refs.a!, ref: 'c' } }, { edit: 'c', settings: { limits: null } }], changing)).toEqual({ error: { code: 'invalid-args', message: 'c is a mate connector, which has no limits setting.' } });
+    // Checked as the edit leaves the mate, on top of what it was made with.
+    const turned = { mate: { type: 'fastened', between: [{ origin: refs.b! }, { origin: refs.a! }], rotation: { axis: 'z', angle: 30 }, ref: 'joint' } };
+    expect(await step(page, [turned, { edit: 'joint', settings: { type: 'revolute' } }], changing)).toMatchObject({ error: { code: 'invalid-args', message: expect.stringContaining('turns freely about its z axis') } });
+    const rail = { mate: { type: 'slider', between: [{ origin: refs.b! }, { origin: refs.a! }], limits: { z: { max: 10 } }, ref: 'rail' } };
+    expect(await step(page, [rail, { edit: 'rail', settings: { limits: { z: { min: 20 } } } }], changing)).toEqual({ error: { code: 'invalid-args', message: "rail's z limit would run from 20 mm to 10 mm: its min is more than its max." } });
     expect(page.writes().slice(before)).toEqual([]);
+    // Limits taken away by an earlier edit do not hold a later one back.
+    expect(await step(page, [rail, { edit: 'rail', settings: { limits: null } }, { edit: 'rail', settings: { limits: { z: { min: 20 } } } }], changing)).toMatchObject({ value: expect.any(Object) });
   });
 
   it('claims no undo for a step that made nothing', async () => {
