@@ -5,8 +5,8 @@
 <h1 align="center">cadflow</h1>
 
 <p align="center">
-  <strong>An IDE for CAD.</strong><br>
-  Onshape in a window you shape with packages, keys and code.
+  <strong>The IDE for CAD.</strong><br>
+  Bend Onshape to your workflow, and let AI agents drive it with you.
 </p>
 
 <p align="center">
