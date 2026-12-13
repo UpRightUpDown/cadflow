@@ -7,9 +7,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { packagesEval } from '@cadflow/contracts/package-dev';
-import { commandsRun } from '@cadflow/contracts/shell';
-import { type Page, tabAt } from '../src/devtools.ts';
+import { findPage, type Page } from '../src/devtools.ts';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 
@@ -17,10 +15,9 @@ const app = await launchOnshape({
   packages: ['acme.notes', 'acme.pairs'],
   files: { 'packages.json': '{ "on": ["acme.notes", "acme.pairs"] }\n' },
 });
-const { client, document, assembly } = app;
-const run = async (id: string, args?: Record<string, unknown>) => (await client.call(commandsRun, { id, ...(args ? { args: args as Record<string, never> } : {}) })).result;
-const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.notes', code })).result;
-const drawn = () => evaluate('await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return null;');
+const { client, document, assembly, runCommand: run } = app;
+const evaluate = (code: string) => app.evaluate('acme.notes', code);
+const drawn = () => app.drawn('acme.notes');
 
 type DomNode = { nodeId: number; nodeName: string; nodeValue?: string; attributes?: string[]; children?: DomNode[]; shadowRoots?: DomNode[]; contentDocument?: DomNode };
 type Box = { left: number; top: number; width: number; height: number };
@@ -77,7 +74,7 @@ try {
   await client.call(tabsOpen, { url: document });
   await logLine(client, 'acme.notes: Started in a tab', mark);
   await logLine(client, 'toolkit: The self-test found everything', mark);
-  const page = await tabAt(join(app.run, 'profile'), document);
+  const page = await findPage(join(app.run, 'profile'), 'the Part Studio', (url) => url.startsWith(document));
   // A block clear of Part 1, so the two are parts of their own.
   await evaluate(`await cadflow.partStudio.change([
     { sketch: { on: { plane: 'top' }, ref: 'sketch', entities: [{ rectangle: 'outline', from: [80, 0], to: [120, 20] }] } },

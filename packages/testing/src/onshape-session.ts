@@ -2,10 +2,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { appQuit } from '@cadflow/contracts/operations';
 import type { ControlClient } from '@cadflow/control/client';
-import { launch } from '@cadflow/control/launch';
-import { devtoolsArgs, forgetDevtoolsPort, isSignedIn, onOnshape, Page, settles } from './devtools.ts';
+import { isSignedIn, onOnshape, Page, settles, startWithDevtools } from './devtools.ts';
 
 // One Onshape session, shared by every test run at once.
 //
@@ -101,11 +99,31 @@ async function takeCookies(profile: string): Promise<Cookie[]> {
 }
 
 /**
- * Signs in the cadflow behind `client`, started on a fresh `profile` with `devtoolsArgs`, on the
+ * Starts the built app on `userFolder` and a fresh `profile`, as `startWithDevtools` does, and signs
+ * it in on the shared session before it opens Onshape: a user folder with no settings yet gets
+ * `quietStart`. If it cannot be signed in, it is quit.
+ */
+export async function startSignedIn(options: Parameters<typeof startWithDevtools>[0]): ReturnType<typeof startWithDevtools> {
+  const settings = join(options.userFolder, 'settings.json');
+  mkdirSync(options.userFolder, { recursive: true });
+  if (!existsSync(settings)) writeFileSync(settings, quietStart);
+  const started = await startWithDevtools(options);
+  try {
+    await joinSession(started.client, options.profile);
+  } catch (error) {
+    // The caller gets no app to quit, so this closes it.
+    await started.quit();
+    throw error;
+  }
+  return started;
+}
+
+/**
+ * Signs in the cadflow behind `client`, started on a fresh `profile` by `startWithDevtools`, on the
  * shared session. When Onshape has ended it, signs the kept profile back in first, or says how to
  * sign in by hand when cadflow cannot.
  */
-export async function joinSession(client: ControlClient, profile: string, folder = sessionFolder): Promise<void> {
+async function joinSession(client: ControlClient, profile: string, folder = sessionFolder): Promise<void> {
   const seen = keptText(folder);
   await putCookies(profile, readSession(folder, seen));
   if (await isSignedIn(client, profile)) return;
@@ -182,10 +200,7 @@ async function signInKept(folder: string, options: { show: boolean; within: numb
   const userFolder = join(run, 'user');
   mkdirSync(userFolder, { recursive: true });
   writeFileSync(join(userFolder, 'settings.json'), quietStart);
-  forgetDevtoolsPort(profile);
-  const { client, child } = await launch({ userFolder, profile, detached: false, show: options.show, args: devtoolsArgs });
-  if (!child) throw new Error('A fresh user folder already had a cadflow running on it.');
-  const exited = new Promise((done) => child.once('exit', done));
+  const { client, exited, quit } = await startWithDevtools({ userFolder, profile, show: options.show });
   try {
     const closed = exited.then(() => {
       throw new Error('The window was closed before signing in.');
@@ -195,7 +210,7 @@ async function signInKept(folder: string, options: { show: boolean; within: numb
     await Promise.race([onOnshape(client, profile, (page) => settles(page, { within: options.within })), closed]);
     writeSession(await takeCookies(profile), folder);
   } finally {
-    await client.call(appQuit, {}).then(() => exited, () => undefined);
+    await quit();
     // A folder left in the temp folder is harmless; failing to remove it must not hide the sign-in's outcome.
     try {
       rmSync(run, { recursive: true, force: true, maxRetries: 5 });

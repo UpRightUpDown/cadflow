@@ -5,17 +5,11 @@
 // and a rod down both holes finds each and the gap between them.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { functionsCall } from '@cadflow/contracts/package';
 import { launchOnshape } from '../src/launcher.ts';
 import { poll } from '../src/poll.ts';
 
 const app = await launchOnshape();
-const { client } = app;
-const call = async (id: string, args: Record<string, unknown> = {}) => {
-  const answer = await client.call(functionsCall, { id, args: args as never });
-  if (answer.error) throw new Error(`${id}: ${answer.error.code} ${answer.error.message}`);
-  return answer.result;
-};
+const { client, call } = app;
 type Point = [number, number, number];
 type Loop = { edges: string[]; vertices: string[] };
 type Face = { id: string; surface: string; origin?: Point; normal?: Point; hole?: boolean; ends?: [Point, Point]; loops: Loop[]; path?: string[] };
@@ -26,8 +20,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 try {
   await client.call(tabsOpen, { url: app.document });
   await poll('the feature list', async () => {
-    const answer = await client.call(functionsCall, { id: 'cadflow.partStudio.features' }).catch(() => null);
-    return answer && !answer.error && Array.isArray(answer.result) && answer.result.length > 0;
+    const features = await call('cadflow.partStudio.features').catch(() => null);
+    return Array.isArray(features) && features.length > 0;
   }, 20_000);
   // The branch's block runs 0 to 40 mm in x, 0 to 20 in y and 0 to 25 in z. Onshape makes a new
   // extrude on the top plane add outwards, so the hole is turned into a cut through the block after.
@@ -64,10 +58,7 @@ try {
 
   // In the Assembly, the block twice, one 60 mm above the other.
   await client.call(tabsOpen, { url: app.assembly });
-  await poll('the Assembly to answer', async () => {
-    const answer = await client.call(functionsCall, { id: 'cadflow.assembly.tree' }).catch(() => null);
-    return answer && !answer.error;
-  }, 20_000);
+  await poll('the Assembly to answer', () => call('cadflow.assembly.tree').then(() => true, () => false), 20_000);
   await call('cadflow.assembly.change', {
     changes: [
       { insert: { from: 'Part Studio 1', part: 'Part 1', ref: 'low' } },

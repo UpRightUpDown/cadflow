@@ -6,7 +6,6 @@
 // name. A name nothing has, or two things have, is refused with not-found and what is there.
 import assert from 'node:assert/strict';
 import { tabsOpen } from '@cadflow/contracts/operations';
-import { packagesEval } from '@cadflow/contracts/package-dev';
 import { launchOnshape } from '../src/launcher.ts';
 import { logLine, logMark } from '../src/logs.ts';
 import { poll } from '../src/poll.ts';
@@ -20,7 +19,7 @@ const app = await launchOnshape({
 const { document, assembly } = app;
 const { client } = app;
 // Runs code in Acme views' world and answers what it returns, or the code and message of the error it threw.
-const evaluate = async (code: string) => (await client.call(packagesEval, { id: 'acme.views', code: `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }` })).result;
+const evaluate = (code: string) => app.evaluate('acme.views', `try { ${code} } catch (error) { return { code: error.code, message: error.message }; }`);
 const change = async (place: 'partStudio' | 'assembly', changes: unknown[], options?: unknown) => evaluate(`await cadflow.${place}.change(${JSON.stringify(changes)}${options ? `, ${JSON.stringify(options)}` : ''}); return 'done';`);
 const open = async (url: string) => {
   const mark = await logMark(client);
