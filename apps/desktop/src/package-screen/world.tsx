@@ -12,23 +12,21 @@ import { NativeSelect } from '@cadflow/ui/components/native-select';
 import { Progress } from '@cadflow/ui/components/progress';
 import { Switch } from '@cadflow/ui/components/switch';
 import tokens from '@cadflow/ui/tokens.css?raw';
+import type { FunctionAnswer } from '@cadflow/runtime/functions';
 import type { Corner, PlaceSpec, Point, ScreenInput, ScreenRaw } from '@cadflow/runtime/screen-types';
+import { typesText } from '../preload/types-text.ts';
 import css from './screen.css?inline';
 import { propertyDefaults, shadowTokens } from './styles.ts';
 import { describe, pickRules, same, type Item, type Kind } from './items.ts';
 
-type Answer = { value: unknown } | { error: { code: string; message: string } };
 type Node = React.ReactNode;
 
 const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
-const unwrap = <T,>(answer: Answer): T => {
+const unwrap = <T,>(answer: FunctionAnswer): T => {
   if ('error' in answer) throw coded(answer.error.code, answer.error.message);
   return answer.value as T;
 };
 const invalid = (message: string) => coded('invalid-args', message);
-const notText = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
-const typesText = (target: EventTarget | null) =>
-  target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && !notText.has(target.type)) || (target instanceof HTMLElement && target.isContentEditable);
 
 function makeScreen(raw: ScreenRaw) {
   const sheet = new CSSStyleSheet();
@@ -105,7 +103,7 @@ function makeScreen(raw: ScreenRaw) {
 
   function Frame({ title, onClose, children }: { title: string; onClose: () => void; children: Node }) {
     return (
-      <section className="screen-enter flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface text-surface-foreground shadow-overlay">
+      <section className="screen-enter flex h-full min-h-0 flex-col overflow-hidden rounded-lg raised">
         <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3">
           <h2 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
           {/* oxlint-disable-next-line cadflow/tooltips-from-ui -- this draws in a closed shadow root in Onshape's page, which the shared tooltip's portal cannot reach. */}
@@ -119,7 +117,7 @@ function makeScreen(raw: ScreenRaw) {
   }
 
   function Label({ children }: { children: Node }) {
-    return <div className="screen-enter max-w-64 rounded-md border border-border bg-surface px-2 py-1 text-xs text-surface-foreground shadow-overlay">{children}</div>;
+    return <div className="screen-enter max-w-64 rounded-md raised px-2 py-1 text-xs">{children}</div>;
   }
 
   // A point label stands above its point, with a dot on the point itself.
@@ -175,7 +173,7 @@ function makeScreen(raw: ScreenRaw) {
 
   function ProgressNote({ text, done, onCancel }: { text: string; done: number | undefined; onCancel?: () => void }) {
     return (
-      <div role="status" className="screen-enter flex w-80 flex-col gap-2 rounded-lg border border-border bg-surface p-3 text-surface-foreground shadow-overlay">
+      <div role="status" className="screen-enter flex w-80 flex-col gap-2 rounded-lg raised p-3">
         <div className="flex items-center gap-3">
           <p className="m-0 min-w-0 flex-1 truncate text-sm">{text}</p>
           {onCancel && (
@@ -222,7 +220,7 @@ function makeScreen(raw: ScreenRaw) {
       <div
         role="alertdialog"
         aria-label={question}
-        className="screen-enter flex w-80 flex-col gap-3 rounded-lg border border-border bg-surface p-3 text-surface-foreground shadow-overlay"
+        className="screen-enter flex w-80 flex-col gap-3 rounded-lg raised p-3"
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return;
           event.stopPropagation();
@@ -323,7 +321,7 @@ function makeScreen(raw: ScreenRaw) {
 
   function PromptBar({ text, status, finish }: { text: string; status?: string | undefined; finish?: boolean | undefined }) {
     return (
-      <div role="status" className="screen-enter flex items-center gap-3 rounded-lg border border-border bg-surface py-1.5 pr-2 pl-3 text-sm text-surface-foreground shadow-overlay">
+      <div role="status" className="screen-enter flex items-center gap-3 rounded-lg raised py-1.5 pr-2 pl-3 text-sm">
         <span>{text}</span>
         {status === undefined ? null : <span className="text-muted-foreground tabular-nums">{status}</span>}
         {finish ? (
