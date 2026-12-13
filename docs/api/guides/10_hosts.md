@@ -1,6 +1,6 @@
 # Work outside the page
 
-Page code runs inside Onshape's page, beside the person's session, so it has no files, no network and no programs. Work that needs them goes in host code: reading a parts list from disk, asking a supplier's site for a price, running a program the person has installed. Host code runs in your package's host, a process of its own that cadflow starts for your package alone. It gets only what your manifest asks for, and the person sees each thing before they turn your package on.
+Page code runs inside Onshape's page, beside the person's session, so it has no files and no programs, and reaches only the sites your manifest names. Work that needs them goes in host code: reading a parts list from disk, asking a supplier's site for a price, running a program the person has installed. Host code runs in your package's host, a process of its own that cadflow starts for your package alone. It gets only what your manifest asks for, and the person sees each thing before they turn your package on.
 
 ## Ask for what the host needs
 
@@ -31,10 +31,11 @@ Name the host code in `host`, and what it may reach in `asks`:
 
 - `data` gives your host a folder of its own, `data/acme` in the user folder. It stays when your package updates.
 - A `folder` setting lets the person choose a folder on the **Settings** screen. Your host may read the files in it, and change them when the setting has `"write": true`.
-- `network` names each host your code may send requests to, exactly: `example.com` does not let it reach `www.example.com`.
+- `network` names each site your code may reach, exactly: `example.com` does not let it reach `www.example.com`. Host code sends requests there with `cadflow.net.fetch`. Page code fetches from it, opens WebSockets to it and shows its pictures, by https, with the web's own tools; the site must allow requests from Onshape's pages, as for any page on the web. `*` is any site, Onshape's own included.
+- `onshape` lets your page code send Onshape's site requests of its own, such as `fetch('/api/users/sessioninfo')`, which carry the person's session. It reaches every document they can open, and the review says so. It needs page code, not a host.
 - `programs` names each program your code may run, by name.
 
-Ask for nothing you do not use. Each is a line on the review, and an update that asks for one more waits for the person to agree.
+`data` and `programs` need host code; `network` and `onshape` do not. Ask for nothing you do not use. Each is a line on the review, and an update that asks for one more waits for the person to agree.
 
 ## Write host code
 
@@ -70,6 +71,29 @@ try {
 } catch (error) {
   cadflow.notify(`No parts list: ${(error instanceof Error && error.message) || error}`);
 }
+```
+
+A picture, or any other answer that is not text, comes through as base64 in `data` when host code asks for `as: 'base64'`:
+
+```ts host
+cadflow.functions.handle('acme.picture', async () => (await cadflow.net.fetch('https://example.com/bolt.png', { as: 'base64' })).data);
+```
+
+Page code then shows it as a `data:` address, here in the package's `acme.panel`:
+
+```ts
+const picture = await cadflow.functions.call('acme.picture');
+const { React } = cadflow.screen;
+cadflow.screen.panel('acme.panel', () => React.createElement('img', { src: `data:image/png;base64,${picture}`, alt: 'Bolt' })).show();
+```
+
+Bytes go the other way with the same option. With `as: 'base64'`, a request's body is base64 too, and so is its answer. `files.read` and `files.write` take `{ as: 'base64' }`, so host code can keep a picture or upload a mesh:
+
+```ts host
+const picture = await cadflow.net.fetch('https://example.com/bolt.png', { as: 'base64' });
+await cadflow.files.write('bolt.png', picture.data, { as: 'base64' });
+const kept = await cadflow.files.read('bolt.png', { as: 'base64' });
+await cadflow.net.fetch('https://example.com/upload', { method: 'POST', headers: { 'content-type': 'image/png' }, body: kept, as: 'base64' });
 ```
 
 In host code, `cadflow` has `files`, `net` and `programs`, and the parts that need no page: commands, functions, settings, `notify` and `log`. The toolkit and events work only in page code, and throw `not-available` in the host; files, the network and programs throw it in page code. Host code calls its own page functions, and those of the packages it needs, in the tab on screen.
