@@ -179,13 +179,18 @@ describe('Packages', () => {
     expect(packages.pages.step()).toBeNull();
     expect(packages.pages.stopStep()).toBe(false);
     packages.pages.receive(1, { type: 'step', step: { package: 'acme.views', place: 'partStudio', done: 3, of: 12 } });
-    expect(packages.pages.step()).toEqual({ package: 'acme.views', text: 'Acme views is changing the Part Studio: 3 of 12', done: 0.25 });
+    expect(packages.pages.step()).toEqual({ text: 'Acme views is changing the Part Studio: 3 of 12', done: 0.25 });
     packages.pages.receive(2, { type: 'step', step: { package: 'outside', place: 'assembly', done: 0, of: 4 } });
     active = 2;
-    expect(packages.pages.step()).toEqual({ package: 'outside', text: 'An outside program is changing the Assembly: 0 of 4', done: 0 });
+    expect(packages.pages.step()).toEqual({ text: 'An outside program is changing the Assembly: 0 of 4', done: 0 });
     expect(packages.pages.stopStep()).toBe(true);
     expect(two.last('stopStep')).toEqual({ type: 'stopStep' });
     expect(one.last('stopStep')).toBeUndefined();
+    // A stop asked for in a tab goes to that tab, though another is on screen by the time it runs.
+    active = 1;
+    expect(packages.pages.stopStep(2)).toBe(true);
+    expect(one.last('stopStep')).toBeUndefined();
+    active = 2;
     packages.pages.receive(2, { type: 'step', step: null });
     expect(packages.pages.step()).toBeNull();
     // A tab that loads again has no step running.

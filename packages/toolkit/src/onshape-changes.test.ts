@@ -1429,8 +1429,14 @@ describe('onshapeChanges', () => {
     const changes = onshapeChanges({ fail: [] }, page.root);
     const { value } = (await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block) })) as { value: { refs: Record<string, string> } };
     page.sent.length = 0;
-    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan([{ edit: value.refs.block!, parameters: { depth: '25 mm' } }, { unsuppress: value.refs.block! }]) })).toHaveProperty('value');
+    const seen: number[] = [];
+    const same = plan([{ edit: value.refs.block!, parameters: { depth: '25 mm' } }, { unsuppress: value.refs.block! }]);
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: same, progress: (done: number) => seen.push(done) })).toHaveProperty('value');
     expect(page.sent).toEqual([]);
+    // Each still counts as done, and a stop after them says nothing was changed.
+    expect(seen).toEqual([0, 1, 2]);
+    const stopped = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: same, progress: (done: number) => done === 1 && changes.call('step.stop', {}) });
+    expect(stopped).toEqual({ error: { code: 'cancelled', message: 'Stopped after 1 of 2 changes. Nothing was changed.' } });
   });
 
   it("takes a whole step back when it leaves a feature failing, with Onshape's message", async () => {
@@ -1467,6 +1473,7 @@ describe('onshapeChanges', () => {
     const page = studio();
     const changes = onshapeChanges({ fail: [] }, page.root);
     expect(changes.call('step.stop', {})).toEqual({ value: { stopped: false } });
+    expect(await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block), progress: () => changes.call('step.stop', {}) })).toEqual({ error: { code: 'cancelled', message: 'Stopped before the first change. Nothing was changed.' } });
     const answer = await changes.call('partStudio.change', { elementId: 'e1', workspaceId: 'w1', by: 'Acme', plan: plan(block), progress: (done: number) => done === 1 && changes.call('step.stop', {}) });
     expect(answer).toEqual({ error: { code: 'cancelled', message: 'Stopped after 1 of 2 changes. cadflow took them back.' } });
     expect(page.features()).toEqual([]);

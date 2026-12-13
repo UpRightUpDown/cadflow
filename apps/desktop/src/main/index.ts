@@ -409,8 +409,10 @@ commands.register({
   id: 'toolkit.stop',
   title: 'Stop the change in progress',
   available: () => packages.pages.step() !== null,
-  run: () => {
-    if (!packages.pages.stopStep()) throw new OperationError('not-available', 'No change is in progress in the tab on screen.');
+  // The tab it was asked in, though its chain may run while the person switches tabs.
+  capture: () => packages.pages.activeId(),
+  run: (_args, tab) => {
+    if (!packages.pages.stopStep(tab as number | null)) throw new OperationError('not-available', 'No change is in progress in that tab.');
   },
 });
 registerBrowserOperations(operations, browser);

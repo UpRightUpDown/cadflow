@@ -666,7 +666,8 @@ export function startPage(host: PageHost): void {
     if (!toolkit) return { error: { code: 'not-available', message: 'The toolkit is not ready in this tab.' } };
     if (name === 'onshape.commit') return commitCommand(pkg, args);
     // The tab and dialog on screen now are the ones a run or close acts on, though it waits its turn.
-    if (name === 'onshape.pin' || name === 'view.endEffects') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
+    // Pinning and ending effects are the page runtime's own, and stopping a step the person's, through the main process.
+    if (name === 'onshape.pin' || name === 'view.endEffects' || name === 'step.stop') return { error: { code: 'unknown-function', message: `The toolkit has no function named ${name}.` } };
     // A view effect is its caller's, to end when the caller stops.
     if (name === 'view.highlight' || name === 'view.isolate') {
       withEffects.add(pkg.id);

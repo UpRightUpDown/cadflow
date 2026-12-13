@@ -572,17 +572,17 @@ export class PackagePages {
   }
 
   /** What the step of changes running in the tab on screen has done, from 0 to 1, said for the person. */
-  step(): { package: string; text: string; done: number } | null {
+  step(): { text: string; done: number } | null {
     const step = this.#activePage()?.step;
     if (!step) return null;
     const who = step.package === 'outside' ? 'An outside program' : this.#names(step.package);
     const where = step.place === 'partStudio' ? 'the Part Studio' : 'the Assembly';
-    return { package: step.package, text: `${who} is changing ${where}: ${step.done} of ${step.of}`, done: step.of === 0 ? 0 : step.done / step.of };
+    return { text: `${who} is changing ${where}: ${step.done} of ${step.of}`, done: step.of === 0 ? 0 : step.done / step.of };
   }
 
-  /** Asks the step running in the tab on screen to stop before its next change, and answers whether one runs. */
-  stopStep(): boolean {
-    const page = this.#activePage();
+  /** Asks the step running in a page, the tab on screen unless named, to stop before its next change, and answers whether one runs. */
+  stopStep(pageId: number | null = this.activeId()): boolean {
+    const page = pageId === null ? undefined : this.#pages.get(pageId);
     if (!page?.step) return false;
     page.link.send({ type: 'stopStep' });
     return true;

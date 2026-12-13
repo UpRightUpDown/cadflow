@@ -124,10 +124,10 @@ export function Toolbar({ state, tab }: { state: ShellState; tab: Tab | undefine
       )}
       {state.progress && (
         // A quiet readout: the palette, a key or outside control stops it, so it has no button.
-        <p role="status" title={state.progress.text} className="flex max-w-[40%] shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground tabular-nums">
+        <div role="status" title={state.progress.text} className="flex max-w-[40%] shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground tabular-nums">
           <span className="truncate">{state.progress.text}</span>
           <Progress value={state.progress.done} aria-label={state.progress.text} className="w-16 shrink-0" />
-        </p>
+        </div>
       )}
       <TopRow items={state.topRow} />
       <UpdateButton state={state} keysOf={keysOf} />

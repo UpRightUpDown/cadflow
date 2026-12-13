@@ -672,8 +672,9 @@ describe('startPage', () => {
     });
 
     it("offers the toolkit the same way, under the name cadflow", async () => {
-      const { out } = await from("return [await cadflow.functions.call('cadflow.view.fit'), await cadflow.functions.call('cadflow.nothing').catch((e) => e.code)];", [], {});
-      expect(out).toEqual(['toolkit answer', 'function-not-found']);
+      const { out } = await from("return [await cadflow.functions.call('cadflow.view.fit'), await cadflow.functions.call('cadflow.nothing').catch((e) => e.code), await cadflow.functions.call('cadflow.step.stop').catch((e) => e.code)];", [], {});
+      // Stopping a step is the person's, through Stop the change in progress, never a package's.
+      expect(out).toEqual(['toolkit answer', 'function-not-found', 'function-not-found']);
     });
 
     it("refuses to take a function that is not the package's own, or not in its manifest", async () => {

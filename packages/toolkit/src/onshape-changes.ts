@@ -2739,7 +2739,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
     progress(0, prepared.length);
     try {
       for (const [index, pending] of prepared.entries()) {
-        if (stopAsked) throw fail('cancelled', index === 0 ? 'Stopped before the first change, so nothing was changed.' : `Stopped after ${index} of ${prepared.length} changes.`);
+        if (stopAsked) throw fail('cancelled', index === 0 ? 'Stopped before the first change.' : `Stopped after ${index} of ${prepared.length} changes.`);
         if (!onTab(elementId)) throw fail('wrong-place', 'The tab on screen changed during the step.');
         let started: Started | null = null;
         let versionBefore = '';
@@ -2756,7 +2756,11 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
           // Reading what a change needs can take a while: another edit sent meanwhile stops the step
           // before this one goes or is passed over, as what it read may already be gone.
           if (kind === 'assembly' && foreign()) throw fail('failed', made.length > 0 ? 'cadflow sent nothing more.' : 'Another edit was sent from this tab during the step, so cadflow sent nothing.');
-          if (!started) continue;
+          // A change the model already shows sends nothing, and is done all the same.
+          if (!started) {
+            progress(index + 1, prepared.length);
+            continue;
+          }
           versionBefore = modelVersion();
           await started.send();
         } catch (error) {
@@ -2893,7 +2897,7 @@ export function onshapeChanges(options: { fail: string[] }, root: unknown = glob
       } finally {
         clearInterval(looking);
       }
-      if (error instanceof Failure && codeOf(error) === 'cancelled' && made.length > 0) throw fail('cancelled', `${error.message} cadflow took them back.`);
+      if (error instanceof Failure && codeOf(error) === 'cancelled') throw fail('cancelled', `${error.message} ${made.length > 0 ? 'cadflow took them back.' : 'Nothing was changed.'}`);
       throw error;
     }
     await remember(elementId, made, before, othersAtStart);
